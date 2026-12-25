@@ -70,6 +70,11 @@ public protocol CatalogStore: Sendable {
     /// Returns up to `limit` media items of a file size across the whole library, in
     /// ID order, starting after the ID `afterID`. For move matching (#109, #128).
     func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem]
+    /// Returns up to `limit` items of a file size that aren't missing and have one of these
+    /// fingerprints, in ID order, starting after the ID `afterID`.
+    func presentItems(
+        fileSize: Int64, fingerprints: [ContentFingerprint], afterID: Int64, limit: Int
+    ) throws -> [MediaItem]
     /// Returns the next larger file size of which there is an item to match: one that
     /// is provisional, isn't missing and has a fingerprint. Nil if there is none.
     func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64?
@@ -145,13 +150,22 @@ public extension CatalogStore {
         return found.isEmpty ? [] : found.subtracting(try foldersWaitingForActiveJob())
     }
 
-    /// Default for lightweight fakes and test stores, like the next four. The real
+    /// Default for lightweight fakes and test stores, like the next five. The real
     /// catalog has indexes for them.
     func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem] {
         let found = try folders()
             .flatMap { try mediaItems(inFolder: $0.id) }
             .filter { $0.fileSize == fileSize && $0.id > afterID }
             .sorted { $0.id < $1.id }
+        return Array(found.prefix(limit))
+    }
+
+    func presentItems(
+        fileSize: Int64, fingerprints: [ContentFingerprint], afterID: Int64, limit: Int
+    ) throws -> [MediaItem] {
+        let found = try mediaItems(fileSize: fileSize, afterID: afterID, limit: .max).filter { item in
+            !item.isMissing && item.contentFingerprint.map(fingerprints.contains) ?? false
+        }
         return Array(found.prefix(limit))
     }
 
@@ -520,11 +534,25 @@ public protocol CatalogWriter: Sendable {
     /// that was read, and needs the fingerprint to be found again. A provisional item
     /// stays provisional, because it wasn't compared with the others.
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool
-    /// Saves a new smart collection. Its rules can only name keywords, folders and smart
-    /// collections that exist (`keywordNotFound`, `folderNotFound`, `smartCollectionNotFound`).
-    func createSmartCollection(named name: CollectionName, rules: RuleTree) throws -> SmartCollection
-    /// Gives a smart collection another name. Others that use it go on using it.
+    /// Saves a new smart collection in a collection folder, or at the top level. Its rules can
+    /// only name keywords, folders and smart collections that exist (`keywordNotFound`,
+    /// `folderNotFound`, `smartCollectionNotFound`).
+    ///
+    /// Everything directly in one collection folder has different names, collections and
+    /// folders together, and so has everything at the top level. This and all other changes of
+    /// a name or a place throw `CatalogError.collectionNameTaken` with the one that has the
+    /// name, and `collectionFolderNotFound`. Then nothing changes. Like deleting a folder, they
+    /// also throw `invalidCollectionTree` if folders contain each other, which only a damaged
+    /// catalog can have.
+    func createSmartCollection(
+        named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
+    ) throws -> SmartCollection
+    /// Gives a smart collection another name. Others that use it go on using it. Another
+    /// spelling of its own name is fine, as for a folder.
     func renameSmartCollection(_ id: Int64, to name: CollectionName) throws
+    /// Puts a smart collection into a collection folder, or at the top level for nil. Its rules
+    /// and those that use it don't change.
+    func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws
     /// Replaces the rules of a smart collection, compared in the same way.
     ///
     /// If it would use itself, directly or through others, nothing changes, and this throws
@@ -534,11 +562,34 @@ public protocol CatalogWriter: Sendable {
     /// changes, and this throws `CatalogError.smartCollectionInUse`: "is not in" a deleted
     /// collection would suddenly find everything.
     func deleteSmartCollection(_ id: Int64) throws
+    /// Makes an empty collection folder in another one, or at the top level for nil.
+    func createCollectionFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionFolder
+    func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws
+    /// Puts a collection folder with everything in it into another one, or at the top level for
+    /// nil. It can't go into itself or a folder inside it
+    /// (`CatalogError.collectionFolderInsideItself`).
+    func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws
+    /// Deletes a collection folder with all folders and collections in it, but none of their
+    /// photos, in one transaction.
+    ///
+    /// While a collection outside uses one inside, nothing changes, and this throws
+    /// `CatalogError.smartCollectionInUse` with those outside. Collections inside may use each
+    /// other.
+    ///
+    /// - Parameter size: What the user agreed to, from `CollectionTree.deletionSize(of:)`. If
+    ///   it would delete more or less by now, nothing changes, and this throws
+    ///   `CatalogError.collectionFolderChanged` with the new numbers.
+    func deleteCollectionFolder(_ id: Int64, expecting size: CollectionFolderDeletionSize) throws
 }
 
 public extension CatalogWriter {
     func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
         try addKeywords(choices, moving: [], to: shown)
+    }
+
+    /// Saves a new smart collection at the top level.
+    func createSmartCollection(named name: CollectionName, rules: RuleTree) throws -> SmartCollection {
+        try createSmartCollection(named: name, rules: rules, inFolder: nil)
     }
 
     /// Registers a folder that has only one name in its parent's listing.

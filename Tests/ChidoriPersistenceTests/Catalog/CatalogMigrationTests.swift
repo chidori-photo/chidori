@@ -397,6 +397,9 @@ private let keywordsOfRelease0_1 = """
     try catalog.read(expectNewestAndSound)
 }
 
+/// What migration 9 adds to smart collections. Keywords also have a column with that name.
+private let addedToCollections: Set = ["folder_id", "canonical_name"]
+
 /// Catalog number 7 has smart collections, and no index of new photos to match.
 @Test func aCatalogWithNumber7KeepsEverythingAndFindsItsNewPhotos() throws {
     let old = try OldCatalog(catalogNumber: 6, content: contentOfRelease10 + keywordsOfRelease0_1)
@@ -423,7 +426,9 @@ private let keywordsOfRelease0_1 = """
     func everything(_ db: Database) throws -> [String] {
         let added = ["keywords", "media_item_keywords", "smart_collections", "smart_collection_uses"]
         return try contents(db) + added.flatMap { table in
-            try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { "\(table): \($0)" }
+            try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { row in
+                "\(table): \(row.filter { !addedToCollections.contains($0.0) || table == "keywords" })"
+            }
         }
     }
     let before = try old.read(everything)
@@ -436,6 +441,59 @@ private let keywordsOfRelease0_1 = """
     #expect(try catalog.nextFileSizeToMatch(after: 0) == 11)
     #expect(try catalog.nextFileSizeToMatch(after: 11) == nil)
     #expect(try catalog.itemsToMatch(fileSize: 11, after: nil, limit: 10).map(\.id) == [2])
+}
+
+/// Releases 0.1.6 to 0.1.8 have catalog number 8. There, collections could have equal names.
+@Test func aCatalogOfRelease0_1_8KeepsEveryCollectionAndGivesEachANameOfItsOwn() throws {
+    let old = try OldCatalog(catalogNumber: 8, content: """
+        INSERT INTO smart_collections (id, name, rules) VALUES
+            (1, 'Rome', '{"label": "red"}'),
+            (2, 'rome', '{"not": {"collection": 1}}'),
+            (4, 'Rome 2', '{"any": [{"collection": 2}, {"collection": 1}]}'),
+            (5, 'ROME', '{"label": "red"}'),
+            (6, 'CAFÉ', '{"collection": 4}'),
+            (7, 'café', '{"rating": 3, "collection": 6}'),
+            (8, 'Cafe', '{"noSuchRule": 1}'),
+            (9, 'Rome ', '{"label": "blue"}'),
+            (10, 'Rome ', '{"label": "blue"}'),
+            (12, 'Last', '{"label": "red"}');
+        -- A newer rule names an older collection, so the order of the IDs isn't that of the uses.
+        UPDATE smart_collections SET rules = '{"collection":7}' WHERE id = 5;
+        DELETE FROM smart_collections WHERE id = 12;
+        """)
+    defer { old.remove() }
+    func everything(_ db: Database) throws -> [String] {
+        try contents(db)
+            + Row.fetchAll(db, sql: "SELECT id, rules FROM smart_collections ORDER BY id").map { "\($0)" }
+            + Row.fetchAll(db, sql: "SELECT * FROM smart_collection_uses ORDER BY 1, 2").map { "\($0)" }
+    }
+    let before = try old.read(everything)
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(CatalogDatabase.catalogNumber > 8)
+    #expect(try catalog.read(everything) == before)
+    try catalog.read(expectNewestAndSound)
+    // The oldest one keeps the name, and no other gets a name that one had before. A name that
+    // chidori can't read stays, and is in nobody's way.
+    let tree = try catalog.collectionTree()
+    #expect(tree.folders.isEmpty)
+    #expect(tree.collections.map(\.id) == [1, 2, 4, 5, 6, 7, 8, 9, 10])
+    #expect(tree.collections.allSatisfy { $0.folderID == nil })
+    #expect(tree.collections.map(\.name?.text) == ["Rome", "rome 3", "Rome 2", "ROME 4", "CAFÉ", "café 2", "Cafe", nil, nil])
+    #expect(try catalog.read { db in
+        try String.fetchAll(db, sql: "SELECT name FROM smart_collections WHERE id > 8")
+    } == ["Rome ", "Rome "])
+
+    // They are in the way of new ones from now on, and can go into a folder.
+    let rome = CollectionReference(id: 1, name: try CollectionName("Rome"))
+    #expect(throws: CatalogError.collectionNameTaken(by: .collection(rome))) {
+        try catalog.createCollectionFolder(named: CollectionName("ROME"), inFolder: nil)
+    }
+    let trips = try catalog.createCollectionFolder(named: CollectionName("Trips"), inFolder: nil)
+    try catalog.moveSmartCollection(1, toFolder: trips.id)
+    #expect(try catalog.smartCollection(id: 2).rules.usedCollectionIDs == [1])
+    #expect(try catalog.createSmartCollection(named: CollectionName("New"), rules: RuleTree(.noKeyword)).id == 13)
+    try catalog.read(expectNewestAndSound)
 }
 
 /// Copies the catalog's files right before every commit, as a crash at that
@@ -478,8 +536,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 6)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7]) {
+    #expect(crash.copies.count == 7)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))

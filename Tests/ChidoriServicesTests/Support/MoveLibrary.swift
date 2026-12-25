@@ -116,6 +116,20 @@ extension FakeNAS {
 }
 
 extension MoveLibrary {
+    /// Another indexer for the same library that reads the catalog through `store`.
+    func indexer(reading store: CountingStore, batchSize: Int = 200) -> CatalogIndexer {
+        makeIndexer(
+            catalog: catalog,
+            fileSystem: nas,
+            decoder: nas,
+            connection: nas,
+            batchSize: batchSize,
+            contentHasher: nas,
+            clock: clock,
+            store: store
+        )
+    }
+
     /// The labels of all items at a path, missing ones included.
     func labels(_ path: String) throws -> [Label?] {
         try items(path).map(\.colorLabel)
