@@ -110,7 +110,8 @@ extension ThumbnailGridView {
             let hasNewOrder = sortChanged && newOrderRevision != model.newOrderRevision
             // Only the user moves the photos: by opening a folder, by choosing an order or by
             // selecting one. A refresh doesn't, also if it makes another photo active. Only in
-            // Loupe view, which shows that photo then, the filmstrip follows.
+            // Loupe view, which shows that photo then, the filmstrip follows. A view at its
+            // start stays there and shows new photos that come first.
             let keepsPlace = reloads && !hasNewOrder && !folderChanged
             // The photos of subfolders come or go. The user has asked for that and waits for
             // it, so looking through all photos is fine.
@@ -123,6 +124,9 @@ extension ThumbnailGridView {
             let nearest = isSwitch ? nearestItemID(
                 to: isHorizontal ? stripPlaces.map(\.itemID) : gridPlaces.map(\.anchor.itemID),
                 in: snapshot.itemIDs) : nil
+            let wasAtStart = isAtStart
+            let firstPlace = isHorizontal ? stripPlaces.first?.itemID : gridPlaces.first?.anchor.itemID
+            let activeInView = firstPlace == self.selection.activeID ? firstPlace : nil
             thumbnailSide = newSide
             self.folderID = folderID
             self.itemIDs = snapshot.itemIDs
@@ -155,9 +159,12 @@ extension ThumbnailGridView {
                 self.selection = selection
                 collectionView.reloadData()
                 resolveSelectionIndex()
-                keep(stripPlaces, orShow: nearest, searchingAll: isSwitch, showingWhole: sideChanged)
-                if !hasPendingRestore {
-                    keep(gridPlaces, orShow: nearest, searchingAll: isSwitch)
+                // At the start, only the active photo keeps its place, if it is still there.
+                if !wasAtStart || activeInView != nil && activeInView == selection.activeID {
+                    keep(stripPlaces, orShow: nearest, searchingAll: isSwitch, showingWhole: sideChanged)
+                    if !hasPendingRestore {
+                        keep(gridPlaces, orShow: nearest, searchingAll: isSwitch)
+                    }
                 }
                 if !hasPendingRestore, selectedIndexPath != nil, goesToActiveItem {
                     // After `reloadData` the layout knows no items until it is used.
@@ -324,6 +331,17 @@ extension ThumbnailGridView {
                 offsetX: anchor.offsetX, offsetY: max(anchor.offsetY, -(half ?? 0)))
             _ = scroll(to: place, ofItem: index, in: collectionView, scrollView)
             isApplyingScrollRestore = false
+        }
+
+        /// Whether nothing comes before what is in view. The start isn't at zero where a
+        /// toolbar covers the photos. Scrolling can end a fraction of a point beside it.
+        private var isAtStart: Bool {
+            guard let scrollView else {
+                return false
+            }
+            let origin = scrollView.contentView.bounds.origin
+            let insets = scrollView.contentInsets
+            return isHorizontal ? origin.x <= 0.5 - insets.left : origin.y <= 0.5 - insets.top
         }
 
         /// A photo in the filmstrip, and how far its middle is from the left edge of the view.
