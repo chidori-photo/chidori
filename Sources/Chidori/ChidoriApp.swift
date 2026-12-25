@@ -33,6 +33,7 @@ struct Chidori: App {
             GridCommands(model: model)
             LibraryCommands(model: model)
             MediaItemCommands(model: model)
+            HelpCommands()
         }
         Settings {
             SettingsView(model: model)

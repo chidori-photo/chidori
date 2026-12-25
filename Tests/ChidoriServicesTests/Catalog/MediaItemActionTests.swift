@@ -34,12 +34,20 @@ private final class ActionFileProbe: MediaItemFileProbing, @unchecked Sendable {
         checkedPaths.append(path)
         return present.contains(path)
     }
+
+    func isFolderPresent(atPath path: String) throws -> Bool {
+        try isPresent(atPath: path + "/")
+    }
 }
 
 private struct ThrowingFileProbe: MediaItemFileProbing {
     var error: any Error = CatalogError.storageFailure
 
     func isPresent(atPath path: String) throws -> Bool {
+        throw error
+    }
+
+    func isFolderPresent(atPath path: String) throws -> Bool {
         throw error
     }
 }
@@ -211,6 +219,57 @@ private func assertActionResolutionContract(
     try await assertActionResolutionContract(try CatalogDatabase(path: ":memory:"))
 }
 
+/// In `ActionFileProbe`, a path that ends with "/" is a folder.
+private func assertFolderResolutionContract(_ catalog: any CatalogStore & CatalogWriter) async throws {
+    let root = try #require(try catalog.folder(id: makeActionFixture(catalog).photo.folderID))
+    let folderID = try catalog.upsertFolder(
+        volumeID: root.volumeID, parentID: root.id, path: RelativePath("Library/Trip"), indexState: .notIndexed
+    ).id
+    func resolver(
+        mountPath: String? = "/Volumes/Test", probe: any MediaItemFileProbing
+    ) -> ResolveMediaItemAction {
+        ResolveMediaItemAction(
+            store: catalog, mountResolver: ActionMountResolver(path: mountPath), fileProbe: probe
+        )
+    }
+    let present = ActionFileProbe(present: ["/Volumes/Test/Library/", "/Volumes/Test/Library/Trip/"])
+    #expect(try await resolver(probe: present).findFolder(id: folderID) == "/Volumes/Test/Library/Trip")
+    #expect(try await resolver(probe: present).findFolder(id: root.id) == "/Volumes/Test/Library")
+
+    await #expect(throws: MediaItemActionError.volumeUnavailable) {
+        try await resolver(mountPath: nil, probe: present).findFolder(id: folderID)
+    }
+    // A file is in its place.
+    await #expect(throws: MediaItemActionError.folderNotFound) {
+        try await resolver(probe: ActionFileProbe(present: ["/Volumes/Test/Library/Trip"])).findFolder(id: folderID)
+    }
+    await #expect(throws: MediaItemActionError.timedOut) {
+        try await resolver(probe: ThrowingFileProbe(error: FileSystemError.unavailable)).findFolder(id: folderID)
+    }
+    await #expect(throws: MediaItemActionError.actionFailed) {
+        try await resolver(probe: ThrowingFileProbe()).findFolder(id: folderID)
+    }
+
+    // Nobody looks on the NAS for a folder that the catalog doesn't have or knows to be gone.
+    let unused = ActionFileProbe(present: ["/Volumes/Test/Library/Trip/"])
+    await #expect(throws: MediaItemActionError.folderNotFound) {
+        try await resolver(probe: unused).findFolder(id: 99_999)
+    }
+    _ = try catalog.markFolderMissing(folderID: folderID)
+    await #expect(throws: MediaItemActionError.folderNotFound) {
+        try await resolver(probe: unused).findFolder(id: folderID)
+    }
+    #expect(unused.checkedPaths.isEmpty)
+}
+
+@Test func fakeCatalogSatisfiesRevealFolderResolutionContract() async throws {
+    try await assertFolderResolutionContract(FakeCatalog())
+}
+
+@Test func grdbCatalogSatisfiesRevealFolderResolutionContract() async throws {
+    try await assertFolderResolutionContract(try CatalogDatabase(path: ":memory:"))
+}
+
 /// Finds every file. While the stall lasts, lookups block first.
 private struct StallingFileProbe: MediaItemFileProbing {
     let stall: StalledReads
@@ -218,6 +277,10 @@ private struct StallingFileProbe: MediaItemFileProbing {
     func isPresent(atPath path: String) throws -> Bool {
         try stall.block()
         return true
+    }
+
+    func isFolderPresent(atPath path: String) throws -> Bool {
+        try isPresent(atPath: path)
     }
 }
 
@@ -258,6 +321,26 @@ struct MediaItemActionStallTests {
         let second = try await resolver.execute(itemID: video.id, action: action)
         #expect(second.absolutePath == "/Volumes/Test/Library/clip.mkv")
         #expect(stall.blockedCount == 1)
+    }
+
+    @Test func folderLookupThatNeverEndsFailsAfterTheTimeLimit() async throws {
+        defer { stall.open() }
+        let timeLimit = ManualTimeLimit()
+        let resolver = ResolveMediaItemAction(
+            store: database,
+            mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+            fileProbe: StallingFileProbe(stall: stall),
+            reader: NASReader(maxReads: 1, maxThreads: 4) { timeLimit.schedule($0) },
+            lookup: MountPathLookup(after: { _, _ in })
+        )
+        let first = Task { try await resolver.findFolder(id: video.folderID) }
+        try await stall.waitForBlocked(1)
+        try #require(timeLimit.waitingCount == 1)
+        timeLimit.pass()
+        await #expect(throws: MediaItemActionError.timedOut) { try await first.value }
+
+        stall.letNewReadsPass()
+        #expect(try await resolver.findFolder(id: video.folderID) == "/Volumes/Test/Library")
     }
 
     @Test(arguments: MediaItemBrowserAction.allCases)

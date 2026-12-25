@@ -193,7 +193,7 @@ Feature: The Keyword List
 
     @ui
     Scenario: Going through the list
-      When I choose Go to Keyword List in the Item menu
+      When I choose Go to Keyword List in the Keywords menu
       Then the panel and the section are there, and I can type in the field above the list
       When I press the down arrow
       Then the first keyword is highlighted, and VoiceOver reads it with its mark
@@ -201,6 +201,13 @@ Feature: The Keyword List
       And Return does what a click on the mark does, and Option-Return what a click on the arrow does
       And holding one of them down does it only once
       And what is highlighted is always in view
+
+    @ui
+    Scenario: Going to the list again
+      Given I typed "rom" in the field above the list, and went to Rome with the arrow keys
+      When I press Shift-Command-K again
+      Then I can still type in that field, and "rom" is still there
+      And Rome is still highlighted and in view, and its name isn't being edited
 
     @ui
     Scenario: Leaving the list

@@ -155,6 +155,7 @@ final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendabl
     private var folder: FolderLocation?
     private var history = CatalogBackupHistory()
     private var iCloudCopies = ICloudCopyHistory()
+    private var catalogWasDamaged = false
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
@@ -162,6 +163,8 @@ final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendabl
     func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
     func loadICloudCopies() -> ICloudCopyHistory { lock.withLock { iCloudCopies } }
     func saveICloudCopies(_ history: ICloudCopyHistory) { lock.withLock { iCloudCopies = history } }
+    func loadCatalogWasDamaged() -> Bool { lock.withLock { catalogWasDamaged } }
+    func saveCatalogWasDamaged(_ wasDamaged: Bool) { lock.withLock { catalogWasDamaged = wasDamaged } }
 }
 
 /// The real folder in a temporary iCloud Drive, whose uploads a test decides.
@@ -201,6 +204,7 @@ final class FakeICloud: ICloudCopyStore, @unchecked Sendable {
         try store.add(fileAtPath: path, as: name)
     }
 
+    func path(of name: String) -> String { store.path(of: name) }
     func remove(_ name: String) throws { try store.remove(name) }
 }
 

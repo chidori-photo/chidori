@@ -37,65 +37,9 @@ private final class RecordingActionFileProbe: MediaItemFileProbing, @unchecked S
         lock.unlock()
         return present
     }
-}
 
-/// One call, by default the first, blocks until the test opens the gate, like a
-/// lookup on a NAS that doesn't answer. All others succeed at once.
-private final class StallingLookup: MediaItemFileProbing, VolumeMountResolver, @unchecked Sendable {
-    private let lock = NSLock()
-    private let gate = AppTestGate()
-    private let blockedCall: Int
-    private var calls = 0
-
-    init(blockedCall: Int = 1) {
-        self.blockedCall = blockedCall
-    }
-
-    /// Whether the call that blocks has begun.
-    var hasStarted: Bool { lock.withLock { calls >= blockedCall } }
-
-    func end() {
-        gate.open()
-    }
-
-    private func lookUp() {
-        let blocks = lock.withLock {
-            calls += 1
-            return calls == blockedCall
-        }
-        if blocks {
-            gate.blockUntilOpen()
-        }
-    }
-
-    func isPresent(atPath path: String) throws -> Bool {
-        lookUp()
-        return true
-    }
-
-    func mountPath(for volume: Volume) -> String? {
-        lookUp()
-        return "/Volumes/Test"
-    }
-}
-
-/// Lets a test decide when the time limit passes.
-private final class ActionTimeLimit: @unchecked Sendable {
-    private let lock = NSLock()
-    private var waiting: [@Sendable () -> Void] = []
-
-    var isRunning: Bool { lock.withLock { !waiting.isEmpty } }
-
-    func schedule(_ action: @escaping @Sendable () -> Void) {
-        lock.withLock { waiting.append(action) }
-    }
-
-    func pass() {
-        let actions = lock.withLock {
-            defer { waiting.removeAll() }
-            return waiting
-        }
-        actions.forEach { $0() }
+    func isFolderPresent(atPath path: String) throws -> Bool {
+        try isPresent(atPath: path)
     }
 }
 
@@ -106,6 +50,14 @@ private final class SuspendingActionPerformer: MediaItemActionPerforming {
     private var continuation: CheckedContinuation<Void, Error>?
 
     func perform(_ target: ResolvedMediaItemAction) async throws {
+        try await suspend()
+    }
+
+    func revealFolder(atPath path: String) async throws {
+        try await suspend()
+    }
+
+    private func suspend() async throws {
         startedCount += 1
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             self.continuation = continuation
@@ -215,6 +167,7 @@ private func copyEnvironment(
         .unsupportedAction(.photo): "This action isn't available for this kind of item.",
         .volumeUnavailable: "The volume isn't mounted. Mount it in Finder, then try again.",
         .fileNotFound: "This file isn't available at its cataloged location. Refresh the folder or check that the volume is mounted.",
+        .folderNotFound: "This folder is no longer where it was. Choose Check for Changes, or check that the volume is mounted.",
         .playerUnavailable: "No video player is available. Install a video player or choose a default app for this file, then try again.",
         .actionFailed: "Couldn't open this item. Try again.",
         .timedOut: "The NAS doesn't answer. Try again later.",
@@ -581,7 +534,7 @@ func endOfAnOldCommandLeavesTheNewOneRunning() async throws {
 
 /// Holds up the main thread, so that the model can't notice yet that `lookup` ended.
 @MainActor
-private func blockMainThread(untilEndOf lookup: Task<ResolvedMediaItemAction, any Error>) -> Bool {
+private func blockMainThread(untilEndOf lookup: Task<some Sendable, any Error>) -> Bool {
     let ended = DispatchSemaphore(value: 0)
     Task.detached {
         _ = await lookup.result

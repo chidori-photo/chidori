@@ -216,5 +216,5 @@ Feature: Start and control indexing
 
   @ui
   Scenario: Shortcuts don't get in each other's way
-    Given the Library menu and the Item menu
+    Given the menus Library, Photo, Keywords, Edit and View
     Then no two of their items share a keyboard shortcut

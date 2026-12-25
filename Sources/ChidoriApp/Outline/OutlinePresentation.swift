@@ -294,6 +294,8 @@ struct OutlineMenuItem {
     let isEnabled: Bool
     var isChecked = false
     var image: NSImage?
+    /// The tooltip. An item that is off for a moment says there why.
+    var help: String?
     /// If there are any, the item opens a menu with them and does nothing itself.
     var submenu: [OutlineMenuItem] = []
     var action: @MainActor () -> Void = {}
@@ -312,6 +314,7 @@ private final class ClosureMenuItem: NSMenuItem {
         isEnabled = item.isEnabled
         state = item.isChecked ? .on : .off
         image = item.image
+        toolTip = item.help
         if !item.submenu.isEmpty {
             let menu = NSMenu()
             // Otherwise AppKit decides by itself which items are enabled.

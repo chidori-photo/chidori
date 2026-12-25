@@ -87,7 +87,7 @@ extension AppModel {
             showReadItems([], removing: folderContents?.loadedItems.loadedIDs(among: gone) ?? [])
             if selection.activeID != activeBefore {
                 placeChanges.noteActivePhoto(by: .app)
-                mediaActionRevision += 1
+                endMediaItemAction()
             }
             recordBrowserStateChange()
         }

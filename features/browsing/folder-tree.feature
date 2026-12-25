@@ -347,7 +347,7 @@ Feature: Explore folders before they are indexed
   @ui
   Scenario Outline: Index Folder does what is left to do
     Given a selected folder where <inside>
-    Then the menu offers <title>
+    Then the Library menu offers <title>
     And choosing it reads <what>
 
     Examples:
@@ -355,6 +355,24 @@ Feature: Explore folders before they are indexed
       | nothing is indexed                             | Index Folder   | everything inside               |
       | some folders are indexed and others are not    | Index Folder   | only the folders that are left  |
       | everything is indexed                          | Reindex Folder | everything inside again         |
+
+  @ui
+  Scenario Outline: A right-click offers Index Folder only if something is left to do
+    Given a folder where <inside>
+    When I right-click it
+    Then the menu <has it>
+
+    Examples:
+      | inside                                         | has it                                                    |
+      | nothing is indexed                             | starts with Index Folder                                  |
+      | a folder may have changed                      | starts with Index Folder                                  |
+      | everything is indexed                          | doesn't have it, and Reindex Folder is in the Library menu |
+
+  @ui
+  Scenario: Index Folder is off for a moment
+    Given indexing is running
+    When I right-click a folder that isn't indexed
+    Then Index Folder is gray, and its tooltip says why
 
   @ui
   Scenario: Indexing the root folder from the tree asks first
@@ -366,4 +384,63 @@ Feature: Explore folders before they are indexed
   @ui
   Scenario: A missing folder can't be indexed
     Given a missing folder is selected
-    Then Index Folder is disabled
+    Then Index Folder is disabled in the Library menu
+    And a right-click on the folder doesn't offer it
+
+  @ui
+  Scenario Outline: Reveal a folder in Finder
+    Given a folder in the tree, indexed or not
+    When I choose <item>
+    Then Finder shows the folder
+
+    Examples:
+      | item                                                         |
+      | Reveal in Finder in the menu that a right-click on it opens  |
+      | Reveal Folder in Finder in the Library menu                  |
+
+  @ui
+  Scenario Outline: Only one folder that is there can be revealed
+    Given I selected <folders>
+    Then a right-click on them doesn't offer Reveal in Finder
+    And Reveal Folder in Finder is disabled in the Library menu
+
+    Examples:
+      | folders          |
+      | a missing folder |
+      | two folders      |
+
+  @services @ui
+  Scenario Outline: A folder that can't be found isn't revealed
+    When I choose Reveal in Finder for a folder and <problem>
+    Then Finder isn't asked
+    And I read <message>, with the name of the folder
+
+    Examples:
+      | problem                                              | message                                    |
+      | the NAS doesn't answer when chidori looks for it     | the same as for a photo                    |
+      | the volume isn't mounted                             | the same as for a photo                    |
+      | the folder is no longer on the NAS                   | that the folder is no longer where it was  |
+
+  @ui
+  Scenario Outline: Revealing a folder ends when I go on
+    Given Reveal in Finder for a folder waits for the NAS
+    When I <go on>
+    Then the folder isn't shown later, and I see no error about it
+    And I can choose Reveal in Finder again at once
+
+    Examples:
+      | go on                |
+      | open another folder  |
+      | select another photo |
+
+  @ui
+  Scenario: A filter doesn't end revealing a folder
+    Given Reveal in Finder for a folder waits for the NAS
+    When I set a filter that hides the active photo
+    Then the folder is still shown once the NAS answers
+
+  @ui
+  Scenario: Command-R is about the photo, also in the folder tree
+    Given a photo and a folder are selected, and the folder tree has the keyboard
+    When I press Command-R
+    Then Finder shows the photo, as from anywhere else in the window
