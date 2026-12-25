@@ -1,5 +1,6 @@
-// Scenarios: "Marks are explained in words", "Rows fit the sidebar" and "The tree says where
-// indexing is without moving" in features/browsing/folder-tree.feature.
+// Scenarios: "Marks are explained in words", "A problem stands out, and the names stay in
+// place", "Rows fit the sidebar" and "The tree says where indexing is without moving" in
+// features/browsing/folder-tree.feature.
 import AppKit
 import Foundation
 import Testing
@@ -290,8 +291,13 @@ private func symbolName(of mark: FolderMark) -> String? {
     #expect(marks.map(\.text) == ["Not indexed", "Partly indexed", "Indexing", "Indexed"])
     #expect(reasons.map(\.text) == ["Missing", "Couldn't be read", "May have changed"])
 
-    // All reasons share the triangle.
-    #expect(Set((marks + reasons).map(symbolName)).count == marks.count + 1)
+    // Nothing is left to do in an indexed folder, so its row only says it in words.
+    #expect(symbolName(of: .indexed) == nil)
+    // A missing folder and one that couldn't be read share the triangle. One that may have
+    // changed isn't a problem.
+    #expect(symbolName(of: .needsALook(.missing)) == "exclamationmark.triangle")
+    #expect(symbolName(of: .needsALook(.unreadable)) == "exclamationmark.triangle")
+    #expect(Set((marks + reasons).map(symbolName)).count == marks.count + 2)
     // What waits looks like what is known of it, but says so.
     let waiting = FolderMark.Coverage.allCases.map { FolderMark.waiting($0) }
     #expect(waiting.map(symbolName) == [FolderMark.notIndexed, .partlyIndexed, .indexed].map(symbolName))
@@ -300,6 +306,8 @@ private func symbolName(of mark: FolderMark) -> String? {
     ])
     for mark in marks + reasons {
         #expect(mark.outlineMark.text == mark.text)
+    }
+    for mark in marks + reasons where mark != .indexed {
         let name = try #require(symbolName(of: mark), "\(mark.text)")
         #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil)
     }
@@ -326,9 +334,71 @@ private func symbolName(of mark: FolderMark) -> String? {
     #expect(cell.toolTip == "Indexing")
     #expect(cell.accessibilityLabel() == "Trips, Indexing")
 
+    cell.configure(title: "Trips", mark: FolderMark.indexed.outlineMark, detail: nil)
+    #expect(cell.symbolName == nil)
+    #expect(cell.toolTip == "Indexed")
+    #expect(cell.accessibilityLabel() == "Trips, Indexed")
+
     cell.configure(title: "Trips", detail: nil)
     #expect(cell.symbolName == nil)
     #expect(cell.toolTip == nil)
+}
+
+/// The pictures that a row shows: the folder before the name, and the mark after it if there
+/// is one.
+@MainActor
+private func pictures(in cell: OutlineRowCellView) -> [NSImageView] {
+    cell.layoutSubtreeIfNeeded()
+    return cell.subviews
+        .compactMap { $0 as? NSImageView }
+        .filter { !$0.isHidden && $0.image != nil }
+        .sorted { $0.frame.minX < $1.frame.minX }
+}
+
+@MainActor
+@Test func theNameStaysInPlaceAndTheMarkIsBehindIt() throws {
+    let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+    let title = try #require(cell.subviews.compactMap { $0 as? NSTextField }.first)
+    let name = String(repeating: "long name ", count: 10)
+    cell.configure(title: name, mark: FolderMark.indexed.outlineMark, detail: nil)
+    let folder = try #require(pictures(in: cell).first)
+    #expect(pictures(in: cell).count == 1, "only the folder")
+    #expect(folder.frame.maxX <= title.frame.minX)
+    let (start, end) = (title.frame.minX, title.frame.maxX)
+
+    for mark in [FolderMark.notIndexed, .partlyIndexed, .indexing, .needsALook(.mayHaveChanged), .needsALook(.missing)] {
+        cell.configure(title: name, mark: mark.outlineMark, detail: nil)
+        let shown = pictures(in: cell)
+        try #require(shown.count == 2, "\(mark.text)")
+        #expect(shown[0] === folder)
+        #expect(title.frame.minX == start, "\(mark.text)")
+        #expect(title.frame.maxX <= shown[1].frame.minX)
+        #expect(shown[1].frame.maxX <= cell.bounds.maxX)
+    }
+    // A name gets the room back once the folder is done.
+    cell.configure(title: name, mark: FolderMark.indexed.outlineMark, detail: nil)
+    #expect(pictures(in: cell).count == 1)
+    #expect(title.frame.maxX == end)
+}
+
+/// The colors of macOS adapt to light and dark, so comparing them is enough.
+@MainActor
+@Test func onlyAProblemIsAsDarkAsTheNames() throws {
+    let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+    func color(of mark: FolderMark) throws -> NSColor? {
+        cell.configure(title: "Trips", mark: mark.outlineMark, detail: nil)
+        return try #require(pictures(in: cell).last).contentTintColor
+    }
+    #expect(try color(of: .needsALook(.missing)) == .labelColor)
+    #expect(try color(of: .needsALook(.unreadable)) == .labelColor)
+    #expect(try color(of: .needsALook(.mayHaveChanged)) == nil)
+    #expect(try color(of: .notIndexed) == nil)
+
+    // A selected row with the keyboard has a strong color behind it.
+    cell.backgroundStyle = .emphasized
+    #expect(try color(of: .needsALook(.missing)) == .alternateSelectedControlTextColor)
+    cell.backgroundStyle = .normal
+    #expect(try #require(pictures(in: cell).last).contentTintColor == .labelColor)
 }
 
 @MainActor
@@ -414,17 +484,19 @@ func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bo
         cell.layoutSubtreeIfNeeded()
         // Where the parts of the row are in the pane.
         let frames = cell.subviews.map { $0.convert($0.bounds, to: controller.scrollView) }
-        let (markFrame, title, dot, label) = (frames[0], frames[1], frames[2], frames[3])
-        #expect(markFrame.minX >= 0)
-        #expect(markFrame.maxX <= title.minX)
-        #expect(title.maxX <= dot.minX)
+        try #require(frames.count == 5)
+        let (folder, title, markFrame, dot, label) = (frames[0], frames[1], frames[2], frames[3], frames[4])
+        #expect(folder.minX >= 0)
+        #expect(folder.maxX <= title.minX)
+        #expect(title.maxX <= markFrame.minX)
+        #expect(markFrame.maxX < dot.minX, "a gap keeps a triangle apart from the dot")
         // Symbols can have a margin that isn't part of their size.
-        let dotView = cell.subviews[2]
+        let dotView = cell.subviews[3]
         #expect(dotView.alignmentRect(forFrame: dotView.frame).size == CGSize(width: 8, height: 8))
         #expect(dot.maxX <= label.minX)
         #expect(label.maxX <= controller.scrollView.contentSize.width)
         // Color labels are never cut off, and enough of the name stays readable.
-        #expect(cell.subviews[3].frame.width >= cell.subviews[3].intrinsicContentSize.width)
+        #expect(cell.subviews[4].frame.width >= cell.subviews[4].intrinsicContentSize.width)
         #expect(title.width >= (alwaysShowsScrollBars ? 45 : 60), "\(title.width) points at depth \(row)")
     }
 }
