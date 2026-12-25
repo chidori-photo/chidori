@@ -80,6 +80,13 @@ Feature: Labels and keywords follow photos that I move soon
     Then each photo has its own label in its new place
 
   @services
+  Scenario: I open a folder while chidori follows photos that changed places
+    Given labeled photos that took each other's places
+    When I open a folder while a check looks for their old places
+    Then no label is on another photo
+    And after the next check each photo has its own label in its new place
+
+  @services
   Scenario Outline: A photo in a taken place never gets a label that may be of another one
     Given a photo that was moved away, and a labeled photo in another folder
     And <problem>

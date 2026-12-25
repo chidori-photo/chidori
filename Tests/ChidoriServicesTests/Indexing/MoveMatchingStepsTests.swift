@@ -7,20 +7,6 @@ import ChidoriDomain
 @testable import ChidoriPersistence
 
 extension MoveLibrary {
-    /// Another indexer for the same library that reads the catalog through `store`.
-    fileprivate func indexer(reading store: CountingStore, batchSize: Int) -> CatalogIndexer {
-        makeIndexer(
-            catalog: catalog,
-            fileSystem: nas,
-            decoder: nas,
-            connection: nas,
-            batchSize: batchSize,
-            contentHasher: nas,
-            clock: clock,
-            store: store
-        )
-    }
-
     /// Saves the fingerprints of new photos without comparing them, as after an
     /// earlier check that was interrupted.
     fileprivate func saveFingerprints(_ paths: String...) throws {

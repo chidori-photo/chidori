@@ -1,4 +1,5 @@
 // Covers photos that take each other's places in features/labeling/labels-and-moves.feature.
+import Synchronization
 import Testing
 import ChidoriDomain
 @testable import ChidoriServices
@@ -28,9 +29,9 @@ private func makeLibrary(originalSize: Int64, hasTwin: Bool = false) async throw
 
 /// Checks only the folder `New`, as after an index job. This matches just once, and the
 /// next check of the library can be a day away.
-private func checkNewPhotos(_ library: MoveLibrary) async throws {
+private func checkNewPhotos(_ library: MoveLibrary, with indexer: CatalogIndexer? = nil) async throws {
     var check = ScheduledRescan(newPhotosIn: [try library.folder("Library/New").id], since: 0)
-    try await library.indexer.rescanScheduledFolders(&check)
+    try await (indexer ?? library.indexer).rescanScheduledFolders(&check)
 }
 
 /// The size of the labeled photo comes before or after that of the photo whose place it
@@ -178,4 +179,138 @@ private func labelsFollowPhotosThatChangePlaces(_ rearrangement: Rearrangement, 
 
     #expect(try numbers.map { try library.items(path($0 - 1)).map(\.id) } == old.map { [$0] })
     #expect(try library.allItems().allSatisfy { !$0.isMissing && !$0.isProvisional })
+}
+
+/// Checks a chain of moves as above, but of photos that all have the size of `others` more.
+/// Returns how many items matching read from the catalog.
+private func itemsRead(forAChainOf length: Int, among others: Int) async throws -> Int {
+    let library = try MoveLibrary()
+    let nas = library.nas
+    nas.addFolders("Library/A", "Library/New")
+    func path(_ number: Int) -> String { number == 0 ? newPlace : "Library/A/\(number).jpg" }
+    let photos = Array(zip(1...length, "123456789"))
+    for (number, content) in photos {
+        nas.addFile(path(number), size: 200, modified: Int64(number) * 1_000, content: content)
+    }
+    for number in 0..<others { nas.addFile("Library/Other/\(number).jpg", size: 200, content: "f") }
+    try await library.indexEverything()
+    try await library.rescanAll()
+    for (number, _) in photos { try library.label(path(number)) }
+    let old = try photos.map { try library.item(path($0.0)).id }
+    for (number, _) in photos { nas.move(path(number), to: path(number - 1)) }
+
+    let store = CountingStore(base: library.catalog.database)
+    try await checkNewPhotos(library, with: library.indexer(reading: store))
+
+    #expect(try photos.map { try library.item(path($0.0 - 1)).id } == old)
+    return store.matchingReads.reduce(0) { sum, read in
+        if case .items(let count) = read { sum + count } else { sum }
+    }
+}
+
+/// Matching reads all photos of a size a few times. Each further step of a chain must read
+/// only the photos it leads to.
+@Test func followingAChainDoesNotReadOtherPhotosOfItsSizeAgain() async throws {
+    var costs: [Int] = []
+    for others in [10, 100] {
+        let short = try await itemsRead(forAChainOf: 1, among: others)
+        costs.append(try await itemsRead(forAChainOf: 8, among: others) - short)
+    }
+    #expect(costs[0] == costs[1])
+}
+
+/// Three taken places are found at once, and one of the photos there has copies that the
+/// catalog lists before its old place. Two items are read at a time.
+@Test func labelsFollowPhotosWithManyCopiesInSmallSteps() async throws {
+    let library = try MoveLibrary()
+    let nas = library.nas
+    nas.addFolders("Library/A", "Library/B", "Library/New")
+    let labels: [Label] = [.red, .blue, .green]
+    for (number, content) in zip(1...4, "4444") { nas.addFile("Library/A/copy\(number).jpg", size: 200, content: content) }
+    for (number, contents) in zip(1...3, zip("123", "456")) {
+        nas.addFile("Library/A/\(number).jpg", size: 200, modified: 2_000, content: contents.0)
+        nas.addFile("Library/B/\(number).jpg", size: 200, modified: 3_000, content: contents.1)
+    }
+    try await library.indexEverything()
+    try await library.rescanAll()
+    for number in 1...3 { try library.label("Library/B/\(number).jpg", labels[number - 1]) }
+    #expect(try library.item("Library/A/copy4.jpg").id < library.item("Library/B/1.jpg").id)
+    for number in 1...3 {
+        nas.move("Library/A/\(number).jpg", to: "Library/New/\(number).jpg")
+        nas.move("Library/B/\(number).jpg", to: "Library/A/\(number).jpg")
+    }
+
+    let store = CountingStore(base: library.catalog.database)
+    try await checkNewPhotos(library, with: library.indexer(reading: store, batchSize: 2))
+
+    #expect(try (1...3).map { try library.labels("Library/A/\($0).jpg") } == labels.map { [$0] })
+    #expect(try (1...4).allSatisfy { try library.labels("Library/A/copy\($0).jpg") == [nil] })
+    #expect(try library.allItems().allSatisfy { !$0.isMissing && !$0.isProvisional })
+    #expect(store.matchingReads.allSatisfy { if case .items(let count) = $0 { count <= 2 } else { true } })
+}
+
+/// Opening a folder ends matching after any of its reads, so some places may have been
+/// followed and others not. No label may be on another photo then, and the next check
+/// finds the rest. The opened folder is one of the circle, or another one.
+@Test(arguments: ["Library/b", "Library/Opened"])
+func openingAFolderWhilePhotosAreFollowedKeepsTheirLabels(opened: String) async throws {
+    let labels: [Character: Label] = ["a": .red, "b": .blue, "c": .green]
+    func path(_ letter: Character) -> String { "Library/\(letter)/photo.jpg" }
+    var number = 0
+    var wasOpened = true
+    while wasOpened {
+        number += 1
+        try #require(number < 100)
+        let library = try MoveLibrary()
+        let nas = library.nas
+        nas.addFolders("Library/a", "Library/b", "Library/c", "Library/Opened")
+        for (time, letter) in zip(Int64(1)..., "abc") {
+            nas.addFile(path(letter), size: 200, modified: time * 1_000, content: letter)
+        }
+        try await library.indexEverything()
+        try await library.rescanAll()
+        for (letter, label) in labels { try library.label(path(letter), label) }
+        let old = try labels.keys.map { (letter: $0, item: try library.item(path($0))) }
+        nas.move(path("a"), to: "Library/moving")
+        nas.move(path("c"), to: path("a"))
+        nas.move(path("b"), to: path("c"))
+        nas.move("Library/moving", to: path("b"))
+        // This finds the photo "c" there.
+        _ = try await library.rescan("Library/a", policy: .folderOpen)
+
+        let openedID = try library.folder(opened).id
+        let store = CountingStore(base: library.catalog.database)
+        let indexer = library.indexer(reading: store, batchSize: 2)
+        let opening = Mutex<Task<RescanReport, any Error>?>(nil)
+        let last = number
+        store.setAfterMatchingRead { _ in
+            guard store.matchingReads.count == last else { return }
+            // On the indexer's actor, as in `readsOfMatching`.
+            indexer.assumeIsolated { indexer in
+                let task = Task { try await indexer.rescanFolder(openedID, policy: .folderOpen) }
+                opening.withLock { $0 = task }
+            }
+        }
+        var rescan = ScheduledRescan()
+        do {
+            try await indexer.matchLeftovers(&rescan)
+        } catch is CancellationError {}
+        let task = opening.withLock { $0 }
+        _ = try await task?.value
+        wasOpened = task != nil
+
+        let labeled = try library.allItems().filter { $0.colorLabel != nil }
+        #expect(labeled.count == 3, "opened after read \(number)")
+        for item in labeled {
+            let first = old.first { $0.item.id == item.id }
+            #expect(item.contentFingerprint == first?.item.contentFingerprint, "opened after read \(number)")
+            #expect(item.colorLabel == first.flatMap { labels[$0.letter] }, "opened after read \(number)")
+        }
+        try await library.rescanAll()
+        for (from, to) in zip("abc", "bca") as Zip2Sequence<String, String> {
+            #expect(try library.labels(path(to)) == [labels[from]], "opened after read \(number)")
+        }
+        #expect(try library.allItems().allSatisfy { !$0.isMissing && !$0.isProvisional })
+    }
+    #expect(number > 8)
 }
