@@ -93,4 +93,7 @@ public protocol CatalogBackupSettingsStore: Sendable {
     /// Whether copies go to iCloud Drive as well, and when that last happened.
     func loadICloudCopies() -> ICloudCopyHistory
     func saveICloudCopies(_ history: ICloudCopyHistory)
+    /// Whether the catalog didn't pass its last check. False if nothing is saved.
+    func loadCatalogWasDamaged() -> Bool
+    func saveCatalogWasDamaged(_ wasDamaged: Bool)
 }

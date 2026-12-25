@@ -22,12 +22,14 @@ enum CatalogBackupText {
     /// The message above the photos about both places, or nil if nothing needs
     /// attention.
     static func notice(_ status: CatalogBackupStatus) -> String? {
-        joined(folderNotice(status), iCloudNotice(status.iCloud))
+        status.isCatalogDamaged ? damaged(status) : joined(folderNotice(status), iCloudNotice(status.iCloud))
     }
 
     /// Why the newest backup failed in either place, or nil if it didn't.
     static func failures(_ status: CatalogBackupStatus) -> String? {
-        joined(status.failure.map { failureText($0, status) }, status.iCloud.failure.map(iCloudFailureText))
+        status.isCatalogDamaged
+            ? damaged(status)
+            : joined(status.failure.map { failureText($0, status) }, status.iCloud.failure.map(iCloudFailureText))
     }
 
     private static func joined(_ texts: String?...) -> String? {
@@ -82,8 +84,48 @@ enum CatalogBackupText {
         case .catalogNotCopied:
             "The catalog couldn't be copied on this Mac. Reopen chidori, then try again."
         case .catalogDamaged:
-            "The catalog is damaged. Keep the earlier backups and restore the newest one."
+            damaged(status)
         }
+    }
+
+    // MARK: - Restoring
+
+    /// The steps are there and not in the app, because chidori has to be quit for them.
+    static let restoreSteps = URL(
+        string: "https://github.com/chidori-photo/chidori/blob/main/docs/RELEASING.md#restore-a-backup-from-the-nas"
+    )!
+
+    /// Said once for both places, because neither gets a backup of a damaged catalog.
+    static func damaged(_ status: CatalogBackupStatus) -> String {
+        let newest = [status.lastBackup, status.iCloud.lastCopy].compactMap(\.self).max()
+        return joined(
+            "The catalog is damaged. Restore the newest backup before you go on, because it won't have what you add now.",
+            newest.map { "chidori made it on \(dateText($0))." }
+        ) ?? ""
+    }
+
+    /// Why Finder doesn't show the newest backup, or may not, or nil if it does. In the past
+    /// tense, because it stays while the user mounts the volume.
+    static func notShown(_ newest: NewestBackup, _ status: CatalogBackupStatus) -> String? {
+        let iCloud = newest.mayMissICloudCopy
+            ? "iCloud Drive couldn't be read. A newer copy can be in its folder “Chidori Backups”." : nil
+        guard let problem = newest.folderProblem, let location = status.folder else {
+            return iCloud ?? (newest.path == nil ? "No backup was found." : nil)
+        }
+        let volume = "The volume “\(location.volumeIdentity.displayName)” with the backups"
+        let folder = "“\(folder(location))”"
+        let (reason, advice): (String, String?) = switch problem {
+        case .notConnected: ("\(volume) wasn't mounted.", "Mount it in Finder, then try again.")
+        case .tookTooLong: ("\(volume) didn't answer.", "Try again later.")
+        case .folderMissing: ("\(folder) wasn't there. It may have been renamed, moved or deleted.", nil)
+        case .noPermission: ("chidori has no permission to open \(folder).", "Open it in Finder yourself.")
+        default: ("\(folder) couldn't be read.", "Check it in Finder.")
+        }
+        guard newest.path != nil else {
+            return joined(reason, advice, iCloud)
+        }
+        return "\(reason) Finder shows the newest copy in iCloud Drive instead, but "
+            + (problem == .folderMissing ? "the folder" : "the volume") + " can have a newer one."
     }
 
     // MARK: - iCloud Drive
@@ -133,7 +175,7 @@ enum CatalogBackupText {
         case .macFull:
             "There isn't enough space on this Mac. Free some space, then try again."
         case .catalog(.catalogDamaged):
-            "The catalog is damaged. Keep the earlier backups and restore the newest one."
+            "The catalog is damaged."
         case .catalog:
             "The catalog couldn't be read on this Mac. Reopen chidori, then try again."
         case .failed:

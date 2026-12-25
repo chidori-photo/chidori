@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import ChidoriDomain
@@ -179,6 +180,15 @@ public final class AppModel {
     var isBackingUpCatalog = false
     /// The backup that is running, or else the last one that ran.
     @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
+    /// Why the user didn't see the newest backup in Finder, after asking for it.
+    var backupsNotShown: String?
+    /// Looking for it can take a while on a slow volume.
+    var isLookingForBackups = false
+    /// Shows a file in Finder. A variable, so that a test can take its place.
+    @ObservationIgnored var showFileInFinder: @MainActor (_ path: String) -> Void = { path in
+        // Without `isDirectory`, `URL` would look at the disk, which can be the NAS.
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path, isDirectory: false)])
+    }
     /// Why the folder that was just chosen can't be the backup folder.
     var backupFolderError: BackupFolderActionError?
     var labelError: LabelActionError?
