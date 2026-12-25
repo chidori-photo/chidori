@@ -544,8 +544,30 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.undo(change)
     }
 
-    func createSmartCollection(named name: CollectionName, rules: RuleTree) throws -> SmartCollection {
-        try base.createSmartCollection(named: name, rules: rules)
+    func createSmartCollection(
+        named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
+    ) throws -> SmartCollection {
+        try base.createSmartCollection(named: name, rules: rules, inFolder: folderID)
+    }
+
+    func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws {
+        try base.moveSmartCollection(id, toFolder: folderID)
+    }
+
+    func createCollectionFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionFolder {
+        try base.createCollectionFolder(named: name, inFolder: parentID)
+    }
+
+    func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws {
+        try base.renameCollectionFolder(id, to: name)
+    }
+
+    func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws {
+        try base.moveCollectionFolder(id, toFolder: parentID)
+    }
+
+    func deleteCollectionFolder(_ id: Int64, expecting size: CollectionFolderDeletionSize) throws {
+        try base.deleteCollectionFolder(id, expecting: size)
     }
 
     func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {
@@ -665,6 +687,14 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
 
     func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem] {
         recorded(try base.mediaItems(fileSize: fileSize, afterID: afterID, limit: limit))
+    }
+
+    func presentItems(
+        fileSize: Int64, fingerprints: [ContentFingerprint], afterID: Int64, limit: Int
+    ) throws -> [MediaItem] {
+        recorded(try base.presentItems(
+            fileSize: fileSize, fingerprints: fingerprints, afterID: afterID, limit: limit
+        ))
     }
 
     func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64? {

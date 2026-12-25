@@ -177,6 +177,36 @@ extension WindowTests {
         #expect(!second.expandsKeywording)
     }
 
+    @Test func openingAndClosingASectionLeavesThePhotosWhereTheyAre() async throws {
+        let (model, _) = try makeKeywordModel()
+        await model.readKeywordTree()
+        try model.select(["harbor.jpg"])
+        await model.addKeywords("Boats")
+        try model.select(["sunset.jpg"])
+        model.showsRightPanel = true
+        model.expandsKeywording = false
+        let app = await openApp(model)
+        defer { app.close() }
+        // Its message is above the photos.
+        model.addRecentKeyword(try #require(model.recentKeywords.first))
+        await model.newestChange?.value
+        try #require(model.keywordNotice != nil)
+        await app.settle()
+        let photos = try app.gridFrame()
+        let photo = try app.cellFrame(ofItem: 0)
+        let list = try app.panelList()
+        for number in 0..<3 {
+            for time in 1...2 {
+                let count = list.numberOfRows
+                try app.pressPanelTriangle(number)
+                await app.settle()
+                #expect(list.numberOfRows != count, "section \(number), \(time)")
+                #expect(try app.gridFrame() == photos, "section \(number), \(time)")
+                #expect(try app.cellFrame(ofItem: 0) == photo, "section \(number), \(time)")
+            }
+        }
+    }
+
     @Test func theSmallestWindowHasRoomForThePanel() async throws {
         let (model, _) = try makeKeywordModel()
         let app = await openApp(model, size: HostedApp.smallest)

@@ -8,6 +8,12 @@ public protocol SmartCollectionCatalog: Sendable {
     /// others, and can still be renamed, changed or deleted. One with a name that can't be
     /// read is in the list too, without a name.
     func smartCollections() throws -> [CollectionReference]
+    /// All collection folders and smart collections, as they are inside each other. It also
+    /// says how much deleting a folder deletes (`CollectionTree.deletionSize(of:)`).
+    ///
+    /// - Throws: `CatalogError.invalidCollectionTree` if folders contain each other, which only
+    ///   a damaged catalog can have, and `storageFailure`.
+    func collectionTree() throws -> CollectionTree
     /// One smart collection with its rules. Keywords and folders that these name may be
     /// gone by now.
     ///

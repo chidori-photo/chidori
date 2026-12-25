@@ -12,26 +12,80 @@ extension FakeCatalog: SmartCollectionCatalog {
         return collection
     }
 
-    func createSmartCollection(named name: CollectionName, rules: RuleTree) throws -> SmartCollection {
+    func createSmartCollection(
+        named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
+    ) throws -> SmartCollection {
         try requireTargets(of: rules)
-        let collection = SmartCollection(id: nextSmartCollectionID, name: name, rules: rules)
+        try collectionTree().checkNew(name, inFolder: folderID)
+        let collection = SmartCollection(id: nextSmartCollectionID, folderID: folderID, name: name, rules: rules)
         nextSmartCollectionID += 1
         storedSmartCollections[collection.id] = collection
         return collection
     }
 
+    func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws {
+        let collection = try smartCollection(id: id)
+        try collectionTree().checkMove(of: .collection(collection.reference), toFolder: folderID)
+        storedSmartCollections[id] = SmartCollection(
+            id: id, folderID: folderID, name: collection.name, rules: collection.rules)
+    }
+
+    func createCollectionFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionFolder {
+        try collectionTree().checkNew(name, inFolder: parentID)
+        let folder = CollectionFolder(id: nextCollectionFolderID, parentID: parentID, name: name)
+        nextCollectionFolderID += 1
+        storedCollectionFolders[folder.id] = folder
+        return folder
+    }
+
+    func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws {
+        let tree = try collectionTree()
+        let folder = try tree.folder(id: id)
+        try tree.checkRename(of: .folder(folder), to: name)
+        storedCollectionFolders[id] = CollectionFolder(id: id, parentID: folder.parentID, name: name)
+    }
+
+    func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws {
+        let tree = try collectionTree()
+        let folder = try tree.folder(id: id)
+        try tree.checkMove(of: .folder(folder), toFolder: parentID)
+        storedCollectionFolders[id] = CollectionFolder(id: id, parentID: parentID, name: folder.name)
+    }
+
+    func deleteCollectionFolder(_ id: Int64, expecting size: CollectionFolderDeletionSize) throws {
+        let uses = CollectionUses(storedSmartCollections.mapValues(\.rules.usedCollectionIDs))
+        let order = try collectionTree().deletionOrder(of: id, expecting: size, uses: uses)
+        for id in order.collectionIDs { storedSmartCollections[id] = nil }
+        for id in order.folderIDs { storedCollectionFolders[id] = nil }
+    }
+
+    func collectionTree() throws -> CollectionTree {
+        let folders = storedCollectionFolders.values.sorted { $0.id < $1.id }
+        let collections = try smartCollections()
+        var comparedNames: [CollectionEntry: String] = [:]
+        for folder in folders {
+            comparedNames[.folder(folder)] = folder.name?.canonicalText ?? unreadableFolderNames[folder.id]
+        }
+        for collection in collections { comparedNames[.collection(collection)] = collection.name?.canonicalText }
+        return try CollectionTree(folders: folders, collections: collections, comparedNames: comparedNames)
+    }
+
     func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {
-        storedSmartCollections[id] = SmartCollection(id: id, name: name, rules: try smartCollection(id: id).rules)
+        let collection = try smartCollection(id: id)
+        try collectionTree().checkRename(of: .collection(collection.reference), to: name)
+        storedSmartCollections[id] = SmartCollection(
+            id: id, folderID: collection.folderID, name: name, rules: collection.rules)
     }
 
     func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws {
-        let name = try smartCollection(id: id).name
+        let collection = try smartCollection(id: id)
         try requireTargets(of: rules)
         let uses = CollectionUses(storedSmartCollections.mapValues(\.rules.usedCollectionIDs))
         if let loop = uses.loop(from: id, using: rules.usedCollectionIDs) {
             throw CatalogError.smartCollectionLoop(try loop.map { try smartCollection(id: $0).reference })
         }
-        storedSmartCollections[id] = SmartCollection(id: id, name: name, rules: rules)
+        storedSmartCollections[id] = SmartCollection(
+            id: id, folderID: collection.folderID, name: collection.name, rules: rules)
     }
 
     func deleteSmartCollection(_ id: Int64) throws {

@@ -25,6 +25,7 @@ extension WindowTests {
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
     func theThreeKindsOfKeywordsDifferWithoutReadingThem(appearance: NSAppearance.Name) async throws {
         let model = try await makeModel()
+        model.chooseKeyword(.existing(try model.keywordID("Family")))
         model.keywordEntry.text = "boa"
         let drawn = try await draw(model, appearance)
         defer { drawn.close() }
@@ -155,6 +156,41 @@ extension WindowTests {
             let half = NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height / 2)
             #expect(firstLetter(half.offsetBy(dx: 0, dy: half.height)) > 0.7 * firstLetter(half), "\(row)")
         }
+    }
+
+    /// The one that all photos have is marked, and as easy to read and in the same place as before.
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func aRecentKeywordThatAllPhotosHaveHasACheckMark(appearance: NSAppearance.Name) async throws {
+        let model = try await makeModel()
+        // Each a little longer, from one that surely has room on one line to one that hasn't.
+        // Some in between have it only if the mark doesn't keep its own.
+        let places = (0..<8).map { "Places > Coast > Lighthou" + String(repeating: "i", count: 2 * $0) }
+        try model.select(["beach.jpg"])
+        await model.addKeywords(places.joined(separator: ", "))
+        try model.select(["beach.jpg", "sunset.jpg"])
+        await model.readKeywords(of: model.itemsForKeywords)
+        func look() async throws -> (heights: [CGFloat], mark: Double, contrast: Double) {
+            let drawn = try await DrawnView(RightPanel(model: model), width: RightPanel.width, height: 1_600, appearance)
+            defer { drawn.close() }
+            let row = try drawn.frameInPanel("Add Boats")
+            // Between the name and the key.
+            let middle = NSRect(x: row.midX, y: row.minY, width: row.maxX - 27 - row.midX, height: row.height)
+            return (
+                try places.map { try drawn.frameInPanel("Add \($0)").height },
+                Double(drawn.text(in: middle).pixels), drawn.contrast(in: row)
+            )
+        }
+        let before = try await look()
+        #expect(before.mark == 0)
+        #expect(before.contrast >= 4.5)
+        // Otherwise, the names don't show below whether the mark keeps its room.
+        try #require(before.heights.contains { $0 < 30 } && before.heights.contains { $0 > 30 })
+        try model.select(["beach.jpg"])
+        await model.readKeywords(of: model.itemsForKeywords)
+        let after = try await look()
+        #expect(after.mark > 0)
+        #expect(after.contrast >= 4.5)
+        #expect(after.heights == before.heights)
     }
 
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])

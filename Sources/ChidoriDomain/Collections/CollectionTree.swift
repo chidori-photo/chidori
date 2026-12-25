@@ -1,0 +1,223 @@
+/// A folder for smart collections and for other such folders. It never holds photos, and
+/// rules never name it (decision 0023, section 7).
+public struct CollectionFolder: Hashable, Sendable {
+    public let id: Int64
+    /// The folder it is in, or nil at the top level.
+    public let parentID: Int64?
+    /// Nil if the stored name can't be read, as in `CollectionReference`.
+    public let name: CollectionName?
+
+    public init(id: Int64, parentID: Int64?, name: CollectionName?) {
+        self.id = id
+        self.parentID = parentID
+        self.name = name
+    }
+}
+
+/// What can be in a collection folder. A folder and a collection can have the same ID, so an
+/// ID alone doesn't say which one is meant.
+public enum CollectionEntry: Hashable, Sendable {
+    case folder(CollectionFolder)
+    case collection(CollectionReference)
+
+    public var name: CollectionName? {
+        switch self {
+        case .folder(let folder): folder.name
+        case .collection(let collection): collection.name
+        }
+    }
+
+    /// The folder it is in, or nil at the top level.
+    public var folderID: Int64? {
+        switch self {
+        case .folder(let folder): folder.parentID
+        case .collection(let collection): collection.folderID
+        }
+    }
+}
+
+/// How much deleting a collection folder deletes, for asking the user first.
+public struct CollectionFolderDeletionSize: Hashable, Sendable {
+    /// The folder and all that are nested in it.
+    public let folderCount: Int
+    /// The collections in any of them.
+    public let collectionCount: Int
+
+    public init(folderCount: Int, collectionCount: Int) {
+        self.folderCount = folderCount
+        self.collectionCount = collectionCount
+    }
+}
+
+/// All collection folders, nested without loops, and which collections are in them (domain
+/// invariant D20).
+///
+/// It is built from what the catalog has, and answers whether a change fits. Reading the few
+/// folders and collections again for each change is fast, so every rule about names and places
+/// is only here.
+///
+/// Equal names are refused when something changes, not when the tree is built: otherwise a
+/// name that something else wrote into the catalog would hide all other collections.
+public struct CollectionTree: Equatable, Sendable {
+    /// Each one after the folder it is in.
+    public let folders: [CollectionFolder]
+    public let collections: [CollectionReference]
+    /// The name of each entry as it is compared. One that isn't here takes no name.
+    private let comparedNames: [CollectionEntry: String]
+
+    /// A tree in which every name is compared as it is now.
+    ///
+    /// - Throws: As the other one.
+    public init(folders: [CollectionFolder], collections: [CollectionReference]) throws {
+        let entries = folders.map(CollectionEntry.folder) + collections.map(CollectionEntry.collection)
+        let comparedNames = entries.compactMap { entry in entry.name.map { (entry, $0.canonicalText) } }
+        try self.init(
+            folders: folders, collections: collections,
+            // Equal entries have equal names. The other `init` refuses them.
+            comparedNames: Dictionary(comparedNames) { first, _ in first })
+    }
+
+    /// - Parameter comparedNames: `CollectionName.canonicalText` of each entry, as the catalog
+    ///   stored it. Only this decides which names are taken, because SQLite compares it too.
+    ///   If something else changed a name, so that it can't be read, its entry still takes the
+    ///   one it had.
+    /// - Throws: `CatalogError.invalidCollectionTree` if a folder is inside itself, two have
+    ///   the same ID, or something is in a folder that isn't there.
+    public init(
+        folders: [CollectionFolder], collections: [CollectionReference], comparedNames: [CollectionEntry: String]
+    ) throws {
+        let nested = Dictionary(grouping: folders, by: \.parentID)
+        // Goes down from the top level. A loop, and what is inside it, is never reached.
+        var reached = nested[nil] ?? []
+        var next = 0
+        while next < reached.count {
+            reached += nested[reached[next].id] ?? []
+            next += 1
+            // Two folders with one ID would each count what is in it.
+            guard reached.count <= folders.count else { throw CatalogError.invalidCollectionTree }
+        }
+        let ids = Set(reached.map(\.id))
+        guard ids.count == folders.count,
+              collections.allSatisfy({ $0.folderID.map(ids.contains) ?? true })
+        else { throw CatalogError.invalidCollectionTree }
+        self.folders = reached
+        self.collections = collections
+        self.comparedNames = comparedNames
+    }
+
+    /// - Throws: `CatalogError.collectionFolderNotFound`.
+    public func folder(id: Int64) throws -> CollectionFolder {
+        guard let folder = folders.first(where: { $0.id == id }) else {
+            throw CatalogError.collectionFolderNotFound(id)
+        }
+        return folder
+    }
+
+    /// - Throws: `CatalogError.smartCollectionNotFound`.
+    public func collection(id: Int64) throws -> CollectionReference {
+        guard let collection = collections.first(where: { $0.id == id }) else {
+            throw CatalogError.smartCollectionNotFound(id)
+        }
+        return collection
+    }
+
+    // MARK: Names and places
+
+    /// Checks that a new folder or collection can have this name in this folder, or at the top
+    /// level for nil.
+    ///
+    /// - Throws: `CatalogError.collectionNameTaken` or `collectionFolderNotFound`.
+    public func checkNew(_ name: CollectionName, inFolder folderID: Int64?) throws {
+        if let folderID { _ = try folder(id: folderID) }
+        try checkFree(name.canonicalText, inFolder: folderID, for: nil)
+    }
+
+    /// Checks that a folder or collection of this tree can have another name. Another spelling
+    /// of its own is fine.
+    ///
+    /// - Throws: `CatalogError.collectionNameTaken`.
+    public func checkRename(of entry: CollectionEntry, to name: CollectionName) throws {
+        try checkFree(name.canonicalText, inFolder: entry.folderID, for: entry)
+    }
+
+    /// Checks that a folder or collection of this tree can go into this folder, or to the top
+    /// level for nil.
+    ///
+    /// - Throws: `CatalogError.collectionFolderInsideItself`, `collectionNameTaken` or
+    ///   `collectionFolderNotFound`.
+    public func checkMove(of entry: CollectionEntry, toFolder folderID: Int64?) throws {
+        if let folderID {
+            _ = try folder(id: folderID)
+            if case .folder(let moved) = entry, try branch(of: moved.id).contains(folderID) {
+                throw CatalogError.collectionFolderInsideItself(moved.id)
+            }
+        }
+        if let name = comparedNames[entry] { try checkFree(name, inFolder: folderID, for: entry) }
+    }
+
+    /// The one rule about names: everything directly in one folder has different ones, folders
+    /// and collections together. The same goes for the top level.
+    private func checkFree(_ comparedName: String, inFolder folderID: Int64?, for changed: CollectionEntry?) throws {
+        let entries = folders.lazy.map(CollectionEntry.folder) + collections.lazy.map(CollectionEntry.collection)
+        let other = entries.first {
+            $0.folderID == folderID && comparedNames[$0] == comparedName && $0 != changed
+        }
+        if let other { throw CatalogError.collectionNameTaken(by: other) }
+    }
+
+    // MARK: Deleting a folder
+
+    /// How much deleting a folder deletes, for asking the user first.
+    ///
+    /// - Throws: `CatalogError.collectionFolderNotFound`.
+    public func deletionSize(of folderID: Int64) throws -> CollectionFolderDeletionSize {
+        let folderIDs = try branch(of: folderID)
+        return CollectionFolderDeletionSize(
+            folderCount: folderIDs.count, collectionCount: collectionIDs(in: folderIDs).count)
+    }
+
+    /// What has to be deleted with a folder, first the collections and then the folders. Each
+    /// comes before what it needs: a collection before those that it uses, and a folder before
+    /// the one it is in.
+    ///
+    /// - Parameters:
+    ///   - size: What the user agreed to.
+    ///   - uses: Those of all collections.
+    /// - Throws: `CatalogError.smartCollectionInUse` with the collections outside that use one
+    ///   inside, `collectionFolderChanged` if the numbers are others by now, and
+    ///   `collectionFolderNotFound`.
+    public func deletionOrder(
+        of folderID: Int64, expecting size: CollectionFolderDeletionSize, uses: CollectionUses
+    ) throws -> (collectionIDs: [Int64], folderIDs: [Int64]) {
+        let folderIDs = try branch(of: folderID)
+        let collectionIDs = collectionIDs(in: folderIDs)
+        // First, because agreeing to other numbers wouldn't help.
+        let users = uses.users(of: collectionIDs)
+        guard users.isEmpty else {
+            throw CatalogError.smartCollectionInUse(by: collections.filter { users.contains($0.id) })
+        }
+        let current = CollectionFolderDeletionSize(folderCount: folderIDs.count, collectionCount: collectionIDs.count)
+        guard current == size else { throw CatalogError.collectionFolderChanged(current) }
+        // Only a damaged catalog has a loop.
+        guard let usedFirst = uses.order(of: collectionIDs) else { throw CatalogError.invalidStoredData }
+        return (usedFirst.reversed(), folderIDs.reversed())
+    }
+
+    /// The folder and all that are nested in it, each after the one it is in.
+    private func branch(of folderID: Int64) throws -> [Int64] {
+        var branch = [try folder(id: folderID).id]
+        var found = Set(branch)
+        // `folders` has the same order, so going through it once is enough.
+        for folder in folders {
+            guard let parentID = folder.parentID, found.contains(parentID) else { continue }
+            found.insert(folder.id)
+            branch.append(folder.id)
+        }
+        return branch
+    }
+
+    private func collectionIDs(in folderIDs: [Int64]) -> Set<Int64> {
+        let folderIDs = Set(folderIDs)
+        return Set(collections.filter { $0.folderID.map(folderIDs.contains) ?? false }.map(\.id))
+    }
+}
