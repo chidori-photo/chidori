@@ -77,3 +77,29 @@ func openWindowShowsTheThumbnailsOfTwinsInTheirNewPlaces(labeled: [String]) asyn
     let labels = names.map { folder.item(named: $0)?.colorLabel }
     #expect(labels == [labeled.count == 2 ? .red : nil, nil, nil, .red])
 }
+
+/// The two changed places before I labeled one, so nobody has noticed it. The large photo shows
+/// the file, and once that was read again, the grid does too.
+@MainActor
+@Test func labelingATwinShowsThePhotoThatIsReallyInItsPlace() async throws {
+    let names = ["b.jpg", "e.jpg"]
+    let files = SwappingFiles(["b.jpg": "b", "e.jpg": "e"])
+    let folder = try await LargeFolder(names: names, hasher: files, thumbnailGenerator: files)
+    defer { folder.remove() }
+    try await folder.refresh(.scheduled)
+    try await folder.scrollThroughFolder()
+    let item = try #require(folder.item(named: "b.jpg"))
+    let other = try #require(folder.item(named: "e.jpg"))
+    let pictures = [folder.thumbnail(of: item.id), folder.thumbnail(of: other.id)]
+    #expect(pictures[0] != pictures[1])
+    files.swap("b.jpg", "e.jpg")
+
+    folder.model.selectItem(item.id)
+    await folder.model.setSelectedItemLabel(.red)
+    await waitUntil { folder.item(item.id)?.contentFingerprint?.sha256.first == "e" }
+    // The cell asks for what is missing.
+    if let now = folder.item(item.id) { folder.model.requestThumbnail(for: now) }
+    await waitUntil { folder.thumbnail(of: item.id) == pictures[1] }
+    #expect(folder.model.selection.contains(item.id))
+    #expect(folder.item(named: "b.jpg")?.colorLabel == .red)
+}

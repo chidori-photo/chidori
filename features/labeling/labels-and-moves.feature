@@ -176,6 +176,53 @@ Feature: Labels and keywords follow photos that I move soon
     And a scheduled rescan runs
     Then the label is on the photo in its last place, and never on the twin
 
+  @services
+  Scenario Outline: I label a photo whose twin is in its place unnoticed
+    Given twins without a label or keywords that swapped their places
+    When I give the photo in one of the places <something>
+    And it is read right after that, or only by a later check
+    Then the photo that is really in that place has it, also after more checks
+    And the other one has nothing
+
+    Examples:
+      | something |
+      | a label   |
+      | a keyword |
+
+  @services
+  Scenario: I give more to a labeled photo whose twin is in its place unnoticed
+    Given a photo with a label and a keyword that swapped its place with a twin
+    When I give another label or keyword to the photo that I see in its old place
+    And a scheduled rescan runs
+    Then the first photo has the label and the keyword that I gave it, in its new place
+    And the photo that I saw has only what I gave it last
+
+  @services
+  Scenario: I undo what I gave to a twin
+    Given a photo in whose place I labeled its twin
+    When I undo changes from before and after that
+    Then no photo gets a label or keyword that I gave to the other one
+    And chidori says which photos it left out
+
+  @services
+  Scenario: Undo gives a label back to a photo and not to a place
+    Given a photo whose label I removed, and that swapped its place with a twin since
+    When I undo that and a scheduled rescan runs
+    Then the photo has its label in its new place
+
+  @services
+  Scenario: Only photos with twins are read once more
+    Given photos with fingerprints
+    When I give them labels or keywords
+    Then only those with a twin are read, once for each change
+
+  @ui
+  Scenario: The grid shows the twin that I labeled
+    Given a photo whose thumbnail I have seen, and that swapped its place with a twin unnoticed
+    When I label the photo in its old place
+    Then its thumbnail shows the twin, which is really there
+    And it stays selected
+
   @services @ui
   Scenario: Thumbnails of twins that changed places
     Given labeled twins whose thumbnails I have seen
