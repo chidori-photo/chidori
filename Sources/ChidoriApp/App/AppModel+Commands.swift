@@ -1,5 +1,6 @@
 import SwiftUI
 import ChidoriDomain
+import ChidoriServices
 
 /// One item of the Library menu.
 struct LibraryMenuItem {
@@ -171,22 +172,39 @@ extension AppModel {
         ]
     }
 
-    /// The menu that a right-click in the folder tree opens.
+    /// Whether the settings offer Back Up Now, and it isn't gray there. The Library menu
+    /// has it all the time.
+    var canBackUpCatalog: Bool {
+        let hasPlace = catalogBackupStatus?.hasPlace ?? hadBackupPlaceAtLaunch
+        // A backup of a damaged catalog fails.
+        let isDamaged = catalogBackupStatus?.isCatalogDamaged == true
+        return hasPlace && !isDamaged && !isBackingUpCatalog && hasLibrary
+    }
+
+    /// Back Up Now in the Library menu. Like the button in the settings, it lets VoiceOver
+    /// say the result.
+    func backUpCatalogFromMenu() async {
+        let noticeBefore = catalogBackupNotice
+        guard let result = await backUpCatalogNow() else {
+            return
+        }
+        // The window says a new message above the photos itself (`AppShellView`), and that
+        // has the reason for a failure too, though not always in the same words.
+        let isSaidByTheWindow = catalogBackupNotice != nil && catalogBackupNotice != noticeBefore
+        if result == CatalogBackupText.backedUp || !isSaidByTheWindow {
+            say(result)
+        }
+    }
+
+    /// The menu that a right-click in the folder tree opens. What can never apply to
+    /// these folders isn't in it, and what is off for a moment says why.
     func folderMenu(for folderIDs: [Int64]) -> [OutlineMenuItem] {
-        let action = folderList.indexAction(for: folderIDs)
         let labels = FolderLabelMenu(folders: folderList.known(folderIDs))
-        return [
-            OutlineMenuItem(
-                title: action?.folderTitle ?? "Index Folder",
-                isEnabled: action.map { canPerform(.start($0)) } ?? false
-            ) { [weak self] in
-                if let action {
-                    self?.perform(.start(action))
-                }
-            },
+        var items = [
             OutlineMenuItem(
                 title: labels.title,
                 isEnabled: canLabelFolders(labels),
+                help: isUpdatingLabel ? "Another color label is still being saved." : nil,
                 submenu: ColorLabelText.choices.map { label in
                     OutlineMenuItem(
                         title: ColorLabelText.labelText(for: label),
@@ -199,6 +217,37 @@ extension AppModel {
                 }
             ),
         ]
+        // Indexing the same again is only in the Library menu.
+        if let action = folderList.indexAction(for: folderIDs), action.indexesWhatIsLeft {
+            let canStart = canPerform(.start(action))
+            items.insert(
+                OutlineMenuItem(
+                    title: action.folderTitle, isEnabled: canStart, help: canStart ? nil : whyIndexingIsOff
+                ) { [weak self] in
+                    self?.perform(.start(action))
+                },
+                at: 0
+            )
+        }
+        if let folder = folderToReveal(among: folderIDs) {
+            items.append(OutlineMenuItem(
+                title: "Reveal in Finder", isEnabled: whyRevealingIsOff == nil, help: whyRevealingIsOff
+            ) { [weak self] in
+                Task { await self?.revealFolder(folder.id) }
+            })
+        }
+        return items
+    }
+
+    /// Why no folder can be indexed now.
+    private var whyIndexingIsOff: String {
+        if currentSnapshot?.volumeStatus?.availability == .unavailable {
+            return IndexingActionError.volumeUnavailable.userMessage
+        }
+        if currentSnapshot?.coverage?.hasUserJob == true, !isIndexing {
+            return "Indexing is paused. Resume or abandon it in the Library menu first."
+        }
+        return IndexingActionError.busy.userMessage
     }
 
     /// The color label of the folders selected in the tree, for the Library menu.
@@ -223,6 +272,11 @@ extension AppModel {
     }
 }
 
+extension CatalogBackupStatus {
+    /// Whether there is somewhere to back up: a folder on the NAS or iCloud Drive.
+    var hasPlace: Bool { folder != nil || iCloud.isOn }
+}
+
 /// A menu that sets the color label of one or several folders.
 struct FolderLabelMenu: Equatable {
     let folderIDs: [Int64]
@@ -234,8 +288,14 @@ struct FolderLabelMenu: Equatable {
         labels = Set(folders.map(\.colorLabel))
     }
 
+    /// The title in the context menu of the folders.
     var title: String {
-        folderIDs.count > 1 ? "Color Label for \(folderIDs.count) Folders" : "Folder Color Label"
+        folderIDs.count > 1 ? "Color Label for \(folderIDs.count) Folders" : "Color Label"
+    }
+
+    /// The title in the Library menu, where nothing else says that it is about folders.
+    var menuBarTitle: String {
+        folderIDs.count > 1 ? title : "Folder Color Label"
     }
 
     /// Whether all the folders have this label.

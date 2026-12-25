@@ -29,7 +29,7 @@ private struct Tree {
         controller.menuItems = { [log] ids in
             [
                 OutlineMenuItem(title: "Index \(ids)", isEnabled: true) { log.actions.append(ids) },
-                OutlineMenuItem(title: "Off", isEnabled: false) {},
+                OutlineMenuItem(title: "Off", isEnabled: false, help: "Not now") {},
             ]
         }
     }
@@ -143,6 +143,7 @@ private struct Tree {
     #expect(try menu(on: 3).items.map(\.title) == ["Index [3]", "Off"])
     #expect(try menu(on: 6).items.map(\.title) == ["Index [5, 6]", "Off"])
     #expect(try menu(on: 6).items.map(\.isEnabled) == [true, false])
+    #expect(try menu(on: 6).items.map(\.toolTip) == [nil, "Not now"])
     #expect(tree.controller.selectedIDs == [5, 6])
 
     let chosen = try menu(on: 3)

@@ -181,6 +181,35 @@ extension HostedApp {
         window.firstResponder?.keyDown(with: event)
     }
 
+    /// Presses ⌘⌫ with a menu that was made before, and can be out of date like the menu bar.
+    func pressCommandDelete(with menu: NSMenu, in window: NSWindow? = nil) throws {
+        let window = window ?? self.window
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{7f}",
+            charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: Key.delete.code))
+        NSApplication.shared.setValue(event, forKey: "currentEvent")
+        defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
+        // By hand, because this kind of menu brings itself up to date when it is asked for a key.
+        // The menu bar uses an item that still has the key as it is.
+        if let index = menu.items.firstIndex(where: {
+            $0.isEnabled && $0.keyEquivalent == "\u{8}" && $0.keyEquivalentModifierMask == .command
+        }) {
+            menu.performActionForItem(at: index)
+        } else {
+            window.firstResponder?.keyDown(with: event)
+        }
+    }
+
+    /// Chooses an item of the Keywords menu as the mouse does, or the keys for the menu bar.
+    func chooseInKeywordMenu(_ title: String) throws {
+        let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
+        menu.update()
+        let index = menu.indexOfItem(withTitle: title)
+        try #require(index >= 0 && menu.items[index].isEnabled, "\(title)")
+        menu.performActionForItem(at: index)
+    }
+
     func pressPanelButton(_ name: String) throws {
         let button = try #require(panelElements().first {
             $0.value(forKey: "accessibilityLabel") as? String == name

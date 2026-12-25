@@ -498,7 +498,237 @@ func settingsOpenedBeforeTheCatalogFillInOnceItIsReady() async throws {
     #expect(window.spokenNames(.staticText).contains("The catalog couldn't be opened, so it isn't backed up."))
 }
 
+private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
+
+/// In both places, because each has buttons of its own.
+@MainActor
+@Test func aDamagedCatalogOffersRestoringInsteadOfAnotherBackup() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    let model = app.model
+    await model.start()
+    let window = OffscreenWindow(VStack {
+        CatalogBackupNoticeButtons(model: model)
+        CatalogBackupSettingsView(model: model)
+    })
+    defer { window.close() }
+    await model.refreshCatalogBackupStatus()
+    await waitUntil { window.spokenNames(.button).contains("Back Up Now") }
+    #expect(restoreButtons.allSatisfy { !window.spokenNames(.button).contains($0) })
+
+    var status = try #require(model.catalogBackupStatus)
+    for (failure, iCloudFailure) in [
+        (CatalogBackupError.catalogDamaged, nil), (nil, .catalog(.catalogDamaged)),
+        (.catalogDamaged, .catalog(.catalogDamaged)),
+        (.notConnected, nil),
+    ] as [(CatalogBackupError?, ICloudCopyError?)] {
+        status.isCatalogDamaged = true
+        status.failure = failure
+        status.iCloud = ICloudCopyStatus(isOn: iCloudFailure != nil, failure: iCloudFailure)
+        model.catalogBackupStatus = status
+        await waitUntil { window.spokenNames(.button).contains(restoreButtons[0]) }
+        let names = window.spokenNames(.button)
+        try #require(names.contains(restoreButtons[0]))
+        for name in restoreButtons {
+            #expect(names.filter { $0 == name }.count == 2, "\(name) in the message and in Settings")
+        }
+        #expect(!names.contains("Back Up Now"))
+        #expect(window.spokenNames(.staticText).filter { $0.contains("damaged") }.count == 1)
+    }
+}
+
+@MainActor
+@Test func finderShowsTheNewestBackupOrTheMessageSaysWhyNot() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    let model = app.model
+    await model.start()
+    var shown: [String] = []
+    model.showFileInFinder = { shown.append($0) }
+
+    await model.showBackups()
+    #expect(shown.isEmpty)
+    #expect(model.backupsNotShown == "No backup was found.")
+
+    #expect(await model.backUpCatalog())
+    model.catalogBackupStatus?.failure = .noPermission
+    #expect(model.catalogBackupNotice?.contains("No backup was found.") == false, "only a damaged catalog needs it")
+    model.catalogBackupStatus?.isCatalogDamaged = true
+    #expect(model.catalogBackupNotice?.contains("No backup was found.") == true)
+    await model.showBackups()
+    let backup = try #require(shown.first)
+    #expect(shown.count == 1)
+    #expect(backup.hasPrefix(app.directory.appendingPathComponent("backups/nested/chidori-").path))
+    #expect(FileManager.default.fileExists(atPath: backup))
+    #expect(model.backupsNotShown == nil, "that is over")
+    #expect(model.catalogBackupNotice?.contains("No backup was found.") == false)
+    #expect(!app.files.usedMainThread)
+
+    app.picker.backupFolder = URL(fileURLWithPath: "/nas/other", isDirectory: true)
+    model.backupsNotShown = "About the folder before."
+    await model.chooseBackupFolder()
+    #expect(model.backupsNotShown == nil)
+}
+
+@Test func aDamagedCatalogIsReportedOnceWithTheNewestBackup() throws {
+    let time = Date(timeIntervalSince1970: 1_800_000_000)
+    var status = CatalogBackupStatus(
+        folder: try backupFolder(), lastBackup: time - 86_400, isOverdue: true, failure: .catalogDamaged,
+        iCloud: ICloudCopyStatus(isOn: true, lastCopy: time, isOverdue: true, failure: .catalog(.catalogDamaged)),
+        isCatalogDamaged: true)
+    let newest = time.formatted(date: .abbreviated, time: .shortened)
+    let text = "The catalog is damaged. Restore the newest backup before you go on, because it won't have what you add now. chidori made it on \(newest)."
+    #expect(CatalogBackupText.notice(status) == text)
+    #expect(CatalogBackupText.failures(status) == text)
+    (status.lastBackup, status.iCloud.lastCopy) = (time, time - 86_400)
+    #expect(CatalogBackupText.notice(status) == text)
+
+    status.lastBackup = nil
+    status.iCloud = ICloudCopyStatus()
+    #expect(CatalogBackupText.notice(status)
+        == "The catalog is damaged. Restore the newest backup before you go on, because it won't have what you add now.")
+}
+
+@Test func theMessageSaysWhyTheBackupsAreNotShown() throws {
+    let status = CatalogBackupStatus(folder: try backupFolder(), isCatalogDamaged: true)
+    func text(_ problem: CatalogBackupError?, showsICloudCopy: Bool = false, missesICloud: Bool = false) -> String? {
+        CatalogBackupText.notShown(
+            NewestBackup(path: showsICloudCopy ? "/copy" : nil, folderProblem: problem, mayMissICloudCopy: missesICloud), status)
+    }
+    #expect(text(.notConnected) == "The volume “server/share” with the backups wasn't mounted. Mount it in Finder, then try again.")
+    #expect(text(.folderMissing)
+        == "“server/share/some/Folder” wasn't there. It may have been renamed, moved or deleted.")
+    #expect(text(.tookTooLong) == "The volume “server/share” with the backups didn't answer. Try again later.")
+    #expect(text(.noPermission) == "chidori has no permission to open “server/share/some/Folder”. Open it in Finder yourself.")
+    #expect(text(.nasFailed) == "“server/share/some/Folder” couldn't be read. Check it in Finder.")
+    #expect(text(nil) == "No backup was found.")
+    #expect(text(.notConnected, showsICloudCopy: true)
+        == "The volume “server/share” with the backups wasn't mounted. Finder shows the newest copy in iCloud Drive instead, but the volume can have a newer one.")
+    #expect(text(nil, showsICloudCopy: true) == nil)
+    let iCloud = "iCloud Drive couldn't be read. A newer copy can be in its folder “Chidori Backups”."
+    #expect(text(nil, missesICloud: true) == iCloud)
+    #expect(text(.tookTooLong, missesICloud: true)?.hasSuffix("Try again later. \(iCloud)") == true)
+}
+
+/// The app opens this page at one of its headings.
+@Test func theStepsForRestoringAreWhereTheButtonLeads() throws {
+    let steps = CatalogBackupText.restoreSteps
+    let heading = try #require(steps.fragment)
+    let file = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("docs/RELEASING.md")
+    #expect(steps.path.hasSuffix("/docs/RELEASING.md"))
+    let headings = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+        .filter { $0.hasPrefix("## ") }
+        .map { $0.dropFirst(3).lowercased().replacing(" ", with: "-") }
+    #expect(headings.contains(heading), "\(headings)")
+}
+
 #if DEBUG
+@MainActor
+private func isBackUpNowInMenuEnabled(_ model: AppModel) throws -> Bool {
+    let menu = NSHostingMenu(rootView: LibraryMenuItems(model: model))
+    menu.update()
+    return try #require(menu.items.first { $0.title == "Back Up Now" }).isEnabled
+}
+
+/// The settings show their button only with somewhere to back up. The menu's item is always
+/// there, and gray instead.
+@MainActor
+@Test func theMenuBacksUpExactlyWhenTheSettingsDo() throws {
+    let folder = CatalogBackupStatus(folder: PreviewFixtures.backupFolder)
+    let iCloud = CatalogBackupStatus(folder: nil, iCloud: ICloudCopyStatus(isOn: true))
+    let cases: [(status: CatalogBackupStatus?, isRunning: Bool, hasLibrary: Bool, isAvailable: Bool)] = [
+        (folder, false, true, true),
+        (iCloud, false, true, true),
+        (CatalogBackupStatus(folder: nil), false, true, false),
+        (folder, true, true, false),
+        (folder, false, false, false),
+        (CatalogBackupStatus(folder: PreviewFixtures.backupFolder, isCatalogDamaged: true), false, true, false),
+        (nil, false, true, false),
+    ]
+    for (index, given) in cases.enumerated() {
+        let model = PreviewFixtures.makeModel()
+        model.catalogBackupStatus = given.status
+        model.isBackingUpCatalog = given.isRunning
+        if !given.hasLibrary {
+            model.libraryState = .noRootFolder
+        }
+        let settings = OffscreenWindow(BackupSettings(model: model))
+        defer { settings.close() }
+        #expect((settings.isButtonEnabled("Back Up Now") ?? false) == given.isAvailable, "settings, case \(index)")
+        #expect(try isBackUpNowInMenuEnabled(model) == given.isAvailable, "menu, case \(index)")
+    }
+}
+
+/// The window reads the state of the backups only after a while, or when the settings open.
+@MainActor
+@Test(arguments: [true, false])
+func theMenuKnowsRightAfterLaunchWhetherThereIsABackupFolder(hasFolder: Bool) async throws {
+    let app = try BackupApp(hasFolder: hasFolder)
+    defer { app.remove() }
+    await app.model.start()
+    #expect(app.model.catalogBackupStatus == nil)
+    #expect(try isBackUpNowInMenuEnabled(app.model) == hasFolder)
+}
+
+extension WindowTests {
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    func backUpNowInTheMenuMakesABackupAndSaysSo(isOverdue: Bool) async throws {
+        let backups = try BackupApp()
+        defer { backups.remove() }
+        if isOverdue {
+            backups.settings.saveHistory(CatalogBackupHistory(lastBackup: Date(timeIntervalSince1970: 1_799_000_000)))
+        }
+        // Without the daily backup, which would come in between.
+        let model = AppModel(
+            openEnvironment: backups.model.openEnvironment, scheduledRescansEnabled: false,
+            catalogBackupLaunchDelay: .seconds(86_400)
+        )
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let app = await HostedApp(model)
+        defer { app.close() }
+        await waitUntil { model.isCatalogOpen }
+        _ = await announcements.said(in: app)
+
+        func backUp() async throws -> [String] {
+            let menu = NSHostingMenu(rootView: LibraryMenuItems(model: model))
+            menu.update()
+            let item = try #require(menu.items.first { $0.title == "Back Up Now" })
+            try #require(item.isEnabled)
+            #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
+            var said: [String] = []
+            await waitUntil {
+                said += announcements.said()
+                return !said.isEmpty
+            }
+            return await said + announcements.said(in: app)
+        }
+        if isOverdue {
+            // Then the message is about the last backup, with the same reason in other words.
+            backups.files.setFailure(.nasFull)
+            let said = try await backUp()
+            let notice = try #require(model.catalogBackupNotice)
+            #expect(notice.hasPrefix("The last backup of your catalog is from "))
+            #expect(notice.contains("There isn't enough space on the NAS."))
+            #expect(said == [notice])
+            return
+        }
+        #expect(try await backUp() == ["The catalog is backed up."])
+        #expect(backups.backupCount() == 1)
+
+        // The window also says the message above the photos when it comes. The second time
+        // it is there already, and only the result says that nothing changed.
+        backups.files.setFailure(.nasFull)
+        let failure = "The catalog couldn't be backed up. There isn't enough space on the NAS. Free some space, then try again."
+        for _ in 1...2 {
+            #expect(try await backUp() == [failure])
+            #expect(model.catalogBackupNotice == failure)
+        }
+    }
+}
+
 /// Both windows also offer the picker once, by the name that is on the button, so
 /// that "Click Choose Backup Folder" works with Voice Control.
 @MainActor
@@ -594,11 +824,14 @@ private func backupFolder() throws -> FolderLocation {
 
     store.saveFolder(try backupFolder())
     store.saveHistory(history)
+    #expect(!store.loadCatalogWasDamaged())
+    store.saveCatalogWasDamaged(true)
 
     let reopened = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
     #expect(try reopened.loadFolder() == backupFolder())
     #expect(reopened.loadFolder()?.relativePath.displayPath == "some/Folder")
     #expect(reopened.loadHistory() == history)
+    #expect(reopened.loadCatalogWasDamaged())
 }
 
 // MARK: - iCloud Drive

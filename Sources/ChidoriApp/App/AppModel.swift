@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import ChidoriDomain
@@ -172,9 +173,22 @@ public final class AppModel {
     private(set) var thumbnailCacheSettingsErrorSequence = 0
     /// Nil until it is known, and always in a development build.
     var catalogBackupStatus: CatalogBackupStatus?
+    /// Whether there was somewhere to back up when the catalog opened. The Library menu
+    /// needs that before `catalogBackupStatus` is known, a minute later. Setting that one
+    /// earlier would also show its message while the first photos appear.
+    var hadBackupPlaceAtLaunch = false
     var isBackingUpCatalog = false
     /// The backup that is running, or else the last one that ran.
     @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
+    /// Why the user didn't see the newest backup in Finder, after asking for it.
+    var backupsNotShown: String?
+    /// Looking for it can take a while on a slow volume.
+    var isLookingForBackups = false
+    /// Shows a file in Finder. A variable, so that a test can take its place.
+    @ObservationIgnored var showFileInFinder: @MainActor (_ path: String) -> Void = { path in
+        // Without `isDirectory`, `URL` would look at the disk, which can be the NAS.
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path, isDirectory: false)])
+    }
     /// Why the folder that was just chosen can't be the backup folder.
     var backupFolderError: BackupFolderActionError?
     var labelError: LabelActionError?
@@ -224,7 +238,7 @@ public final class AppModel {
     /// moment.
     var orderProgress: OrderProgress?
     var mediaActionError: MediaItemActionError?
-    /// The name of the photo or video that `mediaActionError` is about. Another
+    /// The name of the photo, video or folder that `mediaActionError` is about. Another
     /// one can be selected by now.
     var mediaActionErrorItemName: String?
     var mediaActionErrorSequence = 0
@@ -483,7 +497,7 @@ public final class AppModel {
     @ObservationIgnored var visibleItemIDsByView: [UUID: @MainActor () -> [Int64]] = [:]
     /// Changes when another photo becomes active, a folder is opened, or the library is
     /// refreshed or cleared, but not when only the other selected photos change. That ends a Reveal in Finder or Open
-    /// in External Player that still waits for the NAS, so that the next photo can have
+    /// in External Player that still waits for the NAS, so that the next photo or folder can have
     /// one at once.
     @ObservationIgnored var mediaActionRevision = 0 {
         didSet {
@@ -491,8 +505,10 @@ public final class AppModel {
             isPerformingMediaItemAction = false
         }
     }
-    /// Finds the file for the newest of these commands.
-    @ObservationIgnored var mediaActionLookup: Task<ResolvedMediaItemAction, any Error>?
+    /// Finds the file or folder for the newest of these commands.
+    @ObservationIgnored var mediaActionLookup: Task<MediaActionTarget, any Error>?
+    /// Whether the newest of these commands is about a folder.
+    @ObservationIgnored var isRevealingFolder = false
     var hasStarted = false
     /// How many bytes of decoded thumbnails to keep, for the grid, the filmstrip and Loupe
     /// view together.

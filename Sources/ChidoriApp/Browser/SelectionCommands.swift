@@ -29,47 +29,19 @@ struct SelectionMenuItems: View {
         }
         .keyboardShortcut("d", modifiers: .command)
         .disabled(model.selection.isEmpty)
-        Button("Select Only the Active Photo") {
+        Button("Select Only Active Photo") {
             model.selectItem(model.selectedItemID)
         }
         .keyboardShortcut("d", modifiers: [.command, .shift])
         .disabled(model.selection.count < 2)
-        // The others are never disabled. A menu takes its keys even then, so they
-        // couldn't be typed into a text field.
-        Button("Deselect the Active Photo") {
+        // Never disabled. A menu takes its keys even then, so a slash couldn't be typed
+        // into a text field.
+        Button("Deselect Active Photo") {
             Self.ifForPhotos {
                 model.selectedItemID.map(model.toggleItem)
             }
         }
         .keyboardShortcut("/", modifiers: [])
-        Divider()
-        Button("Previous Photo") {
-            step(forward: false)
-        }
-        .keyboardShortcut(.leftArrow, modifiers: [])
-        Button("Next Photo") {
-            step(forward: true)
-        }
-        .keyboardShortcut(.rightArrow, modifiers: [])
-        Button("First Photo") {
-            Self.ifForPhotos { model.selectFirstItem() }
-        }
-        .keyboardShortcut(.home, modifiers: [])
-        Button("Last Photo") {
-            Self.ifForPhotos { model.selectLastItem() }
-        }
-        .keyboardShortcut(.end, modifiers: [])
-    }
-
-    private func step(forward: Bool) {
-        Self.ifForPhotos {
-            // The grid scrolls no further than it has to if it moves by itself.
-            if model.loupe == nil, let grid = NSApp.currentEvent?.window?.firstResponder as? ThumbnailCollectionView {
-                forward ? grid.moveRight(nil) : grid.moveLeft(nil)
-            } else {
-                model.stepToPhoto(forward: forward)
-            }
-        }
     }
 
     /// Runs the action, unless its key was pressed while something other than the
@@ -108,13 +80,20 @@ struct SelectionMenuItems: View {
             // A key goes to the sheet if there is one, because that is a window too.
             // While a text field is edited, an `NSText` has the keyboard for it.
             guard let window = event.window, window === library, !(window.firstResponder is NSText) else {
-                if isCharacter, let focused = event.window?.firstResponder, focused !== event.window {
-                    focused.keyDown(with: event)
+                if isCharacter {
+                    handOn(event)
                 }
                 return
             }
         }
         action()
+    }
+
+    /// Gives a key that the menu took to whatever has the keyboard, as if no item had it.
+    static func handOn(_ event: NSEvent) {
+        if let focused = event.window?.firstResponder, focused !== event.window {
+            focused.keyDown(with: event)
+        }
     }
 
     /// Runs the action, unless its key was pressed in a sheet or another window than

@@ -147,6 +147,17 @@ Feature: The library window
       And if I selected several folders, all of them have it
 
     @ui
+    Scenario Outline: The name of a folder's label menu
+      Given I selected <folders>
+      Then its menu is called <in the context menu> in the context menu
+      And <in the Library menu> in the Library menu, where it could also be about photos
+
+      Examples:
+        | folders       | in the context menu         | in the Library menu         |
+        | one folder    | Color Label                 | Folder Color Label          |
+        | three folders | Color Label for 3 Folders   | Color Label for 3 Folders   |
+
+    @ui
     Scenario: Labeling several folders of which one is gone
       Given several selected folders, one of which is no longer in the catalog
       When I choose a color label
@@ -160,6 +171,18 @@ Feature: The library window
       Then the menu bar has everything that the toolbars offer
       And each shortcut does only one thing
       And a tooltip names a shortcut only if it does the same as the button
+
+    @ui
+    Scenario: The View menu starts with what I use most
+      When I open the View menu
+      Then it starts with Grid and Loupe
+      And after them come the items for going to another photo, those for which photos I see and how, those for the filter and those for the panels, with a line between these groups
+
+    @ui
+    Scenario: The Help menu
+      When I open the Help menu
+      Then I can search the menus there
+      And no item offers a help that chidori doesn't have
 
     @ui
     Scenario: Larger and smaller thumbnails

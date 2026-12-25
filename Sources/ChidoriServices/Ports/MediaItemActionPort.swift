@@ -6,15 +6,17 @@ public enum MediaItemBrowserAction: String, CaseIterable, Hashable, Sendable {
     case openVideoExternally
 }
 
-/// Typed failures for resolving or performing a media item action.
+/// Typed failures for resolving or performing an action for a media item or a folder.
 public enum MediaItemActionError: Error, Equatable, Hashable, Sendable {
     case itemNotFound(Int64)
     case itemMissing
     case unsupportedAction(MediaKind)
     case volumeUnavailable
-    /// The NAS didn't answer, so nobody knows whether the volume or the file is there.
+    /// The NAS didn't answer, so nobody knows whether the volume, file or folder is there.
     case timedOut
     case fileNotFound
+    /// The folder is gone from the catalog, marked as missing, or not on the NAS.
+    case folderNotFound
     case playerUnavailable
     case actionFailed
 }
@@ -32,14 +34,17 @@ public struct ResolvedMediaItemAction: Equatable, Sendable {
     }
 }
 
-/// Checks whether a resolved catalog path is still present on disk. The check can
-/// block on a stalled NAS, so call it through `NASReader`.
+/// Checks whether a resolved catalog path is still present on disk. The checks can
+/// block on a stalled NAS, so call them through `NASReader`.
 public protocol MediaItemFileProbing: Sendable {
     func isPresent(atPath path: String) throws -> Bool
+    func isFolderPresent(atPath path: String) throws -> Bool
 }
 
 /// Performs a resolved action through system UI on the main actor.
 @MainActor
 public protocol MediaItemActionPerforming: Sendable {
     func perform(_ target: ResolvedMediaItemAction) async throws
+    /// Shows a folder, selected, in Finder.
+    func revealFolder(atPath path: String) async throws
 }

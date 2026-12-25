@@ -374,7 +374,7 @@ extension WindowTests {
         #expect(model.mediaActionError == nil)
     }
 
-    /// The menus of the toolbars, the Item menu and the View menu share their items.
+    /// The menus of the toolbars, the Photo menu and the View menu share their items.
     /// `NSHostingMenu` makes the same menu of them that macOS shows.
     @Test func theMenusCheckWhatIsSetAndChangeIt() async throws {
         var chosen: [ChidoriDomain.Label?] = []
