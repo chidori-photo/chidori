@@ -162,7 +162,9 @@ public final class AppModel {
         didSet { placeChanges.notePhotos() }
     }
     var thumbnailCacheSettings: ThumbnailCacheSettings
+    /// Read when the settings open and after a change there. It isn't kept up to date otherwise.
     var thumbnailSpace = ThumbnailSpace.notRead
+    var isEmptyingThumbnailCache = false
     var thumbnailCacheSettingsError: ThumbnailCacheSettingsError? {
         didSet {
             if thumbnailCacheSettingsError != nil {

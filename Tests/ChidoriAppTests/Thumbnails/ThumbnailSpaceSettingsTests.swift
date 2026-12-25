@@ -171,11 +171,20 @@ extension WindowTests {
         #expect(texts.contains { $0.contains("photos, labels and keywords aren't touched") }, "\(texts)")
         #expect(Set(HostedSettings.buttons(of: question).map(\.title)).isSuperset(of: ["Cancel", "Empty Cache"]))
 
-        let press = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: question.windowNumber, context: nil, characters: key,
-            charactersIgnoringModifiers: key, isARepeat: false, keyCode: key == "\r" ? 36 : 53))
-        question.sendEvent(press)
+        func press(in window: NSWindow) throws {
+            // Through the app, as macOS sends the keys.
+            NSApplication.shared.sendEvent(try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: key == "\r" ? 36 : 53)))
+        }
+        if key != "\r" {
+            // In another window, the key isn't meant for the question.
+            try press(in: settings.window)
+            await settings.settle()
+            #expect(settings.window.attachedSheet === question)
+        }
+        try press(in: question)
         await waitUntil { settings.window.attachedSheet == nil }
         await settings.settle()
         #expect(app.files().count == 1)
@@ -223,6 +232,8 @@ extension WindowTests {
         defer { announcements.stop() }
 
         let emptying = try #require(app.model.emptyThumbnailCache())
+        #expect(app.model.thumbnailSpace == .removing)
+        #expect(app.model.emptyThumbnailCache() == nil, "it is on its way already")
         await emptying.value
         await settings.settle()
 

@@ -12,11 +12,6 @@ public struct SettingsView: View {
     public var body: some View {
         Form {
             ThumbnailCacheSettingsView(model: model)
-            if let problem = model.thumbnailCacheProblem {
-                Section {
-                    Text(problem)
-                }
-            }
             CatalogBackupSettingsView(model: model)
         }
         .formStyle(.grouped)
