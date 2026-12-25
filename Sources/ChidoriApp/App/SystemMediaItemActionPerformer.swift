@@ -55,11 +55,7 @@ struct SystemMediaItemActionPerformer: MediaItemActionPerforming {
         let url = URL(fileURLWithPath: target.absolutePath, isDirectory: false)
         switch target.action {
         case .revealInFinder:
-            do {
-                try await revealInFinder(url)
-            } catch {
-                throw MediaItemActionError.actionFailed
-            }
+            try await reveal(url)
         case .openVideoExternally:
             if let player = preferredVideoPlayer() {
                 do {
@@ -75,6 +71,20 @@ struct SystemMediaItemActionPerformer: MediaItemActionPerforming {
             } catch {
                 throw MediaItemActionError.playerUnavailable
             }
+        }
+    }
+
+    @MainActor
+    func revealFolder(atPath path: String) async throws {
+        try await reveal(URL(fileURLWithPath: path, isDirectory: true))
+    }
+
+    @MainActor
+    private func reveal(_ url: URL) async throws {
+        do {
+            try await revealInFinder(url)
+        } catch {
+            throw MediaItemActionError.actionFailed
         }
     }
 }

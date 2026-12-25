@@ -568,11 +568,17 @@ private struct PreviewMediaFileProbe: MediaItemFileProbing {
     func isPresent(atPath path: String) throws -> Bool {
         true
     }
+
+    func isFolderPresent(atPath path: String) throws -> Bool {
+        true
+    }
 }
 
 /// Preview-only performer: actions never open system windows or launch apps.
 @MainActor
 private final class PreviewMediaItemActionPerformer: MediaItemActionPerforming {
     func perform(_ target: ResolvedMediaItemAction) async throws {}
+
+    func revealFolder(atPath path: String) async throws {}
 }
 #endif

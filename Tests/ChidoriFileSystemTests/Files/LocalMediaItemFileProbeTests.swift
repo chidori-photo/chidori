@@ -1,10 +1,11 @@
-// Covers features/browsing/media-item-actions.feature.
+// Covers features/browsing/media-item-actions.feature and Reveal in Finder in
+// features/browsing/folder-tree.feature.
 import Foundation
 import Testing
 import ChidoriFileSystem
 import ChidoriServices
 
-@Test func localMediaItemFileProbeReportsOnlyRegularFilesPresent() throws {
+@Test func localMediaItemFileProbeTellsFilesFoldersAndMissingPathsApart() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-file-probe-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -23,10 +24,15 @@ import ChidoriServices
     #expect(try !probe.isPresent(atPath: folder.path))
     #expect(try !probe.isPresent(atPath: link.path))
     #expect(try !probe.isPresent(atPath: missing.path))
+    #expect(try [file, folder, link, missing].map { try probe.isFolderPresent(atPath: $0.path) }
+        == [false, true, false, false])
 
     // Other failures aren't reported as a missing file. They are typed, so that a
     // disconnect can be told apart.
     #expect(throws: FileSystemError.notDirectory) {
         try probe.isPresent(atPath: "/dev/null/child")
+    }
+    #expect(throws: FileSystemError.notDirectory) {
+        try probe.isFolderPresent(atPath: "/dev/null/child")
     }
 }
