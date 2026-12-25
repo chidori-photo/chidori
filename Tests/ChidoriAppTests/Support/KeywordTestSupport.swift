@@ -43,7 +43,7 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
         return try base.all()
     }
 
-    func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> [Int64: Int] {
+    func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> KeywordCounts {
         let (fails, gate) = lock.withLock {
             defer { self.gate = nil }
             return (self.fails, self.gate)
@@ -111,7 +111,7 @@ extension AppModel {
     func savedKeywords(ofItem id: Int64) throws -> [String] {
         let keywords = try #require(environment).photoKeywords
         let tree = try keywords.all()
-        return try keywords.counts(ofSelection: [id]).keys
+        return try keywords.counts(ofSelection: [id]).onAll.keys
             .map { tree.path(of: $0).map(\.name.text).joined(separator: " > ") }.sorted()
     }
 

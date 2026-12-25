@@ -595,8 +595,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             for box in changedTriangles where !box.isExpandable && expandedIDs.contains(box.id) {
                 awaitingExpansionIDs.insert(box.id)
             }
-            expandAwaiting(changedTriangles)
         }
+        // Also those that had a triangle before: the root folder could be expanded all
+        // along, but waits for its first subfolders.
+        expandAwaiting(triangles.map(\.box))
         if !update.changedNodes.isEmpty {
             refreshVisibleCells()
         }
@@ -758,10 +760,39 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         loadingTasks[id] = nil
         // An open triangle with nothing below it would look like an empty node.
         // Closing it also lets the user try again with one click.
-        if !succeeded, let box = boxesByID[id], box.children.isEmpty, box.isExpandable {
-            outlineView.collapseItem(box)
+        if !succeeded, let box = boxesByID[id], box.children.isEmpty {
+            close(box)
         }
         refreshVisibleCells()
+    }
+
+    /// Closes a box without children. Only a root still opens once it has some, unless the
+    /// user closed it.
+    private func close(_ box: OutlineNodeBox<ID>) {
+        let opensLater = box.parent == nil && expandedIDs.contains(box.id)
+        if let parent = box.parent, outlineView.row(forItem: box) < 0,
+           let index = parent.children.firstIndex(where: { $0 === box }) {
+            // Inside a collapsed box, AppKit can't collapse it and would expand it again
+            // together with that one. It only forgets that with a new box.
+            let node = OutlineNodeSnapshot(
+                id: box.id, title: box.title, mark: box.mark, detail: box.detail,
+                mayHaveChildren: box.mayHaveChildren, children: []
+            )
+            apply(OutlineUpdate.ChildChange(
+                parent: parent, removed: [index], inserted: [(index, node)]
+            ))
+            return
+        }
+        outlineView.collapseItem(box)
+        // `outlineViewItemDidCollapse` isn't called if AppKit didn't show it as expanded,
+        // for example because the tree was reloaded meanwhile.
+        if opensLater {
+            expandedIDs.insert(box.id)
+            awaitingExpansionIDs.insert(box.id)
+        } else {
+            expandedIDs.remove(box.id)
+            awaitingExpansionIDs.remove(box.id)
+        }
     }
 
     /// Gives up on everything `onExpand` is still looking for.

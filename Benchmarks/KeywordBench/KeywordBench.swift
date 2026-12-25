@@ -296,14 +296,14 @@ struct KeywordBench {
                 guard try keywords.add([choice], to: shown).photos.count == selectionSize else { throw WrongResult() }
             }
             let new = try keywords.add([choice], to: shown)
-            guard new.photos.isEmpty, let id = try keywords.counts(ofSelection: ids).max(by: { $0.value < $1.value })?.key
+            guard new.photos.isEmpty, let id = try keywords.counts(ofSelection: ids).onAll.max(by: { $0.value < $1.value })?.key
             else { throw WrongResult() }
             try measure("Remove it, \(name)", before: { _ = try keywords.add([.existing(id)], to: shown) }) {
                 guard try keywords.remove(id, from: shown).photos.count == selectionSize else { throw WrongResult() }
             }
             try measureUndo(catalog, keywordID: id, shown, name)
             try measure("Count the keywords, \(name)") {
-                guard try !keywords.counts(ofSelection: ids).isEmpty else { throw WrongResult() }
+                guard try !keywords.counts(ofSelection: ids).onAll.isEmpty else { throw WrongResult() }
             }
         }
         try measure("Load all \(keywordCount) keywords") { _ = try keywords.all() }

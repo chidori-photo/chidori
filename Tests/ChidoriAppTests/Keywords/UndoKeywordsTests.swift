@@ -85,10 +85,10 @@ extension WindowTests {
     model.confirmKeywords(question)
     // While it is being added, that is the change I mean.
     await model.takeBack(.undo).value
-    #expect(try folder.environment.photoKeywords.counts(ofSelection: ids).isEmpty)
+    #expect(try folder.environment.photoKeywords.counts(ofSelection: ids).onAll.isEmpty)
     #expect(await model.panel() == [])
     await model.takeBack(.redo).value
-    #expect(try folder.environment.photoKeywords.counts(ofSelection: ids).values.map { $0 } == [12])
+    #expect(try folder.environment.photoKeywords.counts(ofSelection: ids).onAll.values.map { $0 } == [12])
     #expect(await model.panel() == ["Boats"])
 }
 

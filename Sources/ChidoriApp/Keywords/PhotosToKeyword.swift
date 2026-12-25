@@ -91,6 +91,11 @@ struct PhotosToKeyword: Sendable {
         }
         return items
     }
+
+    /// How many of them can't get keywords, as far as the window knows.
+    @concurrent func countOfThoseWithoutKeywords() async -> Int {
+        await items().count { !$0.canGetKeywords }
+    }
 }
 
 extension AppModel {

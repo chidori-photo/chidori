@@ -8,6 +8,8 @@ import ChidoriServices
 /// general, only about its own.
 enum KeywordActionError: Error, Equatable, Sendable {
     case nothingSelected
+    /// Only unsupported files are selected.
+    case cantGetKeywords
     /// The Keyword List has no marks yet.
     case marksNotRead
     case itemMoved
@@ -41,6 +43,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
         switch self {
         case .nothingSelected:
             KeywordText.selectFirst
+        case .cantGetKeywords:
+            KeywordText.cantGetKeywords
         case .marksNotRead:
             "chidori was still reading the keywords of the selected photos. Try again."
         case .itemMoved:
@@ -90,6 +94,8 @@ struct KeywordsToConfirm {
     /// Without the keywords they are in.
     let names: [String]
     let photos: PhotosToKeyword
+    /// How many of them can't get a keyword that is added, as far as the window knows.
+    var otherCount = 0
     /// What the user typed for them.
     let text: KeywordEntry.Typed
     /// What the keywords were when the user typed them, and answered questions about them.
@@ -118,8 +124,8 @@ struct KeywordsToConfirm {
 
     var title: String {
         switch edit {
-        case .add: "Add \(KeywordText.list(names)) to \(KeywordText.photos(photos.count))?"
-        case .remove: "Remove \(KeywordText.list(names)) from \(KeywordText.photos(photos.count))?"
+        case .add: "Add \(KeywordText.list(names)) to \(KeywordText.photos(photos.count - otherCount))?"
+        case .remove: "Remove \(KeywordText.list(names)) from \(KeywordText.photos(photos.count, others: otherCount))?"
         }
     }
 
@@ -135,6 +141,7 @@ struct KeywordsToConfirm {
         case .add:
             moves.map { "This also moves \(KeywordText.move($0)). \(KeywordText.comesAlong($0.size)). " }.joined()
                 + "\(moves.isEmpty ? "They" : "The selected ones") keep the keywords they have now."
+                + (otherCount == 0 ? "" : " \(KeywordText.leftOut(otherCount, isDone: false)).")
         case .remove: "Their other keywords stay, and so does the keyword itself."
         }
     }
@@ -173,7 +180,7 @@ extension AppModel {
         if case .existing(let id) = gone.choice {
             if marksForSuggestions?.mark(of: id) == .onAll {
                 return hasOutdatedKeywords
-                    ? nil : KeywordText.alreadyThere([gone.path], on: itemsForKeywords.count) + "."
+                    ? nil : KeywordText.alreadyThere([gone.path], on: keywordPhotoCount) + "."
             }
             if keywordTree?.keyword(id: id) == nil {
                 return KeywordActionError.keywordNotFound.userMessage
@@ -185,7 +192,7 @@ extension AppModel {
     /// Takes over what the user typed. VoiceOver says how many suggestions there are and what
     /// the photos have already, but not after each letter.
     func typeKeywords(_ text: String) {
-        let photoCount = itemsForKeywords.count
+        let photoCount = keywordPhotoCount
         let before = keywordSuggestions.map { KeywordText.spoken($0, for: photoCount) }
         keywordEntry.text = text
         if let spoken = keywordSuggestions.map({ KeywordText.spoken($0, for: photoCount) }), spoken != before {
@@ -259,7 +266,7 @@ extension AppModel {
         } else if let entry = highlightedKeyword {
             if keywordEntry.isChoosing {
                 chooseKeyword(.existing(entry.id))
-            } else if entry.count < itemsForKeywords.count {
+            } else if entry.count < keywordPhotoCount {
                 changeSelectedKeyword(.add([.existing(entry.id)]))
             }
         } else if goneSuggestion != nil {
@@ -356,6 +363,8 @@ extension AppModel {
 
     /// The photos that the user means now, or nil after saying why there are none, or that
     /// one change still locks the next. A key has no other sign that it did nothing.
+    /// Whether they can get a keyword isn't asked here, because the window can be behind. The
+    /// catalog decides that when it saves the change.
     func takePhotosToKeyword() -> PhotosToKeyword? {
         guard canChangePhotosOrSayWhy() else {
             return nil
@@ -461,7 +470,7 @@ extension AppModel {
 
     /// With an empty field, the arrow keys go through the keywords of the selection.
     private func moveInSelectedKeywords(forward: Bool) -> Bool {
-        guard keywordEntry.text.isEmpty, let entries = shownKeywords?.entries, !entries.isEmpty else {
+        guard keywordEntry.text.isEmpty, let shown = shownKeywords, let entries = shown.entries, !entries.isEmpty else {
             return false
         }
         let id = highlightedKeyword?.id
@@ -472,7 +481,7 @@ extension AppModel {
         }
         let entry = entries[min(index, entries.count - 1)]
         keywordEntry.highlightedKeyword = (entry.id, itemsForKeywords)
-        announceKeywords(KeywordText.spoken(entry, of: itemsForKeywords.count))
+        announceKeywords(KeywordText.spoken(entry, in: shown))
         return true
     }
 
@@ -501,9 +510,18 @@ extension AppModel {
         questions: KeywordQuestions? = nil, chosen: ChosenKeyword? = nil
     ) async {
         let names = keywordNames(of: edit)
-        let change = KeywordsToConfirm(
+        var change = KeywordsToConfirm(
             edit: edit, names: names, photos: photos, text: text, questions: questions, chosen: chosen)
         if asksBeforeChanging(photos.count, hasUnseen: photos.hasUnseen) {
+            // Before the comparison below: other photos can be selected meanwhile.
+            change.otherCount = await photos.countOfThoseWithoutKeywords()
+            if case .add = edit, change.otherCount == photos.count
+                || cannotGetKeywords && photos.itemIDs == itemsForKeywords {
+                // As far as the window knows, there is nothing to ask. It can be behind, so the
+                // catalog decides, and after a refusal the window reads the files again.
+                await make(change)
+                return
+            }
             guard photos.itemIDs == selection.itemIDs else {
                 failToMake(change, .selectionChanged)
                 return
@@ -572,7 +590,8 @@ extension AppModel {
         let text = confirmed.moved
             + KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count)
         announceKeywords(text)
-        if !showsKeywording {
+        // The panel shows what the photos have, but not that some files were left out.
+        if !showsKeywording || change.leftOutCount > 0 {
             keywordNotice = "\(text)."
         }
         await filterAfterChange(.keywords)
@@ -619,6 +638,10 @@ extension AppModel {
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             await readRefusedItems(photos, known: items, using: environment)
             return .failure(photos.count == 1 ? .itemMoved : .itemsMoved)
+        } catch CatalogError.noItemCanGetKeywords {
+            // The window took one of them for a photo. Now it shows what they are.
+            await readRefusedItems(photos, known: items, using: environment)
+            return .failure(.cantGetKeywords)
         } catch is KeywordsChanged {
             keywordRevision += 1
             return .failure(.keywordsChanged)

@@ -11,20 +11,32 @@ struct SelectionKeywords: Equatable, Sendable {
         let names: [String]
         /// The same as `Italy > Rome`.
         let path: String
-        /// How many of the photos have it.
+        /// How many of the photos have it, out of `total`. 0 if it is only on files that can't
+        /// get keywords, beside photos that could.
         let count: Int
     }
 
     /// The photos these are the keywords of.
     let itemIDs: Set<Int64>
+    /// How many files among them can't get keywords.
+    let otherCount: Int
+    /// Whether any of them can.
+    let canAdd: Bool
     /// Sorted by path. Nil if the catalog couldn't be read.
     let entries: [Entry]?
 
-    init(itemIDs: Set<Int64>, counts: [Int64: Int], tree: KeywordTree) {
+    /// What "all" means: the photos and videos that can get keywords, so that adding one
+    /// always ends with all of them having it. Only if there are none, it is all files.
+    var total: Int { canAdd ? itemIDs.count - otherCount : itemIDs.count }
+
+    init(itemIDs: Set<Int64>, counts: KeywordCounts, tree: KeywordTree) {
         self.itemIDs = itemIDs
-        entries = counts.map { id, count in
+        otherCount = counts.otherCount
+        canAdd = !counts.noneCanGetKeywords
+        let counted = canAdd ? counts.onPhotos : counts.onOthers
+        entries = counts.onAll.keys.map { id in
             let names = tree.path(of: id).map(\.name.text)
-            return Entry(id: id, names: names, path: names.joined(separator: " > "), count: count)
+            return Entry(id: id, names: names, path: names.joined(separator: " > "), count: counted[id] ?? 0)
         }
         // `localizedStandardCompare` sorts names as Finder does.
         .sorted {
@@ -35,6 +47,8 @@ struct SelectionKeywords: Equatable, Sendable {
 
     init(notReadFor itemIDs: Set<Int64>) {
         self.itemIDs = itemIDs
+        otherCount = 0
+        canAdd = true
         entries = nil
     }
 }
@@ -57,6 +71,8 @@ enum KeywordText {
     static let noRecentKeywords = "Keywords you add appear here for the next photos."
     static let notRead = "Couldn't read the keywords."
     static let selectFirst = "Select a photo or video first."
+    /// Why the user can't add any. The same words wherever that is off.
+    static let cantGetKeywords = "Files that chidori can't show can't get keywords."
     static let fieldName = "Add Keywords"
     static let fieldHelp = "Separate keywords with commas. Italy > Rome puts Rome inside Italy."
     static let listFieldName = "Find Keywords"
@@ -68,6 +84,9 @@ enum KeywordText {
     static func photos(_ count: Int) -> String {
         count == 1 ? "1 photo or video" : "\(count.formatted()) photos and videos"
     }
+
+    /// - Parameter others: How many of them are unsupported files, which aren't photos or videos.
+    static func photos(_ count: Int, others: Int) -> String { others == 0 ? photos(count) : files(count) }
 
     static func quoted(_ names: [String]) -> String {
         names.map { "“\($0)”" }.formatted(.list(type: .and))
@@ -164,7 +183,30 @@ enum KeywordText {
     static let suggestionsChanged = "The suggestions have changed. Choose again."
 
     /// Stands above the keywords of several photos.
-    static func keywords(of photoCount: Int) -> String { "Keywords of \(photos(photoCount))" }
+    static func keywords(of shown: SelectionKeywords) -> String {
+        guard shown.canAdd else {
+            return "Keywords of \(files(shown.total))"
+        }
+        let others = switch shown.otherCount {
+        case 0: ""
+        case 1: ". 1 other file can't get any."
+        case let count: ". \(count.formatted()) other files can't get any."
+        }
+        return "Keywords of \(photos(shown.total))\(others)"
+    }
+
+    /// Unsupported files aren't photos or videos.
+    static func files(_ count: Int) -> String { count == 1 ? "1 file" : "\(count.formatted()) files" }
+
+    /// Says that a keyword doesn't reach the files that can't get any, as undo says what it
+    /// leaves out. Without the period at the end.
+    ///
+    /// - Parameter isDone: False in the question before.
+    static func leftOut(_ count: Int, isDone: Bool = true) -> String {
+        count == 1
+            ? "1 file \(isDone ? "was" : "is") left out, because chidori can't show it"
+            : "\(files(count)) \(isDone ? "were" : "are") left out, because chidori can't show them"
+    }
 
     /// What VoiceOver reads for a keyword to choose.
     static func spoken(_ option: KeywordOption) -> String {
@@ -239,34 +281,47 @@ enum KeywordText {
     }
 
     /// What VoiceOver says after a change.
+    ///
+    /// - Parameter count: How many files were selected.
     static func changed(_ names: [String], change: KeywordChange, of count: Int) -> String {
-        switch (change.kind, change.photos.count) {
-        case (.added, 0): alreadyThere(names, on: count)
+        let done = switch (change.kind, change.photos.count) {
+        case (.added, 0): alreadyThere(names, on: count - change.leftOutCount)
         case (.added, let changed): "Added \(list(names)) to \(photos(changed))"
         case (.removed, 0): "Nothing had \(list(names))"
-        case (.removed, let changed): "Removed \(list(names)) from \(photos(changed))"
+        case (.removed, let changed): "Removed \(list(names)) from \(photos(changed, others: change.otherCount))"
         }
+        return change.leftOutCount == 0 ? done : "\(done). \(leftOut(change.leftOutCount))"
     }
 
     static func remove(_ entry: SelectionKeywords.Entry) -> String { "Remove \(entry.path)" }
 
     static func complete(_ entry: SelectionKeywords.Entry, _ total: Int) -> String {
-        "Add \(entry.path) to All \(total.formatted())"
+        total == 1 ? "Add \(entry.path)" : "Add \(entry.path) to All \(total.formatted())"
     }
 
-    /// Beside a keyword, or nil if all have it.
+    /// With a keyword, or nil if all have it. The same as `spoken` says, in as few words as the
+    /// panel has room for.
     static func share(_ count: Int, of total: Int) -> String? {
-        count == total ? nil : "\(count.formatted()) of \(total.formatted())"
+        switch count {
+        case total: nil
+        // The line above calls the files that can't get any "other files".
+        case 0: "Only on other files"
+        default: "\(count.formatted()) of \(total.formatted())"
+        }
     }
 
     /// What VoiceOver reads for a keyword.
-    static func spoken(_ entry: SelectionKeywords.Entry, of total: Int) -> String {
+    static func spoken(_ entry: SelectionKeywords.Entry, in shown: SelectionKeywords) -> String {
+        let total = shown.total
+        guard entry.count > 0 else {
+            return "\(entry.path), only on files that chidori can't show"
+        }
         guard total > 1 else {
             return entry.path
         }
+        let all = "\(total.formatted()) \(shown.canAdd ? "photos and videos" : "files")"
         return entry.count == total
-            ? "\(entry.path), on all \(total.formatted()) photos and videos"
-            : "\(entry.path), on \(entry.count.formatted()) of \(total.formatted()) photos and videos"
+            ? "\(entry.path), on all \(all)" : "\(entry.path), on \(entry.count.formatted()) of \(all)"
     }
 }
 
@@ -281,6 +336,27 @@ extension AppModel {
     var shownKeywords: SelectionKeywords? {
         selectionKeywords.flatMap { $0.itemIDs == itemsForKeywords ? $0 : nil }
     }
+
+    /// How many photos "all" means for the keywords, as far as it is known.
+    var keywordPhotoCount: Int { shownKeywords?.total ?? itemsForKeywords.count }
+
+    /// Whether nothing that is selected can get keywords, as far as the window knows. That only
+    /// turns buttons and the field off. A key asks the catalog, which can know better by then.
+    var cannotGetKeywords: Bool {
+        // Only the panel reads the keywords again after a refresh, so they count while it is there.
+        if showsRightPanel, let shownKeywords, shownKeywords.entries != nil {
+            return !shownKeywords.canAdd
+        }
+        let itemIDs = itemsForKeywords
+        guard !itemIDs.isEmpty, let items = folderContents?.loadedItems else {
+            return false
+        }
+        // Ends at the first photo, or the first one that isn't loaded.
+        return itemIDs.allSatisfy { items[$0]?.canGetKeywords == false }
+    }
+
+    /// Whether the buttons that add keywords are enabled.
+    var enablesAddingKeywords: Bool { enablesPhotoChanges && !cannotGetKeywords }
 
     /// Reads the keywords of these photos, if the panel is still about them.
     ///
@@ -302,8 +378,8 @@ extension AppModel {
         let known = keywordTreeRevision == revision ? keywordTree : nil
         let read = Task.detached(priority: .userInitiated) {
             do {
-                let counts = counted.isEmpty ? [:] : try keywords.counts(ofSelection: counted)
-                if let known, counts.keys.allSatisfy({ known.keyword(id: $0) != nil }) {
+                let counts = counted.isEmpty ? KeywordCounts() : try keywords.counts(ofSelection: counted)
+                if let known, counts.onAll.keys.allSatisfy({ known.keyword(id: $0) != nil }) {
                     return KeywordRead(
                         shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: known), tree: nil, revision: revision)
                 }
@@ -349,18 +425,37 @@ extension AppModel {
     var rightPanelTitle: String { showsRightPanel ? "Hide Right Panel" : "Show Right Panel" }
 
     /// Gives the keyboard to the field for adding keywords, and shows it if it is hidden.
+    ///
+    /// If it is off, the keyboard stays where it is, because no key would do anything there. The
+    /// panel then reads the files again, and turns the field on if one can get keywords by now.
     func goToKeywordField() {
         keywordEntry.stopChoosing()
+        guard !cannotGetKeywords else {
+            openKeywording()
+            keywordRetries += 1
+            announceKeywords(KeywordText.cantGetKeywords)
+            return
+        }
         showKeywordField()
     }
 
     func showKeywordField() {
+        openKeywording()
+        keywordField.takeKeyboard()
+    }
+
+    private func openKeywording() {
         if !showsRightPanel {
             toggleRightPanel()
         }
         expandsKeywording = true
         keywordFieldRequest += 1
-        keywordField.takeKeyboard()
+    }
+
+    /// Once the field is off, the keys would do nothing in it.
+    func leaveKeywordFieldThatIsOff() {
+        panels?.focusPhotos()
+        announceKeywords(KeywordText.cantGetKeywords)
     }
 
     func toggleRightPanel() {

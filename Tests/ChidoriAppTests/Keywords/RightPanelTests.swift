@@ -32,7 +32,7 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
     try model.select(["beach.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     let before = KeywordRead(
-        shown: SelectionKeywords(itemIDs: model.itemsForKeywords, counts: [:], tree: try KeywordTree([])), tree: nil
+        shown: SelectionKeywords(itemIDs: model.itemsForKeywords, counts: KeywordCounts(), tree: try KeywordTree([])), tree: nil
     )
     model.showKeywords(before, from: Task { before })
     #expect(paths(model) == ["Family", "Italy > Rome"])
@@ -47,14 +47,18 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
     let (model, _) = try makeKeywordModel()
     try model.select(["beach.jpg", "sunset.jpg", "forest.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
-    let entries = try #require(model.shownKeywords?.entries)
+    let shown = try #require(model.shownKeywords)
+    let entries = try #require(shown.entries)
     #expect(entries.map(\.count) == [3, 1])
     #expect(entries.map { KeywordText.share($0.count, of: 3) } == [nil, "1 of 3"], "one line is about all of them")
-    #expect(entries.map { KeywordText.spoken($0, of: 3) }
+    #expect(entries.map { KeywordText.spoken($0, in: shown) }
         == ["Family, on all 3 photos and videos", "Italy > Rome, on 1 of 3 photos and videos"])
     // One photo needs no number.
     #expect(KeywordText.share(1, of: 1) == nil)
-    #expect(KeywordText.spoken(entries[0], of: 1) == "Family")
+    try model.select(["sunset.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    let one = try #require(model.shownKeywords)
+    #expect(one.entries?.map { KeywordText.spoken($0, in: one) } == ["Family"])
 }
 
 @MainActor
