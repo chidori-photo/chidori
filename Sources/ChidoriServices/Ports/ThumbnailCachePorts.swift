@@ -24,7 +24,9 @@ public protocol ThumbnailFileStore: Sendable {
   func readThumbnail(for key: ThumbnailKey) throws -> Data?
   /// Atomically writes JPEG bytes for an immutable key.
   func writeThumbnail(_ data: Data, for key: ThumbnailKey) throws
-  /// Removes one cached file; removing a missing entry is a no-op.
+  /// Removes one cached file. It follows no link on the way, and deletes a link in the file's
+  /// place, never what it leads to. A thumbnail counts as gone, without an error, if there is
+  /// none, or if a folder is in its place, which stays.
   func removeThumbnail(for key: ThumbnailKey) throws
 }
 
