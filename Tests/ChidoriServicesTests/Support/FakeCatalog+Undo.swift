@@ -40,6 +40,7 @@ extension FakeCatalog {
             )
         case .keywords(let change):
             let photos = change.photos.filter(hasSameFile)
+            var leftOutOthers = countOthers(change.photos) - countOthers(photos)
             let back = try change.deletedKeywords.map { deleted in
                 let parentID = deleted.parentID.flatMap { storedKeywords[$0]?.id }
                 let name = try deleted.name.firstFree { keywordID(named: $0, inside: parentID) != nil }
@@ -54,7 +55,10 @@ extension FakeCatalog {
                     change.kind == .removed ? storedKeywords[id] != nil
                         : !matches.broughtKeyword(id, toItem: item.id, after: change.matchCount)
                 }
-                if own.count < photo.keywordIDs.count { foreign += 1 }
+                if own.count < photo.keywordIDs.count {
+                    foreign += 1
+                    leftOutOthers += countOthers([photo])
+                }
                 let changed = own.filter { id in
                     change.kind == .added ? keywords.remove(id) != nil : keywords.insert(id).inserted
                 }
@@ -86,15 +90,22 @@ extension FakeCatalog {
             return UndoneChange(
                 change: .keywords(KeywordChange(
                     change.kind == .added ? .removed : .added, photos: restored,
-                    newKeywords: back, deletedKeywords: deleted, moves: moves, matchCount: matches.count
+                    newKeywords: back, deletedKeywords: deleted, moves: moves, matchCount: matches.count,
+                    otherCount: countOthers(restored)
                 )),
                 leftOutCount: change.photos.count - photos.count + foreign,
+                leftOutOtherCount: leftOutOthers,
                 newNames: zip(change.deletedKeywords, back).filter { $0.name != $1.name }.map {
                     KeywordRename(keywordID: $0.id, before: $0.name, after: $1.name)
                 },
                 notMoved: notMoved
             )
         }
+    }
+
+    /// How many of them can't get keywords.
+    func countOthers(_ photos: [KeywordChange.Photo]) -> Int {
+        photos.count { storedMediaItems[$0.itemID]?.canGetKeywords == false }
     }
 
     private func hasSameFile(_ photo: some ChangedPhoto) -> Bool {

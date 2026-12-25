@@ -534,6 +534,11 @@ public protocol CatalogWriter: Sendable {
     /// items or keywords, it does nothing, but refuses to move any
     /// (`CatalogError.invalidKeywordMoves`).
     ///
+    /// Items that can't get keywords (`MediaItem.canGetKeywords`), as they are in the catalog
+    /// now, are left out and counted. If no other is there, this throws
+    /// `CatalogError.noItemCanGetKeywords`, and no keyword is moved or created. Only this
+    /// asks for that: all other changes, undo and matches included, treat them like any item.
+    ///
     /// A keyword can't be moved to where another one has its name
     /// (`CatalogError.keywordNameTaken`), nor into itself or something inside it
     /// (`invalidKeywordTree`, also if something in there has its name). Nor can a new keyword

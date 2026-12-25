@@ -179,6 +179,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private(set) var keywordMoves = 0
     private(set) var keywordDepartures = 0
     private(set) var keywordRefusals = 0
+    /// Files that got no keyword because they couldn't be decoded.
+    private(set) var filesLeftOut = 0
     /// How many items got keywords from a new item that a match removed, although
     /// they had some already.
     private(set) var combinations = 0
@@ -914,7 +916,13 @@ private final class RandomLibrary: @unchecked Sendable {
                     keywords[keyword.id] = keyword
                     newestKeywordID = keyword.id
                 }
-                let expected = shown.filter { knownKeywords[$0.id, default: []].contains(id) != isAdded }
+                // What can't be decoded gets none, but can lose what it has.
+                let reached = shown.filter { !isAdded || canGetKeywords($0) }
+                filesLeftOut += change.leftOutCount
+                if change.leftOutCount != shown.count - reached.count {
+                    problem = "the change left out other files: \(change)"
+                }
+                let expected = reached.filter { knownKeywords[$0.id, default: []].contains(id) != isAdded }
                 if Set(change.photos.map(\.itemID)) != Set(expected.map(\.id)) {
                     problem = "the change says that it did something else: \(change)"
                 }
@@ -935,6 +943,14 @@ private final class RandomLibrary: @unchecked Sendable {
                 }
                 look()
                 return
+            } catch CatalogError.noItemCanGetKeywords {
+                steps.append("  refused, because none can be decoded")
+                filesLeftOut += shown.count
+                if !isAdded || shown.contains(where: canGetKeywords) {
+                    problem = "a keyword for a photo that can be decoded was refused"
+                }
+                look()
+                return
             } catch {
                 problem = "changing keywords failed: \(error)"
                 return
@@ -942,6 +958,9 @@ private final class RandomLibrary: @unchecked Sendable {
             look()
         }
     }
+
+    /// As the catalog has it now. The window can still take it for a photo.
+    private func canGetKeywords(_ shown: MediaItem) -> Bool { known[shown.id]?.canGetKeywords == true }
 
     /// Deletes a keyword with those inside it, which takes them away from all photos,
     /// whatever the window shows. Returns its name after the one that it was in.
@@ -1259,7 +1278,7 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
           "replaced \(total(\.replacements)) photos of the same size,",
           "read \(total(\.earlyFingerprints)) photos right after the user marked them.",
           "Keywords: \(total(\.keywordMoves)) moves, \(total(\.keywordDepartures)) kept with replaced photos,",
-          "\(total(\.keywordRefusals)) refused, \(total(\.combinations)) combined,",
+          "\(total(\.keywordRefusals)) refused, \(total(\.filesLeftOut)) files left out, \(total(\.combinations)) combined,",
           "\(total(\.refusedMatches)) matches refused.",
           "Undone for \(total(\.undonePhotos)) photos and redone for \(total(\.redonePhotos)),",
           "\(total(\.undoneElsewhere)) times for one that was missing or moved, left out \(total(\.leftOutPhotos)),",
@@ -1279,6 +1298,7 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     #expect(total(\.keywordMoves) > 40)
     #expect(total(\.keywordDepartures) > 40)
     #expect(total(\.keywordRefusals) > 20)
+    #expect(total(\.filesLeftOut) > 20)
     #expect(total(\.combinations) > 10)
     #expect(total(\.refusedMatches) > 10)
     #expect(total(\.earlyFingerprints) > 10)

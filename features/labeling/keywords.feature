@@ -147,6 +147,44 @@ Feature: Keywords
     When I add or remove a keyword
     Then it has the change
 
+  @domain @services
+  Scenario: Files that chidori can't show get no keywords
+    Given a photo, a video and an unsupported file
+    When I give all three a keyword
+    Then the photo and the video have it, and the unsupported file doesn't
+    And I can see how many files were left out
+    But I can give all three a color label
+
+  @services
+  Scenario: Only files that chidori can't show
+    Given an unsupported file, and the keyword Rome in Italy
+    When I give the file a new keyword, for which Rome would be moved
+    Then it is refused
+    And Rome is still in Italy, and there is no new keyword
+    And there is nothing to undo
+
+  @services
+  Scenario: What counts is what the file is when the keyword is saved
+    Given a photo that the window shows
+    When chidori can't decode it by the time I give it a keyword
+    Then the keyword is refused
+    But a file that the window shows as unsupported gets it if it is a photo by then
+
+  @services
+  Scenario: A photo that can't be decoded for a while keeps its keywords
+    Given a photo with the keyword Rome
+    When it becomes an unsupported file
+    Then it still has Rome
+    And I can remove Rome, undo that, redo it and undo it again
+    When it is a photo again
+    Then it has Rome
+
+  @services
+  Scenario: The keywords of an unsupported file follow it
+    Given an unsupported file with a keyword from when it was a photo
+    When it is moved
+    Then it has the keyword in its new place
+
   @services
   Scenario Outline: Keywords follow their photo
     Given a fingerprinted photo with the keyword Rome and no color label

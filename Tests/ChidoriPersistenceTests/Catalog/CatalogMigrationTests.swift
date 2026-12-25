@@ -361,7 +361,7 @@ private let contentOfRelease10 = """
     let change = try catalog.addKeywords([.new(rome, inside: nil)], to: shown)
     let new = try #require(change.newKeywords.first)
     #expect(change.photos.map(\.itemID) == [2, 3])
-    #expect(try catalog.keywordCounts(ofItems: [1, 2, 3, 4]) == [new.id: 2])
+    #expect(try catalog.keywordCounts(ofItems: [1, 2, 3, 4]).onAll == [new.id: 2])
     try catalog.read(expectNewestAndSound)
 }
 
@@ -387,7 +387,7 @@ private let keywordsOfRelease0_1 = """
     #expect(CatalogDatabase.catalogNumber > 6)
     #expect(try catalog.read(everything) == before)
     try catalog.read(expectNewestAndSound)
-    #expect(try catalog.keywordCounts(ofItems: [1, 2, 3, 4]) == [1: 1, 2: 2, 4: 1])
+    #expect(try catalog.keywordCounts(ofItems: [1, 2, 3, 4]).onAll == [1: 1, 2: 2, 4: 1])
     #expect(try catalog.activeIndexJob()?.status == .interrupted)
 
     #expect(try catalog.smartCollections().isEmpty)

@@ -224,7 +224,7 @@ extension WindowTests {
         await waitUntil { library.words == Array(repeating: "Indexed", count: 4) }
         #expect(library.indexing.isEmpty)
         #expect(model.openFolderMark == .indexed)
-        #expect(library.cell("20")?.symbolName == "circle.fill")
+        #expect(try #require(library.cell("20")).symbolName == nil)
         #expect(clip.bounds.origin == position)
         await library.finish(job)
     }

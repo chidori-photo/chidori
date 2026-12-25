@@ -134,10 +134,10 @@ extension WindowTests {
             #expect(picture.contrast(in: frame) >= 4.5, "the symbol")
             // The left edge, where the symbol isn't.
             edges[isOn] = picture.contrast(in: NSRect(x: frame.minX - 1, y: frame.midY - 4, width: 5, height: 8))
-            // The middle of the uppermost layer, compared with the space beside the symbol.
-            let layer = try #require(picture.brightness(at: NSPoint(x: 30, y: 33), height: size.height))
+            // The middle of the folder below its line, compared with the space beside the symbol.
+            let folder = try #require(picture.brightness(at: NSPoint(x: 30, y: 28), height: size.height))
             let space = try #require(picture.brightness(at: NSPoint(x: 21, y: 30), height: size.height))
-            isFilled[isOn] = abs(layer - space) > 0.3
+            isFilled[isOn] = abs(folder - space) > 0.3
             #expect(picture.mostColorful(in: frame, height: size.height) < 0.1, "no accent color")
         }
         #expect(try #require(edges[true]) >= 3)

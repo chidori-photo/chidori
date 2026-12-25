@@ -128,8 +128,8 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
     }
 }
 
-/// Reusable neutral outline row: an optional mark, a truncating title and an
-/// optional detail.
+/// One folder of the outline: a folder symbol, which is the same in every row, a truncating
+/// title, an optional mark and an optional detail.
 @MainActor
 final class OutlineRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("OutlineRowCell")
@@ -141,6 +141,7 @@ final class OutlineRowCellView: NSTableCellView {
         let isLoading: Bool
     }
 
+    private let iconView = NSImageView()
     private let markView = NSImageView()
     /// What the row shows now. Updates of the tree configure all rows in view,
     /// and most of them don't change.
@@ -151,13 +152,9 @@ final class OutlineRowCellView: NSTableCellView {
     // Both are 0 without a dot, so that the title gets the space.
     private lazy var dotWidth = dotView.widthAnchor.constraint(equalToConstant: 0)
     private lazy var dotGap = detailField.leadingAnchor.constraint(equalTo: dotView.trailingAnchor)
-    // Only one of the two is active, so a tree without marks has no gap.
-    private lazy var titleAfterMark = titleField.leadingAnchor.constraint(
-        equalTo: markView.trailingAnchor, constant: 4
-    )
-    private lazy var titleAtEdge = titleField.leadingAnchor.constraint(
-        equalTo: leadingAnchor, constant: 2
-    )
+    // The same for the mark.
+    private lazy var markWidth = markView.widthAnchor.constraint(equalToConstant: 0)
+    private lazy var markGap = dotView.leadingAnchor.constraint(equalTo: markView.trailingAnchor)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -188,25 +185,29 @@ final class OutlineRowCellView: NSTableCellView {
         dotView.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
         dotView.imageScaling = .scaleProportionallyUpOrDown
 
-        markView.translatesAutoresizingMaskIntoConstraints = false
-        markView.symbolConfiguration = .init(textStyle: .body, scale: .small)
+        for symbolView in [iconView, markView] {
+            symbolView.translatesAutoresizingMaskIntoConstraints = false
+            symbolView.symbolConfiguration = .init(textStyle: .body, scale: .small)
+        }
+        iconView.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
 
         // The row's own label says all of it in words, "Red label" instead of "Red".
         // VoiceOver doesn't read these views but the cell inside each.
-        for part in [markView, titleField, dotView, detailField] {
+        for part in [iconView, titleField, markView, dotView, detailField] {
             part.cell?.setAccessibilityElement(false)
         }
 
-        addSubview(markView)
+        addSubview(iconView)
         addSubview(titleField)
+        addSubview(markView)
         addSubview(dotView)
         addSubview(detailField)
         NSLayoutConstraint.activate([
-            markView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            markView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            markView.widthAnchor.constraint(equalToConstant: 16),
-            markView.heightAnchor.constraint(equalToConstant: 16),
-            titleAtEdge,
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
+            iconView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
+            titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 4),
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
             detailField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             detailField.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -214,7 +215,11 @@ final class OutlineRowCellView: NSTableCellView {
             dotView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.dotSize),
             dotView.centerYAnchor.constraint(equalTo: centerYAnchor),
             dotGap,
-            titleField.trailingAnchor.constraint(lessThanOrEqualTo: dotView.leadingAnchor, constant: -6),
+            markWidth,
+            markView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
+            markView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            markGap,
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: markView.leadingAnchor, constant: -6),
         ])
     }
 
@@ -242,8 +247,8 @@ final class OutlineRowCellView: NSTableCellView {
         }
         self.content = content
         titleField.stringValue = title
-        show(mark)
         let shownDetail = isLoading ? "Loading…" : detail?.text ?? ""
+        show(mark, besideDetail: !shownDetail.isEmpty)
         let dotColor = isLoading ? nil : detail?.dotColor
         dotView.contentTintColor = dotColor
         dotView.isHidden = dotColor == nil
@@ -257,18 +262,28 @@ final class OutlineRowCellView: NSTableCellView {
         ))
     }
 
-    private func show(_ mark: OutlineMark?) {
+    private func show(_ mark: OutlineMark?, besideDetail: Bool) {
         symbolName = mark?.symbolName
         markView.image = symbolName.flatMap {
             NSImage(systemSymbolName: $0, accessibilityDescription: nil)
         }
-        // Deactivate one before the other, because they contradict each other.
-        if mark == nil {
-            titleAfterMark.isActive = false
-            titleAtEdge.isActive = true
+        markWidth.constant = symbolName == nil ? 0 : OutlinePresentationMetrics.symbolSize
+        markGap.constant = symbolName != nil && besideDetail ? 2 : 0
+        colorMark()
+    }
+
+    /// AppKit sets it when the row is selected or not anymore. It changes the colors of texts
+    /// and plain symbols by itself, but not one that was chosen.
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { colorMark() }
+    }
+
+    /// Without a color, macOS draws a symbol in gray.
+    private func colorMark() {
+        markView.contentTintColor = if content?.mark?.isProblem == true {
+            backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .labelColor
         } else {
-            titleAtEdge.isActive = false
-            titleAfterMark.isActive = true
+            nil
         }
     }
 }
@@ -387,8 +402,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// The column width for a tree that is too deep for the pane.
     private var scrollingColumnWidth: CGFloat { columnWidth(forDeepestRow: 220) }
 
-    /// - Parameter content: The space for the triangle, the mark, the title and
-    ///   the detail of the deepest row.
+    /// - Parameter content: The space for the triangle, the folder symbol, the title, the
+    ///   mark and the detail of the deepest row.
     private func columnWidth(forDeepestRow content: CGFloat) -> CGFloat {
         content + CGFloat(maxDepth) * OutlinePresentationMetrics.indentationPerLevel
     }

@@ -61,6 +61,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     /// The moves of one step name a keyword twice, or come without a keyword or photos to
     /// give it to.
     case invalidKeywordMoves
+    /// None of the items can get keywords (`MediaItem.canGetKeywords`).
+    case noItemCanGetKeywords
     /// Nothing visible is left of the name of a collection or a collection folder.
     case invalidCollectionName
     /// The rules of a smart collection have an empty group, too many levels or too many rules.
