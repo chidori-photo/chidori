@@ -11,10 +11,11 @@ extension AppModel {
         let photoCount = itemsForKeywords.count
         var marks: KeywordMarks?
         // Of more photos, the keywords aren't read.
-        if photoCount > 0, photoCount <= Self.labelLimit, let entries = shownKeywords?.entries {
+        if photoCount > 0, photoCount <= Self.labelLimit, let shown = shownKeywords, let entries = shown.entries {
             marks = KeywordMarks(
-                photoCount: photoCount,
-                counts: Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.count) }),
+                photoCount: shown.total,
+                canAdd: shown.canAdd,
+                counts: Dictionary(uniqueKeysWithValues: entries.filter { $0.count > 0 }.map { ($0.id, $0.count) }),
                 tree: keywordTree)
         }
         if marks != keywordList.marks {
@@ -46,8 +47,10 @@ extension AppModel {
         changeSelectedKeyword(marks.mark(of: keywordID) == .onAll ? .remove(keywordID) : .add([.existing(keywordID)]))
     }
 
-    /// Whether the marks and their entry in the menu are enabled.
-    var enablesKeywordMarks: Bool { keywordList.marks != nil && enablesPhotoChanges }
+    /// Whether the mark of a keyword and its entry in the menu are enabled.
+    func enablesKeywordMark(_ keywordID: Int64) -> Bool {
+        keywordList.marks?.canChange(keywordID) == true && enablesPhotoChanges
+    }
 
     /// Shows only the photos with this keyword, or no longer. As in Lightroom Classic, it
     /// takes the place of the keywords that were chosen before. Chosen labels stay.

@@ -315,7 +315,7 @@ func aStepLeavesOutKeywordsThatAreGone(kind: CatalogKind) async throws {
     let fake = try #require(test.catalog as? FakeCatalog)
     let item = try #require(try test.items(1).first)
     #expect(throws: CatalogError.storageFailure) { try fake.setKeywords([99], of: item) }
-    #expect(try test.keywords.counts(ofSelection: [1]).isEmpty)
+    #expect(try test.keywords.counts(ofSelection: [1]).onAll.isEmpty)
 }
 
 @Test func aFailedDeletionChangesNothing() async throws {
