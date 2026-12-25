@@ -408,13 +408,16 @@ extension WindowTests {
             hasSortingEnded = true
         }
         let third = Task.immediate { await model.selectFolder(browser.day.id) }
-        model.refreshOrderAfterChanges()
+        let refresh = Task.immediate {
+            _ = await model.loadLibrary(using: browser.environment, refreshing: .contents)
+        }
         await waitUntil { gate.didEnter && (hasSortingEnded || model.openContents != nil) }
         try browser.findPhoto(in: browser.day, besides: ShuffledBrowser.photos("d", 5))
         gate.release()
         await third.value
         #expect(model.openContents?.folder.id == browser.day.id)
         #expect(browser.shown.count == 6)
+        await refresh.value
         await sorting.value
         await shuffle.value
         await opening.finish()
@@ -437,6 +440,152 @@ extension WindowTests {
         await refresh.value
         #expect(model.openContents?.folder.id == browser.other.id)
         #expect(browser.shown.count == 7)
+    }
+
+    /// The refresh began first, so what it is about is in what opening the folder reads. It
+    /// must not ask for the folder once more, which would also say that photos are sorted.
+    @Test(arguments: [nil, FolderSortOrder.dateAdded])
+    func aRefreshThatEndsLaterLeavesTheFolderAsItIs(orderChosenMeanwhile: FolderSortOrder?) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        try browser.findPhoto(in: browser.other, besides: ShuffledBrowser.photos("o", 6))
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.store.afterNextFolderRead { gate.pass() }
+        let refresh = Task { _ = await model.loadLibrary(using: browser.environment, refreshing: .contents) }
+        await waitUntil { gate.didEnter }
+        if let orderChosenMeanwhile {
+            await model.setFolderSortOrder(orderChosenMeanwhile)
+        }
+        await opening.finish()
+        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(browser.shown.count == 7)
+
+        let (reads, requests) = (browser.pages.orderReadCount, model.lastOrderRequest)
+        gate.release()
+        await refresh.value
+        #expect(browser.pages.orderReadCount == reads)
+        #expect(model.lastOrderRequest == requests)
+        #expect(browser.shown.count == 7)
+    }
+
+    /// A poll takes over what the refresh was asked for. The folder has been read since.
+    @Test func aPollAfterARefreshDoesNotReadTheFolderAgain() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.store.afterNextFolderRead { gate.pass() }
+        let refresh = Task { _ = await model.loadLibrary(using: browser.environment, refreshing: .contents) }
+        await waitUntil { gate.didEnter }
+        await opening.finish()
+        let reads = browser.pages.orderReadCount
+        await model.loadLibrary(using: browser.environment, isProgressPoll: true)
+        gate.release()
+        await refresh.value
+        #expect(browser.pages.orderReadCount == reads)
+        #expect(model.openContents?.folder.id == browser.other.id)
+    }
+
+    /// The last look at the library when indexing ends doesn't ask for photos. It only finds
+    /// that the folder has another state than when its photos were read.
+    @Test(arguments: [false, true])
+    func aFolderThatChangedItsStateMeanwhileIsReadAgain(endsLater: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        model.environment?.getLibraryFolders = GetLibraryFolders(store: browser.store)
+        let environment = try #require(model.environment)
+        let writer = try #require(browser.store.base as? any CatalogWriter)
+        _ = try writer.markFolderStale(folderID: browser.other.id)
+        await model.refreshLibrary()
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        try browser.findPhoto(in: browser.other, besides: ShuffledBrowser.photos("o", 6))
+        _ = try writer.markFolderIndexed(folderID: browser.other.id, checkedAt: 2_000)
+        let gate = ReadGate()
+        defer { gate.release() }
+        if endsLater {
+            browser.store.afterNextFolderListRead { gate.pass() }
+        }
+        let load = Task { _ = await model.loadLibrary(using: environment) }
+        if endsLater {
+            await waitUntil { gate.didEnter }
+            await opening.finish()
+            gate.release()
+            await load.value
+        } else {
+            await load.value
+            await opening.finish()
+        }
+        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(browser.shown.count == 7)
+    }
+
+    /// Cells load the details of photos all the time while I scroll.
+    @Test func sortingGoesOnWhileDetailsOfPhotosArrive() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let gate = ReadGate()
+        defer { gate.release() }
+        let reads = browser.pages.orderReadCount
+        browser.pages.afterNextItemIDsRead { gate.pass() }
+        let sorting = Task { await model.setFolderSortOrder(.dateAdded) }
+        await waitUntil { gate.didEnter }
+        let photo = browser.shown[8]
+        try #require(model.folderContents?.loadedItems[photo] == nil)
+        model.showReadItems([try browser.item(photo)])
+        gate.release()
+        await sorting.value
+        #expect(model.folderSortOrder == .dateAdded)
+        #expect(browser.pages.orderReadCount == reads + 1)
+    }
+
+    /// New photos come several times a second then, and would start the read over each time.
+    /// Once the folder is sorted, the next poll brings those that are missing.
+    @Test func sortingEndsWhilePhotosAreIndexed() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, pollInterval: .seconds(3_600))
+        defer { browser.remove() }
+        let model = browser.model
+        browser.addLateFolder()
+        let job = Task { await model.indexFolders([browser.trip.id], again: true) }
+        func late() -> Folder? {
+            try? browser.environment.catalogStore.folders().first {
+                $0.path.displayPath == "Library/Trip/Late" && $0.indexState == .indexing
+            }
+        }
+        await waitUntil { model.isIndexing && late() != nil }
+        let folder = try #require(late())
+        await model.selectFolder(folder.id)
+        try #require(model.openContents?.folder.id == folder.id)
+
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.pages.afterNextItemIDsRead { gate.pass() }
+        let sorting = Task { await model.setFolderSortOrder(.dateAdded) }
+        await waitUntil { gate.didEnter }
+        for number in 1...3 {
+            try browser.save(Int64(number), as: "new \(number).jpg", in: folder)
+            await model.loadLibrary(using: browser.environment, isProgressPoll: true)
+            #expect(browser.shown.count == number)
+        }
+        let reads = browser.pages.orderReadCount
+        gate.release()
+        await sorting.value
+        #expect(model.folderSortOrder == .dateAdded)
+        #expect(browser.pages.orderReadCount == reads)
+        await model.loadLibrary(using: browser.environment, isProgressPoll: true)
+        #expect(browser.shown.count == 3)
+        #expect(model.isIndexing)
+        browser.lateGate.open()
+        await job.value
     }
 
     /// The folder that opens isn't shown early in the new order, which counts only once its

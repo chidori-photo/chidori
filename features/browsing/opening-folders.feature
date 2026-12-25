@@ -58,6 +58,22 @@ Feature: Opening a folder
       Then I see that folder in the new order
       And the photos from before stay as they are until then
 
+  Rule: What changes meanwhile is there, and nothing is read or said without a reason
+
+    @ui
+    Scenario: The library is refreshed while a folder opens
+      Given I opened another folder whose photos aren't there yet
+      When a check finds a new photo in it, and the library is refreshed
+      Then I see the folder with the new photo, whichever is ready first
+      And I don't read that its photos are being sorted
+
+    @ui
+    Scenario: Sorting a folder whose photos are being indexed
+      Given I see the photos of a folder that is being indexed
+      When I choose another sort order
+      Then I soon see the photos in that order, however many are added meanwhile
+      And those that were added follow
+
   Rule: The folder I chose last counts
 
     @ui

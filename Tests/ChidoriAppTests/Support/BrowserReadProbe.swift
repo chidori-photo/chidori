@@ -32,6 +32,7 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var listReads = 0
     private var folderListHook: Hook?
     private var itemIDsHook: Hook?
+    private var orderReads = 0
     private var folderHook: Hook?
     private var itemReads: [[Int64]] = []
     private var itemsHook: Hook?
@@ -76,6 +77,9 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     func afterNextItemIDsRead(_ hook: @escaping Hook) {
         lock.withLock { itemIDsHook = hook }
     }
+
+    /// How often all IDs of a folder were read.
+    var orderReadCount: Int { lock.withLock { orderReads } }
 
     var itemReadCount: Int { lock.withLock { itemReads.count } }
 
@@ -128,6 +132,7 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         sortedBy order: StoredSortOrder
     ) throws -> [Int64] {
         let fails = lock.withLock {
+            orderReads += 1
             defer { nextOrderReadFails = false }
             return orderReadsFail || nextOrderReadFails
         }
