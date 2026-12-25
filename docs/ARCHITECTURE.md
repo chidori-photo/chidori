@@ -40,7 +40,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `CatalogWriter` | The single SQL writer; serializes catalog mutations | M1 |
 | `FileOperations` | Plan, journal, execute, commit moves and renames; undo is planning the inverse | v0.3 |
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
-| `ChangeChecks` | Remembers how the last check for changes ended and what an unfinished one has left, and decides which check is due (decision [0017](decisions/0017-folder-states-and-missing-files.md#when-checks-start-by-themselves)) | M1 |
+| `ChangeChecks` | Runs one check for changes at a time, which makes way for opened folders and index jobs and goes on afterwards. Remembers how the last one ended and what it has left, and decides which check is due (decision [0017](decisions/0017-folder-states-and-missing-files.md#when-checks-start-by-themselves)) | M1 |
 | `OrderingSessions` | The order of the open view if it is shuffled (decision [0019](decisions/0019-shuffle-strategies.md)) or sorted together with subfolders (decision [0022](decisions/0022-photos-in-subfolders.md)): starting, reshuffling, refreshing and canceling | M3 |
 | `UndoableChanges` | Changes the labels and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
@@ -283,7 +283,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Keyword tree | All keywords, nested in each other without cycles. It answers what a typed text means, what has to be asked about it, and which keywords to suggest. |
 | Implied keyword | A parent of a keyword that a photo has. It isn't stored with the photo, but a search for it finds the photo. |
 | Annotated | Has something that the user added: a color label or keywords, and later a rating. An annotated item stands for one photo for good. It goes missing when another photo takes its place, and its fingerprint is read before those of others (decision [0017](decisions/0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo)). |
-| Undo history | The changes to labels and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. |
+| Undo history | The changes to labels and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. A change that changed nothing is none. |
 | Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, its item is gone, or a match brought it the same or another label or keyword since. Also of an unsupported file in a selection that gets a keyword. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree with a name. Which items are in it is worked out when it is opened (decision [0023](decisions/0023-smart-collections.md)). |

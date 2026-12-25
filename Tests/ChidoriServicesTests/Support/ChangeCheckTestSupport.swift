@@ -1,0 +1,254 @@
+import Foundation
+import Testing
+import ChidoriDomain
+@testable import ChidoriServices
+
+/// The names of the files that were read for a fingerprint. Some can't be read,
+/// although the NAS is there. One can be held up until the test releases it.
+final class HashedFiles: @unchecked Sendable {
+    private let lock = NSLock()
+    private var names: [String] = []
+    private var unreadable: Set<String> = []
+    private var held: (name: String, gate: TestGate)?
+
+    func setUnreadable(_ names: Set<String>) {
+        lock.withLock { unreadable = names }
+    }
+
+    /// Holds up the next read of the file.
+    func hold(_ name: String) {
+        lock.withLock { held = (name, TestGate()) }
+    }
+
+    func release() {
+        lock.withLock {
+            held?.gate.open()
+            held = nil
+        }
+    }
+
+    func waitUntilHeld() async throws {
+        try await waitUntil { self.lock.withLock { self.held.map { self.names.contains($0.name) } ?? false } }
+    }
+
+    func read(_ path: String) throws {
+        let name = String(path.split(separator: "/").last ?? "")
+        let (isUnreadable, gate) = lock.withLock {
+            names.append(name)
+            return (unreadable.contains(name), held?.name == name ? held?.gate : nil)
+        }
+        gate?.wait()
+        if isUnreadable {
+            throw ContentHashingError.permissionDenied
+        }
+    }
+
+    var readNames: [String] { lock.withLock { names } }
+
+    func takeNames() -> [String] {
+        lock.withLock {
+            defer { names = [] }
+            return names
+        }
+    }
+}
+
+/// What one check did.
+struct FinishedCheck: Equatable {
+    /// The folders it listed, such as "New".
+    var folders: [String]
+    /// The files it read for a fingerprint.
+    var hashed: [String]
+}
+
+/// A library with one indexed photo, `Library/A/a.jpg`, that no check has seen yet.
+struct CheckedLibrary {
+    static let startTime: Int64 = 1_800_000_000_000
+
+    let nas = FakeNAS()
+    let clock = AdjustableClock()
+    let files = HashedFiles()
+    let pauses = CheckPauses()
+    let events = CheckEvents()
+    let catalog: TestCatalog
+    let store: CountingStore
+    let indexer: CatalogIndexer
+
+    init() async throws {
+        catalog = try makeCatalog()
+        store = CountingStore(base: catalog.database)
+        indexer = makeIndexer(
+            catalog: catalog, fileSystem: nas, decoder: nas, connection: nas,
+            contentHasher: nas, clock: clock
+        )
+        clock.advance(by: Self.startTime - clock.nowMilliseconds())
+        nas.setBeforeHash { [files] in try files.read($0) }
+        try await index("A", ["a.jpg"])
+    }
+
+    /// What chidori has after it was opened, without any memory of earlier checks.
+    func open(store: (any CatalogStore)? = nil, hashingLimit: Int = 50_000) -> ChangeChecks {
+        ChangeChecks(
+            store: store ?? self.store, indexer: indexer, clock: clock, hashingLimit: hashingLimit,
+            pauseBeforeContinuing: { [pauses] in try await pauses.pause() },
+            report: { [events] in await events.receive($0) }
+        )
+    }
+
+    /// Adds a folder with these photos and indexes it.
+    func index(_ name: String, _ photos: [String]) async throws {
+        nas.addFolders("Library/" + name)
+        for photo in photos {
+            nas.addFile("Library/\(name)/\(photo)")
+        }
+        let folder = try catalog.database.upsertFolder(
+            volumeID: catalog.root.volumeID, parentID: catalog.root.id,
+            path: try RelativePath("Library/" + name), indexState: .notIndexed
+        )
+        _ = try queueFolders(catalog, [folder.id])
+        _ = try await indexer.runNextJob()
+    }
+
+    func folder(_ name: String) throws -> Folder {
+        try #require(try catalog.database.folders().first { $0.displayName == name })
+    }
+
+    var savedTime: Int64? {
+        get throws { try catalog.database.lastScheduledRescanAt(volumeID: catalog.root.volumeID) }
+    }
+
+    /// Runs the check that is due to its end, or returns nil if none is due.
+    @discardableResult
+    func runDueCheck(_ checks: ChangeChecks) async throws -> FinishedCheck? {
+        guard let check = await checks.dueCheck() else {
+            return nil
+        }
+        _ = files.takeNames()
+        let listed = nas.listings.count
+        #expect(await checks.run(check, isAutomatic: true) != nil)
+        return FinishedCheck(folders: listedFolders(after: listed), hashed: files.takeNames())
+    }
+
+    /// The names of the folders that were listed after the first `count` listings.
+    func listedFolders(after count: Int) -> [String] {
+        nas.listings.dropFirst(count).map { String($0.split(separator: "/").last ?? "") }
+    }
+
+    /// Starts a check of all folders, and stops it while it lists one.
+    func stopACheck(_ checks: ChangeChecks) async throws {
+        let gate = TestGate()
+        defer {
+            gate.open()
+            nas.setAfterListing(nil)
+        }
+        nas.setAfterListing { _ in gate.wait() }
+        let listed = nas.listings.count
+        let check = Task { await checks.run(ScheduledRescan(), isAutomatic: false) }
+        try await waitUntil { nas.listings.count > listed }
+        await checks.stop()
+        guard case .stopped = await check.value else {
+            Issue.record("The check wasn't stopped")
+            return
+        }
+    }
+}
+
+/// Stands for the pause before a check that made way goes on. Each one lasts until
+/// the test ends it.
+final class CheckPauses: @unchecked Sendable {
+    private let lock = NSLock()
+    private var started = 0
+    private var ended = 0
+
+    var startedCount: Int { lock.withLock { started } }
+
+    /// Ends one more pause, also if it hasn't started yet.
+    func endNext() {
+        lock.withLock { ended += 1 }
+    }
+
+    func waitForPause(_ number: Int) async throws {
+        try await waitUntil { self.startedCount >= number }
+    }
+
+    func pause() async throws {
+        let number = lock.withLock {
+            started += 1
+            return started
+        }
+        while lock.withLock({ ended }) < number {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+    }
+}
+
+/// What checks said, without `statusChanged`. A test can also act on an event, which
+/// the check waits for.
+final class CheckEvents: @unchecked Sendable {
+    enum Kind: Equatable {
+        case started(isAutomatic: Bool)
+        case found(Set<Int64>)
+        case gotThrough, stopped, lostVolume, failed
+    }
+
+    private let lock = NSLock()
+    private var kinds: [Kind] = []
+    private var action: (@Sendable (ChangeChecks.Event) async -> Void)?
+
+    var received: [Kind] { lock.withLock { kinds } }
+
+    func setAction(_ action: (@Sendable (ChangeChecks.Event) async -> Void)?) {
+        lock.withLock { self.action = action }
+    }
+
+    func receive(_ event: ChangeChecks.Event) async {
+        let kind: Kind? = switch event {
+        case .started(let isAutomatic): .started(isAutomatic: isAutomatic)
+        case .statusChanged: nil
+        case .found(let changes): .found(changes.itemFolderIDs)
+        case .ended(.gotThrough): .gotThrough
+        case .ended(.stopped): .stopped
+        case .ended(.lostVolume): .lostVolume
+        case .ended(.failed): .failed
+        }
+        let action = lock.withLock {
+            if let kind {
+                kinds.append(kind)
+            }
+            return self.action
+        }
+        await action?(event)
+    }
+}
+
+/// Work next to which no check may run. It goes on until the test ends it.
+final class OngoingWork: @unchecked Sendable {
+    private let lock = NSLock()
+    private var foundStatus: ChangeChecks.Status?
+    private var isEnded = false
+    private var task: Task<Void, Never>?
+
+    init(_ kind: ChangeChecks.Work, _ checks: ChangeChecks) {
+        task = Task {
+            await checks.during(kind) {
+                let status = checks.status
+                self.lock.withLock { self.foundStatus = status }
+                while !self.lock.withLock({ self.isEnded }) {
+                    try? await Task.sleep(for: .milliseconds(2))
+                }
+            }
+        }
+    }
+
+    /// What checks were doing when the work started, or nil before that.
+    var statusAtStart: ChangeChecks.Status? { lock.withLock { foundStatus } }
+
+    func waitUntilStarted() async throws {
+        try await waitUntil { self.statusAtStart != nil }
+    }
+
+    func end() async {
+        lock.withLock { isEnded = true }
+        await task?.value
+    }
+}

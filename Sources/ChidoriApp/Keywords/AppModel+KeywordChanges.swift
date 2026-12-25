@@ -589,10 +589,14 @@ extension AppModel {
         }
         let text = confirmed.moved
             + KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count)
-        announceKeywords(text)
-        // The panel shows what the photos have, but not that some files were left out.
-        if !showsKeywording || change.leftOutCount > 0 {
-            keywordNotice = "\(text)."
+        if change.isEmpty {
+            reportEmptyChange(text)
+        } else {
+            announceKeywords(text)
+            // The panel shows what the photos have, but not that some files were left out.
+            if !showsKeywording || change.leftOutCount > 0 {
+                keywordNotice = "\(text)."
+            }
         }
         await filterAfterChange(.keywords)
     }
@@ -719,6 +723,7 @@ extension AppModel {
     func setKeywordError(_ error: KeywordActionError) {
         keywordError = error
         keywordNotice = nil
+        undoReport = nil
         announceKeywords(error.userMessage)
     }
 

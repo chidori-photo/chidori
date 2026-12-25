@@ -1,5 +1,6 @@
 // Covers when checks start by themselves in features/app/scheduled-rescans.feature.
-// `ChangeChecksTests` has the rules for which one is due.
+// `ChangeChecksTests` has the rules for which one is due, and
+// `RunningChangeChecksTests` those for running it.
 import Foundation
 import Observation
 import Testing
@@ -219,12 +220,6 @@ private struct DueLibrary {
         return fileSystem.listedPaths.contains { $0.hasSuffix("/Library/A") }
     }
 
-    /// The folders that were listed since the last call, such as "New".
-    func takeListedFolders() -> [String] {
-        defer { fileSystem.resetCalls() }
-        return fileSystem.listedPaths.map { String($0.split(separator: "/").last ?? "") }
-    }
-
     func folder(_ name: String, in environment: AppEnvironment) throws -> Folder {
         try #require(try environment.catalogStore.folders().first { $0.displayName == name })
     }
@@ -318,10 +313,9 @@ func aCheckThatIQuitDuringIsDueAgainAtTheNextLaunch() async throws {
     defer { library.remove() }
     let first = try await library.launch()
     try await first.lookAndHold(library.hasher)
-    let quitting = Task { await first.quit() }
-    await waitUntil { first.model.folderCheckTask?.isCancelled ?? true }
+    // It ends although the NAS doesn't answer.
+    await first.quit()
     library.hasher.release()
-    await quitting.value
     #expect(try library.savedTime(first.environment) == nil)
     _ = library.wasChecked()
 
@@ -398,6 +392,8 @@ func aDueCheckRunsOnceTheNASIsBack() async throws {
     await session.look()
     await session.look()
     #expect(!library.wasChecked())
+    // The window says already that the volume is away.
+    #expect(session.model.rescanError == nil)
     library.mountResolver.setPath("/Volumes/Test")
     await session.look()
     #expect(library.wasChecked())
@@ -433,33 +429,6 @@ func aCheckThatLosesTheNASIsTriedAgainSoon() async throws {
     await session.quit()
 }
 
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func afterStopCheckingTheNextCheckStartsADayLater() async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    let session = try await library.launch()
-    let model = session.model
-    try await session.lookAndHold(library.hasher)
-    let stopping = Task { await model.stopScheduledRescan() }
-    await waitUntil { model.folderCheckTask?.isCancelled ?? true }
-    library.hasher.release()
-    await stopping.value
-    #expect(try library.savedTime(session.environment) == nil)
-    await waitUntil { session.pauses.lengths.count == 2 }
-    _ = library.wasChecked()
-
-    // Not even for new photos.
-    library.clock.advance(by: 24 * hour - 1)
-    try await library.index("New", ["new.jpg"], in: session.environment)
-    await session.look()
-    #expect(!library.wasChecked())
-    library.clock.advance(by: 1)
-    await session.look()
-    #expect(library.wasChecked())
-    await session.quit()
-}
-
 /// Without ffprobe, a check fails at the first new video. Showing the same message
 /// every few minutes wouldn't help.
 @MainActor
@@ -478,6 +447,34 @@ func aCheckThatFailsForAnotherReasonIsTriedAgainADayLater() async throws {
     library.clock.advance(by: 24 * hour)
     await session.look()
     #expect(library.wasChecked())
+    #expect(session.model.rescanError == .decoderUnavailable)
+
+    // The message goes once a later check works.
+    library.setFiles(["a.jpg"], in: "A")
+    library.clock.advance(by: 24 * hour)
+    await session.look()
+    #expect(session.model.rescanError == nil)
+    await session.quit()
+}
+
+/// Everything is read again then. Here the folder that was being checked is out of date.
+@MainActor
+@Test(.timeLimit(.minutes(5)), arguments: [false, true])
+func theWindowShowsWhatACheckThatFailedChanged(isOutage: Bool) async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    let session = try await library.launch()
+    let model = session.model
+    await model.selectFolder(try library.folder("A", in: session.environment).id)
+    #expect(model.folderContents?.folder.indexState == .indexed)
+    if isOutage {
+        library.hasher.setFails(true)
+    } else {
+        library.setFiles(["a.jpg", "a.mov"], in: "A")
+    }
+    #expect(await model.rescanIndexedFolders() == !isOutage)
+    #expect(model.rescanError == (isOutage ? .volumeDisconnected : .decoderUnavailable))
+    #expect(model.folderContents?.folder.indexState == .stale)
     await session.quit()
 }
 
@@ -495,96 +492,6 @@ func lookingWhetherACheckIsDueNeverBlocksTheWindow() async throws {
     #expect(probe.dueReadsOnMainThread == [false, false])
     #expect(probe.dueReadPriorities == [.utility, .utility])
     #expect(probe.newPhotoReads == 1)
-    await session.quit()
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func aCheckOfNewPhotosThatLosesTheNASGoesOnWithThem() async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    try await library.finishCheck()
-    let session = try await library.launch()
-    library.clock.advance(by: hour)
-    try await library.index("New", ["new.jpg"], in: session.environment)
-    library.hasher.setFails(true)
-    await session.look()
-    #expect(session.model.rescanError == .volumeDisconnected)
-    _ = library.hasher.takeNames()
-    _ = library.takeListedFolders()
-
-    library.hasher.setFails(false)
-    await session.look()
-    #expect(library.takeListedFolders() == ["New"])
-    #expect(library.hasher.takeNames() == ["new.jpg"])
-    #expect(session.model.rescanError == nil)
-    await session.quit()
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)), arguments: [false, true])
-func aCheckOfNewPhotosMakesWayAndGoesOn(forIndexJob: Bool) async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    try await library.finishCheck()
-    let session = try await library.launch()
-    let model = session.model
-    library.clock.advance(by: hour)
-    try await library.index("New", ["1.jpg", "2.jpg"], in: session.environment)
-    await model.refreshLibrary()
-    _ = library.takeListedFolders()
-    try await session.lookAndHold(library.hasher)
-
-    let old = try library.folder("A", in: session.environment)
-    let writer = try #require(session.environment.catalogStore as? any CatalogWriter)
-    let other = try writer.upsertFolder(
-        volumeID: old.volumeID, parentID: old.parentID,
-        path: try RelativePath("Library/Other"), indexState: .notIndexed
-    )
-    let work = Task {
-        if forIndexJob {
-            await model.indexFolders([other.id])
-        } else {
-            await model.selectFolder(old.id)
-        }
-    }
-    await waitUntil { model.scheduledRescanTask?.isCancelled ?? true }
-    #expect(model.isCheckingFolders)
-    library.hasher.release()
-    await work.value
-    await waitUntil { !model.isCheckingFolders }
-    // The file it was reading is read again, unless it was done in time.
-    let hashed = library.hasher.takeNames()
-    #expect(Set(hashed) == ["1.jpg", "2.jpg"])
-    #expect(Set(library.takeListedFolders()) == ["New", forIndexJob ? "Other" : "A"])
-    #expect(try library.savedTime(session.environment) == startTime)
-    await session.quit()
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func stopCheckingAlsoEndsACheckOfNewPhotosForADay() async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    try await library.finishCheck()
-    let session = try await library.launch()
-    let model = session.model
-    library.clock.advance(by: hour)
-    try await library.index("New", ["1.jpg", "2.jpg"], in: session.environment)
-    try await session.lookAndHold(library.hasher)
-    let stopping = Task { await model.stopScheduledRescan() }
-    await waitUntil { model.folderCheckTask?.isCancelled ?? true }
-    library.hasher.release()
-    await stopping.value
-    await waitUntil { session.pauses.lengths.count == 2 }
-    _ = library.takeListedFolders()
-
-    library.clock.advance(by: 24 * hour - 1)
-    await session.look()
-    #expect(library.takeListedFolders().isEmpty)
-    library.clock.advance(by: 1)
-    await session.look()
-    #expect(library.wasChecked())
     await session.quit()
 }
 

@@ -285,9 +285,13 @@ enum KeywordText {
     /// - Parameter count: How many files were selected.
     static func changed(_ names: [String], change: KeywordChange, of count: Int) -> String {
         let done = switch (change.kind, change.photos.count) {
+        case (.added, 0) where change.isEmpty:
+            "Nothing changed, because \(count - change.leftOutCount == 1 ? "it already has" : "all of them already have") \(names.count > 1 ? "all " : "")\(list(names))"
+        // Something was moved, which is said before this.
         case (.added, 0): alreadyThere(names, on: count - change.leftOutCount)
         case (.added, let changed): "Added \(list(names)) to \(photos(changed))"
-        case (.removed, 0): "Nothing had \(list(names))"
+        case (.removed, 0):
+            "Nothing changed, because \(count == 1 ? "it doesn't have" : "none of them has") \(list(names))"
         case (.removed, let changed): "Removed \(list(names)) from \(photos(changed, others: change.otherCount))"
         }
         return change.leftOutCount == 0 ? done : "\(done). \(leftOut(change.leftOutCount))"

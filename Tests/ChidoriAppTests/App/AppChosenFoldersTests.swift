@@ -155,6 +155,7 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
     await waitUntil { library.decoder.isWaiting && library.job?.status == .running }
     #expect(library.model.isIndexing)
     #expect(library.job?.isAutomatic == true)
+    #expect(await !library.model.rescanIndexedFolders())
     // The message about the user's own job is gone, and progress is shown.
     #expect(library.model.finishedIndexing == nil)
     await waitUntil { library.model.indexProgress != nil }

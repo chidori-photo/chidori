@@ -134,6 +134,9 @@ func undoCallsUnsupportedFilesFiles(count: Int64, others: Int, leftOut: Int, lef
     await model.setSelectedItemLabel(.red)
     await model.setFolderLabel(.red, for: [browser.other.id])
     #expect(model.undoMenu.undo == "Set Red Label on Photos")
+    // This changes nothing, so the folder's label is still newer.
+    await model.setSelectedItemLabel(.red)
+    #expect(model.undoMenu.undo == "Set Red Label on Photos")
     await model.takeBack(.undo).value
     #expect(try browser.savedLabels([browser.shown[0]]) == [nil])
     #expect(model.folderList.known([browser.other.id]).map(\.colorLabel) == [.red])
@@ -164,6 +167,131 @@ func undoCallsUnsupportedFilesFiles(count: Int64, others: Int, leftOut: Int, lef
     // From now on it is about the red label again.
     await model.takeBack(.undo).value
     #expect(try browser.savedLabels(ids) == [nil, nil])
+}
+
+/// The photo with the blue label is in view, so without that nothing would say what was undone.
+@MainActor
+@Test(arguments: [1, 2])
+func aLabelThatChangedNothingSaysSoAndLeavesNothingToUndo(count: Int) async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let all = Array(browser.shown.prefix(3))
+    let ids = Array(all.prefix(count))
+    model.visibleItemIDsByView[UUID()] = { all }
+    let one = count == 1
+    browser.select(ids)
+    await model.setSelectedItemLabel(.red)
+    model.selectItem(all[2])
+    await model.setSelectedItemLabel(.blue)
+    await model.takeBack(.undo).value
+    await model.takeBack(.redo).value
+    #expect(model.undoReport?.isShown == false)
+
+    browser.select(ids)
+    await model.setSelectedItemLabel(.red)
+    let same = one ? "it already has a red label" : "all of them already have a red label"
+    #expect(model.undoReport == UndoReport(
+        text: "Nothing changed, because \(same).", isShown: true, isProblem: false))
+    #expect(model.spokenText?.text == "Nothing changed, because \(same)")
+    #expect(model.undoMenu == UndoMenu(undo: "Set Blue Label", redo: nil))
+
+    await model.takeBack(.undo).value
+    #expect(try browser.savedLabels(all) == [.red, one ? nil : .red, nil])
+    #expect(model.undoReport == UndoReport(
+        text: "Undid “Set Blue Label” for 1 photo or video.", isShown: true, isProblem: false))
+    await model.takeBack(.undo).value
+    #expect(try browser.savedLabels(all) == [nil, nil, nil])
+    #expect(model.undoReport?.isShown == false, "that was the last change by then")
+
+    await model.setSelectedItemLabel(nil)
+    let none = one ? "it has no label" : "none of them has a label"
+    #expect(model.undoReport?.text == "Nothing changed, because \(none).")
+    #expect(model.undoMenu == UndoMenu(undo: nil, redo: "Set Red Label"))
+}
+
+/// I press ⌘Z for the second red label, before anything could tell me that it did nothing.
+@MainActor
+@Test func undoingALabelThatChangesNothingLeavesTheOneBefore() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let id = browser.shown[0]
+    model.selectItem(id)
+    await model.setSelectedItemLabel(.red)
+    for _ in 1...2 {
+        let labeling = Task.immediate { await model.setSelectedItemLabel(.red) }
+        let undos = [model.takeBack(.undo), model.takeBack(.undo)]
+        await labeling.value
+        for undo in undos { await undo.value }
+        #expect(try browser.savedLabels([id]) == [.red])
+        #expect(model.undoReport == UndoReport(
+            text: "Nothing was undone, because the change before didn't change anything.",
+            isShown: true, isProblem: true))
+    }
+    // Now I could read it.
+    await model.takeBack(.undo).value
+    #expect(try browser.savedLabels([id]) == [nil])
+    #expect(model.undoReport?.text == "Undid “Set Red Label” for 1 photo or video.")
+}
+
+/// The second ⌘Z is for the red label that changes nothing. It must not reach the one before.
+@MainActor
+@Test func undoBeforeAnEarlierChangeTurnsOutToChangeNothingUndoesNothing() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let environment = browser.environment
+    let ids = Array(browser.shown.prefix(2))
+    // Undo shows no text for photos that are in view.
+    model.visibleItemIDsByView[UUID()] = { ids }
+    model.selectItem(ids[0])
+    await model.setSelectedItemLabel(.red)
+    let photos = try ids.map { try browser.item($0) }
+    for (photo, label) in zip(photos, [ChidoriDomain.Label.red, .blue]) {
+        model.afterEarlierChanges {
+            _ = try? await $0.changePhotos(using: environment) { try $0.setColorLabels([photo], label: label) }
+        }
+    }
+    let undos = [model.takeBack(.undo), model.takeBack(.undo)]
+    for undo in undos {
+        await undo.value
+    }
+    #expect(try browser.savedLabels(ids) == [.red, .blue])
+    #expect(model.undoReport?.text == "Nothing was undone, because the change before didn't change anything.")
+    #expect(model.undoReport?.isShown == true)
+    // From now on it is about the newest one again.
+    await model.takeBack(.undo).value
+    #expect(try browser.savedLabels(ids) == [.red, nil])
+    #expect(model.undoMenu == UndoMenu(undo: "Set Red Label", redo: "Set Blue Label"))
+}
+
+/// Neither goes through the changes that can be undone, which take the message away themselves.
+@MainActor
+@Test(arguments: ["a folder's label", "a folder that is gone", "photos that moved"])
+func aLaterLabelOrItsErrorEndsTheMessagesBeforeIt(later: String) async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    model.selectItem(browser.shown[0])
+    await model.setSelectedItemLabel(.red)
+    await model.setSelectedItemLabel(.red)
+    try #require(model.undoReport != nil)
+    model.keywordNotice = "Added “Rome” to 1 photo or video."
+    switch later {
+    case "a folder's label": await model.setFolderLabel(.red, for: [browser.other.id])
+    case "a folder that is gone": await model.setFolderLabel(.red, for: [999_999])
+    // I was asked about another photo than the one that is selected by now.
+    default: await model.confirmLabel(.init(label: .blue, selection: MediaSelection(browser.shown[1])))
+    }
+    let error: AppModel.LabelActionError? = switch later {
+    case "a folder's label": nil
+    case "a folder that is gone": .folderNotFound
+    default: .itemsMoved
+    }
+    #expect(model.labelError == error)
+    #expect(model.undoReport == nil)
+    #expect(model.keywordNotice == nil)
 }
 
 /// A new change takes the message away, whether it works or not.

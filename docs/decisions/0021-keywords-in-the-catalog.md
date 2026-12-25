@@ -166,6 +166,14 @@ The catalog remembers in memory what matches brought (`MatchHistory`), and numbe
 
 **A step that can't be done is used up,** so that those before it can still be undone. Undo leaves out what isn't possible with what is in the catalog by now, such as an old name or an old place that is taken. Only if the catalog can't be read or written does the step stay, to be tried again. A keyword that undo deletes because nothing uses it can still be named by newer steps, but not by older ones, and redo creates it again before it comes to those.
 
+**A change that changed nothing leaves no step** ([#538](https://github.com/chidori-photo/chidori/issues/538)), such as a label that all selected photos have already, or removing a keyword that none of them has. It doesn't end redo either. `UndoHistory` decides that for labels and keywords alike, and remembers that such a change came last, because the user may still mean that one with ⌘Z:
+
+- **A message says that nothing changed, and why.** The Edit menu goes on naming the change that ⌘Z would take back.
+- **⌘Z before such a change is done undoes nothing,** as when a change fails: nobody could know yet. A message says so. That also holds if another change came between it and ⌘Z. Otherwise a second quick ⌘Z, meant for the change that did nothing, would take back an older one.
+- **⌘Z once it is done takes back the older change,** and a message always says which one, also if its photos are in view, where undo otherwise shows no text. `⇧⌘Z` brings it back. For a label, the message that nothing changed only comes after the filter has been applied, so ⌘Z can come before it. Refusing the first ⌘Z was considered, but then the menu would name a change that it doesn't undo.
+- **If only some of the photos changed,** the step has only those, as above.
+- **Others:** Apple asks apps to [name the change in the menu and to show the result](https://developer.apple.com/design/human-interface-guidelines/undo-and-redo), because people don't always remember which action undo is about. In Lightroom 3, a quick ⌘Z could [undo the change before the one that was meant](https://community.adobe.com/bug-reports-674/p-undo-sometimes-undoes-the-second-previous-action-662918), which was reported as a bug and fixed. What Lightroom Classic does after a change that changed nothing isn't documented.
+
 **Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that. A new change ends redo. If all photos of an undo were left out, there is nothing to redo.
 
 **Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window makes every change to photos there (`AppModel.changePhotos`). If the write fails, the history stays as it is.

@@ -41,7 +41,11 @@ extension AppModel {
             let result = try await change(environment.undoableChanges)
             undoState = await environment.undoableChanges.state
             if isNew {
-                labeledFolderLast = false
+                if undoState.isAfterEmptyChange {
+                    emptyChangeCount += 1
+                } else {
+                    labeledFolderLast = false
+                }
             }
             return result
         } catch {
@@ -63,16 +67,20 @@ extension AppModel {
 
     /// Undoes the newest change to photos, or does the one again that was undone last.
     ///
-    /// While a change is running, the user means that one. If it fails, there is nothing
-    /// to undo of it, and an older change that the user didn't mean stays.
+    /// While a change is running, the user means that one. If it fails or changes nothing,
+    /// there is nothing to undo of it, and an older change that the user didn't mean stays.
+    /// That is so for each change that wasn't done when the user asked, not only the last:
+    /// several quick ⌘Z are for several of them.
     @discardableResult
     func takeBack(_ direction: UndoDirection) -> Task<Void, Never> {
-        let failures = failedChangeCount
+        let (failures, emptyChanges) = (failedChangeCount, emptyChangeCount)
         return afterEarlierChanges {
-            if $0.failedChangeCount == failures {
-                await $0.takeBackNow(direction)
-            } else {
+            if $0.failedChangeCount != failures {
                 $0.report(UndoReport(text: UndoText.nothingDone(direction), isShown: true, isProblem: true))
+            } else if $0.emptyChangeCount != emptyChanges {
+                $0.report(UndoReport(text: UndoText.nothingToTakeBack(direction), isShown: true, isProblem: true))
+            } else {
+                await $0.takeBackNow(direction)
             }
         }
     }
@@ -81,6 +89,8 @@ extension AppModel {
         guard let environment else {
             return
         }
+        // The user may mean the change that did nothing, so has to be told which one it was.
+        let isAfterEmptyChange = undoState.isAfterEmptyChange
         do {
             let result = try await changePhotos(using: environment, isNew: false) { changes in
                 switch direction {
@@ -103,7 +113,7 @@ extension AppModel {
                 || !result.undone.newNames.isEmpty || !result.undone.notMoved.isEmpty
             report(UndoReport(
                 text: UndoText.report(result, direction),
-                isShown: hasLeftOut || visibleItemIDs.isDisjoint(with: itemIDs),
+                isShown: hasLeftOut || isAfterEmptyChange || visibleItemIDs.isDisjoint(with: itemIDs),
                 isProblem: hasLeftOut
             ))
         } catch {
@@ -145,6 +155,15 @@ extension AppModel {
     /// started before a change.
     func isLoadedOrLoading(_ itemID: Int64) -> Bool {
         folderContents?.loadedItems[itemID] != nil || pendingItemLoads.contains(itemID)
+    }
+
+    /// Says that the last change did nothing, so that the user knows that undo is about the one
+    /// before. Shown where the messages about undo are.
+    ///
+    /// - Parameter reason: Without the period at the end.
+    func reportEmptyChange(_ reason: String) {
+        undoReport = UndoReport(text: "\(reason).", isShown: true, isProblem: false)
+        say(reason)
     }
 
     private func report(_ report: UndoReport) {

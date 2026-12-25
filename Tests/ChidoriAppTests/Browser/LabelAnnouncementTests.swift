@@ -16,7 +16,7 @@ extension WindowTests {
         await model.chooseSelectedItemLabel(.green)
         #expect(await announcements.said(in: app) == ["Green label set for 1 photo or video"])
         await model.chooseSelectedItemLabel(.green)
-        #expect(await announcements.said(in: app) == ["Green label set for 1 photo or video"])
+        #expect(await announcements.said(in: app) == ["Nothing changed, because it already has a green label"])
         await model.chooseSelectedItemLabel(nil)
         #expect(await announcements.said(in: app) == ["Label removed from 1 photo or video"])
 
