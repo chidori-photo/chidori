@@ -465,6 +465,8 @@ Feature: The Keywording panel
       Given an unsupported file with a keyword from when it was a photo
       When I select it alone or together with photos that don't have the keyword
       Then I see the keyword, and can remove it with its minus button
+      And beside photos that don't have it, I read and hear that only other files have it
+      And the message about it and undo call it a file, and not a photo or video
 
   Rule: The nine keywords that I used last have keys
 

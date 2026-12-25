@@ -176,8 +176,12 @@ private struct KeywordingRows: View {
             }
             ForEach(entries) { entry in
                 let isHighlighted = entry.id == model.highlightedKeyword?.id
+                // A number has room beside the path. Words go below it.
+                let layout = entry.count == 0
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline) {
+                    layout {
                         path(entry.names)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if let share = KeywordText.share(entry.count, of: total) {

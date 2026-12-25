@@ -332,7 +332,7 @@ func everyKeyAsksTheCatalogWhetherAFileCanGetAKeyword(showsPanel: Bool) async th
     #expect(KeywordText.keywords(of: mixed) == "Keywords of 1 photo or video. 2 other files can't get any.")
     let entry = try #require(mixed.entries?.first)
     #expect(KeywordText.complete(entry, mixed.total) == "Add Rome")
-    #expect(KeywordText.share(entry.count, of: mixed.total) == "0 of 1")
+    #expect(KeywordText.share(entry.count, of: mixed.total) == "Only on other files")
 }
 
 /// The window still shows it as a photo.
@@ -451,6 +451,14 @@ extension WindowTests {
         let text = "Family, only on files that chidori can't show"
         await showKeywords(of: model, in: app)
         try #require(try app.panelTexts().contains(text))
+        // What is seen says the same. It has a line of its own below the name, and room there.
+        let row = try #require(try app.panelElements().first { $0.value(forKey: "accessibilityLabel") as? String == text })
+        let frame = try #require(row.value(forKey: "accessibilityFrame") as? NSRect)
+        let shown = try #require(KeywordText.share(0, of: 1)) as NSString
+        let size = shown.size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: .callout)])
+        let name = ("Family" as NSString).size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: .body)])
+        #expect(size.width <= frame.width && frame.width < RightPanel.width, "\(size) in \(frame)")
+        #expect(frame.height >= (size.height + name.height).rounded(.down), "\(size) in \(frame)")
         try app.pressPanelButton("Remove Family")
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])

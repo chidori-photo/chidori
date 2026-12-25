@@ -299,9 +299,15 @@ enum KeywordText {
         total == 1 ? "Add \(entry.path)" : "Add \(entry.path) to All \(total.formatted())"
     }
 
-    /// Beside a keyword, or nil if all have it.
+    /// With a keyword, or nil if all have it. The same as `spoken` says, in as few words as the
+    /// panel has room for.
     static func share(_ count: Int, of total: Int) -> String? {
-        count == total ? nil : "\(count.formatted()) of \(total.formatted())"
+        switch count {
+        case total: nil
+        // The line above calls the files that can't get any "other files".
+        case 0: "Only on other files"
+        default: "\(count.formatted()) of \(total.formatted())"
+        }
     }
 
     /// What VoiceOver reads for a keyword.
