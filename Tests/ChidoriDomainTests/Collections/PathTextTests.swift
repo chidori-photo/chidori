@@ -9,9 +9,26 @@ func aPathTextHasSomethingVisibleBesidesSlashes(typed: String) {
 }
 
 /// They come along when text is pasted. Nobody would see why the rule finds nothing.
-@Test(arguments: ["Winter\n", "\tWinter", "Win\u{0}ter", "\u{7F}Winter"])
-func aPathTextHasNoControlCharacters(typed: String) {
+@Test(arguments: [
+    "Winter\n", "\tWinter", "Win\u{0}ter", "\u{7F}Winter", "Winter\u{2028}", "\u{2029}Winter",
+    "Winter\u{FEFF}", "\u{200E}Winter", "Win\u{200B}ter", "Win\u{AD}ter", "\u{202A}/Winter/\u{202C}",
+])
+func aPathTextHasNoInvisibleCharacters(typed: String) {
     #expect(PathText(typed) == nil)
+}
+
+/// Names of real files have these, and the catalog's paths keep them.
+@Test(arguments: [
+    // A family, a heart in color, "I want" in Persian, a variant of a Japanese character, and the flag of England.
+    "👨\u{200D}👩\u{200D}👧", "❤\u{FE0F}", "می\u{200C}خواهم", "葛\u{E0100}",
+    "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+    // macOS puts a narrow space into the names of screenshots.
+    "9.41\u{202F}am", "a\u{A0}b",
+])
+func aPathTextKeepsWhatFilenamesHave(typed: String) throws {
+    let pathText = try #require(PathText(typed))
+    #expect(Array(pathText.text.utf8) == Array(typed.utf8))
+    #expect(Array(pathText.canonicalText.utf8) == Array(typed.utf8))
 }
 
 @Test func aPathTextHasALongestLength() {

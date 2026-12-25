@@ -470,7 +470,10 @@ private func makeTrip() throws -> CatalogDatabase {
     let trip = CollectionRule.pathContains(try pathText("trip")), day = CollectionRule.pathContains(try pathText("/Day/"))
     let border = CollectionRule.pathContains(try pathText("trip/img1"))
     // The number of lists: a text with something after its last slash can also end in the filename.
-    for (rule, lists) in [(trip, 1), (day, 1), (border, 2), (.not(trip), 1), (.any([trip, .not(day), border]), 4)] {
+    // The texts of an "any of" group share one.
+    for (rule, lists) in [
+        (trip, 1), (day, 1), (border, 2), (.not(trip), 1), (.any([trip, .not(day), border]), 3), (.any([trip, day]), 1),
+    ] {
         let catalog = try makeLibrary([rule, .any([.all([.collection(1), .label(.red)]), .not(.collection(1))])])
         for ids in [1...1, 1...2] as [ClosedRange<Int64>] {
             let (_, plan) = try query(catalog, ids)
@@ -493,6 +496,17 @@ private func makeTrip() throws -> CatalogDatabase {
     }
     // The other way around, the filenames would find theirs first and take fewer steps.
     #expect(try steps(catalog, byFolder) < steps(catalog, byFilename))
+}
+
+/// Most photos are in none of the folders where one of the texts reaches into the filename.
+/// One look into a list shows that, however many texts the group has.
+@Test func moreTextsThatReachIntoTheFilenameAreNoMoreWorkForEachPhoto() throws {
+    let catalog = try makeTrip()
+    func steps(textCount: Int) throws -> Int32 {
+        try ChidoriPersistenceTests.steps(catalog, .any((1...textCount).map { .pathContains(try pathText("Winter\($0)/IMG")) }))
+    }
+    let photoCount: Int32 = 203, added: Int32 = 10
+    #expect(try steps(textCount: 2 + Int(added)) - steps(textCount: 2) < photoCount * added)
 }
 
 /// The user can add the rules in any order. If a cheap rule decides for every item, SQLite
