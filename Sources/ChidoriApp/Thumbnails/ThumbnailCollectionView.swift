@@ -96,6 +96,36 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     }
 }
 
+/// Lets the photos stay where they are when a bar over them comes or goes.
+///
+/// Its scroll view would otherwise move them as soon as they are scrolled farther than the
+/// bars that are left allow: at the start, once a message is gone, and in a folder with few
+/// photos also when one comes.
+final class ThumbnailClipView: NSClipView {
+    /// How far the photos were scrolled when the bars changed. Until the user scrolls back
+    /// to where the photos normally end, they may stay there.
+    private var held: CGFloat?
+
+    func hold() {
+        held = bounds.minY
+    }
+
+    /// Call it after scrolling.
+    func releaseIfPossible() {
+        if let held, held != bounds.minY, super.constrainBoundsRect(bounds).minY == bounds.minY {
+            self.held = nil
+        }
+    }
+
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var allowed = super.constrainBoundsRect(proposedBounds)
+        if let held {
+            allowed.origin.y = min(max(proposedBounds.minY, min(allowed.minY, held)), max(allowed.minY, held))
+        }
+        return allowed
+    }
+}
+
 /// Shows whether the photos in it have the keyboard. Also tells when macOS has arranged
 /// its parts, which it does after the toolbars began to cover more or less of the photos
 /// too.

@@ -388,6 +388,10 @@ public final class AppModel {
     @ObservationIgnored var browserStateItemKeys: [Int64: String] = [:]
     @ObservationIgnored var browserStatePendingKeyFetches: Set<Int64> = []
     @ObservationIgnored var browserScrollAnchors: [ThumbnailGridViewLayout: BrowserScrollAnchor] = [:]
+    /// How much the messages and the filter row covered when the user scrolled to the noted
+    /// place of the grid. It isn't saved: the next time, the photos begin below what there is
+    /// then.
+    @ObservationIgnored var coveredAtGridAnchor = 0.0
     @ObservationIgnored var scrollRestoreToken = 0
     @ObservationIgnored var environment: AppEnvironment? {
         didSet {
