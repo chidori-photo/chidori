@@ -168,12 +168,15 @@ extension HostedApp {
     }
 
     /// The texts beside the sidebar.
-    func texts() throws -> [String] {
-        try Array(controls(["AXStaticText"], named: { text in
+    func texts() throws -> [String] { try Array(textFrames().keys) }
+
+    /// The same with where each one is on the screen.
+    func textFrames() throws -> [String: NSRect] {
+        try controls(["AXStaticText"], named: { text in
             ["accessibilityLabel", "accessibilityValue"].compactMap {
                 text.value(forKey: $0) as? String
             }.first { !$0.isEmpty } ?? ""
-        }).keys)
+        })
     }
 }
 #endif

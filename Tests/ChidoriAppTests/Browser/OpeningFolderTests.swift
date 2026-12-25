@@ -489,6 +489,57 @@ extension WindowTests {
         #expect(browser.shown.contains(anchor.itemID))
     }
 
+    /// Everything that is said about the photos in view stays with them: the messages, the
+    /// filter, and which subfolder the photo is in. With `isClearing`, a new search for all
+    /// photos hasn't found them yet.
+    @Test(arguments: [(isClearing: false, showsBar: false), (true, false), (false, true)])
+    func whatIsSaidAboutThePhotosStaysAsWell(isClearing: Bool, showsBar: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        // It isn't indexed, so the filter may lack photos.
+        let writer = try #require(browser.store.base as? any CatalogWriter)
+        _ = try writer.addSubfolders(
+            [ListedSubfolder(path: browser.day.path), ListedSubfolder(path: try RelativePath("Library/Trip/New"))],
+            to: browser.trip.id)
+        await model.refreshLibrary()
+        model.selectItem(try #require(browser.ids(in: browser.day).first))
+        await model.setSelectedItemLabel(.red)
+        await model.filter(labels: [.red])
+        #expect(browser.shown.count == 1)
+        model.filtering.showsBar = showsBar
+        if isClearing { model.filtering.chosen = MediaFilter() }
+        model.filtering.failed = MediaFilter(labels: [.red])
+        model.setBrowserError(.loadFailed, folderID: browser.trip.id)
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 700))
+        defer { app.close() }
+        await waitUntil { model.selectedItem != nil }
+        await app.settle()
+        let texts = try app.textFrames()
+        let subtitle = app.window.subtitle
+        #expect(texts.keys.contains(FilterText.notUpdated))
+        #expect(texts.keys.contains(FilterText.mayLackPhotos) == !isClearing)
+        #expect(texts.keys.contains(FilterText.looking) == isClearing)
+        #expect(texts.keys.contains { $0.hasPrefix("Filter: Red") } == !showsBar)
+        #expect(model.canChooseThumbnailSize)
+
+        let opening = try await browser.startHeld { await $0.selectFolder(browser.other.id) }
+        await app.settle()
+        #expect(model.isLeavingFolder)
+        #expect(try app.textFrames() == texts)
+        #expect(app.window.subtitle == subtitle)
+        #expect(model.canChooseThumbnailSize)
+        if showsBar {
+            let keywords = try #require(try app.element("AXButton", "Keywords"))
+            #expect(keywords.value(forKey: "accessibilityEnabled") as? Bool == true)
+        }
+        browser.catalog.release()
+        await opening.value
+        await app.settle()
+        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(try !app.texts().contains(FilterText.notUpdated))
+    }
+
     @Test func aSlowFolderShowsProgressInPlaceOfThePhotosAndCanBeCanceled() async throws {
         let browser = try await ShuffledBrowser.make(isShuffled: false, progressDelay: .milliseconds(1))
         defer { browser.remove() }
