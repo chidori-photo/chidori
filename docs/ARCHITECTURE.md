@@ -57,6 +57,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Keyword tree and cycle checks | Nested keywords; prevent cycles when moving or merging | Keywords |
 | `UndoHistory` | Which changes to labels and keywords can be undone and redone, in memory only | Keywords |
 | `MatchHistory` | Which labels and keywords came to a photo through a match, so that undo leaves them | Keywords |
+| `UndoRule` | What an undo or redo gives back, and which photos it leaves out and why, for labels and keywords. The catalog reads, asks it and writes, all in one transaction | Keywords |
 | `RuleTree`, `CollectionUses` | The rules of a smart collection, checked, and which collections use which others without loops; persistence stores them (decision [0023](decisions/0023-smart-collections.md)) | v0.2 |
 | `CollectionTree` | Which collection folders and smart collections are inside which folder, which names are taken there, and what deleting a folder deletes (decision [0023](decisions/0023-smart-collections.md#7-folders)) | v0.2 |
 | Move/rename planner | Pure plan for same-volume moves, renames, collisions, case-only and Unicode cases | v0.3 |
@@ -284,7 +285,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Implied keyword | A parent of a keyword that a photo has. It isn't stored with the photo, but a search for it finds the photo. |
 | Annotated | Has something that the user added: a color label or keywords, and later a rating. An annotated item stands for one photo for good. It goes missing when another photo takes its place, and its fingerprint is read before those of others (decision [0017](decisions/0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo)). |
 | Undo history | The changes to labels and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. A change that changed nothing is none. |
-| Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, its item is gone, or a match brought it the same or another label or keyword since. Also of an unsupported file in a selection that gets a keyword. |
+| Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, its item is gone, or a match brought it the same or another label or keyword since. `UndoRule` decides it. Also said of an unsupported file in a selection that gets a keyword. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree with a name. Which items are in it is worked out when it is opened (decision [0023](decisions/0023-smart-collections.md)). |
 | Collection folder | (v0.2) A folder for smart collections and other collection folders, made by the user in chidori. It never holds photos, isn't a folder on the NAS, and no rule names it (decision [0023](decisions/0023-smart-collections.md#7-folders)). |
