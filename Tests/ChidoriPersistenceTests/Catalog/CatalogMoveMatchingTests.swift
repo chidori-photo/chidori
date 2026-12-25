@@ -57,6 +57,33 @@ import ChidoriServices
     #expect(!plans.joined().contains { $0.contains("SCAN media_items") || $0.contains("TEMP B-TREE") })
 }
 
+/// Every scheduled rescan looks for twins. It may read the photos with a label and those of
+/// their sizes, and never the whole table.
+@Test func twinsAreFoundWithIndexes() throws {
+    let catalog = try makeDatabase()
+    /// The steps that SQLite takes for a query.
+    func steps(_ sql: String, _ arguments: StatementArguments) throws -> [String] {
+        try catalog.read { db in
+            try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN \(sql)", arguments: arguments).map { $0["detail"] }
+        }
+    }
+    let search = "SEARCH twin USING INDEX idx_media_items_file_size (file_size=?)"
+    for plan in [
+        try steps(CatalogDatabase.itemsWithTwinsSQL, ["[1]", true]),
+        try steps(CatalogDatabase.presentTwinsSQL, ["[1]", false, 10]),
+    ] {
+        #expect(plan.contains(search), "\(plan)")
+        #expect(plan.contains { $0.hasPrefix("SEARCH media_items USING INTEGER PRIMARY KEY") }, "\(plan)")
+        // The photos of a size are compared with a few hundred given ones through an index.
+        #expect(plan.contains { $0.hasPrefix("SEARCH item USING AUTOMATIC") }, "\(plan)")
+        #expect(!plan.contains { $0.contains("SCAN media_items") || $0.contains("SCAN twin") }, "\(plan)")
+    }
+    for sql in [CatalogDatabase.annotatedItemsWithFingerprintSQL, CatalogDatabase.missingItemsToFollowSQL] {
+        #expect(try steps(sql, ["[1]"]).first
+            == "SEARCH media_items USING INDEX idx_media_items_shuffle (folder_id=? AND is_missing=?)")
+    }
+}
+
 /// After a first index nearly every photo is provisional. An index of all of them would be
 /// written with every new photo, and nothing reads it.
 @Test func onlyTheNewPhotosToMatchHaveAnIndex() throws {
@@ -66,4 +93,33 @@ import ChidoriServices
             """)
     }
     #expect(indexes == ["idx_media_items_to_match"])
+}
+
+private final class SettableClock: CatalogClock {
+    let now = Mutex<Int64>(0)
+    func nowMilliseconds() -> Int64 { now.withLock { $0 } }
+}
+
+/// The user can set the clock of the Mac back at any time.
+@Test(arguments: [[100, 100, 100], [100, 50, 40], [100, 200, 200]])
+func aClockThatWasSetBackHidesNoMissingItem(times: [Int64]) throws {
+    let clock = SettableClock()
+    let catalog = try CatalogDatabase(path: ":memory:", clock: clock)
+    try catalog.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertMediaItem(db, quickHash: Data(repeating: 0xab, count: 32))
+        try db.execute(sql: "UPDATE media_items SET color_label = 'red'")
+    }
+    let id = try #require(try catalog.read { try Int64.fetchOne($0, sql: "SELECT id FROM media_items") })
+    func finishRescan() throws { try catalog.recordScheduledRescan(volumeID: 1, at: 1, isComplete: true) }
+
+    clock.now.withLock { $0 = times[0] }
+    try finishRescan()
+    clock.now.withLock { $0 = times[1] }
+    try catalog.markMediaItemsMissing(ids: [id])
+    #expect(try catalog.missingItemIDsToFollow(inFolders: [1]) == [id])
+    clock.now.withLock { $0 = times[2] }
+    try finishRescan()
+    #expect(try catalog.missingItemIDsToFollow(inFolders: [1]).isEmpty)
 }

@@ -6,7 +6,14 @@ Feature: User-set thumbnail cache cap
   Scenario: Default cache limit
     Given no saved thumbnail cache setting
     Then the limit is 2 GB with a 1.5 GB low-water mark
-    And the limit can be chosen between 256 MB and 64 GB
+    And I can choose 1, 2, 4, 16 or 64 GB
+
+  @ui
+  Scenario: A limit that is no longer offered stays
+    Given I chose 512 MB as the limit before
+    When I open the settings
+    Then the limit is still 512 MB, and shown as chosen
+    And I can choose one of the others instead
 
   @ui
   Scenario: Saving a limit persists across launches
@@ -40,6 +47,62 @@ Feature: User-set thumbnail cache cap
     Given a lower limit is still removing thumbnails
     When I choose a higher limit
     Then no more thumbnails are removed
+
+  @services @ui
+  Scenario: How much space thumbnails use
+    Given the cache holds 1.2 GB of thumbnails and its limit is 2 GB
+    When I open the settings
+    Then I read "1.2 GB of 2 GB used"
+    And I read what more space brings, and what a lower limit does
+
+  @ui
+  Scenario: The space used can't be read for a moment
+    Given I read in the settings how much space thumbnails use
+    When another copy of chidori locks the index of the cache
+    Then I still read the last number, and not that the cache can't be used
+    And I read the right number when I open the settings again later
+
+  @services @ui
+  Scenario: The space after I choose a lower limit
+    Given the cache holds more than the limit I'm about to choose
+    When I choose a lower limit
+    Then I read that thumbnails are being removed
+    And once that is done, I read how much space they use now
+
+  @ui
+  Scenario: I'm asked before the cache is emptied
+    When I choose Empty Cache… in the settings
+    Then chidori asks first, and says that my photos, labels and keywords aren't touched
+    And Escape cancels, and Return empties nothing
+
+  @services @ui
+  Scenario: Emptying the cache
+    Given the cache holds thumbnails, and photos are in view
+    When I choose Empty Cache… and confirm
+    Then all cached thumbnails are removed in the background
+    And the thumbnails in view stay as they are
+    And VoiceOver says when it is done, and I read that no space is used
+
+  @services
+  Scenario: Browsing while the cache is emptied
+    Given chidori is removing all thumbnails
+    When I scroll through photos
+    Then their thumbnails appear without waiting until all are removed
+    And a thumbnail made meanwhile is either cached and counted, or neither
+    And another limit applies, but doesn't stop the emptying
+
+  @services
+  Scenario: Emptying the cache is cut short
+    Given chidori is removing all thumbnails
+    When I quit before that is done, or a thumbnail can't be deleted
+    Then the thumbnails that are left still appear and count toward the limit
+    And those that are gone don't count anymore
+    And I can empty the cache again
+
+  @ui
+  Scenario: The cache can't be emptied
+    When I empty the cache and that fails
+    Then I read why in the settings, and VoiceOver says it
 
   @ui
   Scenario: The limit can't be changed

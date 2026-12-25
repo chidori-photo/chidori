@@ -74,3 +74,35 @@ func modificationTimesAreComparedByWholeSeconds(lhs: Int64, rhs: Int64, areSame:
     // A missing item that fits comes first.
     #expect(owner(of: 100, 2_000, hash: try hash("a"), among: labeled + [known(2, missing: true, modifiedAt: 2_000)]) == 2)
 }
+
+/// Two photos can have the same size and time. If both fingerprints are known, they decide.
+@Test func aFileWithTheSameSizeAndTimeCanBeAnotherPhoto() throws {
+    let (a, b) = (try hash("a"), try hash("b"))
+    let labeled = known(1, missing: false, labeledHash: .some(a))
+    #expect(owner(hash: a, among: [labeled]) == 1)
+    #expect(owner(hash: b, among: [labeled]) == nil)
+    // The thumbnail of the old photo has the key of the new one, so that needs its own item.
+    let unlabeled = KnownFile(
+        itemID: 1, isMissing: false, fileSize: 100, modifiedAt: 1_000, isAnnotated: false, fingerprint: a
+    )
+    #expect(owner(hash: b, among: [unlabeled]) == nil)
+    #expect(owner(of: 100, 2_000, hash: b, among: [unlabeled]) == 1)
+
+    let missing = known(2, missing: true, labeledHash: .some(b))
+    #expect(owner(hash: a, among: [missing]) == nil)
+    #expect(owner(hash: b, among: [missing]) == 2)
+    #expect(owner(hash: b, among: [labeled, missing]) == 2)
+    // The one with the fingerprint comes back, and not a newer one that may be another.
+    #expect(owner(hash: b, among: [missing, known(3, missing: true, labeledHash: .some(nil))]) == 2)
+    #expect(owner(hash: a, among: [missing, known(3, missing: true, labeledHash: .some(nil))]) == 3)
+}
+
+@Test func onlyALabeledPhotoWithAFingerprintNeedsProof() throws {
+    let labeled = known(1, missing: false, labeledHash: .some(try hash("a")))
+    #expect(!labeled.needsProof(ofFileModifiedAt: 1_000, hasTwin: false))
+    #expect(labeled.needsProof(ofFileModifiedAt: 1_000, hasTwin: true))
+    #expect(labeled.needsProof(ofFileModifiedAt: 1_001, hasTwin: false))
+    let unread = known(1, missing: false, labeledHash: .some(nil))
+    #expect(!unread.needsProof(ofFileModifiedAt: 1_001, hasTwin: true))
+    #expect(!known(1, missing: false).needsProof(ofFileModifiedAt: 1_001, hasTwin: true))
+}

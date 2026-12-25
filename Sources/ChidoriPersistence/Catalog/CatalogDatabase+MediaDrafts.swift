@@ -84,7 +84,7 @@ extension CatalogDatabase {
                     }
                 }
 
-                try Self.prepareItems(db, for: drafts)
+                try prepareItems(db, for: drafts)
 
                 // All folders are on the root's volume, so the path is enough.
                 var batchPaths: [String: RelativePath] = [:]
@@ -165,26 +165,33 @@ extension CatalogDatabase {
     ///
     /// The unique name index covers only items that aren't missing, so an item must
     /// leave before another one can come back.
-    private static func prepareItems(_ db: Database, for drafts: [MediaItemDraft]) throws {
+    ///
+    /// An item that has just got its first label or keyword keeps its place, also if another
+    /// photo is there (`DueReads`).
+    private func prepareItems(_ db: Database, for drafts: [MediaItemDraft]) throws {
         for (folderID, drafts) in Dictionary(grouping: drafts, by: \.folderID) {
-            var known: [String: [KnownFile]] = [:]
+            var rows: [Row] = []
             let names = Set(drafts.map { $0.path.canonicalName }).sorted()
             for start in stride(from: 0, to: names.count, by: 400) {
                 let chunk = names[start..<min(start + 400, names.count)]
-                for row in try Row.fetchAll(
+                rows += try Row.fetchAll(
                     db,
-                    sql: itemsByNameSQL(nameCount: chunk.count),
+                    sql: Self.itemsByNameSQL(nameCount: chunk.count),
                     arguments: [folderID] + StatementArguments(chunk)
-                ) {
-                    known[row["canonical_name"], default: []].append(KnownFile(
-                        itemID: row["id"],
-                        isMissing: row["is_missing"],
-                        fileSize: row["file_size"],
-                        modifiedAt: row["modified_at"],
-                        isAnnotated: row["is_annotated"],
-                        fingerprint: try fingerprint(fileSize: row["file_size"], quickHash: row["annotated_hash"])
-                    ))
-                }
+                )
+            }
+            let dueIDs = try itemIDsWithDueRead(db, among: rows.map { $0["id"] })
+            var known: [String: [KnownFile]] = [:]
+            for row in rows {
+                known[row["canonical_name"], default: []].append(KnownFile(
+                    itemID: row["id"],
+                    isMissing: row["is_missing"],
+                    fileSize: row["file_size"],
+                    modifiedAt: row["modified_at"],
+                    isAnnotated: row["is_annotated"],
+                    fingerprint: try Self.fingerprint(fileSize: row["file_size"], quickHash: row["quick_hash"]),
+                    isReadDue: dueIDs.contains(row["id"])
+                ))
             }
             for draft in drafts {
                 let sameName = known[draft.path.canonicalName] ?? []
@@ -201,12 +208,15 @@ extension CatalogDatabase {
                         try db.execute(sql: "DELETE FROM media_items WHERE id = ?", arguments: [present.itemID])
                     }
                 }
+                if let owner, owner.isReadDue, owner.isOtherPhoto(than: draft.contentFingerprint) {
+                    try Self.forgetOtherPlaces(db, of: draft, exceptItem: owner.itemID)
+                }
                 guard let owner, owner.isMissing || owner.modifiedAt != draft.modifiedAt,
                       owner.isSameFile(size: draft.fileSize, modifiedAt: draft.modifiedAt) else {
                     continue
                 }
                 try db.execute(
-                    sql: "UPDATE media_items SET is_missing = 0, modified_at = ? WHERE id = ?",
+                    sql: "UPDATE media_items SET \(Self.isPresentAgainSQL), modified_at = ? WHERE id = ?",
                     arguments: [draft.modifiedAt, owner.itemID]
                 )
             }
@@ -218,15 +228,12 @@ extension CatalogDatabase {
     static func itemsByNameSQL(nameCount: Int) -> String {
         let placeholders = Array(repeating: "?", count: nameCount).joined(separator: ",")
         return """
-            SELECT id, canonical_name, is_missing, file_size, modified_at,
-                is_annotated, CASE WHEN is_annotated THEN quick_hash END AS annotated_hash
-            FROM (
-                SELECT *, color_label IS NOT NULL OR EXISTS (
+            SELECT id, canonical_name, is_missing, file_size, modified_at, quick_hash,
+                color_label IS NOT NULL OR EXISTS (
                     SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
                 ) AS is_annotated
-                FROM media_items
-                WHERE folder_id = ? AND canonical_name IN (\(placeholders))
-            )
+            FROM media_items
+            WHERE folder_id = ? AND canonical_name IN (\(placeholders))
             """
     }
 }
