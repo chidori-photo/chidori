@@ -887,11 +887,7 @@ struct MissingFilesTests {
         _ = try database.recordFolderFailure(
             folderID: library.folder("Library/Failed").id, failure: .permissionDenied
         )
-        let day = try library.folder("Library/Trip/Day")
         _ = try database.markFolderMissing(folderID: library.folder("Library/Trip").id)
-        _ = try database.upsertFolder(
-            volumeID: day.volumeID, parentID: day.parentID, path: day.path, indexState: .notIndexed
-        )
         nas.failLookup(of: "Library/Trip", .permissionDenied)
         nas.listAsEmpty("Library")
         let earlier = nas.listings.count

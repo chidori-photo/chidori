@@ -163,7 +163,18 @@ public struct Folder: Hashable, Sendable {
         subfoldersKnown = false
     }
 
-    /// Records that the folder is on the NAS again.
+    /// Makes sure that a photo or folder directly inside this one can be present. A
+    /// missing folder takes everything inside it along (D5), so it has to be found again
+    /// before anything in it. Whoever saves something as present asks this first.
+    /// - Throws: `CatalogError.folderMissing` for a missing folder.
+    public func checkContentsCanBePresent() throws {
+        guard !isMissing else {
+            throw CatalogError.folderMissing(id)
+        }
+    }
+
+    /// Records that the folder is on the NAS again. The one it is in has to be there too
+    /// (`checkContentsCanBePresent`).
     public mutating func markFound() {
         isMissing = false
     }

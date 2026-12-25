@@ -45,7 +45,6 @@ private struct Library {
         day = try catalog.seedFolder(parentID: trip, path: "Library/Trip/Day", indexState: .indexed).id
         empty = try catalog.seedFolder(parentID: trip, path: "Library/Trip/Empty", indexState: .indexed).id
         gone = try catalog.seedFolder(parentID: trip, path: "Library/Trip/Gone", indexState: .indexed).id
-        _ = try catalog.markFolderMissing(folderID: gone)
 
         try catalog.upsertMediaItems([
             Self.draft("r", root, "Library", date: beforeMidnight),
@@ -55,10 +54,10 @@ private struct Library {
             Self.draft("d", day, "Library/Trip/Day", date: nextDay),
             Self.draft("e", day, "Library/Trip/Day", date: nextMonth),
             Self.draft("f", day, "Library/Trip/Day"),
-            // Only its folder is missing: a listing hasn't shown it yet.
             Self.draft("g", gone, "Library/Trip/Gone", date: nextDay),
             Self.draft("s", similar, "Library/Trip 2", date: nextDay),
         ])
+        _ = try catalog.markFolderMissing(folderID: gone)
         var ids: [String: Int64] = [:]
         for folderID in [root, trip, day, gone, similar] {
             for item in try catalog.mediaItems(inFolder: folderID) {

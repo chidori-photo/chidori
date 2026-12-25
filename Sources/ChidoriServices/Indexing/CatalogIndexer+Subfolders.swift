@@ -9,7 +9,9 @@ extension CatalogIndexer {
     ///
     /// The listing may be older than what an index job or rescan found out since.
     /// So each of these folders is looked up again first; otherwise one that was
-    /// deleted meanwhile would come back.
+    /// deleted meanwhile would come back. If the listed folder itself went missing
+    /// since, nothing is looked up: it has to be found again before what is in it, by
+    /// expanding the folder above it or by a scheduled rescan.
     ///
     /// Does nothing while an index job or rescan runs, because it may be reading
     /// these folders. Expanding the folder again later catches up, and so does a
@@ -19,6 +21,7 @@ extension CatalogIndexer {
     public func updateKnownSubfolders(from listing: SubfolderListing) async throws -> Bool {
         guard !listing.changed.isEmpty || !listing.absent.isEmpty,
               currentRun == nil,
+              try store.folder(id: listing.folder.id)?.isMissing == false,
               // A job that a crash left `running` is resumed first.
               try store.activeIndexJob()?.status != .running else {
             return false

@@ -21,6 +21,7 @@ extension FakeCatalog {
             guard draft.path.isDirectChild(of: folder.path) else {
                 throw CatalogError.invalidMediaItem
             }
+            try folder.checkContentsCanBePresent()
             if let earlier = batchPaths.updateValue(draft.path, forKey: draft.path.canonicalKey),
                !earlier.hasSameDisplaySpelling(as: draft.path) {
                 throw CatalogError.pathCollision(
@@ -182,6 +183,7 @@ extension FakeCatalog {
               item.path.isDirectChild(of: folder.path) else {
             throw CatalogError.invalidMediaItem
         }
+        try folder.checkContentsCanBePresent()
         var provisional: MediaItem?
         if let removingProvisionalID {
             guard removingProvisionalID != item.id else {

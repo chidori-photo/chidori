@@ -57,6 +57,7 @@ A folder's contents are compared with the catalog in the same way by index jobs 
 - **A missing folder** takes everything inside it along, folders and items, in one transaction. No further lookups are needed below it. An `indexed` folder becomes `stale`; one that was `indexing` follows the stop rule.
 - Nothing is deleted: items, labels and IDs stay.
 - **Coming back.** Every scheduled rescan looks up each missing folder whose parent isn't missing. If it is there again, it is no longer missing, it is rescanned if it was completely indexed before, and the missing folders inside it are looked up in the same way. Listing the parent brings it back too.
+- **Nothing is there inside a missing folder.** The catalog refuses to save a folder or photo as present in one, new or known, also one that was moved there ([#509](https://github.com/chidori-photo/chidori/issues/509)). It would look present, but nothing would ever check it again. So a folder is always found again before what is inside it. If a folder goes missing after it was expanded, its listing isn't followed up on.
 - **A missing item comes back** only if a file at its path has the same size and, to the second, the same modification time. If another item took its place meanwhile, that one follows [section 8](#8-an-item-stands-for-one-photo), without a lookup, because its file was replaced. Any other file there becomes a new item next to the missing one, and matching (section 4) decides whether it is the same photo. Camera file names repeat, so a new `IMG_0001.JPG` must not get the label of an earlier one.
 - **The tree** shows a missing folder only if it, or something inside it, has a color label or items. Otherwise it is hidden.
 - The root folder is never marked missing. If it can't be found, that is reported as a volume problem.
@@ -173,6 +174,8 @@ Except for the index of #455, these are part of the catalog's first migration. #
 Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidden combinations. With 1 million items, finding 20,000 moved files among 50,000 provisional ones took 0.9 s. That was before #455, and with few provisional items; `just bench-move-matching` measures 3,500,000 of them.
 
 #109 added the replaced-fingerprint columns and the indexes for replaced fingerprints and provisional items in migration `v4_move_matching`. Both indexes are gone again, since `v5_one_photo_per_item` and `v8_items_to_match`. #170 added its own columns with an index on chosen folders, and renamed the migration to `v1_chosen_folders`. Version 0.0.1 was released with it, so it stays as it is, and later changes are migrations of their own ([decision 0018](0018-versions-and-releases.md)).
+
+Migration `v10_missing_folder_contents` changes no table. Up to catalog 9, something could be saved as present inside a missing folder, for example a subfolder from a late listing. The migration marks everything inside missing folders as missing, at any depth, just as if the folder had gone missing now ([#509](https://github.com/chidori-photo/chidori/issues/509)). Labels, keywords, fingerprints and dates stay, so these photos come back with their folder like any others. Without it, every scheduled rescan of such a catalog could fail, because the catalog refuses to save a photo in a missing folder.
 
 ### 8. An item stands for one photo
 

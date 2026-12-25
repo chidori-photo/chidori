@@ -78,7 +78,6 @@ func newFolderSpellingReachesEverythingBelowIt(kind: CatalogKind) throws {
     // The same name again further down must not be mistaken for the parent.
     let inner = try library.folder("Library/Trips/2024/Trips", in: year.id)
     let gone = try library.folder("Library/Trips/Gone", in: trips.id)
-    _ = try catalog.markFolderMissing(folderID: gone.id)
     let sibling = try library.folder("Library/Trips 2", in: library.root.id)
 
     let places = [trips, year, inner, gone, sibling]
@@ -91,6 +90,7 @@ func newFolderSpellingReachesEverythingBelowIt(kind: CatalogKind) throws {
             )
         })
     }
+    _ = try catalog.markFolderMissing(folderID: gone.id)
     let some = try catalog.mediaItems(inFolder: inner.id)
     _ = try catalog.setMediaItemColorLabels(ids: some.prefix(3).map(\.id), label: .blue)
     try catalog.markMediaItemsMissing(ids: some.suffix(2).map(\.id))

@@ -124,7 +124,8 @@ extension CatalogIndexer {
 
     /// Looks up folders on the NAS and returns those that are there. They are no
     /// longer missing then, but what is inside them still is. The catalog also
-    /// takes over the names they have in `folders`.
+    /// takes over the names they have in `folders`. The folders that these are in must not
+    /// be missing, or the catalog refuses them.
     ///
     /// Finding a folder needs no connection check. If the answer was wrong,
     /// nothing is lost: reading the folder fails next.
