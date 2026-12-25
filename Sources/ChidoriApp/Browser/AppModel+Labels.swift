@@ -50,7 +50,7 @@ extension AppModel {
         let service = environment.setFolderColorLabel
         // Returns the error instead of throwing it, because the folders saved before
         // count too.
-        let (saved, failure) = await Task.detached(priority: .userInitiated) {
+        let write = Task.detached(priority: .userInitiated) {
             () -> ([Folder], LabelActionError?) in
             var saved: [Folder] = []
             do {
@@ -63,7 +63,13 @@ extension AppModel {
             } catch {
                 return (saved, .failed)
             }
-        }.value
+        }
+        // Quitting waits for this one (`canQuit`).
+        folderLabeling = Task {
+            _ = await write.value
+            folderLabeling = nil
+        }
+        let (saved, failure) = await write.value
         if !saved.isEmpty {
             for folder in saved {
                 foldersLabeledDuringLoad[folder.id] = folder
@@ -225,9 +231,11 @@ extension AppModel {
     /// `isUpdatingLabel` stays set until the selected photos have been read again, so
     /// the next label is for what the window shows by then.
     private func refuseLabel(of count: Int, using environment: AppEnvironment) async {
-        await loadLibrary(using: environment, refreshing: .everything)
-        await readSelectedItems(using: environment)
-        await waitForAnswer(to: filtering.request)
+        await unlessQuitting {
+            await $0.loadLibrary(using: environment, refreshing: .everything)
+            await $0.readSelectedItems(using: environment)
+            await $0.waitForAnswer(to: $0.filtering.request)
+        }
         setLabelError(count == 1 ? .itemMoved : .itemsMoved)
     }
 

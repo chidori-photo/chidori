@@ -640,11 +640,11 @@ extension AppModel {
             keywordRevision += 1
             return .success(changed)
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
-            await readRefusedItems(photos, known: items, using: environment)
+            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
             return .failure(photos.count == 1 ? .itemMoved : .itemsMoved)
         } catch CatalogError.noItemCanGetKeywords {
             // The window took one of them for a photo. Now it shows what they are.
-            await readRefusedItems(photos, known: items, using: environment)
+            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
             return .failure(.cantGetKeywords)
         } catch is KeywordsChanged {
             keywordRevision += 1

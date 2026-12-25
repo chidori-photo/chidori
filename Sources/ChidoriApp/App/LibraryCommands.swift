@@ -47,7 +47,8 @@ struct LibraryMenuItems: View {
         let labels = model.selectionLabelMenu
         Menu(labels.menuBarTitle) {
             ColorLabelMenuItems(isChecked: labels.isChecked) { label in
-                Task { await model.setFolderLabel(label, for: labels) }
+                // At once, so that quitting right after it waits for it.
+                Task.immediate { await model.setFolderLabel(label, for: labels) }
             }
         }
         .disabled(!model.canLabelFolders(labels))

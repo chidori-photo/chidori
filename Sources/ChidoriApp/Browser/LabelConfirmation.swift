@@ -14,7 +14,8 @@ extension View {
             presenting: model.labelToConfirm
         ) { label in
             Button(label.label == nil ? "Remove Color Labels" : "Set Color Label") {
-                Task { await model.confirmLabel(label) }
+                // At once, so that quitting right after it waits for it.
+                Task.immediate { await model.confirmLabel(label) }
             }
         } message: { _ in
             Text("This replaces the color labels they have now.")

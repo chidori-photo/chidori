@@ -13,13 +13,17 @@ import ChidoriApp
 @main
 struct Chidori: App {
     @State private var model: AppModel
+    /// SwiftUI makes it and gives it to the app object, but only once that exists.
+    @NSApplicationDelegateAdaptor private var delegate: LibraryAppDelegate
 
     init() {
         // Whoever asks first decides the class of the app object, so this comes before
         // anything else.
         _ = LibraryApplication.shared
         // `@State` keeps the model in a wrapper, whose name starts with an underscore.
-        _model = State(initialValue: AppModel())
+        let model = AppModel()
+        _model = State(initialValue: model)
+        delegate.model = model
     }
 
     var body: some Scene {

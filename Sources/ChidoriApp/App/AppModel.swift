@@ -206,6 +206,12 @@ public final class AppModel {
     @ObservationIgnored var emptyChangeCount = 0
     /// The last of them. The next one waits for it.
     @ObservationIgnored var newestChange: Task<Void, Never>?
+    /// Set while folders get a label, which doesn't wait for the changes above.
+    @ObservationIgnored var folderLabeling: Task<Void, Never>?
+    /// Whether the user has chosen to quit and changes were still being saved.
+    @ObservationIgnored var isQuitting = false
+    /// Set while the next change waits for the window (`unlessQuitting`).
+    @ObservationIgnored var windowUpdate: CheckedContinuation<Void, Never>?
     /// Whether a folder got its label after the change that Undo would take back.
     var labeledFolderLast = false
     /// What the last undo or redo did, or that a change did nothing and so can't be undone.
