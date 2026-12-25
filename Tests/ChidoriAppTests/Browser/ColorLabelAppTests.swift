@@ -184,7 +184,7 @@ private func indexedLibraryWithPhoto() async throws -> (
     let (environment, model, rootID, itemID, directory) = try await indexedLibraryWithPhoto()
     defer { try? FileManager.default.removeItem(at: directory) }
 
-    await model.setFolderLabel(.red, for: rootID)
+    await model.setFolderLabel(.red, for: [rootID])
     #expect(model.labelError == nil)
     #expect(model.folderRows.first?.folder.colorLabel == .red)
     #expect(model.folderContents?.folder.colorLabel == .red)
@@ -197,7 +197,7 @@ private func indexedLibraryWithPhoto() async throws -> (
     #expect(model.folderContents?.items.first?.colorLabel == .blue)
     #expect(try environment.catalogStore.mediaItems(ids: [itemID]).first?.colorLabel == .blue)
 
-    await model.setFolderLabel(nil, for: rootID)
+    await model.setFolderLabel(nil, for: [rootID])
     await model.setSelectedItemLabel(nil)
     #expect(model.labelError == nil)
     #expect(model.folderRows.first?.folder.colorLabel == nil)
@@ -212,11 +212,11 @@ private func indexedLibraryWithPhoto() async throws -> (
     let (_, model, rootID, _, directory) = try await indexedLibraryWithPhoto()
     defer { try? FileManager.default.removeItem(at: directory) }
 
-    await model.setFolderLabel(.red, for: 999_999)
+    await model.setFolderLabel(.red, for: [999_999])
     #expect(model.labelError == .folderNotFound)
     #expect(!(model.labelError?.userMessage.isEmpty ?? true))
 
-    await model.setFolderLabel(.green, for: rootID)
+    await model.setFolderLabel(.green, for: [rootID])
     #expect(model.labelError == nil)
     #expect(model.folderRows.first?.folder.colorLabel == .green)
 
