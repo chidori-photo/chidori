@@ -2,7 +2,7 @@ Feature: Thumbnail app integration
   The app builds thumbnail requests from catalog items and the mounted root
   volume, wires the thumbnail service with a local cache, and requests
   thumbnails for visible cells while unsupported and missing items get a
-  generic unavailable tile.
+  symbol of their own.
 
   @services
   Scenario: A catalog item becomes a thumbnail request with its mounted path
