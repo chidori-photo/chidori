@@ -28,7 +28,7 @@ struct FFprobeVideoMetadataReader: Sendable {
         self.timeZone = timeZone
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         let arguments = [
             "-v", "error",
             "-select_streams", "v:0",

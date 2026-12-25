@@ -56,7 +56,7 @@ extension CatalogIndexer {
                     }))
                 case .video:
                     reading.media = ResolvedMedia(kind: .video, metadata: .video(try await reader.read {
-                        try decoder.videoMetadata(atPath: absolutePath)
+                        try decoder.videoMetadata(atPath: absolutePath, cancellation: ReadCancellation())
                     }))
                 case .unsupported:
                     reading.media = .unsupported

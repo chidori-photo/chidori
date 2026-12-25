@@ -316,6 +316,28 @@ private func waitUntilEnded(_ pid: pid_t) {
         #expect(try openFileCount() < before + 100)
     }
 
+    // MARK: - Quitting
+
+    /// macOS doesn't end the processes of an app that quits. The test runs in a
+    /// process of its own, which quits as AppKit does: with `exit`.
+    @Test func quittingEndsTheRunningProcesses() async throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chidori-quit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        await #expect(processExitsWith: .success) { [path = file.path as String] in
+            let pid = Box<pid_t>()
+            let hooks = ProcessHooks(didLaunch: { pid.value = $0 })
+            _ = runShellOnAThread("exec sleep 60", timeoutSeconds: 50, hooks: hooks)
+            #expect(await waitUntil { pid.value != nil })
+            try String(try #require(pid.value)).write(toFile: path, atomically: true, encoding: .utf8)
+            exit(EXIT_SUCCESS)
+        }
+
+        let child = try #require(pid_t(try String(contentsOf: file, encoding: .utf8)))
+        #expect(await waitUntil { !exists(child) })
+    }
+
     // MARK: - Starting and ending
 
     @Test func processThatEndsBeforeTheRunnerWatchesItIsNoticed() throws {
