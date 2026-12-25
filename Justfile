@@ -21,7 +21,7 @@ build-release:
     @{{slot}} 900 swift build -c release --force-resolved-versions
 
 # It also fails when a test process quits before its tests are done.
-# Run the production Swift Testing suite; arguments go to `swift test`.
+# Run the production Swift Testing suite; arguments choose tests, such as --filter.
 [positional-arguments]
 test *args:
     @{{slot}} 600 bash scripts/run-tests.sh "$@"
@@ -52,6 +52,7 @@ test-scripts:
     @bash scripts/tests/red-first.test.sh
     @bash scripts/tests/changed-paths.test.sh
     @bash scripts/tests/run-tests.test.sh
+    @bash scripts/tests/with-temporary-home.test.sh
     @bash scripts/tests/test-summary.test.sh
     @bash scripts/tests/local-check.test.sh
     @bash scripts/tests/release.test.sh
@@ -81,44 +82,44 @@ release version="":
 
 # Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default).
 bench-m2:
-    @{{slot}} --all 3600 swift run -c release M2Bench
+    @{{slot}} --all 3600 bash scripts/run-bench.sh M2Bench
 
 # Compare ways of reading photo metadata for indexing (release; synthetic by default).
 bench-index-read:
-    @{{slot}} --all 3600 swift run -c release --force-resolved-versions IndexReadBench
+    @{{slot}} --all 3600 bash scripts/run-bench.sh IndexReadBench
 
 # Time decoding photos with 12 and 48 megapixels, and compare ways of reading them (release; synthetic).
 bench-large-photos:
-    @{{slot}} --all 3600 swift run -c release --force-resolved-versions LargePhotoBench
+    @{{slot}} --all 3600 bash scripts/run-bench.sh LargePhotoBench
 
 # Time the shuffle strategies with up to 1,000,000 photos (release; synthetic).
 bench-shuffle:
-    @{{slot}} --all 3600 swift run -c release --force-resolved-versions ShuffleBench
+    @{{slot}} --all 3600 bash scripts/run-bench.sh ShuffleBench
 
 # It measures internal parts of the app, so it needs a build of its own.
 # Measure how much progress updates slow down the window and indexing (release; synthetic).
 bench-progress:
-    @{{slot}} --all 3600 swift run -c release --force-resolved-versions --scratch-path .build/bench-progress \
-        -Xswiftc -enable-testing -Xswiftc -DPROGRESS_BENCH ProgressBench
+    @{{slot}} --all 3600 bash scripts/run-bench.sh ProgressBench --scratch-path .build/bench-progress \
+        -Xswiftc -enable-testing -Xswiftc -DPROGRESS_BENCH
 
 # Its own build directory, because the flags would rebuild everything for the
 # next normal release build.
 # Time scrolling, refreshing and shuffling a folder of up to 3,500,000 photos (release; synthetic).
 bench-loaded-items:
-    @{{slot}} --all 3600 swift run -c release --force-resolved-versions --scratch-path .build/bench-loaded-items -Xswiftc -enable-testing -Xswiftc -DCHIDORI_BENCH LoadedItemsBench
+    @{{slot}} --all 3600 bash scripts/run-bench.sh LoadedItemsBench --scratch-path .build/bench-loaded-items -Xswiftc -enable-testing -Xswiftc -DCHIDORI_BENCH
 
 # Time ordering sessions, shuffled and sorted, on synthetic catalogs with 1,000,000 and 3,500,000 photos (release).
 bench-shuffle-sessions:
-    @{{slot}} --all 3600 swift run -c release --force-resolved-versions ShuffleSessionBench
+    @{{slot}} --all 3600 bash scripts/run-bench.sh ShuffleSessionBench
 
 # Time changing, counting and searching keywords in catalogs with 1,000,000 and 3,500,000 photos (release; synthetic).
 bench-keywords:
-    @{{slot}} --all 3600 swift run -c release --force-resolved-versions KeywordBench
+    @{{slot}} --all 3600 bash scripts/run-bench.sh KeywordBench
 
 # Time finding the photos of smart collections in a catalog with 3,500,000 photos (release; synthetic).
 bench-smart-collections:
-    @{{slot}} --all 3600 swift run -c release --force-resolved-versions SmartCollectionBench
+    @{{slot}} --all 3600 bash scripts/run-bench.sh SmartCollectionBench
 
 # Time matching moved files, and opening a folder meanwhile, with 3,500,000 new photos (release; synthetic).
 bench-move-matching:
-    @{{slot}} --all 3600 swift run -c release --force-resolved-versions MoveMatchingBench
+    @{{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench

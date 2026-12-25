@@ -188,11 +188,14 @@ public final class AppModel {
     var runningChangeCount = 0
     /// How many of them failed or were refused since chidori was opened.
     @ObservationIgnored var failedChangeCount = 0
+    /// How many of them changed nothing, because the photos already were as the user wanted.
+    @ObservationIgnored var emptyChangeCount = 0
     /// The last of them. The next one waits for it.
     @ObservationIgnored var newestChange: Task<Void, Never>?
     /// Whether a folder got its label after the change that Undo would take back.
     var labeledFolderLast = false
-    /// What the last undo or redo did, until the user dismisses it or goes on.
+    /// What the last undo or redo did, or that a change did nothing and so can't be undone.
+    /// Until the user dismisses it or goes on.
     var undoReport: UndoReport?
     var undoReportSequence = 0
     var folderSortOrder: FolderSortOrder = .filename

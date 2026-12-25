@@ -283,7 +283,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Keyword tree | All keywords, nested in each other without cycles. It answers what a typed text means, what has to be asked about it, and which keywords to suggest. |
 | Implied keyword | A parent of a keyword that a photo has. It isn't stored with the photo, but a search for it finds the photo. |
 | Annotated | Has something that the user added: a color label or keywords, and later a rating. An annotated item stands for one photo for good. It goes missing when another photo takes its place, and its fingerprint is read before those of others (decision [0017](decisions/0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo)). |
-| Undo history | The changes to labels and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. |
+| Undo history | The changes to labels and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. A change that changed nothing is none. |
 | Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, its item is gone, or a match brought it the same or another label or keyword since. Also of an unsupported file in a selection that gets a keyword. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree with a name. Which items are in it is worked out when it is opened (decision [0023](decisions/0023-smart-collections.md)). |

@@ -92,6 +92,46 @@ extension WindowTests {
     #expect(await model.panel() == ["Boats"])
 }
 
+/// Also with the panel, which shows the keywords but not that I changed nothing.
+@MainActor
+@Test(arguments: [false, true], [false, true])
+func aKeywordThatChangedNothingSaysSoAndLeavesNothingToUndo(adds: Bool, showsPanel: Bool) async throws {
+    let (model, _) = try makeKeywordModel()
+    await model.readKeywordTree()
+    model.showsRightPanel = showsPanel
+    model.visibleItemIDsByView[UUID()] = { [weak model] in model?.folderContents?.snapshot.itemIDs ?? [] }
+    let rome = try model.keywordID("Italy > Rome")
+    let photos = ["harbor.jpg", "sunset.jpg"]
+    func change() { model.changeSelectedKeyword(adds ? .add([.existing(rome)]) : .remove(rome)) }
+    try model.select(photos)
+    if adds {
+        change()
+        await model.newestChange?.value
+    }
+    try model.select(["forest.jpg"])
+    await model.addKeywords("Boats")
+
+    try model.select(photos)
+    change()
+    // Nothing could tell me yet that it changes nothing.
+    await model.takeBack(.undo).value
+    #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Boats", "Family"]])
+    #expect(model.undoReport?.text == "Nothing was undone, because the change before didn't change anything.")
+
+    change()
+    await model.newestChange?.value
+    let why = adds ? "all of them already have “Rome”" : "none of them has “Rome”"
+    #expect(model.undoReport == UndoReport(text: "Nothing changed, because \(why).", isShown: true, isProblem: false))
+    #expect(model.spokenText?.text == "Nothing changed, because \(why)")
+    #expect(model.keywordNotice == nil)
+    #expect(model.undoMenu.undo == "Add Keyword")
+    await model.takeBack(.undo).value
+    #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Family"]])
+    #expect(try model.savedKeywords(of: photos) == (adds ? [["Italy > Rome"], ["Family", "Italy > Rome"]] : [[], ["Family"]]))
+    #expect(model.undoReport == UndoReport(
+        text: "Undid “Add Keyword” for 1 photo or video.", isShown: true, isProblem: false))
+}
+
 /// ⌘Z was meant for "Sea", so "Boats" stays.
 @MainActor
 @Test(arguments: ["is refused", "is asked about", "has a name in several places"])

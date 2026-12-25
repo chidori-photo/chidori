@@ -115,26 +115,36 @@ private func recent(_ model: AppModel) -> [String] { model.recentKeywords.map(\.
     try model.select(["harbor.jpg"])
     #expect(model.keywordNotice != nil)
     await add()
-    #expect(model.keywordNotice == "Already has “Rome”.")
-    await model.takeBack(.undo).value
     #expect(model.keywordNotice == nil)
+    #expect(model.undoReport?.text == "Nothing changed, because it already has “Rome”.")
     // An error isn't shown beside it.
+    model.selectItem(nil)
     await add()
+    #expect(model.undoReport == nil)
+    #expect(model.keywordError?.userMessage == KeywordText.selectFirst)
+
+    try model.select(["harbor.jpg"])
+    func addAgain() async {
+        await model.takeBack(.undo).value
+        #expect(model.keywordNotice == nil)
+        await add()
+    }
+    await addAgain()
     try #require(model.keywordNotice != nil)
     model.selectItem(nil)
     await add()
     #expect(model.keywordNotice == nil)
-    #expect(model.keywordError?.userMessage == KeywordText.selectFirst)
 
     try model.select(["harbor.jpg"])
-    await add()
+    await addAgain()
+    try #require(model.keywordNotice != nil)
     model.toggleRightPanel()
     #expect(model.keywordNotice == nil, "the panel shows it")
-    await add()
+    await addAgain()
     #expect(model.keywordNotice == nil)
     // Only its header is there.
     model.expandsKeywording = false
-    await add()
+    await addAgain()
     #expect(model.keywordNotice != nil)
 }
 

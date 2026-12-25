@@ -79,7 +79,7 @@ struct LibraryStatusButton: View {
     }
 }
 
-/// Opens the details. Its symbol says whether something runs.
+/// Opens the details. Its symbol moves while something runs.
 private struct LibraryDetailsButton: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
@@ -111,7 +111,7 @@ private struct LibraryDetailsButton: View {
 }
 
 /// The only symbol that moves while chidori indexes or checks for changes. That can take
-/// hours, so with Reduce Motion it is a still one.
+/// hours, so with Reduce Motion it stays as it is. The subtitle says in words what runs.
 private struct LibraryDetailsSymbol: View {
     let isWorking: Bool
 
@@ -119,24 +119,18 @@ private struct LibraryDetailsSymbol: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
+        let showsSpinner = isWorking && !reducesMotion
         // The symbol stays there without a color, so the button and the
         // toolbar keep their width when work starts or ends.
-        Label("Index Details", systemImage: "info.circle")
+        Label("Index Details", systemImage: "list.bullet.rectangle")
             .labelStyle(.iconOnly)
-            .foregroundStyle(isWorking ? AnyShapeStyle(.clear) : AnyShapeStyle(.primary))
+            .foregroundStyle(showsSpinner ? AnyShapeStyle(.clear) : AnyShapeStyle(.primary))
             .overlay {
-                if isWorking {
-                    Group {
-                        if reducesMotion {
-                            // The mark in the folder tree for a folder being indexed.
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                        } else {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                    }
-                    // Otherwise the button would count as an indicator or an image.
-                    .accessibilityHidden(true)
+                if showsSpinner {
+                    ProgressView()
+                        .controlSize(.small)
+                        // Otherwise the button would count as an indicator.
+                        .accessibilityHidden(true)
                 }
             }
     }

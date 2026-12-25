@@ -28,7 +28,9 @@ fi
 if [[ "${NSUnbufferedIO:-}" != YES ]]; then cat "$WORK/log"; fi
 exit "${STATUS:-0}"
 SH
-chmod +x "$work/bin/swift"
+# Hosted Linux has none; with-temporary-home.test.sh tests the real one.
+printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
+chmod +x "$work/bin/swift" "$work/bin/sandbox-exec"
 export PATH="$work/bin:$PATH"
 
 check() {
@@ -90,6 +92,12 @@ LOG
 run test --filter 'one|two words'
 check "a complete run passes, also when a target has no selected test" test "$status" -eq 0
 check "arguments reach swift test" grep -Fq -- "--filter one|two words" "$work/arguments"
+rm "$work/arguments"
+for argument in -Xswiftc --sanitize=thread --configuration; do
+  run test "$argument" value
+  check "$argument is refused, because the build is done before" test "$status" -ne 0 -a ! -e "$work/arguments"
+done
+run test --filter 'one|two words'
 check "only a few tests run at once" grep -Fq -- "--experimental-maximum-parallelization-width 4 " "$work/arguments"
 check "a complete run shows its output" diff "$work/log" "$work/output"
 run check
