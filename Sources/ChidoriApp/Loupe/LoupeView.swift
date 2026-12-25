@@ -2,20 +2,35 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// Works out which photos the arrow keys go to from the one shown.
+/// Works out which photos the arrow keys go to from the one shown, and remembers them
+/// until the selection or the order changes.
+///
+/// The view is built again for each new thumbnail, and with a few selected photos that are
+/// far apart, the search can go through millions of IDs.
 ///
 /// A class, so that it can note something while SwiftUI builds the view.
 @MainActor
 final class LoupeNeighborSearch {
     /// How often it went through the order, for the tests.
     private(set) var count = 0
+    private var found: (selectionRevision: Int, orderRevision: Int, next: Int64?, previous: Int64?)?
 
     /// - Parameter contents: The open folder, as the view shows it.
     func neighbors(in contents: OpenFolderContents, of model: AppModel) -> (next: Int64?, previous: Int64?) {
+        // SwiftUI builds a view again when something changes that was read for it. It watches
+        // `selection` but not `selectionRevision`, so this reads both every time.
+        let selection = model.selection
+        let selectionRevision = model.selectionRevision
+        let orderRevision = model.folderSnapshotRevision
+        if let found, found.selectionRevision == selectionRevision, found.orderRevision == orderRevision {
+            return (found.next, found.previous)
+        }
         count += 1
-        return model.selection.neighbors(
-            in: contents.snapshot.itemIDs, withinSelection: model.selection.count > 1
+        let (next, previous) = selection.neighbors(
+            in: contents.snapshot.itemIDs, withinSelection: selection.count > 1
         )
+        found = (selectionRevision, orderRevision, next, previous)
+        return (next, previous)
     }
 }
 
