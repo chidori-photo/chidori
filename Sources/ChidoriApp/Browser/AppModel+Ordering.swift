@@ -344,9 +344,7 @@ extension AppModel {
         var onlySwitched = orderChoice
         onlySwitched.showsSubfolders = choice.showsSubfolders
         if isReshuffled || choice != onlySwitched {
-            // Sends the grid to the active photo. If photos of subfolders only come or
-            // go, it keeps its place instead.
-            newOrderRevision += 1
+            placeChanges.expectPhotos(because: .order)
         }
         if folderSortOrder != choice.sortOrder {
             folderSortOrder = choice.sortOrder

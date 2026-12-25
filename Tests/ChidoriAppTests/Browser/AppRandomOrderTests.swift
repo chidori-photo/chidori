@@ -250,7 +250,7 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     try #require(!draft.hasChanges)
     let reshuffle = try await browser.startHeld { await $0.reshuffleCurrentFolder() }
     await waitUntil { model.orderProgress == .shuffling }
-    let (reads, scrolls) = (browser.catalog.orderReads, model.newOrderRevision)
+    let (reads, changes) = (browser.catalog.orderReads, model.placeChanges.count)
     let applying = Task { await model.applyShuffleSettings(draft.change) }
     await reshuffle.value
     browser.catalog.release()
@@ -258,7 +258,7 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     #expect(browser.shown == before)
     #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
     #expect(browser.catalog.orderReads == reads, "nothing was shuffled")
-    #expect(model.newOrderRevision == scrolls, "the photos keep their place")
+    #expect(model.placeChanges.photosCause(since: changes) == .refresh, "the photos keep their place")
     #expect(model.spokenText?.text == "Shuffling has ended.")
     #expect(model.pendingOrder == nil && model.orderProgress == nil)
 

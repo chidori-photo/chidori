@@ -33,14 +33,14 @@ extension ThumbnailGridView {
         private var isTornDown = false
         private var thumbnailSide: Double = ThumbnailGridMetrics.defaultFilmstripSide
         private var snapshotRevision = 0
-        /// The changes that the displayed order includes: any, and those to another order.
-        private var sortRevision = 0
-        private var newOrderRevision = 0
+        /// How many of the model's `placeChanges` this view shows.
+        private var seenChanges = 0
         private var unavailableItemIDs: Set<Int64> = []
         private var accessibilityLabel = ""
         private var isApplyingScrollRestore = false
+        /// The noted place that the model wants shown, and the last one that this view showed.
+        private var scrollRestore: BrowserScrollRestore?
         private var lastScrollRestoreToken: Int?
-        private var pendingScrollRestore: BrowserScrollRestore?
         /// How wide the photos' area was when the last scroll anchor was noted or
         /// applied. With another width, the photos are in other rows.
         private var anchoredWidth: CGFloat = 0
@@ -50,9 +50,6 @@ extension ThumbnailGridView {
         private var notedRowWidth: Double = 0
         /// A new view has no size yet and can't scroll to the selection.
         private var revealsSelectionOnceSized = false
-        /// How far from its former place a refresh looks for a photo that was in view. More
-        /// photos than that hardly ever come in between two refreshes.
-        private static let searchDistance = 100_000
         /// The grid has just taken the place of Loupe view.
         private var showsActiveItemOnceCovered = false
 
@@ -106,27 +103,13 @@ extension ThumbnailGridView {
                 requested: thumbnailSize
             )
             let sideChanged = thumbnailSide != newSide
-            let sortChanged = reloads && sortRevision != model.sortRevision
-            let hasNewOrder = sortChanged && newOrderRevision != model.newOrderRevision
-            // Only the user moves the photos: by opening a folder, by choosing an order or by
-            // selecting one. A refresh doesn't, also if it makes another photo active. Only in
-            // Loupe view, which shows that photo then, the filmstrip follows. A view at its
-            // start stays there and shows new photos that come first.
-            let keepsPlace = reloads && !hasNewOrder && !folderChanged
-            // The photos of subfolders come or go. The user has asked for that and waits for
-            // it, so looking through all photos is fine.
-            let isSwitch = keepsPlace && sortChanged
-            let goesToActiveItem = folderChanged || hasNewOrder || activeItemChanged
-                && (selection.activeID != model.activeIDChosenByApp || isHorizontal && model.loupe != nil)
-            // Noted before the photos and their size change.
-            let stripPlaces = sideChanged || keepsPlace ? filmstripPlaces() : []
-            let gridPlaces = keepsPlace ? gridPlaces() : []
-            let nearest = isSwitch ? nearestItemID(
-                to: isHorizontal ? stripPlaces.map(\.itemID) : gridPlaces.map(\.anchor.itemID),
-                in: snapshot.itemIDs) : nil
-            let wasAtStart = isAtStart
-            let firstPlace = isHorizontal ? stripPlaces.first?.itemID : gridPlaces.first?.anchor.itemID
-            let activeInView = firstPlace == self.selection.activeID ? firstPlace : nil
+            let change = PlaceChange(
+                photos: !reloads ? nil : folderChanged ? .newView : model.placeChanges.photosCause(since: seenChanges),
+                isAnotherSize: sideChanged,
+                activePhoto: activeItemChanged ? model.placeChanges.activePhotoCause(since: seenChanges) : nil)
+            seenChanges = model.placeChanges.count
+            // Measured before the photos and their size change.
+            let before = placeBefore(change)
             thumbnailSide = newSide
             self.folderID = folderID
             self.itemIDs = snapshot.itemIDs
@@ -142,48 +125,21 @@ extension ThumbnailGridView {
                 (collectionView.collectionViewLayout as? FilmstripLayout)?.side = newSide
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
-            if let scrollRestore {
-                if scrollRestore.token != lastScrollRestoreToken {
-                    pendingScrollRestore = scrollRestore
-                }
-            } else {
-                pendingScrollRestore = nil
-                lastScrollRestoreToken = nil
-            }
-            let hasPendingRestore = hasPendingScrollRestore
+            self.scrollRestore = scrollRestore
             if reloads {
                 // AppKit asks again for what it still needs, by the new positions.
                 prefetchedItemIDs.removeAll()
-                sortRevision = model.sortRevision
-                newOrderRevision = model.newOrderRevision
                 self.selection = selection
                 collectionView.reloadData()
                 resolveSelectionIndex()
-                // At the start, only the active photo keeps its place, if it is still there.
-                if !wasAtStart || activeInView != nil && activeInView == selection.activeID {
-                    keep(stripPlaces, orShow: nearest, searchingAll: isSwitch, showingWhole: sideChanged)
-                    if !hasPendingRestore {
-                        keep(gridPlaces, orShow: nearest, searchingAll: isSwitch)
-                    }
-                }
-                if !hasPendingRestore, selectedIndexPath != nil, goesToActiveItem {
-                    // After `reloadData` the layout knows no items until it is used.
-                    collectionView.layoutSubtreeIfNeeded()
-                    revealSelection(in: collectionView)
-                }
+                go(to: PlaceAfterChange.place(after: change, from: before, to: placeNow), showingWhole: sideChanged)
                 attemptPendingScrollRestore()
                 // The photos on screen can be others now, without any scrolling.
                 noteScrollAnchor()
                 return
             }
-            if sideChanged {
-                scrollToNotedPhoto()
-                keep(stripPlaces, searchingAll: false, showingWhole: true)
-            }
             show(selection)
-            if goesToActiveItem, !hasPendingRestore, selectedIndexPath != nil {
-                revealSelection(in: collectionView)
-            }
+            go(to: PlaceAfterChange.place(after: change, from: before, to: placeNow), showingWhole: sideChanged)
             attemptPendingScrollRestore()
             var missingIDs: [Int64] = []
             for indexPath in collectionView.indexPathsForVisibleItems() {
@@ -255,7 +211,7 @@ extension ThumbnailGridView {
         }
 
         private var hasPendingScrollRestore: Bool {
-            pendingScrollRestore.map { $0.token != lastScrollRestoreToken } ?? false
+            scrollRestore.map { $0.token != lastScrollRestoreToken } ?? false
         }
 
         /// Remembers which photo is at the top, unless the width just changed. Then
@@ -301,36 +257,107 @@ extension ThumbnailGridView {
             // Its layout goes by its own width, which AppKit changes only later.
             collectionView.setFrameSize(NSSize(width: width, height: collectionView.frame.height))
             collectionView.collectionViewLayout?.invalidateLayout()
-            scrollToNotedPhoto()
+            let change = PlaceChange(isAnotherSize: true)
+            go(to: PlaceAfterChange.place(after: change, from: placeBefore(change), to: placeNow))
             isApplyingScrollRestore = false
         }
 
-        /// Puts the last noted photo back where it was, after all cells got another
-        /// size or place.
-        private func scrollToNotedPhoto() {
-            guard layout == .grid, !hasPendingScrollRestore, let scrollView, let collectionView,
-                  let anchor = model.browserScrollAnchors[layout],
-                  let index = notedIndex(of: anchor.itemID) else {
+        // MARK: - Where the photos are after a change
+
+        // `PlaceAfterChange` decides that. Here is only what it needs to know about the view,
+        // and how to scroll there.
+
+        /// What is in view, as far as it matters for this change.
+        private func placeBefore(_ change: PlaceChange) -> PlaceAfterChange.Before {
+            var before = PlaceAfterChange.Before(layout: layout, order: itemIDs, activeID: selection.activeID)
+            guard PlaceAfterChange.keepsPhotos(after: change, in: layout) else {
+                return before
+            }
+            if layout == .grid, change.photos == nil {
+                // Only this one counts, and every step of resizing the window comes here.
+                before.notedIndex = model.browserScrollAnchors[.grid].flatMap { notedIndex(of: $0.itemID) }
+                return before
+            }
+            before.isAtStart = isAtStart
+            before.middle = Double((scrollView?.contentView.bounds.width ?? 0) / 2)
+            before.photos = isHorizontal ? filmstripPhotosInView() : gridPhotosInView()
+            return before
+        }
+
+        private var placeNow: PlaceAfterChange.Now {
+            PlaceAfterChange.Now(
+                order: itemIDs, activeID: selection.activeID, activeIndex: selectedIndexPath?.item,
+                isLoupeOpen: model.loupe != nil, isReturning: hasPendingScrollRestore)
+        }
+
+        /// - Parameter showingWhole: Moves a photo in the filmstrip that would be cut off where
+        ///   it is kept. Another size moves the photos anyway, but a refresh doesn't.
+        private func go(to place: PlaceAfterChange.Place, showingWhole: Bool = false) {
+            guard let scrollView, let collectionView else {
                 return
             }
-            scroll(to: anchor, inViewAt: index, in: collectionView, scrollView)
+            // The layout is brought up to date first. After `reloadData` it knows no items until then.
+            switch place {
+            case .stay:
+                break
+            case let .keep(index, distance) where isHorizontal:
+                collectionView.layoutSubtreeIfNeeded()
+                keepInFilmstrip(index, at: distance, showingWhole: showingWhole, collectionView, scrollView)
+            case let .keep(index, distance):
+                keepInGrid(index, at: distance, collectionView, scrollView)
+            case let .noted(index):
+                if let anchor = model.browserScrollAnchors[layout] {
+                    keepInGrid(index, at: anchor.offsetY, collectionView, scrollView)
+                }
+            case .show:
+                collectionView.layoutSubtreeIfNeeded()
+                // Always the active photo. A view without a size remembers to show it.
+                revealSelection(in: collectionView)
+            }
         }
 
-        /// Puts a photo where the anchor has it, which was at least half in view there.
-        private func scroll(
-            to anchor: BrowserScrollAnchor, inViewAt index: Int,
-            in collectionView: NSCollectionView, _ scrollView: NSScrollView
+        /// Puts a photo this far below the upper edge of the part that no toolbar covers. It
+        /// was at least half in view there.
+        private func keepInGrid(
+            _ index: Int, at distance: Double, _ collectionView: NSCollectionView, _ scrollView: NSScrollView
         ) {
+            // What AppKit scrolls on the way isn't the user's doing.
             isApplyingScrollRestore = true
+            defer { isApplyingScrollRestore = false }
             collectionView.layoutSubtreeIfNeeded()
-            let path = IndexPath(item: index, section: 0)
-            // In a smaller cell, the same distance could put it out of view.
-            let half = collectionView.layoutAttributesForItem(at: path).map { Double($0.frame.height) / 2 }
+            guard let cell = collectionView.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else {
+                return
+            }
             let place = BrowserScrollAnchor(
-                itemID: anchor.itemID, itemCanonicalKey: anchor.itemCanonicalKey,
-                offsetX: anchor.offsetX, offsetY: max(anchor.offsetY, -(half ?? 0)))
+                itemID: itemIDs[index],
+                // Photos move to other columns, but the grid doesn't scroll sideways.
+                offsetX: Double(cell.minX - Self.uncoveredRect(of: scrollView).minX),
+                // In a smaller cell, the same distance could put it out of view.
+                offsetY: max(distance, -Double(cell.height) / 2))
             _ = scroll(to: place, ofItem: index, in: collectionView, scrollView)
-            isApplyingScrollRestore = false
+        }
+
+        /// Puts the middle of a photo this far from the left edge of the view.
+        private func keepInFilmstrip(
+            _ index: Int, at distance: Double, showingWhole: Bool,
+            _ collectionView: NSCollectionView, _ scrollView: NSScrollView
+        ) {
+            guard let filmstrip = collectionView.collectionViewLayout as? FilmstripLayout,
+                  let cell = filmstrip.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else {
+                return
+            }
+            let clip = scrollView.contentView
+            Self.growToContent(collectionView, in: clip)
+            let x = cell.midX - distance
+            clip.scroll(to: Self.clampedScrollOrigin(
+                NSPoint(
+                    x: showingWhole ? max(min(x, cell.minX), cell.maxX - clip.bounds.width) : x,
+                    y: clip.bounds.minY),
+                clipSize: clip.bounds.size,
+                documentSize: filmstrip.collectionViewContentSize,
+                insets: NSEdgeInsets()
+            ))
+            scrollView.reflectScrolledClipView(clip)
         }
 
         /// Whether nothing comes before what is in view. The start isn't at zero where a
@@ -344,170 +371,36 @@ extension ThumbnailGridView {
             return isHorizontal ? origin.x <= 0.5 - insets.left : origin.y <= 0.5 - insets.top
         }
 
-        /// A photo in the filmstrip, and how far its middle is from the left edge of the view.
-        private struct FilmstripPlace {
-            let itemID: Int64
-            let index: Int
-            let distance: CGFloat
-        }
-
-        /// The photos in view in the filmstrip, beginning with the one to keep in place when
-        /// their size or the photos change: the active one, or else the nearest to the middle.
-        /// The others stand in for it, because a refresh can remove it.
-        private func filmstripPlaces() -> [FilmstripPlace] {
+        private func filmstripPhotosInView() -> [PlaceAfterChange.Before.Photo] {
             guard let filmstrip = collectionView?.collectionViewLayout as? FilmstripLayout,
                   let bounds = scrollView?.contentView.bounds else {
                 return []
             }
-            let places = filmstrip.layoutAttributesForElements(in: bounds).compactMap { cell in
+            return filmstrip.layoutAttributesForElements(in: bounds).compactMap { cell in
                 cell.indexPath.flatMap { path in
-                    path.item < itemIDs.count ? FilmstripPlace(
+                    path.item < itemIDs.count ? PlaceAfterChange.Before.Photo(
                         itemID: itemIDs[path.item], index: path.item,
-                        distance: cell.frame.midX - bounds.minX) : nil
+                        distance: Double(cell.frame.midX - bounds.minX)) : nil
                 }
             }
-            func rank(_ place: FilmstripPlace) -> CGFloat {
-                place.index == selectedIndexPath?.item ? -1 : abs(place.distance - bounds.width / 2)
-            }
-            return places.sorted { rank($0) < rank($1) }
         }
 
-        /// A photo in the grid, and where it is in the part that no toolbar covers.
-        private struct GridPlace {
-            let index: Int
-            let anchor: BrowserScrollAnchor
-        }
-
-        /// The photos in view in the grid, beginning with the one to keep in place: the active
-        /// one, or else the topmost. The others stand in for it if it is gone.
-        private func gridPlaces() -> [GridPlace] {
-            guard layout == .grid, let scrollView, let collectionView else {
+        /// The photos that are at least half in the part that no toolbar covers.
+        private func gridPhotosInView() -> [PlaceAfterChange.Before.Photo] {
+            guard let scrollView, let collectionView else {
                 return []
             }
             let uncovered = Self.uncoveredRect(of: scrollView)
-            var places = (collectionView.collectionViewLayout?.layoutAttributesForElements(in: uncovered) ?? [])
-                .compactMap { cell in cell.indexPath.map { (index: $0.item, frame: cell.frame) } }
-                // At least half of it is in view.
-                .filter { $0.index < itemIDs.count && uncovered.contains(NSPoint(x: $0.frame.midX, y: $0.frame.midY)) }
-                .sorted { $0.index < $1.index }
-                .map { index, frame in
-                    GridPlace(index: index, anchor: BrowserScrollAnchor(
-                        itemID: itemIDs[index], offsetX: Double(frame.minX - uncovered.minX),
-                        offsetY: Double(frame.minY - uncovered.minY)))
-                }
-            if let active = places.firstIndex(where: { $0.index == selectedIndexPath?.item }) {
-                places.insert(places.remove(at: active), at: 0)
-            }
-            return places
-        }
-
-        /// The photo among `newItemIDs` that follows the first of these, or else the last one
-        /// before it. Nil if one of these is still there, which is the usual case and found
-        /// without a set of all photos.
-        private func nearestItemID(to shown: [Int64], in newItemIDs: [Int64]) -> Int64? {
-            guard !newItemIDs.isEmpty, !shown.contains(where: newItemIDs.contains),
-                  let first = shown.compactMap({ itemIDs.firstIndex(of: $0) }).min() else {
-                return nil
-            }
-            // Photos only go when those of subfolders do. Then these are of one folder.
-            let new = Set(newItemIDs)
-            return itemIDs[first...].first(where: new.contains) ?? itemIDs[..<first].last(where: new.contains)
-        }
-
-        /// Finds the first of these photos that is still there.
-        ///
-        /// - Parameters:
-        ///   - photos: Each with its former index.
-        ///   - searchingAll: Otherwise, one that is far from there now isn't found. A
-        ///     refresh comes several times per second while photos are being indexed, and
-        ///     mustn't look through millions of them on the main thread.
-        /// - Returns: Its position in `photos`, and its index now.
-        private func firstLeft(
-            of photos: [(itemID: Int64, index: Int)], searchingAll: Bool
-        ) -> (position: Int, index: Int)? {
-            guard let first = photos.first else {
-                return nil
-            }
-            if first.index < itemIDs.count, itemIDs[first.index] == first.itemID {
-                return (0, first.index)
-            }
-            if first.itemID == selection.activeID, let selectedIndexPath {
-                return (0, selectedIndexPath.item)
-            }
-            func near(_ lowest: Int, _ highest: Int) -> Range<Int> {
-                searchingAll ? itemIDs.indices
-                    : (lowest - Self.searchDistance ..< highest + Self.searchDistance + 1).clamped(to: itemIDs.indices)
-            }
-            // Nearly always it is there, and comparing numbers takes far less time than
-            // looking each one up. The others share one pass, since there can be hundreds.
-            if let index = itemIDs[near(first.index, first.index)].firstIndex(of: first.itemID) {
-                return (0, index)
-            }
-            let others = photos.dropFirst()
-            guard let lowest = others.map(\.index).min(), let highest = others.map(\.index).max() else {
-                return nil
-            }
-            let positions = Dictionary(
-                zip(others.map(\.itemID), others.indices), uniquingKeysWith: { first, _ in first })
-            var found: (position: Int, index: Int)?
-            for index in near(lowest, highest) {
-                if let position = positions[itemIDs[index]], position < found?.position ?? .max {
-                    found = (position, index)
-                    if position == others.startIndex {
-                        break
+            return (collectionView.collectionViewLayout?.layoutAttributesForElements(in: uncovered) ?? [])
+                .compactMap { cell in
+                    guard let index = cell.indexPath?.item, index < itemIDs.count,
+                          uncovered.contains(NSPoint(x: cell.frame.midX, y: cell.frame.midY)) else {
+                        return nil
                     }
+                    return PlaceAfterChange.Before.Photo(
+                        itemID: itemIDs[index], index: index,
+                        distance: Double(cell.frame.minY - uncovered.minY))
                 }
-            }
-            return found
-        }
-
-        /// Scrolls the grid so that the first of these photos that is still there is as high
-        /// as before. If none is, `nearest` gets the place of the topmost.
-        private func keep(_ places: [GridPlace], orShow nearest: Int64?, searchingAll: Bool) {
-            guard let scrollView, let collectionView else {
-                return
-            }
-            if let left = firstLeft(of: places.map { ($0.anchor.itemID, $0.index) }, searchingAll: searchingAll) {
-                scroll(to: places[left.position].anchor, inViewAt: left.index, in: collectionView, scrollView)
-            } else if let nearest, let index = itemIDs.firstIndex(of: nearest),
-               let topmost = places.min(by: { $0.index < $1.index }) {
-                scroll(to: topmost.anchor, inViewAt: index, in: collectionView, scrollView)
-            }
-        }
-
-        /// Scrolls the filmstrip so that the first of these photos that is still there keeps
-        /// its place. If none is, `nearest` gets the place of the first.
-        ///
-        /// - Parameter showingWhole: Moves the photo if it would be cut off there. Another
-        ///   size moves the photos anyway, but a refresh doesn't.
-        private func keep(
-            _ places: [FilmstripPlace], orShow nearest: Int64? = nil, searchingAll: Bool, showingWhole: Bool
-        ) {
-            let places = places + (nearest.flatMap { id in
-                places.first.map { FilmstripPlace(itemID: id, index: $0.index, distance: $0.distance) }
-            }.map { [$0] } ?? [])
-            guard !places.isEmpty, let collectionView, let scrollView,
-                  let filmstrip = collectionView.collectionViewLayout as? FilmstripLayout else {
-                return
-            }
-            // After `reloadData` the layout knows no items until it is used.
-            collectionView.layoutSubtreeIfNeeded()
-            guard let left = firstLeft(of: places.map { ($0.itemID, $0.index) }, searchingAll: searchingAll),
-                  let cell = filmstrip.layoutAttributesForItem(at: IndexPath(item: left.index, section: 0))?.frame else {
-                return
-            }
-            let clip = scrollView.contentView
-            Self.growToContent(collectionView, in: clip)
-            let x = cell.midX - places[left.position].distance
-            clip.scroll(to: Self.clampedScrollOrigin(
-                NSPoint(
-                    x: showingWhole ? max(min(x, cell.minX), cell.maxX - clip.bounds.width) : x,
-                    y: clip.bounds.minY),
-                clipSize: clip.bounds.size,
-                documentSize: filmstrip.collectionViewContentSize,
-                insets: NSEdgeInsets()
-            ))
-            scrollView.reflectScrolledClipView(clip)
         }
 
         /// Tells the model how wide the rows are, which decides about the sizes to
@@ -613,8 +506,7 @@ extension ThumbnailGridView {
         /// a later frame or bounds change; the token is consumed only after a
         /// successful scroll.
         private func attemptPendingScrollRestore() {
-            guard let restore = pendingScrollRestore,
-                  restore.token != lastScrollRestoreToken else {
+            guard hasPendingScrollRestore, let restore = scrollRestore else {
                 return
             }
             guard let collectionView,
@@ -625,26 +517,23 @@ extension ThumbnailGridView {
                   scrollView.contentView.bounds.height > 0 else {
                 return
             }
-            guard let index = itemIDs.firstIndex(of: restore.anchor.itemID) else {
-                // The anchor vanished from the snapshot; consume silently.
-                lastScrollRestoreToken = restore.token
-                pendingScrollRestore = nil
-                consumeRestoreInModel(token: restore.token)
-                if restore.showsActiveItem {
-                    revealSelection(in: collectionView)
+            let place = PlaceAfterChange.place(
+                returningTo: restore.anchor.itemID, because: restore.cause, in: placeNow)
+            if case let .noted(index) = place {
+                guard scroll(to: restore.anchor, ofItem: index, in: collectionView, scrollView) else {
+                    return
                 }
-                return
+                anchoredWidth = scrollView.contentView.bounds.width
             }
-            guard scroll(to: restore.anchor, ofItem: index, in: collectionView, scrollView) else {
-                return
-            }
-            anchoredWidth = scrollView.contentView.bounds.width
             lastScrollRestoreToken = restore.token
-            pendingScrollRestore = nil
             consumeRestoreInModel(token: restore.token)
-            if restore.showsActiveItem {
-                showsActiveItemOnceCovered = true
-                scrollViewDidTile()
+            if case .noted = place {
+                if restore.cause.showsActivePhoto {
+                    showsActiveItemOnceCovered = true
+                    scrollViewDidTile()
+                }
+            } else {
+                go(to: place)
             }
         }
 
