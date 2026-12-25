@@ -2,7 +2,7 @@
 
 - **Status:** Accepted for the catalog — 2026-12-24. Nothing in the app uses it yet, and what the maintainer has to decide is [at the end](#open-for-the-maintainer).
 - **Date:** 2026-12-24
-- **Decides:** which rules a smart collection can have, how they are stored, and what keeps collections that use each other sound ([#300](https://github.com/chidori-photo/chidori/issues/300); domain invariant D15).
+- **Decides:** which rules a smart collection can have, how they are stored, and what keeps collections that use each other sound ([#300](https://github.com/chidori-photo/chidori/issues/300), and [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path; domain invariant D15).
 
 ## Context
 
@@ -23,12 +23,27 @@ A rule tree (`RuleTree`) has groups and rules about an item:
 | Capture date | Items taken from one moment until right before another. Either can be missing |
 | Kind | Photos, videos or other files |
 | Folder | Items directly in it, with or without those in subfolders |
+| Path contains | Items with [this text in their path](#text-in-the-path) |
 | Smart collection | Items in that one. With "not" around it, items that aren't |
 
 - **A rule is true or false, never unknown.** A photo without a capture date isn't in 2024, so it is in "not in 2024". In SQL, comparing with a missing value is neither, and would lose the photo from both.
 - **A group needs a rule.** "All of nothing" would find the whole library, and "any of nothing" no photo.
 - **At most 10 levels and 200 rules.** That is more than anyone builds by hand. SQLite limits how deep a query can be, and a damaged catalog mustn't use up the memory. For the same reason, chidori doesn't read rules whose text has more than 200,000 bytes.
 - **A date range has no last moment, but a first one after it.** So a range of days can't leave out the last second.
+
+#### Text in the path
+
+The rule for a folder names one by its ID. "Path contains" finds everything in folders called Winter, wherever they are, and also after one of them moved on the NAS. The rule for one folder stays.
+
+- **The path has the folders below the root folder and the filename, with a slash before each:** `/Winter/Day/a.jpg`. The root folder's own path doesn't count, because every item has it. Of two names in conflict, the one that chidori shows counts.
+- **`/Winter/` is a whole folder name,** also of the first folder, and finds the items at any depth inside it. `Winter` also finds "Winterberg" and "winter.jpg", and `Winter/a` spans a folder and the start of a filename.
+- **Paths are compared as everywhere in chidori** ([decision 0007](0007-path-and-keyword-normalization.md)): case and how accents are stored don't matter, as for the names of keywords. Unlike there, joiners and variation selectors count, because the catalog's form of a path has them.
+- **Accents count:** "Cafe" doesn't find "Café". They are different names for keywords and folders too. The catalog has no form of a filename without accents, so ignoring them would need another column for every photo.
+- **All characters are ordinary text,** also `%`, `_` and `*`, and also spaces at either end.
+- **A text needs something visible besides slashes.** An empty one or a slash would find everything. Several slashes in a row become one, because no path has them.
+- **At most 400 bytes,** so the rules of a collection always stay shorter than what chidori reads.
+- **No invisible characters that only come along when pasting:** line breaks, tabs and other control characters, the separators of lines and paragraphs (U+2028, U+2029), and what the names of keywords leave out, such as zero-width spaces, byte order marks and marks for the writing direction. The rule would find nothing, and nobody would see why. It is the same check as for keywords (`KeywordName.isRemoved`), but the text is refused, not changed. Joiners, variation selectors and the letters in flags stay allowed, because filenames with emoji have them. A few filenames do have one of the refused characters. The text before or after it finds them.
+- **`PathText` can't hold any other text,** so neither a window nor a damaged catalog can bring one in.
 
 ### 2. Storage
 
@@ -37,9 +52,10 @@ A rule tree (`RuleTree`) has groups and rules about an item:
 | `smart_collections` | Each collection with its name and its rules as JSON |
 | `smart_collection_uses` | Which collection names which other one in its rules |
 
-- **JSON, not a table of rules.** Rules are always read and saved as a whole, and SQLite never searches them. A new kind of rule, such as one for ratings, needs no migration.
+- **JSON, not a table of rules.** Rules are always read and saved as a whole, and SQLite never searches them. A new kind of rule, such as one for ratings, needs no migration. The one for the path needed none.
 - **Every rule has its own key,** such as `{"keyword":12,"nested":true}` or `{"label":null}`. `StoredRule` has all of them, and a test has the text of each. Catalogs keep these texts, so a key never changes its meaning.
 - **What a version doesn't know, it refuses.** Without a migration, an older version opens a catalog with newer rules. Leaving a rule out would show other photos than the user asked for. So that collection gives an error with its name. It stays in the list and can be renamed, deleted or given new rules, and all others work. It still protects the ones it uses, because the triggers find the key `collection` anywhere in the rules.
+- **Older rules stay readable,** because a new kind of rule only adds a key, such as `pathContains`, and changes no other. Version 0.1.5 has the same tables but doesn't know this one, so there a collection with it gives that error.
 - **A name that can't be read hides nothing either.** If a name isn't stored as chidori writes it, for example after a change by hand or with bytes that aren't valid UTF-8, that collection is in the list without a name and can't be opened. A new name repairs it.
 - **Triggers write the second table** from the rules, and nothing else does. SQLite refuses to add a row that the rules don't name, and to delete one that they still name. So its foreign keys and its check for loops always see what the rules say, also after a change by hand. If the two differ anyway, reading the collection is an error.
 - **This needs foreign keys to be on,** and SQLite has them off unless a program asks for them. chidori always does. Whoever changes the catalog by hand needs `PRAGMA foreign_keys = ON` first, as with the rest of the catalog. Without it, SQLite deletes a collection that others use and saves rules that name none.
@@ -78,8 +94,10 @@ Not part of this. It fits the history in memory ([decision 0021](0021-keywords-i
 
 **One query for the collection and all that it uses** (`SmartCollectionQuery`). SQLite goes through all items by ID and tests each one. What the user chose becomes arguments and is never put into the SQL.
 
-- **The cheapest rules are tested first,** whatever order the user put them in: columns of the item, then folders, then keywords. SQLite stops at the first rule that decides. The saved rules keep the user's order. This comes from LightCraft ([#2423](https://github.com/storytold/lightcraft/pull/2423)), which needed an exception for loops. Here there are none, and every rule is true or false, so the order can't change the result.
+- **The cheapest rules are tested first,** whatever order the user put them in: columns of the item, then folders, then filenames, then keywords. SQLite stops at the first rule that decides. The saved rules keep the user's order. This comes from LightCraft ([#2423](https://github.com/storytold/lightcraft/pull/2423)), which needed an exception for loops. Here there are none, and every rule is true or false, so the order can't change the result.
 - **The keywords of an "any of" group are looked up together.** One search for each would take that many times as long, and people often choose many keywords.
+- **A text in the path is looked for in the folders first,** once for each folder and not for each photo. Filenames are only searched in the other folders. If the text has something after its last slash, it can also begin in the folders and end in the filename: then the folder's path has to end with the first part, and the filename has to start with the rest.
+- **The texts in the path of an "any of" group are looked for together.** They share one list of folders, so each photo's folder is looked up once for all of them. Those that can end in the filename share a second one, and most photos are in none of its folders. Only filenames are still searched for each text. With 200,000 synthetic photos, ten texts that no path has took 8.4 million steps of SQLite instead of 26.6, and ten that reach into the filename 4.1 instead of 33.0.
 - **A collection that is used once is put in its place,** as if its rules were written there. So it takes part in the order too, and is skipped for items that a cheaper rule has already decided.
 - **One that is used more often is worked out once for each item** and passed on as a column (LightCraft [#2422](https://github.com/storytold/lightcraft/pull/2422)). Putting it in each place would double the work with every level. If it uses another shared one, it needs a layer of its own in the query. Each layer passes on only the columns that are read after it.
 - **Items are read by ID, not through an index.** The index for shuffling is smaller and has every column that the rules need, but it is in the order of the folders. In a first try with Python, looking up keywords in that order took several times as long.
@@ -89,7 +107,7 @@ Not part of this. It fits the history in memory ([decision 0021](0021-keywords-i
 - **At most 10 layers of shared collections,** with the same error as for too many. The time grows faster than their number: in a review with 200,000 narrow rows, 10 layers took up to 0.3 seconds and 100 up to 20. With 3,500,000 photos, 10 layers take 1.6 seconds, so more would miss the goal of 2. It is checked when the photos are searched for, not when rules are saved: new rules of one collection can add a layer to all that use it, so saving would have to look at each of those.
 - **Canceling interrupts SQLite,** as with the filter.
 
-**With 3,500,000 photos, every kind of rule takes less than 1.7 seconds** ([smart-collections.md](../benchmarks/smart-collections.md)). The goal was 2, so there is no index for this.
+**With 3,500,000 photos, every kind of rule takes less than 1.7 seconds** ([smart-collections.md](../benchmarks/smart-collections.md)). The goal was 2, so there is no index for this. The rule for the path is in the benchmark, but hasn't been measured yet.
 
 **Tested** with random rules in 250 random catalogs: the real one must find what a simple evaluation finds that asks every rule about every item. Loops, deleted keywords and collections in use are among them.
 
@@ -102,6 +120,7 @@ Nothing of this is built. The stored form already allows it.
 - **Rules and groups can be moved by dragging and with the arrow keys,** as the maintainer built for LightCraft ([#2424](https://github.com/storytold/lightcraft/pull/2424), [#2828](https://github.com/storytold/lightcraft/pull/2828)). Rules are saved in the order shown, so a move is only a change to the tree, saved with the others by OK.
 - **The move itself belongs in the domain,** as a function from one tree to another with tests of its own. A group can't go into itself or deeper than allowed. A group that a move empties goes away, because `RuleTree` refuses empty ones.
 - **Each row needs a handle that VoiceOver can name and the keyboard can reach,** and the focus stays on the moved row.
+- **"Is in a folder called Winter" is the path text `/Winter/`,** so an editor that offers it needs no new rule. Whether it does is open.
 - **Only collections that wouldn't make a loop are offered** (`CollectionUses.loop`).
 
 ## Rejected

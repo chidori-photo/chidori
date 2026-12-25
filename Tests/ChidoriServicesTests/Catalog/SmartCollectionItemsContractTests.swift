@@ -1,4 +1,5 @@
 // Covers which photos are found in features/collections/smart-collections.feature.
+import Foundation
 import GRDB
 import Testing
 import ChidoriDomain
@@ -79,6 +80,10 @@ private struct Library {
     }
 }
 
+private func path(_ typed: String) throws -> CollectionRule {
+    .pathContains(try #require(PathText(typed)))
+}
+
 private func captured(_ from: Int64?, _ before: Int64?) throws -> CollectionRule {
     .captured(try #require(CaptureDateRange(from: from, before: before)))
 }
@@ -102,6 +107,11 @@ func everyRuleFindsItsItemsAndNotFindsAllOthers(kind: CatalogKind) async throws 
         (.all([.label(.red), try library.keyword("Rome")]), "c"),
         (.any([.label(.red), try library.keyword("Rome")]), "acfr"),
         (.all([try library.keyword("Italy"), .not(.collection(printed.id))]), "abf"),
+        // Texts in the path that are looked for together: whole folders, filenames, and from
+        // a folder into the filename. Two texts never find a photo with a half of each.
+        (.any([try path("Trip/a"), try path("Day/f"), try path("/Gone/"), try path("b")]), "abfg"),
+        (.any([try path("Trip/f"), try path("Day/a")]), ""),
+        (.any([try path("Day/f"), try library.keyword("Family"), .kind(.video)]), "cfv"),
     ]
     for (rule, expected) in cases {
         #expect(try await library.items(library.create(rule)) == expected, "\(rule)")
@@ -126,6 +136,60 @@ func aSmartCollectionFollowsTheCollectionsThatItUses(kind: CatalogKind) async th
     #expect(try await library.items(right) == "bcfgu")
     #expect(try await library.items(both) == "")
 }
+
+// MARK: - Text in the path
+
+/// The filenames of the photos whose path has the text. "É" is one character here and an
+/// "E" with an accent after it in the catalog.
+@Test(arguments: CatalogKind.allCases, [
+    // Whole folder names, at any depth and also at the start.
+    ("/Winter/", "1 2 4"), ("//winter//", "1 2 4"), ("/Trips/WINTER/", "4"),
+    // Also a part of a name, and the name of a file.
+    ("Winter", "1 2 3 4 winter"), ("inter/", "1 2 4"), ("/Winter", "1 2 3 4 winter"), ("TER.jpg", "winter"),
+    // From the folder into the filename.
+    ("Winter/1", "1"), ("berg/3.JPG", "3"), ("/winter/day/2", "2"), ("/st", "start"), ("s/w", "4 winter"),
+    ("Winter/2", ""), ("Winter/ay", ""), ("day/.jpg", ""), ("winter/inter", ""),
+    // The root folder's own path doesn't count, and nothing comes after the filename.
+    ("Nas", ""), ("Été", ""), ("Été/start", ""), ("start.jpg/", ""),
+    (".jpg", "1 2 3 4 50%_a start winter"),
+    // Accents count, but not how they are stored.
+    ("/CAF\u{C9}/", "50%_a"), ("cafe\u{301}", "50%_a"), ("cafe", ""),
+    // These have a meaning in SQL.
+    ("%", "50%_a"), ("_", "50%_a"), ("é/50%_A", "50%_a"), ("Win%er", ""), ("W_nter", ""), ("*", ""), ("[a-z]", ""),
+])
+func aTextInThePathFindsItsPhotosAndNotFindsAllOthers(kind: CatalogKind, example: (typed: String, found: String)) async throws {
+    let catalog = try #require(try kind.make() as? any Catalog)
+    let root = try catalog.addRootFolder(AddRootFolderCommand(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+        rootPath: try RelativePath("Nas/E\u{301}te\u{301}"))).id
+    var ids = ["": root]
+    var names: [Int64: String] = [:]
+    for (parent, folder, file) in [
+        ("", "", "start.jpg"), ("", "/Winter", "1.jpg"), ("/Winter", "/Winter/Day", "2.jpg"),
+        ("", "/Winterberg", "3.jpg"), ("", "/Trips", "winter.JPG"), ("/Trips", "/Trips/WINTER", "4.jpg"),
+        ("", "/Cafe\u{301}", "50%_a.jpg"),
+    ] {
+        let path = "Nas/E\u{301}te\u{301}\(folder)"
+        let id = try ids[folder] ?? catalog.seedFolder(parentID: ids[parent], path: path, indexState: .indexed).id
+        ids[folder] = id
+        try catalog.upsertMediaItems([MediaItemDraft(
+            volumeID: 1, folderID: id, kind: .photo, path: RelativePath("\(path)/\(file)"),
+            metadata: .photo(PhotoMetadata()), fileSize: 1, modifiedAt: 1, dateAdded: 1)])
+        for item in try catalog.mediaItems(inFolder: id) { names[item.id] = String(item.displayName.dropLast(4)) }
+    }
+    #expect(names.count == 7)
+
+    let rule = CollectionRule.pathContains(try #require(PathText(example.typed)))
+    func items(_ rule: CollectionRule) async throws -> [String] {
+        let id = try catalog.createSmartCollection(named: CollectionName("Some"), rules: RuleTree(rule)).id
+        return try await catalog.itemIDs(inSmartCollection: id).compactMap { names[$0] }.sorted()
+    }
+    let found = example.found.split(separator: " ").map(String.init)
+    #expect(try await items(rule) == found)
+    #expect(try await items(.not(rule)) == names.values.filter { !found.contains($0) }.sorted())
+}
+
+// MARK: - Something is gone
 
 /// "Not Rome" would suddenly find everything if a deleted keyword just had no photos.
 @Test(arguments: CatalogKind.allCases)
@@ -221,6 +285,8 @@ private struct TwinLibraries {
     let folderIDs: [Int64]
     var keywordIDs: [Int64] = []
     var collectionIDs: [Int64] = []
+    /// From the volume to the filename.
+    private var itemPaths: [String] = []
 
     /// Runs a command on both, which have to return the same or throw the same error.
     @discardableResult
@@ -244,14 +310,14 @@ private struct TwinLibraries {
         random = SplitMix64(seed: seed)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         let catalogs: [any Catalog] = [fake, real]
-        var folders: [(id: Int64, path: String)] = [(1, "Library")]
+        var folders: [(id: Int64, path: String)] = [(1, "Nas/Été")]
         for catalog in catalogs {
             _ = try catalog.addRootFolder(
-                AddRootFolderCommand(volumeIdentity: identity, rootPath: RelativePath("Library")))
+                AddRootFolderCommand(volumeIdentity: identity, rootPath: RelativePath(folders[0].path)))
         }
         for number in 1...4 {
             let parent = folders.randomElement(using: &random) ?? folders[0]
-            let path = "\(parent.path)/\(number)"
+            let path = "\(parent.path)/\(Self.name(number, &random))"
             for catalog in catalogs {
                 _ = try catalog.seedFolder(parentID: parent.id, path: path, indexState: .indexed)
             }
@@ -267,8 +333,10 @@ private struct TwinLibraries {
             case 1, 2: .video(try VideoMetadata(captureDate: date))
             default: .photo(try PhotoMetadata(captureDate: date))
             }
+            let path = "\(folder.path)/\(Self.name(number, &random)).JPG"
+            itemPaths.append(path)
             let draft = try MediaItemDraft(
-                volumeID: 1, folderID: folder.id, kind: metadata.kind, path: RelativePath("\(folder.path)/i\(number)"),
+                volumeID: 1, folderID: folder.id, kind: metadata.kind, path: RelativePath(path),
                 metadata: metadata, fileSize: 1, modifiedAt: 1, dateAdded: 1)
             for catalog in catalogs { try catalog.upsertMediaItems([draft]) }
             let id = Int64(number)
@@ -290,9 +358,31 @@ private struct TwinLibraries {
         keywordIDs = try #require(try both { try $0.keywordTree().keywords.map(\.id).sorted() })
     }
 
+    /// A name for a file or folder. The number makes it unique. Half of the names have their
+    /// accents apart from the letters.
+    private static func name(_ number: Int, _ random: inout SplitMix64) -> String {
+        let words = ["Winter", "WINTER", "Été", "ete", "50%", "a_b", "Ça", "日本", "👩‍👧 "]
+        let name = "\(words.randomElement(using: &random) ?? "")\(number)"
+        return Bool.random(using: &random) ? name.decomposedStringWithCanonicalMapping : name
+    }
+
+    /// A piece of the path of an item, in another case or with its accents stored in another
+    /// way. Some pieces reach into the path of the root folder, which doesn't count.
+    mutating func pathText() -> PathText? {
+        let path = Array("/\(itemPaths.randomElement(using: &random) ?? "")".precomposedStringWithCanonicalMapping)
+        let start = Int.random(in: path.indices, using: &random)
+        var typed = String(path[start...].prefix(Int.random(in: 1...8, using: &random)))
+        switch Int.random(in: 0..<3, using: &random) {
+        case 0: typed = typed.uppercased()
+        case 1: typed = typed.lowercased()
+        default: break
+        }
+        return PathText(Bool.random(using: &random) ? typed.decomposedStringWithCanonicalMapping : typed)
+    }
+
     mutating func rule(depth: Int = 1) throws -> CollectionRule {
         func some(_ ids: [Int64]) -> Int64? { ids.randomElement(using: &random) }
-        switch Int.random(in: 0..<(depth < 5 ? 13 : 8), using: &random) {
+        switch Int.random(in: 0..<(depth < 5 ? 14 : 9), using: &random) {
         case 0: return .label(Bool.random(using: &random) ? nil : Label.allCases.prefix(3).randomElement(using: &random))
         case 1: return .kind(MediaKind.allCases.randomElement(using: &random) ?? .photo)
         case 2:
@@ -306,11 +396,12 @@ private struct TwinLibraries {
             guard let id = some(keywordIDs) else { return .noKeyword }
             return .keyword(id, includesNested: .random(using: &random))
         case 6, 7: return some(collectionIDs).map { .collection($0) } ?? .noKeyword
-        case 8, 9: return .not(try rule(depth: depth + 1))
+        case 8: return pathText().map { .pathContains($0) } ?? .noKeyword
+        case 9, 10: return .not(try rule(depth: depth + 1))
         case let choice:
             var rules: [CollectionRule] = []
             for _ in 0..<Int.random(in: 1...4, using: &random) { rules.append(try rule(depth: depth + 1)) }
-            return choice == 10 ? .all(rules) : .any(rules)
+            return choice == 11 ? .all(rules) : .any(rules)
         }
     }
 
@@ -334,6 +425,44 @@ private struct TwinLibraries {
         }
         return results
     }
+}
+
+/// More texts than among the random rules, and with a count of those that matter.
+@Test func randomTextsInThePathFindTheSameItemsAsSearchingEachPath() async throws {
+    var some = 0, intoFilename = 0, none = 0, someOfGroup = 0
+    for seed in 0..<40 as Range<UInt64> {
+        var twins = try TwinLibraries(seed: seed)
+        var texts: [PathText] = []
+        for _ in 0..<30 {
+            guard let text = twins.pathText() else { continue }
+            let created = try twins.both {
+                try $0.createSmartCollection(named: CollectionName("Some"), rules: RuleTree(.pathContains(text)))
+            }
+            twins.collectionIDs.append(try #require(created).id)
+            texts.append(text)
+        }
+        // The texts of a group are looked for together.
+        for start in stride(from: 0, to: texts.count - 3, by: 3) {
+            let group = CollectionRule.any(texts[start..<start + 3].map { .pathContains($0) })
+            let created = try twins.both {
+                try $0.createSmartCollection(named: CollectionName("Some"), rules: RuleTree(group))
+            }
+            twins.collectionIDs.append(try #require(created).id)
+        }
+        let results = try await twins.compareItems()
+        for result in results.dropFirst(texts.count) where try (1..<25).contains(result.get().count) { someOfGroup += 1 }
+        for (text, result) in zip(texts, results) {
+            let count = try result.get().count
+            if count == 0 { none += 1 }
+            if count > 0, count < 25 {
+                some += 1
+                if text.text.dropFirst().dropLast().contains("/") { intoFilename += 1 }
+            }
+        }
+    }
+    #expect(
+        some > 500 && intoFilename > 100 && none > 50 && someOfGroup > 100,
+        "\(some), \(intoFilename), \(none), \(someOfGroup)")
 }
 
 @Test func randomRulesFindTheSameItemsAsAskingEachRuleAboutEachItem() async throws {

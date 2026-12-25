@@ -28,9 +28,8 @@ public struct PhotoKeywords: Sendable {
     /// Gives the photos keywords: all of them to all photos, or nothing at all. Before that,
     /// it moves keywords that exist to where the user wants them. They keep their photos.
     ///
-    /// Afterwards, pass the IDs of `KeywordChange.photos` to
-    /// `CatalogIndexer.readFingerprints(ofItems:)`, so that a photo keeps its keywords
-    /// if it is moved soon.
+    /// The window calls `UndoableChanges.addKeywords` instead, which also has the photos read,
+    /// so that they keep their keywords if they are moved soon.
     public func add(
         _ choices: [KeywordChoice], moving moves: [KeywordMove] = [], to shown: [MediaItem]
     ) throws -> KeywordChange {

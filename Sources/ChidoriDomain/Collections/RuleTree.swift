@@ -17,6 +17,8 @@ public indirect enum CollectionRule: Hashable, Sendable {
     case captured(CaptureDateRange)
     case kind(MediaKind)
     case folder(Int64, includesSubfolders: Bool)
+    /// Has this text in its path: in a folder's name, in its filename or across several.
+    case pathContains(PathText)
     /// Is in another smart collection. `not` around it means "is not in".
     case collection(Int64)
 
@@ -25,7 +27,7 @@ public indirect enum CollectionRule: Hashable, Sendable {
         switch self {
         case .all(let rules), .any(let rules): rules
         case .not(let rule): [rule]
-        case .label, .keyword, .noKeyword, .captured, .kind, .folder, .collection: []
+        case .label, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains, .collection: []
         }
     }
 
@@ -34,7 +36,7 @@ public indirect enum CollectionRule: Hashable, Sendable {
         case .keyword(let id, _): .keyword(id)
         case .folder(let id, _): .folder(id)
         case .collection(let id): .collection(id)
-        case .all, .any, .not, .label, .noKeyword, .captured, .kind: nil
+        case .all, .any, .not, .label, .noKeyword, .captured, .kind, .pathContains: nil
         }
     }
 }

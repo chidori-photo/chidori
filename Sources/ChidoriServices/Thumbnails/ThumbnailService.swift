@@ -105,6 +105,23 @@ public actor ThumbnailService {
             : nil
     }
 
+    /// Returns the thumbnail from the cache, or nil if it has to be made with
+    /// `requestThumbnail`. Never waits for the NAS or for other thumbnails.
+    public func cachedThumbnail(for item: MediaItem) throws -> ThumbnailResult? {
+        // While this waited for the actor, the photo may have scrolled away.
+        try Task.checkCancellation()
+        let editVersion = ThumbnailRequestBuilder.editVersion
+        let key = try ThumbnailKey.make(
+            spec: spec,
+            volumeID: item.volumeID,
+            path: item.path,
+            fileSize: item.fileSize,
+            modifiedAt: item.modifiedAt,
+            editVersion: editVersion
+        )
+        return try cachedResult(for: key, itemID: item.id, editVersion: editVersion)
+    }
+
     /// Returns cached thumbnail bytes or generates the missing thumbnail.
     ///
     /// The first request for a key runs the generator once; simultaneous
@@ -127,7 +144,10 @@ public actor ThumbnailService {
             editVersion: request.editVersion
         )
 
-        if let hit = try cachedResult(for: request, key: key) {
+        // It may have been made since the caller looked, while the caller waited for the NAS.
+        if let hit = try cachedResult(
+            for: key, itemID: request.itemID, editVersion: request.editVersion
+        ) {
             return hit
         }
 
@@ -214,8 +234,9 @@ public actor ThumbnailService {
     }
 
     private func cachedResult(
-        for request: ThumbnailRequest,
-        key: ThumbnailKey
+        for key: ThumbnailKey,
+        itemID: Int64,
+        editVersion: Int64
     ) throws -> ThumbnailResult? {
         guard let data = try fileStore.readThumbnail(for: key) else {
             // A file that vanished or was corrupt leaves a stale index row;
@@ -236,9 +257,9 @@ public actor ThumbnailService {
                 // the missing row so LRU accounting still sees this file.
                 let entry = try ThumbnailCacheEntry(
                     key: key,
-                    itemID: request.itemID,
+                    itemID: itemID,
                     spec: spec,
-                    editVersion: request.editVersion,
+                    editVersion: editVersion,
                     fileSize: Int64(data.count),
                     lastAccess: max(0, clock.nowMilliseconds())
                 )
