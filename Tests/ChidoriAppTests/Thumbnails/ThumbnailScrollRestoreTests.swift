@@ -203,3 +203,25 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     #expect(limits.nearest(to: -39) == 0)
     #expect(limits.wasAllowed(at: -38))
 }
+
+/// While macOS lets the photos bounce, they are a little beyond the space that a bar has left.
+/// They return to its edge and not to where they would be without it.
+@Test func beyondTheSpaceThatABarLeftIsItsEdge() {
+    let now = ScrollLimits.Room(covered: 0, length: 400)
+    let atStart = ScrollLimits(
+        contentLength: 1_000, coveredAfter: 44, now: now, atPlace: ScrollLimits.Room(covered: 122, length: 400))
+    #expect(atStart.nearest(to: -150, from: -150) == -122)
+    #expect(atStart.nearest(to: -100, from: -150) == -100)
+    #expect(atStart.room(at: -150).covered == 122)
+    let atEnd = ScrollLimits(
+        contentLength: 1_000, coveredAfter: 44, now: now, atPlace: ScrollLimits.Room(covered: 0, length: 300))
+    #expect(atEnd.nearest(to: 800, from: 800) == 744)
+    #expect(atEnd.nearest(to: 700, from: 800) == 700)
+    #expect(atEnd.room(at: 800).length == 300)
+    // Without such a space, it is the start or the end.
+    let normal = ScrollLimits(contentLength: 1_000, coveredAfter: 44, now: now, atPlace: now)
+    #expect(normal.nearest(to: -30, from: -30) == 0)
+    #expect(normal.nearest(to: 700, from: 700) == 644)
+    #expect(normal.room(at: -30).covered == 0)
+    #expect(normal.room(at: 700).length == 400)
+}

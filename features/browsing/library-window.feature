@@ -216,6 +216,7 @@ Feature: The library window
       Then I see the whole row below the message
       When the message goes away
       Then the row stays there until I scroll
+      And if I pull it farther down on the trackpad, it goes back to that place
 
     @ui
     Scenario Outline: The photos stay after a message too
@@ -229,6 +230,12 @@ Feature: The library window
         | I open Loupe view and go back                   |
         | I hide the sidebar and show it again            |
         | I make the thumbnails larger and smaller again  |
+
+    @ui
+    Scenario: A taller window after a message
+      Given I scrolled to the end of a folder, and a message appeared
+      When I make the window taller, little by little
+      Then the last photos keep their distance from its lower edge
 
     @ui
     Scenario: Most photos are gone after a message
@@ -266,6 +273,7 @@ Feature: The library window
       Then it stands above the photo and covers nothing of it
       When I go back to the grid
       Then the photos are where they were
+      But if the message would cover the photo I looked at, that one is completely in view
 
     @ui
     Scenario: Messages without photos
