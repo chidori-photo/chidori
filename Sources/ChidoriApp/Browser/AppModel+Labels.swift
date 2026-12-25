@@ -153,7 +153,11 @@ extension AppModel {
             labelError = nil
             await filterAfterChange(.labels)
             // Only now, so that it is said together with what the filter selects.
-            say(ColorLabelText.changed(label, KeywordText.photos(count)))
+            if undoState.isAfterEmptyChange {
+                reportEmptyChange(UndoText.alreadyLabeled(label, count))
+            } else {
+                say(ColorLabelText.changed(label, KeywordText.photos(count)))
+            }
         } catch let error as CatalogError {
             switch error {
             case .mediaItemMoved, .mediaItemNotFound:

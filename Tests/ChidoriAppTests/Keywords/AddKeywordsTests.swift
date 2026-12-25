@@ -59,6 +59,8 @@ private extension LargeFolder {
     await model.addKeywords("Italy > Pisa, Boats; family")
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats", "Family", "Italy > Pisa"]])
     #expect(model.spokenText?.text == "Added 3 keywords to 1 photo or video")
+    await model.addKeywords("Pisa, Boats; family")
+    #expect(model.spokenText?.text == "Nothing changed, because it already has all 3 keywords")
 }
 
 @MainActor
