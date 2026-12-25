@@ -33,12 +33,12 @@ A rule tree (`RuleTree`) has groups and rules about an item:
 
 #### Text in the path
 
-The rule for a folder names one by its ID. "Path contains" finds everything in folders called Winter, wherever they are, and also after a folder was renamed or moved on the NAS. The rule for one folder stays.
+The rule for a folder names one by its ID. "Path contains" finds everything in folders called Winter, wherever they are, and also after one of them moved on the NAS. The rule for one folder stays.
 
 - **The path has the folders below the root folder and the filename, with a slash before each:** `/Winter/Day/a.jpg`. The root folder's own path doesn't count, because every item has it. Of two names in conflict, the one that chidori shows counts.
 - **`/Winter/` is a whole folder name,** also of the first folder, and finds the items at any depth inside it. `Winter` also finds "Winterberg" and "winter.jpg", and `Winter/a` spans a folder and the start of a filename.
 - **Paths are compared as everywhere in chidori** ([decision 0007](0007-path-and-keyword-normalization.md)): case and how accents are stored don't matter, as for the names of keywords. Unlike there, joiners and variation selectors count, because the catalog's form of a path has them.
-- **Accents count:** "Cafe" doesn't find "Café". They are different names for keywords and folders too. The catalog has no form of a filename without accents, and making one for every photo in each search would take too long.
+- **Accents count:** "Cafe" doesn't find "Café". They are different names for keywords and folders too. The catalog has no form of a filename without accents, so ignoring them would need another column for every photo.
 - **All characters are ordinary text,** also `%`, `_` and `*`, and also spaces at either end.
 - **A text needs something visible besides slashes.** An empty one or a slash would find everything. Several slashes in a row become one, because no path has them.
 - **At most 400 bytes and no control characters,** such as a line break that came along when pasting. So the rules of a collection always stay shorter than what chidori reads.
