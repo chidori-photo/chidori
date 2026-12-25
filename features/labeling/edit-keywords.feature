@@ -157,7 +157,7 @@ Feature: Renaming, moving and deleting keywords
   @ui
   Scenario: Renaming a keyword in the Keyword List
     Given Rome in Italy, which a photo has
-    When I choose Rename Keyword in the context menu of Rome
+    When I choose Rename “Rome”… in the context menu of Rome
     Then I can type in a field with its name in the list
     When I type "Roma" and press Return
     Then the list, the photo and the recent keywords show Roma
@@ -249,7 +249,7 @@ Feature: Renaming, moving and deleting keywords
   @ui
   Scenario: Deleting a keyword in the Keyword List
     Given Rome in Italy, which a photo has
-    When I choose Delete Keyword in the context menu of Italy
+    When I choose Delete “Italy”… in the context menu of Italy
     Then I am asked first, and read that this affects 2 keywords and 1 photo
     When I confirm that
     Then the list, the photo and the recent keywords don't have them anymore

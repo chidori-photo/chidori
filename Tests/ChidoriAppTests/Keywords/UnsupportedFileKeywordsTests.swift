@@ -419,7 +419,7 @@ extension WindowTests {
             #expect(!button.isOn, "\(name)")
             #expect(button.help == cantGetKeywords, "\(name)")
         }
-        let menu = NSHostingMenu(rootView: KeywordRowMenuItems(model: model, keywordID: try model.keywordID("Italy")))
+        let menu = NSHostingMenu(rootView: KeywordContextMenu(model: model, keywordID: try model.keywordID("Italy")))
         menu.update()
         #expect(menu.items.first { $0.title == "Add “Italy”" }?.isEnabled == false)
         // The keyboard stays with the photos, because the field can't take it.
