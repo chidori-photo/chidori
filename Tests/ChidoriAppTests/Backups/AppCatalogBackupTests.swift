@@ -546,10 +546,13 @@ func theMenuKnowsRightAfterLaunchWhetherThereIsABackupFolder(hasFolder: Bool) as
 }
 
 extension WindowTests {
-    @Test(.timeLimit(.minutes(5)))
-    func backUpNowInTheMenuMakesABackupAndSaysSo() async throws {
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    func backUpNowInTheMenuMakesABackupAndSaysSo(isOverdue: Bool) async throws {
         let backups = try BackupApp()
         defer { backups.remove() }
+        if isOverdue {
+            backups.settings.saveHistory(CatalogBackupHistory(lastBackup: Date(timeIntervalSince1970: 1_799_000_000)))
+        }
         // Without the daily backup, which would come in between.
         let model = AppModel(
             openEnvironment: backups.model.openEnvironment, scheduledRescansEnabled: false,
@@ -574,6 +577,16 @@ extension WindowTests {
                 return !said.isEmpty
             }
             return await said + announcements.said(in: app)
+        }
+        if isOverdue {
+            // Then the message is about the last backup, with the same reason in other words.
+            backups.files.setFailure(.nasFull)
+            let said = try await backUp()
+            let notice = try #require(model.catalogBackupNotice)
+            #expect(notice.hasPrefix("The last backup of your catalog is from "))
+            #expect(notice.contains("There isn't enough space on the NAS."))
+            #expect(said == [notice])
+            return
         }
         #expect(try await backUp() == ["The catalog is backed up."])
         #expect(backups.backupCount() == 1)

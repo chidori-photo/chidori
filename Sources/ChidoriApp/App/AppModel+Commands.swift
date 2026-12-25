@@ -186,9 +186,10 @@ extension AppModel {
         guard let result = await backUpCatalogNow() else {
             return
         }
-        // The window says a new message above the photos itself (`AppShellView`), and the
-        // result often has the same words.
-        if result != catalogBackupNotice || result == noticeBefore {
+        // The window says a new message above the photos itself (`AppShellView`), and that
+        // has the reason for a failure too, though not always in the same words.
+        let isSaidByTheWindow = catalogBackupNotice != nil && catalogBackupNotice != noticeBefore
+        if result == CatalogBackupText.backedUp || !isSaidByTheWindow {
             say(result)
         }
     }
