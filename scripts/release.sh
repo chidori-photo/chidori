@@ -12,9 +12,13 @@
 set -euo pipefail
 
 # The tests replace both folders. The catalog's path is the one in
-# AppCatalogLocation for a release.
+# AppCatalogLocation for a release. The home folder comes from the user database,
+# as $HOME may be another one, which the app ignores.
 applications=${CHIDORI_RELEASE_APPLICATIONS:-/Applications}
-support=${CHIDORI_RELEASE_SUPPORT:-$HOME/Library/Application Support}
+support=${CHIDORI_RELEASE_SUPPORT:-}
+if [[ -z "$support" ]]; then
+  support="$(eval "cd ~$(id -un) && pwd -P")/Library/Application Support"
+fi
 app="$applications/Chidori.app"
 catalog="$support/Chidori/catalog.sqlite"
 # One folder per previous version, with its app and the backups of its catalog.
@@ -166,6 +170,14 @@ fi
 if [[ -n "$installed" && -e "$releases/$installed/Chidori.app" ]]; then
   die "There is already a chidori $installed at $releases/$installed. Remove that copy first; the installed one will be kept there."
 fi
+# Looking in the wrong place, or a lost catalog, must not pass for a new one: the
+# new version could change the real catalog without a backup.
+require_catalog() {
+  if [[ -n "$installed" && ! -e "$catalog" ]]; then
+    die "chidori $installed is installed, but there is no catalog at $catalog. Nothing was installed. If you have never opened chidori, open it once, quit it and start again. Otherwise don't open it: see \"Restore a backup from the NAS\" in docs/RELEASING.md."
+  fi
+}
+require_catalog
 
 if ! identity=$(git config chidori.signingIdentity) || [[ -z "$identity" ]]; then
   die "No signing certificate is set. Run: git config chidori.signingIdentity \"<certificate name>\" (docs/RELEASING.md)"
@@ -211,28 +223,26 @@ if [[ -e "$app" ]]; then now_installed=$(plist_value "$app" CFBundleShortVersion
 if [[ "$now_installed" != "$installed" || (-n "$installed" && -e "$releases/$installed/Chidori.app") ]]; then
   die "Another version of chidori was installed during the release. Start again."
 fi
+# The catalog can be gone by now too.
+require_catalog
 if [[ -n "$installed" ]]; then
   previous="$releases/$installed"
   mkdir -p "$previous"
-  if [[ -e "$catalog" ]]; then
-    number=$(catalog_number "$catalog")
-    name="chidori-$installed-catalog-v$number-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
-    backup="$previous/$name"
-    echo "Backing up the catalog..."
-    # From inside the folder, so its path needs no quoting for SQLite.
-    (cd "$previous" && query "$catalog" ".backup $name")
-    # The copy uses SQLite's write-ahead log like the catalog, which would leave
-    # two more files beside it whenever it is opened. Make it a single file.
-    # macOS's SQLite keeps one of them then, although it no longer means anything.
-    query "$backup" "PRAGMA journal_mode = DELETE" >/dev/null
-    rm -f "$backup-shm"
-    # An empty database passes the integrity check, so compare the number too.
-    if [[ "$(query "$backup" "PRAGMA integrity_check")" != ok ||
-      "$(catalog_number "$backup")" != "$number" ]]; then
-      die "The backup is damaged. Nothing was installed."
-    fi
-  else
-    echo "There is no catalog yet, so there is nothing to back up."
+  number=$(catalog_number "$catalog")
+  name="chidori-$installed-catalog-v$number-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+  backup="$previous/$name"
+  echo "Backing up the catalog..."
+  # From inside the folder, so its path needs no quoting for SQLite.
+  (cd "$previous" && query "$catalog" ".backup $name")
+  # The copy uses SQLite's write-ahead log like the catalog, which would leave
+  # two more files beside it whenever it is opened. Make it a single file.
+  # macOS's SQLite keeps one of them then, although it no longer means anything.
+  query "$backup" "PRAGMA journal_mode = DELETE" >/dev/null
+  rm -f "$backup-shm"
+  # An empty database passes the integrity check, so compare the number too.
+  if [[ "$(query "$backup" "PRAGMA integrity_check")" != ok ||
+    "$(catalog_number "$backup")" != "$number" ]]; then
+    die "The backup is damaged. Nothing was installed."
   fi
 fi
 
