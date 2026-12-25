@@ -196,15 +196,10 @@ extension CatalogIndexer {
         /// How many items to match each size had during the lookups, corrected by what this
         /// round changed itself.
         var itemCounts: [Int64: Int] = [:]
-        /// Items with a label or keywords that aren't in their places anymore. Each may be in
-        /// the place of a twin, where nothing seems to have changed.
-        var idsToFollow: [Int64] = []
-        /// The twins that were read because of that. Each is read once in a round.
-        var readTwinIDs: Set<Int64> = []
     }
 
-    /// How many twins one round reads for photos that left their places. The next checks read
-    /// the others with their folders (`findTwins`).
+    /// How many twins one round reads for photos that went missing. The next checks read the
+    /// others with their folders (`findTwins`).
     private static let maxTwinsToRead = 1_000
 
     /// Whether nobody else has added items to match of this size since the lookups.
@@ -245,8 +240,10 @@ extension CatalogIndexer {
     /// (issue #479). This ends, because a place leads further only once, unless its photo is
     /// replaced again meanwhile.
     ///
-    /// The items `missingIDs` left their places during this check. Their twins are read
-    /// again, and so are those of all others that turn out to have left.
+    /// The photos `missingIDs` with a label or keywords left their places during this check.
+    /// Each may be in the place of a twin, where nothing seems to have changed. So their twins
+    /// are read as well. One that only turns out to have left here needs that less, because it
+    /// was looked up for a new photo with the same content.
     ///
     /// Returns the sizes for which that was done. Sizes for which it can't be decided are
     /// blocked, and so are those with a new item that has no fingerprint yet. It could get
@@ -258,7 +255,7 @@ extension CatalogIndexer {
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws -> MatchingSizes {
-        var sizes = MatchingSizes(idsToFollow: missingIDs)
+        var sizes = MatchingSizes()
         var present: [MediaItem] = []
         var lastSize: Int64 = 0
         // Empty files are never provisional, so no size is 0.
@@ -269,10 +266,10 @@ extension CatalogIndexer {
             present += try await itemsToLookUp(ofSize: size, run: run, rescan: rescan, sizes: &sizes)
         }
         var found = try await lookUp(present, connection: connection, run: run, rescan: &rescan, sizes: &sizes)
-        while !found.isEmpty || !sizes.idsToFollow.isEmpty {
-            found.formUnion(try await readTwins(
-                connection: connection, run: run, rescan: &rescan, sizes: &sizes
-            ))
+        found.formUnion(try await readTwins(
+            of: missingIDs, connection: connection, run: run, rescan: &rescan, sizes: &sizes
+        ))
+        while !found.isEmpty {
             found = try await lookUpItems(
                 like: found, connection: connection, run: run, rescan: &rescan, sizes: &sizes
             )
@@ -280,25 +277,25 @@ extension CatalogIndexer {
         return sizes
     }
 
-    /// Reads the twins of the items in `idsToFollow`, and empties that list. Returns the
-    /// fingerprints of the photos that turned out to be in their places.
+    /// Reads the present twins of missing items. Returns the fingerprints of the photos that
+    /// turned out to be in their places.
     private func readTwins(
+        of missingIDs: [Int64],
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan,
         sizes: inout MatchingSizes
     ) async throws -> Set<ContentFingerprint> {
-        let batches = batches(of: sizes.idsToFollow, size: batchSize)
-        sizes.idsToFollow = []
-        var found: Set<ContentFingerprint> = []
-        for batch in batches {
+        var twinIDs: Set<Int64> = []
+        for batch in batches(of: missingIDs, size: batchSize) where twinIDs.count < Self.maxTwinsToRead {
             try await giveWay(run)
-            let twinIDs = try store.presentTwinIDs(ofMissingItems: batch, limit: Self.maxTwinsToRead)
-                .filter { !sizes.readTwinIDs.contains($0) }
-                .prefix(Self.maxTwinsToRead - sizes.readTwinIDs.count)
-            sizes.readTwinIDs.formUnion(twinIDs)
+            twinIDs.formUnion(try store.presentTwinIDs(ofMissingItems: batch, limit: Self.maxTwinsToRead))
+        }
+        var found: Set<ContentFingerprint> = []
+        // Sorted, so that which ones are left out doesn't depend on the order of a set.
+        for batch in batches(of: Array(twinIDs.sorted().prefix(Self.maxTwinsToRead)), size: batchSize) {
             found.formUnion(try await lookUp(
-                try store.mediaItems(ids: Array(twinIDs)),
+                try store.mediaItems(ids: batch),
                 areTwinsOfMissingItems: true,
                 connection: connection,
                 run: run,
@@ -426,9 +423,6 @@ extension CatalogIndexer {
                 if let fingerprint {
                     found.insert(fingerprint)
                 }
-                if item.isAnnotated {
-                    sizes.idsToFollow.append(item.id)
-                }
             case .gone: goneItems.append(item)
             case .unknown:
                 // A twin of a missing photo is no candidate itself, so nothing waits for it.
@@ -455,12 +449,8 @@ extension CatalogIndexer {
                     rescan.changes.itemFolderIDs.insert(folderID)
                 }
             }
-            for item in items {
-                if !confirmedIDs.contains(item.id) {
-                    sizes.blocked.insert(item.fileSize)
-                } else if item.isAnnotated {
-                    sizes.idsToFollow.append(item.id)
-                }
+            for item in items where !confirmedIDs.contains(item.id) {
+                sizes.blocked.insert(item.fileSize)
             }
         }
         return found
