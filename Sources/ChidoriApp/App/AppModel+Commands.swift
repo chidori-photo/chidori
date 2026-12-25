@@ -1,5 +1,6 @@
 import SwiftUI
 import ChidoriDomain
+import ChidoriServices
 
 /// One item of the Library menu.
 struct LibraryMenuItem {
@@ -171,6 +172,27 @@ extension AppModel {
         ]
     }
 
+    /// Whether the settings offer Back Up Now, and it isn't gray there. The Library menu
+    /// has it all the time.
+    var canBackUpCatalog: Bool {
+        let hasPlace = catalogBackupStatus?.hasPlace ?? hadBackupPlaceAtLaunch
+        return hasPlace && !isBackingUpCatalog && hasLibrary
+    }
+
+    /// Back Up Now in the Library menu. Like the button in the settings, it lets VoiceOver
+    /// say the result.
+    func backUpCatalogFromMenu() async {
+        let noticeBefore = catalogBackupNotice
+        guard let result = await backUpCatalogNow() else {
+            return
+        }
+        // The window says a new message above the photos itself (`AppShellView`), and the
+        // result often has the same words.
+        if result != catalogBackupNotice || result == noticeBefore {
+            say(result)
+        }
+    }
+
     /// The menu that a right-click in the folder tree opens. What can never apply to
     /// these folders isn't in it, and what is off for a moment says why.
     func folderMenu(for folderIDs: [Int64]) -> [OutlineMenuItem] {
@@ -245,6 +267,11 @@ extension AppModel {
             say(ColorLabelText.changed(label, "\(labeled.formatted()) of \(all)"))
         }
     }
+}
+
+extension CatalogBackupStatus {
+    /// Whether there is somewhere to back up: a folder on the NAS or iCloud Drive.
+    var hasPlace: Bool { folder != nil || iCloud.isOn }
 }
 
 /// A menu that sets the color label of one or several folders.

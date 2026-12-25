@@ -1,6 +1,7 @@
+import AppKit
 import SwiftUI
 
-/// The View menu's items for the sidebar and the photo grid, so that the keyboard
+/// The View menu's items for the photos, the filter and the panels, so that the keyboard
 /// reaches everything the grid's toolbar offers.
 public struct GridCommands: Commands {
     let model: AppModel
@@ -26,6 +27,38 @@ struct GridMenuItems: View {
     private static let f8 = KeyEquivalent("\u{F70B}")
 
     var body: some View {
+        // Never disabled, as Deselect Active Photo in the Edit menu, which has a key
+        // without ⌘ too. The same goes for the four items after these.
+        Button("Grid") {
+            SelectionMenuItems.ifForPhotos { model.closeLoupe() }
+        }
+        .keyboardShortcut("g", modifiers: [])
+        Button("Loupe") {
+            SelectionMenuItems.ifForPhotos { model.openLoupe() }
+        }
+        .keyboardShortcut("e", modifiers: [])
+        Button(model.isLoupeZoomed ? "Zoom to Fit" : "Zoom to 100%") {
+            SelectionMenuItems.ifForPhotos { model.toggleLoupeZoom() }
+        }
+        .keyboardShortcut("z", modifiers: [])
+        Toggle("Enlarge Small Photos", isOn: Binding(
+            get: { model.enlargesSmallPhotos }, set: { model.enlargesSmallPhotos = $0 }
+        ))
+        Divider()
+        OtherPhotoMenuItems(model: model)
+        Divider()
+        Toggle(FolderSortText.showsSubfolders, isOn: Binding(
+            get: { model.showsSubfolders },
+            set: { shows in Task { await model.setShowsSubfolders(shows) } }
+        ))
+        .disabled(model.openContents == nil || model.isUpdatingSort)
+        Menu("Sort By") {
+            FolderSortMenuItems(model: model)
+        }
+        .disabled(model.openContents == nil)
+        ThumbnailSizeMenuItems(model: model)
+        Divider()
+        FilterMenuItems(model: model)
         Divider()
         // Not `SidebarCommands`, whose item has another key than Lightroom Classic.
         Button(model.isSidebarHidden == true ? "Show Sidebar" : "Hide Sidebar") {
@@ -43,36 +76,43 @@ struct GridMenuItems: View {
         }
         .keyboardShortcut(Self.f8, modifiers: [])
         .disabled(!model.hasLibrary)
-        FilterMenuItems(model: model)
+        // macOS adds Enter Full Screen below.
         Divider()
-        // Never disabled, as those in the Edit menu that have a key without ⌘.
-        Button("Grid") {
-            SelectionMenuItems.ifForPhotos { model.closeLoupe() }
+    }
+}
+
+/// The items for going to another photo.
+private struct OtherPhotoMenuItems: View {
+    let model: AppModel
+
+    var body: some View {
+        Button("Previous Photo") {
+            step(forward: false)
         }
-        .keyboardShortcut("g", modifiers: [])
-        Button("Loupe") {
-            SelectionMenuItems.ifForPhotos { model.openLoupe() }
+        .keyboardShortcut(.leftArrow, modifiers: [])
+        Button("Next Photo") {
+            step(forward: true)
         }
-        .keyboardShortcut("e", modifiers: [])
-        Button(model.isLoupeZoomed ? "Zoom to Fit" : "Zoom to 100%") {
-            SelectionMenuItems.ifForPhotos { model.toggleLoupeZoom() }
+        .keyboardShortcut(.rightArrow, modifiers: [])
+        Button("First Photo") {
+            SelectionMenuItems.ifForPhotos { model.selectFirstItem() }
         }
-        .keyboardShortcut("z", modifiers: [])
-        Toggle("Enlarge Small Photos", isOn: Binding(
-            get: { model.enlargesSmallPhotos }, set: { model.enlargesSmallPhotos = $0 }
-        ))
-        Divider()
-        Toggle(FolderSortText.showsSubfolders, isOn: Binding(
-            get: { model.showsSubfolders },
-            set: { shows in Task { await model.setShowsSubfolders(shows) } }
-        ))
-        .disabled(model.openContents == nil || model.isUpdatingSort)
-        Menu("Sort By") {
-            FolderSortMenuItems(model: model)
+        .keyboardShortcut(.home, modifiers: [])
+        Button("Last Photo") {
+            SelectionMenuItems.ifForPhotos { model.selectLastItem() }
         }
-        .disabled(model.openContents == nil)
-        ThumbnailSizeMenuItems(model: model)
-        Divider()
+        .keyboardShortcut(.end, modifiers: [])
+    }
+
+    private func step(forward: Bool) {
+        SelectionMenuItems.ifForPhotos {
+            // The grid scrolls no further than it has to if it moves by itself.
+            if model.loupe == nil, let grid = NSApp.currentEvent?.window?.firstResponder as? ThumbnailCollectionView {
+                forward ? grid.moveRight(nil) : grid.moveLeft(nil)
+            } else {
+                model.stepToPhoto(forward: forward)
+            }
+        }
     }
 }
 

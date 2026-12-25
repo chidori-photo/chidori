@@ -172,6 +172,10 @@ public final class AppModel {
     private(set) var thumbnailCacheSettingsErrorSequence = 0
     /// Nil until it is known, and always in a development build.
     var catalogBackupStatus: CatalogBackupStatus?
+    /// Whether there was somewhere to back up when the catalog opened. The Library menu
+    /// needs that before `catalogBackupStatus` is known, a minute later. Setting that one
+    /// earlier would also show its message while the first photos appear.
+    var hadBackupPlaceAtLaunch = false
     var isBackingUpCatalog = false
     /// The backup that is running, or else the last one that ran.
     @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
