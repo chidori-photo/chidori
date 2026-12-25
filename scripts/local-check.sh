@@ -8,7 +8,8 @@
 # temporary worktree without build products, so uncommitted files and stale
 # artifacts cannot affect the result. A docs-only pull request skips the build;
 # one with the `behavior` label also runs the red-first check. Both decisions
-# use main's copy of the scripts, never the pull request's.
+# use main's copy of the scripts, never the pull request's. One that changes the
+# scripts or the Justfile also tests and lints them: they guard merges and releases.
 set -euo pipefail
 
 if (($# > 1)); then
@@ -86,13 +87,16 @@ finish() {
 }
 
 # judge STATUS PART — goes on if the part passed. A part that got no build slot or
-# was stopped by its time limit (scripts/slot.sh) says nothing about the commit.
+# was stopped, by its time limit or by hand, says nothing about the commit: `just`
+# ends with 130 after Ctrl-C, and slot.sh with 143. The statuses of other signals
+# mean that something crashed, which running it again wouldn't change.
 judge() {
   local reason
   case $1 in
     0) return ;;
     75) reason="$2 got no build slot; run it again" ;;
     124) reason="$2 took too long; run it again" ;;
+    130 | 143) reason="$2 was interrupted; run it again" ;;
     *) finish failure "$2 failed" ;;
   esac
   post error "$reason"
@@ -105,6 +109,13 @@ docs_only() {
   [[ "$(bash "$tmp/changed-paths.sh" "$1" "$sha")" == true ]]
 }
 
+# True when the commit changes the scripts, the Justfile or what else their tests
+# and ShellCheck read, compared with main, and also when git can't tell.
+scripts_changed() {
+  ! git diff --quiet "$refs/main...$sha" -- :/scripts :/Justfile :/.shellcheckrc \
+    :/Sources/ChidoriApp/App/AppBuild.swift :/Assets/AppIcon/Chidori.icns
+}
+
 # In a stack, the base is another pull request's branch. Compare with main too:
 # docs on top of unmerged code are not docs-only once retargeted to main.
 if docs_only "$refs/base" && docs_only "$refs/main"; then
@@ -115,6 +126,15 @@ else
   (cd "$tree" && CHIDORI_REQUIRE_FFMPEG=1 just check) || status=$?
   judge "$status" "just check"
   result="just check passed with Xcode $(xcodebuild -version | awk '/^Build version/ { print $3 }')"
+fi
+
+if scripts_changed; then
+  for recipe in test-scripts lint-scripts; do
+    status=0
+    (cd "$tree" && just "$recipe") || status=$?
+    judge "$status" "just $recipe"
+  done
+  result="$result; scripts tested and linted"
 fi
 
 if [[ "$labels" == *,behavior,* ]]; then
