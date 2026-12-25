@@ -163,6 +163,12 @@ Feature: Labels and keywords follow photos that I move soon
     And after that, they aren't read again because of this photo
 
   @services
+  Scenario: Every read of a file counts towards the limit
+    Given twins that changed places, some with a label
+    When a scheduled rescan runs
+    Then it counts each time that it read a file for its fingerprint
+
+  @services
   Scenario Outline: Twins of a deleted photo are read by one check only
     Given a labeled photo with unlabeled twins
     When I delete it, and that is noticed <when>

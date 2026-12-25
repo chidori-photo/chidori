@@ -475,6 +475,23 @@ private func aLabeledPhotoWithNearlyTheSameTimeIsReadOnce(check: ReplacementChec
     #expect(twins.reads.takeAll().isEmpty)
 }
 
+/// A photo that turned out to be another one is read twice, and matching reads some as well.
+@Test(arguments: ["ab ba", "ab bc ca", "cn bc ab", "ab"], [labelings[0], labelings[6]])
+private func everyReadOfAFileCounts(moves: String, labels: [Character: Label]) async throws {
+    let twins = try await TwinLibrary(labels: labels)
+    let library = twins.library
+    twins.rearrange(moves)
+    // I give something to the photo that is in the place of c now, if there is one.
+    if let item = try library.items(twins.path("c")).first, library.nas.content(twins.path("c")) != nil {
+        try library.give("Rome", to: item)
+    }
+    twins.recordReads()
+    var check = ScheduledRescan()
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(twins.reads.paths.count > 1)
+    #expect(check.hashAttempts == twins.reads.paths.count)
+}
+
 /// Missing photos stay in the catalog, so nobody may read their twins for them every day.
 @Test(arguments: [true, false])
 func theTwinsOfADeletedPhotoAreReadByOneCheckOnly(isNoticedBefore: Bool) async throws {
