@@ -1,0 +1,324 @@
+// Scenarios: "Files that chidori can't show get no keywords" in
+// features/labeling/keywording-panel.feature, and those about files that can't get keywords
+// in features/labeling/keyword-list.feature
+#if DEBUG
+import AppKit
+import SwiftUI
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+private let unsupportedFile = "notes.xyz"
+private let cantGetKeywords = "Files that chidori can't show can't get keywords."
+
+@MainActor
+private extension AppModel {
+    func readMarks() async { await readKeywords(of: itemsForKeywords) }
+
+    func mark(of path: String) throws -> KeywordMark? {
+        keywordList.marks?.mark(of: try keywordID(path))
+    }
+
+    /// Saves the same file as another kind, as a check of the folder does. The window doesn't
+    /// know it yet.
+    func save(_ name: String, as kind: MediaKind) throws {
+        let item = try #require(folderContents?.items.first { $0.displayName == name })
+        let writer = try #require(environment?.catalogStore as? any CatalogWriter)
+        try writer.upsertMediaItems([MediaItemDraft(
+            volumeID: item.volumeID, folderID: item.folderID, kind: kind, path: item.path,
+            metadata: kind == .photo ? .photo(PhotoMetadata(width: 10, height: 20)) : .unsupported,
+            fileSize: item.fileSize, modifiedAt: item.modifiedAt, dateAdded: item.dateAdded
+        )])
+    }
+
+    /// Gives the unsupported file a keyword that it has from when it was a photo.
+    func giveUnsupportedFile(_ typed: String) throws {
+        let item = try #require(folderContents?.items.first { $0.displayName == unsupportedFile })
+        try save(unsupportedFile, as: .photo)
+        let keywords = try #require(environment).photoKeywords
+        let choices = try #require(try keywords.all().read(KeywordPath.list(in: typed)).choices)
+        _ = try keywords.add(choices, to: [item])
+        try save(unsupportedFile, as: .unsupported)
+        #expect(try savedKeywords(of: [unsupportedFile]) == [[typed]])
+    }
+}
+
+// MARK: - Photos and other files
+
+@MainActor
+@Test func onlyThePhotosOfAMixedSelectionGetTheKeyword() async throws {
+    let (model, _) = try makeKeywordModel()
+    model.showsRightPanel = true
+    let selected = ["harbor.jpg", "sunset.jpg", unsupportedFile]
+    try model.select(selected)
+    await model.readMarks()
+    await model.addKeywords("Boats")
+    #expect(try model.savedKeywords(of: selected) == [["Boats"], ["Boats", "Family"], []])
+    let message = "Added “Boats” to 2 photos and videos. 1 file was left out, because chidori can't show it."
+    #expect(model.keywordNotice == message, "also with the panel, which doesn't say it")
+    #expect(model.spokenText?.text.hasPrefix(message.dropLast()) == true)
+
+    // Adding ended in a check mark, so nothing is left to add.
+    await model.readMarks()
+    #expect(try model.mark(of: "Boats") == .onAll)
+    #expect(try model.mark(of: "Family") == .onSome)
+    #expect(model.shownKeywords?.entries?.map(\.count) == [2, 1])
+    await model.addKeywords("Boats")
+    #expect(model.keywordNotice
+        == "All of them already have “Boats”. 1 file was left out, because chidori can't show it.")
+}
+
+@MainActor
+@Test func theMarkOfAMixedSelectionAddsAndThenRemovesAKeyword() async throws {
+    let (model, _) = try makeKeywordModel()
+    await model.readKeywordTree()
+    try model.giveUnsupportedFile("Family")
+    let selected = ["harbor.jpg", "sunset.jpg", unsupportedFile]
+    try model.select(selected)
+    await model.readMarks()
+    let family = try model.keywordID("Family")
+    #expect(model.keywordList.marks?.text(of: family) == "On 1 of 2 photos and videos")
+    model.toggleKeyword(family)
+    await model.newestChange?.value
+    await model.readMarks()
+    #expect(try model.savedKeywords(of: selected) == [["Family"], ["Family"], ["Family"]])
+    #expect(try model.mark(of: "Family") == .onAll)
+    // Also from the file that couldn't have got it.
+    model.toggleKeyword(family)
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: selected) == [[], [], []])
+}
+
+@MainActor
+@Test func shiftKAddsAndThenRemovesAKeywordOfAMixedSelection() async throws {
+    let (model, _) = try makeKeywordModel()
+    await model.readKeywordTree()
+    model.chooseKeyword(.existing(try model.keywordID("Family")))
+    let selected = ["harbor.jpg", "sunset.jpg", unsupportedFile]
+    try model.select(selected)
+    model.toggleChosenKeyword()
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: selected) == [["Family"], ["Family"], []])
+    model.toggleChosenKeyword()
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: selected) == [[], [], []])
+}
+
+/// The question names what happens, and not how much is selected.
+@MainActor
+@Test func theQuestionBeforeManyFilesSaysHowManyKeywordsCannotReach() async throws {
+    let folder = try await LargeFolder(names: ["1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.nef", "6.nef"])
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectAllItems(activating: nil)
+    await model.addKeywords("Boats")
+    let question = try #require(model.keywordsToConfirm)
+    #expect(question.title == "Add “Boats” to 4 photos and videos?")
+    #expect(question.message == "They keep the keywords they have now. 2 files are left out, because chidori can't show them.")
+    model.keywordsToConfirm = nil
+    model.confirmKeywords(question)
+    await model.newestChange?.value
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    #expect(try ids.map(model.savedKeywords) == Array(repeating: ["Boats"], count: 4) + [[], []])
+    #expect(model.keywordNotice
+        == "Added “Boats” to 4 photos and videos. 2 files were left out, because chidori can't show them.")
+}
+
+// MARK: - Only such files
+
+/// With the panel hidden, only a message can say why a key did nothing.
+@MainActor
+@Test(arguments: [false, true])
+func noKeyAddsAKeywordToAnUnsupportedFile(showsPanel: Bool) async throws {
+    let (model, _) = try makeKeywordModel()
+    await model.readKeywordTree()
+    let family = try model.keywordID("Family")
+    model.chooseKeyword(.existing(family))
+    model.showsRightPanel = showsPanel
+    try model.select([unsupportedFile])
+    if showsPanel { await model.readMarks() }
+    let before = try #require(model.environment).photoKeywords.all()
+    for change in [
+        { model.toggleChosenKeyword() },
+        { model.changeSelectedKeyword(.add([.existing(family)])) },
+        { model.keywordEntry.text = "Italy > Boats"; model.takeKeywordText() },
+        { if showsPanel { model.toggleKeyword(family) } else { model.toggleChosenKeyword() } },
+    ] {
+        model.keywordError = nil
+        change()
+        await model.newestChange?.value
+        #expect(model.keywordError?.userMessage == cantGetKeywords)
+        #expect(model.spokenText?.text == cantGetKeywords)
+    }
+    #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])
+    #expect(try model.environment?.photoKeywords.all() == before)
+    // A color label is something else.
+    await model.setSelectedItemLabel(.red)
+    #expect(model.folderContents?.items.first { $0.displayName == unsupportedFile }?.colorLabel == .red)
+}
+
+@MainActor
+@Test func aKeywordThatAnUnsupportedFileStillHasCanBeRemoved() async throws {
+    let (model, _) = try makeKeywordModel()
+    await model.readKeywordTree()
+    try model.giveUnsupportedFile("Family")
+    let family = try model.keywordID("Family")
+    try model.select([unsupportedFile])
+    await model.readMarks()
+    #expect(try model.mark(of: "Family") == .onAll)
+    model.toggleKeyword(family)
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])
+    await model.takeBack(.undo).value
+    #expect(try model.savedKeywords(of: [unsupportedFile]) == [["Family"]])
+
+    // Beside a photo that lacks it, it is in the panel too.
+    try model.select(["harbor.jpg", unsupportedFile])
+    await model.readMarks()
+    let entry = try #require(model.shownKeywords?.entries?.first)
+    #expect(entry.count == 0)
+    #expect(try model.mark(of: "Family") == .onNone)
+    model.changeSelectedKeyword(.remove(entry.id))
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])
+}
+
+/// The window still shows it as a photo.
+@MainActor
+@Test func aPhotoThatCannotBeShownAnymoreGetsNoKeyword() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
+    try model.save("harbor.jpg", as: .unsupported)
+    await model.addKeywords("Boats")
+    #expect(model.keywordError?.userMessage == "“Boats” wasn't added. \(cantGetKeywords)")
+    #expect(model.keywordEntry.text == "Boats")
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[]])
+    #expect(try model.environment?.photoKeywords.all().keywords.contains { $0.name.text == "Boats" } == false)
+    // Now the window knows.
+    #expect(model.folderContents?.items.first { $0.displayName == "harbor.jpg" }?.kind == .unsupported)
+}
+
+// MARK: - In the window
+
+@MainActor
+private extension HostedApp {
+    /// The buttons of the panel with this name. A keyword of the selection has the name of its
+    /// mark, but is no button.
+    func panelButton(_ name: String) throws -> (isOn: Bool, help: String?) {
+        let button = try #require(panelElements().first {
+            $0.value(forKey: "accessibilityLabel") as? String == name
+                && $0.value(forKey: "accessibilityRole") as? String == "AXButton"
+        }, "\(name)")
+        return (button.value(forKey: "accessibilityEnabled") as? Bool == true,
+                button.value(forKey: "accessibilityHelp") as? String)
+    }
+}
+
+private let addingButtons = ["Add Family", "Add or Remove Family", "Italy"]
+
+extension WindowTests {
+    private func openPanel() async throws -> (AppModel, HostedApp) {
+        let (model, _) = try makeKeywordModel()
+        await model.readKeywordTree()
+        let family = try model.keywordID("Family")
+        model.chooseKeyword(.existing(family))
+        model.recentKeywordIDs = [family]
+        model.showsRightPanel = true
+        model.expandsKeywordList = true
+        return (model, await HostedApp(model, size: NSSize(width: 1_200, height: 1_000)))
+    }
+
+    /// Returns once the panel has read the keywords of the selection and shows them.
+    private func showKeywords(of model: AppModel, in app: HostedApp) async {
+        await waitUntil { model.shownKeywords != nil && model.selectionKeywordsRevision == model.keywordRevision }
+        await app.settle()
+    }
+
+    @Test func thePanelIsOffWhileOnlyAnUnsupportedFileCannotGetKeywords() async throws {
+        let (model, app) = try await openPanel()
+        defer { app.close() }
+        try await app.select(unsupportedFile)
+        await showKeywords(of: model, in: app)
+        try #require(app.keywordField?.isEnabled == false)
+        #expect(try app.panelTexts().contains(cantGetKeywords))
+        for name in addingButtons {
+            let button = try app.panelButton(name)
+            #expect(!button.isOn, "\(name)")
+            #expect(button.help == cantGetKeywords, "\(name)")
+        }
+        let menu = NSHostingMenu(rootView: KeywordRowMenuItems(model: model, keywordID: try model.keywordID("Italy")))
+        menu.update()
+        #expect(menu.items.first { $0.title == "Add “Italy”" }?.isEnabled == false)
+        // The keyboard stays with the photos, because the field can't take it.
+        app.window.makeFirstResponder(try app.grid())
+        try app.pressAnywhere("k", .command)
+        await app.settle()
+        #expect(app.window.firstResponder === (try app.grid()))
+        #expect(model.spokenText?.text == cantGetKeywords)
+
+        // Choosing a keyword for Shift-K changes no file.
+        #expect(try app.panelButton("Choose Keyword for Shift-K").isOn)
+        try app.pressPanelButton("Choose Keyword for Shift-K")
+        await waitUntil { app.keywordFieldNamed(KeywordText.chooseFieldName)?.currentEditor() != nil }
+        #expect(app.keywordFieldNamed(KeywordText.chooseFieldName)?.currentEditor() != nil)
+        try await app.press(.escape)
+        await waitUntil { app.keywordField?.isEnabled == false }
+        #expect(app.keywordField?.isEnabled == false)
+
+        try await app.select("harbor.jpg")
+        await waitUntil { app.keywordField?.isEnabled == true && (try? app.panelButton("Italy").isOn) == true }
+        #expect(app.keywordField?.isEnabled == true)
+        #expect(try !app.panelTexts().contains(cantGetKeywords))
+        for name in addingButtons { #expect(try app.panelButton(name).isOn, "\(name)") }
+    }
+
+    @Test func thePanelSaysHowManyFilesCannotGetKeywords() async throws {
+        let (model, app) = try await openPanel()
+        defer { app.close() }
+        try model.select(["harbor.jpg", "sunset.jpg", unsupportedFile])
+        let line = "Keywords of 2 photos and videos. 1 other file can't get any."
+        await showKeywords(of: model, in: app)
+        try #require(try app.panelTexts().isSuperset(of: [line, "Family, on 1 of 2 photos and videos"]))
+        try app.pressPanelButton("Add Family to All 2")
+        await model.newestChange?.value
+        await waitUntil { (try? app.panelTexts().contains("Family, on all 2 photos and videos")) == true }
+        #expect(try app.panelTexts().contains("Family, on all 2 photos and videos"))
+        #expect(throws: (any Error).self) { try app.panelButton("Add Family to All 2") }
+        #expect(try app.buttons().keys.contains("Dismiss Keyword Change Message"))
+    }
+
+    @Test func aKeywordOnlyOnTheUnsupportedFileCanBeRemovedInThePanel() async throws {
+        let (model, app) = try await openPanel()
+        defer { app.close() }
+        try model.giveUnsupportedFile("Family")
+        try model.select(["harbor.jpg", unsupportedFile])
+        let text = "Family, only on files that chidori can't show"
+        await showKeywords(of: model, in: app)
+        try #require(try app.panelTexts().contains(text))
+        try app.pressPanelButton("Remove Family")
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])
+    }
+
+    /// Something else than the user can find out that the file can't be shown.
+    @Test func theKeywordFieldGoesOffWhileIType() async throws {
+        let (model, app) = try await openPanel()
+        defer { app.close() }
+        try await app.select("harbor.jpg")
+        model.goToKeywordField()
+        await waitUntil { app.isInKeywordField && model.shownKeywords != nil }
+        for letter in "boa" { try app.pressAnywhere(String(letter)) }
+        try #require(app.isInKeywordField)
+        try model.save("harbor.jpg", as: .unsupported)
+        await model.refreshLibrary()
+        model.keywordRevision += 1
+        await showKeywords(of: model, in: app)
+        try #require(app.keywordField?.isEnabled == false)
+        await waitUntil { app.window.firstResponder === (try? app.grid()) }
+        #expect(app.window.firstResponder === (try app.grid()))
+        #expect(model.keywordEntry.text == "boa")
+        #expect(try app.panelTexts().isDisjoint(with: ["New keyword boa"]))
+    }
+}
+#endif

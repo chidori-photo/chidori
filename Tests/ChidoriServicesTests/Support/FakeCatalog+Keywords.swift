@@ -6,10 +6,11 @@ extension FakeCatalog: KeywordCatalog {
         try KeywordTree(Array(storedKeywords.values))
     }
 
-    func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> [Int64: Int] {
-        itemIDs.reduce(into: [:]) { counts, id in
+    func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> KeywordCounts {
+        let counts = itemIDs.reduce(into: [Int64: Int]()) { counts, id in
             for keywordID in itemKeywords[id] ?? [] { counts[keywordID, default: 0] += 1 }
         }
+        return KeywordCounts(photoCount: itemIDs.count, onPhotos: counts)
     }
 
     func addKeywords(

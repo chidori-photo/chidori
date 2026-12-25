@@ -416,6 +416,47 @@ Feature: The Keywording panel
       When I undo it
       Then the photo is there again
 
+  Rule: Files that chidori can't show get no keywords
+
+    @ui
+    Scenario: Adding a keyword to photos and other files
+      Given I selected two photos and an unsupported file
+      Then one line says that these are the keywords of 2 photos and videos, and that the other file can't get any
+      When I add a keyword
+      Then the photos have it, and a message says that 1 file was left out and why
+      And the keyword has no number beside it and no plus button, because all of the photos have it
+      And if I am asked first because I selected many, the question has both numbers
+
+    @ui
+    Scenario: Only files that chidori can't show are selected
+      Given I selected only an unsupported file
+      Then the field, the recent keywords, the keyword for Shift-K and the plus buttons are off
+      And each of them says in the same words why
+      When I press Command-K, Option-1 or Shift-K
+      Then I read or hear the same, and nothing changes
+      But I can still choose another keyword for Shift-K
+      When I select a photo
+      Then all of it is on again
+
+    @ui
+    Scenario: The field goes off while I type
+      Given I typed a part of a name, and the field has the keyboard
+      When chidori finds out that it can't show the selected file
+      Then the field is off, and the keys act on the photos
+
+    @ui
+    Scenario: A photo that can't be shown anymore
+      Given I see a photo, but chidori couldn't decode it since
+      When I add a keyword
+      Then it doesn't get it, and I read why
+      And the text is in the field again
+
+    @ui
+    Scenario: Removing a keyword from such a file
+      Given an unsupported file with a keyword from when it was a photo
+      When I select it alone or together with photos that don't have the keyword
+      Then I see the keyword, and can remove it with its minus button
+
   Rule: The nine keywords that I used last have keys
 
     @ui

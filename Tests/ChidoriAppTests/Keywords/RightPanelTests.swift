@@ -32,7 +32,7 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
     try model.select(["beach.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     let before = KeywordRead(
-        shown: SelectionKeywords(itemIDs: model.itemsForKeywords, counts: [:], tree: try KeywordTree([])), tree: nil
+        shown: SelectionKeywords(itemIDs: model.itemsForKeywords, counts: KeywordCounts(), tree: try KeywordTree([])), tree: nil
     )
     model.showKeywords(before, from: Task { before })
     #expect(paths(model) == ["Family", "Italy > Rome"])

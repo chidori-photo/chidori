@@ -20,9 +20,9 @@ struct SelectionKeywords: Equatable, Sendable {
     /// Sorted by path. Nil if the catalog couldn't be read.
     let entries: [Entry]?
 
-    init(itemIDs: Set<Int64>, counts: [Int64: Int], tree: KeywordTree) {
+    init(itemIDs: Set<Int64>, counts: KeywordCounts, tree: KeywordTree) {
         self.itemIDs = itemIDs
-        entries = counts.map { id, count in
+        entries = counts.onAll.map { id, count in
             let names = tree.path(of: id).map(\.name.text)
             return Entry(id: id, names: names, path: names.joined(separator: " > "), count: count)
         }
@@ -57,6 +57,8 @@ enum KeywordText {
     static let noRecentKeywords = "Keywords you add appear here for the next photos."
     static let notRead = "Couldn't read the keywords."
     static let selectFirst = "Select a photo or video first."
+    /// Why the user can't add any. The same words wherever that is off.
+    static let cantGetKeywords = "Files that chidori can't show can't get keywords."
     static let fieldName = "Add Keywords"
     static let fieldHelp = "Separate keywords with commas. Italy > Rome puts Rome inside Italy."
     static let listFieldName = "Find Keywords"
@@ -302,8 +304,8 @@ extension AppModel {
         let known = keywordTreeRevision == revision ? keywordTree : nil
         let read = Task.detached(priority: .userInitiated) {
             do {
-                let counts = counted.isEmpty ? [:] : try keywords.counts(ofSelection: counted)
-                if let known, counts.keys.allSatisfy({ known.keyword(id: $0) != nil }) {
+                let counts = counted.isEmpty ? KeywordCounts() : try keywords.counts(ofSelection: counted)
+                if let known, counts.onAll.keys.allSatisfy({ known.keyword(id: $0) != nil }) {
                     return KeywordRead(
                         shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: known), tree: nil, revision: revision)
                 }

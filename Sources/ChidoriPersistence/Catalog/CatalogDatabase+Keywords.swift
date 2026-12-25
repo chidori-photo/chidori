@@ -21,7 +21,7 @@ extension CatalogDatabase: KeywordCatalog {
         }
     }
 
-    public func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> [Int64: Int] {
+    public func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> KeywordCounts {
         do {
             let ids = try Self.json(Array(itemIDs))
             return try dbQueue.read { db in
@@ -30,7 +30,7 @@ extension CatalogDatabase: KeywordCatalog {
                 while let row = try rows.next() {
                     counts[row[0]] = row[1]
                 }
-                return counts
+                return KeywordCounts(photoCount: itemIDs.count, onPhotos: counts)
             }
         } catch {
             throw CatalogError.storageFailure

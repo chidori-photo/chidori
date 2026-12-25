@@ -20,8 +20,8 @@ public struct PhotoKeywords: Sendable {
         try catalog.keywordTree()
     }
 
-    /// How many of the selected photos have each keyword, by keyword ID.
-    public func counts(ofSelection itemIDs: Set<Int64>) throws -> [Int64: Int] {
+    /// How many of the selected photos have each keyword, and how many can get any.
+    public func counts(ofSelection itemIDs: Set<Int64>) throws -> KeywordCounts {
         try catalog.keywordCounts(ofItems: itemIDs)
     }
 

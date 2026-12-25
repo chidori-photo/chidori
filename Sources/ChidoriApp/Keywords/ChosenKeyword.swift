@@ -129,7 +129,7 @@ extension AppModel {
                 await model.askAboutChosenKeyword(chosen)
                 return
             }
-            if case .existing(let id) = option.choice, read.counts[id] == photos.count {
+            if case .existing(let id) = option.choice, read.counts.onAll[id] == photos.count {
                 await model.confirmOrChange(.remove(id), of: photos)
             } else {
                 await model.confirmOrChange(.add([option.choice]), of: photos, chosen: option.isNew ? chosen : nil)

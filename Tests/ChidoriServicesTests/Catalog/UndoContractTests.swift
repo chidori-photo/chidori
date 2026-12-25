@@ -74,7 +74,7 @@ struct UndoTest {
     func state() throws -> [String] {
         let tree = try keywords.all()
         return try catalog.mediaItems(inFolder: root.id).sorted { $0.id < $1.id }.map { item in
-            let names = try keywords.counts(ofSelection: [item.id]).keys.map {
+            let names = try keywords.counts(ofSelection: [item.id]).onAll.keys.map {
                 tree.path(of: $0).map(\.name.text).joined(separator: " > ")
             }
             #expect(item.hasKeywords == !names.isEmpty)
@@ -158,7 +158,7 @@ func newKeywordsAreRemovedAndComeBackWithTheirIDs(kind: CatalogKind) async throw
     #expect(try test.state() == after)
     // This step names a keyword that was gone meanwhile.
     _ = try await test.changes.redo()
-    #expect(try test.keywords.counts(ofSelection: [1, 2]) == [new[2].id: 2])
+    #expect(try test.keywords.counts(ofSelection: [1, 2]).onAll == [new[2].id: 2])
 }
 
 /// The photo with the second change can't be undone, so it still uses the keyword.
@@ -172,10 +172,10 @@ func aNewKeywordThatIsStillUsedStays(kind: CatalogKind, second: String) async th
     let undone = try #require(try await test.changes.undo())
     #expect(undone.undone.change.itemIDs == [1])
     #expect(try test.keywords.all().keyword(id: italy.id) == italy)
-    #expect(try test.keywords.counts(ofSelection: [1]).isEmpty)
-    #expect(try test.keywords.counts(ofSelection: [2]).count == 1)
+    #expect(try test.keywords.counts(ofSelection: [1]).onAll.isEmpty)
+    #expect(try test.keywords.counts(ofSelection: [2]).onAll.count == 1)
     _ = try await test.changes.redo()
-    #expect(try test.keywords.counts(ofSelection: [1]) == [italy.id: 1])
+    #expect(try test.keywords.counts(ofSelection: [1]).onAll == [italy.id: 1])
 }
 
 @Test(arguments: CatalogKind.allCases)
