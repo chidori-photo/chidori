@@ -408,3 +408,62 @@ private func aFingerprintSavedBetweenTwoReadsWaitsForTheNextTime(
     #expect(try library.item("Library/New/2.jpg").contentFingerprint != nil)
     #expect(try library.items("Library/Src/old.jpg").map(\.id) == [old.id])
 }
+
+/// Two copies were compared and wait to be marked, when the user labels a third one that
+/// couldn't be read before. If only the third one stayed new, it would get the label of the
+/// missing photo the next time, although each of them may be that photo.
+///
+/// The fingerprint is saved after a read that comes after all lookups:
+/// - With 200 photos at once, reads 1 and 2 are those of the first size. The third is the
+///   first one of the second size, while the copies wait for the end.
+/// - With 3 at once, reads 1 to 3 look for missing photos, and the fifth is the second one
+///   of photos to match. The match after it notices the new fingerprint and leaves the size.
+@Test(arguments: [(batchSize: 200, read: 3), (batchSize: 3, read: 5)])
+func copiesStayNewIfAnotherOneGetsItsFingerprintBeforeTheyAreMarked(batchSize: Int, read: Int) async throws {
+    let library = try MoveLibrary()
+    let nas = library.nas
+    nas.addFolders("Library/Src", "Library/New")
+    nas.addFile("Library/Src/twin.jpg", size: 300, content: "b")
+    nas.addFile("Library/Src/old.jpg", size: 300, content: "c")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try library.label("Library/Src/twin.jpg", .red)
+    try library.label("Library/Src/old.jpg", .blue)
+    let twin = try library.item("Library/Src/twin.jpg")
+    nas.remove("Library/Src/twin.jpg")
+    nas.move("Library/Src/old.jpg", to: "Library/New/moved.jpg")
+    _ = try await library.rescan("Library/Src")
+    let copies = ["Library/New/1.jpg", "Library/New/2.jpg", "Library/New/3.jpg"]
+    for copy in copies { nas.addFile(copy, size: 300, content: "b") }
+    nas.addFile("Library/New/other.jpg", size: 300, content: "d")
+    nas.addFile("Library/New/larger.jpg", size: 400, content: "b")
+    _ = try await library.rescan("Library/New", policy: .folderOpen)
+    try library.saveFingerprints(
+        copies[0], copies[1], "Library/New/moved.jpg", "Library/New/other.jpg", "Library/New/larger.jpg"
+    )
+
+    let store = CountingStore(base: library.catalog.database)
+    store.setAfterMatchingRead { _ in
+        let afterLookups = store.matchingReads.split(separator: .nextSize(nil), omittingEmptySubsequences: false)
+        guard afterLookups.count == 2, afterLookups[1].count == read else { return }
+        #expect(throws: Never.self) { try library.saveFingerprints(copies[2]) }
+    }
+    var rescan = ScheduledRescan()
+    rescan.recordHashFailure(of: try RelativePath(copies[2]).canonicalKey)
+    try await library.indexer(reading: store, batchSize: batchSize).matchLeftovers(&rescan)
+
+    #expect(try library.item(copies[2]).contentFingerprint != nil)
+    #expect(try copies.map { try library.item($0).isProvisional } == [true, true, true])
+    // Only the second case leaves the size before its last match.
+    #expect(try library.item("Library/New/moved.jpg").isProvisional == (batchSize == 3))
+    // Another size doesn't wait for them.
+    #expect(try !library.item("Library/New/larger.jpg").isProvisional)
+
+    store.setAfterMatchingRead(nil)
+    try await library.rescanAll()
+    #expect(try library.items("Library/Src/twin.jpg").map(\.id) == [twin.id])
+    #expect(try library.items("Library/Src/twin.jpg").map(\.isMissing) == [true])
+    #expect(try copies.flatMap { try library.labels($0) } == [nil, nil, nil])
+    #expect(try copies.allSatisfy { try !library.item($0).isProvisional })
+    #expect(try library.labels("Library/New/moved.jpg") == [.blue])
+}
