@@ -2,6 +2,23 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
+/// Works out which photos the arrow keys go to from the one shown.
+///
+/// A class, so that it can note something while SwiftUI builds the view.
+@MainActor
+final class LoupeNeighborSearch {
+    /// How often it went through the order, for the tests.
+    private(set) var count = 0
+
+    /// - Parameter contents: The open folder, as the view shows it.
+    func neighbors(in contents: OpenFolderContents, of model: AppModel) -> (next: Int64?, previous: Int64?) {
+        count += 1
+        return model.selection.neighbors(
+            in: contents.snapshot.itemIDs, withinSelection: model.selection.count > 1
+        )
+    }
+}
+
 /// The active photo, large. The thumbnail is there at once, in the size and place of
 /// the photo, until that is loaded.
 ///
@@ -10,6 +27,8 @@ import ChidoriServices
 struct LoupeView: View {
     let model: AppModel
     let contents: OpenFolderContents
+    /// `@State` keeps the same one while SwiftUI makes this view again and again.
+    @State var neighborSearch = LoupeNeighborSearch()
 
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric private var messageHeight: CGFloat = 36
@@ -67,9 +86,7 @@ struct LoupeView: View {
         let item = model.selectedItem
         let message = message(for: item)
         // Where the arrow keys go.
-        let neighborIDs = model.selection.neighbors(
-            in: contents.snapshot.itemIDs, withinSelection: model.selection.count > 1
-        )
+        let neighborIDs = neighborSearch.neighbors(in: contents, of: model)
         let neighbors = neighbors(of: item, neighborIDs)
         let request = Request(
             shown: item.map(ItemFile.init), box: box,
