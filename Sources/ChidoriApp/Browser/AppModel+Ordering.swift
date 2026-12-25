@@ -95,6 +95,10 @@ extension AppModel {
             // Nothing can interrupt this read, but nobody has to wait for it. What it
             // returns is dropped, because its request doesn't count anymore.
             await end(pendingOrder, after: CancellationError(), using: environment)
+            if folderContents != nil {
+                // At launch, the place from the last session doesn't wait for it either.
+                await finishLaunch(using: environment)
+            }
         } else {
             await environment.shuffle.sessions.cancel()
         }
