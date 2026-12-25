@@ -206,6 +206,8 @@ func theNextChangeEndsTheMessageAboutAnUndo(fails: Bool) async throws {
     let opening = Task { await model.selectFolder(browser.trip.id) }
     await waitUntil { gate.didEnter }
     await model.takeBack(.undo).value
+    // What the poll of a job does. It doesn't forget the labels that the read lacks.
+    await model.loadLibrary(using: browser.environment)
     gate.release()
     await opening.value
     #expect(browser.shownLabels(ids) == [nil, nil])

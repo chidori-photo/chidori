@@ -29,6 +29,6 @@ struct FilterMenuItems: View {
         Button(FilterText.clear) {
             model.clearFilter()
         }
-        .disabled(model.filtering.chosen.isEmpty)
+        .disabled(model.openContents == nil || model.filtering.chosen.isEmpty)
     }
 }

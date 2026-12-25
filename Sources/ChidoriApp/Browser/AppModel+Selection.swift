@@ -43,11 +43,16 @@ extension AppModel {
     }
 
     func deselectItem(_ itemID: Int64) {
-        changeSelection { $0.remove([itemID], in: $1) }
+        changeSelection(byUser: false) { $0.remove([itemID], in: $1) }
     }
 
     /// `change` gets the selection and all items of the view in their order.
-    func changeSelection(_ change: (inout MediaSelection, [Int64]) -> Void) {
+    ///
+    /// - Parameter byUser: Does nothing then while another folder opens.
+    func changeSelection(byUser: Bool = true, _ change: (inout MediaSelection, [Int64]) -> Void) {
+        guard !byUser || !isLeavingFolder else {
+            return
+        }
         let activeBefore = selection.activeID
         change(&selection, folderContents?.snapshot.itemIDs ?? [])
         if selection.activeID != activeBefore {

@@ -35,9 +35,16 @@ struct FolderContentsView: View {
             if model.showsFilterRow {
                 FilterBar(model: model)
             }
-            if let contents = model.openContents {
+            if let contents = model.shownContents {
                 photos(contents)
-            } else if let error = model.browserError, model.selectedFolderID == nil {
+                    // Each folder gets views of its own, so none begins where the last
+                    // one was scrolled to.
+                    .id(contents.folder.id)
+            } else if let progress = model.orderProgress {
+                // Another folder is opening. Canceling goes back to the one before.
+                OrderProgressView(model: model, progress: progress)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = model.browserError {
                 VStack(spacing: 12) {
                     Text(error.userMessage)
                         .font(.callout)
@@ -48,15 +55,9 @@ struct FolderContentsView: View {
                 }
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let progress = model.orderProgress {
-                // Another folder is opening. Canceling goes back to the one before.
-                OrderProgressView(model: model, progress: progress)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Loading selected folder")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The first folder is opening. `orderProgress` follows if that takes a while.
+                Color.clear
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

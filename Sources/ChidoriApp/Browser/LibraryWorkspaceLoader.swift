@@ -27,7 +27,7 @@ enum LibraryWorkspaceLoader {
         case unchanged
         case loaded(FolderContents?)
         /// The folder is new or may have changed, but its order comes from its
-        /// ordering session and not from this load.
+        /// ordering session, or from the request that opens it, and not from this load.
         case inSession(Folder)
     }
 
@@ -73,8 +73,8 @@ enum LibraryWorkspaceLoader {
     /// runs, `postponingFolderList` leaves it for a later load, which still finds
     /// the difference between the snapshots.
     ///
-    /// Without a `plainOrder`, an ordering session knows the order of the photos. Then
-    /// this only reads the folder.
+    /// Without a `plainOrder`, an ordering session knows the order of the photos, or the
+    /// request that opens the folder reads them. Then this only reads the folder.
     ///
     /// At launch, `savedState` is the state to restore. Its folder is looked up
     /// in the folder list this load reads anyway and, when found, is selected

@@ -130,7 +130,7 @@ Feature: Browsing in random order
         | it fails                                    | why, in plain words    |
         | I choose the order that I still see         | Shuffling has ended.   |
         | I choose to sort by capture date instead    | Sorted by capture date |
-        | the photos of a folder that I opened appear | Shuffling has ended.   |
+        | the photos of a folder that I opened appear | Other is open.         |
 
     @ui
     Scenario: Canceling

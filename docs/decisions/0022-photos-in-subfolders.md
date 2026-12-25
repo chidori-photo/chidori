@@ -83,6 +83,8 @@ With the switch off, a sorted folder is still read by `GetFolderContentsPage` an
 
 What the app had for random orders works for sorted ones too: progress with Cancel, and nothing changes until the order is there. A choice is one value (`OrderChoice`): the sort order, the shuffle settings and the switch. It counts, and is saved, together with its photos, so no view ever has one without the others.
 
+Opening a folder and sorting one on its own go through the same request (`PendingOrder`, `showOrder`), although no session works those out ([#420](https://github.com/chidori-photo/chidori/issues/420)). The newest one counts, whichever kind it is. Only the folder tree shows the requested folder at once.
+
 ## What this gives up
 
 - **While photos are being indexed, a sorted view of a huge folder lags behind,** by up to about half a minute for the whole library.

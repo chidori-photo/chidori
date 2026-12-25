@@ -180,6 +180,104 @@ struct FirstFolderTests {
         expectPlace(photo, in: browser)
     }
 
+    /// Nothing can interrupt the read of a sorted folder on its own. But the place doesn't
+    /// wait for it, or it would replace what I select meanwhile.
+    @Test func thePlaceIsThereAtOnceIfIGiveUpAFolderOnItsOwn() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let (photo, launch) = try await relaunchSlowly(browser)
+        let model = browser.model
+
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.pages.afterNextItemIDsRead { gate.pass() }
+        let choosing = Task.immediate { await model.setShowsSubfolders(false) }
+        await waitUntil { gate.didEnter && model.isRestoringBrowserState }
+        await model.cancelOrder()
+        await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
+        expectPlace(photo, in: browser)
+        #expect(model.isBrowserStateReady)
+
+        let other = try #require(browser.shown.first)
+        model.selectItem(other)
+        gate.release()
+        await choosing.value
+        await launch.value
+        #expect(model.selectedItemID == other)
+    }
+
+    /// A refresh takes over from the one that canceling began. Until it has read the folder,
+    /// there is nothing to restore, and the root folder doesn't open instead.
+    @Test func givingUpAFolderOnItsOwnDuringARefreshKeepsThePlace() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let (photo, launch) = try await relaunchSlowly(browser)
+        let model = browser.model
+        let gates = (choice: ReadGate(), cancel: ReadGate(), refresh: ReadGate())
+        defer { [gates.choice, gates.cancel, gates.refresh].forEach { $0.release() } }
+
+        browser.pages.afterNextItemIDsRead { gates.choice.pass() }
+        let choosing = Task.immediate { await model.setShowsSubfolders(false) }
+        await waitUntil { gates.choice.didEnter && model.isRestoringBrowserState }
+        browser.pages.afterNextItemIDsRead { gates.cancel.pass() }
+        let canceling = Task.immediate { await model.cancelOrder() }
+        await waitUntil { gates.cancel.didEnter }
+        browser.pages.afterNextItemIDsRead { gates.refresh.pass() }
+        let refreshing = Task.immediate { await model.refreshLibrary() }
+        await waitUntil { gates.refresh.didEnter }
+        gates.cancel.release()
+        await canceling.value
+        #expect(model.selectedFolderID == browser.trip.id)
+        #expect(model.isRestoringBrowserState)
+
+        gates.refresh.release()
+        await refreshing.value
+        gates.choice.release()
+        await choosing.value
+        await launch.value
+        expectPlace(photo, in: browser)
+    }
+
+    /// The same if the refresh ends last. The choice is over then, and nothing is shown yet.
+    @Test(arguments: [false, true])
+    func thePlaceWaitsForARefreshThatEndsAfterTheChoice(fails: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let (photo, launch) = try await relaunchSlowly(browser)
+        let model = browser.model
+        let gates = (choice: ReadGate(), back: ReadGate(), refresh: ReadGate())
+        defer { [gates.choice, gates.back, gates.refresh].forEach { $0.release() } }
+
+        if fails {
+            browser.pages.failNextOrderRead()
+            browser.pages.afterNextItemIDsRead { gates.back.pass() }
+        } else {
+            browser.pages.afterNextItemIDsRead { gates.choice.pass() }
+        }
+        let choosing = Task.immediate { await model.setShowsSubfolders(false) }
+        var canceling: Task<Void, Never>?
+        if !fails {
+            await waitUntil { gates.choice.didEnter && model.isRestoringBrowserState }
+            browser.pages.afterNextItemIDsRead { gates.back.pass() }
+            canceling = Task.immediate { await model.cancelOrder() }
+        }
+        await waitUntil { gates.back.didEnter }
+        browser.pages.afterNextItemIDsRead { gates.refresh.pass() }
+        let refreshing = Task.immediate { await model.refreshLibrary() }
+        await waitUntil { gates.refresh.didEnter }
+        [gates.choice, gates.back].forEach { $0.release() }
+        await canceling?.value
+        await choosing.value
+        await launch.value
+        #expect(model.selectedFolderID == browser.trip.id)
+        #expect(model.isRestoringBrowserState)
+
+        gates.refresh.release()
+        await refreshing.value
+        expectPlace(photo, in: browser)
+        #expect(model.isBrowserStateReady)
+    }
+
     /// Then that folder is the place to return to.
     @Test func anotherFolderChosenAfterAnotherSortOrderWins() async throws {
         let browser = try await ShuffledBrowser(showsSubfolders: true)
@@ -244,9 +342,9 @@ struct FirstFolderTests {
         #expect(browser.stateStore.load()?.selectedItemID == model.selectedItemID)
     }
 
-    /// The choice fails, but a refresh has started to show the folder as before. Nobody
-    /// else is left to restore the place then.
-    @Test func thePlaceComesBackWithTheOrderOfARefresh() async throws {
+    /// A refresh leaves the folder to the choice that is still on its way, which reads it
+    /// again for that and fails. The folder is shown all the same.
+    @Test func thePlaceComesBackIfTheChoiceFailsAfterARefresh() async throws {
         let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
         defer { browser.remove() }
         let (photo, launch) = try await relaunchSlowly(browser)
@@ -256,21 +354,18 @@ struct FirstFolderTests {
         browser.pages.afterNextItemIDsRead { choiceGate.pass() }
         let choosing = Task.immediate { await model.setShowsSubfolders(false) }
         await waitUntil { choiceGate.didEnter && model.isRestoringBrowserState }
-        let refreshing = Task.immediate { await model.refreshLibrary() }
-        await waitUntil { model.pendingOrder != nil }
+        await model.refreshLibrary()
+        #expect(model.pendingOrder?.isOutdated == true)
+        #expect(model.folderContents == nil && model.isRestoringBrowserState)
 
-        browser.pages.setItemReadsFail(true)
+        browser.pages.failNextOrderRead()
         choiceGate.release()
-        await waitUntil { !model.showsSubfolders }
-        browser.pages.setItemReadsFail(false)
-        let refreshGate = ReadGate()
-        browser.pages.afterNextItemsRead { refreshGate.pass() }
-        browser.catalog.release()
         await choosing.value
-        refreshGate.release()
-        await refreshing.value
+        browser.catalog.release()
         await launch.value
 
+        // The folder was read once more without its subfolders, as I chose.
+        #expect(!model.showsSubfolders && model.sortError == nil)
         #expect(model.isBrowserStateReady)
         expectPlace(photo, in: browser)
     }
