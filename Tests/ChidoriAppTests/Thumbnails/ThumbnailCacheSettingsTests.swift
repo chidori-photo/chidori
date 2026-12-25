@@ -138,10 +138,10 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         thumbnailCacheSettingsStore: store
     )
-    let opened = DispatchSemaphore(value: 0)
+    let opened = AppTestGate()
     let model = AppModel(
         openEnvironment: {
-            opened.wait()
+            opened.blockUntilOpen()
             return environment
         },
         thumbnailCacheSettingsStore: store
@@ -149,7 +149,7 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
     let start = Task { await model.start() }
     await waitUntil { model.hasStarted }
     await model.updateThumbnailCacheCap(ThumbnailCacheSettings.minimumCapBytes)
-    opened.signal()
+    opened.open()
     await start.value
 
     #expect(await environment.thumbnailService.currentBudget.highWaterBytes
@@ -162,19 +162,19 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = ThumbnailCacheSettingsStore.ephemeral()
     let databaseURL = directory.appendingPathComponent("Chidori/catalog.sqlite")
-    let mayReadLimit = DispatchSemaphore(value: 0)
-    let mayFinish = DispatchSemaphore(value: 0)
+    let mayReadLimit = AppTestGate()
+    let mayFinish = AppTestGate()
     let (limitWasRead, limitRead) = AsyncStream<Void>.makeStream()
     let model = AppModel(
         openEnvironment: {
             defer { limitRead.finish() }
-            mayReadLimit.wait()
+            mayReadLimit.blockUntilOpen()
             let environment = try makeTestEnvironment(
                 databaseURL: databaseURL,
                 thumbnailCacheSettingsStore: store
             )
             limitRead.finish()
-            mayFinish.wait()
+            mayFinish.blockUntilOpen()
             return environment
         },
         thumbnailCacheSettingsStore: store
@@ -182,10 +182,10 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
     let start = Task { await model.start() }
     await waitUntil { model.hasStarted }
     await model.updateThumbnailCacheCap(ThumbnailCacheSettings.minimumCapBytes)
-    mayReadLimit.signal()
+    mayReadLimit.open()
     for await _ in limitWasRead {}
     await model.updateThumbnailCacheCap(ThumbnailCacheSettings.defaultCapBytes)
-    mayFinish.signal()
+    mayFinish.open()
     await start.value
 
     let environment = try #require(model.environment)
@@ -259,7 +259,7 @@ private struct NoopThumbnailFileStore: ThumbnailFileStore {
 
 private final class BlockingThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
     private let lock = NSLock()
-    private let semaphore = DispatchSemaphore(value: 0)
+    private let gate = AppTestGate()
     private var blockNextEntries = false
     private var entriesStarted = false
     /// Has no elements; it ends when a blocked read starts or
@@ -290,7 +290,7 @@ private final class BlockingThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked
     }
 
     func releaseEntries() {
-        semaphore.signal()
+        gate.open()
     }
 
     func entry(for key: ThumbnailKey) throws -> ThumbnailCacheEntry? { nil }
@@ -309,7 +309,7 @@ private final class BlockingThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked
         }()
         if shouldBlock {
             entriesContinuation.finish()
-            semaphore.wait()
+            gate.blockUntilOpen()
         }
         return []
     }

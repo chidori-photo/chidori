@@ -14,8 +14,13 @@ trap 'rm -f "$log"' EXIT
 
 # Without NSUnbufferedIO, `swift test` holds its output back for minutes unless
 # it writes to a terminal, and a stopped run doesn't show which test was running.
+#
+# Only a few tests run at once, because some of them hold up threads of Swift's
+# shared pool, which has one per CPU core. Once all are held up, no test goes on
+# (docs/CI.md). `red-first.sh` has the same limit.
 status=0
-NSUnbufferedIO=YES swift test --force-resolved-versions "$@" 2>&1 | tee "$log" || status=$?
+NSUnbufferedIO=YES swift test --force-resolved-versions \
+  --experimental-maximum-parallelization-width 4 "$@" 2>&1 | tee "$log" || status=$?
 
 # The C locale, because a test may print bytes that aren't valid text.
 problem=$(LC_ALL=C awk -f "$scripts/unfinished-tests.awk" "$log")

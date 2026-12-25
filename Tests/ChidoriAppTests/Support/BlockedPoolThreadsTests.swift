@@ -35,6 +35,17 @@ func manyTestsCanHoldUpAThreadEach(number: Int) async {
     #expect(waits == ["one", "three"], "a thread that went on counts no more")
 }
 
+/// Otherwise this would wait until the gate gives up, because nothing opens it.
+@concurrent
+@Test func aGateDoesNotHoldUpTheLastFreeThread() async {
+    let gate = AppTestGate(threads: BlockedPoolThreads(limit: 0))
+    withKnownIssue {
+        gate.blockUntilOpen()
+    } matching: { issue in
+        issue.comments.contains { $0.rawValue.contains("last free thread") }
+    }
+}
+
 /// The reads of `NASReader`, for example, have threads of their own.
 @MainActor
 @Test func threadsOutsideThePoolMayAlwaysBeHeldUp() {

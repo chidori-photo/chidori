@@ -86,21 +86,21 @@ private func openLibrary(
 
 /// Holds up the scope choice until the test calls `finish`.
 private final class HeldLocationResolver: FolderLocationResolver, Sendable {
-    let started = DispatchSemaphore(value: 0)
-    private let gate = DispatchSemaphore(value: 0)
+    private let gate = ReadGate()
     private let result: FolderLocation
 
     init(_ result: FolderLocation) {
         self.result = result
     }
 
+    var hasStarted: Bool { gate.didEnter }
+
     func finish() {
-        gate.signal()
+        gate.release()
     }
 
     func location(forFolderAtPath path: String) throws -> FolderLocation {
-        started.signal()
-        gate.wait()
+        gate.pass()
         return result
     }
 }
@@ -131,7 +131,7 @@ private final class HeldLocationResolver: FolderLocationResolver, Sendable {
     let rootID = try #require(model.selectedFolderID)
 
     let choosing = Task { await model.chooseFoldersToIndex() }
-    await waitUntil { resolver.started.wait(timeout: .now()) == .success }
+    await waitUntil { resolver.hasStarted }
     await model.selectFolder(rootID)
     resolver.finish()
     await choosing.value

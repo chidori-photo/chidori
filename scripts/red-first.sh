@@ -90,7 +90,9 @@ if ! (cd "$tree" && swift build --build-tests) >"$tmp/build.log" 2>&1; then
 fi
 
 set +e
-(cd "$tree" && swift test) >"$tmp/test.log" 2>&1
+# As in run-tests.sh, so that tests that hold up threads can't bring the run to a
+# standstill, which would look like a failing test.
+(cd "$tree" && swift test --experimental-maximum-parallelization-width 4) >"$tmp/test.log" 2>&1
 status=$?
 set -e
 

@@ -11,8 +11,13 @@ final class AppTestGate: @unchecked Sendable {
     private let lock = NSCondition()
     /// The threads that wait don't belong to a test, so a report has to name it.
     private let testName = Test.current?.name ?? "a test"
+    private let threads: BlockedPoolThreads
     private var isOpen = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    init(threads: BlockedPoolThreads = .shared) {
+        self.threads = threads
+    }
 
     private func suspendUntilOpen() async {
         await withCheckedContinuation { continuation in
@@ -34,15 +39,17 @@ final class AppTestGate: @unchecked Sendable {
     /// For fakes of ports that block their thread, such as `ImageDecoder`. A gate
     /// that a test never opens is reported, and then lets the thread go on.
     func blockUntilOpen() {
-        let deadline = SuspendingClock.now + hangLimit
-        let opened = lock.withLock {
-            while !isOpen, SuspendingClock.now < deadline {
-                _ = lock.wait(until: Date(timeIntervalSinceNow: 1))
+        threads.hold(for: testName) {
+            let deadline = SuspendingClock.now + hangLimit
+            let opened = lock.withLock {
+                while !isOpen, SuspendingClock.now < deadline {
+                    _ = lock.wait(until: Date(timeIntervalSinceNow: 1))
+                }
+                return isOpen
             }
-            return isOpen
-        }
-        if !opened {
-            Issue.record("Gave up waiting for \(testName) to open a gate")
+            if !opened {
+                Issue.record("Gave up waiting for \(testName) to open a gate")
+            }
         }
     }
 
