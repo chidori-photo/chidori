@@ -2,6 +2,7 @@
 // Scenarios: features/app/quitting.feature (@ui)
 import AppKit
 import SQLite3
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -261,6 +262,26 @@ private extension ShuffledBrowser {
         await waitUntil { model.endedLoadGeneration == model.loadGeneration }
     }
 
+    /// The same if the catalog says that none of the files can get a keyword.
+    @Test func quittingDoesNotWaitForTheLibraryAfterAKeywordForAnUnsupportedFile() async throws {
+        let (model, _) = try makeKeywordModel()
+        let probe = BrowserReadProbe(base: try #require(model.environment).catalogStore)
+        model.environment?.getLibraryFolders = GetLibraryFolders(store: probe)
+        let load = ReadGate()
+        defer { load.release() }
+        probe.afterNextFolderListRead { load.pass() }
+        await model.readKeywordTree()
+        try model.select(["notes.xyz"])
+        model.changeSelectedKeyword(.add([.existing(try model.keywordID("Family"))]))
+        await waitUntil { load.didEnter }
+        let quitting = Quitting(model)
+        #expect(quitting.ask() == .terminateLater)
+        await quitting.waitUntilItQuits()
+        #expect(model.keywordError == .notAdded(["Family"], .cantGetKeywords))
+        load.release()
+        await waitUntil { model.endedLoadGeneration == model.loadGeneration }
+    }
+
     /// With a filter, a change ends only once the photos that fit it are found.
     @Test func quittingDoesNotWaitForTheFilter() async throws {
         let (browser, _) = try await ShuffledBrowser.opened()
@@ -299,6 +320,31 @@ private extension ShuffledBrowser {
         await quitting.waitUntilItQuits()
         #expect(label == .red)
         #expect(await labeling.value == 1)
+    }
+
+    /// I can press ⌘Q before any task has had a turn.
+    @Test(arguments: ["the folder tree", "the menu bar"])
+    func aFoldersLabelCountsFromTheMomentIChooseIt(menu: String) async throws {
+        let (browser, _) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let model = browser.model
+        if menu == "the menu bar" {
+            let menu = NSHostingMenu(rootView: LibraryMenuItems(model: model))
+            menu.update()
+            let labels = try #require(menu.items.lazy.compactMap(\.submenu).first)
+            labels.update()
+            labels.performActionForItem(at: try #require(labels.items.firstIndex { $0.title.contains("Red") }))
+        } else {
+            let labels = try #require(model.folderMenu(for: [browser.trip.id]).first { !$0.submenu.isEmpty })
+            try #require(labels.submenu.first { $0.title.contains("Red") }).action()
+        }
+        var label: ChidoriDomain.Label?
+        let quitting = Quitting(model) {
+            label = (try? browser.environment.catalogStore.folder(id: browser.trip.id))?.colorLabel
+        }
+        #expect(quitting.ask() == .terminateLater)
+        await quitting.waitUntilItQuits()
+        #expect(label == .red)
     }
 
     @Test func textThatIsNotAddedDoesNotHoldUpQuitting() async throws {
@@ -390,7 +436,10 @@ extension WindowTests {
     @Test func closingTheWindowKeepsWaitingChangesUntilTheAppQuits() async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
-        let app = await HostedApp(browser.model, size: NSSize(width: 1_200, height: 800))
+        let app = await HostedApp(browser.model, size: HostedApp.smallest)
+        try app.scrollGrid(to: 60)
+        await app.settle()
+        let scrolled = try #require(browser.model.browserScrollAnchors[.grid])
         let gate = AppTestGate()
         defer { gate.open() }
         try browser.labelLate(photos[0], after: gate)
@@ -415,6 +464,8 @@ extension WindowTests {
         #expect(labels == [.purple, nil, .red, nil])
         #expect(keywords == ["Rome"])
         #expect(place?.selectedItemID == photos[2])
+        #expect(place?.gridScroll?.itemID == scrolled.itemID)
+        #expect(place?.gridScroll?.offsetY == scrolled.offsetY)
     }
 }
 #endif
