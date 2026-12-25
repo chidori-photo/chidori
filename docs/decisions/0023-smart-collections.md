@@ -1,8 +1,8 @@
 # 0023: Smart collections
 
-- **Status:** Accepted for the catalog — 2026-12-24. Nothing in the app uses it yet, and what the maintainer has to decide is [at the end](#open-for-the-maintainer).
+- **Status:** Accepted for the catalog — 2026-12-24. Nothing in the app uses it yet, and what the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
 - **Date:** 2026-12-24
-- **Decides:** which rules a smart collection can have, how they are stored, and what keeps collections that use each other sound ([#300](https://github.com/chidori-photo/chidori/issues/300), and [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path; domain invariant D15).
+- **Decides:** which rules a smart collection can have, how they are stored, what keeps collections that use each other sound, and how folders hold them ([#300](https://github.com/chidori-photo/chidori/issues/300), [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path, and [#469](https://github.com/chidori-photo/chidori/issues/469) for folders; domain invariants D15 and D20).
 
 ## Context
 
@@ -49,8 +49,9 @@ The rule for a folder names one by its ID. "Path contains" finds everything in f
 
 | Table | Holds |
 |---|---|
-| `smart_collections` | Each collection with its name and its rules as JSON |
+| `smart_collections` | Each collection with its name, its folder and its rules as JSON |
 | `smart_collection_uses` | Which collection names which other one in its rules |
+| `collection_folders` | Each [collection folder](#7-folders) with its name and the one it is in |
 
 - **JSON, not a table of rules.** Rules are always read and saved as a whole, and SQLite never searches them. A new kind of rule, such as one for ratings, needs no migration. The one for the path needed none.
 - **Every rule has its own key,** such as `{"keyword":12,"nested":true}` or `{"label":null}`. `StoredRule` has all of them, and a test has the text of each. Catalogs keep these texts, so a key never changes its meaning.
@@ -86,8 +87,9 @@ There is no table of the keywords and folders that rules name. SQLite doesn't ha
 Not part of this. It fits the history in memory ([decision 0021](0021-keywords-in-the-catalog.md#4-undo)) without a change to the catalog:
 
 - **For a new collection:** the collection. Undo deletes it, unless another one uses it by now.
-- **For a new name or new rules:** those from before. Undo leaves them if they would make a loop by now or name a collection that is gone.
-- **For a deleted collection:** its ID, name and rules. It comes back with its ID.
+- **For a new name, place or new rules:** those from before. Undo leaves them if they would make a loop by now, name a collection that is gone, or if the folder is gone or the name taken there.
+- **For a deleted collection:** its ID, name, folder and rules. It comes back with its ID.
+- **For a deleted folder:** the same for everything that was in it.
 - **For a new keyword:** undoing it deletes the keyword if no photo has it. A rule can name it by then, and redo brings it back with its ID, as in section 4.
 
 ### 6. Finding the items
@@ -113,6 +115,27 @@ Not part of this. It fits the history in memory ([decision 0021](0021-keywords-i
 
 **Counts beside each collection** aren't part of this. Counting all of them again after every change would add up. LightCraft asks only the photos that changed ([#1662](https://github.com/storytold/lightcraft/pull/1662)), which is worth trying first.
 
+### 7. Folders
+
+At first, this decision suggested no folders, and names that are unique among all collections. The maintainer decided both differently on 2026-12-24, after comparing this with how they use smart collections in LightCraft ([#469](https://github.com/chidori-photo/chidori/issues/469)): folders come from the start, and a name only has to be unique in its folder.
+
+- **A collection folder holds smart collections and other collection folders,** never photos. Everything can also be at the top level.
+- **Rules never name one.** So moving a collection or a folder never changes what a collection finds.
+- **Names are compared like those of keywords** ([decision 0021](0021-keywords-in-the-catalog.md#5-names)): "rome" and "Rome" are one name, "Café" and "Cafe" are two. They still may have every visible character, such as commas.
+- **Collections and folders share the names in a folder,** because they are in one list there. The same goes for the top level. The error for a taken name has the collection or folder that has it. Another spelling of its own name is fine.
+- **A name that can't be read** (section 2) is in nobody's way. That collection or folder can be moved and gets a new name as before.
+- **A folder can't get into itself,** directly or through others.
+- **Deleting a folder deletes everything in it,** folders and collections, but no photo.
+    - **The user reads first how many of each that is,** the folder itself included, as for keywords. The numbers go along with the deletion and are compared in its transaction. If they are others by then, nothing is deleted, and the error has the new ones for asking again.
+    - **It is refused while a collection outside uses one inside,** for the same reason as in [section 4](#4-deleting-what-a-rule-names). The error names those outside, as when deleting a single one. This is looked at before the numbers, because agreeing to other numbers wouldn't help.
+    - **Collections inside can use each other,** across all folders in it. SQLite refuses to delete one while another still uses it, also within one statement. So they go one by one, each before those that it uses, and then the folders from the inside out.
+
+`CollectionTree` in the domain has all of these rules, for the catalog and for the fake in the tests. Each change reads all names and places again in its own transaction. There are at most hundreds, so that costs nothing worth saving.
+
+**SQLite checks again** what the domain has decided, in case of a mistake: a trigger refuses a folder inside itself, `RESTRICT` a folder that isn't empty, and equal names are refused by an index for each of the two tables and by triggers that compare one with the other. For this, each name is stored a second time in the form for comparing. Whoever changes a name by hand has to change both.
+
+**The migration** `v9_collection_folders` puts all collections at the top level. Until then, they could have equal names. The oldest keeps its name, and the others get the first number that is free, such as "rome 3" beside "Rome" and "Rome 2". No collection gets a name that another one had before. All rules stay, because they name collections by ID. SQLite can't compare names as chidori does, so this step is in Swift. A name that chidori can't read stays as it is.
+
 ## For the editor
 
 Nothing of this is built. The stored form already allows it.
@@ -130,11 +153,12 @@ Nothing of this is built. The stored form already allows it.
 - **Storing which items are in a collection.** Every change to a photo, keyword or folder would have to update it.
 - **Dropping rules about a deleted keyword.** "Rome and red" would become "red".
 - **Making the triggers the only check.** SQLite's error can't name the collections.
+- **One table for collections and folders,** so that one index covers all names. Half of its columns would be empty in each row, and the table of the collections, which others refer to, would have to be made again.
+- **Refusing to delete a folder that isn't empty.** The user would have to delete everything in it one by one, in the right order.
+- **Taking what is in a deleted folder out to the one around it.** Names could be taken there, and nobody asked for that.
 
 ## Open for the maintainer
 
-Nothing of this is built, and all of it can be added without losing anything:
+This isn't built, and can be added without losing anything:
 
-- **Can two collections have the same name?** Today they can. Suggestion: no, compared like the names of keywords. That needs a column with the name for comparing and an index, best before the editor, because later there could already be equal names.
-- **Do collections go into folders of their own,** as in Lightroom? Suggestion: not at first. It would be a parent column like that of keywords, and names would then only differ within a folder.
 - **Should deleting a keyword say which collections name it?** Suggestion: yes, in the question that is asked already.
