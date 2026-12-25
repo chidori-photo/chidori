@@ -447,7 +447,7 @@ func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: Shuf
     await waitUntil { model.thumbnailStates.count == order.count }
     model.selectItem(selected)
     await model.setSelectedItemLabel(.red)
-    await model.setFolderLabel(.blue, for: browser.trip.id)
+    await model.setFolderLabel(.blue, for: [browser.trip.id])
     #expect(browser.shown == order)
 
     // Balancing by label would give another order now, but nobody asked for one.
@@ -1027,7 +1027,7 @@ extension WindowTests {
             model.selectItem(id)
             await model.setSelectedItemLabel(label)
         }
-        await model.setFolderLabel(label, for: browser.trip.id)
+        await model.setFolderLabel(label, for: [browser.trip.id])
         // A refresh starts and ends in between.
         await model.loadLibrary(using: browser.environment)
         gate.release()
@@ -1245,7 +1245,7 @@ extension WindowTests {
     }
     await waitUntil { gate.didEnter }
     #expect(gate.didEnter)
-    await model.setFolderLabel(.red, for: browser.trip.id)
+    await model.setFolderLabel(.red, for: [browser.trip.id])
     gate.release()
     await refresh.value
     #expect(model.folderContents?.folder.colorLabel == .red)

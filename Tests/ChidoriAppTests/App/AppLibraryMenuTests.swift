@@ -1,7 +1,7 @@
 // Covers the Library menu and Index Folder in
 // features/browsing/folder-tree.feature and
-// features/indexing/indexing-flow.feature, and the shortcuts in
-// features/browsing/library-window.feature.
+// features/indexing/indexing-flow.feature, and the shortcuts and labels for
+// several folders in features/browsing/library-window.feature.
 #if DEBUG
 import AppKit
 import Foundation
@@ -53,6 +53,19 @@ private struct TreeLibrary {
 
     func remove() {
         try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// The same library in an app that has just started. Listing folders refreshes the
+    /// window of `model` afterwards, at any time. Here nothing is on its way anymore, so
+    /// a test can count how often the folder list changes.
+    func reopened() async -> AppModel {
+        let model = AppModel(
+            openEnvironment: { [environment] in environment },
+            pollInterval: .milliseconds(5),
+            scheduledRescansEnabled: false
+        )
+        await model.start()
+        return model
     }
 
     func id(_ path: String) throws -> Int64 {
@@ -467,6 +480,53 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     await model.setFolderLabel(.green, for: FolderLabelMenu(folders: [gone] + known))
     #expect(model.labelError == .folderNotFound)
     #expect(model.folderList.known([try library.id("Library/B")]).map(\.colorLabel) == [.red])
+}
+
+/// Building the list goes through all folders, so it must not happen for each labeled one.
+@MainActor
+@Test func labelingSeveralFoldersBuildsTheListOnce() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    let model = await library.reopened()
+    let ids = try ["Library/A", "Library/B", "Library/C"].map(library.id)
+    await model.selectFolder(ids[1])
+    func folders() -> [Folder] { model.folderList.known(ids) }
+    let before = model.folderList.buildCount
+
+    await model.setFolderLabel(.red, for: FolderLabelMenu(folders: folders()))
+    #expect(folders().map(\.colorLabel) == [.red, .red, .red])
+    #expect(model.folderContents?.folder.colorLabel == .red)
+    #expect(model.folderList.buildCount == before + 1)
+    #expect(model.labelError == nil)
+    #expect(model.folderList.settingColorLabel(.blue, of: [999]) === model.folderList, "not in the list")
+}
+
+@MainActor
+@Test func theFoldersBeforeTheOneThatFailsShowTheirLabel() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    let model = await library.reopened()
+    let ids = try ["Library/A", "Library/B", "Library/C"].map(library.id)
+    await model.selectFolder(ids[1])
+    func labels() -> [ChidoriDomain.Label?] { model.folderList.known(ids).map(\.colorLabel) }
+    let gone = Folder(id: 999, volumeID: 1, parentID: nil, path: try RelativePath("Gone"), indexState: .notIndexed)
+    var folders = model.folderList.known(ids)
+    folders.insert(gone, at: 2)
+    let before = model.folderList.buildCount
+
+    await model.setFolderLabel(.red, for: FolderLabelMenu(folders: folders))
+    #expect(labels() == [.red, .red, nil])
+    #expect(try ids.map { try library.environment.catalogStore.folder(id: $0)?.colorLabel } == [.red, .red, nil])
+    #expect(model.folderContents?.folder.colorLabel == .red)
+    #expect(model.labelError == .folderNotFound)
+    #expect(model.spokenText?.text.contains("2 of 4 folders") == true)
+    #expect(model.folderList.buildCount == before + 1)
+
+    // Nothing was saved, so there is nothing new to show.
+    await model.setFolderLabel(.blue, for: FolderLabelMenu(folders: folders.reversed().suffix(3)))
+    #expect(labels() == [.red, .red, nil])
+    #expect(model.labelError == .folderNotFound)
+    #expect(model.folderList.buildCount == before + 1)
 }
 
 @MainActor

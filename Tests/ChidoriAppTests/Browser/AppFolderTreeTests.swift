@@ -41,7 +41,7 @@ private func storageAddress(of nodes: [OutlineNodeSnapshot<Int64>]) -> UnsafeRaw
     #expect(storageAddress(of: model.folderNodes) == storageAddress(of: before))
 
     // A tree that is kept must still follow every change to the folders.
-    await model.setFolderLabel(.red, for: photosID)
+    await model.setFolderLabel(.red, for: [photosID])
     #expect(model.folderNodes.first?.children.first?.accessibilityLabel == "Photos, Indexed, Red label")
 
     let added = FileEntry(name: "Added", kind: .directory, fileSize: nil, modifiedAt: 1_000)
@@ -209,7 +209,7 @@ private struct HeldIndexing {
     }
     let reading = Task { await model.refreshLibrary() }
     await waitUntil { readReached.value == 1 }
-    await model.setFolderLabel(.red, for: rootID)
+    await model.setFolderLabel(.red, for: [rootID])
     gate.open()
     await reading.value
 
