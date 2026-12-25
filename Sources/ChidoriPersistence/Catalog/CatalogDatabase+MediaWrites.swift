@@ -112,6 +112,7 @@ extension CatalogDatabase {
               item.path.isDirectChild(of: folder.path) else {
             throw CatalogError.invalidMediaItem
         }
+        try folder.checkContentsCanBePresent()
         var provisional: MediaItem?
         if let removingProvisionalID {
             guard removingProvisionalID != item.id else {

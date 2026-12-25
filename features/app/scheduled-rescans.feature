@@ -28,7 +28,7 @@ Feature: Scheduled rescans
     When the NAS is back and a scheduled rescan runs
     Then the folder is shown as indexed with its current photos
 
-  @ui
+  @services @ui
   Scenario: Folders are checked every day, also if I quit chidori daily
     Given all folders were checked for changes
     When I open chidori again within a day
@@ -37,7 +37,7 @@ Feature: Scheduled rescans
     Then a check starts soon, but after the first photos
     And the next one starts a day later if chidori stays open
 
-  @ui
+  @services @ui
   Scenario Outline: The saved time decides when a check is due
     Given <catalog>
     When I open chidori
@@ -55,20 +55,20 @@ Feature: Scheduled rescans
     Given a check is due while an index job runs
     Then the check starts within minutes after the job has ended
 
-  @ui
+  @services @ui
   Scenario: A due check waits for the NAS
     Given the NAS is away when a check is due, or goes away during a check
     When the NAS is back
     Then a check starts within minutes, not a day later
 
-  @ui
+  @services @ui
   Scenario: Checks go on after the hashing limit
     Given more photos without fingerprints than one check may hash
     When a check reaches its hashing limit
     Then another one starts a few minutes later
     And that goes on until every photo has a fingerprint
 
-  @ui
+  @services
   Scenario: Newly indexed photos get their fingerprints soon
     Given all folders were checked for changes within the last day
     When I index more folders
@@ -76,7 +76,7 @@ Feature: Scheduled rescans
     And moved photos in them get their color labels back
     And all folders are checked again a day after the last time
 
-  @ui
+  @services
   Scenario: Many new photos get their fingerprints without waiting for the next day
     Given a new folder with more photos than one check may hash
     And some of them can't be read
@@ -84,7 +84,7 @@ Feature: Scheduled rescans
     Then the next one goes on with the rest a few minutes later
     And that goes on until every photo that can be read has a fingerprint
 
-  @ui
+  @services
   Scenario Outline: New photos that can't be read don't start checks again and again
     Given <new photos>
     When chidori stays open for a week, or I reopen it every day
@@ -95,7 +95,7 @@ Feature: Scheduled rescans
       | a new photo that can't be read                   |
       | a new folder that can't be read anymore          |
 
-  @ui
+  @services @ui
   Scenario Outline: A check of new photos makes way like any other
     Given a check of new photos
     When <interruption>
@@ -108,19 +108,19 @@ Feature: Scheduled rescans
       | the NAS goes away              | it goes on minutes after the NAS is back     |
       | I choose Stop Checking         | no check starts by itself for a day          |
 
-  @ui
+  @services
   Scenario: New photos that wait for a paused index job are left to it
     Given a paused index job that still has to read a folder again
     Then no check starts for the new photos in that folder
 
-  @ui
+  @services
   Scenario: A Mac clock that was set back starts one check
     Given all folders were checked for changes
     When the clock of the Mac is set back
     Then one check starts
     And the next one starts a day later
 
-  @ui
+  @services @ui
   Scenario: After Stop Checking, chidori leaves me alone for a day
     Given a check that started by itself
     When I choose Stop Checking
@@ -137,7 +137,7 @@ Feature: Scheduled rescans
     But Check for Changes does if it fails
     And after a check got through, the next outage is shown again
 
-  @ui
+  @services @ui
   Scenario: A check that can't work isn't repeated all the time
     Given a check that fails although the NAS is there
     Then the window says so

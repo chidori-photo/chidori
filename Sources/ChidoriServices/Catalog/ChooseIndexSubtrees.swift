@@ -126,13 +126,17 @@ public struct ChooseIndexSubtrees: Sendable {
         // Only now, because an invalid selection should change nothing. See
         // `ChooseIndexScope`.
         _ = try writer.discardAutomaticIndexJob()
-        let result = try writer.registerSubtreeFoldersAndQueueScope(
-            volumeID: root.volumeID,
-            rootID: root.id,
-            newFolders: plannedPaths,
-            selectedPaths: selectedPaths
-        )
-        return result.plan
+        do {
+            return try writer.registerSubtreeFoldersAndQueueScope(
+                volumeID: root.volumeID,
+                rootID: root.id,
+                newFolders: plannedPaths,
+                selectedPaths: selectedPaths
+            ).plan
+        } catch CatalogError.folderMissing {
+            // It went missing after the folders were read above.
+            throw IndexSubtreeError.folderMissing
+        }
     }
 
     private static func canonicalKey(of components: [String]) -> String {

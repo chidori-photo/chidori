@@ -48,7 +48,7 @@ extension CatalogDatabase {
     /// that the file is the same) the cached quick fingerprint. It takes
     /// over the draft's spelling of the path, because it is still the same path
     /// (D4). Two spellings of one path in the same batch are rejected instead of
-    /// silently merging two files.
+    /// silently merging two files, and so is a batch with a missing folder.
     public func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
         guard !drafts.isEmpty else {
             return
@@ -72,6 +72,7 @@ extension CatalogDatabase {
                             throw CatalogError.folderNotFound(draft.folderID)
                         }
                         let decoded = try Self.decodeFolder(row)
+                        try decoded.checkContentsCanBePresent()
                         checkedFolders[draft.folderID] = decoded
                         folder = decoded
                     }

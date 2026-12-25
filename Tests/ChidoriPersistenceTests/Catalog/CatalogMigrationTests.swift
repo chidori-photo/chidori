@@ -496,6 +496,55 @@ private let addedToCollections: Set = ["folder_id", "canonical_name"]
     try catalog.read(expectNewestAndSound)
 }
 
+/// Before catalog number 10, something could be present inside a missing folder.
+@Test func everythingInsideAMissingFolderIsMissingAfterTheUpgrade() throws {
+    let old = try OldCatalog(catalogNumber: 8, content: presentInsideMissingFolders)
+    defer { old.remove() }
+    func everythingElse(_ db: Database) throws -> [String] {
+        try contents(db, without: ["is_missing", "other_name", "index_state", "subfolders_known"])
+            + Row.fetchAll(db, sql: "SELECT * FROM keywords ORDER BY id").map { "\($0)" }
+            + Row.fetchAll(db, sql: "SELECT * FROM media_item_keywords ORDER BY 1, 2").map { "\($0)" }
+    }
+    let before = try old.read(everythingElse)
+
+    let catalog = try CatalogDatabase(path: old.path)
+
+    // Labels, keywords, fingerprints, dates, failures and the job.
+    #expect(try catalog.read(everythingElse) == before)
+    try catalog.read(expectNewestAndSound)
+    // `quote` writes NULL as text.
+    #expect(try catalog.read { db in
+        try String.fetchAll(db, sql: """
+            SELECT concat_ws(' ', id, index_state, iif(is_missing, 'missing', 'present'),
+                             iif(subfolders_known, 'known', 'unknown'), quote(other_name))
+            FROM folders ORDER BY id
+            """)
+    } == [
+        "1 notIndexed present unknown NULL",
+        "2 indexing present known 'HERE'",
+        "3 stale missing unknown NULL",
+        "4 stale missing unknown NULL",
+        "5 stale missing unknown NULL", // It has an item.
+        "6 stale missing unknown NULL", // It was indexed completely once.
+        "7 notIndexed missing unknown NULL",
+        "8 notIndexed missing unknown NULL",
+        "9 stale missing unknown NULL",
+    ])
+    #expect(try catalog.read { db in
+        try String.fetchAll(db, sql: """
+            SELECT concat_ws(' ', id, iif(is_missing, 'missing', 'present'), quote(other_name))
+            FROM media_items ORDER BY id
+            """)
+    } == ["1 present 'A.jpg'", "2 missing NULL"] + (11...17).map { "\($0) missing NULL" })
+
+    // The app can read all of it, and the job goes on with the folder that is there.
+    #expect(try catalog.folders().count == 9)
+    #expect(try catalog.mediaItems(ids: Array(11...17)).count == 7)
+    #expect(try catalog.interruptActiveIndexJob()?.status == .interrupted)
+    #expect(try catalog.startNextIndexJob()?.status == .running)
+    #expect(try catalog.folders().filter { $0.indexState == .indexing }.map(\.id) == [2])
+}
+
 /// Copies the catalog's files right before every commit, as a crash at that
 /// moment would leave them.
 private final class CrashCopies: TransactionObserver {
@@ -536,8 +585,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 7)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8]) {
+    #expect(crash.copies.count == 8)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))

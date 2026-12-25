@@ -115,6 +115,15 @@ Feature: Explore folders before they are indexed
     When a subfolder is deleted and indexing notices it before I see the result
     Then the subfolder stays missing
 
+  @services
+  Scenario: A subfolder doesn't come back without the folder it is in
+    Given I expand a folder, and a deleted subfolder of it is back
+    When chidori notices that the folder itself was deleted, before it has looked up the subfolder
+    And both are on the NAS again
+    Then the subfolder stays missing as long as the folder is
+    When I expand the folder above them, and then the folder
+    Then both are back
+
   @persistence
   Scenario: New folders inside a chosen folder are chosen too
     Given a folder I chose to index
