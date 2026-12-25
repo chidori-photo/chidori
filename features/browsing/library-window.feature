@@ -147,6 +147,14 @@ Feature: The library window
       And if I selected several folders, all of them have it
 
     @ui
+    Scenario: Labeling several folders of which one is gone
+      Given several selected folders, one of which is no longer in the catalog
+      When I choose a color label
+      Then the folders before that one show the label
+      And the folders after it keep the label they had
+      And I read that a folder is no longer in the catalog
+
+    @ui
     Scenario: Everything works with the keyboard
       Given I don't use the mouse
       Then the menu bar has everything that the toolbars offer

@@ -548,7 +548,7 @@ private func colorLabelSetWhileARefreshReadsThePhotoStays(_ refresh: Refresh) as
     defer { folder.remove() }
 
     let running = await startRefresh(.manual, of: folder)
-    await folder.model.setFolderLabel(.red, for: folder.photos.id)
+    await folder.model.setFolderLabel(.red, for: [folder.photos.id])
     running.gate.release()
     try await running.task.value
 
@@ -563,7 +563,7 @@ private func colorLabelSetWhileARefreshReadsThePhotoStays(_ refresh: Refresh) as
     defer { folder.remove() }
     let selected = try await folder.scrollAndSelect("b.jpg")
     await folder.model.setSelectedItemLabel(.red)
-    await folder.model.setFolderLabel(.red, for: folder.photos.id)
+    await folder.model.setFolderLabel(.red, for: [folder.photos.id])
     // A rescan can also change a label, when it finds that a file was renamed.
     _ = try await folder.environment.undoableChanges.setColorLabels(
         try folder.environment.catalogStore.mediaItems(ids: [selected.id]), label: .green)
