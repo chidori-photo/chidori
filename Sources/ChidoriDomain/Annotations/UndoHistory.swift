@@ -21,10 +21,14 @@ public struct UndoHistory: Sendable {
     public struct State: Hashable, Sendable {
         public let undo: Action?
         public let redo: Action?
+        /// Whether the user's last change did nothing. Then both are older than what the user
+        /// may want to take back.
+        public let isAfterEmptyChange: Bool
 
-        public init(undo: Action? = nil, redo: Action? = nil) {
+        public init(undo: Action? = nil, redo: Action? = nil, isAfterEmptyChange: Bool = false) {
             self.undo = undo
             self.redo = redo
+            self.isAfterEmptyChange = isAfterEmptyChange
         }
     }
 
@@ -44,6 +48,7 @@ public struct UndoHistory: Sendable {
     private let maxPhotos: Int
     private var undoSteps: [Step] = []
     private var redoSteps: [Step] = []
+    private var isAfterEmptyChange = false
 
     /// A photo takes 32 bytes in a step, and arrays have room for up to twice as many as
     /// they hold. So a million photos take 64 MB at most. The newest step always stays,
@@ -54,12 +59,15 @@ public struct UndoHistory: Sendable {
     }
 
     public var state: State {
-        State(undo: undoSteps.last?.action, redo: redoSteps.last?.action)
+        State(
+            undo: undoSteps.last?.action, redo: redoSteps.last?.action, isAfterEmptyChange: isAfterEmptyChange)
     }
 
     /// Adds a change that the user made, and forgets what could be redone. A change
-    /// that did nothing isn't one, so it leaves everything as it is.
+    /// that did nothing isn't one, so it leaves both as they are. It is only remembered that
+    /// it came last, because the user can take it for what undo would take back.
     public mutating func record(_ action: Action, _ change: AnnotationChange) {
+        isAfterEmptyChange = change.isEmpty
         guard !change.isEmpty else { return }
         redoSteps = []
         undoSteps.append(Step(action: action, change: change))
@@ -73,12 +81,20 @@ public struct UndoHistory: Sendable {
     ///
     /// `restore` writes to the catalog. If it throws, the step stays where it is.
     public mutating func undo(_ restore: (AnnotationChange) throws -> UndoneChange) rethrows -> Result? {
-        try Self.move(from: &undoSteps, to: &redoSteps, restore)
+        try finish(Self.move(from: &undoSteps, to: &redoSteps, restore))
     }
 
     /// Takes back the last undo in the same way.
     public mutating func redo(_ restore: (AnnotationChange) throws -> UndoneChange) rethrows -> Result? {
-        try Self.move(from: &redoSteps, to: &undoSteps, restore)
+        try finish(Self.move(from: &redoSteps, to: &undoSteps, restore))
+    }
+
+    /// From now on, the undo or redo that is done is what the user did last.
+    private mutating func finish(_ result: Result?) -> Result? {
+        if result != nil {
+            isAfterEmptyChange = false
+        }
+        return result
     }
 
     private static func move(

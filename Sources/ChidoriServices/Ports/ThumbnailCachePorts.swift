@@ -5,6 +5,8 @@ import ChidoriDomain
 public enum ThumbnailCacheError: Error, Equatable, Sendable {
   /// The adapter could not read or write the cache storage.
   case storageFailure
+  /// The cache index is damaged, or this version of chidori can't read it. Only a new one helps.
+  case damaged
   /// A stored cache index row violates the thumbnail entry rules.
   case invalidStoredData
   /// A cache operation received invalid input such as a negative timestamp.

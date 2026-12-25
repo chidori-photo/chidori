@@ -56,13 +56,16 @@ extension AppModel {
         detailsRequest = DetailsRequest(id: (detailsRequest?.id ?? 0) + 1)
     }
 
-    /// Whether something runs that only one of can run at a time. A scheduled
-    /// rescan gives way to an index job or a folder open, so it doesn't block
+    /// Whether something runs that only one of can run at a time. A check of all
+    /// folders gives way to an index job or a folder open, so it doesn't block
     /// starting them.
     var isBusyWithIndexing: Bool {
-        isIndexing || (isRescanning && !isScheduledRescanning)
-            || isChoosingIndexFolders || isAddingRootFolder
+        isIndexing || isRescanning || isChoosingIndexFolders || isAddingRootFolder
     }
+
+    /// Whether the NAS is being read for an index job, an opened folder or a check, but
+    /// not while a check only waits.
+    var isWorking: Bool { isIndexing || isRescanning || isScheduledRescanning }
 
     /// Whether the action can be started now.
     func canPerform(_ control: LibraryStatusControl) -> Bool {
@@ -107,7 +110,7 @@ extension AppModel {
         case .pause:
             cancelIndexing()
         case .stopRescan:
-            Task { await stopScheduledRescan() }
+            Task { await changeChecks?.stop() }
         case .resume:
             Task { await resumeIndexing() }
         case .abandon:

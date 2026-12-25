@@ -1,118 +1,12 @@
 // Covers which check is due in features/app/scheduled-rescans.feature.
+// `RunningChangeChecksTests` has the rules for running one.
 import Foundation
 import Testing
 import ChidoriDomain
 @testable import ChidoriServices
 
 private let hour: Int64 = 60 * 60 * 1_000
-private let startTime: Int64 = 1_800_000_000_000
-
-/// The names of the files that were read for a fingerprint. Some can't be read,
-/// although the NAS is there.
-private final class HashedFiles: @unchecked Sendable {
-    private let lock = NSLock()
-    private var names: [String] = []
-    private var unreadable: Set<String> = []
-
-    func setUnreadable(_ names: Set<String>) {
-        lock.withLock { unreadable = names }
-    }
-
-    func read(_ path: String) throws {
-        let name = String(path.split(separator: "/").last ?? "")
-        let isUnreadable = lock.withLock {
-            names.append(name)
-            return unreadable.contains(name)
-        }
-        if isUnreadable {
-            throw ContentHashingError.permissionDenied
-        }
-    }
-
-    func takeNames() -> [String] {
-        lock.withLock {
-            defer { names = [] }
-            return names
-        }
-    }
-}
-
-/// What one check did.
-private struct FinishedCheck: Equatable {
-    /// The folders it listed, such as "New".
-    var folders: [String]
-    /// The files it read for a fingerprint.
-    var hashed: [String]
-}
-
-/// A library with one indexed photo, `Library/A/a.jpg`, that no check has seen yet.
-private struct CheckedLibrary {
-    let nas = FakeNAS()
-    let clock = AdjustableClock()
-    let files = HashedFiles()
-    let catalog: TestCatalog
-    let store: CountingStore
-    let indexer: CatalogIndexer
-
-    init() async throws {
-        catalog = try makeCatalog()
-        store = CountingStore(base: catalog.database)
-        indexer = makeIndexer(
-            catalog: catalog, fileSystem: nas, decoder: nas, connection: nas,
-            contentHasher: nas, clock: clock
-        )
-        clock.advance(by: startTime - clock.nowMilliseconds())
-        nas.setBeforeHash { [files] in try files.read($0) }
-        try await index("A", ["a.jpg"])
-    }
-
-    /// What chidori has after it was opened, without any memory of earlier checks.
-    func open(hashingLimit: Int = 50_000) -> ChangeChecks {
-        ChangeChecks(store: store, clock: clock, hashingLimit: hashingLimit)
-    }
-
-    /// Adds a folder with these photos and indexes it.
-    func index(_ name: String, _ photos: [String]) async throws {
-        nas.addFolders("Library/" + name)
-        for photo in photos {
-            nas.addFile("Library/\(name)/\(photo)")
-        }
-        let folder = try catalog.database.upsertFolder(
-            volumeID: catalog.root.volumeID, parentID: catalog.root.id,
-            path: try RelativePath("Library/" + name), indexState: .notIndexed
-        )
-        _ = try queueFolders(catalog, [folder.id])
-        _ = try await indexer.runNextJob()
-    }
-
-    func folder(_ name: String) throws -> Folder {
-        try #require(try catalog.database.folders().first { $0.displayName == name })
-    }
-
-    var savedTime: Int64? {
-        get throws { try catalog.database.lastScheduledRescanAt(volumeID: catalog.root.volumeID) }
-    }
-
-    /// Runs the check that is due and records its end, or returns nil if none is due.
-    @discardableResult
-    func runDueCheck(_ checks: ChangeChecks) async throws -> FinishedCheck? {
-        guard var check = await checks.dueCheck() else {
-            return nil
-        }
-        _ = files.takeNames()
-        let listed = nas.listings.count
-        do {
-            try await indexer.rescanScheduledFolders(&check)
-            await checks.recordEnd(.gotThrough(check))
-        } catch IndexingError.volumeDisconnected {
-            await checks.recordEnd(.lostVolume(check))
-        }
-        return FinishedCheck(
-            folders: nas.listings.dropFirst(listed).map { String($0.split(separator: "/").last ?? "") },
-            hashed: files.takeNames()
-        )
-    }
-}
+private let startTime = CheckedLibrary.startTime
 
 // MARK: - All folders
 
@@ -137,7 +31,7 @@ func aNewOrRestoredCatalogIsCheckedSoonButOnlyOnce(savedTime: Int64?) async thro
 @Test(.timeLimit(.minutes(1)))
 func withoutARootFolderNoCheckIsDue() async throws {
     let library = try await CheckedLibrary()
-    let checks = ChangeChecks(store: FakeCatalog(), clock: library.clock)
+    let checks = library.open(store: FakeCatalog())
     #expect(await checks.dueCheck() == nil)
 }
 
@@ -178,7 +72,7 @@ func labeledPhotosThatCannotBeReadAreTriedOncePerCheck() async throws {
     library.nas.addFile("Library/A/newer.jpg")
     library.clock.advance(by: 24 * hour)
     #expect(try await library.runDueCheck(checks)?.hashed == ["u1.jpg", "u2.jpg"])
-    await checks.recordEnd(.givenUp)
+    try await library.stopACheck(checks)
     library.clock.advance(by: 24 * hour)
     #expect(try await library.runDueCheck(checks)?.hashed == ["u1.jpg", "u2.jpg"])
 }
@@ -189,7 +83,12 @@ func aCheckThatLostTheVolumeIsDueAgainAtOnce() async throws {
     let library = try await CheckedLibrary()
     let checks = library.open()
     try await library.runDueCheck(checks)
-    await checks.recordEnd(.lostVolume(ScheduledRescan()))
+    library.nas.setMounted(false)
+    guard case .lostVolume = await checks.run(ScheduledRescan(), isAutomatic: false) else {
+        Issue.record("The check didn't notice the outage")
+        return
+    }
+    library.nas.setMounted(true)
     #expect(try library.savedTime == startTime)
 
     #expect(try await library.runDueCheck(checks)?.folders.contains("A") == true)
@@ -202,7 +101,7 @@ func afterACheckWasGivenUpNoneIsDueForADay() async throws {
     let checks = library.open()
     try await library.runDueCheck(checks)
     library.clock.advance(by: hour)
-    await checks.recordEnd(.givenUp)
+    try await library.stopACheck(checks)
 
     // Not even for new photos.
     library.clock.advance(by: 1)
@@ -218,7 +117,7 @@ func afterACheckWasGivenUpNoneIsDueForADay() async throws {
 func aCheckThatWasGivenUpIsDueAgainOnceIReopenChidori() async throws {
     let library = try await CheckedLibrary()
     let checks = library.open()
-    await checks.recordEnd(.givenUp)
+    try await library.stopACheck(checks)
     #expect(await checks.dueCheck() == nil)
     #expect(await library.open().dueCheck()?.isOnlyForNewPhotos == false)
 }
@@ -437,7 +336,7 @@ func theCatalogIsAskedForNewPhotosOnlyIfThatMatters() async throws {
     library.clock.advance(by: 24 * hour)
     try await library.runDueCheck(checks)
     #expect(library.store.newPhotoReads == 0)
-    await checks.recordEnd(.givenUp)
+    try await library.stopACheck(checks)
     #expect(await checks.dueCheck() == nil)
     #expect(library.store.newPhotoReads == 0)
     #expect(await library.open().dueCheck() == nil)

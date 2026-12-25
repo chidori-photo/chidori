@@ -12,6 +12,11 @@ public struct SettingsView: View {
     public var body: some View {
         Form {
             ThumbnailCacheSettingsView(model: model)
+            if let problem = model.thumbnailCacheProblem {
+                Section {
+                    Text(problem)
+                }
+            }
             CatalogBackupSettingsView(model: model)
         }
         .formStyle(.grouped)
@@ -36,6 +41,10 @@ public struct SettingsView: View {
     let model = PreviewFixtures.makeModel()
     model.catalogBackupStatus = CatalogBackupStatus(folder: nil)
     return SettingsView(model: model)
+}
+
+#Preview("Settings: thumbnails aren't kept") {
+    SettingsView(model: PreviewFixtures.makeModelWithoutThumbnailCache())
 }
 
 #Preview("Settings: development build") {

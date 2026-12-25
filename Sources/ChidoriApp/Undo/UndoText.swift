@@ -12,7 +12,8 @@ struct UndoMenu: Equatable {
     let redo: String?
 }
 
-/// What an undo or redo did, or why it did nothing.
+/// What an undo or redo did, or why it did nothing. Also that a change did nothing, so that
+/// there is nothing to undo of it.
 struct UndoReport: Equatable {
     let text: String
     /// Whether the window shows the text too. VoiceOver always says it.
@@ -80,6 +81,23 @@ enum UndoText {
     /// When the change before it failed.
     static func nothingDone(_ direction: UndoDirection) -> String {
         "Nothing was \(direction == .undo ? "undone" : "redone"), because the change before failed."
+    }
+
+    /// When the change before it left the photos as they were.
+    static func nothingToTakeBack(_ direction: UndoDirection) -> String {
+        "Nothing was \(direction == .undo ? "undone" : "redone"), because the change before didn't change anything."
+    }
+
+    /// Without the period at the end, as VoiceOver says it.
+    ///
+    /// - Parameter count: How many photos and videos were to get the label, or to lose theirs.
+    static func alreadyLabeled(_ label: Label?, _ count: Int) -> String {
+        let reason = if let name = label.map({ ColorLabelText.name(for: $0).lowercased() }) {
+            count == 1 ? "it already has a \(name) label" : "all of them already have a \(name) label"
+        } else {
+            count == 1 ? "it has no label" : "none of them has a label"
+        }
+        return "Nothing changed, because \(reason)"
     }
 
     private static func verb(_ direction: UndoDirection) -> String {
