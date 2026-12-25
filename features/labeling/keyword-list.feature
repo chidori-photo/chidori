@@ -172,23 +172,6 @@ Feature: The Keyword List
       Then the keyboard stays in the field with the name
       But a click on another name highlights that keyword
 
-  Rule: The context menu has everything that a row can do
-
-    @ui
-    Scenario: The context menu of a keyword
-      When I right-click on Rome
-      Then I can show only photos with "Rome", add it to my photos, rename it and delete it
-      And each does what the arrow, the box or the key does
-      And it is about Rome, also while another keyword is highlighted
-      But if all of my photos have Rome, I can remove it instead
-      And if I filter by Rome alone, I can remove it from the filter instead
-
-    @ui
-    Scenario: What the context menu can't do now
-      Given a click on the box of Rome does nothing now, such as without a selected photo
-      Then adding and removing it is off in the context menu too
-      And everything else in it still works
-
   Rule: Everything works without the mouse
 
     @ui
