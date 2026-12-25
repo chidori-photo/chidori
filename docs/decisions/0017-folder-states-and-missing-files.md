@@ -341,7 +341,8 @@ Decided and built on 2026-12-23 ([#262](https://github.com/chidori-photo/chidori
 - **If unlabeled twins changed places, the first label given afterwards** is for the photo in the file. The grid can show the thumbnail of the other one until the file was read, usually within a second. In these cases, which the maintainer accepted, it ends on the other photo ([twins](#twins)):
   1. **chidori quits or can't read the file before the next check,** or the file leaves its place in that time. The label goes to the photo that the catalog knew there.
   2. **A labeled twin that was swapped since the last check gets another label before the next one.** That goes with the first photo.
-  3. **Undoing twice across a swap:** the first undo takes back what was given to the photo that is there now, and the second one gives it what the one before had. Undo compares only size and time ([#592](https://github.com/chidori-photo/chidori/issues/592)).
+  3. **Undo across a swap:** undo compares only size and time ([#592](https://github.com/chidori-photo/chidori/issues/592)), so it can give something back to a place that stands for the other photo by now. For example, if a is red and swaps places with b, and before the next check a gets green in its new place and red is removed in the old one, then a single undo puts red on b.
+  4. **A twin that chidori has never seen** is in the place of a photo it knows, and gets its first label. The catalog knows no twin, so nothing is read. If a check finds a twin later, the label goes to the photo that the catalog knew there.
 - **If twins change places between the first label and the read,** which is a moment, the label goes to the photo that is read.
 - **A folder's own color label doesn't follow a rename**, except a change of case. The missing folder stays visible with its label, so the user can set it on the new one.
 - **Missing items stay in the catalog** until v0.3 adds relinking and removal.
