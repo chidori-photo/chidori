@@ -46,6 +46,8 @@ public protocol ICloudCopyStore: Sendable {
     /// needed. The copy appears complete or not at all. Fails if there already is
     /// something with that name.
     func add(fileAtPath path: String, as name: String) throws
+    /// Where a file of the folder is on the Mac. Looks at nothing.
+    func path(of name: String) -> String
     /// Removes a file. A folder with that name stays.
     func remove(_ name: String) throws
 }
