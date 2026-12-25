@@ -9,25 +9,24 @@ slot := "bash scripts/slot.sh"
 
 # List available recipes.
 default:
-    @just --list
+    @just --list --unsorted
 
 # It fails if Package.resolved is out of date; run `swift package resolve` after
 # changing dependencies.
 # Build the production package (debug).
+[group('Develop')]
 build:
     @{{slot}} 900 swift build --force-resolved-versions
-
-# Build the production package (release).
-build-release:
-    @{{slot}} 900 swift build -c release --force-resolved-versions
 
 # It also fails when a test process quits before its tests are done.
 # Run the production Swift Testing suite; arguments choose tests, such as --filter.
 [positional-arguments]
+[group('Develop')]
 test *args:
     @{{slot}} 600 bash scripts/run-tests.sh "$@"
 
 # Build and test the production package; preferred check before committing.
+[group('Develop')]
 check:
     @{{slot}} 900 just build-and-test
 
@@ -35,21 +34,25 @@ check:
 build-and-test: build test
 
 # Check a pull request title is a Conventional Commit (matches CI).
+[group('Pull requests')]
 check-pr-title title:
     @bash scripts/check-pr-title.sh {{quote(title)}}
 
 # The files are named, so that zizmor never looks into worktrees/.
 # Lint GitHub Actions workflows with actionlint and zizmor, and Dependabot's settings with zizmor.
+[group('Scripts and CI')]
 lint-workflows:
     actionlint
     zizmor --no-progress .github/workflows .github/dependabot.yml
 
 # Notes are left out: most of them flag what these scripts do on purpose.
 # Look for mistakes in the shell scripts with ShellCheck.
+[group('Scripts and CI')]
 lint-scripts:
     shellcheck --severity=warning scripts/*.sh scripts/tests/*.sh
 
 # Test the scripts in scripts/.
+[group('Scripts and CI')]
 test-scripts:
     @bash scripts/tests/red-first.test.sh
     @bash scripts/tests/changed-paths.test.sh
@@ -62,44 +65,59 @@ test-scripts:
 
 # Push and open the pull request first.
 # Check a pull request's commit in a clean worktree and post the required `Local check` status to GitHub.
+[group('Pull requests')]
 local-check rev="HEAD":
     @bash scripts/local-check.sh {{quote(rev)}}
 
 # Verify the branch's first commit is a test: commit failing at runtime.
+[group('Pull requests')]
 red-first base="origin/main":
     @{{slot}} 900 bash scripts/red-first.sh {{quote(base)}}
 
 # Classify a commit range as docs-only (true) or code (false).
+[group('Pull requests')]
 changed-paths base="origin/main" head="HEAD":
     @bash scripts/changed-paths.sh {{quote(base)}} {{quote(head)}}
 
 # Run a development build of the app; it never opens the real catalog.
+[group('Develop')]
 run: build
     swift run --skip-build Chidori
 
 # See docs/RELEASING.md. Agents run this only when the maintainer asks for a release.
 # Build, sign, install, tag and publish a release on this Mac; without a version, the next one.
+[group('Release')]
 release version="":
     @bash scripts/release.sh {{quote(version)}}
 
+# Build the production package (release).
+[group('Release')]
+build-release:
+    @{{slot}} 900 swift build -c release --force-resolved-versions
+
 # Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default).
+[group('Benchmarks')]
 bench-m2:
     @{{slot}} --all 3600 bash scripts/run-bench.sh M2Bench
 
 # Compare ways of reading photo metadata for indexing (release; synthetic by default).
+[group('Benchmarks')]
 bench-index-read:
     @{{slot}} --all 3600 bash scripts/run-bench.sh IndexReadBench
 
 # Time decoding photos with 12 and 48 megapixels, and compare ways of reading them (release; synthetic).
+[group('Benchmarks')]
 bench-large-photos:
     @{{slot}} --all 3600 bash scripts/run-bench.sh LargePhotoBench
 
 # Time the shuffle strategies with up to 1,000,000 photos (release; synthetic).
+[group('Benchmarks')]
 bench-shuffle:
     @{{slot}} --all 3600 bash scripts/run-bench.sh ShuffleBench
 
 # It measures internal parts of the app, so it needs a build of its own.
 # Measure how much progress updates slow down the window and indexing (release; synthetic).
+[group('Benchmarks')]
 bench-progress:
     @{{slot}} --all 3600 bash scripts/run-bench.sh ProgressBench --scratch-path .build/bench-progress \
         -Xswiftc -enable-testing -Xswiftc -DPROGRESS_BENCH
@@ -107,21 +125,26 @@ bench-progress:
 # Its own build directory, because the flags would rebuild everything for the
 # next normal release build.
 # Time scrolling, refreshing and shuffling a folder of up to 3,500,000 photos (release; synthetic).
+[group('Benchmarks')]
 bench-loaded-items:
     @{{slot}} --all 3600 bash scripts/run-bench.sh LoadedItemsBench --scratch-path .build/bench-loaded-items -Xswiftc -enable-testing -Xswiftc -DCHIDORI_BENCH
 
 # Time ordering sessions, shuffled and sorted, on synthetic catalogs with 1,000,000 and 3,500,000 photos (release).
+[group('Benchmarks')]
 bench-shuffle-sessions:
     @{{slot}} --all 3600 bash scripts/run-bench.sh ShuffleSessionBench
 
 # Time changing, counting and searching keywords in catalogs with 1,000,000 and 3,500,000 photos (release; synthetic).
+[group('Benchmarks')]
 bench-keywords:
     @{{slot}} --all 3600 bash scripts/run-bench.sh KeywordBench
 
 # Time finding the photos of smart collections in a catalog with 3,500,000 photos (release; synthetic).
+[group('Benchmarks')]
 bench-smart-collections:
     @{{slot}} --all 3600 bash scripts/run-bench.sh SmartCollectionBench
 
 # Time matching moved files, and opening a folder meanwhile, with 3,500,000 new photos (release; synthetic).
+[group('Benchmarks')]
 bench-move-matching:
     @{{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench
