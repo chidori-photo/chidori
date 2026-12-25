@@ -17,8 +17,9 @@ Hosted Macs can take many minutes to start and the free plan runs only a few at 
 
 1. checks out the pushed commit in a temporary worktree with no build products (uncommitted changes are not checked);
 2. runs `just check` with `CHIDORI_REQUIRE_FFMPEG=1`, so the tests of the real ffmpeg and ffprobe adapters fail instead of being skipped when a tool is missing. A docs-only pull request skips this step;
-3. runs the red-first check when the pull request carries the `behavior` label: the first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime. A crash (for example a `fatalError` stub) does not count;
-4. posts the result as the `Local check` commit status, which is `pending` while it runs.
+3. runs `just test-scripts` and `just lint-scripts` when anything in `scripts/` or the `Justfile` differs from `main`, or when Git can't tell, because these scripts guard merges, releases and backups. Without ShellCheck this step fails;
+4. runs the red-first check when the pull request carries the `behavior` label: the first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime. A crash (for example a `fatalError` stub) does not count;
+5. posts the result as the `Local check` commit status, which is `pending` while it runs. A step that got no build slot, took too long or was interrupted says nothing about the commit, so it posts `error` instead of `failure`: run the check again.
 
 The status belongs to one commit: run it again after every push, and after adding the `behavior` label, because GitHub keeps the old result. The status is only as honest as whoever posts it, because anyone with write access can post one: post it only through `just local-check`. The nightly `CI` run on `main` is the independent check.
 
@@ -73,7 +74,13 @@ Every `CI` run writes a job summary: the toolchain, test counts, failed tests, s
 
 `docs/**`, any `*.md`, `features/**`, `.impeccable/**` and `.opencode/**` count as docs-only when *every* changed path matches. A stacked pull request must also be docs-only compared with `main`. Everything else — including `.github/workflows/**`, `scripts/**`, `Justfile`, Swift sources and tests — needs the full local check.
 
-The checks run `changed-paths.sh`, `check-pr-title.sh` and `red-first.sh` from `main`, not from the pull request or its base, which in a stack is another pull request's branch. So a pull request cannot classify itself as docs-only or loosen those rules. A change to these scripts takes effect once merged. `local-check.sh` and the `Justfile` come from the checkout: review changes to them by hand.
+The checks run `changed-paths.sh`, `check-pr-title.sh` and `red-first.sh` from `main`, not from the pull request or its base, which in a stack is another pull request's branch. So a pull request cannot classify itself as docs-only or loosen those rules. A change to these scripts takes effect once merged.
+
+These come from the checkout, so a pull request can loosen the check that judges it. Review changes to them by hand:
+
+- the `Justfile` and `local-check.sh`, which decide what runs and what counts as passed;
+- `slot.sh`, `run-tests.sh`, `unfinished-tests.awk` and `with-temporary-home.sh`, through which the tests run;
+- the script tests in `scripts/tests/`.
 
 ## Mirror
 
