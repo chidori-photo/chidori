@@ -22,7 +22,7 @@ enum LibraryFolderOutline {
     }
 }
 
-/// The known folder tree with a mark for every folder, hosted by the shared
+/// The known folder tree with the state of every folder, hosted by the shared
 /// AppKit outline presentation kit.
 struct LibraryFolderListView: View {
     let model: AppModel
