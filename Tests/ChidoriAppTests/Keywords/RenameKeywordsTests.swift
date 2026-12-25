@@ -253,7 +253,7 @@ extension WindowTests {
         for letter in "rom" { try app.pressAnywhere(String(letter)) }
         try await app.press(.down)
         try await app.press(.down)
-        try app.pressAnywhere("k", [.shift, .command])
+        try app.chooseInKeywordMenu("Rename “Rome”…")
         try #require(model.keywordList.renamedID != nil)
         await waitUntil { app.isInKeywordName }
         #expect(app.keywordNameField?.stringValue == "Rome")
@@ -261,7 +261,7 @@ extension WindowTests {
         #expect(model.keywordList.renamedID == nil)
         #expect(app.isInKeywordList && model.keywordList.highlightedRow?.path == "Italy > Rome")
 
-        try app.pressAnywhere("k", [.shift, .command])
+        try app.chooseInKeywordMenu("Rename “Rome”…")
         await waitUntil { app.isInKeywordName }
         // The old name is selected, so the first letter replaces it.
         for letter in "Italy,\r" { try app.pressAnywhere(String(letter)) }
@@ -318,7 +318,7 @@ extension WindowTests {
         let id = try model.keywordID("K250")
         while model.keywordList.highlighted != id { try #require(model.moveInKeywordList(forward: true)) }
         await app.settle()
-        try app.pressAnywhere("k", [.shift, .command])
+        try app.chooseInKeywordMenu("Rename “K250”…")
         await waitUntil { app.isInKeywordName }
         await app.settle()
         #expect(model.keywordList.highlighted == nil)

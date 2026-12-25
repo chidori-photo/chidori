@@ -167,15 +167,26 @@ Feature: Renaming, moving and deleting keywords
   Scenario: Renaming a keyword without the mouse
     When I press Shift-Command-K
     Then the panel appears, and I can type in the field above the Keyword List
-    When I go to Rome with the arrow keys and press Shift-Command-K again
+    When I go to Rome with the arrow keys, and choose Rename “Rome”… in the Keywords menu
     Then I can type in a field with its name
     When I press Escape
     Then nothing has changed, and Rome is highlighted again
 
   @ui
+  Scenario: Renaming and deleting in the Keywords menu
+    Then the Keywords menu has three groups: for my photos, for the Keyword List, and Recent Keywords
+    And in the second one, Rename Keyword… and Delete Keyword… are gray
+    When I go to Rome in the Keyword List with the arrow keys
+    Then they are called Rename “Rome”… and Delete “Rome”…, and I can choose them
+    And only Delete shows a key, and only while a keyword is highlighted
+    And each is about the keyword that is highlighted when I choose it, also with Return in the open menu
+    When I go back to the photos
+    Then both are gray again
+
+  @ui
   Scenario: Renaming a keyword far down the list
     Given 300 keywords, and I went to one far down with the arrow keys
-    When I press Shift-Command-K, and then Return or Escape
+    When I choose Rename in the Keywords menu, and then press Return or Escape
     Then the keyword is highlighted, in view, and named by VoiceOver
     And the arrow keys go on from there
     But once I click on a photo, no keyword is highlighted
@@ -255,7 +266,8 @@ Feature: Renaming, moving and deleting keywords
     Given I went to a keyword in the Keyword List with the arrow keys
     When I press Command-Delete and confirm the question
     Then the keyword is gone, and the next one is highlighted
-    But while no keyword is highlighted, Command-Delete belongs to the text
+    But while no keyword is highlighted, Command-Delete deletes the text that I typed
+    And that is so in the field above the list, in the one for adding keywords and in the filter
 
   @ui
   Scenario: More would be deleted than I was asked about

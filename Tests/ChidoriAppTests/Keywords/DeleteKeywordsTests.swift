@@ -382,7 +382,7 @@ extension WindowTests {
         try app.pressAnywhere("k", [.shift, .command])
         await waitUntil { app.isInKeywordList && model.keywordList.marks != nil }
         // Without a highlighted keyword, the key isn't the menu's.
-        #expect(try !app.keywordMenuTitles().contains { $0.hasPrefix("Delete") })
+        #expect(try app.keywordMenuTitles().contains("Delete Keyword…"))
         for _ in 1...3 { try await app.press(.down) }
         try #require(model.keywordList.highlightedRow?.path == "Italy > Pisa")
         #expect(try app.keywordMenuTitles().contains("Delete “Pisa”…"))

@@ -108,13 +108,20 @@ struct SelectionMenuItems: View {
             // A key goes to the sheet if there is one, because that is a window too.
             // While a text field is edited, an `NSText` has the keyboard for it.
             guard let window = event.window, window === library, !(window.firstResponder is NSText) else {
-                if isCharacter, let focused = event.window?.firstResponder, focused !== event.window {
-                    focused.keyDown(with: event)
+                if isCharacter {
+                    handOn(event)
                 }
                 return
             }
         }
         action()
+    }
+
+    /// Gives a key that the menu took to whatever has the keyboard, as if no item had it.
+    static func handOn(_ event: NSEvent) {
+        if let focused = event.window?.firstResponder, focused !== event.window {
+            focused.keyDown(with: event)
+        }
     }
 
     /// Runs the action, unless its key was pressed in a sheet or another window than

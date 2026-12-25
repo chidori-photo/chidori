@@ -23,6 +23,12 @@ Feature: Media item browser actions
     Then only the regular file is reported present
 
   @ui
+  Scenario: The Photo menu
+    When I open the Photo menu in the menu bar
+    Then it has Color Label, and in a group below that Reveal in Finder and Open in External Player
+    And nothing in it is about the list of keywords
+
+  @ui
   Scenario: The app performs item actions using the system performer
     Given an open folder with a selected photo and a selected video
     When the user invokes Reveal in Finder or Open in External Player
