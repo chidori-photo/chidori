@@ -38,7 +38,7 @@ public actor ChangeChecks {
 
     public enum Status: Sendable {
         case idle
-        /// A check has made way, starts or ends, but doesn't rescan anything now.
+        /// A check has made way or ends, but doesn't rescan anything now.
         case waiting
         case running
     }
@@ -55,7 +55,8 @@ public actor ChangeChecks {
         case failed(any Error)
     }
 
-    /// What a check tells while it runs. The check waits until each one was handled.
+    /// What a check tells while it runs. The check waits until each one was handled, and
+    /// so may work that it makes way for. So handling one must not wait for such work.
     public enum Event: Sendable {
         /// Comes before all others.
         case started(isAutomatic: Bool)
@@ -143,14 +144,22 @@ public actor ChangeChecks {
     /// caller ends it too.
     ///
     /// Returns nil without doing anything if there is a check already, or other work.
+    /// Only for a folder that the user opened, it starts and makes way at once: opening
+    /// one and starting a check in the same moment can arrive here in any order.
     /// `isAutomatic` says whether it starts by itself, and is only passed on.
     public func run(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End? {
-        guard check == nil, ongoingWork.isEmpty else {
+        guard check == nil, ongoingWork.allSatisfy({ $0 == .openedFolder }) else {
             return nil
         }
         // A task of its own, so that `stop` can cancel it whoever started it.
-        let task = Task { await runToEnd(rescan, isAutomatic: isAutomatic) }
+        // `Task` would start it a moment later, when other work may have come in.
+        // `Task.immediate` runs it up to its first real `await`, so `part` is set now.
+        let task = Task.immediate { await runToEnd(rescan, isAutomatic: isAutomatic) }
         check = task
+        if !ongoingWork.isEmpty {
+            // It hasn't read anything yet, so the folder needn't wait for it.
+            part?.cancel()
+        }
         return await withTaskCancellationHandler {
             await task.value
         } onCancel: {
@@ -172,20 +181,17 @@ public actor ChangeChecks {
     private func runToEnd(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End {
         var rescan = rescan
         var end = End.stopped
-        await report(.started(isAutomatic: isAutomatic))
-        // Other work may have started while the event was handled.
-        var canRun = ongoingWork.isEmpty
-        if !canRun {
-            canRun = await waitToContinue(&rescan)
-        }
+        var firstEvent = Event.started(isAutomatic: isAutomatic)
+        var canRun = true
         parts: while canRun {
             do {
-                try await runPart(of: &rescan)
+                try await runPart(of: &rescan, telling: firstEvent)
                 recordEnd(of: rescan, isCutShort: rescan.hasReachedLimit)
                 end = .gotThrough
                 break parts
             } catch is CancellationError {
                 // It made way or was stopped, which `waitToContinue` tells apart.
+                firstEvent = .statusChanged
                 canRun = await waitToContinue(&rescan)
             } catch {
                 switch error {
@@ -215,17 +221,18 @@ public actor ChangeChecks {
         return end
     }
 
-    /// Runs `rescan`, or what is left of it, in a task that `begin` can cancel.
+    /// Runs `rescan`, or what is left of it, in a task that `begin` can cancel. That
+    /// first tells `event`, so work that starts meanwhile finds the check running.
     ///
     /// What matching finds at its start is told at once: until it is shown, a label for
     /// a moved photo is refused, and the rest can take hours.
-    private func runPart(of rescan: inout ScheduledRescan) async throws {
+    private func runPart(of rescan: inout ScheduledRescan, telling event: Event) async throws {
         // A task can't change a local variable of its creator, so it works on a
         // copy and returns it.
         let task = Task { [rescan] in
             var rescan = rescan
             var failure: (any Error)?
-            await report(.statusChanged)
+            await report(event)
             do {
                 try await indexer.matchLeftovers(&rescan)
                 let matched = rescan.takeChanges()

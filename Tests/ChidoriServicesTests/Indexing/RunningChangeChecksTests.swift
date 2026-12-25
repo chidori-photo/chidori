@@ -111,7 +111,9 @@ func aSecondCheckDoesNotStart() async throws {
     #expect(check.events.received.count { $0 == .started(isAutomatic: false) } == 1)
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: ChangeChecks.Work.allCases)
+@Test(.timeLimit(.minutes(1)), arguments: [
+    ChangeChecks.Work.usersIndexJob, .automaticIndexJob, .choosingFolders,
+])
 func aCheckDoesNotStartNextToOtherWork(_ kind: ChangeChecks.Work) async throws {
     let check = try await Check()
     let work = OngoingWork(kind, check.checks)
@@ -124,17 +126,24 @@ func aCheckDoesNotStartNextToOtherWork(_ kind: ChangeChecks.Work) async throws {
     #expect(isGotThrough(await check.start().value))
 }
 
-/// The window learns a moment later that a check has started. An index job or a folder
-/// that is opened in between comes first.
-@Test(.timeLimit(.minutes(1)), arguments: ChangeChecks.Work.allCases)
+/// The window learns a moment later that a check has started. What the user starts in
+/// between comes first.
+@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
 func workThatStartsTogetherWithACheckComesFirst(_ kind: ChangeChecks.Work) async throws {
     let check = try await Check()
-    let work = Slot()
-    check.events.setAction { [checks = check.checks] event in
+    let isStarting = TestFlag()
+    check.events.setAction { event in
         guard case .started = event else { return }
-        await work.start(kind, checks)
+        isStarting.set()
+        // Making way cancels the task that this runs in.
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
     }
     let running = check.start()
+    await isStarting.wait()
+    let work = OngoingWork(kind, check.checks)
+    try await work.waitUntilStarted()
     for number in 1...3 {
         try await check.pauses.waitForPause(number)
         check.pauses.endNext()
@@ -145,6 +154,42 @@ func workThatStartsTogetherWithACheckComesFirst(_ kind: ChangeChecks.Work) async
     await work.end()
     (1...3).forEach { _ in check.pauses.endNext() }
     #expect(isGotThrough(await running.value))
+}
+
+/// The click on the folder can also arrive first.
+@Test(.timeLimit(.minutes(1)))
+func aCheckThatStartsTogetherWithAnOpenedFolderWaitsForIt() async throws {
+    let check = try await Check()
+    let work = OngoingWork(.openedFolder, check.checks)
+    try await work.waitUntilStarted()
+    let running = check.start()
+    for number in 1...3 {
+        try await check.pauses.waitForPause(number)
+        check.pauses.endNext()
+    }
+    #expect(check.events.received == [.started(isAutomatic: false)])
+    #expect(check.listedFolders.isEmpty)
+    #expect(check.files.readNames.isEmpty)
+
+    await work.end()
+    (1...3).forEach { _ in check.pauses.endNext() }
+    #expect(isGotThrough(await running.value))
+}
+
+/// Otherwise the check that the user asked for would wait for the whole job.
+@Test(.timeLimit(.minutes(1)))
+func anAutomaticIndexJobIsRefusedFromTheStartOfACheck() async throws {
+    let check = try await Check()
+    let wasRefused = TestFlag()
+    check.events.setAction { [checks = check.checks] event in
+        guard case .started = event else { return }
+        if await checks.during(.automaticIndexJob, { true }) == nil {
+            wasRefused.set()
+        }
+    }
+    #expect(isGotThrough(await check.start().value))
+    #expect(wasRefused.hasBeenSet)
+    #expect(check.pauses.startedCount == 0)
 }
 
 /// The last event of a check can still be on its way when the next one starts.

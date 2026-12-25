@@ -493,6 +493,63 @@ func aCheckThatFindsNothingReloadsNeitherTheGridNorTheFolderList() async throws 
     #expect(library.model.folderListReadAt == listReadAt)
 }
 
+// MARK: - Starting next to an opened folder
+
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func aCheckDoesNotStartWhileAnOpenedFolderIsBeingChecked() async throws {
+    let library = try await makeThreeFolders(
+        BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
+    )
+    let gate = AppTestGate()
+    defer {
+        gate.open()
+        library.remove()
+    }
+    let model = library.model
+    let folderPath = library.absolute("Library/C")
+    library.fileSystem.setBeforeListing { if $0 == folderPath { gate.blockUntilOpen() } }
+    let folder = try library.folder("Library/C").id
+    let opening = Task { await model.selectFolder(folder) }
+    await waitUntil { model.isRescanning }
+
+    let check = Task.immediate { await model.rescanIndexedFolders() }
+    gate.open()
+    await opening.value
+    // A check that was let in would go on now.
+    (1...20).forEach { _ in library.pauses.endNext() }
+    #expect(await !check.value)
+    #expect(library.pauses.startedCount == 0)
+}
+
+/// Neither click gets lost, whichever comes first.
+@MainActor
+@Test(.timeLimit(.minutes(5)), arguments: [false, true])
+func aCheckAndAFolderThatStartTogetherBothRun(isFolderFirst: Bool) async throws {
+    let library = try await makeThreeFolders(
+        BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
+    )
+    defer { library.remove() }
+    let model = library.model
+    let folder = try library.folder("Library/C").id
+    await model.selectFolder(folder)
+    library.fileSystem.resetCalls()
+
+    // `Task.immediate` runs each one until it waits for `ChangeChecks`.
+    func open() -> Task<Void, Never> {
+        Task.immediate { await model.rescanFolderOnOpen(folder, using: library.environment) }
+    }
+    let early = isFolderFirst ? open() : nil
+    let check = Task.immediate { await model.rescanIndexedFolders() }
+    let opening = early ?? open()
+    await opening.value
+    #expect(library.fileSystem.listedPaths.contains(library.absolute("Library/C")))
+    (1...20).forEach { _ in library.pauses.endNext() }
+    #expect(await check.value)
+    #expect(library.pauses.startedCount > 0)
+    #expect(try library.hashedFolders() == ["A", "B", "C"])
+}
+
 // MARK: - Looking again after the check made way
 
 // Making way always takes a moment, also without a check. `Task.immediate` runs an

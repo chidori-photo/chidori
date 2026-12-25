@@ -23,7 +23,8 @@ extension AppModel {
     /// new photos. One that starts by itself doesn't repeat a message about an outage.
     @discardableResult
     func checkFolders(with rescan: ScheduledRescan, isAutomatic: Bool) async -> Bool {
-        guard let environment, let changeChecks,
+        guard !isBusyWithIndexing,
+              let environment, let changeChecks,
               let snapshot = currentSnapshot,
               snapshot.rootFolder != nil,
               snapshot.volumeStatus?.availability != .unavailable else {
@@ -44,7 +45,7 @@ extension AppModel {
     }
 
     /// Shows what a check says about itself. The check waits for this, so nothing here
-    /// may wait for the check.
+    /// may wait for the check, or for work that it makes way for.
     func showCheck(_ event: ChangeChecks.Event) async {
         guard let environment, let changeChecks else {
             return
