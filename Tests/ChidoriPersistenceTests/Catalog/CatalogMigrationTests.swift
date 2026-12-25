@@ -311,7 +311,8 @@ private let contentOfRelease9 = """
 
     // The app can read all of them.
     #expect(try [2, 3].flatMap { try catalog.mediaItems(inFolder: $0) }.count == 6 + 11)
-    #expect(try catalog.provisionalMediaItems().count { !$0.isMissing } == 2 + 4)
+    let provisional = try [2, 3].flatMap { try catalog.mediaItems(inFolder: $0) }.filter(\.isProvisional)
+    #expect(provisional.count { !$0.isMissing } == 2 + 4)
     #expect(try catalog.activeIndexJob()?.status == .interrupted)
 }
 
@@ -396,6 +397,47 @@ private let keywordsOfRelease0_1 = """
     try catalog.read(expectNewestAndSound)
 }
 
+/// Catalog number 7 has smart collections, and no index of new photos to match.
+@Test func aCatalogWithNumber7KeepsEverythingAndFindsItsNewPhotos() throws {
+    let old = try OldCatalog(catalogNumber: 6, content: contentOfRelease10 + keywordsOfRelease0_1)
+    defer { old.remove() }
+    let queue = try DatabaseQueue(path: old.path)
+    try CatalogDatabase.migrator.migrate(queue, upTo: "v7_smart_collections")
+    // The second collection uses the first one, which a trigger writes down. Item 2 is new
+    // and has a fingerprint, item 5 has none, and item 6 is missing.
+    try queue.write { db in
+        try db.execute(sql: """
+            INSERT INTO smart_collections (id, name, rules)
+            VALUES (1, 'Red', '{"label": "red"}'), (2, 'Both', '{"collection": 1}');
+            UPDATE media_items SET quick_hash = zeroblob(32) WHERE id = 2;
+            INSERT INTO media_items
+                (id, folder_id, kind, display_name, canonical_name, file_size, modified_at, date_added,
+                 quick_hash, is_missing, is_provisional)
+            VALUES
+                (5, 2, 'photo', '5.jpg', '5.jpg', 15, 1, 1, NULL, 0, 1),
+                (6, 2, 'photo', '6.jpg', '6.jpg', 16, 1, 1, zeroblob(32), 1, 1);
+            """)
+    }
+    try queue.close()
+    #expect(try old.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: 7))
+    func everything(_ db: Database) throws -> [String] {
+        let added = ["keywords", "media_item_keywords", "smart_collections", "smart_collection_uses"]
+        return try contents(db) + added.flatMap { table in
+            try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { "\(table): \($0)" }
+        }
+    }
+    let before = try old.read(everything)
+    #expect(before.contains { $0.hasPrefix("smart_collection_uses") })
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(CatalogDatabase.catalogNumber > 7)
+    #expect(try catalog.read(everything) == before)
+    try catalog.read(expectNewestAndSound)
+    #expect(try catalog.nextFileSizeToMatch(after: 0) == 11)
+    #expect(try catalog.nextFileSizeToMatch(after: 11) == nil)
+    #expect(try catalog.itemsToMatch(fileSize: 11, after: nil, limit: 10).map(\.id) == [2])
+}
+
 /// Copies the catalog's files right before every commit, as a crash at that
 /// moment would leave them.
 private final class CrashCopies: TransactionObserver {
@@ -436,8 +478,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 5)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6]) {
+    #expect(crash.copies.count == 6)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))

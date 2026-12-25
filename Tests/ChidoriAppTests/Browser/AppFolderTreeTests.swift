@@ -192,6 +192,7 @@ private struct HeldIndexing {
         indexer: base.indexer,
         thumbnailService: base.thumbnailService,
         thumbnailRequestBuilder: base.thumbnailRequestBuilder,
+        thumbnailDecoding: base.thumbnailDecoding,
         largePhotos: base.largePhotos
     )
     let model = AppModel(openEnvironment: { environment }, scheduledRescansEnabled: false)

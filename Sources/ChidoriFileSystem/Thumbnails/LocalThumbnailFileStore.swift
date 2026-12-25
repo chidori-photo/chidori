@@ -15,8 +15,8 @@ public struct LocalThumbnailFileStore: ThumbnailFileStore, Sendable {
 
     /// Returns whether bytes are a structurally complete JPEG: an SOI marker
     /// at the start, an EOI marker at the end, and a bounded size. Full pixel
-    /// decoding happens in the image decoder, which treats decode failures as
-    /// cache misses.
+    /// decoding happens in `ThumbnailDecoding`, which has damaged files made
+    /// again.
     public static func isValidJPEG(_ data: Data) -> Bool {
         guard data.count >= 4, data.count <= maxThumbnailBytes else {
             return false

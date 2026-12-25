@@ -487,6 +487,8 @@ final class TestCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
 
+    var value: Int { lock.withLock { count } }
+
     func increment() -> Int {
         lock.lock()
         defer { lock.unlock() }

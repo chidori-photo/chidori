@@ -245,37 +245,6 @@ import ChidoriServices
     }
 }
 
-@Test func itemsForMatchingAreFoundWithAnIndex() throws {
-    let database = try makeDatabase()
-    try database.write { db in
-        try insertVolume(db)
-        try insertRootFolder(db)
-        try insertMediaItem(db)
-    }
-    try database.write { db in
-        try db.execute(sql: """
-            UPDATE media_items
-            SET is_provisional = 1, file_size = 4321, quick_hash = NULL
-            WHERE id = 1
-            """)
-        let provisionalPlan = try queryPlan(
-            db,
-            "SELECT id FROM media_items WHERE is_provisional = 1 AND file_size = ?",
-            arguments: [4321]
-        )
-        #expect(
-            provisionalPlan.contains { $0.contains("idx_media_items_provisional") },
-            "\(provisionalPlan)"
-        )
-        let sizePlan = try queryPlan(
-            db,
-            "SELECT id FROM media_items WHERE file_size = ?",
-            arguments: [4321]
-        )
-        #expect(sizePlan.contains { $0.hasPrefix("SEARCH") }, "\(sizePlan)")
-    }
-}
-
 @Test func mediaItemIDsAreNotReusedAfterDeletion() throws {
     let database = try makeDatabase()
     let firstID = try database.write { db -> Int64 in

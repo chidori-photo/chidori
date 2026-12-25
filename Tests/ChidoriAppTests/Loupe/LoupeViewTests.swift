@@ -268,7 +268,7 @@ extension WindowTests {
         let app = try await openApp(loader, size: NSSize(width: 760, height: 700))
         defer { app.close() }
         for number in 1...3 {
-            app.model.thumbnailStates[Int64(10_000 + number)] = .loaded(PreviewFixtures.thumbnailData(seed: 1))
+            app.model.thumbnailStates[Int64(10_000 + number)] = PreviewFixtures.loadedThumbnail(seed: 1)
         }
         try await app.openLoupe(at: 1)
         #expect(app.drawnImage?.width == 320, "the thumbnail")
@@ -473,13 +473,13 @@ extension WindowTests {
         #expect(await photos.cachedBytes == 0)
     }
 
-    @Test(arguments: [LargePhotoError.missing, .damaged, .disconnected, .tooSlow])
+    @Test(arguments: [LargePhotoError.missing, .damaged, .disconnected, .tooSlow, .noMemory])
     func aPhotoThatCannotBeShownKeepsItsThumbnailAndSaysWhy(error: LargePhotoError) async throws {
         let loader = NumberedPhotoLoader()
         loader.fail("photo-2.jpg", with: error)
         let app = try await openApp(loader)
         defer { app.close() }
-        app.model.thumbnailStates[10_002] = .loaded(PreviewFixtures.thumbnailData(seed: 2))
+        app.model.thumbnailStates[10_002] = PreviewFixtures.loadedThumbnail(seed: 2)
         try await app.openLoupe(at: 2)
         let message = try #require(LoupeText.message(for: error))
         func isBelowThePhoto() throws -> Bool {
@@ -494,9 +494,10 @@ extension WindowTests {
         #expect(try !app.texts().contains(message))
     }
 
-    @Test func tryingAgainLoadsThePhoto() async throws {
+    @Test(arguments: [LargePhotoError.tooSlow, .noMemory])
+    func tryingAgainLoadsThePhoto(after error: LargePhotoError) async throws {
         let loader = NumberedPhotoLoader()
-        loader.fail("photo-2.jpg", with: .tooSlow)
+        loader.fail("photo-2.jpg", with: error)
         let app = try await openApp(loader)
         defer { app.close() }
         try await app.openLoupe(at: 2)

@@ -26,6 +26,7 @@ let package = Package(
         .executable(name: "LargePhotoBench", targets: ["LargePhotoBench"]),
         .executable(name: "KeywordBench", targets: ["KeywordBench"]),
         .executable(name: "SmartCollectionBench", targets: ["SmartCollectionBench"]),
+        .executable(name: "MoveMatchingBench", targets: ["MoveMatchingBench"]),
     ],
     dependencies: [
         // SQLite catalog wrapper; approved for the M1 schema and catalog store.
@@ -150,6 +151,18 @@ let package = Package(
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "Benchmarks/SmartCollectionBench"
+        ),
+        // Standalone benchmark of matching moved files after a first index (#455); not
+        // imported by production modules.
+        .executableTarget(
+            name: "MoveMatchingBench",
+            dependencies: [
+                "ChidoriDomain",
+                "ChidoriServices",
+                "ChidoriPersistence",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
+            path: "Benchmarks/MoveMatchingBench"
         ),
         // Standalone benchmark of reading and decoding large photos (#207); not
         // imported by production modules.

@@ -324,6 +324,9 @@ func makeTestEnvironment(
     clock: any CatalogClock = FakeClock(value: 1_234),
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:]),
     thumbnailGenerator: any ThumbnailGenerator = FakeThumbnailGenerator(),
+    thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
+    // Whether this Mac runs short of memory must not change what a test sees.
+    observeMemoryPressure: @escaping @Sendable (@escaping @Sendable () -> Void) -> any Sendable = { _ in 0 },
     thumbnailCacheDirectoryURL: URL? = nil,
     thumbnailBudget: ThumbnailCacheBudget? = nil,
     thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
@@ -357,10 +360,12 @@ func makeTestEnvironment(
         randomSeed: 7,
         thumbnailGenerator: thumbnailGenerator,
         thumbnailReader: ThumbnailService.makeReader(timeLimit: .never),
+        thumbnailDecoder: thumbnailDecoder,
         thumbnailCacheDirectoryURL: cacheDirectory,
         thumbnailBudget: thumbnailBudget,
         thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
         shuffleSettingsStore: shuffleSettingsStore,
+        observeMemoryPressure: observeMemoryPressure,
         folderPageSize: folderPageSize,
         mediaItemFileProbe: mediaItemFileProbe,
         mediaItemActionPerformer: mediaItemActionPerformer

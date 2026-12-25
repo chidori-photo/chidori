@@ -38,21 +38,6 @@ private final class PixelLoader: LargePhotoLoader, @unchecked Sendable {
     }
 }
 
-/// Holds what the app does when memory is short, so that a test can cause it.
-private final class FakeMemoryPressure: @unchecked Sendable {
-    private let lock = NSLock()
-    private var action: (@Sendable () -> Void)?
-
-    func observe(_ action: @escaping @Sendable () -> Void) -> any Sendable {
-        lock.withLock { self.action = action }
-        return self
-    }
-
-    func occur() {
-        lock.withLock { action }?()
-    }
-}
-
 @MainActor
 @Suite(.timeLimit(.minutes(4)))
 struct AppLargePhotosTests {
