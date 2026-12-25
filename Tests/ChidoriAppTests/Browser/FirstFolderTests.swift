@@ -238,6 +238,46 @@ struct FirstFolderTests {
         expectPlace(photo, in: browser)
     }
 
+    /// The same if the refresh ends last. The choice is over then, and nothing is shown yet.
+    @Test(arguments: [false, true])
+    func thePlaceWaitsForARefreshThatEndsAfterTheChoice(fails: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let (photo, launch) = try await relaunchSlowly(browser)
+        let model = browser.model
+        let gates = (choice: ReadGate(), back: ReadGate(), refresh: ReadGate())
+        defer { [gates.choice, gates.back, gates.refresh].forEach { $0.release() } }
+
+        if fails {
+            browser.pages.failNextOrderRead()
+            browser.pages.afterNextItemIDsRead { gates.back.pass() }
+        } else {
+            browser.pages.afterNextItemIDsRead { gates.choice.pass() }
+        }
+        let choosing = Task.immediate { await model.setShowsSubfolders(false) }
+        var canceling: Task<Void, Never>?
+        if !fails {
+            await waitUntil { gates.choice.didEnter && model.isRestoringBrowserState }
+            browser.pages.afterNextItemIDsRead { gates.back.pass() }
+            canceling = Task.immediate { await model.cancelOrder() }
+        }
+        await waitUntil { gates.back.didEnter }
+        browser.pages.afterNextItemIDsRead { gates.refresh.pass() }
+        let refreshing = Task.immediate { await model.refreshLibrary() }
+        await waitUntil { gates.refresh.didEnter }
+        [gates.choice, gates.back].forEach { $0.release() }
+        await canceling?.value
+        await choosing.value
+        await launch.value
+        #expect(model.selectedFolderID == browser.trip.id)
+        #expect(model.isRestoringBrowserState)
+
+        gates.refresh.release()
+        await refreshing.value
+        expectPlace(photo, in: browser)
+        #expect(model.isBrowserStateReady)
+    }
+
     /// Then that folder is the place to return to.
     @Test func anotherFolderChosenAfterAnotherSortOrderWins() async throws {
         let browser = try await ShuffledBrowser(showsSubfolders: true)
