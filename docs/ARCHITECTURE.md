@@ -45,7 +45,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `UndoableChanges` | Changes the labels and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
-| `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
+| `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest. Finds the newest one for restoring. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
 | `Editing` | Automatic fixes, crop, rotate and flip stored non-destructively | v0.4 |
 
 ### Domain — pure, no I/O
