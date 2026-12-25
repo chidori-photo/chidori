@@ -22,6 +22,10 @@ private func uses(_ db: Database) throws -> [[Int64]] {
 
 private let red = #"{"label":"red"}"#
 
+private func pathText(_ typed: String) throws -> PathText {
+    try #require(PathText(typed))
+}
+
 /// Collections 1 to 4, each using the one before.
 private func makeChain() throws -> CatalogDatabase {
     let catalog = try makeDatabase()
@@ -50,6 +54,9 @@ private func makeChain() throws -> CatalogDatabase {
         (.kind(.unsupported), #"{"kind":"unsupported"}"#),
         (.folder(3, includesSubfolders: true), #"{"folder":3,"subfolders":true}"#),
         (.folder(3, includesSubfolders: false), #"{"folder":3,"subfolders":false}"#),
+        (.pathContains(try pathText("/Winter/")), #"{"pathContains":"/Winter/"}"#),
+        // What looks like a rule inside the text is only text.
+        (.pathContains(try pathText(#"É 5%_\{"collection":5}"#)), #"{"pathContains":"É 5%_\\{\"collection\":5}"}"#),
         (.collection(5), #"{"collection":5}"#),
     ]
     for (rule, text) in stored {
@@ -59,13 +66,19 @@ private func makeChain() throws -> CatalogDatabase {
     }
 }
 
-/// The largest trees that can be saved can be read again, too.
-@Test func theLargestRuleTreesCanBeStored() throws {
-    let longest = CollectionRule.keyword(.max, includesNested: false)
+/// The largest trees that can be saved can be read again, too. JSON writes a quotation mark
+/// as two bytes.
+@Test(arguments: [
+    CollectionRule.keyword(.max, includesNested: false),
+    .pathContains(try pathText(String(repeating: "\"", count: PathText.maxLength))),
+])
+func theLargestRuleTreesCanBeStored(longest: CollectionRule) throws {
     let wide = CollectionRule.any(Array(repeating: longest, count: RuleTree.maxRuleCount - RuleTree.maxDepth + 1))
     let deep = (2..<RuleTree.maxDepth).reduce(wide) { rule, _ in .all([rule]) }
     let tree = try RuleTree(deep)
-    #expect(try StoredRule.rules(in: StoredRule.text(of: tree)) == tree)
+    let text = try StoredRule.text(of: tree)
+    #expect(text.utf8.count <= StoredRule.maxTextLength)
+    #expect(try StoredRule.rules(in: text) == tree)
 }
 
 private let unknownRules: [String] = [
@@ -73,6 +86,8 @@ private let unknownRules: [String] = [
     #"{"keyword":1,"nested":1}"#, #"{"keyword":null,"nested":true}"#, #"{"all":[]}"#,
     #"{"all":[{"label":"red"},{}]}"#, #"{"any":{"label":"red"}}"#, #"{"capturedFrom":5,"capturedBefore":5}"#,
     #"{"capturedFrom":null}"#, #"{"kind":"photo","label":"red"}"#, "[]", "null", "7",
+    #"{"pathContains":""}"#, #"{"pathContains":"//"}"#, #"{"pathContains":"a\u0000"}"#, #"{"pathContains":null}"#,
+    #"{"pathContains":"a","from":1}"#,
 ]
 
 /// `count` rules around "red".
@@ -431,6 +446,54 @@ private func steps(_ catalog: CatalogDatabase, _ rule: CollectionRule) throws ->
     }
 }
 
+/// 200 photos in the folder Trip, half of them in its subfolder Day.
+private func makeTrip() throws -> CatalogDatabase {
+    let catalog = try makeLibrary([])
+    try catalog.write { db in
+        try db.execute(sql: """
+            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+            VALUES (1, 1, 'Trip', 'Library/Trip', 'library/trip', 'indexed'),
+                (1, 2, 'Day', 'Library/Trip/Day', 'library/trip/day', 'indexed');
+            """)
+        for number in 1...100 {
+            for folder in [2, 3] as [Int64] {
+                try insertMediaItem(db, folderID: folder, displayName: "IMG\(number)", canonicalName: "img\(number)")
+            }
+        }
+    }
+    return catalog
+}
+
+/// Many photos share a folder. So SQLite makes the list of folders once, and not for each
+/// photo, also if another collection uses the rule twice.
+@Test func thePathsOfTheFoldersAreSearchedOnce() throws {
+    let trip = CollectionRule.pathContains(try pathText("trip")), day = CollectionRule.pathContains(try pathText("/Day/"))
+    let border = CollectionRule.pathContains(try pathText("trip/img1"))
+    // The number of lists: a text with something after its last slash can also end in the filename.
+    for (rule, lists) in [(trip, 1), (day, 1), (border, 2), (.not(trip), 1), (.any([trip, .not(day), border]), 4)] {
+        let catalog = try makeLibrary([rule, .any([.all([.collection(1), .label(.red)]), .not(.collection(1))])])
+        for ids in [1...1, 1...2] as [ClosedRange<Int64>] {
+            let (_, plan) = try query(catalog, ids)
+            #expect(plan.filter { $0.hasPrefix("SCAN folders") }.count == lists, "\(plan)")
+            #expect(plan.contains("SCAN items"), "\(plan)")
+            // SQLite says so if it works out something for each row again.
+            #expect(!plan.contains { $0.contains("CORRELATED") }, "\(plan)")
+        }
+    }
+}
+
+/// Both rules find the same 200 photos. Where the folder decides, the filename isn't searched.
+@Test func aFilenameIsSearchedOnlyIfTheFolderDoesNotDecide() async throws {
+    let catalog = try makeTrip()
+    let byFolder = CollectionRule.pathContains(try pathText("TRIP"))
+    let byFilename = CollectionRule.pathContains(try pathText("IMG"))
+    for (number, rule) in [byFolder, byFilename].enumerated() {
+        _ = try catalog.createSmartCollection(named: CollectionName("Some"), rules: RuleTree(rule))
+        #expect(try await catalog.itemIDs(inSmartCollection: Int64(number + 1)) == Array(4...203))
+    }
+    #expect(try steps(catalog, byFolder) + 200 <= steps(catalog, byFilename))
+}
+
 /// The user can add the rules in any order. If a cheap rule decides for every item, SQLite
 /// never gets to the dear one beside it, also in groups and in a collection that is used.
 @Test func theOrderOfTheRulesDoesNotChangeTheWork() throws {
@@ -459,6 +522,12 @@ private func steps(_ catalog: CatalogDatabase, _ rule: CollectionRule) throws ->
             try expectCheapFirst({ .not(.any($0)) }, everything, dear)
         }
     }
+    // Searching filenames comes between the folders and the keywords.
+    let inNoPath = CollectionRule.pathContains(try pathText("x"))
+    for nothing in [CollectionRule.label(.green), .not(inFolder)] {
+        try expectCheapFirst(CollectionRule.all, nothing, inNoPath)
+    }
+    for dear in dear { try expectCheapFirst(CollectionRule.all, inNoPath, dear) }
     // Only one item has the second keyword, but asking for any keyword looks at each item.
     try expectCheapFirst(CollectionRule.any, .not(.keyword(2, includesNested: false)), .noKeyword)
     // Several keywords of a group are looked up at once, and that comes last too.

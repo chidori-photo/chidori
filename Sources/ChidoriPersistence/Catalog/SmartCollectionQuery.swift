@@ -31,7 +31,7 @@ struct SmartCollectionQuery {
     private static let maxInlinedDepth = 400
 
     private var arguments: [(any DatabaseValueConvertible)?] = []
-    /// Lists of nested keywords and subfolders, each worked out once.
+    /// Lists of nested keywords and of folders, each worked out once.
     private var lists: [String] = []
     /// Each layer adds the answers of some collections as columns to the items.
     private var layers: [[Column]] = []
@@ -115,7 +115,7 @@ struct SmartCollectionQuery {
         case .all(let rules), .any(let rules): for rule in rules { countUses(rule, in: &counts) }
         case .not(let rule): countUses(rule, in: &counts)
         case .collection(let id): counts[id, default: 0] += 1
-        case .label, .keyword, .noKeyword, .captured, .kind, .folder: break
+        case .label, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: break
         }
     }
 
@@ -184,7 +184,7 @@ struct SmartCollectionQuery {
         if nested.isEmpty, single.count == 1 {
             return Condition(sql: """
                 (items.id IN (SELECT item_id FROM media_item_keywords WHERE keyword_id = \(argument(single[0]))))
-                """, cost: 2)
+                """, cost: 3)
         }
         // The single ones come into a list of their own, where nothing nested is added to them.
         var all = nested.isEmpty ? "" : list(from: nested) { list in
@@ -202,12 +202,17 @@ struct SmartCollectionQuery {
                 FROM \(all) CROSS JOIN media_item_keywords AS links ON links.keyword_id = \(all).id
                 GROUP BY links.item_id
             ))
-            """, cost: 2)
+            """, cost: 3)
+    }
+
+    /// Finds nothing yet.
+    private func path(contains text: String) -> Condition {
+        Condition(sql: "0", cost: 1)
     }
 
     /// The costs: 0 compares a column of the item, 1 looks into a list that is mostly
-    /// short, 2 into one with maybe millions of items, and 3 into the keywords' table for
-    /// every item. A group costs as much as its dearest rule.
+    /// short, 2 searches the filename too, 3 looks into a list with maybe millions of items,
+    /// and 4 into the keywords' table for every item. A group costs as much as its dearest rule.
     private mutating func condition(_ rule: CollectionRule) -> Condition {
         switch rule {
         case .all(let rules): return group(rules, " AND ")
@@ -235,12 +240,13 @@ struct SmartCollectionQuery {
                 "SELECT folders.id FROM \(list) CROSS JOIN folders ON folders.parent_id = \(list).id"
             }
             return Condition(sql: "(items.folder_id IN (SELECT id FROM \(folders)))", cost: 1, columns: ["folder_id"])
+        case .pathContains(let text): return path(contains: text.canonicalText)
         case .keyword(let id, let includesNested):
             return includesNested ? keywords(nested: [id], single: []) : keywords(nested: [], single: [id])
         case .noKeyword:
             return Condition(sql: """
                 (NOT EXISTS (SELECT 1 FROM media_item_keywords AS links WHERE links.item_id = items.id))
-                """, cost: 3)
+                """, cost: 4)
         case .collection(let id):
             // "Not in" a missing one would find everything, so ending the app is better.
             guard let used = collections[id] else {
