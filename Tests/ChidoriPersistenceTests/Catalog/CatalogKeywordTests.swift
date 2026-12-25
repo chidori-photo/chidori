@@ -124,14 +124,12 @@ func aDamagedKeywordIsReported(sql: String) throws {
     #expect(plan == [
         "SCAN selected VIRTUAL TABLE INDEX 1:",
         "SEARCH links USING PRIMARY KEY (item_id=?)",
-        "SEARCH items USING INTEGER PRIMARY KEY (rowid=?)",
         "USE TEMP B-TREE FOR GROUP BY",
     ])
     let itemPlan = try catalog.read { try queryPlan($0, CatalogDatabase.itemCountsSQL, arguments: ["[1]"]) }
     #expect(itemPlan == [
         "SCAN selected VIRTUAL TABLE INDEX 1:",
         "SEARCH items USING INTEGER PRIMARY KEY (rowid=?)",
-        "USE TEMP B-TREE FOR GROUP BY",
     ])
 }
 

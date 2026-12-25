@@ -25,24 +25,32 @@ extension CatalogDatabase: KeywordCatalog {
         do {
             let ids = try Self.json(Array(itemIDs))
             return try dbQueue.read { db in
-                // By whether they can get keywords.
-                var itemCounts: [Bool: Int] = [:]
-                let kinds = try Row.fetchCursor(db, sql: Self.itemCountsSQL, arguments: [ids])
-                while let row = try kinds.next() {
-                    itemCounts[row[0]] = row[1]
-                }
-                var counts: [Bool: [Int64: Int]] = [:]
-                let rows = try Row.fetchCursor(db, sql: Self.keywordCountsSQL, arguments: [ids])
-                while let row = try rows.next() {
-                    counts[row[0], default: [:]][row[1]] = row[2]
+                // Always one row, also without any item.
+                let items = try Row.fetchOne(db, sql: Self.itemCountsSQL, arguments: [ids])
+                let (count, otherCount): (Int, Int) = (items?[0] ?? 0, items?[1] ?? 0)
+                var onPhotos = try Self.keywordCounts(db, ofItems: ids)
+                // Usually none or a few, so asking for them once more is much faster than reading
+                // the kind of the item for each of its keywords.
+                let onOthers = otherCount == 0 ? [:] : try Self.keywordCounts(db, ofItems: items?[2] ?? "[]")
+                for (keywordID, count) in onOthers {
+                    onPhotos[keywordID] = onPhotos[keywordID].flatMap { $0 > count ? $0 - count : nil }
                 }
                 return KeywordCounts(
-                    photoCount: itemCounts[true] ?? 0, otherCount: itemCounts[false] ?? 0,
-                    onPhotos: counts[true] ?? [:], onOthers: counts[false] ?? [:])
+                    photoCount: count - otherCount, otherCount: otherCount, onPhotos: onPhotos, onOthers: onOthers)
             }
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    /// How many of the items in a JSON array of IDs have each keyword.
+    private static func keywordCounts(_ db: Database, ofItems ids: String) throws -> [Int64: Int] {
+        var counts: [Int64: Int] = [:]
+        let rows = try Row.fetchCursor(db, sql: keywordCountsSQL, arguments: [ids])
+        while let row = try rows.next() {
+            counts[row[0]] = row[1]
+        }
+        return counts
     }
 
     /// Reads a row with the ID, the parent, the name and the canonical name.
@@ -88,23 +96,23 @@ extension CatalogDatabase: KeywordCatalog {
     /// Goes through the item IDs in a JSON array and finds the keywords of each in the
     /// primary key. Without `CROSS JOIN`, SQLite could read all links instead.
     static let keywordCountsSQL = """
-        SELECT \(canGetKeywordsSQL) AS can_get, links.keyword_id, COUNT(*)
+        SELECT links.keyword_id, COUNT(*)
         FROM json_each(?) AS selected
         CROSS JOIN media_item_keywords AS links ON links.item_id = selected.value
-        CROSS JOIN media_items AS items ON items.id = links.item_id
-        GROUP BY can_get, links.keyword_id
+        GROUP BY links.keyword_id
         """
 
-    /// How many of these items can get keywords, and how many can't.
+    /// How many of these items there are, how many of them can't get keywords, and the IDs of
+    /// those as a JSON array, all in one pass.
     static let itemCountsSQL = """
-        SELECT \(canGetKeywordsSQL) AS can_get, COUNT(*)
+        SELECT COUNT(*), COUNT(*) FILTER (WHERE \(cannotGetKeywordsSQL)),
+            json_group_array(items.id) FILTER (WHERE \(cannotGetKeywordsSQL))
         FROM json_each(?) AS selected
         CROSS JOIN media_items AS items ON items.id = selected.value
-        GROUP BY can_get
         """
 
     /// The rule of `MediaKind.canGetKeywords`, written out from there.
-    private static let canGetKeywordsSQL = "items.kind IN (\(MediaKind.allCases.filter(\.canGetKeywords).map { "'\($0.rawValue)'" }.joined(separator: ", ")))"
+    private static let cannotGetKeywordsSQL = "items.kind IN (\(MediaKind.allCases.filter { !$0.canGetKeywords }.map { "'\($0.rawValue)'" }.joined(separator: ", ")))"
 
     public func addKeywords(
         _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
