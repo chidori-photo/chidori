@@ -55,6 +55,13 @@ Feature: User-set thumbnail cache cap
     Then I read "1.2 GB of 2 GB used"
     And I read what more space brings, and what a lower limit does
 
+  @ui
+  Scenario: The space used can't be read for a moment
+    Given I read in the settings how much space thumbnails use
+    When another copy of chidori locks the index of the cache
+    Then I still read the last number, and not that the cache can't be used
+    And I read the right number when I open the settings again later
+
   @services @ui
   Scenario: The space after I choose a lower limit
     Given the cache holds more than the limit I'm about to choose
@@ -89,6 +96,7 @@ Feature: User-set thumbnail cache cap
     Given chidori is removing all thumbnails
     When I quit before that is done, or a thumbnail can't be deleted
     Then the thumbnails that are left still appear and count toward the limit
+    And those that are gone don't count anymore
     And I can empty the cache again
 
   @ui

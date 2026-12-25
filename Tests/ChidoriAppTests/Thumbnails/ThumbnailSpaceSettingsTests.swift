@@ -44,10 +44,20 @@ private final class CacheApp {
     }
 
     func execute(_ sql: String) throws {
+        sqlite3_close(try connection(running: sql))
+    }
+
+    /// Locks the index, as another copy of chidori does, until the result is closed with
+    /// `sqlite3_close`.
+    func lockIndex() throws -> OpaquePointer? {
+        try connection(running: "BEGIN EXCLUSIVE")
+    }
+
+    private func connection(running sql: String) throws -> OpaquePointer? {
         var database: OpaquePointer?
         try #require(sqlite3_open(AppCacheLocation.cacheIndexURL(in: cache).path, &database) == SQLITE_OK)
-        defer { sqlite3_close(database) }
         try #require(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
+        return database
     }
 
     /// Makes a real thumbnail.
@@ -239,6 +249,52 @@ extension WindowTests {
         #expect(settings.texts.contains(message))
         #expect(announcements.said() == [message])
         #expect(app.model.thumbnailSpace == .used(7))
+    }
+
+    /// The cache must end up empty, and nothing else may be deleted for that.
+    @Test func emptyingTheCacheDeletesOnlyThumbnails() async throws {
+        let app = try await CacheApp()
+        defer { app.remove() }
+        for number in 1...3 { try await app.addThumbnail(Int64(number)) }
+        let manager = FileManager.default
+        let files = app.files().map { app.cache.appendingPathComponent("thumbs").appendingPathComponent($0) }
+        try #require(files.count == 3)
+        // The folder of the first one is a link now, and a folder is in the second one's place.
+        let outside = app.folder.appendingPathComponent("outside", isDirectory: true)
+        try manager.moveItem(at: files[0].deletingLastPathComponent(), to: outside)
+        try manager.createSymbolicLink(at: files[0].deletingLastPathComponent(), withDestinationURL: outside)
+        let inside = files[1].appendingPathComponent("inside.txt")
+        try manager.removeItem(at: files[1])
+        try manager.createDirectory(at: files[1], withIntermediateDirectories: false)
+        try Data("x".utf8).write(to: inside)
+
+        await app.model.emptyThumbnailCache()?.value
+
+        #expect(app.model.thumbnailCacheSettingsError == nil)
+        #expect(app.model.thumbnailSpace == .used(0))
+        #expect(manager.fileExists(atPath: outside.appendingPathComponent(files[0].lastPathComponent).path))
+        #expect(manager.fileExists(atPath: inside.path))
+        #expect(!manager.fileExists(atPath: files[2].path))
+    }
+
+    /// Another copy of chidori may be using it, which says nothing about the cache.
+    @Test func aLockedIndexKeepsTheLastNumber() async throws {
+        let app = try await CacheApp()
+        defer { app.remove() }
+        try app.addEntries(2, bytes: 100)
+        await app.model.refreshThumbnailSpace()
+        let lock = try app.lockIndex()
+        await app.model.refreshThumbnailSpace()
+        #expect(app.model.thumbnailSpace == .used(200))
+        await app.model.emptyThumbnailCache()?.value
+        sqlite3_close(lock)
+        #expect(app.model.thumbnailCacheSettingsError == .emptyingFailed)
+        #expect(app.model.thumbnailSpace == .used(200))
+        #expect(app.model.thumbnailCacheProblem == nil)
+
+        try app.execute("DELETE FROM thumbnail_cache WHERE item_id = 1")
+        await app.model.refreshThumbnailSpace()
+        #expect(app.model.thumbnailSpace == .used(100))
     }
 
     @Test func aLimitThatIsNoLongerOfferedIsShown() async throws {

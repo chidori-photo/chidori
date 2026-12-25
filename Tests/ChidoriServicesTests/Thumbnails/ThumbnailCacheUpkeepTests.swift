@@ -405,7 +405,10 @@ private func hasOnlyCountedFiles(_ fixture: CacheFixture) throws -> Bool {
         try await fixture.service.emptyCache()
     }
     #expect(try fixture.index.entry(for: stuck) != nil)
-    #expect(try await fixture.service.usedBytes() >= thumbnailBytes)
+    // The one before it in the same batch is gone, and nobody counts it anymore.
+    #expect(!fixture.store.contains(try key(for: fixture.cached[0])))
+    #expect(try hasOnlyCountedFiles(fixture))
+    #expect(try await fixture.service.usedBytes() == 2 * thumbnailBytes)
 }
 
 @Test func theServiceTellsWhenALowerLimitIsReached() async throws {

@@ -47,6 +47,13 @@ Feature: Recovering the thumbnail cache
     When chidori deletes old thumbnails
     Then the links, the files they lead to and the other files stay
 
+  @filesystem @ui
+  Scenario: Something else is in a thumbnail's place
+    Given a symbolic link or a folder is where the index expects a thumbnail or its folder
+    When chidori removes that thumbnail, because I empty the cache or it is over its limit
+    Then the folder, and whatever the link leads to, stay
+    And the thumbnail counts as removed, and the others are removed too
+
   @persistence @ui
   Scenario Outline: The cache can't be used
     Given <problem>

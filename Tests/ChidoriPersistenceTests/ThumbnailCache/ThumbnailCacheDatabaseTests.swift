@@ -188,13 +188,19 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
         try index.touch(keys: [keyA], at: -1)
     }
 
-    // A file that can't be deleted keeps every entry of the batch.
-    #expect(throws: (any Error).self) {
-        try index.remove(keys: [keyB, keyA]) { key in
+    // A file that can't be deleted ends the batch. Only the files before it are gone, and
+    // so are their entries.
+    var triedFiles: [ThumbnailKey] = []
+    #expect(throws: ThumbnailCacheError.storageFailure) {
+        try index.remove(keys: [keyB, keyA, keyMissing]) { key in
+            triedFiles.append(key)
             if key == keyA { throw ThumbnailCacheError.storageFailure }
         }
     }
-    #expect(try index.totalBytes() == 560)
+    #expect(triedFiles == [keyB, keyA])
+    #expect(try index.oldestEntries(limit: .max) == [touchedA])
+    #expect(try index.totalBytes() == 260)
+    try index.upsert(touchedB)
 
     var deletedFiles: [ThumbnailKey] = []
     try index.remove(keys: [keyA, keyMissing]) { deletedFiles.append($0) }
