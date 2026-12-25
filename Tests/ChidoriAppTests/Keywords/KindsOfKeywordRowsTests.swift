@@ -162,8 +162,9 @@ extension WindowTests {
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
     func aRecentKeywordThatAllPhotosHaveHasACheckMark(appearance: NSAppearance.Name) async throws {
         let model = try await makeModel()
-        // Each a little longer. Some have room on one line only if the mark doesn't keep its own.
-        let places = (0..<8).map { "Places > Coast > Lighthouse" + String(repeating: "i", count: $0) }
+        // Each a little longer, from one that surely has room on one line to one that hasn't.
+        // Some in between have it only if the mark doesn't keep its own.
+        let places = (0..<8).map { "Places > Coast > Lighthou" + String(repeating: "i", count: 2 * $0) }
         try model.select(["beach.jpg"])
         await model.addKeywords(places.joined(separator: ", "))
         try model.select(["beach.jpg", "sunset.jpg"])
@@ -182,8 +183,8 @@ extension WindowTests {
         let before = try await look()
         #expect(before.mark == 0)
         #expect(before.contrast >= 4.5)
-        #expect(try #require(before.heights.first) < 30, "one line is enough")
-        try #require(try #require(before.heights.last) > 30)
+        // Otherwise, the names don't show below whether the mark keeps its room.
+        try #require(before.heights.contains { $0 < 30 } && before.heights.contains { $0 > 30 })
         try model.select(["beach.jpg"])
         await model.readKeywords(of: model.itemsForKeywords)
         let after = try await look()

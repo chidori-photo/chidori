@@ -27,7 +27,7 @@ chidori's visual world is the category standard chosen through the standing exit
 ### Named Rules
 **The Short Motion Rule.** Motion takes at most 200 ms and slows toward its end; only a fading highlight may take longer. Leaving is faster than arriving. It never delays input: the next key or click ends it.
 
-**The Reduced Motion Rule.** With Reduce Motion, nothing slides, grows or turns. A short fade may take its place, and no information is lost. The only exception is the system's small spinner beside or in place of what is being loaded, saved or worked out: it turns all the same.
+**The Reduced Motion Rule.** With Reduce Motion, nothing slides, grows or turns. A short fade may take its place, and no information is lost. Two exceptions belong to macOS: the system's small spinner beside or in place of what is being loaded, saved or worked out turns all the same, and the rows of a panel's section or of a folder in the tree may slide when it is opened or closed.
 
 ## Colors
 Neutral graphite chrome with a single system-blue live state; photographs, the five named label colors and semantic state colors are the only color. Exact values, ramps and appearances are **[to be resolved during implementation]**.
