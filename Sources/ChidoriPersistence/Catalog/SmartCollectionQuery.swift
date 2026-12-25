@@ -210,14 +210,17 @@ struct SmartCollectionQuery {
     ///
     /// Many items share a folder. So this looks for the text once in the path of each
     /// folder, with the slash after it, and tests the filename only in the other folders.
+    /// `CASE` keeps that order. In an `OR` or `AND`, SQLite 3.54 tests what has no subquery
+    /// first, which would be the filename.
     private mutating func path(contains text: String) -> Condition {
-        let whole = "items.folder_id IN (SELECT id FROM \(folders { "instr(\($0), \(argument(text))) > 0" }))"
+        let wanted = argument(text)
+        let whole = "items.folder_id IN (SELECT id FROM \(folders { "instr(\($0), \(wanted)) > 0" }))"
         // Only a slash as a byte separates names, also if an accent follows it.
         let scalars = text.unicodeScalars
         guard let slash = scalars.lastIndex(of: "/") else {
             // Without a slash, the text is in one name.
             return Condition(
-                sql: "(\(whole) OR instr(items.canonical_name, \(argument(text))) > 0)", cost: 2, depth: 3,
+                sql: "(CASE WHEN \(whole) THEN 1 ELSE instr(items.canonical_name, \(wanted)) > 0 END)", cost: 2, depth: 3,
                 columns: ["folder_id", "canonical_name"])
         }
         // No slash comes after the filename.
@@ -225,11 +228,12 @@ struct SmartCollectionQuery {
         guard !start.isEmpty else { return Condition(sql: "(\(whole))", cost: 1, columns: ["folder_id"]) }
         // If the text reaches into the filename, its last slash is the one before the filename.
         let end = String(scalars[...slash])
-        let border = folders { "substr(\($0), -\(end.unicodeScalars.count)) = \(argument(end))" }
+        let wantedEnd = argument(end)
+        let border = folders { "substr(\($0), -\(end.unicodeScalars.count)) = \(wantedEnd)" }
         return Condition(sql: """
-            (\(whole) OR (items.folder_id IN (SELECT id FROM \(border))
-                AND substr(items.canonical_name, 1, \(start.unicodeScalars.count)) = \(argument(start))))
-            """, cost: 2, depth: 4, columns: ["folder_id", "canonical_name"])
+            (CASE WHEN \(whole) THEN 1 WHEN items.folder_id IN (SELECT id FROM \(border))
+                THEN substr(items.canonical_name, 1, \(start.unicodeScalars.count)) = \(argument(start)) ELSE 0 END)
+            """, cost: 2, depth: 3, columns: ["folder_id", "canonical_name"])
     }
 
     /// Adds a list of the folders for which `condition` is true, and returns its name.
