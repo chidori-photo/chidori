@@ -153,6 +153,8 @@ Undo of color labels and keywords of photos is built, also in the window ([#249]
 - if its label isn't the one that the step set, or a match has brought it a label since;
 - for each keyword that a match has brought since, also if the photo had it already. The step's other keywords are still taken away, and the photo counts as left out once.
 
+**`UndoRule` in the domain decides which photos are left out, and why,** for labels and keywords alike ([#486](https://github.com/chidori-photo/chidori/issues/486)). The catalog reads the photos with one query, asks it and writes the answer, all in one transaction. So the rule has tests of its own, and the fake catalog of the tests can't have another one.
+
 The catalog remembers in memory what matches brought (`MatchHistory`), and numbers them. Each change keeps the number of the last match before it, so undo and redo can tell what came later. A change after the match is undone as usual, also if it takes away and gives back the same keyword. It needs no table, because it is only of use to steps that are in memory too. It is written down when the match has been saved, before anything else can be written. A match that fails counts for nothing.
 
 **A deleted keyword always comes back,** with its old ID, its place and its photos. SQLite never gives an ID out again (`AUTOINCREMENT`), so it is free, and earlier steps that name it still work.

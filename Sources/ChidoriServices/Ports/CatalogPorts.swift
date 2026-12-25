@@ -517,7 +517,8 @@ public protocol CatalogWriter: Sendable {
     /// Deletes a keyword, all that are nested in it, and all their links, in one
     /// transaction. Returns every photo that had any of them, also missing ones.
     func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange
-    /// Gives photos back what they had before a change, in one transaction.
+    /// Gives photos back what they had before a change, in one transaction. `UndoRule` decides
+    /// which ones are left out.
     ///
     /// A photo whose item is gone, or has a file with another size or modification time
     /// (`ChangedPhoto.hasSameFile`), is left out and counted. Its place doesn't matter.
