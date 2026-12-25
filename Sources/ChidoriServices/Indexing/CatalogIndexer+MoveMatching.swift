@@ -339,9 +339,13 @@ extension CatalogIndexer {
         sizes: inout MatchingSizes
     ) async throws -> Set<ContentFingerprint> {
         var twinIDs: Set<Int64> = []
-        for batch in batches(of: missingIDs, size: batchSize) where twinIDs.count < Self.maxTwinsToRead {
+        for batch in batches(of: missingIDs, size: batchSize) where twinIDs.count <= Self.maxTwinsToRead {
             try await giveWay(run)
-            twinIDs.formUnion(try store.presentTwinIDs(ofMissingItems: batch, limit: Self.maxTwinsToRead))
+            // One more, to know whether some are left out.
+            twinIDs.formUnion(try store.presentTwinIDs(ofMissingItems: batch, limit: Self.maxTwinsToRead + 1))
+        }
+        if twinIDs.count > Self.maxTwinsToRead {
+            rescan.hasLeftOutTwins = true
         }
         var found: Set<ContentFingerprint> = []
         // Sorted, so that which ones are left out doesn't depend on the order of a set.

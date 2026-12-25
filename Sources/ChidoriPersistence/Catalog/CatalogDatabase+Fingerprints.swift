@@ -27,11 +27,11 @@ extension CatalogDatabase {
             ) THEN quick_hash IS NULL OR unread_change IS NOT NULL END
         """
 
-    public func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64], areMissing: Bool) throws -> [Int64] {
+    public func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
         do {
             let folders = try Self.json(folderIDs)
             return try dbQueue.read { db in
-                try Int64.fetchAll(db, sql: Self.annotatedItemsWithFingerprintSQL, arguments: [folders, areMissing])
+                try Int64.fetchAll(db, sql: Self.annotatedItemsWithFingerprintSQL, arguments: [folders])
             }
         } catch {
             throw CatalogError.storageFailure
@@ -41,7 +41,7 @@ extension CatalogDatabase {
     /// Like `annotatedItemsToReadSQL`.
     static let annotatedItemsWithFingerprintSQL = """
         SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
-        WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = ?
+        WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 0
             AND CASE WHEN color_label IS NOT NULL OR EXISTS (
                 SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
             ) THEN quick_hash IS NOT NULL END
@@ -62,6 +62,27 @@ extension CatalogDatabase {
     static func hasTwin(_ db: Database, _ item: MediaItem) throws -> Bool {
         try Int64.fetchOne(db, sql: itemsWithTwinsSQL, arguments: [json([item.id]), false]) != nil
     }
+
+    public func missingItemIDsToFollow(inFolders folderIDs: [Int64]) throws -> [Int64] {
+        do {
+            let folders = try Self.json(folderIDs)
+            return try dbQueue.read { try Int64.fetchAll($0, sql: Self.missingItemsToFollowSQL, arguments: [folders]) }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Like `annotatedItemsToReadSQL`. Those that were missing during a whole rescan were
+    /// followed by it, and so were those without a time, from before it was saved.
+    static let missingItemsToFollowSQL = """
+        SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
+        WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 1
+            AND CASE WHEN color_label IS NOT NULL OR EXISTS (
+                SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
+            ) THEN quick_hash IS NOT NULL
+                AND missing_since > (SELECT ifnull(max(last_full_rescan_at), -1) FROM volumes)
+            END
+        """
 
     public func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64] {
         do {

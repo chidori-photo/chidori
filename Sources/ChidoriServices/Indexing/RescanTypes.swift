@@ -75,6 +75,8 @@ public struct ScheduledRescan: Sendable {
 
     /// Whether it used up its limit, so that only matching is left to do.
     public internal(set) var hasReachedLimit = false
+    /// Whether matching found more twins of photos that went missing than it may read at once.
+    var hasLeftOutTwins = false
     /// Whether it has matched what earlier rescans left over.
     var hasMatchedLeftovers = false
     /// The missing folders it has looked for already.

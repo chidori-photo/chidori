@@ -14,7 +14,13 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     var nextFolderID: Int64 = 2
     var jobs: [Int64: IndexJob] = [:]
     var nextJobID: Int64 = 1
-    var storedMediaItems: [Int64: MediaItem] = [:]
+    var storedMediaItems: [Int64: MediaItem] = [:] {
+        didSet {
+            followedMissingIDs = followedMissingIDs.filter { storedMediaItems[$0]?.isMissing == true }
+        }
+    }
+    /// The items that were missing when the last complete scheduled rescan ended, and still are.
+    var followedMissingIDs: Set<Int64> = []
     var nextMediaItemID: Int64 = 1
     var storedKeywords: [Int64: Keyword] = [:]
     var nextKeywordID: Int64 = 1

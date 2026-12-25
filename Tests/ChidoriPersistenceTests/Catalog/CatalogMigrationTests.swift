@@ -18,7 +18,9 @@ private let changedSinceRelease4 = rememberedPhoto.union(["random_key"]).union(u
 private let unusedSeed: Set = ["shuffle_seed"]
 
 /// What migration 11 adds. `aCatalogOfRelease0_1_12KeepsEverything` checks that all of it is empty.
-private let addedForTwins: Set = ["unread_change", "given_annotations"]
+private let addedForTwins: Set = [
+    "unread_change", "given_annotations", "missing_since", "last_full_rescan_at",
+]
 
 /// Every row of the tables that hold the library, as text, and the highest ID
 /// that each table ever gave out. Columns that a migration changes are left out.

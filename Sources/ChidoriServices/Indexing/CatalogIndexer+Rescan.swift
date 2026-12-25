@@ -203,9 +203,11 @@ extension CatalogIndexer {
         guard !rescan.isOnlyForNewPhotos else {
             return
         }
+        let isComplete = try await isComplete(rescan, run: run)
         try currentWriter(for: run).recordScheduledRescan(
             volumeID: connection.volume.id,
-            at: clock.nowMilliseconds()
+            at: clock.nowMilliseconds(),
+            isComplete: isComplete
         )
     }
 

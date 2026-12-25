@@ -164,7 +164,7 @@ private func addTwins(_ path: String) throws {
             UPDATE media_items SET (file_size, modified_at) =
                 (SELECT file_size, modified_at FROM media_items AS other WHERE other.id = media_items.id - 1)
             WHERE id % 500 = 0 AND EXISTS (SELECT 1 FROM media_items AS other WHERE other.id = media_items.id - 1);
-            UPDATE media_items SET is_missing = 1 WHERE id % 500 = 0 AND id <= 500000;
+            UPDATE media_items SET is_missing = 1, missing_since = 1 WHERE id % 500 = 0 AND id <= 500000;
             """)
     }
     try queue.close()
@@ -180,18 +180,18 @@ private func findTwins(_ catalog: CatalogDatabase) throws -> (steps: [Double], l
         defer { steps.append((clock.now - start) / .milliseconds(1)) }
         return try body()
     }
-    func labeled(areMissing: Bool) throws -> [[Int64]] {
+    func batches(_ read: ([Int64]) throws -> [Int64]) throws -> [[Int64]] {
         var ids: [Int64] = []
         for start in stride(from: 1, through: folderCount, by: 50) {
             let folders = (start..<start + 50).map(Int64.init)
-            ids += try step { try catalog.annotatedItemIDsWithFingerprint(inFolders: folders, areMissing: areMissing) }
+            ids += try step { try read(folders) }
         }
         return stride(from: 0, to: ids.count, by: 2_000).map { Array(ids[$0..<min($0 + 2_000, ids.count)]) }
     }
     var toRead: Set<Int64> = []
-    let present = try labeled(areMissing: false)
+    let present = try batches(catalog.annotatedItemIDsWithFingerprint)
     for batch in present { toRead.formUnion(try step { try catalog.itemIDsWithTwins(among: batch, includingCopies: false) }) }
-    let missing = try labeled(areMissing: true)
+    let missing = try batches(catalog.missingItemIDsToFollow)
     for batch in missing {
         toRead.formUnion(try step { try catalog.presentTwinIDs(ofMissingItems: batch, limit: .max) })
     }

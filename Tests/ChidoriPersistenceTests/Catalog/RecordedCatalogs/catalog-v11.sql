@@ -5,7 +5,7 @@ CREATE TABLE volumes (
     identity_key TEXT NOT NULL COLLATE NOCASE UNIQUE
         CHECK (length(identity_key) > 0),
     kind TEXT NOT NULL CHECK (kind IN ('network', 'local')),
-    last_rescan_at INTEGER,
+    last_rescan_at INTEGER, last_full_rescan_at INTEGER,
     CHECK (
         (kind = 'network' AND instr(identity_key, '/') > 0)
         OR (kind = 'local' AND instr(identity_key, '/') = 0)
@@ -86,7 +86,8 @@ CREATE TABLE media_items (
     OR color_label IN ('red', 'yellow', 'green', 'blue', 'purple')
 ), unread_change INTEGER
     CHECK (unread_change IS NULL OR is_missing = 0), given_annotations TEXT
-    CHECK ((given_annotations IS NULL) = (unread_change IS NULL)),
+    CHECK ((given_annotations IS NULL) = (unread_change IS NULL)), missing_since INTEGER
+    CHECK (missing_since IS NULL OR is_missing = 1),
     CHECK (kind <> 'photo' OR (duration_ms IS NULL AND codec IS NULL)),
     CHECK (kind <> 'video' OR orientation IS NULL),
     CHECK (kind <> 'unsupported' OR (

@@ -167,7 +167,7 @@ extension CatalogDatabase {
                     }
                 }
                 if now.isAnnotated {
-                    try Self.markMediaItemsMissing(db, ids: [now.id])
+                    try markMediaItemsMissing(db, ids: [now.id])
                 } else {
                     try db.execute(sql: "DELETE FROM media_items WHERE id = ?", arguments: [now.id])
                 }
@@ -212,7 +212,7 @@ extension CatalogDatabase {
             )
             return item.id
         }
-        try Self.markMediaItemsMissing(db, ids: [item.id])
+        try markMediaItemsMissing(db, ids: [item.id])
         let newID = try insertNewItem(db, inPlaceOf: item, draft)
         try db.execute(
             sql: "UPDATE media_items SET color_label = ? WHERE id = ?", arguments: [inFile.label?.rawValue, newID]

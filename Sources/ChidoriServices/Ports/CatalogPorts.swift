@@ -93,8 +93,14 @@ public protocol CatalogStore: Sendable {
     /// (`MediaItem.unreadChange`).
     func annotatedItemIDsToRead(inFolders folderIDs: [Int64]) throws -> [Int64]
     /// Returns the IDs of the items with a label or keywords and a fingerprint directly in
-    /// these folders: those that are missing, or those that aren't.
-    func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64], areMissing: Bool) throws -> [Int64]
+    /// these folders that aren't missing.
+    func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
+    /// Returns the IDs of the missing items with a label or keywords and a fingerprint directly
+    /// in these folders, whose photos may be in the places of twins: those that went missing
+    /// after the last complete scheduled rescan ended (`recordScheduledRescan`).
+    ///
+    /// Items that went missing before the catalog saved when are left out.
+    func missingItemIDsToFollow(inFolders folderIDs: [Int64]) throws -> [Int64]
     /// Returns which of these items have a twin: another item, missing or not, with the same
     /// size and, to the second, the same modification time. An item with the same fingerprint
     /// counts only if `includingCopies` is true.
@@ -218,10 +224,18 @@ public extension CatalogStore {
             .map(\.id)
     }
 
-    func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64], areMissing: Bool) throws -> [Int64] {
+    func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
         try folderIDs
             .flatMap { try mediaItems(inFolder: $0) }
-            .filter { $0.isMissing == areMissing && $0.isAnnotated && $0.contentFingerprint != nil }
+            .filter { !$0.isMissing && $0.isAnnotated && $0.contentFingerprint != nil }
+            .map(\.id)
+    }
+
+    /// Default for lightweight fakes and test stores, which don't know when an item went missing.
+    func missingItemIDsToFollow(inFolders folderIDs: [Int64]) throws -> [Int64] {
+        try folderIDs
+            .flatMap { try mediaItems(inFolder: $0) }
+            .filter { $0.isMissing && $0.isAnnotated && $0.contentFingerprint != nil }
             .map(\.id)
     }
 
@@ -438,7 +452,10 @@ public protocol CatalogWriter: Sendable {
     /// indexed. Other states are refused with `CatalogError.invalidIndexTransition`.
     func recordFolderCheck(folderID: Int64, checkedAt: Int64) throws -> Folder
     /// Saves when the last scheduled rescan finished or reached its hashing limit.
-    func recordScheduledRescan(volumeID: Int64, at time: Int64) throws
+    ///
+    /// `isComplete` says that it read everything it wanted to. Then nobody has to look for the
+    /// items that are missing by now anymore (`missingItemIDsToFollow`).
+    func recordScheduledRescan(volumeID: Int64, at time: Int64, isComplete: Bool) throws
     /// Records why an `indexing` folder couldn't be read, and applies the stop
     /// rule to it and to every folder inside it that is still `indexing`.
     /// Returns the IDs of those folders inside it.

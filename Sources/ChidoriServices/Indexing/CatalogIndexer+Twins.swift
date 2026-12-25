@@ -12,8 +12,8 @@ extension CatalogIndexer {
     /// changed, unless it has done so already:
     ///
     /// - those in `folders` with a label or keywords that have a twin;
-    /// - the twins of missing photos with a label or keywords. Such a photo may be in the
-    ///   place of one of them.
+    /// - the twins of photos with a label or keywords that went missing since the last complete
+    ///   check. Such a photo may be in the place of one of them.
     ///
     /// Nothing is read from the NAS here. Each photo is read with its folder, so the folders
     /// checked longest ago come first, also after quitting.
@@ -27,12 +27,12 @@ extension CatalogIndexer {
             return
         }
         var toRead: Set<Int64> = []
-        let present = try await annotatedItemIDs(in: folders.map(\.id), areMissing: false, run: run)
+        let present = try await itemIDs(in: folders.map(\.id), run: run, store.annotatedItemIDsWithFingerprint)
         for batch in batches(of: present, size: Self.twinSearchSize) {
             try await giveWay(run)
             toRead.formUnion(try store.itemIDsWithTwins(among: batch, includingCopies: false))
         }
-        let missing = try await annotatedItemIDs(in: folderIDs, areMissing: true, run: run)
+        let missing = try await itemIDs(in: folderIDs, run: run, store.missingItemIDsToFollow)
         for batch in batches(of: missing, size: Self.twinSearchSize) {
             try await giveWay(run)
             toRead.formUnion(try store.presentTwinIDs(ofMissingItems: batch, limit: .max))
@@ -48,20 +48,28 @@ extension CatalogIndexer {
         guard let twins = rescan.twins else {
             return []
         }
-        return try await annotatedItemIDs(in: twins.folderIDs, areMissing: true, run: run)
+        return try await itemIDs(in: twins.folderIDs, run: run, store.missingItemIDsToFollow)
             .filter { !twins.followedIDs.contains($0) }
     }
 
-    private func annotatedItemIDs(
-        in folderIDs: [Int64], areMissing: Bool, run: RunToken
+    /// Whether this check has read everything it wanted to, so that no later one has to look
+    /// for the photos that are missing by now.
+    func isComplete(_ rescan: ScheduledRescan, run: RunToken) async throws -> Bool {
+        guard !rescan.hasReachedLimit, !rescan.hasLeftOutTwins else {
+            return false
+        }
+        // Matching can still notice that a photo has left.
+        return try await itemsToFollow(rescan, run: run).isEmpty
+    }
+
+    private func itemIDs(
+        in folderIDs: [Int64], run: RunToken, _ read: ([Int64]) throws -> [Int64]
     ) async throws -> [Int64] {
         var ids: [Int64] = []
         // As many folders at once as in `fingerprintAnnotatedItems`.
         for start in stride(from: 0, to: folderIDs.count, by: 50) {
             try await giveWay(run)
-            ids += try store.annotatedItemIDsWithFingerprint(
-                inFolders: Array(folderIDs[start..<min(start + 50, folderIDs.count)]), areMissing: areMissing
-            )
+            ids += try read(Array(folderIDs[start..<min(start + 50, folderIDs.count)]))
         }
         return ids
     }

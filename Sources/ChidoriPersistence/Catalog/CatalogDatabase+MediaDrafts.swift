@@ -235,7 +235,7 @@ extension CatalogDatabase {
                 }
                 if let present = sameName.first(where: { !$0.isMissing }), present != owner {
                     if present.isAnnotated {
-                        try Self.markMediaItemsMissing(db, ids: [present.itemID])
+                        try markMediaItemsMissing(db, ids: [present.itemID])
                     } else {
                         try db.execute(sql: "DELETE FROM media_items WHERE id = ?", arguments: [present.itemID])
                     }
@@ -245,7 +245,7 @@ extension CatalogDatabase {
                     continue
                 }
                 try db.execute(
-                    sql: "UPDATE media_items SET is_missing = 0, modified_at = ? WHERE id = ?",
+                    sql: "UPDATE media_items SET \(Self.isPresentAgainSQL), modified_at = ? WHERE id = ?",
                     arguments: [draft.modifiedAt, owner.itemID]
                 )
             }

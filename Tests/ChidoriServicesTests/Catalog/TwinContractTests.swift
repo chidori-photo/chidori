@@ -128,10 +128,69 @@ func labeledItemsWithAFingerprintAreFoundByFolder(kind: CatalogKind) throws {
     _ = try twins.catalog.addKeywords([rome], to: [item])
 
     let ids = twins.folders.map(\.id)
-    func found(_ folders: [Int64], areMissing: Bool) throws -> [Int64] {
-        try twins.catalog.annotatedItemIDsWithFingerprint(inFolders: folders, areMissing: areMissing).sorted()
+    func found(_ folders: [Int64]) throws -> [Int64] {
+        try twins.catalog.annotatedItemIDsWithFingerprint(inFolders: folders).sorted()
     }
-    #expect(try found([ids[0]], areMissing: false) == [present, keyword])
-    #expect(try found(ids, areMissing: false) == [present, elsewhere, keyword])
-    #expect(try found(ids, areMissing: true) == [missing])
+    #expect(try found([ids[0]]) == [present, keyword])
+    #expect(try found(ids) == [present, elsewhere, keyword])
+    #expect(try twins.catalog.missingItemIDsToFollow(inFolders: ids) == [missing])
+    #expect(try twins.catalog.missingItemIDsToFollow(inFolders: [ids[1]]).isEmpty)
+}
+
+/// Every way in which an item can go missing or come back.
+@Test(arguments: CatalogKind.allCases)
+func aMissingItemIsFollowedUntilOneCompleteRescanEnded(kind: CatalogKind) throws {
+    let twins = try Twins(kind)
+    let catalog = twins.catalog
+    let folder = twins.folders[0]
+    let id = try twins.add("a.jpg", hash: "a", label: .red)
+    func toFollow() throws -> [Int64] { try catalog.missingItemIDsToFollow(inFolders: twins.folders.map(\.id)) }
+    func rescan(isComplete: Bool = true) throws {
+        try catalog.recordScheduledRescan(volumeID: folder.volumeID, at: 5, isComplete: isComplete)
+    }
+    func item() throws -> MediaItem { try #require(try catalog.mediaItems(ids: [id]).first) }
+    func draft(_ hash: Character) throws -> MediaItemDraft {
+        try MediaItemDraft(
+            volumeID: folder.volumeID, folderID: folder.id, kind: .photo, path: try item().path,
+            metadata: .photo(try PhotoMetadata(width: 10, height: 10)), fileSize: 100, modifiedAt: 1_000,
+            dateAdded: 1_000, contentFingerprint: try fingerprint(hash)
+        )
+    }
+    #expect(try toFollow().isEmpty)
+    let ways: [() throws -> Void] = [
+        { try catalog.markMediaItemsMissing(ids: [id]) },
+        { _ = try catalog.applyRenameMoveAdoptions(markingMissingIDs: [id], adoptions: []) },
+        { _ = try catalog.markFolderMissing(folderID: folder.id) },
+        { try catalog.upsertMediaItems([draft("b")]) },
+        { _ = try catalog.replacePhoto(of: item(), with: draft("b")) },
+    ]
+    for (number, leave) in ways.enumerated() {
+        try leave()
+        #expect(try toFollow() == [id], "way \(number)")
+        try rescan(isComplete: false)
+        #expect(try toFollow() == [id])
+        try rescan()
+        #expect(try toFollow().isEmpty)
+        // It was missing before, so nothing has changed.
+        try catalog.markMediaItemsMissing(ids: [id])
+        #expect(try toFollow().isEmpty)
+
+        if number == 2 {
+            _ = try catalog.upsertFolder(
+                volumeID: folder.volumeID, parentID: folder.parentID, path: folder.path, indexState: .indexing
+            )
+        }
+        for other in try catalog.mediaItems(inFolder: folder.id) where other.id != id && !other.isMissing {
+            try catalog.markMediaItemsMissing(ids: [other.id])
+        }
+        // Back in its place, or found by matching.
+        if number.isMultiple(of: 2) {
+            try catalog.upsertMediaItems([draft("a")])
+        } else {
+            let missing = try item()
+            _ = try catalog.adoptMissingMediaItem(try #require(missing.withAnnotations(of: nil).takingOver(missing)))
+        }
+        #expect(try !item().isMissing)
+        #expect(try toFollow().isEmpty)
+    }
 }
