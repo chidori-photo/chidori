@@ -187,7 +187,8 @@ func anotherOrderGoesToTheActivePhotoOrStaysAsFarDown(layout: ThumbnailGridViewL
 @Test(arguments: both)
 func aNewViewGoesToTheActivePhotoOrStartsAtTheStart(layout: ThumbnailGridViewLayout) {
     var view = PretendView(layout: layout, order: [])
-    let opened = PlaceChange(photos: .newView, isAnotherSize: true, activePhoto: .user)
+    // Also if the user didn't choose that photo.
+    let opened = PlaceChange(photos: .newView, isAnotherSize: true, activePhoto: .app)
     #expect(view.place(after: opened, order: hundred) == .stay)
     #expect(view.place(after: opened, order: hundred, activeID: 60) == .show(59))
     view.isReturning = true

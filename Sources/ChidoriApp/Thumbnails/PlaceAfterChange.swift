@@ -2,14 +2,14 @@ import Foundation
 
 /// Why the grid and the filmstrip get other photos, or the same ones in another order. If
 /// several come at once, the last of these counts.
-enum PhotosCause: Comparable, CaseIterable, Sendable {
+enum PhotosCause: Comparable, Sendable {
     /// A refresh, indexing or a check found new photos, or doesn't find some anymore.
     case refresh
     /// The photos of subfolders come or go. The user has asked for that and waits for it.
     case subfolders
     /// The user chose another order.
     case order
-    /// The view itself is new: a folder opened, or the filmstrip is shown again.
+    /// The view itself is new: a folder opened, or the grid or the filmstrip is shown again.
     case newView
 }
 
