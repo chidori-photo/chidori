@@ -102,21 +102,15 @@ extension AppModel {
 
     /// Checks the folder shown at launch like one that the user opens.
     ///
-    /// Unlike opening one, this waits for a check of all folders that is running, because
-    /// that one lists the folder too. If the volume isn't there, it does nothing: the
-    /// rescan would only mark the folder stale.
+    /// But if the volume isn't there, it does nothing: the rescan would only mark the
+    /// folder stale.
     func checkFolderShownAtLaunch(using environment: AppEnvironment) async {
-        guard let folder = folderContents?.folder, folder.indexState == .indexed, let changeChecks else {
-            return
-        }
-        // Before the first `await`, during which the user may open a folder.
-        let generation = selectionGeneration
-        guard await !changeChecks.hasChecked(folder.id),
+        guard let folder = folderContents?.folder, folder.indexState == .indexed,
               // `currentSnapshot` can be from before a long wait for the first photos.
               (try? await environment.getVolumeStatus.execute())?.availability == .available else {
             return
         }
-        await rescanFolderOnOpen(folder.id, using: environment, launchGeneration: generation)
+        await rescanFolderOnOpen(folder.id, using: environment)
     }
 
     /// Rescans one indexed folder after it is opened, without hashing, and
@@ -125,27 +119,18 @@ extension AppModel {
     /// If another rescan is already running, the newest folder request is
     /// remembered and handled when that rescan finishes. Afterwards, new
     /// folders inside chosen ones are indexed, without waiting for that.
-    /// - Parameter launchGeneration: Only for the folder shown at launch: the
-    ///   `selectionGeneration` then. If the user has opened a folder since, also the same
-    ///   one, that is checked instead.
-    func rescanFolderOnOpen(
-        _ folderID: Int64, using environment: AppEnvironment, launchGeneration: Int? = nil
-    ) async {
+    func rescanFolderOnOpen(_ folderID: Int64, using environment: AppEnvironment) async {
         guard canRescanOpenedFolder else {
             return
         }
         let hasRescanned = await changeChecks?.during(.openedFolder) {
             // An index job may have started, or the user opened another folder.
-            guard canRescanOpenedFolder, selectedFolderID == folderID,
-                  launchGeneration == nil || launchGeneration == selectionGeneration else {
+            guard canRescanOpenedFolder, selectedFolderID == folderID else {
                 return false
             }
             if isRescanning {
                 pendingFolderOpenRescanID = folderID
                 return false
-            }
-            if launchGeneration != nil {
-                folderBeingCheckedAtLaunch = folderID
             }
             await rescanOpenedFolders(from: folderID, using: environment)
             return true
@@ -196,7 +181,6 @@ extension AppModel {
                 // error is not mistaken for already-recovered availability.
                 rescanError = mappedError
             }
-            folderBeingCheckedAtLaunch = nil
             if cancelled {
                 break
             }

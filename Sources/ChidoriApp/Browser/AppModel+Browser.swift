@@ -77,7 +77,6 @@ extension AppModel {
             return
         }
         selectionGeneration += 1
-        let isBeingChecked = folderBeingCheckedAtLaunch == folderID
         labelError = nil
         keywordError = nil
         keywordNotice = nil
@@ -89,18 +88,16 @@ extension AppModel {
         selectedFolderID = folderID
         let turnsOnSubfolders = pendingOrder?.turnsOnSubfolders == true
         if await showOrder(of: folderID, requestedChoice, turnsOnSubfolders: turnsOnSubfolders) {
-            await finishOpening(using: environment, isBeingChecked: isBeingChecked)
+            await finishOpening(using: environment)
         }
     }
 
     /// Brings a folder up to date that has just opened.
-    /// - Parameter isBeingChecked: Whether it was being checked for changes already when
-    ///   the user opened it.
-    func finishOpening(using environment: AppEnvironment, isBeingChecked: Bool = false) async {
+    func finishOpening(using environment: AppEnvironment) async {
         browserError = nil
         // At launch, this may be the first folder that could be read.
         await finishLaunch(using: environment)
-        if !isBeingChecked, checkedSelectionGeneration != selectionGeneration,
+        if checkedSelectionGeneration != selectionGeneration,
            let folder = folderContents?.folder, folder.indexState == .indexed {
             checkedSelectionGeneration = selectionGeneration
             await rescanFolderOnOpen(folder.id, using: environment)

@@ -109,23 +109,23 @@ Feature: Rescan a folder when it is opened
     And its subfolders aren't
 
   @ui
-  Scenario: Opening the folder that is being checked at launch
-    Given chidori has just opened and checks the folder it shows
-    When I open that folder again
-    Then it isn't checked a second time
-    But if I open it later, it is checked again
-
-  @ui
-  Scenario Outline: Opening a folder before the one shown at launch is checked
+  Scenario: Opening another folder before the one shown at launch is checked
     Given chidori has just opened and hasn't checked the folder it shows yet
-    When I open <folder>
-    Then <folder> is checked once
+    When I open another folder
+    Then that folder is checked once
     And no other folder is
 
+  @ui
+  Scenario Outline: Another folder doesn't open before the one shown at launch is checked
+    Given chidori has just opened and hasn't checked the folder it shows yet
+    When I open another folder, but <it doesn't open>
+    Then the folder from before is shown again
+    And it is checked
+
     Examples:
-      | folder         |
-      | that folder    |
-      | another folder |
+      | it doesn't open  |
+      | it can't be read |
+      | I cancel that    |
 
   @ui
   Scenario: Choosing another sort order while the first folder loads
@@ -138,8 +138,7 @@ Feature: Rescan a folder when it is opened
     Given the first folder couldn't be read when chidori opened
     And a check of all folders is running
     When the first folder can be read
-    Then that check covers the folder, and it isn't checked a second time
-    But if the check ends before it reached the folder, the folder is checked then
+    Then the new photos in it appear while that check is still running
 
   @ui
   Scenario Outline: The volume isn't there when the first folder is to be checked

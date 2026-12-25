@@ -108,71 +108,77 @@ struct AppLaunchFolderCheckTests {
         #expect(try !browser.hasNewPhoto(in: browser.day))
     }
 
-    @Test func openingTheFolderThatIsBeingCheckedDoesNotCheckItTwice() async throws {
-        let browser = try await ShuffledBrowser(order: .filename)
-        defer { browser.remove() }
-        browser.addNewPhoto(toFolderAt: tripPath)
-        let gate = ReadGate()
-        defer { gate.release() }
-        let launch = try await browser.relaunchUntilChecking(gate)
-        let model = browser.model
-
-        let opening = Task.immediate { await model.selectFolder(browser.trip.id) }
-        gate.release()
-        await opening.value
-        await launch.value
-        #expect(browser.fileSystem.listedPaths == [tripPath])
-        #expect(try browser.showsNewPhoto)
-
-        await model.selectFolder(browser.trip.id)
-        #expect(browser.fileSystem.listedPaths == [tripPath, tripPath])
-    }
-
-    @Test(arguments: [false, true])
-    func aFolderOpenedBeforeTheCheckStartsIsCheckedInstead(isAnother: Bool) async throws {
+    @Test func anotherFolderOpenedBeforeTheCheckStartsIsCheckedInstead() async throws {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
         try await browser.relaunch()
         browser.fileSystem.resetCalls()
         let model = browser.model
-        let folder = isAnother ? browser.other : browser.trip
 
         // `Task.immediate` runs each one until it first waits, so the check hasn't
         // started when the user opens a folder.
         let check = Task.immediate { await model.checkFolderShownAtLaunch(using: browser.environment) }
-        let opening = Task.immediate { await model.selectFolder(folder.id) }
+        let opening = Task.immediate { await model.selectFolder(browser.other.id) }
         await check.value
         await opening.value
 
-        #expect(browser.fileSystem.listedPaths == ["/Volumes/Test/\(folder.path.displayPath)"])
+        #expect(browser.fileSystem.listedPaths == ["\(ShuffledBrowser.library)/Other"])
     }
 
-    /// As above, but the check gets its turn while the opened folder is being listed.
-    @Test func aLateCheckDoesNotListTheOpenedFolderAgain() async throws {
+    /// Then the launch ends before any folder is shown, and has nothing to check.
+    @Test func anotherFolderOpenedWhileTheFirstOneLoadsIsChecked() async throws {
+        let browser = try await ShuffledBrowser()
+        defer { browser.remove() }
+        try browser.quit(progressDelay: .milliseconds(1))
+        browser.fileSystem.resetCalls()
+        let launch = try await browser.startHeld { await $0.start() }
+        let model = browser.model
+        await waitUntil { model.orderProgress != nil }
+
+        let opening = Task.immediate { await model.selectFolder(browser.other.id) }
+        await launch.value
+        #expect(model.folderContents == nil && model.isBrowserStateReady)
+        browser.catalog.release()
+        await opening.value
+
+        #expect(browser.fileSystem.listedPaths == ["\(ShuffledBrowser.library)/Other"])
+    }
+
+    @Test(arguments: [false, true])
+    func theFolderIsCheckedIfAnotherOneDoesNotOpenBefore(isCanceled: Bool) async throws {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
         try await browser.relaunch()
+        browser.addNewPhoto(toFolderAt: tripPath)
         browser.fileSystem.resetCalls()
         let model = browser.model
-        let gates = (page: ReadGate(), volume: ReadGate(), listing: ReadGate())
-        defer { [gates.page, gates.volume, gates.listing].forEach { $0.release() } }
-        browser.pages.afterNextItemIDsRead { gates.page.pass() }
-        browser.fileSystem.setBeforeListing { _ in gates.listing.pass() }
+        let gates = (volume: ReadGate(), page: ReadGate())
+        defer { [gates.volume, gates.page].forEach { $0.release() } }
         browser.mount.setBeforeLookup { gates.volume.pass() }
-
         let check = Task.immediate { await model.checkFolderShownAtLaunch(using: browser.environment) }
-        let opening = Task.immediate { await model.selectFolder(browser.trip.id) }
-        await waitUntil { gates.volume.didEnter && gates.page.didEnter }
+        await waitUntil { gates.volume.didEnter }
         // Only the check waits for the volume now.
         browser.mount.setBeforeLookup(nil)
-        gates.page.release()
-        await waitUntil { gates.listing.didEnter }
+
+        if isCanceled {
+            browser.pages.afterNextItemIDsRead { gates.page.pass() }
+            let opening = Task { await model.selectFolder(browser.other.id) }
+            await waitUntil { gates.page.didEnter }
+            await model.cancelOrder()
+            gates.page.release()
+            await opening.value
+        } else {
+            browser.pages.failNextOrderRead()
+            await model.selectFolder(browser.other.id)
+        }
+        #expect(model.browserError == (isCanceled ? nil : .loadFailed))
+        #expect(model.selectedFolderID == browser.trip.id)
+        #expect(browser.fileSystem.listedPaths.isEmpty)
+
         gates.volume.release()
         await check.value
-        gates.listing.release()
-        await opening.value
-
         #expect(browser.fileSystem.listedPaths == [tripPath])
+        #expect(try browser.showsNewPhoto)
     }
 
     @Test func anotherSortOrderWhileTheFirstFolderLoadsChecksItOnce() async throws {
@@ -220,9 +226,7 @@ struct AppLaunchFolderCheckTests {
         #expect(browser.fileSystem.listedPaths.isEmpty)
     }
 
-    /// - Parameter isStopped: Whether the user stops it before it reaches the folder.
-    @Test(arguments: [false, true])
-    func aRunningCheckOfAllFoldersCoversTheFolder(isStopped: Bool) async throws {
+    @Test func aFolderThatAppearsDuringACheckOfAllFoldersIsCheckedAtOnce() async throws {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
         browser.addNewPhoto(toFolderAt: tripPath)
@@ -233,7 +237,7 @@ struct AppLaunchFolderCheckTests {
         try #require(model.browserError == .loadFailed)
         browser.fileSystem.resetCalls()
 
-        // The root folder comes first.
+        // The root folder comes first, and the check doesn't get past it.
         let gate = ReadGate()
         defer { gate.release() }
         browser.fileSystem.setBeforeListing { if $0 == ShuffledBrowser.library { gate.pass() } }
@@ -242,15 +246,12 @@ struct AppLaunchFolderCheckTests {
         await model.loadLibrary(using: browser.environment, refreshing: .folderList)
         #expect(model.folderContents?.folder.id == browser.trip.id)
 
-        if isStopped {
-            await model.changeChecks?.stop()
-        }
-        gate.release()
-        _ = await check.value
-        await model.launchCheck?.value
+        await waitUntil { (try? browser.showsNewPhoto) == true }
+        #expect(browser.fileSystem.listedPaths == [tripPath])
+        #expect(model.changeChecks?.status != .idle, "the check goes on")
 
-        #expect(browser.fileSystem.listedPaths.count { $0 == tripPath } == 1)
-        #expect(try browser.showsNewPhoto)
+        await model.changeChecks?.stop()
+        _ = await check.value
     }
 
     @Test(arguments: [false, true])

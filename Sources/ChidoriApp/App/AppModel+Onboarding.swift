@@ -7,8 +7,8 @@ import ChidoriServices
 extension AppModel {
     /// Starts the one-time catalog open; later calls are no-ops.
     ///
-    /// The window is ready before this returns: like opening a folder, it ends once the
-    /// folder has been checked for changes.
+    /// The window is ready before this returns. If its folder is there by then, this also
+    /// waits until that has been checked for changes. Otherwise, the check comes later.
     func start() async {
         guard !hasStarted else {
             return
@@ -126,10 +126,9 @@ extension AppModel {
         if selectionGeneration == launch.selectionGeneration, checkedSelectionGeneration != selectionGeneration {
             // A task of its own: a check of all folders may be waiting for this library
             // load, and closing the window must not cancel a rescan, which would mark the
-            // folder stale. `immediate` runs it up to its first `await`, so it notes which
-            // folder is shown before the user can open another.
+            // folder stale.
             checkedSelectionGeneration = selectionGeneration
-            launchCheck = Task.immediate { await checkFolderShownAtLaunch(using: environment) }
+            launchCheck = Task { await checkFolderShownAtLaunch(using: environment) }
         }
     }
 
