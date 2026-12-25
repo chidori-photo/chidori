@@ -2,11 +2,15 @@ import Foundation
 import ChidoriDomain
 
 /// Builds a thumbnail request from a cataloged media item and its mounted volume.
+/// Only a thumbnail that has to be made needs one, because it can take as long as the
+/// NAS does. Ask `ThumbnailService.cachedThumbnail(for:)` first.
 ///
 /// The volume mount path is session data resolved on demand; the request keeps
-/// the catalog's display spelling for the relative path and uses edit version
-/// 0 until non-destructive edits land in v0.4.
+/// the catalog's display spelling for the relative path.
 public struct ThumbnailRequestBuilder: Sendable {
+    /// Part of the cache key, and always 0 until non-destructive edits land in v0.4.
+    static let editVersion: Int64 = 0
+
     private let store: any CatalogStore
     private let mountResolver: any VolumeMountResolver
     /// Shared by all requests. Every photo is on the root's volume, so while a
@@ -60,7 +64,7 @@ public struct ThumbnailRequestBuilder: Sendable {
             relativePath: item.path,
             fileSize: item.fileSize,
             modifiedAt: item.modifiedAt,
-            editVersion: 0
+            editVersion: Self.editVersion
         )
     }
 
