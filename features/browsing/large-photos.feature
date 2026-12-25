@@ -29,6 +29,18 @@ Feature: Large photos
       | the photo I asked for              |
       | a photo that is being loaded ahead |
 
+  @services @ui
+  Scenario Outline: Other neighbors don't hold up the photo I look at
+    Given a photo is still being loaded
+    When <change>
+    Then the photo I look at goes on loading and isn't read again
+    And its neighbors are loaded ahead after it
+
+    Examples:
+      | change                                                        |
+      | chidori learns more about the photos before and after it      |
+      | I select other photos too, so that the arrow keys go to those  |
+
   @services
   Scenario: Holding an arrow key doesn't pile up reads
     Given the NAS doesn't answer

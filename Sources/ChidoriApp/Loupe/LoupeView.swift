@@ -2,6 +2,38 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
+/// Works out which photos the arrow keys go to from the one shown, and remembers them
+/// until the selection or the order changes.
+///
+/// The view is built again for each new thumbnail, and with a few selected photos that are
+/// far apart, the search can go through millions of IDs.
+///
+/// A class, so that it can note something while SwiftUI builds the view.
+@MainActor
+final class LoupeNeighborSearch {
+    /// How often it went through the order, for the tests.
+    private(set) var count = 0
+    private var found: (selectionRevision: Int, orderRevision: Int, next: Int64?, previous: Int64?)?
+
+    /// - Parameter contents: The open folder, as the view shows it.
+    func neighbors(in contents: OpenFolderContents, of model: AppModel) -> (next: Int64?, previous: Int64?) {
+        // SwiftUI builds a view again when something changes that was read for it. It watches
+        // `selection` but not `selectionRevision`, so this reads both every time.
+        let selection = model.selection
+        let selectionRevision = model.selectionRevision
+        let orderRevision = model.folderSnapshotRevision
+        if let found, found.selectionRevision == selectionRevision, found.orderRevision == orderRevision {
+            return (found.next, found.previous)
+        }
+        count += 1
+        let (next, previous) = selection.neighbors(
+            in: contents.snapshot.itemIDs, withinSelection: selection.count > 1
+        )
+        found = (selectionRevision, orderRevision, next, previous)
+        return (next, previous)
+    }
+}
+
 /// The active photo, large. The thumbnail is there at once, in the size and place of
 /// the photo, until that is loaded.
 ///
@@ -10,6 +42,8 @@ import ChidoriServices
 struct LoupeView: View {
     let model: AppModel
     let contents: OpenFolderContents
+    /// `@State` keeps the same one while SwiftUI makes this view again and again.
+    @State var neighborSearch = LoupeNeighborSearch()
 
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric private var messageHeight: CGFloat = 36
@@ -36,38 +70,43 @@ struct LoupeView: View {
         let error: LargePhotoError
     }
 
-    /// Everything that a load depends on. A color label isn't part of it, because the
-    /// same file doesn't have to be loaded again for one.
+    /// An item whose file is to be loaded. Two are equal if the file is the same. A color
+    /// label doesn't matter, because the file doesn't have to be loaded again for one.
+    private struct ItemFile: Equatable {
+        let item: MediaItem
+
+        static func == (one: ItemFile, other: ItemFile) -> Bool {
+            one.item.id == other.item.id && one.item.isSameFile(as: other.item)
+        }
+    }
+
+    /// Everything that loading the photo shown depends on. Its neighbors aren't part of
+    /// it: another request ends the load before, and the photo would be read again.
     private struct Request: Equatable {
-        let item: MediaItem?
-        let next: MediaItem?
-        let previous: MediaItem?
+        let shown: ItemFile?
         let box: PixelSize?
         let isZoomed: Bool
         let attempt: Int
+    }
 
-        static func == (one: Request, other: Request) -> Bool {
-            isSame(one.item, other.item) && isSame(one.next, other.next)
-                && isSame(one.previous, other.previous) && one.box == other.box
-                && one.isZoomed == other.isZoomed && one.attempt == other.attempt
-        }
-
-        private static func isSame(_ one: MediaItem?, _ other: MediaItem?) -> Bool {
-            guard let one, let other else {
-                return one == nil && other == nil
-            }
-            return one.id == other.id && one.isSameFile(as: other)
-        }
+    /// What to load ahead, and for which photo.
+    private struct Neighbors: Equatable {
+        let shown: ItemFile?
+        let next: ItemFile?
+        let previous: ItemFile?
+        let box: PixelSize?
     }
 
     var body: some View {
         let item = model.selectedItem
         let message = message(for: item)
         // Where the arrow keys go.
-        let neighbors = model.selection.neighbors(
-            in: contents.snapshot.itemIDs, withinSelection: model.selection.count > 1
+        let neighborIDs = neighborSearch.neighbors(in: contents, of: model)
+        let neighbors = neighbors(of: item, neighborIDs)
+        let request = Request(
+            shown: item.map(ItemFile.init), box: box,
+            isZoomed: model.loupe?.isZoomed == true, attempt: attempt
         )
-        let request = request(item, neighbors)
         GeometryReader { space in
             VStack(spacing: 0) {
                 photo(item, in: LoupeLayout.photoArea(in: CGSize(
@@ -91,9 +130,13 @@ struct LoupeView: View {
         }
         // Another request cancels the task before, and so does closing the view.
         .task(id: request) {
-            await load(request)
+            await load(request, neighbors)
         }
-        .onChange(of: [neighbors.next, neighbors.previous].compactMap { $0 }, initial: true) { _, ids in
+        // A task of its own, so that new neighbors don't cancel the one above.
+        .task(id: neighbors) {
+            await loadAhead(neighbors)
+        }
+        .onChange(of: [neighborIDs.next, neighborIDs.previous].compactMap { $0 }, initial: true) { _, ids in
             model.loadItemsIfNeeded(ids: ids)
         }
         .onChange(of: thumbnailRequest(item), initial: true) { old, new in
@@ -228,14 +271,12 @@ struct LoupeView: View {
         return PixelSize(width: Int(area.width * displayScale), height: Int(area.height * displayScale))
     }
 
-    private func request(_ item: MediaItem?, _ neighbors: (next: Int64?, previous: Int64?)) -> Request {
-        Request(
-            item: item,
-            next: neighbors.next.flatMap { contents.loadedItems[$0] },
-            previous: neighbors.previous.flatMap { contents.loadedItems[$0] },
-            box: box,
-            isZoomed: model.loupe?.isZoomed == true,
-            attempt: attempt
+    private func neighbors(of item: MediaItem?, _ ids: (next: Int64?, previous: Int64?)) -> Neighbors {
+        func file(_ id: Int64?) -> ItemFile? {
+            id.flatMap { contents.loadedItems[$0] }.map(ItemFile.init)
+        }
+        return Neighbors(
+            shown: item.map(ItemFile.init), next: file(ids.next), previous: file(ids.previous), box: box
         )
     }
 
@@ -250,8 +291,17 @@ struct LoupeView: View {
         )
     }
 
-    private func load(_ request: Request) async {
-        guard let item = request.item, let box = request.box,
+    private func loadAhead(_ neighbors: Neighbors) async {
+        guard let item = neighbors.shown?.item, let box = neighbors.box else {
+            return
+        }
+        await model.environment?.largePhotos.loadAhead(
+            next: neighbors.next?.item, previous: neighbors.previous?.item, of: item, fitting: box
+        )
+    }
+
+    private func load(_ request: Request, _ neighbors: Neighbors) async {
+        guard let item = request.shown?.item, let box = request.box,
               let photos = model.environment?.largePhotos else {
             return
         }
@@ -259,7 +309,7 @@ struct LoupeView: View {
             // Also at 100%, because this one is there sooner. It loads the neighbors
             // ahead too.
             let fitting = try await photos.show(
-                item, fitting: box, next: request.next, previous: request.previous
+                item, fitting: box, next: neighbors.next?.item, previous: neighbors.previous?.item
             )
             if !request.isZoomed || loadedPhoto(of: item)?.photo.isFullSize != true {
                 show(fitting, of: item)

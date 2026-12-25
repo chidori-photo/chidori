@@ -12,6 +12,8 @@ import ChidoriDomain
 ///     let photo = try await photos.show(item, fitting: box, next: next, previous: previous)
 ///     layer.contents = photo.makeCGImage()
 ///
+/// - When only the photos before and after it change, call `loadAhead`. It never ends
+///   the read of the photo shown, while canceling `show` and calling it again does.
 /// - Until the photo arrives, show its thumbnail. For `LargePhotoError`, keep the
 ///   thumbnail and say why.
 /// - Ignore `CancellationError`. Only the newest call returns something: a new one
@@ -138,10 +140,28 @@ public actor LargePhotos {
         try Task.checkCancellation()
         let wanted = Wanted(item, .fit(box))
         shown = wanted
-        neighbors = [next, previous].compactMap { $0 }
-            .filter { Self.reasonNotToLoad($0) == nil }
-            .map { Wanted($0, .fit(box)) }
+        neighbors = Self.wantedAhead([next, previous], fitting: box)
         return try await photo(wanted)
+    }
+
+    /// Replaces the neighbors given to `show`, without touching the photo shown: if that
+    /// is still being loaded, the new neighbors come after it.
+    ///
+    /// Does nothing unless `item` is the photo shown, in this size. If `show` comes later,
+    /// it brings its own neighbors, and after `freeMemory()` nothing is loaded ahead.
+    public func loadAhead(
+        next: MediaItem?, previous: MediaItem?, of item: MediaItem, fitting box: PixelSize
+    ) {
+        guard !Task.isCancelled, shown?.key == Wanted(item, .fit(box)).key else {
+            return
+        }
+        let before = neighbors.map(\.key)
+        let waiting = waitingAhead.map(\.key)
+        neighbors = Self.wantedAhead([next, previous], fitting: box)
+        // One that was tried already, perhaps without success, isn't tried again.
+        waitingAhead = neighbors.filter { !before.contains($0.key) || waiting.contains($0.key) }
+        stopRunning(unless: neighbors.map(\.key) + [asked?.key].compactMap { $0 })
+        loadNext()
     }
 
     /// Returns a photo with all its pixels, and throws like `show`. The neighbors
@@ -194,6 +214,12 @@ public actor LargePhotos {
         return try result.get()
     }
 
+    private static func wantedAhead(_ items: [MediaItem?], fitting box: PixelSize) -> [Wanted] {
+        items.compactMap { $0 }
+            .filter { reasonNotToLoad($0) == nil }
+            .map { Wanted($0, .fit(box)) }
+    }
+
     /// Why an item has no large photo, without looking at its file.
     private static func reasonNotToLoad(_ item: MediaItem) -> LargePhotoError? {
         switch item.kind {
@@ -212,6 +238,8 @@ public actor LargePhotos {
     }
 
     private func stopLoadingAhead() {
+        // So that `loadAhead` doesn't start it again before the next `show`.
+        shown = nil
         neighbors = []
         waitingAhead = []
         stopRunning(unless: [asked?.key].compactMap { $0 })

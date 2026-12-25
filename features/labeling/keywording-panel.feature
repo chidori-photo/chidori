@@ -88,6 +88,12 @@ Feature: The Keywording panel
       Then the panel says so instead of showing no keywords
       And I can try again
 
+    @ui
+    Scenario: Opening and closing a section
+      When I press the triangle of a section
+      Then it opens or closes, and the photos stay where they are
+      And that is also so if a message about a keyword is above them
+
   Rule: I add keywords by typing
 
     @ui
@@ -423,6 +429,37 @@ Feature: The Keywording panel
       And they are still there when I open chidori again
 
     @ui
+    Scenario: They have a section of their own
+      Given I added some keywords
+      Then the recent ones are between Keywording and the Keyword List, and VoiceOver finds them by their heading
+      When I close their section
+      Then only the heading is left, and the Keyword List has their room
+      And the section is as I left it when I open chidori again
+      But if there are none yet, the section says when there will be some
+
+    @ui
+    Scenario Outline: The keys work whatever I see of the panel
+      Given <what> is closed or hidden
+      When I press Option-1 or Shift-K
+      Then the selected photos get the keyword
+
+      Examples:
+        | what                        |
+        | the section Recent Keywords |
+        | the section Keywording      |
+        | every section               |
+        | the right panel             |
+
+    @ui
+    Scenario: I see which of them the photos already have
+      Given Boats and Family have a number, and I selected two photos
+      When both have Boats, and one has Family
+      Then Boats has a check mark, and Family has none
+      And VoiceOver says that Boats is on all of them
+      And I can still read Boats, and it keeps its number and its place
+      But while chidori doesn't know what the photos have, there is no check mark
+
+    @ui
     Scenario: A keyword that is gone
       Given nine keywords have a number
       When I add a new one and undo that
@@ -476,8 +513,13 @@ Feature: The Keywording panel
 
     @ui
     Scenario: No keyword is chosen
+      Then the panel has nothing about Shift-K, but the Item menu has "Choose Keyword for Shift-K…"
       When I press Shift-K
       Then I read how to choose one
+      When I choose that item, whichever sections are closed, and also if the panel is hidden
+      Then I can type in the field in the panel
+      And once I have chosen one, the panel shows it, with a button to choose another
+      But if the chosen keyword is gone, the panel has nothing about Shift-K again
 
     @ui
     Scenario: Shift-K while I filter by its keyword
