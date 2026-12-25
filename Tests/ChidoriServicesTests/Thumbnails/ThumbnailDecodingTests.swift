@@ -157,10 +157,42 @@ struct ThumbnailDecodingTests {
         let last = try thumbnails.decode(3)
         try await waitUntil { await thumbnails.decoding.waitingCount == 2 }
         gone.cancel()
+        // It leaves at once and doesn't keep its file in memory until its turn would come. It
+        // had no turn to hand over, so the last one still waits.
+        try await waitUntil { await thumbnails.decoding.waitingCount == 1 }
+        #expect(thumbnails.decoder.tags == [1])
         gate.open()
         await #expect(throws: CancellationError.self) { try await gone.value }
         _ = try await (first.value, last.value)
         #expect(thumbnails.decoder.tags == [1, 3])
+        // The free place wasn't lost either.
+        _ = try await thumbnails.decode(4).value
+        #expect(thumbnails.decoder.maxActive == 1)
+    }
+
+    /// The photo can scroll away just before its thumbnail would begin to wait.
+    @Test func aThumbnailThatWasCanceledBeforeItWaitsLeavesAtOnce() async throws {
+        let gate = TestGate()
+        defer { gate.open() }
+        let thumbnails = try Thumbnails(decoder: RecordingDecoder { gate.wait() }, maxDecodes: 1)
+        let first = try thumbnails.decode(1)
+        try await waitUntil { !thumbnails.decoder.tags.isEmpty }
+        let hasLeft = TestCounter()
+        let gone = Task {
+            while !Task.isCancelled { await Task.yield() }
+            defer { _ = hasLeft.increment() }
+            let item = try request(itemID: 2, path: "2.jpg")
+            let loaded = ThumbnailResult(data: jpeg(tag: 2), key: try key(for: item), cacheHit: true)
+            return try await thumbnails.decoding.photo(
+                of: loaded, for: item, priority: CurrentThumbnailPriority(.visible), from: thumbnails.service)
+        }
+        gone.cancel()
+        try await waitUntil { hasLeft.value == 1 }
+        #expect(await thumbnails.decoding.waitingCount == 0)
+        gate.open()
+        await #expect(throws: CancellationError.self) { try await gone.value }
+        _ = try await first.value
+        #expect(thumbnails.decoder.tags == [1])
     }
 
     @Test func aDamagedCachedThumbnailIsMadeAgain() async throws {

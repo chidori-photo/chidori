@@ -262,6 +262,20 @@ struct DecodedThumbnailTests {
         grid.collectionView.reloadData()
         try check("after a refresh")
         #expect(cellsThatWaited > 0)
+
+        // Neither a selection nor a label takes the picture away or replaces it.
+        let first = IndexPath(item: 0, section: 0)
+        let cell = try #require(grid.collectionView.item(at: first)?.view)
+        let before = try #require(picture(in: cell))
+        folder.model.selectItem(folder.items[0].id)
+        grid.update()
+        try check("selected")
+        await folder.model.setSelectedItemLabel(.red)
+        grid.update()
+        try check("labeled")
+        #expect(grid.collectionView.item(at: first)?.view === cell)
+        #expect(cell.accessibilityLabel()?.contains("Red") == true)
+        #expect(picture(in: cell) === before)
     }
 
     @Test func aCellThatGetsTheSamePhotoAgainIsNotEmpty() throws {
