@@ -94,6 +94,11 @@ Matching covers the whole library instead of one folder. It runs at the start of
 
 **Taking turns.** Opening a folder or starting an index job doesn't wait for a scheduled rescan to finish: the rescan gives way between folders, and while hashing between files. The user can stop it at the same points. What it already hashed is kept.
 
+**The folder shown at launch** is checked like one that the user opens, once it is there with the restored selection. The launch doesn't wait for this. The differences ([#632](https://github.com/chidori-photo/chidori/issues/632)):
+
+- If a scheduled rescan is running by then, the folder isn't taken out of its turn. The rescan covers it, and only if it ended without reaching the folder is that checked on its own. This is rare, because a scheduled rescan starts 30 seconds after launch at the earliest.
+- If the volume isn't there, the check is left out, and no folder becomes `stale`. It isn't made up for when the volume is back: opening the folder or the next scheduled rescan does that.
+
 A rescan that gave way continues by itself, whether it was scheduled or started with Check for Changes. Only finishing, reaching the hashing limit, Stop Checking, quitting or losing the volume ends it.
 
 - **When:** once no other rescan or index job runs and the user hasn't opened a folder for about 2 seconds. While they keep opening folders, it continues after about 20 seconds anyway, as soon as the last opened folder has been checked. So a burst of clicks interrupts it only once.

@@ -86,6 +86,8 @@ public actor ChangeChecks {
     /// The last check that got through or lost the volume, if it left something to do.
     /// The next one goes on from there, unless everything is tried again anyway.
     private var unfinished: ScheduledRescan?
+    /// The folders that checks were done with since chidori was opened.
+    private var checkedFolderIDs: Set<Int64> = []
 
     /// The whole check, from its start until it has ended for good. Canceling it ends it.
     ///
@@ -178,6 +180,13 @@ public actor ChangeChecks {
         _ = await check.value
     }
 
+    /// Whether a check was done with this folder since chidori was opened. If one is
+    /// running, this waits until it has ended. So no event may wait for this.
+    public func hasChecked(_ folderID: Int64) async -> Bool {
+        _ = await check?.value
+        return checkedFolderIDs.contains(folderID)
+    }
+
     private func runToEnd(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End {
         var rescan = rescan
         var end = End.stopped
@@ -210,6 +219,7 @@ public actor ChangeChecks {
         case .gotThrough, .stopped: await report(.found(rescan.takeChanges()))
         case .lostVolume, .failed: break
         }
+        checkedFolderIDs.formUnion(rescan.checkedFolderIDs)
         // The user may have stopped it when it was nearly over.
         if isStopped {
             isStopped = false

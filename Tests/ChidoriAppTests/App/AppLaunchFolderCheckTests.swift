@@ -147,6 +147,34 @@ struct AppLaunchFolderCheckTests {
         #expect(browser.fileSystem.listedPaths == ["/Volumes/Test/\(folder.path.displayPath)"])
     }
 
+    /// As above, but the check gets its turn while the opened folder is being listed.
+    @Test func aLateCheckDoesNotListTheOpenedFolderAgain() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        try await browser.relaunch()
+        browser.fileSystem.resetCalls()
+        let model = browser.model
+        let gates = (page: ReadGate(), volume: ReadGate(), listing: ReadGate())
+        defer { [gates.page, gates.volume, gates.listing].forEach { $0.release() } }
+        browser.pages.afterNextItemIDsRead { gates.page.pass() }
+        browser.fileSystem.setBeforeListing { _ in gates.listing.pass() }
+        browser.mount.setBeforeLookup { gates.volume.pass() }
+
+        let check = Task.immediate { await model.checkFolderShownAtLaunch(using: browser.environment) }
+        let opening = Task.immediate { await model.selectFolder(browser.trip.id) }
+        await waitUntil { gates.volume.didEnter && gates.page.didEnter }
+        // Only the check waits for the volume now.
+        browser.mount.setBeforeLookup(nil)
+        gates.page.release()
+        await waitUntil { gates.listing.didEnter }
+        gates.volume.release()
+        await check.value
+        gates.listing.release()
+        await opening.value
+
+        #expect(browser.fileSystem.listedPaths == [tripPath])
+    }
+
     @Test func anotherSortOrderWhileTheFirstFolderLoadsChecksItOnce() async throws {
         let browser = try await ShuffledBrowser()
         defer { browser.remove() }
@@ -165,6 +193,31 @@ struct AppLaunchFolderCheckTests {
 
         #expect(browser.fileSystem.listedPaths == [tripPath])
         #expect(try browser.showsNewPhoto)
+    }
+
+    /// The new order and the launch both end by showing the folder. Which comes first is up
+    /// to chance above, so this runs the end of each in both orders.
+    @Test(arguments: [false, true])
+    func whicheverShowsTheFirstFolderLastDoesNotCheckItAgain(isLaunchLast: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        if !isLaunchLast {
+            try await browser.relaunch()
+        }
+        browser.fileSystem.resetCalls()
+        let model = browser.model
+
+        if isLaunchLast {
+            // Trip was opened and checked, and nothing was opened since.
+            model.unfinishedLaunch = UnfinishedLaunch(
+                savedState: nil, savedFolder: .unknown, selectionGeneration: model.selectionGeneration)
+            await model.finishLaunch(using: browser.environment)
+            await model.launchCheck?.value
+        } else {
+            await model.finishOpening(using: browser.environment)
+        }
+
+        #expect(browser.fileSystem.listedPaths.isEmpty)
     }
 
     /// - Parameter isStopped: Whether the user stops it before it reaches the folder.
