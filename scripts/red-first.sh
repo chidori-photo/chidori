@@ -91,8 +91,19 @@ fi
 
 set +e
 # As in run-tests.sh, so that tests that hold up threads can't bring the run to a
-# standstill, which would look like a failing test.
-(cd "$tree" && swift test --experimental-maximum-parallelization-width 4) >"$tmp/test.log" 2>&1
+# standstill, which would look like a failing test. The temporary home folder and
+# the sandbox are those of with-temporary-home.sh, which explains them.
+mkdir "$tmp/home"
+real=$(eval "cd ~$(id -un) && pwd -P")
+profile='
+  (version 1)
+  (allow default)
+  (deny file-read* file-write*
+    (subpath (string-append (param "HOME") "/Library"))
+    (subpath (string-append (param "HOME") "/.Trash")))
+  (deny mach-lookup (global-name-prefix "com.apple.cfprefsd."))'
+(cd "$tree" && CFFIXED_USER_HOME="$tmp/home" sandbox-exec -D "HOME=$real" -p "$profile" \
+  swift test --skip-build --disable-sandbox --experimental-maximum-parallelization-width 4) >"$tmp/test.log" 2>&1
 status=$?
 set -e
 

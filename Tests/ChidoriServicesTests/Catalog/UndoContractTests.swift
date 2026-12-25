@@ -224,13 +224,35 @@ func aNewChangeEndsRedo(kind: CatalogKind) async throws {
     await #expect(throws: CatalogError.keywordNotFound(99)) {
         try await test.changes.removeKeyword(99, from: test.items(1))
     }
-    #expect(await test.changes.state == .init(redo: .addKeywords(count: 1)))
+    #expect(await test.changes.state == .init(redo: .addKeywords(count: 1), isAfterEmptyChange: true))
 
     try await test.add("Rome", to: 2)
     let after = try test.state()
     #expect(await test.changes.state == .init(undo: .addKeywords(count: 1)))
     #expect(try await test.changes.redo() == nil)
     #expect(try test.state() == after)
+}
+
+/// The older change stays the one that undo takes back, and undo can tell that it is older.
+@Test(arguments: CatalogKind.allCases, ["same label", "no label", "add keyword", "remove keyword"])
+func aChangeThatChangedNothingLeavesNoStep(kind: CatalogKind, change: String) async throws {
+    let test = try UndoTest(kind)
+    let rome = try #require(try await test.add("Rome", to: 1, 2).newKeywords.first)
+    try await test.label(.red, 1, 2)
+    try await test.label(.blue, 4)
+    let before = try test.state()
+    switch change {
+    case "same label": try await test.label(.red, 1, 2)
+    case "no label": try await test.label(nil, 3)
+    case "add keyword": try await test.add("Rome", to: 1, 2)
+    default: _ = try await test.changes.removeKeyword(rome.id, from: test.items(3, 4))
+    }
+    #expect(try test.state() == before)
+    #expect(await test.changes.state == .init(undo: .setLabel(.blue), isAfterEmptyChange: true))
+    let undone = try #require(try await test.changes.undo())
+    #expect(undone.action == .setLabel(.blue))
+    #expect(try test.items(1, 2, 3, 4).map(\.colorLabel) == [.red, .red, nil, nil])
+    #expect(await test.changes.state == .init(undo: .setLabel(.red), redo: .setLabel(.blue)))
 }
 
 /// The two photos are changed in one step.

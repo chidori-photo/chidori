@@ -70,15 +70,18 @@ func cellItem(
     isMissing: Bool = false,
     label: ChidoriDomain.Label? = nil
 ) throws -> MediaItem {
-    try MediaItem(
+    let metadata: TechnicalMetadata = switch kind {
+    case .photo: .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up))
+    case .video: .video(try VideoMetadata(durationMilliseconds: 1_000))
+    case .unsupported: .unsupported
+    }
+    return try MediaItem(
         id: 1,
         volumeID: 1,
         folderID: 1,
         kind: kind,
         path: try RelativePath("Library/\(name)"),
-        metadata: kind == .unsupported
-            ? .unsupported
-            : .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)),
+        metadata: metadata,
         fileSize: 100,
         modifiedAt: 1_000,
         dateAdded: 1_000,

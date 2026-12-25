@@ -1,0 +1,705 @@
+// Covers how a check runs, makes way and ends in features/app/scheduled-rescans.feature.
+// `ChangeChecksTests` has the rules for which one is due.
+import Foundation
+import Testing
+import ChidoriDomain
+@testable import ChidoriServices
+
+private let hour: Int64 = 60 * 60 * 1_000
+
+extension ChangeChecks.Work: CaseIterable {
+    public static let allCases: [Self] = [
+        .openedFolder, .usersIndexJob, .automaticIndexJob, .choosingFolders,
+    ]
+}
+
+/// The library with the folders `A`, `B` and `C`, one photo in each, and a check of all
+/// folders. `A` was checked longest ago.
+private struct Check {
+    let library: CheckedLibrary
+    let checks: ChangeChecks
+    private let listed: Int
+
+    init(hashingLimit: Int = 50_000) async throws {
+        library = try await CheckedLibrary()
+        for name in ["B", "C"] {
+            library.clock.advance(by: 1)
+            try await library.index(name, [name.lowercased() + ".jpg"])
+        }
+        checks = library.open(hashingLimit: hashingLimit)
+        listed = library.nas.listings.count
+    }
+
+    var files: HashedFiles { library.files }
+    var pauses: CheckPauses { library.pauses }
+    var events: CheckEvents { library.events }
+    /// The folders it has listed, in order.
+    var listedFolders: [String] { library.listedFolders(after: listed) }
+
+    func start(isAutomatic: Bool = false) -> Task<ChangeChecks.End?, Never> {
+        Task {
+            // With the same limit as one that is due.
+            guard let due = await checks.dueCheck() else { return nil }
+            return await checks.run(due, isAutomatic: isAutomatic)
+        }
+    }
+
+    /// Starts it, and returns while it reads this file.
+    func start(holding name: String) async throws -> Task<ChangeChecks.End?, Never> {
+        files.hold(name)
+        let check = start()
+        try await files.waitUntilHeld()
+        return check
+    }
+
+    /// Starts it, lets it make way while it reads `a.jpg`, and returns in the first pause.
+    func startAndMakeWay() async throws -> Task<ChangeChecks.End?, Never> {
+        let check = try await start(holding: "a.jpg")
+        await checks.during(.openedFolder) {}
+        files.release()
+        try await pauses.waitForPause(1)
+        _ = files.takeNames()
+        return check
+    }
+
+    func folderID(_ name: String) throws -> Int64 {
+        try library.folder(name).id
+    }
+}
+
+private func isGotThrough(_ end: ChangeChecks.End?) -> Bool {
+    if case .gotThrough = end { true } else { false }
+}
+
+private func isStopped(_ end: ChangeChecks.End?) -> Bool {
+    if case .stopped = end { true } else { false }
+}
+
+private func isLostVolume(_ end: ChangeChecks.End?) -> Bool {
+    if case .lostVolume = end { true } else { false }
+}
+
+// MARK: - One at a time
+
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func aCheckTellsHowItWentAndIsOver(isAutomatic: Bool) async throws {
+    let check = try await Check()
+    #expect(check.checks.status == .idle)
+    #expect(isGotThrough(await check.start(isAutomatic: isAutomatic).value))
+    // That nothing changed is told too, because the NAS was just reached.
+    #expect(check.events.received == [.started(isAutomatic: isAutomatic), .gotThrough, .found([])])
+    #expect(check.checks.status == .idle)
+    #expect(check.pauses.startedCount == 0)
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aSecondCheckDoesNotStart() async throws {
+    let check = try await Check()
+    let first = try await check.start(holding: "a.jpg")
+    #expect(check.checks.status == .running)
+    #expect(await check.checks.run(ScheduledRescan(), isAutomatic: false) == nil)
+
+    // Nor while the first one waits.
+    await check.checks.during(.openedFolder) {}
+    check.files.release()
+    try await check.pauses.waitForPause(1)
+    #expect(check.checks.status == .waiting)
+    #expect(await check.checks.run(ScheduledRescan(), isAutomatic: false) == nil)
+
+    check.pauses.endNext()
+    #expect(isGotThrough(await first.value))
+    #expect(check.events.received.count { $0 == .started(isAutomatic: false) } == 1)
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: [
+    ChangeChecks.Work.usersIndexJob, .automaticIndexJob, .choosingFolders,
+])
+func aCheckDoesNotStartNextToOtherWork(_ kind: ChangeChecks.Work) async throws {
+    let check = try await Check()
+    let work = OngoingWork(kind, check.checks)
+    try await work.waitUntilStarted()
+    #expect(await check.checks.run(ScheduledRescan(), isAutomatic: false) == nil)
+    #expect(check.events.received.isEmpty)
+    #expect(check.listedFolders.isEmpty)
+
+    await work.end()
+    #expect(isGotThrough(await check.start().value))
+}
+
+/// The window learns a moment later that a check has started. What the user starts in
+/// between comes first.
+@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
+func workThatStartsTogetherWithACheckComesFirst(_ kind: ChangeChecks.Work) async throws {
+    let check = try await Check()
+    let isStarting = TestFlag()
+    check.events.setAction { event in
+        guard case .started = event else { return }
+        isStarting.set()
+        // Making way cancels the task that this runs in.
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+    }
+    let running = check.start()
+    await isStarting.wait()
+    let work = OngoingWork(kind, check.checks)
+    try await work.waitUntilStarted()
+    for number in 1...3 {
+        try await check.pauses.waitForPause(number)
+        check.pauses.endNext()
+    }
+    #expect(check.listedFolders.isEmpty)
+    #expect(check.files.readNames.isEmpty)
+
+    await work.end()
+    (1...3).forEach { _ in check.pauses.endNext() }
+    #expect(isGotThrough(await running.value))
+}
+
+/// The click on the folder can also arrive first.
+@Test(.timeLimit(.minutes(1)))
+func aCheckThatStartsTogetherWithAnOpenedFolderWaitsForIt() async throws {
+    let check = try await Check()
+    let work = OngoingWork(.openedFolder, check.checks)
+    try await work.waitUntilStarted()
+    let running = check.start()
+    for number in 1...3 {
+        try await check.pauses.waitForPause(number)
+        check.pauses.endNext()
+    }
+    #expect(check.events.received == [.started(isAutomatic: false)])
+    #expect(check.listedFolders.isEmpty)
+    #expect(check.files.readNames.isEmpty)
+
+    await work.end()
+    (1...3).forEach { _ in check.pauses.endNext() }
+    #expect(isGotThrough(await running.value))
+}
+
+/// Otherwise the check that the user asked for would wait for the whole job.
+@Test(.timeLimit(.minutes(1)))
+func anAutomaticIndexJobIsRefusedFromTheStartOfACheck() async throws {
+    let check = try await Check()
+    let wasRefused = TestFlag()
+    check.events.setAction { [checks = check.checks] event in
+        guard case .started = event else { return }
+        if await checks.during(.automaticIndexJob, { true }) == nil {
+            wasRefused.set()
+        }
+    }
+    #expect(isGotThrough(await check.start().value))
+    #expect(wasRefused.hasBeenSet)
+    #expect(check.pauses.startedCount == 0)
+}
+
+/// The last event of a check can still be on its way when the next one starts.
+@Test(.timeLimit(.minutes(1)))
+func theEndOfACheckIsNotTakenForTheEndOfTheNext() async throws {
+    let check = try await Check()
+    let gate = TestFlag()
+    let isTellingTheEnd = TestFlag()
+    let seen = StatusLog()
+    check.events.setAction { [checks = check.checks] event in
+        guard case .statusChanged = event, checks.status == .idle else { return }
+        isTellingTheEnd.set()
+        await gate.wait()
+        seen.append(checks.status)
+    }
+    let first = check.start()
+    await isTellingTheEnd.wait()
+    check.events.setAction(nil)
+    check.library.nas.addFile("Library/C/new.jpg")
+    check.files.hold("new.jpg")
+    let second = Task { await check.checks.run(ScheduledRescan(), isAutomatic: false) }
+    try await check.files.waitUntilHeld()
+    gate.set()
+    #expect(isGotThrough(await first.value))
+    #expect(seen.all == [.running])
+
+    check.files.release()
+    #expect(isGotThrough(await second.value))
+}
+
+// MARK: - Making way
+
+/// However long the work takes. The NAS still reads a file for the check meanwhile, but
+/// nobody waits for that.
+@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
+func aCheckMakesWayAtOnceAndGoesOnWithTheRest(_ kind: ChangeChecks.Work) async throws {
+    let check = try await Check()
+    let running = try await check.start(holding: "b.jpg")
+    let work = OngoingWork(kind, check.checks)
+    try await work.waitUntilStarted()
+    #expect(work.statusAtStart == .waiting)
+    check.files.release()
+    for number in 1...12 {
+        try await check.pauses.waitForPause(number)
+        check.pauses.endNext()
+    }
+    try await check.pauses.waitForPause(13)
+    #expect(check.files.readNames == ["a.jpg", "b.jpg"])
+    #expect(try check.library.savedTime == nil)
+
+    await work.end()
+    // One pause without a click is enough.
+    check.pauses.endNext()
+    #expect(isGotThrough(await running.value))
+    #expect(check.pauses.startedCount == 13)
+    // `A` was done, so it isn't checked again.
+    #expect(check.listedFolders == ["A", "B", "B", "C"])
+    #expect(check.files.readNames == ["a.jpg", "b.jpg", "b.jpg", "c.jpg"])
+    #expect(try check.library.savedTime == check.library.clock.nowMilliseconds())
+}
+
+@Test(.timeLimit(.minutes(1)))
+func foldersThatWereCheckedLongestAgoComeFirst() async throws {
+    let check = try await Check()
+    let database = check.library.catalog.database
+    for (time, name) in ["C", "A", "B"].enumerated() {
+        let id = try check.folderID(name)
+        _ = try database.markFolderStale(folderID: id)
+        _ = try database.markFolderIndexed(folderID: id, checkedAt: Int64(time + 1))
+    }
+    #expect(isGotThrough(await check.start().value))
+    #expect(check.listedFolders == ["C", "A", "B"])
+}
+
+/// The file it was reading counts, although it is read again.
+@Test(.timeLimit(.minutes(1)))
+func theHashingLimitCoversAllPartsOfACheck() async throws {
+    let check = try await Check(hashingLimit: 3)
+    let running = try await check.start(holding: "b.jpg")
+    await check.checks.during(.openedFolder) {}
+    check.files.release()
+    check.pauses.endNext()
+    #expect(isGotThrough(await running.value))
+    #expect(check.files.readNames == ["a.jpg", "b.jpg", "b.jpg"])
+    // The rest is due soon.
+    #expect(try await check.library.runDueCheck(check.checks)?.hashed == ["c.jpg"])
+    #expect(await check.checks.dueCheck() == nil)
+}
+
+/// Every pause has a click in it.
+@Test(.timeLimit(.minutes(1)))
+func aCheckWaitsForABurstOfClicksButNotForever() async throws {
+    let check = try await Check()
+    let running = try await check.startAndMakeWay()
+    for number in 1...10 {
+        try await check.pauses.waitForPause(number)
+        #expect(check.files.readNames.isEmpty)
+        await check.checks.during(.openedFolder) {}
+        check.pauses.endNext()
+    }
+    #expect(isGotThrough(await running.value))
+    #expect(check.pauses.startedCount == 10)
+    #expect(check.files.readNames == ["a.jpg", "b.jpg", "c.jpg"])
+}
+
+/// The last folder takes long to check. That uses up no more patience.
+@Test(.timeLimit(.minutes(1)))
+func afterManyClicksACheckGoesOnOnceTheLastFolderIsDone() async throws {
+    let check = try await Check()
+    let running = try await check.startAndMakeWay()
+    for number in 1...8 {
+        try await check.pauses.waitForPause(number)
+        await check.checks.during(.openedFolder) {}
+        check.pauses.endNext()
+    }
+    try await check.pauses.waitForPause(9)
+    let work = OngoingWork(.openedFolder, check.checks)
+    try await work.waitUntilStarted()
+    for number in 9...11 {
+        try await check.pauses.waitForPause(number)
+        check.pauses.endNext()
+    }
+    try await check.pauses.waitForPause(12)
+    #expect(check.files.readNames.isEmpty)
+    // A click in this pause doesn't make it wait again.
+    await check.checks.during(.openedFolder) {}
+    await work.end()
+    check.pauses.endNext()
+    #expect(isGotThrough(await running.value))
+    #expect(check.pauses.startedCount == 12)
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: ChangeChecks.Work.allCases)
+func aCheckThatWaitsDoesNotGoOnNextToOtherWork(_ kind: ChangeChecks.Work) async throws {
+    let check = try await Check()
+    let running = try await check.startAndMakeWay()
+    let work = OngoingWork(kind, check.checks)
+    try await work.waitUntilStarted()
+    for number in 1...12 {
+        try await check.pauses.waitForPause(number)
+        check.pauses.endNext()
+    }
+    try await check.pauses.waitForPause(13)
+    #expect(check.files.readNames.isEmpty)
+    await work.end()
+    check.pauses.endNext()
+    #expect(isGotThrough(await running.value))
+}
+
+/// Showing what was found takes a moment, and the pause is over by then.
+@Test(.timeLimit(.minutes(1)), arguments: ChangeChecks.Work.allCases)
+func workThatStartsWhileChangesAreShownComesFirst(_ kind: ChangeChecks.Work) async throws {
+    let check = try await Check()
+    check.library.nas.addFile("Library/A/new.jpg")
+    let running = try await check.start(holding: "b.jpg")
+    await check.checks.during(.openedFolder) {}
+    check.files.release()
+    let work = Slot()
+    check.events.setAction { [checks = check.checks] event in
+        guard case .found = event else { return }
+        await work.start(kind, checks)
+    }
+    for number in 1...3 {
+        try await check.pauses.waitForPause(number)
+        check.pauses.endNext()
+    }
+    try await check.pauses.waitForPause(4)
+    #expect(check.files.readNames == ["a.jpg", "new.jpg", "b.jpg"])
+
+    check.events.setAction(nil)
+    await work.end()
+    (1...2).forEach { _ in check.pauses.endNext() }
+    #expect(isGotThrough(await running.value))
+}
+
+@Test(.timeLimit(.minutes(1)))
+func anAutomaticIndexJobDoesNotInterruptACheck() async throws {
+    let check = try await Check()
+    let running = try await check.start(holding: "a.jpg")
+    let result = await check.checks.during(.automaticIndexJob) { true }
+    #expect(result == nil)
+    check.files.release()
+    #expect(isGotThrough(await running.value))
+    #expect(check.pauses.startedCount == 0)
+    #expect(await check.checks.during(.automaticIndexJob) { true } == true)
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aCheckGoesOnWhileFoldersAreChosen() async throws {
+    let check = try await Check()
+    let running = try await check.start(holding: "a.jpg")
+    let choosing = OngoingWork(.choosingFolders, check.checks)
+    try await choosing.waitUntilStarted()
+    #expect(check.checks.status == .running)
+    check.files.release()
+    #expect(isGotThrough(await running.value))
+    #expect(check.pauses.startedCount == 0)
+    await choosing.end()
+}
+
+// MARK: - Telling what was found
+
+/// An index job doesn't hold it up.
+@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
+func whatACheckFoundIsToldAfterTheOpenedFolder(_ kind: ChangeChecks.Work) async throws {
+    let check = try await Check()
+    check.library.nas.addFile("Library/A/new.jpg")
+    let running = try await check.start(holding: "b.jpg")
+    let work = OngoingWork(kind, check.checks)
+    try await work.waitUntilStarted()
+    check.files.release()
+    check.pauses.endNext()
+    try await check.pauses.waitForPause(2)
+    // It was reading `B`, so that may have changed too.
+    let found = CheckEvents.Kind.found([try check.folderID("A"), try check.folderID("B")])
+    #expect(check.events.received == [.started(isAutomatic: false)] + (kind == .openedFolder ? [] : [found]))
+
+    await work.end()
+    check.pauses.endNext()
+    #expect(isGotThrough(await running.value))
+    #expect(check.events.received == [.started(isAutomatic: false), found, .gotThrough, .found([])])
+}
+
+/// An earlier check was cut off before it compared a moved photo. The next one
+/// recognizes it first, and then hashes for a long time. Showing the photo can take long
+/// too, or open a folder.
+@Test(.timeLimit(.minutes(1)))
+func whatIsRecognizedAtTheStartIsToldAtOnceAndHoldsNothingUp() async throws {
+    let check = try await Check()
+    #expect(isGotThrough(await check.start().value))
+    let nas = check.library.nas
+    nas.remove("Library/A/a.jpg")
+    nas.addFile("Library/B/moved.jpg")
+    nas.addFile("Library/C/new.jpg", content: "n")
+    check.files.hold("new.jpg")
+    let earlier = Task { await check.checks.run(ScheduledRescan(), isAutomatic: false) }
+    try await check.files.waitUntilHeld()
+    await check.checks.stop()
+    check.files.release()
+    #expect(isStopped(await earlier.value))
+    _ = check.files.takeNames()
+    let known = check.events.received.count
+
+    let isTold = TestFlag()
+    let gate = TestFlag()
+    check.events.setAction { [checks = check.checks] event in
+        guard case .found(let changes) = event, !changes.isEmpty else { return }
+        isTold.set()
+        await gate.wait()
+        await checks.during(.openedFolder) {}
+    }
+    check.files.hold("new.jpg")
+    let running = Task { await check.checks.run(ScheduledRescan(), isAutomatic: false) }
+    await isTold.wait()
+    try await check.files.waitUntilHeld()
+    let moved = Set([try check.folderID("A"), try check.folderID("B")])
+    #expect(check.events.received.dropFirst(known) == [.started(isAutomatic: false), .found(moved)])
+    // The opened folder doesn't wait either.
+    await check.checks.during(.openedFolder) {}
+    gate.set()
+    check.files.release()
+    // The folder that opens for each event makes the check wait again.
+    (1...20).forEach { _ in check.pauses.endNext() }
+    #expect(isGotThrough(await running.value))
+}
+
+// MARK: - Ending
+
+private enum Moment: CaseIterable, Sendable {
+    case whileItRuns, whileItWaits
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: Moment.allCases)
+private func aStoppedCheckTellsWhatItFoundAndNoneIsDueForADay(_ moment: Moment) async throws {
+    let check = try await Check()
+    let library = check.library
+    library.nas.addFile("Library/A/new.jpg")
+    let running = try await check.start(holding: "b.jpg")
+    if moment == .whileItWaits {
+        await check.checks.during(.openedFolder) {}
+        try await check.pauses.waitForPause(1)
+    }
+    // Although the file is still being read.
+    await check.checks.stop()
+    #expect(check.checks.status == .idle)
+    #expect(isStopped(await running.value))
+    check.files.release()
+    // It was reading `B`, so that may have changed too.
+    let found = CheckEvents.Kind.found([try check.folderID("A"), try check.folderID("B")])
+    #expect(check.events.received == [.started(isAutomatic: false), .stopped, found])
+    #expect(check.files.readNames == ["a.jpg", "new.jpg", "b.jpg"])
+    #expect(try library.savedTime == nil)
+
+    library.clock.advance(by: 24 * hour - 1)
+    #expect(await check.checks.dueCheck() == nil)
+    library.clock.advance(by: 1)
+    #expect(await check.checks.dueCheck()?.isOnlyForNewPhotos == false)
+}
+
+/// The pause is over by then, so nothing else keeps it from going on.
+@Test(.timeLimit(.minutes(1)))
+func aCheckThatIsStoppedWhileChangesAreShownDoesNotGoOn() async throws {
+    let check = try await Check()
+    let running = try await check.start(holding: "a.jpg")
+    await check.checks.during(.openedFolder) {}
+    check.files.release()
+    let isShowing = TestFlag()
+    let seen = StatusLog()
+    check.events.setAction { [checks = check.checks] event in
+        seen.append(checks.status)
+        guard case .found = event, !isShowing.hasBeenSet else { return }
+        isShowing.set()
+        // Stopping cancels the task that this runs in.
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+    }
+    check.pauses.endNext()
+    await isShowing.wait()
+    await check.checks.stop()
+    #expect(isStopped(await running.value))
+    #expect(!seen.all.contains(.running))
+}
+
+/// It has saved its time, but the window still shows what it found.
+@Test(.timeLimit(.minutes(1)))
+func aCheckThatIsStoppedWhenItIsNearlyOverIsStillGivenUp() async throws {
+    let check = try await Check(hashingLimit: 1)
+    let isEnding = TestFlag()
+    check.events.setAction { event in
+        guard case .ended = event else { return }
+        isEnding.set()
+        // Stopping cancels the task that this runs in.
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+    }
+    let running = check.start()
+    await isEnding.wait()
+    await check.checks.stop()
+    #expect(isStopped(await running.value))
+    // Without Stop, the rest would be due now.
+    #expect(await check.checks.dueCheck() == nil)
+
+    // That is over for the next one.
+    check.events.setAction(nil)
+    #expect(isGotThrough(await check.checks.run(ScheduledRescan(), isAutomatic: false)))
+}
+
+@Test(.timeLimit(.minutes(1)))
+func stoppingWithoutACheckChangesNothing() async throws {
+    let check = try await Check()
+    await check.checks.stop()
+    #expect(isGotThrough(await check.start().value))
+}
+
+/// Quitting cancels the task that started it.
+@Test(.timeLimit(.minutes(1)), arguments: Moment.allCases)
+private func aCheckThatIQuitDuringEndsButIsNotGivenUp(_ moment: Moment) async throws {
+    let check = try await Check()
+    let before = try check.library.folder("B")
+    let running = try await check.start(holding: "b.jpg")
+    if moment == .whileItWaits {
+        await check.checks.during(.openedFolder) {}
+        try await check.pauses.waitForPause(1)
+    }
+    running.cancel()
+    #expect(isStopped(await running.value))
+    check.files.release()
+    #expect(check.checks.status == .idle)
+    #expect(try check.library.savedTime == nil)
+    #expect(await check.checks.dueCheck()?.isOnlyForNewPhotos == false)
+    // The folder stays as it was, and hashes that were made are kept.
+    #expect(try check.library.folder("A").indexState == .indexed)
+    #expect(try check.library.folder("B") == before)
+    let items = try check.library.catalog.database.mediaItems(inFolder: check.folderID("A"))
+    #expect(items.map { $0.contentFingerprint != nil } == [true])
+}
+
+/// The volume can also be gone completely, and not only stop answering.
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func aCheckThatLosesTheVolumeWhileItWaitsEndsAndIsDueSoon(isMounted: Bool) async throws {
+    let check = try await Check()
+    let running = try await check.startAndMakeWay()
+    check.library.nas.setConnected(false)
+    check.library.nas.setMounted(isMounted)
+    check.pauses.endNext()
+    #expect(isLostVolume(await running.value))
+    let found = CheckEvents.Kind.found([try check.folderID("A")])
+    #expect(check.events.received == [.started(isAutomatic: false), found, .lostVolume])
+    #expect(try check.library.savedTime == nil)
+    #expect(await check.checks.dueCheck()?.isOnlyForNewPhotos == false)
+}
+
+/// Trying again every few minutes would only repeat the message.
+@Test(.timeLimit(.minutes(1)))
+func aCheckThatFailsForAnotherReasonIsTriedAgainADayLater() async throws {
+    let check = try await Check()
+    check.library.catalog.writer.setMediaFailure(.storageFailure)
+    guard case .failed(let error) = await check.start().value else {
+        Issue.record("The check didn't fail")
+        return
+    }
+    #expect(error as? CatalogError == .storageFailure)
+    #expect(check.events.received == [.started(isAutomatic: false), .failed])
+    #expect(try check.library.savedTime == nil)
+    check.library.clock.advance(by: 24 * hour - 1)
+    #expect(await check.checks.dueCheck() == nil)
+    check.library.clock.advance(by: 1)
+    #expect(await check.checks.dueCheck() != nil)
+}
+
+// MARK: - A check of new photos
+
+/// The library after a check of all folders, with the new folder `New` an hour later.
+private func makeNewPhotos() async throws -> (CheckedLibrary, ChangeChecks) {
+    let library = try await CheckedLibrary()
+    let checks = library.open()
+    try await library.runDueCheck(checks)
+    library.clock.advance(by: hour)
+    try await library.index("New", ["1.jpg", "2.jpg"])
+    _ = library.files.takeNames()
+    return (library, checks)
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
+func aCheckOfNewPhotosMakesWayAndGoesOn(_ kind: ChangeChecks.Work) async throws {
+    let (library, checks) = try await makeNewPhotos()
+    let listed = library.nas.listings.count
+    library.files.hold("2.jpg")
+    let due = try #require(await checks.dueCheck())
+    let running = Task { await checks.run(due, isAutomatic: true) }
+    try await library.files.waitUntilHeld()
+    await checks.during(kind) {}
+    library.files.release()
+    library.pauses.endNext()
+    #expect(isGotThrough(await running.value))
+    #expect(library.files.readNames == ["1.jpg", "2.jpg", "2.jpg"])
+    #expect(library.listedFolders(after: listed) == ["New", "New"])
+    // It isn't the daily check.
+    #expect(try library.savedTime == CheckedLibrary.startTime)
+    #expect(await checks.dueCheck() == nil)
+}
+
+@Test(.timeLimit(.minutes(1)))
+func afterACheckOfNewPhotosWasStoppedNoneIsDueForADay() async throws {
+    let (library, checks) = try await makeNewPhotos()
+    library.files.hold("1.jpg")
+    let due = try #require(await checks.dueCheck())
+    let running = Task { await checks.run(due, isAutomatic: true) }
+    try await library.files.waitUntilHeld()
+    await checks.stop()
+    library.files.release()
+    #expect(isStopped(await running.value))
+    library.clock.advance(by: 24 * hour - 1)
+    #expect(await checks.dueCheck() == nil)
+    library.clock.advance(by: 1)
+    #expect(await checks.dueCheck()?.isOnlyForNewPhotos == false)
+}
+
+// MARK: - Helpers
+
+/// Work that is started while an event is handled.
+private actor Slot {
+    private var work: OngoingWork?
+
+    /// Returns once it has started. Only the first call counts.
+    func start(_ kind: ChangeChecks.Work, _ checks: ChangeChecks) async {
+        guard work == nil else { return }
+        let new = OngoingWork(kind, checks)
+        work = new
+        do {
+            try await new.waitUntilStarted()
+        } catch {
+            Issue.record("The work didn't start")
+        }
+    }
+
+    func end() async {
+        await work?.end()
+    }
+}
+
+/// Something that happens once, and that others can wait for.
+private final class TestFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isSet = false
+
+    var hasBeenSet: Bool { lock.withLock { isSet } }
+
+    func set() {
+        lock.withLock { isSet = true }
+    }
+
+    /// Also in a canceled task, where a sleep returns at once.
+    func wait() async {
+        while !hasBeenSet {
+            try? await Task.sleep(for: .milliseconds(2))
+            await Task.yield()
+        }
+    }
+}
+
+private final class StatusLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [ChangeChecks.Status] = []
+
+    var all: [ChangeChecks.Status] { lock.withLock { values } }
+
+    func append(_ status: ChangeChecks.Status) {
+        lock.withLock { values.append(status) }
+    }
+}

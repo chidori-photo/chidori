@@ -39,6 +39,17 @@ extension PreviewFixtures {
         }
     }
 
+    /// The library of a Mac on which the thumbnail cache can't be used.
+    @MainActor
+    static func makeModelWithoutThumbnailCache() -> AppModel {
+        let model = makeModel()
+        if case .ready(var environment) = model.phase {
+            environment.keepsThumbnails = false
+            model.phase = .ready(environment)
+        }
+        return model
+    }
+
     @MainActor
     static func makeStartupFailureModel() -> AppModel {
         let model = AppModel(

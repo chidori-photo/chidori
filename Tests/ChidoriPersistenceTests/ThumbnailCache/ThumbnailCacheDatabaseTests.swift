@@ -1,6 +1,7 @@
 // Covers features/thumbnails/thumbnail-cache-adapters.feature.
 import Foundation
 import GRDB
+import Synchronization
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -209,6 +210,29 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
 
 @Test func thumbnailCacheDatabaseSatisfiesContract() throws {
     let fixture = try DatabaseIndexFixture()
+    defer { fixture.tearDown() }
+    try assertThumbnailCacheIndexContract(fixture)
+}
+
+/// The index that the app uses, in a folder of its own.
+private struct SelfRepairingIndexFixture: ThumbnailCacheIndexFixture {
+    let index: any ThumbnailCacheIndex
+    let folder: URL
+
+    init() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chidori-thumb-index-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        index = try SelfRepairingThumbnailCacheIndex(directory: folder) { _ in }
+    }
+
+    func tearDown() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+}
+
+@Test func selfRepairingThumbnailCacheIndexSatisfiesContract() throws {
+    let fixture = try SelfRepairingIndexFixture()
     defer { fixture.tearDown() }
     try assertThumbnailCacheIndexContract(fixture)
 }
@@ -449,6 +473,36 @@ private func withSharedCacheFile(_ body: (URL) throws -> Void) throws {
         #expect(try first.totalBytes() == 350)
         try first.remove(keys: [try cacheKey("b")])
         #expect(try second.totalBytes() == 50)
+    }
+}
+
+/// The other copy makes the tables after this one saw that there are none, and before it
+/// makes them itself.
+@Test func anIndexThatAnotherCopyOfTheAppMakesAtTheSameTimeIsNotDamaged() throws {
+    try withSharedCacheFile { url in
+        let entry = try cacheEntry(key: try cacheKey("a"), itemID: 1)
+        let isFirst = Mutex(true)
+        var configuration = Configuration()
+        configuration.prepareDatabase { db in
+            // SQLite calls this right before it runs a statement. A migration starts with
+            // this one, when what is applied has been read already.
+            db.trace(options: .statement) { event in
+                guard case .statement(let statement) = event,
+                      statement.sql.hasPrefix("BEGIN IMMEDIATE"),
+                      isFirst.withLock({ value in defer { value = false }; return value }) else {
+                    return
+                }
+                do {
+                    try ThumbnailCacheDatabase(path: url.path).upsert(entry)
+                } catch {
+                    Issue.record(error)
+                }
+            }
+        }
+        let database = try ThumbnailCacheDatabase(path: url.path, configuration: configuration)
+        #expect(!isFirst.withLock { $0 })
+        #expect(try database.entry(for: entry.key) == entry)
+        #expect(try database.totalBytes() == entry.fileSize)
     }
 }
 

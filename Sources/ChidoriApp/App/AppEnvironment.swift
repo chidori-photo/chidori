@@ -12,7 +12,6 @@ enum AppStartupError: Error, Equatable, Sendable {
     case catalogOpenFailed
     case catalogHasUnknownChanges
     case catalogReadFailed
-    case thumbnailCacheUnavailable
     case unexpected
 
     /// Plain recovery copy produced for the app shell.
@@ -28,8 +27,6 @@ enum AppStartupError: Error, Equatable, Sendable {
             return "This catalog has changes that this version of chidori doesn't know. A newer version probably made them. The catalog wasn't changed. Open it with the newer version."
         case .catalogReadFailed:
             return "Can't read the local catalog. Reopen chidori; if it keeps failing, check the local catalog folder."
-        case .thumbnailCacheUnavailable:
-            return "Can't open the local thumbnail cache. Check disk space and permissions, then reopen chidori."
         case .unexpected:
             return "chidori couldn't start. Reopen the app; if it keeps failing, check the local catalog folder."
         }
@@ -64,7 +61,6 @@ enum AppCatalogLocation {
 
 /// Location rules for the disposable thumbnail cache.
 enum AppCacheLocation {
-    static let cacheIndexFileName = "thumbnail-cache.sqlite"
     static let defaultThumbnailConcurrency = 8
 
     static func cacheDirectoryURL(in cachesDirectory: URL, build: AppBuild) -> URL {
@@ -72,20 +68,17 @@ enum AppCacheLocation {
     }
 
     static func cacheIndexURL(in cacheDirectory: URL) -> URL {
-        cacheDirectory.appendingPathComponent(cacheIndexFileName, isDirectory: false)
+        cacheDirectory.appendingPathComponent(SelfRepairingThumbnailCacheIndex.fileName, isDirectory: false)
     }
 
-    static func defaultCacheDirectoryURL(
-        build: AppBuild,
-        fileManager: FileManager = .default
-    ) throws -> URL {
-        guard let caches = fileManager.urls(
-            for: .cachesDirectory,
-            in: .userDomainMask
-        ).first else {
-            throw AppStartupError.thumbnailCacheUnavailable
+    /// Nil if `fileManager` names no folder for caches.
+    ///
+    /// chidori deletes files in this folder. So the caller has to say whose it is: with a
+    /// default, a test that forgets to would work on the real cache.
+    static func defaultCacheDirectoryURL(build: AppBuild, fileManager: FileManager) -> URL? {
+        fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first.map {
+            cacheDirectoryURL(in: $0, build: build)
         }
-        return cacheDirectoryURL(in: caches, build: build)
     }
 }
 
@@ -124,6 +117,10 @@ struct AppEnvironment: Sendable {
     /// The clock the indexer saves times with.
     var clock: any CatalogClock = SystemCatalogClock()
     let thumbnailService: ThumbnailService
+    /// False if the cache can't be used, so that every thumbnail is made again.
+    var keepsThumbnails = true
+    /// Tests wait for its end. Nil in previews and without a cache.
+    var thumbnailCleanup: UncountedThumbnailCleanup?
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
     let thumbnailDecoding: ThumbnailDecoding
     /// Loads the photos for Loupe view.
@@ -160,7 +157,7 @@ struct AppEnvironment: Sendable {
         thumbnailGenerator: any ThumbnailGenerator = ChidoriImageDecoder(),
         thumbnailReader: NASReader = ThumbnailService.makeReader(),
         thumbnailDecoder: any ThumbnailDecoder = ImageIOLargePhotoLoader(),
-        thumbnailCacheDirectoryURL cacheDirectory: URL,
+        thumbnailCacheDirectoryURL cacheDirectory: URL?,
         thumbnailBudget: ThumbnailCacheBudget? = nil,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
         shuffleSettingsStore: ShuffleSettingsStore = .ephemeral(),
@@ -199,30 +196,14 @@ struct AppEnvironment: Sendable {
         }
 
         let connection = connection ?? SystemVolumeConnection(mountResolver: mountResolver)
-        let budget: ThumbnailCacheBudget
-        do {
-            // Create the service with the saved limit. Starting with the
-            // default could remove thumbnails that a larger limit allows.
-            budget = try thumbnailBudget ?? thumbnailCacheSettingsStore.load().makeBudget()
-            try fileManager.createDirectory(
-                at: cacheDirectory,
-                withIntermediateDirectories: true
-            )
-        } catch {
-            throw AppStartupError.thumbnailCacheUnavailable
-        }
-        let thumbnailIndex: ThumbnailCacheDatabase
-        do {
-            thumbnailIndex = try ThumbnailCacheDatabase(
-                path: AppCacheLocation.cacheIndexURL(in: cacheDirectory).path
-            )
-        } catch {
-            throw AppStartupError.thumbnailCacheUnavailable
-        }
+        // Create the service with the saved limit. Starting with the
+        // default could remove thumbnails that a larger limit allows.
+        let budget = try thumbnailBudget ?? thumbnailCacheSettingsStore.load().makeBudget()
+        let thumbnailCache = OpenedThumbnailCache.open(in: cacheDirectory)
         let thumbnailService = ThumbnailService(
             generator: thumbnailGenerator,
-            fileStore: LocalThumbnailFileStore(rootURL: cacheDirectory),
-            cacheIndex: thumbnailIndex,
+            fileStore: thumbnailCache.fileStore,
+            cacheIndex: thumbnailCache.index,
             clock: clock,
             budget: budget,
             spec: thumbnailSpec,
@@ -296,6 +277,8 @@ struct AppEnvironment: Sendable {
             indexer: indexer,
             clock: clock,
             thumbnailService: thumbnailService,
+            keepsThumbnails: thumbnailCache.cleanup != nil,
+            thumbnailCleanup: thumbnailCache.cleanup,
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,
                 mountResolver: mountResolver
@@ -352,7 +335,7 @@ struct AppEnvironment: Sendable {
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
         shuffleSettingsStore: ShuffleSettingsStore,
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
-        fileManager: FileManager = .default
+        fileManager: FileManager
     ) throws -> AppEnvironment {
         try open(
             databaseURL: AppCatalogLocation.defaultDatabaseURL(build: build, fileManager: fileManager),

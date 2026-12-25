@@ -33,12 +33,16 @@ public final class AppModel {
     /// starts another one.
     var finishedIndexing: IndexingReport?
     var isChoosingIndexFolders = false
+    /// Whether a folder that the user opened is being checked for changes.
     var isRescanning = false
-    /// Whether all indexed folders are being checked for changes, also while that
-    /// check has made way for something else and waits to go on.
-    var isCheckingFolders = false
-    /// Whether that check is the rescan running now, rather than a folder-open rescan.
-    var isScheduledRescanning = false
+    /// What the check of all indexed folders was doing when it last said something. Only
+    /// for showing it: `ChangeChecks` decides what may run.
+    var checkStatus = ChangeChecks.Status.idle
+    /// Whether there is such a check, also while it has made way for something else and
+    /// waits to go on.
+    var isCheckingFolders: Bool { checkStatus != .idle }
+    /// Whether it is running now.
+    var isScheduledRescanning: Bool { checkStatus == .running }
     /// Why indexing stopped or couldn't start. It stays until the user dismisses
     /// it or starts or resumes indexing. Only `.volumeUnavailable` also goes
     /// away once the volume is back, because it says no more than that.
@@ -184,11 +188,14 @@ public final class AppModel {
     var runningChangeCount = 0
     /// How many of them failed or were refused since chidori was opened.
     @ObservationIgnored var failedChangeCount = 0
+    /// How many of them changed nothing, because the photos already were as the user wanted.
+    @ObservationIgnored var emptyChangeCount = 0
     /// The last of them. The next one waits for it.
     @ObservationIgnored var newestChange: Task<Void, Never>?
     /// Whether a folder got its label after the change that Undo would take back.
     var labeledFolderLast = false
-    /// What the last undo or redo did, until the user dismisses it or goes on.
+    /// What the last undo or redo did, or that a change did nothing and so can't be undone.
+    /// Until the user dismisses it or goes on.
     var undoReport: UndoReport?
     var undoReportSequence = 0
     var folderSortOrder: FolderSortOrder = .filename
@@ -387,14 +394,19 @@ public final class AppModel {
             freeThumbnailsWhenMemoryIsShort()
             showFoundPhotos()
             changeChecks = environment.map {
-                ChangeChecks(store: $0.catalogStore, clock: $0.clock, hashingLimit: rescanHashingLimit)
+                ChangeChecks(
+                    store: $0.catalogStore, indexer: $0.indexer, clock: $0.clock,
+                    hashingLimit: rescanHashingLimit, pauseBeforeContinuing: pauseBeforeContinuing
+                ) { [weak self] event in
+                    await self?.showCheck(event)
+                }
             }
         }
     }
     /// Listens to what reading labeled photos finds out (`showFoundPhotos`).
     @ObservationIgnored var foundPhotosTask: Task<Void, Never>?
-    /// Knows how the last check for changes ended and which one is due. There is one
-    /// as soon as there is an environment.
+    /// Runs the checks for changes and knows which one is due. There is one as soon as
+    /// there is an environment.
     @ObservationIgnored private(set) var changeChecks: ChangeChecks?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
@@ -416,12 +428,6 @@ public final class AppModel {
     @ObservationIgnored var folderListSnapshot: LibrarySnapshot?
     @ObservationIgnored var folderListReadAt = ContinuousClock.now
     @ObservationIgnored var pendingFolderOpenRescanID: Int64?
-    /// The check of all indexed folders, from its start until it ends for good.
-    @ObservationIgnored var folderCheckTask: Task<Bool, Never>?
-    /// The part of that check that is running now. It ends when the check makes way.
-    @ObservationIgnored var scheduledRescanTask: Task<(ScheduledRescan, (any Error)?), Never>?
-    /// How often the user started something that a check has to make way for.
-    @ObservationIgnored var makeWayRequests = 0
     /// Waits a moment before a check that made way looks whether it can go on.
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
     /// Waits before it looks whether a check of all folders is due.
@@ -532,7 +538,7 @@ public final class AppModel {
             try await Task.sleep(for: $0)
         },
         pauseBeforeContinuing: @escaping @Sendable () async throws -> Void = {
-            try await Task.sleep(for: .seconds(2))
+            try await Task.sleep(for: ChangeChecks.pauseLength)
         },
         thumbnailMemoryByteLimit: Int64 = 512 << 20,
         thumbnailMemoryCountLimit: Int = 4096,

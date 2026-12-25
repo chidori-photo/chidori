@@ -29,6 +29,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     private var listingErrors: [String: FileSystemError] = [:]
     private var lookupErrors: [String: FileSystemError] = [:]
     private var isConnected = true
+    private var isMounted = true
     private var captureDates: [String: Int64?] = [:]
     private var lookedUp: [String] = []
     private var listed: [String] = []
@@ -155,6 +156,11 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         lock.withLock { isConnected = value }
     }
 
+    /// Whether macOS still has the share. Without it, nothing can be read at all.
+    func setMounted(_ value: Bool) {
+        lock.withLock { isMounted = value }
+    }
+
     func setAfterListing(_ action: (@Sendable (String) -> Void)?) {
         lock.withLock { afterListing = action }
     }
@@ -267,7 +273,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     }
 
     func currentMount(of volume: Volume) -> VolumeMount? {
-        VolumeMount(path: testMountPath, sessionID: 1)
+        lock.withLock { isMounted } ? VolumeMount(path: testMountPath, sessionID: 1) : nil
     }
 
     func readFirstBytes(atPath path: String) -> UncachedReadResult {

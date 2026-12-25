@@ -3,12 +3,14 @@ import Observation
 import ChidoriDomain
 import ChidoriServices
 
-/// What is left to do of the launch while the order of the first folder is worked out.
+/// What is left to do of the launch while the order of the first folder is worked out, or
+/// after the library or that folder couldn't be read.
 struct UnfinishedLaunch {
     /// Nil if there was none that can be used.
     let savedState: PersistedBrowserState?
-    let savedFolder: LibraryWorkspaceLoader.SavedFolderMatch
-    /// Another one by now means that the user opened another folder.
+    /// A later library load may find out more.
+    var savedFolder: LibraryWorkspaceLoader.SavedFolderMatch
+    /// Another one by now means that the user opened a folder.
     let selectionGeneration: Int
 }
 

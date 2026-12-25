@@ -55,17 +55,17 @@ extension AppModel {
         guard let environment else {
             return
         }
-        guard await makeWayForIndexing() else {
-            return
+        await makeWayForIndexing {
+            // Whatever stopped the job no longer matters.
+            indexingError = nil
+            do {
+                _ = try await environment.indexer.abandonJob()
+            } catch {
+                indexingError = mapIndexingError(error)
+            }
+            await loadLibrary(using: environment)
+            return true
         }
-        // Whatever stopped the job no longer matters.
-        indexingError = nil
-        do {
-            _ = try await environment.indexer.abandonJob()
-        } catch {
-            indexingError = mapIndexingError(error)
-        }
-        await loadLibrary(using: environment)
     }
 
     /// Queues and runs one job for known folders and everything inside them.
@@ -87,34 +87,18 @@ extension AppModel {
     /// subfolders under it, and queues them as the explicit scope before
     /// indexing. The one indexed first opens, so its photos appear.
     func chooseFoldersToIndex() async {
-        guard let environment else {
-            return
-        }
-        // A check of all folders goes on while the user chooses.
-        guard !isBusyWithIndexing else {
+        guard let environment, let changeChecks, !isBusyWithIndexing else {
             return
         }
         isChoosingIndexFolders = true
-        let urls: [URL]
-        do {
-            // `defer` runs when the `do` block ends, also after an error.
-            defer { isChoosingIndexFolders = false }
-            guard let rootPath = try await environment.getVolumeStatus.rootFolderPath() else {
-                indexingError = .volumeUnavailable
-                await loadLibrary(using: environment)
-                return
-            }
-            urls = folderPicker.chooseFolders(
-                inside: URL(fileURLWithPath: rootPath, isDirectory: true)
-            )
-        } catch {
-            indexingError = mapIndexingError(error)
+        // A check of all folders goes on while the user chooses.
+        let paths = await changeChecks.during(.choosingFolders) {
+            await askForFoldersToIndex(using: environment)
+        }
+        isChoosingIndexFolders = false
+        guard let paths, !paths.isEmpty else {
             return
         }
-        guard !urls.isEmpty else {
-            return
-        }
-        let paths = urls.map(\.path)
         await runIndexing { environment in
             let resolver = environment.folderLocationResolver
             var locations: [FolderLocation] = []
@@ -127,6 +111,24 @@ extension AppModel {
             return try environment.catalogStore.folders()
                 .filter { queuedIDs.contains($0.id) }
                 .min { $0.path.isBeforeInTree($1.path) }?.id
+        }
+    }
+
+    /// Returns the paths that the user chose, or none if they canceled or there is
+    /// nothing to choose from.
+    private func askForFoldersToIndex(using environment: AppEnvironment) async -> [String] {
+        do {
+            guard let rootPath = try await environment.getVolumeStatus.rootFolderPath() else {
+                indexingError = .volumeUnavailable
+                await loadLibrary(using: environment)
+                return []
+            }
+            return folderPicker.chooseFolders(
+                inside: URL(fileURLWithPath: rootPath, isDirectory: true)
+            ).map(\.path)
+        } catch {
+            indexingError = mapIndexingError(error)
+            return []
         }
     }
 
@@ -155,21 +157,27 @@ extension AppModel {
     ///
     /// Call it after a rescan. If that failed because of the volume or a missing
     /// tool, indexing would fail too and leave a paused job behind.
-    func indexNewChosenFolders(using environment: AppEnvironment) async {
+    ///
+    /// Returns the task that asks for the job and runs it, or nil if there is nothing
+    /// to index. Only tests wait for it.
+    @discardableResult
+    func indexNewChosenFolders(using environment: AppEnvironment) async -> Task<Void, Never>? {
         guard !Task.isCancelled, rescanError == nil || rescanError == .failed else {
-            return
+            return nil
         }
         // Only a look, so that the window doesn't show indexing for a moment
         // whenever a folder is opened. If it fails, the next rescan tries again.
         let hasNewFolders = try? await environment.indexer.hasNewChosenFolders()
         guard hasNewFolders == true else {
-            return
+            return nil
         }
         // `Task` starts the work and returns at once. The job is queued only when
         // the work has begun, so if the user is faster, nothing is left behind.
-        Task {
-            await runJob(using: environment) { environment in
-                try await environment.indexer.queueAutomaticJob() == nil ? .nothing : .queued
+        return Task {
+            await changeChecks?.during(.automaticIndexJob) {
+                await runJob(using: environment) { environment in
+                    try await environment.indexer.queueAutomaticJob() == nil ? .nothing : .queued
+                }
             }
         }
     }
@@ -182,15 +190,14 @@ extension AppModel {
         guard let environment else {
             return
         }
-        guard await makeWayForIndexing() else {
-            return
-        }
-        let hasFinished = await runJob(using: environment, isUsers: true) { environment in
-            guard let choose else {
-                return .queued
+        let hasFinished = await makeWayForIndexing {
+            await runJob(using: environment, isUsers: true) { environment in
+                guard let choose else {
+                    return .queued
+                }
+                try await environment.indexer.interruptLeftoverAutomaticJob()
+                return .chosen(folderToOpen: try await choose(environment))
             }
-            try await environment.indexer.interruptLeftoverAutomaticJob()
-            return .chosen(folderToOpen: try await choose(environment))
         }
         if hasFinished {
             forgetOutage()
@@ -199,18 +206,23 @@ extension AppModel {
         }
     }
 
-    /// Lets a check of all folders make way for index work of the user's. Returns
-    /// false if something else is going on. If that only started while this was
-    /// waiting, the action was offered, so the user is told why nothing happens.
-    private func makeWayForIndexing() async -> Bool {
-        let hasWaited = await makeWay()
-        guard isBusyWithIndexing else {
-            return true
+    /// Does index work of the user's while a check of all folders makes way. Returns
+    /// what `work` returned, or false if something else is going on. If that only
+    /// started while this was waiting, the action was offered, so the user is told why
+    /// nothing happens.
+    @discardableResult
+    private func makeWayForIndexing(_ work: () async -> Bool) async -> Bool {
+        guard let changeChecks, !isBusyWithIndexing else {
+            return false
         }
-        if hasWaited {
-            indexingError = .busy
+        let result = await changeChecks.during(.usersIndexJob) {
+            guard !isBusyWithIndexing else {
+                indexingError = .busy
+                return false
+            }
+            return await work()
         }
-        return false
+        return result == true
     }
 
     /// What there is to do after queuing a job.
@@ -230,7 +242,7 @@ extension AppModel {
         isUsers: Bool = false,
         queue: @escaping @Sendable (AppEnvironment) async throws -> QueuedWork
     ) async -> Bool {
-        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning else {
+        guard !isBusyWithIndexing else {
             return false
         }
         isIndexing = true
