@@ -1,3 +1,4 @@
+// Covers features/thumbnails/thumbnail-service.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -249,4 +250,48 @@ import ChidoriServices
     #expect(result.data == jpeg(tag: 5))
     #expect(store.contains(itemKey))
     #expect(generator.calls().count == 1)
+}
+
+/// The catalog's item of the thumbnail that `item` asks for.
+private func catalogItem(of item: ThumbnailRequest) throws -> MediaItem {
+    try MediaItem(
+        id: item.itemID, volumeID: item.volumeID, folderID: 1, kind: .photo, path: item.relativePath,
+        metadata: .photo(PhotoMetadata()), fileSize: item.fileSize, modifiedAt: item.modifiedAt,
+        dateAdded: 1, contentFingerprint: nil
+    )
+}
+
+/// Looking into the cache and making a thumbnail must agree on its key.
+@Test func aThumbnailIsFoundInTheCacheOnceItWasMade() async throws {
+    let generator = TestGenerator()
+    let index = TestCacheIndex()
+    let service = ThumbnailService(
+        generator: generator, fileStore: TestFileStore(), cacheIndex: index, clock: TestClock(),
+        budget: try budget(high: 1_000_000, low: 500_000))
+    let wanted = try request(itemID: 3, path: "a.jpg", volumeID: 2, fileSize: 40, modifiedAt: 50)
+    let item = try catalogItem(of: wanted)
+    #expect(try await service.cachedThumbnail(for: item) == nil)
+    #expect(generator.calls().isEmpty)
+
+    let made = try await service.requestThumbnail(for: wanted)
+    let found = try #require(try await service.cachedThumbnail(for: item))
+    #expect(found == ThumbnailResult(data: made.data, key: made.key, cacheHit: true))
+    // Its use counts, or the cache would drop it as if nobody had looked at it.
+    try await service.flushAccessUpdates()
+    #expect(index.touches().map(\.0) == [[made.key]])
+}
+
+@Test func aPhotoScrolledAwayIsNotLookedUpInTheCache() async throws {
+    let service = ThumbnailService(
+        generator: TestGenerator(), fileStore: TestFileStore(), cacheIndex: TestCacheIndex(),
+        clock: TestClock(), budget: try budget(high: 1_000_000, low: 500_000))
+    let wanted = try request(itemID: 1, path: "a.jpg")
+    let item = try catalogItem(of: wanted)
+    _ = try await service.requestThumbnail(for: wanted)
+    let gone = Task {
+        while !Task.isCancelled { await Task.yield() }
+        return try await service.cachedThumbnail(for: item)
+    }
+    gone.cancel()
+    await #expect(throws: CancellationError.self) { try await gone.value }
 }

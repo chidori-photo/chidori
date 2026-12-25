@@ -38,6 +38,12 @@ public struct CollectionUses: Equatable, Sendable {
         return [id] + way.reversed()
     }
 
+    /// The other collections whose rules name one of these. Deleting these would leave them
+    /// with rules about something that is gone.
+    public func users(of ids: Set<Int64>) -> Set<Int64> {
+        Set(usedIDs.filter { !ids.contains($0.key) && !$0.value.isDisjoint(with: ids) }.keys)
+    }
+
     /// This collection and all that it uses, directly or through others.
     public func needed(for id: Int64) -> Set<Int64> {
         var found: Set<Int64> = [id]
@@ -53,7 +59,8 @@ public struct CollectionUses: Equatable, Sendable {
     /// Sorts collections so that each comes after those that it uses, or returns nil if
     /// there is a loop. For a few collections, because it goes through them repeatedly.
     ///
-    /// - Parameter ids: All that they use has to be among them, as from `needed(for:)`.
+    /// Only what they name themselves counts, not a way from one to another through a
+    /// collection that isn't among them.
     public func order(of ids: Set<Int64>) -> [Int64]? {
         var order: [Int64] = []
         var left = ids
