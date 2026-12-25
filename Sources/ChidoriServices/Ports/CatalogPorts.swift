@@ -527,7 +527,9 @@ public protocol CatalogWriter: Sendable {
     /// Everything directly in one collection folder has different names, collections and
     /// folders together, and so has everything at the top level. This and all other changes of
     /// a name or a place throw `CatalogError.collectionNameTaken` with the one that has the
-    /// name, and `collectionFolderNotFound`. Then nothing changes.
+    /// name, and `collectionFolderNotFound`. Then nothing changes. Like deleting a folder, they
+    /// also throw `invalidCollectionTree` if folders contain each other, which only a damaged
+    /// catalog can have.
     func createSmartCollection(
         named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
     ) throws -> SmartCollection

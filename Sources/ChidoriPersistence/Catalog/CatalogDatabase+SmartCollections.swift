@@ -6,7 +6,10 @@ import ChidoriServices
 /// Saving and reading smart collections (decision 0023).
 extension CatalogDatabase: SmartCollectionCatalog {
     public func smartCollections() throws -> [CollectionReference] {
-        try readSmartCollections(Self.fetchReferences)
+        try readSmartCollections { db in
+            try Row.fetchAll(db, sql: "SELECT \(Self.referenceColumns) FROM smart_collections ORDER BY id")
+                .map(Self.decodeReference)
+        }
     }
 
     public func smartCollection(id: Int64) throws -> SmartCollection {
@@ -96,10 +99,6 @@ extension CatalogDatabase: SmartCollectionCatalog {
         return SmartCollection(id: id, folderID: reference.folderID, name: name, rules: rules)
     }
 
-    static func fetchReferences(_ db: Database) throws -> [CollectionReference] {
-        try Row.fetchAll(db, sql: "SELECT \(referenceColumns) FROM smart_collections ORDER BY id").map(decodeReference)
-    }
-
     static func fetchReference(_ db: Database, id: Int64) throws -> CollectionReference {
         guard let row = try Row.fetchOne(
             db, sql: "SELECT \(referenceColumns) FROM smart_collections WHERE id = ?", arguments: [id]
@@ -118,10 +117,10 @@ extension CatalogDatabase: SmartCollectionCatalog {
 
     /// What `decodeReference` reads. The name comes as bytes, because GRDB replaces those that
     /// aren't valid UTF-8 when it makes a `String`, and nobody would notice.
-    private static let referenceColumns = "id, folder_id, CAST(name AS BLOB)"
+    static let referenceColumns = "id, folder_id, CAST(name AS BLOB)"
 
     /// Reads a row that starts with `referenceColumns`.
-    private static func decodeReference(_ row: Row) -> CollectionReference {
+    static func decodeReference(_ row: Row) -> CollectionReference {
         CollectionReference(id: row[0], folderID: row[1], name: decodeCollectionName(row[2]))
     }
 

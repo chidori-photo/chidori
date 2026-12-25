@@ -62,10 +62,30 @@ public struct CollectionTree: Equatable, Sendable {
     /// Each one after the folder it is in.
     public let folders: [CollectionFolder]
     public let collections: [CollectionReference]
+    /// The name of each entry as it is compared. One that isn't here takes no name.
+    private let comparedNames: [CollectionEntry: String]
 
+    /// A tree in which every name is compared as it is now.
+    ///
+    /// - Throws: As the other one.
+    public init(folders: [CollectionFolder], collections: [CollectionReference]) throws {
+        let entries = folders.map(CollectionEntry.folder) + collections.map(CollectionEntry.collection)
+        let comparedNames = entries.compactMap { entry in entry.name.map { (entry, $0.canonicalText) } }
+        try self.init(
+            folders: folders, collections: collections,
+            // Equal entries have equal names. The other `init` refuses them.
+            comparedNames: Dictionary(comparedNames) { first, _ in first })
+    }
+
+    /// - Parameter comparedNames: `CollectionName.canonicalText` of each entry, as the catalog
+    ///   stored it. Only this decides which names are taken, because SQLite compares it too.
+    ///   If something else changed a name, so that it can't be read, its entry still takes the
+    ///   one it had.
     /// - Throws: `CatalogError.invalidCollectionTree` if a folder is inside itself, two have
     ///   the same ID, or something is in a folder that isn't there.
-    public init(folders: [CollectionFolder], collections: [CollectionReference]) throws {
+    public init(
+        folders: [CollectionFolder], collections: [CollectionReference], comparedNames: [CollectionEntry: String]
+    ) throws {
         let nested = Dictionary(grouping: folders, by: \.parentID)
         // Goes down from the top level. A loop, and what is inside it, is never reached.
         var reached = nested[nil] ?? []
@@ -82,6 +102,7 @@ public struct CollectionTree: Equatable, Sendable {
         else { throw CatalogError.invalidCollectionTree }
         self.folders = reached
         self.collections = collections
+        self.comparedNames = comparedNames
     }
 
     /// - Throws: `CatalogError.collectionFolderNotFound`.
@@ -100,13 +121,6 @@ public struct CollectionTree: Equatable, Sendable {
         return collection
     }
 
-    /// Stub: ignores the compared names.
-    public init(
-        folders: [CollectionFolder], collections: [CollectionReference], comparedNames: [CollectionEntry: String]
-    ) throws {
-        try self.init(folders: folders, collections: collections)
-    }
-
     // MARK: Names and places
 
     /// Checks that a new folder or collection can have this name in this folder, or at the top
@@ -115,7 +129,7 @@ public struct CollectionTree: Equatable, Sendable {
     /// - Throws: `CatalogError.collectionNameTaken` or `collectionFolderNotFound`.
     public func checkNew(_ name: CollectionName, inFolder folderID: Int64?) throws {
         if let folderID { _ = try folder(id: folderID) }
-        try checkFree(name, inFolder: folderID, for: nil)
+        try checkFree(name.canonicalText, inFolder: folderID, for: nil)
     }
 
     /// Checks that a folder or collection of this tree can have another name. Another spelling
@@ -123,7 +137,7 @@ public struct CollectionTree: Equatable, Sendable {
     ///
     /// - Throws: `CatalogError.collectionNameTaken`.
     public func checkRename(of entry: CollectionEntry, to name: CollectionName) throws {
-        try checkFree(name, inFolder: entry.folderID, for: entry)
+        try checkFree(name.canonicalText, inFolder: entry.folderID, for: entry)
     }
 
     /// Checks that a folder or collection of this tree can go into this folder, or to the top
@@ -138,16 +152,15 @@ public struct CollectionTree: Equatable, Sendable {
                 throw CatalogError.collectionFolderInsideItself(moved.id)
             }
         }
-        // A name that can't be read is in nobody's way.
-        if let name = entry.name { try checkFree(name, inFolder: folderID, for: entry) }
+        if let name = comparedNames[entry] { try checkFree(name, inFolder: folderID, for: entry) }
     }
 
     /// The one rule about names: everything directly in one folder has different ones, folders
     /// and collections together. The same goes for the top level.
-    private func checkFree(_ name: CollectionName, inFolder folderID: Int64?, for changed: CollectionEntry?) throws {
+    private func checkFree(_ comparedName: String, inFolder folderID: Int64?, for changed: CollectionEntry?) throws {
         let entries = folders.lazy.map(CollectionEntry.folder) + collections.lazy.map(CollectionEntry.collection)
         let other = entries.first {
-            $0.folderID == folderID && $0.name?.canonicalText == name.canonicalText && $0 != changed
+            $0.folderID == folderID && comparedNames[$0] == comparedName && $0 != changed
         }
         if let other { throw CatalogError.collectionNameTaken(by: other) }
     }

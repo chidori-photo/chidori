@@ -123,7 +123,7 @@ At first, this decision suggested no folders, and names that are unique among al
 - **Rules never name one.** So moving a collection or a folder never changes what a collection finds.
 - **Names are compared like those of keywords** ([decision 0021](0021-keywords-in-the-catalog.md#5-names)): "rome" and "Rome" are one name, "Café" and "Cafe" are two. They still may have every visible character, such as commas.
 - **Collections and folders share the names in a folder,** because they are in one list there. The same goes for the top level. The error for a taken name has the collection or folder that has it. Another spelling of its own name is fine.
-- **A name that can't be read** (section 2) is in nobody's way. That collection or folder can be moved and gets a new name as before.
+- **The form for comparing that the catalog stored decides which names are taken,** in the domain and in SQLite. chidori always writes it together with the name. If something else changes only the name, so that it can't be read (section 2), its collection or folder still takes the name it had. The error then has the ID of that one and no name. It can be moved to where that name is free, and a new name frees the old one.
 - **A folder can't get into itself,** directly or through others.
 - **Deleting a folder deletes everything in it,** folders and collections, but no photo.
     - **The user reads first how many of each that is,** the folder itself included, as for keywords. The numbers go along with the deletion and are compared in its transaction. If they are others by then, nothing is deleted, and the error has the new ones for asking again.
@@ -132,9 +132,9 @@ At first, this decision suggested no folders, and names that are unique among al
 
 `CollectionTree` in the domain has all of these rules, for the catalog and for the fake in the tests. Each change reads all names and places again in its own transaction. There are at most hundreds, so that costs nothing worth saving.
 
-**SQLite checks again** what the domain has decided, in case of a mistake: a trigger refuses a folder inside itself, `RESTRICT` a folder that isn't empty, and equal names are refused by an index for each of the two tables and by triggers that compare one with the other. For this, each name is stored a second time in the form for comparing. Whoever changes a name by hand has to change both.
+**SQLite checks again** what the domain has decided, in case of a mistake: a trigger refuses a folder inside itself, `RESTRICT` a folder that isn't empty, and equal names are refused by an index for each of the two tables and by triggers that compare one with the other. For this, each name is stored a second time in the form for comparing, which `CollectionTree` uses too. Whoever changes a name by hand has to change both.
 
-**The migration** `v9_collection_folders` puts all collections at the top level. Until then, they could have equal names. The oldest keeps its name, and the others get the first number that is free, such as "rome 3" beside "Rome" and "Rome 2". No collection gets a name that another one had before. All rules stay, because they name collections by ID. SQLite can't compare names as chidori does, so this step is in Swift. A name that chidori can't read stays as it is.
+**The migration** `v9_collection_folders` puts all collections at the top level. Until then, they could have equal names. The oldest keeps its name, and the others get the first number that is free, such as "rome 3" beside "Rome" and "Rome 2". No collection gets a name that another one had before. All rules stay, because they name collections by ID. SQLite can't compare names as chidori does, so this step is in Swift. A name that chidori can't read stays as it is. It gets no form for comparing, so it takes no name until the collection is renamed.
 
 ## For the editor
 

@@ -510,8 +510,8 @@ extension CatalogDatabase {
     /// (decision 0023, section 7). All collections stay at the top level.
     private static func createCollectionFolders(_ db: Database) throws {
         // canonical_name is the name as it is compared. A new column can't be NOT NULL without
-        // a default, and NULL also fits a collection whose name chidori can't read: it is in
-        // nobody's way.
+        // a default, and NULL also fits a collection whose name chidori can't read now: it takes
+        // none until it gets a new one.
         try db.execute(sql: """
             CREATE TABLE collection_folders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -582,7 +582,7 @@ extension CatalogDatabase {
     /// the first number that no collection has, or had before. SQLite can't compare the names
     /// as chidori does, so this is Swift. Rules name collections by ID, so none changes.
     private static func giveEachCollectionItsOwnName(_ db: Database) throws {
-        // Not `fetchReferences`: that one may read columns of later migrations some day.
+        // Not `fetchCollectionTree`: that one may read columns of later migrations some day.
         let named = try Row.fetchAll(db, sql: "SELECT id, CAST(name AS BLOB) FROM smart_collections ORDER BY id")
             .compactMap { row in decodeCollectionName(row[1]).map { (id: row[0] as Int64, name: $0) } }
         let before = Set(named.map(\.name.canonicalText))

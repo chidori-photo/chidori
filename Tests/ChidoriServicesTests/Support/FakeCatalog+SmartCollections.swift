@@ -60,8 +60,14 @@ extension FakeCatalog: SmartCollectionCatalog {
     }
 
     func collectionTree() throws -> CollectionTree {
-        try CollectionTree(
-            folders: storedCollectionFolders.values.sorted { $0.id < $1.id }, collections: smartCollections())
+        let folders = storedCollectionFolders.values.sorted { $0.id < $1.id }
+        let collections = try smartCollections()
+        var comparedNames: [CollectionEntry: String] = [:]
+        for folder in folders {
+            comparedNames[.folder(folder)] = folder.name?.canonicalText ?? unreadableFolderNames[folder.id]
+        }
+        for collection in collections { comparedNames[.collection(collection)] = collection.name?.canonicalText }
+        return try CollectionTree(folders: folders, collections: collections, comparedNames: comparedNames)
     }
 
     func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {

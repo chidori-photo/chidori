@@ -56,9 +56,21 @@ extension CatalogDatabase {
     }
 
     static func fetchCollectionTree(_ db: Database) throws -> CollectionTree {
+        var comparedNames: [CollectionEntry: String] = [:]
         let folders = try Row.fetchAll(
-            db, sql: "SELECT id, parent_id, CAST(name AS BLOB) FROM collection_folders ORDER BY id"
-        ).map { CollectionFolder(id: $0[0], parentID: $0[1], name: decodeCollectionName($0[2])) }
-        return try CollectionTree(folders: folders, collections: fetchReferences(db))
+            db, sql: "SELECT id, parent_id, CAST(name AS BLOB), canonical_name FROM collection_folders ORDER BY id"
+        ).map { row in
+            let folder = CollectionFolder(id: row[0], parentID: row[1], name: decodeCollectionName(row[2]))
+            comparedNames[.folder(folder)] = row[3]
+            return folder
+        }
+        let collections = try Row.fetchAll(
+            db, sql: "SELECT \(referenceColumns), canonical_name FROM smart_collections ORDER BY id"
+        ).map { row in
+            let collection = decodeReference(row)
+            comparedNames[.collection(collection)] = row[3]
+            return collection
+        }
+        return try CollectionTree(folders: folders, collections: collections, comparedNames: comparedNames)
     }
 }
