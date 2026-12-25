@@ -53,7 +53,7 @@ enum FilmstripCaption {
         let words = [key.label.map(ColorLabelText.name(for:)), key.detail.isEmpty ? nil : key.detail]
             .compactMap(\.self)
             .joined(separator: " · ")
-        if key.isVideo, let symbol = PlaceholderSymbol.video.image {
+        if key.isVideo, let symbol = PlaceholderSymbol.videoInText.image {
             // A picture that stands in the text like a letter. Texts don't give
             // pictures their color, so this one fills itself, and does so again
             // after a change between light and dark.

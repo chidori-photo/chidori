@@ -32,6 +32,13 @@ Feature: Folder sort orders
     And the next app model loads the persisted sort order
 
   @ui
+  Scenario: What I see in another order
+    Given I scrolled into a folder
+    When I choose another order
+    Then my active photo comes into view
+    But without one, the grid and the filmstrip stay scrolled as far as they were
+
+  @ui
   Scenario: VoiceOver says the new order
     Given an open folder
     When I choose another sort order, or shuffle the photos again

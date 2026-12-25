@@ -110,6 +110,7 @@ public struct MediaSelection: Equatable, Sendable {
     ///
     /// With a million items selected, two costs remain: a lookup for each item of
     /// `newOrder` until all selected ones are found, and a new set of those that are gone.
+    /// With few selected, comparing the numbers is faster than looking them up (`fewItems`).
     ///
     /// - Parameter replacements: The items that took the place of others. One that is
     ///   in the view is selected instead of the one that is gone.
@@ -117,14 +118,13 @@ public struct MediaSelection: Equatable, Sendable {
     public mutating func follow(
         from oldOrder: [Int64], to newOrder: [Int64], replacements: [Int64: Int64] = [:]
     ) -> Set<Int64> {
-        // Stops as soon as all are found, so one selected photo costs little.
-        let gone = itemIDs.subtracting(newOrder)
+        let gone = Self.items(itemIDs, missingFrom: newOrder)
         guard !gone.isEmpty else {
             return []
         }
         // Through the replacements, which are few, and not through all that is gone.
         let candidates = Set(replacements.lazy.filter { gone.contains($0.key) }.map(\.value))
-        let arrived = candidates.isEmpty ? [] : candidates.intersection(newOrder)
+        let arrived = candidates.subtracting(Self.items(candidates, missingFrom: newOrder))
         func replacement(of itemID: Int64) -> Int64? {
             replacements[itemID].flatMap { arrived.contains($0) ? $0 : nil }
         }
@@ -140,7 +140,7 @@ public struct MediaSelection: Equatable, Sendable {
         }
         if let active = activeID, gone.contains(active) {
             activeID = replacement(of: active) ?? nearest(to: active, in: oldOrder)
-                ?? newOrder.first(where: contains)
+                ?? firstSelected(in: newOrder)
             rangeEndID = nil
         }
         return gone
@@ -164,6 +164,34 @@ public struct MediaSelection: Equatable, Sendable {
         guard !isEmpty, let index = order.firstIndex(of: itemID) else {
             return nil
         }
-        return order[index...].first(where: contains) ?? order[..<index].last(where: contains)
+        return firstSelected(in: order[index...]) ?? firstSelected(in: order[..<index].reversed())
+    }
+
+    /// Up to so many items are compared with each one of an order. More are looked up
+    /// in their set, which takes about the same time however many there are.
+    ///
+    /// Measured in a release build with the selected ones at the end of 3,500,000 IDs:
+    /// comparing takes 0.8 ms for each selected one, so 26 ms for 32 of them, and
+    /// looking up takes 30 ms for one and 37 to 53 ms for more. Both are equal at
+    /// about 50. The limit is lower, so that comparing is never the slower way.
+    private static let fewItems = 32
+
+    /// Those of `itemIDs` that aren't in `order`.
+    private static func items(_ itemIDs: Set<Int64>, missingFrom order: [Int64]) -> Set<Int64> {
+        // Either way stops as soon as all are found.
+        itemIDs.count <= fewItems
+            ? itemIDs.filter { !order.contains($0) } : itemIDs.subtracting(order)
+    }
+
+    /// The first of these items that is selected.
+    private func firstSelected(in items: some Sequence<Int64>) -> Int64? {
+        guard !isEmpty else {
+            return nil
+        }
+        guard count <= Self.fewItems else {
+            return items.first(where: contains)
+        }
+        let selected = Array(itemIDs)
+        return items.first { selected.contains($0) }
     }
 }

@@ -72,7 +72,7 @@ private extension AppModel {
     await model.newestChange?.value
     #expect(model.keywordError == .notRemoved(["Boats"], .itemsMoved))
     #expect(model.keywordError?.userMessage.hasPrefix("“Boats” wasn't removed. Some of") == true)
-    #expect(try folder.environment.photoKeywords.counts(ofSelection: Set(ids)) == [keyword.id: 1])
+    #expect(try folder.environment.photoKeywords.counts(ofSelection: Set(ids)).onAll == [keyword.id: 1])
 }
 
 /// Neither message may hide the other, and none of them came from the field.
@@ -139,10 +139,10 @@ private extension AppModel {
     let question = try #require(model.keywordsToConfirm)
     #expect(question.title == "Remove “Boats” from 100 photos and videos?")
     #expect(question.button == "Remove Keyword")
-    #expect(try keywords.counts(ofSelection: Set(ids)) == [keyword.id: 100])
+    #expect(try keywords.counts(ofSelection: Set(ids)).onAll == [keyword.id: 100])
     model.confirmKeywords(question)
     await model.newestChange?.value
-    #expect(try keywords.counts(ofSelection: Set(ids)).isEmpty)
+    #expect(try keywords.counts(ofSelection: Set(ids)).onAll.isEmpty)
     // A photo that loses a keyword needs no fingerprint for it.
     await folder.environment.indexer.waitForFingerprints()
     #expect(try folder.environment.catalogStore.mediaItems(ids: ids).allSatisfy { $0.contentFingerprint == nil })

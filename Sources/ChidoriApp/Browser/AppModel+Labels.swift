@@ -30,41 +30,55 @@ extension AppModel {
         }
     }
 
-    /// Sets or clears a folder's color label and updates the visible tree and
-    /// the open folder. Catalog I/O runs off the main actor.
+    /// Sets or clears the color label of folders, one after the other. Stops at the
+    /// first one that fails. Catalog I/O runs off the main actor.
     ///
-    /// - Returns: Whether the folder has the label now.
+    /// The tree and the open folder show the labels at the end, all at once: each change
+    /// builds the list of all folders anew.
+    ///
+    /// - Returns: How many of the folders have the label now.
     @discardableResult
-    func setFolderLabel(_ label: Label?, for folderID: Int64) async -> Bool {
+    func setFolderLabel(_ label: Label?, for folderIDs: [Int64]) async -> Int {
         guard !isUpdatingLabel, let environment else {
-            return false
+            return 0
         }
         isUpdatingLabel = true
         defer { isUpdatingLabel = false }
-        do {
-            let service = environment.setFolderColorLabel
-            let updated = try await Task.detached(priority: .userInitiated) {
-                try service.execute(folderID: folderID, label: label)
-            }.value
-            foldersLabeledDuringLoad[updated.id] = updated
-            await changeFolderList { $0.settingColorLabel(updated.colorLabel, of: updated.id) }
-            if let contents = folderContents, contents.folder.id == updated.id {
-                folderContents = contents.with(updated)
+        let service = environment.setFolderColorLabel
+        // Returns the error instead of throwing it, because the folders saved before
+        // count too.
+        let (saved, failure) = await Task.detached(priority: .userInitiated) {
+            () -> ([Folder], LabelActionError?) in
+            var saved: [Folder] = []
+            do {
+                for id in folderIDs {
+                    saved.append(try service.execute(folderID: id, label: label))
+                }
+                return (saved, nil)
+            } catch CatalogError.folderNotFound {
+                return (saved, .folderNotFound)
+            } catch {
+                return (saved, .failed)
             }
-            labelError = nil
+        }.value
+        if !saved.isEmpty {
+            for folder in saved {
+                foldersLabeledDuringLoad[folder.id] = folder
+            }
+            let savedIDs = saved.map(\.id)
+            await changeFolderList { $0.settingColorLabel(label, of: savedIDs) }
+            if let contents = folderContents,
+               let folder = saved.first(where: { $0.id == contents.folder.id }) {
+                folderContents = contents.with(folder)
+            }
             labeledFolderLast = true
-            return true
-        } catch let error as CatalogError {
-            switch error {
-            case .folderNotFound:
-                setLabelError(.folderNotFound)
-            default:
-                setLabelError(.failed)
-            }
-        } catch {
-            setLabelError(.failed)
         }
-        return false
+        if let failure {
+            setLabelError(failure)
+        } else {
+            labelError = nil
+        }
+        return saved.count
     }
 
     /// So many items can get a label or keywords at once. Their details are in memory

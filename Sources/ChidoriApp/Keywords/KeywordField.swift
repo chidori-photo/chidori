@@ -8,6 +8,8 @@ struct KeywordField: View {
     private var isChoosing: Bool { model.keywordEntry.isChoosing }
 
     var body: some View {
+        // Choosing the keyword for ⇧K changes no file.
+        let isOff = !isChoosing && model.cannotGetKeywords
         VStack(alignment: .leading, spacing: 6) {
             if isChoosing {
                 // The field looks the same, but Return does something else.
@@ -17,8 +19,9 @@ struct KeywordField: View {
             KeywordTextField(
                 text: model.keywordEntry.text,
                 label: isChoosing ? KeywordText.chooseFieldName : KeywordText.fieldName,
-                help: isChoosing ? KeywordText.chooseHelp : KeywordText.fieldHelp,
+                help: isOff ? KeywordText.cantGetKeywords : isChoosing ? KeywordText.chooseHelp : KeywordText.fieldHelp,
                 focus: model.keywordField,
+                isEnabled: !isOff,
                 onChange: { model.typeKeywords($0) },
                 onMove: { model.moveInKeywordOptions(forward: $0) },
                 onReturn: {
@@ -28,59 +31,72 @@ struct KeywordField: View {
                 onDelete: { model.removeHighlightedKeyword() },
                 onEscape: { escape() },
                 // The next time, other photos can be selected.
-                onLeave: { model.keywordEntry.highlightedKeyword = nil }
+                onLeave: { model.keywordEntry.highlightedKeyword = nil },
+                onTurnedOff: { model.leaveKeywordFieldThatIsOff() }
             )
-            if let problem = model.keywordEntry.problem {
-                KeywordProblem(text: problem)
-            }
-            if let questions = model.keywordQuestions {
-                KeywordQuestionList(questions: questions) {
-                    let isChoosing = isChoosing
-                    model.pickKeyword($0, for: $1)
-                    if !isChoosing || model.keywordQuestions != nil {
-                        model.keywordField.takeKeyboard()
-                    }
-                } onCancel: {
-                    model.cancelKeywordQuestions()
-                    model.keywordField.takeKeyboard()
-                }
-                .keywordArea()
-            } else if let suggestions = model.keywordSuggestions,
-                      !suggestions.isEmpty || model.goneSuggestionText != nil {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !suggestions.new.isEmpty {
-                        NewKeywords(options: suggestions.new)
-                    }
-                    // Otherwise the user would wonder why it isn't offered.
-                    if let text = model.goneSuggestionText {
-                        KeywordPlaceText(text)
-                            .font(.callout)
-                    } else if !suggestions.present.isEmpty {
-                        KeywordPlaceText(KeywordText.alreadyThere(
-                            suggestions.present.map(\.path), on: model.itemsForKeywords.count) + ".")
-                            .font(.callout)
-                    }
-                    if !suggestions.options.isEmpty {
-                        KeywordOptionList(options: suggestions.options, highlighted: model.keywordEntry.highlighted) {
-                            let isChoosing = isChoosing
-                            model.addKeywordText(taking: $0)
-                            if !isChoosing {
-                                model.keywordField.takeKeyboard()
-                            }
-                        }
-                    }
-                    if suggestions.hiddenCount > 0 {
-                        Text(KeywordText.hidden(suggestions.hiddenCount))
-                            .font(.callout)
-                            .monospacedDigit()
-                    }
-                }
-                .keywordArea()
+            if isOff {
+                // What was typed stays, but nothing is offered for it.
+                Text(KeywordText.cantGetKeywords)
+                    .font(.callout)
+            } else {
+                answers
             }
         }
         .lineLimit(nil)
         // Otherwise the list can make a long question too low, and cut off the end of a place.
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// What the text can't be, what has to be asked about it, or what is offered for it.
+    @ViewBuilder
+    private var answers: some View {
+        if let problem = model.keywordEntry.problem {
+            KeywordProblem(text: problem)
+        }
+        if let questions = model.keywordQuestions {
+            KeywordQuestionList(questions: questions) {
+                let isChoosing = isChoosing
+                model.pickKeyword($0, for: $1)
+                if !isChoosing || model.keywordQuestions != nil {
+                    model.keywordField.takeKeyboard()
+                }
+            } onCancel: {
+                model.cancelKeywordQuestions()
+                model.keywordField.takeKeyboard()
+            }
+            .keywordArea()
+        } else if let suggestions = model.keywordSuggestions,
+                  !suggestions.isEmpty || model.goneSuggestionText != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                if !suggestions.new.isEmpty {
+                    NewKeywords(options: suggestions.new)
+                }
+                // Otherwise the user would wonder why it isn't offered.
+                if let text = model.goneSuggestionText {
+                    KeywordPlaceText(text)
+                        .font(.callout)
+                } else if !suggestions.present.isEmpty {
+                    KeywordPlaceText(KeywordText.alreadyThere(
+                        suggestions.present.map(\.path), on: model.keywordPhotoCount) + ".")
+                        .font(.callout)
+                }
+                if !suggestions.options.isEmpty {
+                    KeywordOptionList(options: suggestions.options, highlighted: model.keywordEntry.highlighted) {
+                        let isChoosing = isChoosing
+                        model.addKeywordText(taking: $0)
+                        if !isChoosing {
+                            model.keywordField.takeKeyboard()
+                        }
+                    }
+                }
+                if suggestions.hiddenCount > 0 {
+                    Text(KeywordText.hidden(suggestions.hiddenCount))
+                        .font(.callout)
+                        .monospacedDigit()
+                }
+            }
+            .keywordArea()
+        }
     }
 
     /// Goes back one step: from the question to the text, and from there to the photos.

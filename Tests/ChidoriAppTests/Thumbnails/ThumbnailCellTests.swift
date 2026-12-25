@@ -176,6 +176,7 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
         ("missing", { shown.show(try cellItem(isMissing: true)) }),
         ("unsupported", { shown.show(try cellItem(kind: .unsupported)) }),
         ("loading", { shown.show(try cellItem(), .loading) }),
+        ("loading video", { shown.show(try cellItem(kind: .video), .loading) }),
         ("unavailable", { shown.show(try cellItem(), .unavailable) }),
         ("details not read yet", { shown.cell.configurePlaceholder(itemID: 2, layout: place.layout) }),
         ("details unavailable", { shown.cell.configureUnavailable(itemID: 3, layout: place.layout) }),
@@ -203,6 +204,36 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
             picture.colors(in: area).map { $0.contrast(to: background) }.max() ?? 1
         }
         #expect(strongest(in: area, on: square) < strongest(in: picture.captions, on: picture[0, 0]) / 2, "\(what)")
+    }
+}
+
+/// The words below the photo say it too, but a symbol is seen first.
+@MainActor
+@Test(arguments: CellPlace.allCases)
+func aFailedThumbnailLooksDifferentFromOneThatIsLoading(place: CellPlace) throws {
+    let shown = CellOnScreen(place)
+    defer { shown.close() }
+    func picture(_ kind: MediaKind, _ state: ThumbnailState?, isMissing: Bool = false) throws -> CellPicture {
+        shown.show(try cellItem(kind: kind, isMissing: isMissing), state)
+        return try shown.picture()
+    }
+    let (loading, loadingVideo) = (try picture(.photo, .loading), try picture(.video, .loading))
+    #expect(!loading.showsSameThumbnail(as: loadingVideo), "photo and video")
+    #expect(try picture(.photo, nil).showsSameThumbnail(as: loading))
+    #expect(try picture(.video, nil).showsSameThumbnail(as: loadingVideo))
+
+    let failed = try picture(.photo, .unavailable)
+    #expect(!failed.showsSameThumbnail(as: loading))
+    #expect(!failed.showsSameThumbnail(as: loadingVideo))
+    #expect(try picture(.video, .unavailable).showsSameThumbnail(as: failed))
+    shown.cell.configureUnavailable(itemID: 3, layout: place.layout)
+    #expect(try shown.picture().showsSameThumbnail(as: failed), "details unavailable")
+
+    for kind in [MediaKind.photo, .video] {
+        let missing = try picture(kind, .unavailable, isMissing: true)
+        for other in [loading, loadingVideo, failed, try picture(.unsupported, nil)] {
+            #expect(!missing.showsSameThumbnail(as: other), "missing")
+        }
     }
 }
 

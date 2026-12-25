@@ -72,8 +72,8 @@ private struct GatedDecoder: ImageDecoder {
     }
 }
 
-/// Photos is open and shows its first two files; Travel is empty. Both are
-/// indexed, and the page size is two.
+/// Photos is open and shows its first two files; Travel is empty unless a test says
+/// otherwise. Both are indexed, and the page size is two.
 @MainActor
 struct LargeFolder {
     nonisolated static let photosPath = "/Volumes/Test/Library/Photos"
@@ -95,6 +95,7 @@ struct LargeFolder {
 
     init(
         names: [String],
+        travelNames: [String] = [],
         decoderGate: AppTestGate? = nil,
         thumbnailGenerator: any ThumbnailGenerator = NumberedThumbnailGenerator(),
         thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
@@ -106,7 +107,7 @@ struct LargeFolder {
         thumbnailByteLimit: Int64 = 1 << 30
     ) async throws {
         directory = try makeTemporaryDirectory()
-        fileSystem = FakeFileSystem([Self.photosPath: names.map { Self.file($0) }, travelPath: []])
+        fileSystem = FakeFileSystem([Self.photosPath: names.map { Self.file($0) }, travelPath: travelNames.map { Self.file($0) }])
         let gate = decoderGate ?? AppTestGate()
         if decoderGate == nil {
             gate.open()
@@ -278,6 +279,7 @@ final class SmallGrid {
         collectionView.delegate = coordinator
         scrollView.documentView = collectionView
         coordinator.collectionView = collectionView
+        coordinator.observeScroll(in: scrollView)
         window.contentView = scrollView
     }
 
@@ -305,6 +307,13 @@ final class SmallGrid {
     var shownItemIDs: [Int64] {
         let ids = model.folderContents?.snapshot.itemIDs ?? []
         return collectionView.indexPathsForVisibleItems().sorted().map { ids[$0.item] }
+    }
+
+    /// Scrolls the filmstrip sideways.
+    func scroll(toDistance x: CGFloat) {
+        scrollView.contentView.scroll(to: NSPoint(x: x, y: 0))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        collectionView.layoutSubtreeIfNeeded()
     }
 
     /// How far down the grid is scrolled.

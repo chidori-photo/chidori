@@ -1,8 +1,9 @@
 Feature: Explore folders before they are indexed
   The folder tree shows every folder of the library, not only the indexed ones.
   Expanding a folder looks for its subfolders on the NAS. That reads no photos
-  and never waits for indexing. A mark before each name shows how much of
-  everything known inside the folder is indexed, and where indexing is now.
+  and never waits for indexing. Every folder has the same symbol before its name. A mark
+  at the end of the row shows what is left to do in the folder and everything known
+  inside it, and where indexing is now. A folder that is done has none.
 
   @services
   Scenario: Expanding a folder finds its subfolders
@@ -18,6 +19,33 @@ Feature: Explore folders before they are indexed
     When I expand the root folder and then a folder inside it
     Then I see the folders inside both
     And nothing is indexed
+
+  @ui
+  Scenario: The root folder opens when its first subfolders are found
+    Given I just added the root folder and none of its subfolders are known
+    When indexing finds the first ones
+    Then the root folder opens by itself and I see them
+    When I close it and indexing finds more
+    Then it stays closed
+
+  @ui
+  Scenario: The root folder stays closed if I closed it before anything was found
+    Given I expanded the root folder and closed it again while the NAS was slow
+    When indexing finds its first subfolders
+    Then it stays closed
+
+  @ui
+  Scenario: The root folder also opens after it couldn't be listed
+    Given I expanded the root folder, but it couldn't be listed
+    When indexing finds its first subfolders
+    Then the root folder opens by itself and I see them
+
+  @ui
+  Scenario: Any other folder stays closed after it couldn't be listed
+    Given I expanded a folder inside the root folder, but it couldn't be listed
+    And the folder tree changed while the NAS was slow
+    When indexing finds its first subfolders
+    Then it stays closed
 
   @ui
   Scenario: Known folders are there at once
@@ -156,7 +184,7 @@ Feature: Explore folders before they are indexed
       | only a folder deep inside is indexed                      | a half circle       | Partly indexed   |
       | I paused or abandoned indexing halfway                    | a half circle       | Partly indexed   |
       | a folder deep inside is being read now                    | arrows in a circle  | Indexing         |
-      | the folder and everything known inside are indexed        | a filled circle     | Indexed          |
+      | the folder and everything known inside are indexed        | no mark             | Indexed          |
 
   @domain
   Scenario Outline: A folder that indexing hasn't reached yet waits
@@ -169,7 +197,7 @@ Feature: Explore folders before they are indexed
       | inside                                         | mark            | words                               |
       | nothing is indexed                             | an empty circle | Waiting to be indexed               |
       | some of it is indexed                          | a half circle   | Partly indexed, the rest is waiting |
-      | all of it is indexed and is being indexed again | a filled circle | Indexed, waiting to be indexed again |
+      | all of it is indexed and is being indexed again | no mark         | Indexed, waiting to be indexed again |
 
   @domain
   Scenario: A folder waits only if indexing will finish it
@@ -218,30 +246,39 @@ Feature: Explore folders before they are indexed
     Then the window says so right away
 
   @domain
-  Scenario Outline: A folder that needs a look has a triangle
+  Scenario Outline: A folder that needs a look has a mark of its own
     Given an indexed library where one folder <problem>
     When I look at the folder tree
-    Then that folder has a triangle and is read out as <words>
-    And the folders above it don't get a triangle
+    Then that folder has <mark> and is read out as <words>
+    And the folders above it don't get that mark
 
     Examples:
-      | problem           | words             |
-      | can't be read     | Couldn't be read  |
-      | may have changed  | May have changed  |
-      | is missing        | Missing           |
+      | problem           | mark              | words             |
+      | can't be read     | a triangle        | Couldn't be read  |
+      | may have changed  | a dashed circle   | May have changed  |
+      | is missing        | a triangle        | Missing           |
+
+  @ui
+  Scenario: A problem stands out, and the names stay in place
+    Given a folder tree with folders that are done, unfinished and missing
+    When I look at the rows
+    Then every name follows the same folder symbol, at the same distance
+    And the triangle is as dark as the names, also in the selected row
+    When a folder is done
+    Then its mark goes away, and its name stays where it is
 
   @domain
   Scenario: Missing folders don't count
     Given an indexed folder with a missing folder inside it
     When I look at the folder tree
-    Then the folder has a filled circle
+    Then the folder has no mark and is read out as Indexed
 
   @ui
   Scenario: Marks are explained in words
     Given the folder tree with its marks
     Then the rows show only the symbols, and the names of color labels
     When I point at a row, listen to it with VoiceOver or open the folder
-    Then I learn what its mark means in words
+    Then I learn its state in words, also that a folder without a mark is indexed
 
   @ui
   Scenario: VoiceOver reads a folder

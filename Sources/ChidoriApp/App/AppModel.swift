@@ -143,6 +143,9 @@ public final class AppModel {
     /// The active one of the selected items. Everything that is about a single photo
     /// uses it, such as Loupe view, the details and the color label.
     var selectedItemID: Int64? { selection.activeID }
+    /// Why the photos and the active one changed. The grid and the filmstrip ask it where to
+    /// go (`PlaceAfterChange`).
+    @ObservationIgnored var placeChanges = PlaceChanges()
     /// The items that took the place of selected ones, because a check of all
     /// folders recognized their photos. The next refresh of the open folder selects
     /// them, unless the selected ones are still there.
@@ -153,7 +156,10 @@ public final class AppModel {
     /// The width that the grid's rows have, or 0 before there was a grid.
     var gridWidth: Double = 0
     var unavailableItemIDs: Set<Int64> = []
-    var folderSnapshotRevision: Int = 0
+    /// Goes up when the grid and the filmstrip have to show their photos again.
+    var folderSnapshotRevision: Int = 0 {
+        didSet { placeChanges.notePhotos() }
+    }
     var thumbnailCacheSettings: ThumbnailCacheSettings
     var thumbnailCacheSettingsError: ThumbnailCacheSettingsError? {
         didSet {
@@ -307,7 +313,8 @@ public final class AppModel {
         }
     }
     private static let recentKeywordsKey = "recentKeywords"
-    /// What the last change of keywords did, if the panel that shows it was hidden. It stays
+    /// What the last change of keywords did, if the panel that shows it was hidden, or files
+    /// were left out, which the panel doesn't say. It stays
     /// until the next change. Selecting a photo doesn't end it, because the photos would
     /// move while the user clicks on one.
     var keywordNotice: String?
@@ -443,10 +450,10 @@ public final class AppModel {
     @ObservationIgnored var isDrainingThumbnailCacheCapUpdates = false
     @ObservationIgnored var pendingThumbnailCacheCapBytes: Int64?
     /// Goes up with every other order and every change of `showsSubfolders`.
-    @ObservationIgnored var sortRevision = 0
-    /// Goes up only with another order. The grid and the filmstrip then go to the active
-    /// photo, and otherwise they keep their place.
-    @ObservationIgnored var newOrderRevision = 0
+    @ObservationIgnored var sortRevision = 0 {
+        // `use` says so if it is another order too.
+        didSet { placeChanges.expectPhotos(because: .subfolders) }
+    }
     /// The order the user asked for last, until it is shown.
     @ObservationIgnored var pendingOrder: PendingOrder?
     @ObservationIgnored var lastOrderRequest = 0

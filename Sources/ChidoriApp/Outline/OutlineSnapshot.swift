@@ -1,22 +1,28 @@
 import AppKit
 
 
-/// A small symbol before a node's title, with the words that explain it.
+/// The state of a node in words, with a small symbol at the end of its row if it needs one.
 ///
 /// It is a class so that thousands of nodes can share one, and comparing two of
 /// them usually only compares where they are in memory (`===`).
 final class OutlineMark: Equatable, Sendable {
     /// The name of an SF Symbol, one of the system's icons.
-    let symbolName: String
+    let symbolName: String?
     let text: String
+    /// Whether the symbol is as dark as the title. The others stand back.
+    let isProblem: Bool
 
-    init(symbolName: String, text: String) {
+    init(symbolName: String?, text: String, isProblem: Bool = false) {
         self.symbolName = symbolName
         self.text = text
+        self.isProblem = isProblem
     }
 
     static func == (first: OutlineMark, second: OutlineMark) -> Bool {
-        first === second || (first.symbolName == second.symbolName && first.text == second.text)
+        first === second || (
+            first.symbolName == second.symbolName && first.text == second.text
+                && first.isProblem == second.isProblem
+        )
     }
 }
 
@@ -194,4 +200,6 @@ enum OutlinePresentationMetrics {
     static let indentationPerLevel: CGFloat = 12
     /// The dot before a row's detail.
     static let dotSize: CGFloat = 8
+    /// The space for the folder symbol, and for the mark.
+    static let symbolSize: CGFloat = 16
 }

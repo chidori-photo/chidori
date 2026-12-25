@@ -60,6 +60,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var captionLabel: Label?
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
+    /// The item that the cell shows, or nil while AppKit keeps it to use it again.
     private(set) var representedItemID: Int64?
     /// Selects the item for VoiceOver, like a click with these keys held down.
     var onAccessibilityClick: ((Int64, NSEvent.ModifierFlags) -> Void)?
@@ -229,7 +230,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredState = nil
         use(layout)
         representedItemID = itemID
-        show(PlaceholderSymbol.warning)
+        show(PlaceholderSymbol.failed)
         nameLabel.stringValue = "Unavailable"
         setCaption(detail: showsName ? "" : "Unavailable", label: nil)
         view.setAccessibilityElement(true)
@@ -271,7 +272,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         updateSelectionAppearance()
 
         if item.isMissing {
-            show(PlaceholderSymbol.warning)
+            show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
             setCaption(detail: "Missing", label: item.colorLabel)
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
@@ -283,7 +284,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
         switch item.kind {
         case .unsupported:
-            show(PlaceholderSymbol.document)
+            show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
             setCaption(detail: "Unsupported", label: item.colorLabel)
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
@@ -298,10 +299,10 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
                 show(photo: thumbnail.image)
                 detail = ""
             case .unavailable:
-                show(PlaceholderSymbol.photo)
+                show(PlaceholderSymbol.standIn(for: item, hasFailed: true))
                 detail = "Unavailable"
             case .loading, .none:
-                show(PlaceholderSymbol.photo)
+                show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
                 detail = state == .loading ? "Loading" : ""
             }
             setCaption(detail: detail, label: item.colorLabel)
@@ -322,6 +323,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     /// Then it also asks for the cell's new content, before anything is drawn. So the cell
     /// forgets what it showed, or it would stay empty if it gets the same photo.
     func releasePicture() {
+        representedItemID = nil
         configuredItem = nil
         configuredState = nil
         configuredPlaceholderID = nil

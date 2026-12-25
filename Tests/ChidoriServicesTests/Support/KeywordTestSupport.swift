@@ -28,7 +28,7 @@ extension MoveLibrary {
     /// The names of an item's keywords, without those they are nested in.
     func names(_ item: MediaItem) throws -> Set<String> {
         let tree = try keywords.all()
-        return Set(try keywords.counts(ofSelection: [item.id]).keys.compactMap { tree.keyword(id: $0)?.name.text })
+        return Set(try keywords.counts(ofSelection: [item.id]).onAll.keys.compactMap { tree.keyword(id: $0)?.name.text })
     }
 
     /// The keywords of all items at a path, missing ones included, by item ID.

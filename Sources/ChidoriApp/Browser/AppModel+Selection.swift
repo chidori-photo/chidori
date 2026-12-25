@@ -56,6 +56,7 @@ extension AppModel {
         let activeBefore = selection.activeID
         change(&selection, folderContents?.snapshot.itemIDs ?? [])
         if selection.activeID != activeBefore {
+            placeChanges.noteActivePhoto(by: byUser ? .user : .app)
             // The new active item can be far out of view, where no cell loads it.
             if let activeID = selection.activeID {
                 loadItemsIfNeeded(ids: [activeID])
@@ -85,6 +86,7 @@ extension AppModel {
             // drop of the others, which can be nearly all photos of the library.
             showReadItems([], removing: folderContents?.loadedItems.loadedIDs(among: gone) ?? [])
             if selection.activeID != activeBefore {
+                placeChanges.noteActivePhoto(by: .app)
                 mediaActionRevision += 1
             }
             recordBrowserStateChange()

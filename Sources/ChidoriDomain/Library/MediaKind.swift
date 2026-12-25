@@ -8,4 +8,8 @@ public enum MediaKind: String, CaseIterable, Hashable, Sendable {
     case photo
     case video
     case unsupported
+
+    /// Whether the user can give such an item keywords. chidori doesn't show unsupported
+    /// files, so they get none (decision 0021).
+    public var canGetKeywords: Bool { self != .unsupported }
 }

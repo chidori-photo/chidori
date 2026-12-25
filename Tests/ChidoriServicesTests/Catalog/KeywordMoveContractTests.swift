@@ -339,7 +339,7 @@ private struct RandomMoves {
         return WantedKeywords(
             keywords: Dictionary(uniqueKeysWithValues: tree.keywords.map { ($0.id, $0) }),
             photos: try ([1, 2, 3, 4] as [Int64]).reduce(into: [:]) { photos, id in
-                let has = Set(try test.keywords.counts(ofSelection: [id]).keys)
+                let has = Set(try test.keywords.counts(ofSelection: [id]).onAll.keys)
                 if !has.isEmpty { photos[id] = has }
             })
     }
@@ -555,7 +555,7 @@ func typedTextsDoWhatTheirQuestionsSaid(kind: CatalogKind) async throws {
             }
             let choices = try #require(read.choices, "seed \(seed): \(text)")
             let photo = Int64(1 + roll(4))
-            let countsBefore = try (1...4).map { try test.keywords.counts(ofSelection: [$0]) }
+            let countsBefore = try (1...4).map { try test.keywords.counts(ofSelection: [$0]).onAll }
             let state = try test.state()
 
             // The catalog never refuses what was offered.
@@ -571,7 +571,7 @@ func typedTextsDoWhatTheirQuestionsSaid(kind: CatalogKind) async throws {
             }
             repeated += given.count - Set(given).count
             for id in Int64(1)...4 {
-                let has = Set(try test.keywords.counts(ofSelection: [id]).keys)
+                let has = Set(try test.keywords.counts(ofSelection: [id]).onAll.keys)
                 let had = Set(countsBefore[Int(id) - 1].keys)
                 #expect(has == (id == photo ? had.union(given) : had), "seed \(seed), photo \(id): \(text)")
             }

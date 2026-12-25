@@ -33,7 +33,7 @@ private struct KeywordCatalogTest {
     /// The keywords of an item, each with those it is nested in.
     func names(_ id: Int64) throws -> Set<String> {
         let tree = try keywords.all()
-        return Set(try keywords.counts(ofSelection: [id]).keys.map {
+        return Set(try keywords.counts(ofSelection: [id]).onAll.keys.map {
             tree.path(of: $0).map(\.name.text).joined(separator: " > ")
         })
     }
@@ -57,8 +57,8 @@ func typedKeywordsAreCreatedAndGivenToAllPhotos(kind: CatalogKind) throws {
     #expect(change.photos == [1, 2].map { .init(itemID: $0, fileSize: 100, modifiedAt: 1_000, keywordIDs: given) })
     #expect(try test.names(1) == ["Italy > Rome", "Family"])
     #expect(try test.names(3).isEmpty)
-    #expect(try test.keywords.counts(ofSelection: [1, 2, 3, 99]) == [given[0]: 2, given[1]: 2])
-    #expect(try test.keywords.counts(ofSelection: []).isEmpty)
+    #expect(try test.keywords.counts(ofSelection: [1, 2, 3, 99]).onAll == [given[0]: 2, given[1]: 2])
+    #expect(try test.keywords.counts(ofSelection: []).onAll.isEmpty)
     #expect(try test.items(1, 2, 3).map(\.hasKeywords) == [true, true, false])
 }
 

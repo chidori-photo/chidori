@@ -143,13 +143,13 @@ struct GivenUpSessionTests {
         let before = browser.shown
         let cancel = try await openTripAgain(after: browser)
         try #require(browser.shown == before)
-        let scrolls = model.newOrderRevision
+        let changes = model.placeChanges.count
         await cancel()
         #expect(browser.savedSeed == ShuffleSeed(rawValue: 1_000))
         #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
         try #require(browser.shown != before)
         #expect(model.spokenText?.text == "New random order")
-        #expect(model.newOrderRevision == scrolls + 1, "the grid goes to the active photo")
+        #expect(model.placeChanges.photosCause(since: changes) == .order, "the grid goes to the active photo")
         try await browser.expectTripIsUpToDate()
     }
 

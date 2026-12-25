@@ -181,7 +181,7 @@ struct LoupeView: View {
                     if model.selectedItemID == nil {
                         Text(Self.nothingSelected)
                             .font(.callout)
-                    } else if picture.image == nil, let symbol = PlaceholderSymbol.photo.image {
+                    } else if picture.image == nil, let symbol = symbol(for: item).image {
                         Image(nsImage: symbol)
                             .foregroundStyle(.secondary)
                     }
@@ -193,6 +193,17 @@ struct LoupeView: View {
     }
 
     private static let nothingSelected = "No photo selected"
+
+    /// What stands in for the photo while there is no picture of it. It has failed only once
+    /// neither the photo nor its thumbnail can still come.
+    private func symbol(for item: MediaItem?) -> PlaceholderSymbol {
+        guard let item else {
+            let hasFailed = model.selectedItemID.map(model.unavailableItemIDs.contains) ?? false
+            return hasFailed ? .failed : .photo
+        }
+        let hasFailed = problem(with: item) != nil && model.thumbnailStates[item.id] == .unavailable
+        return .standIn(for: item, hasFailed: hasFailed)
+    }
 
     private func picture(of item: MediaItem?, in area: CGSize) -> LoupePicture {
         guard let item else {
@@ -258,10 +269,12 @@ struct LoupeView: View {
     }
 
     private func message(for item: MediaItem?) -> String? {
-        guard let item, let problem, problem.item.id == item.id, problem.item.isSameFile(as: item) else {
-            return nil
-        }
-        return LoupeText.message(for: problem.error)
+        item.flatMap(problem).flatMap { LoupeText.message(for: $0.error) }
+    }
+
+    /// Why this photo can't be shown large, unless that was another file.
+    private func problem(with item: MediaItem) -> Problem? {
+        problem.flatMap { $0.item.id == item.id && $0.item.isSameFile(as: item) ? $0 : nil }
     }
 
     // MARK: - Loading

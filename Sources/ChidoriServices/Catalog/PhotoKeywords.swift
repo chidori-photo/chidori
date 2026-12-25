@@ -20,12 +20,13 @@ public struct PhotoKeywords: Sendable {
         try catalog.keywordTree()
     }
 
-    /// How many of the selected photos have each keyword, by keyword ID.
-    public func counts(ofSelection itemIDs: Set<Int64>) throws -> [Int64: Int] {
+    /// How many of the selected photos have each keyword, and how many can get any.
+    public func counts(ofSelection itemIDs: Set<Int64>) throws -> KeywordCounts {
         try catalog.keywordCounts(ofItems: itemIDs)
     }
 
-    /// Gives the photos keywords: all of them to all photos, or nothing at all. Before that,
+    /// Gives the photos keywords: all of them to all photos, or nothing at all. Unsupported
+    /// files among them are left out, and refused if there is nothing else. Before that,
     /// it moves keywords that exist to where the user wants them. They keep their photos.
     ///
     /// The window calls `UndoableChanges.addKeywords` instead, which also has the photos read,

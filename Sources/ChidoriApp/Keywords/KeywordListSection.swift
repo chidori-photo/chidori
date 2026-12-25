@@ -150,7 +150,8 @@ struct KeywordRowMenuItems: View {
         Button("\(marks?.mark(of: keywordID) == .onAll ? "Remove" : "Add") “\(name)”") {
             model.toggleKeyword(keywordID)
         }
-        .disabled(!model.enablesKeywordMarks)
+        .disabled(!model.enablesKeywordMark(keywordID))
+        .help(marks?.canChange(keywordID) == false ? KeywordText.cantGetKeywords : "")
         Divider()
         Button("Rename Keyword…") { model.startRenamingKeyword(keywordID) }
         Button("Delete Keyword…", role: .destructive) { model.askToDeleteKeyword(keywordID) }
@@ -193,7 +194,7 @@ private struct KeywordMarkButton: View {
         KeywordRowButton(symbol: marks?.mark(of: row.keywordID).symbol) {
             model.toggleKeyword(row.keywordID)
         }
-        .disabled(!model.enablesKeywordMarks)
+        .disabled(!model.enablesKeywordMark(row.keywordID))
         // Takes the click while the button is off, as below. Otherwise it would be one on the row.
         .onTapGesture {}
         .help(marks?.help(for: row) ?? KeywordMarks.help(for: row))

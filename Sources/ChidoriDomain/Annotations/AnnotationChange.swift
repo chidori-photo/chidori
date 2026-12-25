@@ -70,6 +70,11 @@ public enum AnnotationChange: Equatable, Sendable {
         }
     }
 
+    /// How many of them are files that can't get keywords, after a change to keywords.
+    public var otherCount: Int {
+        if case .keywords(let change) = self { change.otherCount } else { 0 }
+    }
+
     /// The items that have other labels or keywords now.
     public var itemIDs: [Int64] {
         switch self {
@@ -98,6 +103,9 @@ public struct UndoneChange: Equatable, Sendable {
     /// it took: their file is another one by now, they or the keyword are gone from the
     /// catalog, or a match brought them the same or another label or keyword.
     public let leftOutCount: Int
+    /// How many of those can't get keywords by now, after a change to keywords. One that is gone
+    /// from the catalog isn't among them, because nobody knows what it was.
+    public let leftOutOtherCount: Int
     /// The old name of a keyword that keeps its new one, because another keyword in the
     /// same place has the old name by now.
     public let takenName: KeywordName?
@@ -109,11 +117,12 @@ public struct UndoneChange: Equatable, Sendable {
     public let notMoved: [KeywordName]
 
     public init(
-        change: AnnotationChange, leftOutCount: Int, takenName: KeywordName? = nil, newNames: [KeywordRename] = [],
-        notMoved: [KeywordName] = []
+        change: AnnotationChange, leftOutCount: Int, leftOutOtherCount: Int = 0, takenName: KeywordName? = nil,
+        newNames: [KeywordRename] = [], notMoved: [KeywordName] = []
     ) {
         self.change = change
         self.leftOutCount = leftOutCount
+        self.leftOutOtherCount = leftOutOtherCount
         self.takenName = takenName
         self.newNames = newNames
         self.notMoved = notMoved
