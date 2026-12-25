@@ -552,6 +552,7 @@ extension CatalogIndexer {
                    KnownFile(known).hasOtherFingerprint(than: reading.fingerprint) {
                     // Its item needs its details. They have to be of the same file, so the
                     // fingerprint is read once more after them.
+                    rescan.countRead()
                     reading = try await read(
                         disk, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
                     )

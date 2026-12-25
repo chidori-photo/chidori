@@ -74,7 +74,8 @@ extension CatalogIndexer {
                         let isForLabel = candidates.count == 1 && (candidates + group).contains(where: \.isAnnotated)
                         for new in isForLabel ? group : [] {
                             switch try await lookUpNewPlace(
-                                of: new, isOnlyOne: group.count == 1, connection: connection, run: run, sizes: &sizes
+                                of: new, isOnlyOne: group.count == 1, connection: connection, run: run,
+                                rescan: &rescan, sizes: &sizes
                             ) {
                             case .unchanged: break
                             case .changed:
@@ -119,13 +120,14 @@ extension CatalogIndexer {
         isOnlyOne: Bool,
         connection: RunConnection,
         run: RunToken,
+        rescan: inout ScheduledRescan,
         sizes: inout MatchingSizes
     ) async throws -> PresentItemLookup {
         guard try !store.itemIDsWithTwins(among: [new.id], includingCopies: !isOnlyOne).isEmpty else {
             return .unchanged
         }
         return try await probePresentItem(
-            new, readsFingerprint: true, connection: connection, run: run, sizes: &sizes
+            new, readsFingerprint: true, connection: connection, run: run, rescan: &rescan, sizes: &sizes
         )
     }
 
@@ -496,7 +498,8 @@ extension CatalogIndexer {
         for item in present {
             try checkCanContinue(run)
             switch try await probePresentItem(
-                item, readsFingerprint: idsToRead.contains(item.id), connection: connection, run: run, sizes: &sizes
+                item, readsFingerprint: idsToRead.contains(item.id), connection: connection, run: run,
+                rescan: &rescan, sizes: &sizes
             ) {
             case .unchanged: break
             case .changed(let newSize, let fingerprint):
@@ -554,6 +557,7 @@ extension CatalogIndexer {
         readsFingerprint: Bool,
         connection: RunConnection,
         run: RunToken,
+        rescan: inout ScheduledRescan,
         sizes: inout MatchingSizes
     ) async throws -> PresentItemLookup {
         guard let folder = try store.folder(id: item.folderID) else {
@@ -580,6 +584,7 @@ extension CatalogIndexer {
                         || KnownFile(item).needsProof(ofFileModifiedAt: file.modifiedAt, hasTwin: false) else {
                     return .unchanged
                 }
+                rescan.countRead()
                 let fingerprint = try await read(
                     file, in: folder, connection: connection, readsMedia: false, readsFingerprint: true
                 ).fingerprint
@@ -604,6 +609,7 @@ extension CatalogIndexer {
             guard let listed = comparison.listedFiles.first else {
                 return .unknown
             }
+            rescan.countRead()
             let reading = try await read(
                 listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
             )

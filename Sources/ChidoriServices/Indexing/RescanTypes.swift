@@ -139,8 +139,9 @@ public struct ScheduledRescan: Sendable {
         hashAttempts += 1
     }
 
-    /// Counts reading a file once more, for one that turned out to be another photo. What was
-    /// begun is finished, also if that is one more than the limit.
+    /// Counts a read that the limit doesn't stop: the second one of a file that turned out to
+    /// be another photo, because what was begun is finished, and those of matching, which
+    /// couldn't decide anything without them.
     mutating func countRead() {
         hashAttempts += 1
     }
