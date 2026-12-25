@@ -69,37 +69,61 @@ extension AppModel {
     }
 }
 
-/// The keywords used last, each with its key.
+/// The section with the keywords used last, each with its key.
 struct RecentKeywordRows: View {
     let model: AppModel
 
     var body: some View {
         let recent = model.recentKeywords
         if !recent.isEmpty {
+            // One row of the list, whose rows would be further apart.
             VStack(alignment: .leading, spacing: 0) {
-                Text("Recent Keywords")
-                    .font(.callout)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.bottom, 3)
                 ForEach(Array(recent.enumerated()), id: \.element.id) { index, option in
-                    Button {
-                        model.addRecentKeyword(option)
-                    } label: {
-                        HStack(alignment: .firstTextBaseline) {
-                            KeywordPlaceText(option.path)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Text("⌥\(index + 1)")
-                                .monospacedDigit()
-                        }
-                        .keywordRow(isHighlighted: false)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!model.enablesPhotoChanges)
-                    .accessibilityLabel("Add \(option.path)")
-                    .help("Add \(option.path) (Option-\(index + 1))")
+                    RecentKeywordRow(model: model, option: option, number: index + 1)
                 }
             }
+        } else if model.keywordTree != nil {
+            Text(KeywordText.noRecentKeywords)
+                .font(.callout)
         }
+    }
+}
+
+/// A keyword used last, with a check mark if all of the photos have it already.
+private struct RecentKeywordRow: View {
+    let model: AppModel
+    let option: KeywordOption
+    let number: Int
+
+    var body: some View {
+        // As in the Keyword List, nil until it is known what the photos have.
+        let marks = model.keywordList.marks
+        let id: Int64? = if case .existing(let id) = option.choice { id } else { nil }
+        let isOnAll = id.map { marks?.mark(of: $0) == .onAll } ?? false
+        let help = isOnAll
+            ? KeywordText.alreadyThere([option.path], on: marks?.photoCount ?? 0) : "Add \(option.path)"
+        Button {
+            model.addRecentKeyword(option)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                KeywordPlaceText(option.path)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // It keeps its room, so that no name gets another line for other photos. Without
+                // the box of the Keyword List, because a click here never takes a keyword away.
+                Image(systemName: "checkmark")
+                    .font(.caption)
+                    .padding(.trailing, 2)
+                    .opacity(isOnAll ? 1 : 0)
+                Text("⌥\(number)")
+                    .monospacedDigit()
+            }
+            .keywordRow(isHighlighted: false)
+        }
+        .buttonStyle(.plain)
+        .disabled(!model.enablesPhotoChanges)
+        .accessibilityLabel("Add \(option.path)")
+        .accessibilityValue(isOnAll ? id.flatMap { marks?.text(of: $0) } ?? "" : "")
+        .help("\(help) (Option-\(number))")
     }
 }
 

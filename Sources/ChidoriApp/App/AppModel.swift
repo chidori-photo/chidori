@@ -254,11 +254,17 @@ public final class AppModel {
     private static let showsRightPanelKey = "showsRightPanel"
     var expandsKeywording: Bool {
         didSet {
+            // A message about a keyword stays. Without it, the photos below it would move.
             loupeDefaults?.set(expandsKeywording, forKey: Self.expandsKeywordingKey)
-            keywordNotice = nil
         }
     }
     private static let expandsKeywordingKey = "expandsKeywording"
+    var expandsRecentKeywords: Bool {
+        didSet {
+            loupeDefaults?.set(expandsRecentKeywords, forKey: Self.expandsRecentKeywordsKey)
+        }
+    }
+    private static let expandsRecentKeywordsKey = "expandsRecentKeywords"
     var expandsKeywordList: Bool {
         didSet {
             loupeDefaults?.set(expandsKeywordList, forKey: Self.expandsKeywordListKey)
@@ -560,6 +566,7 @@ public final class AppModel {
         self.filmstripSize = FilmstripSize(defaults: loupeDefaults)
         self.showsRightPanel = loupeDefaults?.bool(forKey: Self.showsRightPanelKey) ?? false
         self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
+        self.expandsRecentKeywords = loupeDefaults?.object(forKey: Self.expandsRecentKeywordsKey) as? Bool ?? true
         self.expandsKeywordList = loupeDefaults?.object(forKey: Self.expandsKeywordListKey) as? Bool ?? true
         self.recentKeywordIDs = loupeDefaults?.array(forKey: Self.recentKeywordsKey) as? [Int64] ?? []
         self.chosenKeywordSetting = (loupeDefaults?.object(forKey: Self.chosenKeywordKey) as? Int64)
