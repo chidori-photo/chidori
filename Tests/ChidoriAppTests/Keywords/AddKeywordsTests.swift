@@ -66,6 +66,8 @@ private extension LargeFolder {
     let (model, probe) = try makeKeywordModel()
     try model.select(["harbor.jpg"])
     await model.addKeywords("Romance")
+    // Another photo, because what this one has isn't offered.
+    try model.select(["missing.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     let reads = probe.treeReads
     #expect(!reads.contains(true), "never on the main thread")
@@ -82,8 +84,54 @@ private extension LargeFolder {
 }
 
 @MainActor
+@Test func suggestionsLeaveOutWhatAllOfThePhotosHave() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
+    await model.readKeywordTree()
+    func offered(_ text: String) -> [String]? {
+        model.typeKeywords(text)
+        return model.keywordSuggestions?.options.map(\.path)
+    }
+    #expect(offered("fam") == ["Family"], "nobody knows yet what the photos have")
+    try model.select(["beach.jpg", "sunset.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    #expect(offered("fam") == [])
+    #expect(model.keywordSuggestions?.present == [], "it isn't the whole name")
+    #expect(offered("rom") == ["Italy > Rome"], "one of them lacks it")
+    #expect(offered("Boats, family") == [])
+    #expect(model.keywordSuggestions?.present.map(\.path) == ["Family"])
+    #expect(model.keywordSuggestions?.new.map(\.path) == ["Boats"])
+    #expect(model.spokenText?.text == "0 suggestions, new keyword. All of them already have “Family”")
+
+    try model.select(["beach.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    #expect(offered("rome") == ["rome"], "a second one at the top is another keyword")
+    #expect(model.keywordSuggestions?.present.map(\.path) == ["Italy > Rome"])
+    #expect(offered("Italy > Rome") == [])
+    #expect(model.keywordSuggestions?.present.map(\.path) == ["Italy > Rome"])
+    #expect(model.spokenText?.text == "0 suggestions. Already has “Italy > Rome”")
+    // The keyword for Shift-K has nothing to do with these photos.
+    model.startChoosingKeyword()
+    #expect(offered("family") == ["Family"])
+    #expect(model.keywordSuggestions?.present == [])
+}
+
+@MainActor
+@Test func whatIsLeftOutIsNotCountedAsMissing() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.createKeywords((1...10).map { "Trip \($0)" }.joined(separator: ", "))
+    try model.select(["harbor.jpg"])
+    await model.addKeywords("Trip 1, Trip 2, Trip 3")
+    await model.readKeywords(of: model.itemsForKeywords)
+    model.keywordEntry.text = "trip"
+    #expect(model.keywordSuggestions?.options.map(\.path) == ([10] + Array(4...9)).map { "Trip \($0)" })
+    #expect(model.keywordSuggestions?.hiddenCount == 0)
+}
+
+@MainActor
 @Test func voiceOverSaysWhenTheSuggestionsChange() async throws {
     let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     var said: [String?] = []
     for text in ["f", "fa", "family", "familyx", ""] {
@@ -115,6 +163,7 @@ private extension LargeFolder {
 @MainActor
 @Test func theArrowKeysStayWithinTheSuggestions() async throws {
     let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
     #expect(!model.moveInKeywordOptions(forward: true), "nothing to choose from")
     await model.readKeywords(of: model.itemsForKeywords)
     model.keywordEntry.text = "m"
@@ -129,11 +178,110 @@ private extension LargeFolder {
     #expect(visited == ["1 of 2", "2 of 2", "2 of 2", "1 of 2", nil, nil])
 }
 
+/// Another selection can take the row away that the arrow keys chose. The user means that
+/// keyword and not the part of its name in the field, which would become a new one.
+@MainActor
+@Test func returnAddsNothingInPlaceOfASuggestionThatIsGone() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.createKeywords("Boats, Bikes")
+    let photos = ["beach.jpg", "sunset.jpg"]
+    func highlight(_ text: String, _ path: String) async throws {
+        try model.select(["harbor.jpg"])
+        await model.readKeywords(of: model.itemsForKeywords)
+        model.keywordEntry.text = text
+        #expect(model.moveInKeywordOptions(forward: true))
+        try #require(model.keywordEntry.highlighted?.path == path)
+        try model.select(photos)
+        await model.readKeywords(of: model.itemsForKeywords)
+    }
+    func pressReturn() async throws -> String? {
+        let before = try model.savedKeywords(of: photos)
+        model.takeKeywordText()
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: photos) == before)
+        return model.spokenText?.text
+    }
+    try await highlight("fam", "Family")
+    try #require(model.keywordSuggestions?.options == [])
+    for _ in 1...2 {
+        #expect(try await pressReturn() == "All of them already have “Family”.")
+        #expect(model.keywordEntry.text == "fam")
+    }
+
+    // Deleted, or no longer as the user chose it.
+    try await highlight("boa", "Boats")
+    model.askToDeleteKeyword(try model.keywordID("Boats"))
+    await model.newestChange?.value
+    model.deleteKeyword(try #require(model.keywordList.deletion))
+    await model.newestChange?.value
+    #expect(try await pressReturn() == "That keyword no longer exists.")
+    try await highlight("bik", "Bikes")
+    model.startRenamingKeyword(try model.keywordID("Bikes"))
+    model.keywordList.newName = "Cycling"
+    model.renameKeyword()
+    await model.newestChange?.value
+    #expect(try await pressReturn() == "The suggestions have changed. Choose again.")
+    #expect(model.keywordEntry.text == "bik")
+
+    // The arrow keys start over, and then Return is about the text.
+    try await highlight("fam", "Family")
+    _ = model.moveInKeywordOptions(forward: true)
+    #expect(model.keywordEntry.highlighted == nil)
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: ["beach.jpg"])[0].contains("fam"))
+}
+
+/// Escape takes the suggestions away, and the one that the arrow keys chose with them.
+@MainActor
+@Test func whatIsHiddenIsNotChosen() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    model.keywordEntry.text = "fam"
+    _ = model.moveInKeywordOptions(forward: true)
+    try #require(model.keywordEntry.highlighted != nil)
+    model.keywordEntry.showsSuggestions = false
+    #expect(model.keywordEntry.highlighted == nil)
+}
+
+/// Until the panel has read the keywords again, it can't know what the photos have.
+@MainActor
+@Test func afterAChangeThePanelClaimsNothingItHasNotRead() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    model.keywordEntry.text = "fam"
+    _ = model.moveInKeywordOptions(forward: true)
+    try model.select(["beach.jpg", "sunset.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    let marks = try #require(model.keywordList.marks)
+    model.changeSelectedKeyword(.remove(try model.keywordID("Family")))
+    await model.newestChange?.value
+    #expect(model.keywordList.marks == marks, "the marks of the list don't flicker")
+    // The chosen suggestion was gone before, and may be back.
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(model.keywordError == .marksNotRead)
+    #expect(try model.savedKeywords(of: ["beach.jpg", "sunset.jpg"]) == [["Italy > Rome"], []])
+    model.typeKeywords("Family")
+    #expect(model.keywordSuggestions?.present == [])
+    #expect(model.spokenText?.text.contains("already") == false)
+
+    await model.readKeywords(of: model.itemsForKeywords)
+    #expect(model.keywordSuggestions?.options.map(\.path) == ["Family"])
+    await model.addKeywords("Family")
+    await model.readKeywords(of: model.itemsForKeywords)
+    model.keywordEntry.text = "Family"
+    #expect(model.keywordSuggestions?.present.map(\.path) == ["Family"])
+}
+
 @MainActor
 @Test func longListsSayHowManyAreMissing() async throws {
     let (model, _) = try makeKeywordModel()
     try model.select(["harbor.jpg"])
     await model.addKeywords((1...11).map { "Trip \($0)" }.joined(separator: ", "))
+    try model.select(["missing.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     model.keywordEntry.text = "trip"
     #expect(model.keywordSuggestions?.options.count == 8)

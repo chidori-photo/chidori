@@ -49,7 +49,7 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
     await model.readKeywords(of: model.itemsForKeywords)
     let entries = try #require(model.shownKeywords?.entries)
     #expect(entries.map(\.count) == [3, 1])
-    #expect(entries.map { KeywordText.share($0.count, of: 3) } == ["All 3", "1 of 3"])
+    #expect(entries.map { KeywordText.share($0.count, of: 3) } == [nil, "1 of 3"], "one line is about all of them")
     #expect(entries.map { KeywordText.spoken($0, of: 3) }
         == ["Family, on all 3 photos and videos", "Italy > Rome, on 1 of 3 photos and videos"])
     // One photo needs no number.
@@ -285,8 +285,11 @@ extension WindowTests {
         #expect(try !app.panelTexts().contains("Italy"))
         try model.select(["beach.jpg", "sunset.jpg"])
         try await shows(["Family, on all 2 photos and videos", "Italy > Rome, on 1 of 2 photos and videos"])
+        try await shows(["Keywords of 2 photos and videos"])
+        #expect(try !app.panelTexts().contains("All 2"))
         try await app.select("harbor.jpg")
         try await shows([KeywordText.noKeywords])
+        #expect(try !app.panelTexts().contains { $0.hasPrefix("Keywords of") })
         try await app.select(nil)
         try await shows([KeywordText.nothingSelected])
 
