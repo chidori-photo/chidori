@@ -136,8 +136,9 @@ extension AppModel {
         if orderProgress != nil {
             // That of the request before is still shown, and may say something else. While
             // a folder opens it stays, or the photos from before would come back for a
-            // moment.
-            orderProgress = pending.progress
+            // moment. Sorting the open folder on its own is usually done at once, so
+            // VoiceOver says nothing about that.
+            orderProgress = pending.opensFolder || choice.plainOrder == nil ? pending.progress : nil
         }
         let progress = Task { await showProgress(of: request) }
         // `defer` runs when the function ends, whichever way that is.
