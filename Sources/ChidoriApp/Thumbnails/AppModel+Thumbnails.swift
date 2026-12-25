@@ -5,7 +5,8 @@ import ChidoriServices
 /// Thumbnail loading state for grid and filmstrip cells.
 enum ThumbnailState: Equatable, Sendable {
     case loading
-    case loaded(Data)
+    /// Decoded, so a cell can show it in the same update.
+    case loaded(DecodedThumbnail)
     case unavailable
 }
 
@@ -19,7 +20,8 @@ extension AppModel {
     /// Multiple owners (for example the grid and the filmstrip) share one
     /// request; cancelling one owner keeps the request alive for the others.
     /// A visible request from any owner supersedes a queued prefetch waiter
-    /// with a visible waiter that joins and promotes the same service job.
+    /// with a visible waiter that joins and promotes the same service job. Once
+    /// that job is done, it only moves forward in the queue for decoding.
     /// Missing and unsupported items render a generic unavailable tile and
     /// never touch the generator or thumbnail cache.
     func requestThumbnail(
@@ -51,6 +53,11 @@ extension AppModel {
         thumbnailOwners[item.id] = owners
         let effective = Self.effectivePriority(owners)
 
+        if let decodePriority = thumbnailDecodePriorities[item.id] {
+            // A new request would load it again and decode it twice.
+            decodePriority.value = effective
+            return
+        }
         if let existingTask = thumbnailTasks[item.id] {
             guard effective > previousEffective,
                   effective > (thumbnailPriorities[item.id] ?? priority) else {
@@ -69,6 +76,7 @@ extension AppModel {
 
         let builder = environment.thumbnailRequestBuilder
         let service = environment.thumbnailService
+        let decoding = environment.thumbnailDecoding
         let itemID = item.id
         let task = Task { @MainActor [weak self] in
             do {
@@ -82,10 +90,26 @@ extension AppModel {
                     for: request,
                     priority: requestPriority
                 )
+                // Before decoding, so that a request that was replaced doesn't do it too.
                 guard self.thumbnailGenerations[itemID] == generation else {
                     return
                 }
-                self.storeLoadedThumbnail(result.data, for: itemID)
+                let decodePriority = CurrentThumbnailPriority(
+                    self.effectivePriorityForItem(itemID) ?? effective)
+                self.thumbnailDecodePriorities[itemID] = decodePriority
+                let photo = try await decoding.photo(
+                    of: result,
+                    for: request,
+                    priority: decodePriority,
+                    from: service
+                )
+                guard self.thumbnailGenerations[itemID] == generation else {
+                    return
+                }
+                guard let thumbnail = DecodedThumbnail(photo) else {
+                    throw LargePhotoError.noMemory
+                }
+                self.storeLoadedThumbnail(thumbnail, for: itemID)
                 self.finishThumbnailRequest(itemID: itemID)
             } catch is CancellationError {
                 guard let self, self.thumbnailGenerations[itemID] == generation else {
@@ -141,6 +165,8 @@ extension AppModel {
             cancelThumbnailTask(itemID: itemID)
         } else {
             thumbnailOwners[itemID] = owners
+            // The others may only load it ahead.
+            thumbnailDecodePriorities[itemID]?.value = Self.effectivePriority(owners)
             // The active waiter still serves the remaining owners; the
             // superseded prefetch waiters are no longer needed.
             let retired = thumbnailRetiredTasks.removeValue(forKey: itemID) ?? []
@@ -166,6 +192,7 @@ extension AppModel {
         thumbnailRequests.removeAll()
         thumbnailOwners.removeAll()
         thumbnailPriorities.removeAll()
+        thumbnailDecodePriorities.removeAll()
         thumbnailGenerations.removeAll()
         thumbnailRecency.removeAll()
         thumbnailLoadedBytes = 0
@@ -224,6 +251,7 @@ extension AppModel {
         thumbnailRequests.removeValue(forKey: itemID)
         thumbnailOwners.removeValue(forKey: itemID)
         thumbnailPriorities.removeValue(forKey: itemID)
+        thumbnailDecodePriorities.removeValue(forKey: itemID)
         // Without a generation, the canceled task's result is ignored. Numbers
         // are never used twice, so it can't match a later request either.
         thumbnailGenerations.removeValue(forKey: itemID)
@@ -240,42 +268,52 @@ extension AppModel {
         thumbnailRequests.removeValue(forKey: itemID)
         thumbnailOwners.removeValue(forKey: itemID)
         thumbnailPriorities.removeValue(forKey: itemID)
+        thumbnailDecodePriorities.removeValue(forKey: itemID)
         thumbnailGenerations.removeValue(forKey: itemID)
     }
 
-    /// Retains loaded thumbnail bytes in a bounded in-memory LRU window so
+    /// Keeps the decoded thumbnails within `thumbnailMemoryByteLimit`, so
     /// scrolling a huge folder cannot grow memory without limit. Evicted
     /// states are re-requested from the disk cache when they become visible.
     /// Thumbnails that are visible now are never evicted, or their cells would
     /// request them again and evict each other without end.
-    private func storeLoadedThumbnail(_ data: Data, for itemID: Int64) {
+    private func storeLoadedThumbnail(_ thumbnail: DecodedThumbnail, for itemID: Int64) {
         removeLoadedThumbnailAccounting(for: itemID)
-        thumbnailStates[itemID] = .loaded(data)
+        thumbnailStates[itemID] = .loaded(thumbnail)
         thumbnailRecency.use(itemID)
-        thumbnailLoadedBytes += Int64(data.count)
-        trimLoadedThumbnails()
-    }
-
-    private func trimLoadedThumbnails() {
-        func isOverLimit() -> Bool {
+        thumbnailLoadedBytes += thumbnail.byteCount
+        releaseHiddenThumbnails {
             thumbnailLoadedBytes > thumbnailMemoryByteLimit
                 || thumbnailRecency.count > thumbnailMemoryCountLimit
         }
-        guard isOverLimit() else {
+    }
+
+    /// Releases thumbnails that no view shows, those not shown for longest first, for as
+    /// long as `isNeeded` says so.
+    private func releaseHiddenThumbnails(while isNeeded: () -> Bool) {
+        guard isNeeded() else {
             return
         }
         let visible = visibleItemIDs
-        while isOverLimit(), let oldest = thumbnailRecency.removeOldest(keeping: visible) {
-            if case .loaded(let data)? = thumbnailStates[oldest] {
-                thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - Int64(data.count))
+        while isNeeded(), let oldest = thumbnailRecency.removeOldest(keeping: visible) {
+            if case .loaded(let thumbnail)? = thumbnailStates[oldest] {
+                thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - thumbnail.byteCount)
                 thumbnailStates.removeValue(forKey: oldest)
             }
         }
     }
 
+    /// Releases all thumbnails out of view whenever macOS runs short of memory. The views
+    /// hold the pictures they show anyway, so releasing those would free nothing.
+    func freeThumbnailsWhenMemoryIsShort() {
+        thumbnailMemoryObserver = environment?.observeMemoryPressure?({ [weak self] in
+            Task { @MainActor in self?.releaseHiddenThumbnails { true } }
+        })
+    }
+
     private func removeLoadedThumbnailAccounting(for itemID: Int64) {
         if case .loaded(let previous)? = thumbnailStates[itemID] {
-            thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - Int64(previous.count))
+            thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - previous.byteCount)
         }
         thumbnailRecency.remove(itemID)
     }

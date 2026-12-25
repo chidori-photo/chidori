@@ -304,6 +304,27 @@ Feature: Folder rescan for external changes
     And nothing about it changes
 
   @services
+  Scenario: I open a folder while chidori looks for moved photos
+    Given many new photos that a check compares with the missing ones
+    When I open a folder
+    Then the folder is checked at once
+    And the other new photos are compared later
+
+  @services
+  Scenario: I give a moved photo a keyword while chidori looks for moved photos
+    Given a labeled photo that was moved to another folder
+    When I give the new item there a keyword while new photos are compared
+    Then it is compared the next time
+    And the photo has its label and the keyword
+    And until then no missing photo with the same content takes its place
+
+  @services
+  Scenario: Quitting while copies are compared
+    Given a labeled photo that is gone, and two new photos with the same content
+    When chidori quits while it compares them
+    Then neither of them gets the label after the next check
+
+  @services
   Scenario: Labels and keywords never move to a photo I didn't give them to
     Given photos that are moved, copied, edited, renamed, replaced, put back and relabeled in any order
     And keywords that I add to them and take away again

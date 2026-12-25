@@ -89,9 +89,9 @@ extension WindowTests {
     func titleAndStatusAreReadableWhateverPhotosThereAre(appearance: NSAppearance.Name) async throws {
         for brightness in [1, 0.5, 0] {
             let model = PreviewFixtures.makeModel()
-            let photo = try thumbnailData(.square, color: NSColor(white: brightness, alpha: 1))
+            let photo = try loadedThumbnail(.square, color: NSColor(white: brightness, alpha: 1))
             for id in 10_001...10_200 {
-                model.thumbnailStates[Int64(id)] = .loaded(photo)
+                model.thumbnailStates[Int64(id)] = photo
             }
             let app = await HostedApp(model, size: NSSize(width: 1_100, height: 648))
             defer { app.close() }

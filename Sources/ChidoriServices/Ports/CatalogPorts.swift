@@ -67,11 +67,21 @@ public protocol CatalogStore: Sendable {
     /// scheduled rescan ended at `start`, only an index job can have added it to
     /// such a folder.
     func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64>
-    /// Returns all media items of a file size, across the whole library, for
-    /// move matching (#109, #128). Uses the file size index.
-    func mediaItems(fileSize: Int64) throws -> [MediaItem]
-    /// Returns all provisional items across the library, for move matching.
-    func provisionalMediaItems() throws -> [MediaItem]
+    /// Returns up to `limit` media items of a file size across the whole library, in
+    /// ID order, starting after the ID `afterID`. For move matching (#109, #128).
+    func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem]
+    /// Returns the next larger file size of which there is an item to match: one that
+    /// is provisional, isn't missing and has a fingerprint. Nil if there is none.
+    func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64?
+    /// Returns up to `limit` items to match of a file size, sorted by fingerprint and
+    /// then ID, starting after the item `last`, or with the first one if it is nil.
+    /// So items with the same fingerprint follow each other.
+    func itemsToMatch(fileSize: Int64, after last: MediaItem?, limit: Int) throws -> [MediaItem]
+    /// Returns how many items to match have each of the fingerprints. Those that none
+    /// has are left out.
+    func countsOfItemsToMatch(_ fingerprints: [ContentFingerprint]) throws -> [ContentFingerprint: Int]
+    /// Returns how many items to match have a file size.
+    func countOfItemsToMatch(fileSize: Int64) throws -> Int
     /// Returns the IDs of the items with a label or keywords directly in these folders
     /// that aren't missing and have no fingerprint. Until they have one, their labels
     /// and keywords can't follow a move.
@@ -108,10 +118,11 @@ public extension CatalogStore {
                 && (folder.indexState == .indexed || folder.indexState == .stale)
                 && folder.lastCheckedAt.map { $0 > start && $0 <= end } ?? false
         }.map(\.id))
-        return Set(try provisionalMediaItems()
-            .filter { !$0.isMissing && $0.contentFingerprint == nil }
-            .map(\.folderID))
-            .intersection(checked)
+        return try checked.filter { folderID in
+            try mediaItems(inFolder: folderID).contains {
+                $0.isProvisional && !$0.isMissing && $0.contentFingerprint == nil
+            }
+        }
     }
 
     /// Returns the folders that the active index job will index when it starts or is
@@ -134,13 +145,44 @@ public extension CatalogStore {
         return found.isEmpty ? [] : found.subtracting(try foldersWaitingForActiveJob())
     }
 
-    /// Default for lightweight fakes and test stores; the real catalog queries
-    /// by file size and provisional state.
-    func mediaItems(fileSize: Int64) throws -> [MediaItem] {
+    /// Default for lightweight fakes and test stores, like the next four. The real
+    /// catalog has indexes for them.
+    func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem] {
+        let found = try folders()
+            .flatMap { try mediaItems(inFolder: $0.id) }
+            .filter { $0.fileSize == fileSize && $0.id > afterID }
+            .sorted { $0.id < $1.id }
+        return Array(found.prefix(limit))
+    }
+
+    func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64? {
+        try itemsToMatch().map(\.fileSize).filter { $0 > fileSize }.min()
+    }
+
+    func itemsToMatch(fileSize: Int64, after last: MediaItem?, limit: Int) throws -> [MediaItem] {
+        // Swift compares tuples from left to right, as SQLite does with row values.
+        func key(_ item: MediaItem) -> (String, Int64) { (item.contentFingerprint?.sha256 ?? "", item.id) }
+        let found = try itemsToMatch()
+            .filter { item in item.fileSize == fileSize && (last.map { key(item) > key($0) } ?? true) }
+            .sorted { key($0) < key($1) }
+        return Array(found.prefix(limit))
+    }
+
+    func countsOfItemsToMatch(_ fingerprints: [ContentFingerprint]) throws -> [ContentFingerprint: Int] {
+        let wanted = Set(fingerprints)
+        return Dictionary(grouping: try itemsToMatch().compactMap(\.contentFingerprint)) { $0 }
+            .filter { wanted.contains($0.key) }
+            .mapValues(\.count)
+    }
+
+    func countOfItemsToMatch(fileSize: Int64) throws -> Int {
+        try itemsToMatch().count { $0.fileSize == fileSize }
+    }
+
+    private func itemsToMatch() throws -> [MediaItem] {
         try folders()
             .flatMap { try mediaItems(inFolder: $0.id) }
-            .filter { $0.fileSize == fileSize }
-            .sorted { $0.id < $1.id }
+            .filter { $0.isProvisional && !$0.isMissing && $0.contentFingerprint != nil }
     }
 
     func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
@@ -148,13 +190,6 @@ public extension CatalogStore {
             .flatMap { try mediaItems(inFolder: $0) }
             .filter { !$0.isMissing && $0.isAnnotated && $0.contentFingerprint == nil }
             .map(\.id)
-    }
-
-    func provisionalMediaItems() throws -> [MediaItem] {
-        try folders()
-            .flatMap { try mediaItems(inFolder: $0.id) }
-            .filter(\.isProvisional)
-            .sorted { $0.id < $1.id }
     }
 
     /// Default for lightweight fakes and test stores; adapters override with a

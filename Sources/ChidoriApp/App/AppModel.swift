@@ -361,8 +361,8 @@ public final class AppModel {
     @ObservationIgnored let browserStateWriter: BrowserStateWriter
     @ObservationIgnored let browserStateSaveDelay: Duration
     @ObservationIgnored var savedBrowserState: PersistedBrowserState?
-    @ObservationIgnored var hasRestoredBrowserState = false
-    @ObservationIgnored var isRestoringBrowserState = false
+    /// Set until the place from the last session is restored, or can't be anymore.
+    @ObservationIgnored var unfinishedLaunch: UnfinishedLaunch?
     @ObservationIgnored var isBrowserStateReady = false
     @ObservationIgnored var browserStateSaveTask: Task<Void, Never>?
     @ObservationIgnored var browserStateSaveGeneration = 0
@@ -370,7 +370,9 @@ public final class AppModel {
     @ObservationIgnored var browserStatePendingKeyFetches: Set<Int64> = []
     @ObservationIgnored var browserScrollAnchors: [ThumbnailGridViewLayout: BrowserScrollAnchor] = [:]
     @ObservationIgnored var scrollRestoreToken = 0
-    @ObservationIgnored var environment: AppEnvironment?
+    @ObservationIgnored var environment: AppEnvironment? {
+        didSet { freeThumbnailsWhenMemoryIsShort() }
+    }
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
     @ObservationIgnored var loadGeneration = 0
@@ -411,10 +413,15 @@ public final class AppModel {
     @ObservationIgnored var thumbnailRequests: [Int64: ThumbnailRequest] = [:]
     @ObservationIgnored var thumbnailOwners: [Int64: [UUID: ThumbnailPriority]] = [:]
     @ObservationIgnored var thumbnailPriorities: [Int64: ThumbnailPriority] = [:]
+    /// How urgent the thumbnails are that are loaded and wait to be decoded, or are being decoded.
+    @ObservationIgnored var thumbnailDecodePriorities: [Int64: CurrentThumbnailPriority] = [:]
     @ObservationIgnored var thumbnailGenerations: [Int64: Int] = [:]
     /// The items with a loaded thumbnail, by when it was last shown.
     @ObservationIgnored var thumbnailRecency = RecencyList()
+    /// What their decoded pictures take in memory.
     @ObservationIgnored var thumbnailLoadedBytes: Int64 = 0
+    /// Works for as long as the model holds it.
+    @ObservationIgnored var thumbnailMemoryObserver: (any Sendable)?
     @ObservationIgnored var nextThumbnailGeneration = 0
     @ObservationIgnored var pendingItemLoads: Set<Int64> = []
     @ObservationIgnored var queuedItemLoadIDs: Set<Int64> = []
@@ -461,6 +468,12 @@ public final class AppModel {
     /// Finds the file for the newest of these commands.
     @ObservationIgnored var mediaActionLookup: Task<ResolvedMediaItemAction, any Error>?
     var hasStarted = false
+    /// How many bytes of decoded thumbnails to keep, for the grid, the filmstrip and Loupe
+    /// view together.
+    ///
+    /// A 6K display shows about 330 of the smallest ones in a full-screen window. With
+    /// 512 by 384 pixels of 4 bytes each, that is 260 MB. The default is twice that, so one
+    /// can scroll a whole screen away and back without loading any again.
     let thumbnailMemoryByteLimit: Int64
     let thumbnailMemoryCountLimit: Int
     /// How many photos and videos keep their details in memory, about 2 KB each.
@@ -501,7 +514,7 @@ public final class AppModel {
         pauseBeforeContinuing: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: .seconds(2))
         },
-        thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
+        thumbnailMemoryByteLimit: Int64 = 512 << 20,
         thumbnailMemoryCountLimit: Int = 4096,
         loadedItemLimit: Int = 5_000,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),

@@ -16,75 +16,129 @@ extension CatalogIndexer {
     ///
     /// The user can change labels meanwhile, so only the catalog decides whether
     /// they allow a match, in the transaction that makes it.
+    ///
+    /// Nearly all photos can be provisional, and thousands can have the same size. So
+    /// it reads at most `batchSize` items at once, one file size after the other, and
+    /// gives way before each read.
     func matchAcrossLibrary(
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws -> MoveMatchSummary {
-        var newItemCounts: [ContentFingerprint: Int] = [:]
-        for item in try store.provisionalMediaItems() where !item.isMissing {
-            if let fingerprint = item.contentFingerprint {
-                newItemCounts[fingerprint, default: 0] += 1
-            }
-        }
-        guard !newItemCounts.isEmpty else {
-            return MoveMatchSummary()
-        }
-        var blockedSizes = try await lookUpPresentItems(
-            like: newItemCounts,
-            connection: connection,
-            run: run,
-            rescan: &rescan
-        )
+        var sizes = try await lookUpPresentItems(connection: connection, run: run, rescan: &rescan)
 
         // Work from the catalog again after lookups may have changed items.
-        var groupsBySize: [Int64: [ContentFingerprint: [MediaItem]]] = [:]
-        for item in try store.provisionalMediaItems() where !item.isMissing {
-            if let fingerprint = item.contentFingerprint {
-                groupsBySize[item.fileSize, default: [:]][fingerprint, default: []].append(item)
-            } else if !rescan.failedPaths.contains(item.path.canonicalKey) {
-                blockedSizes.insert(item.fileSize)
-            }
-        }
-
         var summary = MoveMatchSummary()
         var unmatched: [MediaItem] = []
-        for size in groupsBySize.keys.sorted() where !blockedSizes.contains(size) {
-            guard let groups = groupsBySize[size] else {
+        for size in sizes.toMatch.subtracting(sizes.blocked).sorted() {
+            guard let missing = try await missingItems(ofSize: size, run: run, rescan: rescan) else {
                 continue
             }
-            // Thousands of files can have the same size, so read them only once.
-            let missing = Dictionary(
-                grouping: try store.mediaItems(fileSize: size).filter {
-                    $0.isMissing && !($0.isProvisional && !$0.isAnnotated)
-                },
-                by: \.contentFingerprint
-            )
-            for (fingerprint, group) in groups.sorted(by: { $0.key.sha256 < $1.key.sha256 }) {
+            // Items with the same fingerprint follow each other, but the next read may go on
+            // with the last one. So those items wait here until all of them are known.
+            var items: [MediaItem] = []
+            var isAtEnd = false
+            // The name lets `break` end this loop from inside the one within it.
+            pages: while !isAtEnd {
                 try await giveWay(run)
-                let candidates = missing[fingerprint] ?? []
-                if try !adopt(group, by: candidates, run: run, summary: &summary, rescan: &rescan) {
+                guard try hasSameItems(ofSize: size, as: sizes) else {
+                    break
+                }
+                let page = try store.itemsToMatch(fileSize: size, after: items.last, limit: batchSize)
+                isAtEnd = page.count < batchSize
+                items += page
+                while let fingerprint = items.first?.contentFingerprint,
+                      isAtEnd || fingerprint != items.last?.contentFingerprint {
+                    let group = Array(items.prefix { $0.contentFingerprint == fingerprint })
+                    items.removeFirst(group.count)
+                    if let candidates = missing[fingerprint] {
+                        try await giveWay(run)
+                        guard try hasSameItems(ofSize: size, as: sizes) else {
+                            break pages
+                        }
+                        let isAdopted = try countingChanges(of: [size], in: &sizes) {
+                            try adopt(group, by: candidates, run: run, summary: &summary, rescan: &rescan)
+                        }
+                        if isAdopted {
+                            continue
+                        }
+                    }
                     unmatched += group
+                }
+                if unmatched.count >= batchSize {
+                    try markCompared(unmatched, run: run, sizes: &sizes)
+                    unmatched = []
                 }
             }
         }
+        try markCompared(unmatched, run: run, sizes: &sizes)
+        return summary
+    }
 
-        // Provisional items that were hashed and compared but found no match
-        // become ordinary.
-        for start in stride(from: 0, to: unmatched.count, by: batchSize) {
-            try await giveWay(run)
-            try currentWriter(for: run).upsertMediaItems(
-                unmatched[start..<min(start + batchSize, unmatched.count)].map {
-                    try MediaItemDraft(
-                        unchanged: $0,
-                        path: $0.path,
-                        otherName: $0.otherName,
-                        contentFingerprint: $0.contentFingerprint
-                    )
-                }
+    /// Makes new items ordinary that were compared but found no match.
+    ///
+    /// Pass all items with the same fingerprint at once. If chidori quit after only one of
+    /// two copies became ordinary, the other would be the only new one next time, and
+    /// could get the label of a missing photo that may as well be the first.
+    ///
+    /// The same would happen if another copy got its fingerprint after these were compared.
+    /// They may have waited here while other sizes were read, so this asks once more, and
+    /// leaves out all items of a size that changed. They stay new until the next round.
+    private func markCompared(_ compared: [MediaItem], run: RunToken, sizes: inout MatchingSizes) throws {
+        let unchangedSizes = try Set(compared.map(\.fileSize)).filter { try hasSameItems(ofSize: $0, as: sizes) }
+        let items = compared.filter { unchangedSizes.contains($0.fileSize) }
+        guard !items.isEmpty else {
+            return
+        }
+        let drafts = try items.map {
+            try MediaItemDraft(
+                unchanged: $0,
+                path: $0.path,
+                otherName: $0.otherName,
+                contentFingerprint: $0.contentFingerprint
             )
         }
-        return summary
+        try countingChanges(of: unchangedSizes, in: &sizes) {
+            try currentWriter(for: run).upsertMediaItems(drafts)
+        }
+    }
+
+    /// Returns the missing items of a size that a new one may be, by fingerprint, or nil if
+    /// the size has to wait for a new item without a fingerprint.
+    private func missingItems(
+        ofSize size: Int64,
+        run: RunToken,
+        rescan: ScheduledRescan
+    ) async throws -> [ContentFingerprint: [MediaItem]]? {
+        var missing: [ContentFingerprint: [MediaItem]] = [:]
+        var lastID: Int64? = 0
+        while let afterID = lastID {
+            let page = try await items(ofSize: size, afterID: afterID, run: run)
+            lastID = page.count < batchSize ? nil : page.last?.id
+            for item in page {
+                if waitsForFingerprint(item, rescan) {
+                    return nil
+                }
+                if item.isMissing, !item.isProvisional || item.isAnnotated,
+                   let fingerprint = item.contentFingerprint {
+                    missing[fingerprint, default: []].append(item)
+                }
+            }
+        }
+        return missing
+    }
+
+    /// Reads the next items of a size, after giving way.
+    private func items(ofSize size: Int64, afterID: Int64, run: RunToken) async throws -> [MediaItem] {
+        try await giveWay(run)
+        return try store.mediaItems(fileSize: size, afterID: afterID, limit: batchSize)
+    }
+
+    /// Whether this is a new item without a fingerprint that nobody has tried to read yet.
+    /// It could be the same photo as others of its size, so they wait for it.
+    private func waitsForFingerprint(_ item: MediaItem, _ rescan: ScheduledRescan) -> Bool {
+        item.isProvisional && !item.isMissing && item.contentFingerprint == nil
+            && !rescan.failedPaths.contains(item.path.canonicalKey)
     }
 
     /// Lets waiting calls run, such as opening a folder, and ends this run if one
@@ -139,39 +193,98 @@ extension CatalogIndexer {
         return true
     }
 
-    /// Looks up present items that carry one of the fingerprints. A moved photo
+    /// The file sizes that one matching round works on.
+    private struct MatchingSizes {
+        /// Sizes of new items with a fingerprint.
+        var toMatch: Set<Int64> = []
+        /// Sizes that wait for the next round.
+        var blocked: Set<Int64> = []
+        /// How many items to match each size had during the lookups, corrected by what this
+        /// round changed itself.
+        var itemCounts: [Int64: Int] = [:]
+    }
+
+    /// Whether nobody else has added items to match of this size since the lookups.
+    ///
+    /// Whenever matching gives way, `readFingerprints` can save the fingerprint of a photo
+    /// that the user has just labeled. Nothing like it was looked up on the NAS, so its
+    /// size has to wait for the next round. Ask again after each `await`.
+    private func hasSameItems(ofSize size: Int64, as sizes: MatchingSizes) throws -> Bool {
+        try store.countOfItemsToMatch(fileSize: size) == sizes.itemCounts[size, default: 0]
+    }
+
+    /// Runs `write` and corrects the counts of these sizes by what it changed. Nothing else
+    /// can run meanwhile, because it has no `await`.
+    private func countingChanges<Value>(
+        of changed: Set<Int64>, in sizes: inout MatchingSizes, _ write: () throws -> Value
+    ) throws -> Value {
+        for size in changed {
+            sizes.itemCounts[size, default: 0] -= try store.countOfItemsToMatch(fileSize: size)
+        }
+        let value = try write()
+        for size in changed {
+            sizes.itemCounts[size, default: 0] += try store.countOfItemsToMatch(fileSize: size)
+        }
+        return value
+    }
+
+    /// Looks up present items that have the same fingerprint as a new one. A moved photo
     /// whose source folder hasn't been scanned yet still counts as present, but
-    /// is gone from the NAS. Returns the sizes for which this can't be decided.
+    /// is gone from the NAS.
     ///
     /// A photo with a label or keywords has a fingerprint right away, so it may have moved while it was
     /// provisional itself. If another provisional item has the same one, that may be
     /// its new place, and it is looked up as well.
-    /// - Parameter newItemCounts: How many present provisional items have each fingerprint.
+    ///
+    /// Returns the sizes for which that was done. Sizes for which it can't be decided are
+    /// blocked, and so are those with a new item that has no fingerprint yet. It could get
+    /// one before its size is matched (`readFingerprints`), and nothing like it was looked up.
+    /// The counts show whether that happened to any other item.
     private func lookUpPresentItems(
-        like newItemCounts: [ContentFingerprint: Int],
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
-    ) async throws -> Set<Int64> {
+    ) async throws -> MatchingSizes {
+        var sizes = MatchingSizes()
         var present: [MediaItem] = []
-        for size in Set(newItemCounts.keys.map(\.fileSize)).sorted() {
-            try await giveWay(run)
-            present += try store.mediaItems(fileSize: size).filter { item in
-                guard !item.isMissing, let count = item.contentFingerprint.flatMap({ newItemCounts[$0] }) else {
-                    return false
+        var lastSize: Int64 = 0
+        // Empty files are never provisional, so no size is 0.
+        while let size = try store.nextFileSizeToMatch(after: lastSize) {
+            lastSize = size
+            sizes.toMatch.insert(size)
+            sizes.itemCounts[size] = try store.countOfItemsToMatch(fileSize: size)
+            var lastID: Int64? = 0
+            while let afterID = lastID {
+                let page = try await items(ofSize: size, afterID: afterID, run: run)
+                lastID = page.count < batchSize ? nil : page.last?.id
+                if page.contains(where: { waitsForFingerprint($0, rescan) }) {
+                    sizes.blocked.insert(size)
                 }
-                return !item.isProvisional || item.isAnnotated && count > 1
+                let known = page.filter {
+                    !$0.isMissing && $0.contentFingerprint != nil && (!$0.isProvisional || $0.isAnnotated)
+                }
+                guard !known.isEmpty else {
+                    continue
+                }
+                let newItemCounts = try store.countsOfItemsToMatch(known.compactMap(\.contentFingerprint))
+                present += known.filter { item in
+                    let count = item.contentFingerprint.flatMap { newItemCounts[$0] } ?? 0
+                    // A provisional one is counted itself.
+                    return count > (item.isProvisional ? 1 : 0)
+                }
             }
         }
-        var undecidedSizes: Set<Int64> = []
         var goneItems: [MediaItem] = []
         for item in present {
             try checkCanContinue(run)
-            switch try await probePresentItem(item, connection: connection, run: run) {
+            switch try await probePresentItem(item, connection: connection, run: run, sizes: &sizes) {
             case .unchanged: break
-            case .changed: rescan.changes.itemFolderIDs.insert(item.folderID)
+            case .changed(let newSize):
+                rescan.changes.itemFolderIDs.insert(item.folderID)
+                // The other file that is there now may be a missing photo.
+                sizes.toMatch.insert(newSize)
             case .gone: goneItems.append(item)
-            case .unknown: undecidedSizes.insert(item.fileSize)
+            case .unknown: sizes.blocked.insert(item.fileSize)
             }
         }
         // A missing file is only marked missing after its own lookup and a
@@ -185,22 +298,25 @@ extension CatalogIndexer {
                     connection: connection,
                     run: run
                 ).items.map(\.id))
-                try currentWriter(for: run).markMediaItemsMissing(ids: confirmedIDs.sorted())
+                try countingChanges(of: Set(items.map(\.fileSize)), in: &sizes) {
+                    try currentWriter(for: run).markMediaItemsMissing(ids: confirmedIDs.sorted())
+                }
                 if !confirmedIDs.isEmpty {
                     rescan.changes.itemFolderIDs.insert(folderID)
                 }
             }
             for item in items where !confirmedIDs.contains(item.id) {
-                undecidedSizes.insert(item.fileSize)
+                sizes.blocked.insert(item.fileSize)
             }
         }
-        return undecidedSizes
+        return sizes
     }
 
     private enum PresentItemLookup {
         case unchanged
         case gone
-        case changed
+        /// Another file is there, which has this size.
+        case changed(fileSize: Int64)
         case unknown
     }
 
@@ -208,7 +324,8 @@ extension CatalogIndexer {
     private func probePresentItem(
         _ item: MediaItem,
         connection: RunConnection,
-        run: RunToken
+        run: RunToken,
+        sizes: inout MatchingSizes
     ) async throws -> PresentItemLookup {
         guard let folder = try store.folder(id: item.folderID) else {
             return .unknown
@@ -239,13 +356,16 @@ extension CatalogIndexer {
             let reading = try await read(
                 listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
             )
-            try currentWriter(for: run).upsertMediaItems([draft(
+            let draft = try draft(
                 for: listed,
                 as: reading,
                 owner: comparison.item(for: listed, fingerprint: reading.fingerprint),
                 in: folder
-            )])
-            return .changed
+            )
+            try countingChanges(of: [item.fileSize, listed.fileSize], in: &sizes) {
+                try currentWriter(for: run).upsertMediaItems([draft])
+            }
+            return .changed(fileSize: listed.fileSize)
         } catch FileSystemError.unavailable {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
         } catch where error is FileSystemError || error is NASReadError {

@@ -126,3 +126,4 @@ Feature: Large photos
       | is tiny but claims billions of pixels     | damaged     |
       | has far more pixels than any iPhone photo | too large   |
       | is larger than any photo                  | too large   |
+      | is good, but there is no memory for it    | no memory   |

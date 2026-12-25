@@ -46,23 +46,22 @@ enum PhotoShape: CaseIterable {
 
 /// A thumbnail in one color. Gray by default, so that all color in a cell comes
 /// from its label or its selection.
-func thumbnailData(
+func loadedThumbnail(
     _ shape: PhotoShape,
     color: NSColor = NSColor(white: 0.5, alpha: 1),
     scale: Double = 1
-) throws -> Data {
-    let width = Int(Double(shape.pixels.width) * scale)
-    let height = Int(Double(shape.pixels.height) * scale)
-    let bitmap = try #require(NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
-        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-        bytesPerRow: 0, bitsPerPixel: 0))
-    NSGraphicsContext.saveGraphicsState()
-    defer { NSGraphicsContext.restoreGraphicsState() }
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-    color.setFill()
-    NSRect(x: 0, y: 0, width: width, height: height).fill()
-    return try #require(bitmap.representation(using: .png, properties: [:]))
+) throws -> ThumbnailState {
+    let size = try #require(PixelSize(
+        width: Int(Double(shape.pixels.width) * scale), height: Int(Double(shape.pixels.height) * scale)))
+    let color = try #require(color.usingColorSpace(.displayP3))
+    let pixel = [color.blueComponent, color.greenComponent, color.redComponent, 1]
+        .map { UInt8(($0 * 255).rounded()) }
+    var pixels = Data(capacity: size.width * size.height * LargePhoto.bytesPerPixel)
+    for _ in 0..<size.width * size.height {
+        pixels.append(contentsOf: pixel)
+    }
+    let photo = try #require(LargePhoto(size: size, fullSize: size, pixels: pixels))
+    return .loaded(try #require(DecodedThumbnail(photo)))
 }
 
 func cellItem(
