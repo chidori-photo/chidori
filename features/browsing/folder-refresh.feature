@@ -40,6 +40,35 @@ Feature: Refresh a folder without losing my place
       | I index the folder again                   |
 
   @ui
+  Scenario Outline: New photos don't move the ones I look at
+    Given I scrolled into a large folder and <selection>
+    When a refresh finds new photos before the ones in view, or no longer finds some of them
+    Then I still see the same photos at the same height in the grid
+    And the filmstrip still shows the same photos in the same place
+    But both may show other photos if more than 100,000 are new there at once and I don't see my active photo
+
+    Examples:
+      | selection                            |
+      | nothing is selected                  |
+      | I still see my active photo          |
+      | I scrolled away from my active photo |
+
+  @ui
+  Scenario: Only I go to another photo
+    Given I selected two photos that are far apart, and look at the active one
+    When a refresh no longer finds the active one, or finds another photo in its place
+    Then the other one is active
+    But the grid and the filmstrip stay where they are
+    And in Loupe view, which shows the other photo now, the filmstrip goes there too
+
+  @ui
+  Scenario: Thumbnails go on loading during a refresh
+    Given the thumbnails of the photos in view are still loading, in the grid and in the filmstrip
+    When the folder is refreshed, also several times
+    Then those of the photos that are still in view go on loading and don't start again
+    And those of the photos that are out of view now stop
+
+  @ui
   Scenario: The selected item left the folder
     Given a photo was renamed outside chidori and shows as one missing and one new item
     And I scrolled far into the folder and selected the new item

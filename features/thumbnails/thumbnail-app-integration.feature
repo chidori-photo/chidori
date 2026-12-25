@@ -26,3 +26,18 @@ Feature: Thumbnail app integration
     Then the photo becomes a loaded thumbnail
     And the unsupported item becomes unavailable without calling the generator
     And a missing item also becomes unavailable without calling the generator
+
+  @ui
+  Scenario: Thumbnails I scroll away from stop loading
+    Given the grid and the filmstrip show a photo whose thumbnail is still loading
+    When I scroll away from it in one of them
+    Then it goes on loading for the other one, without starting again
+    When I scroll away from it there too
+    Then it stops
+
+  @ui
+  Scenario: Thumbnails that are loaded ahead make room after a refresh
+    Given chidori loads the thumbnails of the photos below the ones in view
+    When a refresh finds many new photos between them
+    Then those that are far away now stop loading
+    But those that are still near go on

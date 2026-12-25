@@ -278,6 +278,7 @@ final class SmallGrid {
         collectionView.delegate = coordinator
         scrollView.documentView = collectionView
         coordinator.collectionView = collectionView
+        coordinator.observeScroll(in: scrollView)
         window.contentView = scrollView
     }
 
@@ -304,6 +305,13 @@ final class SmallGrid {
     var shownItemIDs: [Int64] {
         let ids = model.folderContents?.snapshot.itemIDs ?? []
         return collectionView.indexPathsForVisibleItems().map { ids[$0.item] }
+    }
+
+    /// Scrolls the filmstrip sideways.
+    func scroll(toDistance x: CGFloat) {
+        scrollView.contentView.scroll(to: NSPoint(x: x, y: 0))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        collectionView.layoutSubtreeIfNeeded()
     }
 
     /// How far down the grid is scrolled.
