@@ -94,7 +94,7 @@ private struct LibraryDetailsButton: View {
                 model.detailsRequest = nil
             }
         } label: {
-            LibraryDetailsSymbol(isWorking: model.isIndexing || model.isRescanning)
+            LibraryDetailsSymbol(isWorking: model.isWorking)
         }
         .help(model.libraryStatus?.text ?? "Index details")
         .accessibilityLabel("Index Details")

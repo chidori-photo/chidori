@@ -435,9 +435,15 @@ struct UnexpectedFailure: Error {}
 final class MutableMountResolver: VolumeMountResolver, @unchecked Sendable {
     private let lock = NSLock()
     private var path: String?
+    private var beforeLookup: (@Sendable () -> Void)?
 
     init(_ path: String?) {
         self.path = path
+    }
+
+    /// Runs `action` at the start of every lookup, for example to block it.
+    func setBeforeLookup(_ action: (@Sendable () -> Void)?) {
+        lock.withLock { beforeLookup = action }
     }
 
     func setPath(_ path: String?) {
@@ -447,9 +453,8 @@ final class MutableMountResolver: VolumeMountResolver, @unchecked Sendable {
     }
 
     func mountPath(for volume: Volume) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return path
+        lock.withLock { beforeLookup }?()
+        return lock.withLock { path }
     }
 }
 
