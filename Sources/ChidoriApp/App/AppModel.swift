@@ -484,6 +484,8 @@ public final class AppModel {
     }
     /// Finds the file or folder for the newest of these commands.
     @ObservationIgnored var mediaActionLookup: Task<MediaActionTarget, any Error>?
+    /// Whether the newest of these commands is about a folder.
+    @ObservationIgnored var isRevealingFolder = false
     var hasStarted = false
     /// How many bytes of decoded thumbnails to keep, for the grid, the filmstrip and Loupe
     /// view together.

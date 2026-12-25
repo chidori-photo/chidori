@@ -434,6 +434,12 @@ Feature: Explore folders before they are indexed
       | select another photo |
 
   @ui
+  Scenario: A filter doesn't end revealing a folder
+    Given Reveal in Finder for a folder waits for the NAS
+    When I set a filter that hides the active photo
+    Then the folder is still shown once the NAS answers
+
+  @ui
   Scenario: Command-R is about the photo, also in the folder tree
     Given a photo and a folder are selected, and the folder tree has the keyboard
     When I press Command-R

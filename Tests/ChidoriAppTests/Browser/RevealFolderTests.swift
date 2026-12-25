@@ -154,7 +154,7 @@ extension WindowTests {
     model.isPerformingMediaItemAction = true
     let busy = try #require(try model.revealItem("Library/Videos"))
     #expect(!busy.isEnabled)
-    #expect(busy.help == "chidori is still looking for another photo or folder on the NAS.")
+    #expect(busy.help == "chidori is still busy with another file or folder.")
     model.isPerformingMediaItemAction = false
 
     model.selectedFolderID = try model.folderID("Library/Videos")
@@ -241,6 +241,25 @@ private func revealEndsWhenIGoOn(how: GoingOn) async throws {
     await command.value
     #expect(performer.revealedFolders == ["/Volumes/Test/Library/Photos"])
     #expect(model.mediaActionMessage == nil)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4))) func revealGoesOnWhenAFilterHidesTheActivePhoto() async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let nas = StallingLookup()
+    defer { nas.end() }
+    let model = try makeRevealModel(performer, files: nas)
+    let videos = try model.folderID("Library/Videos")
+    let active = model.selectedItemID
+
+    let command = Task { await model.revealFolder(videos) }
+    await waitUntil { nas.hasStarted }
+    model.setFilter(MediaFilter(labels: [.purple]))
+    await waitUntil { model.selectedItemID != active }
+    try #require(model.selectedItemID != active)
+    nas.end()
+    await command.value
+    #expect(performer.revealedFolders == ["/Volumes/Test/Library/Videos"])
 }
 
 @MainActor

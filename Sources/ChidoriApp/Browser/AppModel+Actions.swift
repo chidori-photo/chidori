@@ -87,7 +87,7 @@ extension AppModel {
     /// Why no folder can be revealed for the moment, or nil if one can.
     var whyRevealingIsOff: String? {
         if isPerformingMediaItemAction {
-            return "chidori is still looking for another photo or folder on the NAS."
+            return "chidori is still busy with another file or folder."
         }
         return isLeavingFolder ? "A folder is still opening." : nil
     }
@@ -98,7 +98,7 @@ extension AppModel {
 
     /// Shows a folder of the tree in Finder.
     func revealFolder(_ folderID: Int64) async {
-        await runMediaAction {
+        await runMediaAction(isAboutFolder: true) {
             .folder(path: try await $0.findFolder(id: folderID))
         } name: {
             folderList.known([folderID]).first?.displayName
@@ -113,6 +113,7 @@ extension AppModel {
     /// nothing more.
     /// - Parameter name: What the message calls the photo, video or folder if it fails.
     private func runMediaAction(
+        isAboutFolder: Bool = false,
         _ find: @escaping @Sendable (ResolveMediaItemAction) async throws -> MediaActionTarget,
         name: () -> String?
     ) async {
@@ -120,6 +121,7 @@ extension AppModel {
             return
         }
         isPerformingMediaItemAction = true
+        isRevealingFolder = isAboutFolder
         let actionRevision = mediaActionRevision
         defer {
             // Otherwise a newer command may be running.
@@ -154,6 +156,14 @@ extension AppModel {
             mediaActionErrorItemName = name()
             mediaActionError = error as? MediaItemActionError ?? .actionFailed
             mediaActionErrorSequence += 1
+        }
+    }
+
+    /// The app itself made another photo active, for example because a filter hides the
+    /// former one. That ends a command about that photo, but not one about a folder.
+    func endMediaItemAction() {
+        if !isRevealingFolder {
+            mediaActionRevision += 1
         }
     }
 
