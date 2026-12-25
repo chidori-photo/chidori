@@ -68,11 +68,18 @@ struct SelfRepairingThumbnailCacheIndexTests {
     @Test func damageIsRepairedOnceAndTheCallIsRepeated() throws {
         try withFolder { folder, url in
             let replacements = Counter()
-            let index = try SelfRepairingThumbnailCacheIndex(directory: folder) { _ in replacements.add() }
+            let index = try SelfRepairingThumbnailCacheIndex(directory: folder) { index in
+                replacements.add()
+                // Whoever looks for uncounted files now must find what was being saved.
+                #expect((try? index.totalBytes()) == 100)
+            }
             try index.upsert(try entry("old"))
+            let old = index.current.database
             try damage(url)
             let new = try entry("new")
             try index.upsert(new)
+            // Closed, or it could still change files beside the new index.
+            #expect(throws: ThumbnailCacheError.storageFailure) { try old.totalBytes() }
             #expect(try index.oldestEntries(limit: 10) == [new])
             #expect(try index.totalBytes() == 100)
             #expect(replacements.value == 1)

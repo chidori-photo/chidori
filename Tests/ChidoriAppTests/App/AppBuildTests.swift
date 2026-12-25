@@ -112,7 +112,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
         == "/Users/example/Library/Caches/Chidori Dev")
 }
 
-@Test func aDevelopmentBuildLeavesTheReleaseCatalogAndCacheAlone() throws {
+@Test func aDevelopmentBuildLeavesTheReleaseCatalogAndCacheAlone() async throws {
     let library = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: library) }
     let fileManager = TemporaryLibraryFileManager(library: library)
@@ -123,6 +123,8 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
         _ = try release.addRootFolder.execute(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
         )
+        // It notes in the index that it is done.
+        await release.thumbnailCleanup?.waitUntilDone()
     }
     let before = try files(below: library)
     #expect(withoutLogFiles(before.keys) == [
@@ -136,6 +138,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Samples"))
     )
 
+    await development.thumbnailCleanup?.waitUntilDone()
     let after = try files(below: library)
     #expect(after.filter { before.keys.contains($0.key) } == before)
     #expect(withoutLogFiles(after.keys).subtracting(before.keys) == [
@@ -159,6 +162,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     // Another store would forget the seed, and every launch would shuffle anew.
     #expect(await environment.shuffle.sessions.seed == ShuffleSeed(rawValue: 3))
 
+    await environment.thumbnailCleanup?.waitUntilDone()
     #expect(withoutLogFiles(try files(below: library).keys) == [
         "Application Support/Chidori Dev/catalog.sqlite",
         "Caches/Chidori Dev/thumbnail-cache.sqlite",
@@ -198,7 +202,8 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     let library = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: library) }
     let fileManager = TemporaryLibraryFileManager(library: library)
-    _ = try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(), fileManager: fileManager)
+    let release = try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(), fileManager: fileManager)
+    await release.thumbnailCleanup?.waitUntilDone()
     addUnknownMigration(
         toCatalogAt: try AppCatalogLocation.defaultDatabaseURL(build: .release, fileManager: fileManager)
     )

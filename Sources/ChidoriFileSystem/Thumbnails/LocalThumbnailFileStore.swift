@@ -11,7 +11,7 @@ public struct LocalThumbnailFileStore: ThumbnailFileStore, Sendable {
         self.rootURL = rootURL
     }
 
-    private let rootURL: URL
+    let rootURL: URL
 
     /// Returns whether bytes are a structurally complete JPEG: an SOI marker
     /// at the start, an EOI marker at the end, and a bounded size. Full pixel

@@ -76,6 +76,17 @@ private func execute(_ sql: String, on url: URL) throws {
     try #require(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
 }
 
+private func number(_ sql: String, in url: URL) throws -> Int {
+    var database: OpaquePointer?
+    try #require(sqlite3_open(url.path, &database) == SQLITE_OK)
+    defer { sqlite3_close(database) }
+    var statement: OpaquePointer?
+    try #require(sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK)
+    defer { sqlite3_finalize(statement) }
+    try #require(sqlite3_step(statement) == SQLITE_ROW)
+    return Int(sqlite3_column_int64(statement, 0))
+}
+
 /// Whether new thumbnails appear and are kept.
 private func expectWorkingCache(
     _ environment: AppEnvironment,
@@ -204,6 +215,31 @@ struct ThumbnailCacheRecoveryTests {
 
         #expect(folders.thumbnailFiles().isEmpty)
         #expect(try fileNumber(of: folders.index) == index)
+        // Looking through a million files at every start would be a waste.
+        #expect(try number("PRAGMA user_version", in: folders.index) == 1)
+    }
+
+    @Test func aFileThatCannotBeDeletedDoesNotKeepTheOthers() async throws {
+        let folders = try Folders()
+        defer { folders.delete() }
+        do {
+            let environment = try folders.open()
+            for number in 1...20 {
+                _ = try await environment.thumbnailService.requestThumbnail(for: request(number))
+            }
+            await environment.thumbnailCleanup?.waitUntilDone()
+        }
+        try FileManager.default.removeItem(at: folders.index)
+        // The cleanup goes through the folders in this order.
+        let first = try #require(folders.thumbnailFiles().sorted().first)
+        let folder = folders.cache.appendingPathComponent("thumbs/\(first)").deletingLastPathComponent()
+        chmod(folder.path, 0o500)
+        defer { chmod(folder.path, 0o700) }
+
+        let environment = try folders.open()
+        await environment.thumbnailCleanup?.waitUntilDone()
+
+        #expect(folders.thumbnailFiles() == [first])
     }
 
     @MainActor

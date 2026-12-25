@@ -18,12 +18,14 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
             // this file. Wait instead: its longest write is one small batch.
             configuration.busyMode = .timeout(2)
             let queue = try DatabaseQueue(path: path, configuration: configuration)
+            guard try !queue.read(Self.migrator.hasBeenSuperseded) else {
+                // A newer version of chidori made it. For this one, it is as good as damaged.
+                throw ThumbnailCacheError.damaged
+            }
             try Self.migrator.migrate(queue)
             self.dbQueue = queue
-        } catch let error as ThumbnailCacheError {
-            throw error
         } catch {
-            throw ThumbnailCacheError.storageFailure
+            throw Self.cacheError(for: error)
         }
     }
 
@@ -102,10 +104,8 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                 return nil
             }
             return try Self.decodeEntry(row)
-        } catch let error as ThumbnailCacheError {
-            throw error
         } catch {
-            throw ThumbnailCacheError.storageFailure
+            throw Self.cacheError(for: error)
         }
     }
 
@@ -145,10 +145,8 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                     ]
                 )
             }
-        } catch let error as ThumbnailCacheError {
-            throw error
         } catch {
-            throw ThumbnailCacheError.storageFailure
+            throw Self.cacheError(for: error)
         }
     }
 
@@ -168,10 +166,8 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                     )
                 }
             }
-        } catch let error as ThumbnailCacheError {
-            throw error
         } catch {
-            throw ThumbnailCacheError.storageFailure
+            throw Self.cacheError(for: error)
         }
     }
 
@@ -214,10 +210,8 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                     }
                 }
             }
-        } catch let error as ThumbnailCacheError {
-            throw error
         } catch {
-            throw ThumbnailCacheError.storageFailure
+            throw Self.cacheError(for: error)
         }
     }
 
@@ -227,13 +221,11 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                 try Int64.fetchOne(db, sql: "SELECT total_bytes FROM thumbnail_cache_total")
             }
             guard let total else {
-                throw ThumbnailCacheError.invalidStoredData
+                throw ThumbnailCacheError.damaged
             }
             return total
-        } catch let error as ThumbnailCacheError {
-            throw error
         } catch {
-            throw ThumbnailCacheError.storageFailure
+            throw Self.cacheError(for: error)
         }
     }
 
@@ -259,17 +251,93 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                     )
                 }
             }
-        } catch let error as ThumbnailCacheError {
-            throw error
         } catch {
-            throw ThumbnailCacheError.storageFailure
+            throw Self.cacheError(for: error)
         }
     }
 
-    /// Whether every thumbnail file has an entry here. Always no so far.
-    public func hasOnlyCountedFiles() throws -> Bool { false }
+    /// Whether every thumbnail file has an entry here. A new index says no: files from an
+    /// index before it may still be on the disk.
+    ///
+    /// This is kept in `user_version`, a number that SQLite stores for the app and that is 0
+    /// in a new file. So an index from before this existed says no as well.
+    public func hasOnlyCountedFiles() throws -> Bool {
+        do {
+            return try dbQueue.read { db in
+                try Int.fetchOne(db, sql: "PRAGMA user_version") == 1
+            }
+        } catch {
+            throw Self.cacheError(for: error)
+        }
+    }
 
-    public func setHasOnlyCountedFiles() throws {}
+    public func setHasOnlyCountedFiles() throws {
+        do {
+            try dbQueue.write { db in
+                try db.execute(sql: "PRAGMA user_version = 1")
+            }
+        } catch {
+            throw Self.cacheError(for: error)
+        }
+    }
+
+    /// Calls `deleteFile` for the keys without an entry, while no other user of the index
+    /// can add one.
+    public func deleteUncountedFiles(
+        of keys: [ThumbnailKey],
+        deletingFile deleteFile: (ThumbnailKey) throws -> Void
+    ) throws {
+        do {
+            try dbQueue.write { db in
+                for key in keys {
+                    let isCounted = try Bool.fetchOne(
+                        db,
+                        sql: "SELECT EXISTS (SELECT 1 FROM thumbnail_cache WHERE key = ?)",
+                        arguments: [key.hex]
+                    ) ?? false
+                    if !isCounted {
+                        try deleteFile(key)
+                    }
+                }
+            }
+        } catch {
+            throw Self.cacheError(for: error)
+        }
+    }
+
+    /// Ends the connection. Every later call fails.
+    func close() throws {
+        try dbQueue.close()
+    }
+
+    /// Tells damage, which only a new index repairs, from problems that can pass, such as a
+    /// locked file or a full disk.
+    private static func cacheError(for error: any Error) -> ThumbnailCacheError {
+        if let error = error as? ThumbnailCacheError {
+            return error
+        }
+        guard let error = error as? DatabaseError else {
+            return .storageFailure
+        }
+        switch error.resultCode {
+        case .SQLITE_CORRUPT, .SQLITE_NOTADB:
+            return .damaged
+        case .SQLITE_ERROR, .SQLITE_CONSTRAINT:
+            // The statements here are fixed and the entries are checked. So a table is
+            // missing or different, or the stored total is wrong.
+            return .damaged
+        default:
+            break
+        }
+        switch error.extendedResultCode {
+        case .SQLITE_IOERR_VNODE, .SQLITE_READONLY_DBMOVED:
+            // The file was deleted or replaced while it was open. Which of the two comes
+            // depends on whether macOS or SQLite notices first.
+            return .damaged
+        default:
+            return .storageFailure
+        }
+    }
 
     private static func formatName(_ format: ThumbnailFormat) -> String {
         switch format {
