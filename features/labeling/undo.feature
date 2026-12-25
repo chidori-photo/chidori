@@ -49,6 +49,40 @@ Feature: Undoing and redoing labels and keywords
     Then there is nothing to redo
     But a label that the photo already has isn't a change
 
+  @domain @services @ui
+  Scenario Outline: A change that changed nothing
+    Given I gave one photo a blue label, and then selected others that all <have>
+    When I <change>
+    Then a message says that nothing changed and why, and VoiceOver says it too
+    And the Edit menu still has Undo Set Blue Label, because ⌘Z would take that back
+    And what I could redo can still be redone
+    When I press ⌘Z
+    Then the blue label is undone
+    And a message says so, even if I see that photo
+
+    Examples:
+      | have               | change                 |
+      | have a red label   | give them a red label  |
+      | have no label      | remove their labels    |
+      | have Rome          | add Rome               |
+      | don't have Rome    | remove Rome            |
+
+  @ui
+  Scenario: Undo before I can read that nothing changed
+    Given I labeled a photo, and then made a change that is still running
+    When I press ⌘Z, and that change turns out to change nothing
+    Then nothing is undone, and a message says why
+    When I press ⌘Z again
+    Then the label is undone
+
+  @services
+  Scenario: Only some of the selected photos changed
+    Given two selected photos, one of which is green and has Rome
+    When I make both green, add Rome to both, and undo that
+    Then the first one is still green and has Rome, and the other has neither
+    When I remove Rome from both and undo that
+    Then only the first one has Rome
+
   @domain @services
   Scenario: I can see what would be undone
     Then I can tell whether there is something to undo or redo

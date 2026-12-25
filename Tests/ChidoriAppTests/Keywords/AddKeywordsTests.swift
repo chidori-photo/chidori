@@ -49,7 +49,7 @@ private extension LargeFolder {
     #expect(model.keywordEntry.text == "")
     #expect(model.spokenText?.text == "Added “Rome” to 2 photos and videos")
     await model.addKeywords("Rome")
-    #expect(model.spokenText?.text == "All of them already have “Rome”")
+    #expect(model.spokenText?.text == "Nothing changed, because all of them already have “Rome”")
 }
 
 @MainActor

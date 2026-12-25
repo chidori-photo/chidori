@@ -21,10 +21,14 @@ public struct UndoHistory: Sendable {
     public struct State: Hashable, Sendable {
         public let undo: Action?
         public let redo: Action?
+        /// Whether the user's last change did nothing. Then both are older than what the user
+        /// may want to take back.
+        public let isAfterEmptyChange: Bool
 
-        public init(undo: Action? = nil, redo: Action? = nil) {
+        public init(undo: Action? = nil, redo: Action? = nil, isAfterEmptyChange: Bool = false) {
             self.undo = undo
             self.redo = redo
+            self.isAfterEmptyChange = isAfterEmptyChange
         }
     }
 
@@ -33,6 +37,9 @@ public struct UndoHistory: Sendable {
         /// What was undone or done again.
         public let action: Action
         public let undone: UndoneChange
+        /// Whether the user made a change after it that did nothing, and so may have meant
+        /// that one. The user has to be told which one it was.
+        public let isAfterEmptyChange: Bool
     }
 
     private struct Step {
@@ -91,6 +98,6 @@ public struct UndoHistory: Sendable {
         if !undone.change.isEmpty {
             others.append(Step(action: step.action, change: undone.change))
         }
-        return Result(action: step.action, undone: undone)
+        return Result(action: step.action, undone: undone, isAfterEmptyChange: false)
     }
 }

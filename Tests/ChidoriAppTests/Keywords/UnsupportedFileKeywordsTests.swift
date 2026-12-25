@@ -68,8 +68,8 @@ private extension AppModel {
     #expect(try model.mark(of: "Family") == .onSome)
     #expect(model.shownKeywords?.entries?.map(\.count) == [2, 1])
     await model.addKeywords("Boats")
-    #expect(model.keywordNotice
-        == "All of them already have “Boats”. 1 file was left out, because chidori can't show it.")
+    #expect(model.undoReport?.text
+        == "Nothing changed, because all of them already have “Boats”. 1 file was left out, because chidori can't show it.")
 }
 
 @MainActor
