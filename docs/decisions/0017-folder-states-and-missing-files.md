@@ -131,7 +131,7 @@ While the window is open, chidori looks 30 seconds after launch and then every 5
 
 ffprobe can be gone for a while, for example while Homebrew updates it. Then a check still looks at all folders ([#641](https://github.com/chidori-photo/chidori/issues/641)). Before, the first video that it had to read ended it, and the next check began with the same folder and ended there again.
 
-- **A new or changed video is stored like one that can't be read:** as an unsupported file, with its size, time and fingerprint. Its label and keywords follow the usual rules. The old details aren't kept with a new size or time, because the video would then count as read.
+- **A new or changed video is stored like one that can't be read:** as an unsupported file, with its size, time and fingerprint. Its label and keywords follow the usual rules. The old details aren't kept with a new size or time, because the video would then count as read. Until it is read, it can't get more keywords, and smart collections for videos leave it out.
 - **A known video whose file is still the same keeps its details,** also if it was missing and is back.
 - **The first failed start is enough.** For the rest of the check, also after it gave way, no other video starts ffprobe or a connection check because of it. A missing program says nothing about the NAS.
 - **The check says so once, at its end.** It counts as complete: it saves its time, and after the hashing limit the next one follows minutes later as usual, and says it again if ffprobe is still missing.
