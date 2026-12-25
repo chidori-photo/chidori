@@ -6,10 +6,7 @@ import ChidoriServices
 /// Saving and reading smart collections (decision 0023).
 extension CatalogDatabase: SmartCollectionCatalog {
     public func smartCollections() throws -> [CollectionReference] {
-        try readSmartCollections { db in
-            try Row.fetchAll(db, sql: "SELECT \(Self.referenceColumns) FROM smart_collections ORDER BY id")
-                .map(Self.decodeReference)
-        }
+        try readSmartCollections(Self.fetchReferences)
     }
 
     public func smartCollection(id: Int64) throws -> SmartCollection {
@@ -22,33 +19,29 @@ extension CatalogDatabase: SmartCollectionCatalog {
         try writeSmartCollections { db in
             // Nothing can use a collection that isn't there yet, so there is no loop.
             try Self.requireTargets(db, of: rules)
+            try Self.fetchCollectionTree(db).checkNew(name, inFolder: folderID)
             try db.execute(
-                sql: "INSERT INTO smart_collections (name, rules) VALUES (?, ?)",
-                arguments: [name.text, try StoredRule.text(of: rules)])
-            return SmartCollection(id: db.lastInsertedRowID, name: name, rules: rules)
+                sql: "INSERT INTO smart_collections (folder_id, name, canonical_name, rules) VALUES (?, ?, ?, ?)",
+                arguments: [folderID, name.text, name.canonicalText, try StoredRule.text(of: rules)])
+            return SmartCollection(id: db.lastInsertedRowID, folderID: folderID, name: name, rules: rules)
         }
     }
 
-    public func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws { throw CatalogError.storageFailure }
-
-    public func createCollectionFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionFolder {
-        throw CatalogError.storageFailure
+    public func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws {
+        try writeSmartCollections { db in
+            let tree = try Self.fetchCollectionTree(db)
+            try tree.checkMove(of: .collection(tree.collection(id: id)), toFolder: folderID)
+            try db.execute(sql: "UPDATE smart_collections SET folder_id = ? WHERE id = ?", arguments: [folderID, id])
+        }
     }
-
-    public func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws { throw CatalogError.storageFailure }
-
-    public func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws { throw CatalogError.storageFailure }
-
-    public func deleteCollectionFolder(_ id: Int64, expecting size: CollectionFolderDeletionSize) throws {
-        throw CatalogError.storageFailure
-    }
-
-    public func collectionTree() throws -> CollectionTree { throw CatalogError.storageFailure }
 
     public func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {
         try writeSmartCollections { db in
-            try db.execute(sql: "UPDATE smart_collections SET name = ? WHERE id = ?", arguments: [name.text, id])
-            guard db.changesCount == 1 else { throw CatalogError.smartCollectionNotFound(id) }
+            let tree = try Self.fetchCollectionTree(db)
+            try tree.checkRename(of: .collection(tree.collection(id: id)), to: name)
+            try db.execute(
+                sql: "UPDATE smart_collections SET name = ?, canonical_name = ? WHERE id = ?",
+                arguments: [name.text, name.canonicalText, id])
         }
     }
 
@@ -92,7 +85,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
             """, arguments: [StoredRule.maxTextLength, id]
         ) else { throw CatalogError.smartCollectionNotFound(id) }
         let reference = decodeReference(row)
-        guard let name = reference.name, let text: String = row[2],
+        guard let name = reference.name, let text: String = row[3],
               let rules = try? StoredRule.rules(in: text) else {
             throw CatalogError.unreadableSmartCollection(reference)
         }
@@ -100,7 +93,11 @@ extension CatalogDatabase: SmartCollectionCatalog {
         let used = try Set(Int64.fetchAll(
             db, sql: "SELECT used_id FROM smart_collection_uses WHERE collection_id = ?", arguments: [id]))
         guard used == rules.usedCollectionIDs else { throw CatalogError.invalidStoredData }
-        return SmartCollection(id: id, name: name, rules: rules)
+        return SmartCollection(id: id, folderID: reference.folderID, name: name, rules: rules)
+    }
+
+    static func fetchReferences(_ db: Database) throws -> [CollectionReference] {
+        try Row.fetchAll(db, sql: "SELECT \(referenceColumns) FROM smart_collections ORDER BY id").map(decodeReference)
     }
 
     static func fetchReference(_ db: Database, id: Int64) throws -> CollectionReference {
@@ -121,15 +118,18 @@ extension CatalogDatabase: SmartCollectionCatalog {
 
     /// What `decodeReference` reads. The name comes as bytes, because GRDB replaces those that
     /// aren't valid UTF-8 when it makes a `String`, and nobody would notice.
-    private static let referenceColumns = "id, CAST(name AS BLOB)"
+    private static let referenceColumns = "id, folder_id, CAST(name AS BLOB)"
 
-    /// Reads a row that starts with `referenceColumns`. Without an error for a name that
-    /// chidori didn't write, because that would hide all other collections in the list.
+    /// Reads a row that starts with `referenceColumns`.
     private static func decodeReference(_ row: Row) -> CollectionReference {
-        let stored: Data = row[1]
+        CollectionReference(id: row[0], folderID: row[1], name: decodeCollectionName(row[2]))
+    }
+
+    /// Nil instead of an error for a name that chidori didn't write, because that would hide
+    /// everything else in the list.
+    static func decodeCollectionName(_ stored: Data) -> CollectionName? {
         let name = try? CollectionName(String(decoding: stored, as: UTF8.self))
-        let isReadable = name?.text.utf8.elementsEqual(stored) ?? false
-        return CollectionReference(id: row[0], name: isReadable ? name : nil)
+        return name?.text.utf8.elementsEqual(stored) == true ? name : nil
     }
 
     private static func requireTargets(_ db: Database, of rules: RuleTree) throws {
@@ -142,7 +142,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
         }
     }
 
-    private func readSmartCollections<Value>(_ body: (Database) throws -> Value) throws -> Value {
+    func readSmartCollections<Value>(_ body: (Database) throws -> Value) throws -> Value {
         do {
             return try dbQueue.read(body)
         } catch let error as CatalogError {
@@ -153,7 +153,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
     }
 
     /// Runs one change. If it throws, GRDB undoes everything it wrote.
-    private func writeSmartCollections<Value>(_ body: (Database) throws -> Value) throws -> Value {
+    func writeSmartCollections<Value>(_ body: (Database) throws -> Value) throws -> Value {
         do {
             return try dbQueue.write(body)
         } catch let error as CatalogError {

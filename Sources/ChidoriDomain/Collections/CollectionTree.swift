@@ -59,31 +59,145 @@ public struct CollectionFolderDeletionSize: Hashable, Sendable {
 /// Equal names are refused when something changes, not when the tree is built: otherwise a
 /// name that something else wrote into the catalog would hide all other collections.
 public struct CollectionTree: Equatable, Sendable {
+    /// Each one after the folder it is in.
     public let folders: [CollectionFolder]
     public let collections: [CollectionReference]
 
+    /// - Throws: `CatalogError.invalidCollectionTree` if a folder is inside itself, two have
+    ///   the same ID, or something is in a folder that isn't there.
     public init(folders: [CollectionFolder], collections: [CollectionReference]) throws {
-        self.folders = folders
+        let nested = Dictionary(grouping: folders, by: \.parentID)
+        // Goes down from the top level. A loop, and what is inside it, is never reached.
+        var reached = nested[nil] ?? []
+        var next = 0
+        while next < reached.count {
+            reached += nested[reached[next].id] ?? []
+            next += 1
+            // Two folders with one ID would each count what is in it.
+            guard reached.count <= folders.count else { throw CatalogError.invalidCollectionTree }
+        }
+        let ids = Set(reached.map(\.id))
+        guard ids.count == folders.count,
+              collections.allSatisfy({ $0.folderID.map(ids.contains) ?? true })
+        else { throw CatalogError.invalidCollectionTree }
+        self.folders = reached
         self.collections = collections
     }
 
-    public func folder(id: Int64) throws -> CollectionFolder { throw CatalogError.storageFailure }
-
-    public func collection(id: Int64) throws -> CollectionReference { throw CatalogError.storageFailure }
-
-    public func checkNew(_ name: CollectionName, inFolder folderID: Int64?) throws {}
-
-    public func checkRename(of entry: CollectionEntry, to name: CollectionName) throws {}
-
-    public func checkMove(of entry: CollectionEntry, toFolder folderID: Int64?) throws {}
-
-    public func deletionSize(of folderID: Int64) throws -> CollectionFolderDeletionSize {
-        throw CatalogError.storageFailure
+    /// - Throws: `CatalogError.collectionFolderNotFound`.
+    public func folder(id: Int64) throws -> CollectionFolder {
+        guard let folder = folders.first(where: { $0.id == id }) else {
+            throw CatalogError.collectionFolderNotFound(id)
+        }
+        return folder
     }
 
+    /// - Throws: `CatalogError.smartCollectionNotFound`.
+    public func collection(id: Int64) throws -> CollectionReference {
+        guard let collection = collections.first(where: { $0.id == id }) else {
+            throw CatalogError.smartCollectionNotFound(id)
+        }
+        return collection
+    }
+
+    // MARK: Names and places
+
+    /// Checks that a new folder or collection can have this name in this folder, or at the top
+    /// level for nil.
+    ///
+    /// - Throws: `CatalogError.collectionNameTaken` or `collectionFolderNotFound`.
+    public func checkNew(_ name: CollectionName, inFolder folderID: Int64?) throws {
+        if let folderID { _ = try folder(id: folderID) }
+        try checkFree(name, inFolder: folderID, for: nil)
+    }
+
+    /// Checks that a folder or collection of this tree can have another name. Another spelling
+    /// of its own is fine.
+    ///
+    /// - Throws: `CatalogError.collectionNameTaken`.
+    public func checkRename(of entry: CollectionEntry, to name: CollectionName) throws {
+        try checkFree(name, inFolder: entry.folderID, for: entry)
+    }
+
+    /// Checks that a folder or collection of this tree can go into this folder, or to the top
+    /// level for nil.
+    ///
+    /// - Throws: `CatalogError.collectionFolderInsideItself`, `collectionNameTaken` or
+    ///   `collectionFolderNotFound`.
+    public func checkMove(of entry: CollectionEntry, toFolder folderID: Int64?) throws {
+        if let folderID {
+            _ = try folder(id: folderID)
+            if case .folder(let moved) = entry, try branch(of: moved.id).contains(folderID) {
+                throw CatalogError.collectionFolderInsideItself(moved.id)
+            }
+        }
+        // A name that can't be read is in nobody's way.
+        if let name = entry.name { try checkFree(name, inFolder: folderID, for: entry) }
+    }
+
+    /// The one rule about names: everything directly in one folder has different ones, folders
+    /// and collections together. The same goes for the top level.
+    private func checkFree(_ name: CollectionName, inFolder folderID: Int64?, for changed: CollectionEntry?) throws {
+        let entries = folders.lazy.map(CollectionEntry.folder) + collections.lazy.map(CollectionEntry.collection)
+        let other = entries.first {
+            $0.folderID == folderID && $0.name?.canonicalText == name.canonicalText && $0 != changed
+        }
+        if let other { throw CatalogError.collectionNameTaken(by: other) }
+    }
+
+    // MARK: Deleting a folder
+
+    /// How much deleting a folder deletes, for asking the user first.
+    ///
+    /// - Throws: `CatalogError.collectionFolderNotFound`.
+    public func deletionSize(of folderID: Int64) throws -> CollectionFolderDeletionSize {
+        let folderIDs = try branch(of: folderID)
+        return CollectionFolderDeletionSize(
+            folderCount: folderIDs.count, collectionCount: collectionIDs(in: folderIDs).count)
+    }
+
+    /// What has to be deleted with a folder, first the collections and then the folders. Each
+    /// comes before what it needs: a collection before those that it uses, and a folder before
+    /// the one it is in.
+    ///
+    /// - Parameters:
+    ///   - size: What the user agreed to.
+    ///   - uses: Those of all collections.
+    /// - Throws: `CatalogError.smartCollectionInUse` with the collections outside that use one
+    ///   inside, `collectionFolderChanged` if the numbers are others by now, and
+    ///   `collectionFolderNotFound`.
     public func deletionOrder(
         of folderID: Int64, expecting size: CollectionFolderDeletionSize, uses: CollectionUses
     ) throws -> (collectionIDs: [Int64], folderIDs: [Int64]) {
-        throw CatalogError.storageFailure
+        let folderIDs = try branch(of: folderID)
+        let collectionIDs = collectionIDs(in: folderIDs)
+        // First, because agreeing to other numbers wouldn't help.
+        let users = uses.users(of: collectionIDs)
+        guard users.isEmpty else {
+            throw CatalogError.smartCollectionInUse(by: collections.filter { users.contains($0.id) })
+        }
+        let current = CollectionFolderDeletionSize(folderCount: folderIDs.count, collectionCount: collectionIDs.count)
+        guard current == size else { throw CatalogError.collectionFolderChanged(current) }
+        // Only a damaged catalog has a loop.
+        guard let usedFirst = uses.order(of: collectionIDs) else { throw CatalogError.invalidStoredData }
+        return (usedFirst.reversed(), folderIDs.reversed())
+    }
+
+    /// The folder and all that are nested in it, each after the one it is in.
+    private func branch(of folderID: Int64) throws -> [Int64] {
+        var branch = [try folder(id: folderID).id]
+        var found = Set(branch)
+        // `folders` has the same order, so going through it once is enough.
+        for folder in folders {
+            guard let parentID = folder.parentID, found.contains(parentID) else { continue }
+            found.insert(folder.id)
+            branch.append(folder.id)
+        }
+        return branch
+    }
+
+    private func collectionIDs(in folderIDs: [Int64]) -> Set<Int64> {
+        let folderIDs = Set(folderIDs)
+        return Set(collections.filter { $0.folderID.map(folderIDs.contains) ?? false }.map(\.id))
     }
 }

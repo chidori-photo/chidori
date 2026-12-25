@@ -233,6 +233,10 @@ func aCollectionFolderIsNotDeletedWhileOneInsideIsUsedOutside(kind: CatalogKind)
     _ = try library.collection("World", .collection(italy.id))
 
     try library.expectRefused(.smartCollectionInUse(by: [italy.reference, france.reference])) { try library.delete(trips) }
+    // Also with old numbers: agreeing to the new ones wouldn't help.
+    try library.expectRefused(.smartCollectionInUse(by: [italy.reference, france.reference])) {
+        try catalog.deleteCollectionFolder(trips.id, expecting: CollectionFolderDeletionSize(folderCount: 1, collectionCount: 0))
+    }
     // For the folder inside, the one around it is outside too.
     try library.expectRefused(.smartCollectionInUse(by: [beside, italy, france].map(\.reference))) { try library.delete(europe) }
 

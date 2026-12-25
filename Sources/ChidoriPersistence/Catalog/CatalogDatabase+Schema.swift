@@ -266,6 +266,7 @@ extension CatalogDatabase {
                     WHERE is_provisional = 1 AND is_missing = 0 AND quick_hash IS NOT NULL;
                 """)
         }
+        migrator.registerMigration("v9_collection_folders", migrate: createCollectionFolders)
         return migrator
     }
 
@@ -504,4 +505,96 @@ extension CatalogDatabase {
             OR color_label IN ('red', 'yellow', 'green', 'blue', 'purple')
         )
         """
+
+    /// Folders for smart collections, and a name of its own for everything in one of them
+    /// (decision 0023, section 7). All collections stay at the top level.
+    private static func createCollectionFolders(_ db: Database) throws {
+        // canonical_name is the name as it is compared. A new column can't be NOT NULL without
+        // a default, and NULL also fits a collection whose name chidori can't read: it is in
+        // nobody's way.
+        try db.execute(sql: """
+            CREATE TABLE collection_folders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                parent_id INTEGER REFERENCES collection_folders(id) ON DELETE RESTRICT,
+                name TEXT NOT NULL CHECK (length(name) > 0),
+                canonical_name TEXT NOT NULL CHECK (length(canonical_name) > 0),
+                CHECK (parent_id IS NULL OR parent_id <> id)
+            ) STRICT;
+
+            ALTER TABLE smart_collections
+                ADD COLUMN folder_id INTEGER REFERENCES collection_folders(id) ON DELETE RESTRICT;
+            ALTER TABLE smart_collections
+                ADD COLUMN canonical_name TEXT CHECK (canonical_name IS NULL OR length(canonical_name) > 0);
+            """)
+        try giveEachCollectionItsOwnName(db)
+        // NULL never equals NULL in a unique index. No ID is 0, so that stands for the top
+        // level here.
+        try db.execute(sql: """
+            CREATE UNIQUE INDEX idx_collection_folders_name
+                ON collection_folders (ifnull(parent_id, 0), canonical_name);
+            CREATE UNIQUE INDEX idx_smart_collections_name
+                ON smart_collections (ifnull(folder_id, 0), canonical_name);
+
+            -- As for keywords: follows the parents of the new parent upward.
+            CREATE TRIGGER prevent_collection_folder_loop
+            BEFORE UPDATE OF parent_id ON collection_folders
+            WHEN NEW.parent_id IS NOT NULL
+            BEGIN
+                SELECT RAISE(ABORT, 'a collection folder cannot be inside itself')
+                WHERE NEW.id IN (
+                    WITH RECURSIVE above(id) AS (
+                        SELECT NEW.parent_id
+                        UNION
+                        SELECT folders.parent_id FROM above
+                        JOIN collection_folders AS folders ON folders.id = above.id
+                        WHERE folders.parent_id IS NOT NULL
+                    )
+                    SELECT id FROM above
+                );
+            END;
+            """)
+        // An index is only about one table, so triggers compare folders with collections.
+        for (event, suffix) in [("INSERT", "new"), ("UPDATE", "changed")] {
+            try db.execute(sql: """
+                CREATE TRIGGER check_\(suffix)_collection_folder_name
+                BEFORE \(event) ON collection_folders
+                WHEN EXISTS (
+                    SELECT 1 FROM smart_collections
+                    WHERE ifnull(folder_id, 0) = ifnull(NEW.parent_id, 0) AND canonical_name = NEW.canonical_name
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'a smart collection here has this name');
+                END;
+                CREATE TRIGGER check_\(suffix)_smart_collection_name
+                BEFORE \(event) ON smart_collections
+                WHEN EXISTS (
+                    SELECT 1 FROM collection_folders
+                    WHERE ifnull(parent_id, 0) = ifnull(NEW.folder_id, 0) AND canonical_name = NEW.canonical_name
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'a collection folder here has this name');
+                END;
+                """)
+        }
+    }
+
+    /// Until now, collections could have equal names. The oldest keeps it, and the others get
+    /// the first number that no collection has, or had before. SQLite can't compare the names
+    /// as chidori does, so this is Swift. Rules name collections by ID, so none changes.
+    private static func giveEachCollectionItsOwnName(_ db: Database) throws {
+        // Not `fetchReferences`: that one may read columns of later migrations some day.
+        let named = try Row.fetchAll(db, sql: "SELECT id, CAST(name AS BLOB) FROM smart_collections ORDER BY id")
+            .compactMap { row in decodeCollectionName(row[1]).map { (id: row[0] as Int64, name: $0) } }
+        let before = Set(named.map(\.name.canonicalText))
+        var given: Set<String> = []
+        for (id, name) in named {
+            let own = try name.firstFree {
+                given.contains($0.canonicalText) || ($0 != name && before.contains($0.canonicalText))
+            }
+            given.insert(own.canonicalText)
+            try db.execute(
+                sql: "UPDATE smart_collections SET name = ?, canonical_name = ? WHERE id = ?",
+                arguments: [own.text, own.canonicalText, id])
+        }
+    }
 }
