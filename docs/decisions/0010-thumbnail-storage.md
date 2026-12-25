@@ -24,3 +24,5 @@ Old files aren't taken into a new index, because their names don't say which pho
 The size cap counts file sizes, not the slightly larger space that files take on the disk.
 
 Until the cleanup after a lost index is done, the cache can hold more than its limit.
+
+Two copies of chidori that start at the same moment without an index can still delete each other's new, empty one. The copy that lost its index makes or opens another one, which uses up its one replacement.

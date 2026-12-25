@@ -11,9 +11,14 @@ import ChidoriServices
 public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
     private let dbQueue: DatabaseQueue
 
-    public init(path: String) throws {
+    public convenience init(path: String) throws {
+        try self.init(path: path, configuration: Configuration())
+    }
+
+    /// Tests use `configuration` to look at what the connection does.
+    init(path: String, configuration: Configuration) throws {
         do {
-            var configuration = Configuration()
+            var configuration = configuration
             // GRDB fails at once when another copy of the app is writing to
             // this file. Wait instead: its longest write is one small batch.
             configuration.busyMode = .timeout(2)
@@ -22,10 +27,27 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                 // A newer version of chidori made it. For this one, it is as good as damaged.
                 throw ThumbnailCacheError.damaged
             }
-            try Self.migrator.migrate(queue)
+            try Self.migrate(queue)
             self.dbQueue = queue
         } catch {
             throw Self.cacheError(for: error)
+        }
+    }
+
+    /// Another copy of the app can make the same tables between GRDB's look at what is there
+    /// and its first change, which then fails. If more is applied than before, that was it.
+    /// Each repeat follows at least one more applied migration, so this ends.
+    private static func migrate(_ queue: DatabaseQueue) throws {
+        let migrator = Self.migrator
+        while true {
+            let applied = try queue.read(migrator.appliedIdentifiers)
+            do {
+                return try migrator.migrate(queue)
+            } catch {
+                guard try queue.read(migrator.appliedIdentifiers) != applied else {
+                    throw error
+                }
+            }
         }
     }
 
