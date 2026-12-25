@@ -516,11 +516,6 @@ extension AppModel {
         if !showsKeywording {
             keywordNotice = "\(text)."
         }
-        if change.kind == .added, !change.photos.isEmpty, let indexer = environment?.indexer {
-            // Only with a fingerprint do keywords follow a photo that moves. A task of
-            // its own, so that the next change doesn't wait for the indexer.
-            Task { await indexer.readFingerprints(ofItems: change.photos.map(\.itemID)) }
-        }
         await filterAfterChange(.keywords)
     }
 

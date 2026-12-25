@@ -15,8 +15,13 @@ public actor UndoableChanges {
     private let labels: SetMediaItemColorLabels
     private let keywords: PhotoKeywords
     private let writer: any CatalogWriter
+    private let newlyAnnotated: @Sendable (_ itemIDs: [Int64]) -> Void
     private var history = UndoHistory()
 
+    /// - Parameter newlyAnnotated: Called after each change, undo and redo that gave photos a
+    ///   label or keyword, with those photos. They need a fingerprint now, so that it follows
+    ///   them when they are moved (decision 0017, section 8). It is called in this actor, so
+    ///   it has to return at once.
     public init(
         store: any CatalogStore, keywords: any KeywordCatalog, writer: any CatalogWriter,
         newlyAnnotated: @escaping @Sendable (_ itemIDs: [Int64]) -> Void
@@ -24,6 +29,7 @@ public actor UndoableChanges {
         labels = SetMediaItemColorLabels(store: store, writer: writer)
         self.keywords = PhotoKeywords(catalog: keywords, writer: writer)
         self.writer = writer
+        self.newlyAnnotated = newlyAnnotated
     }
 
     /// Whether there is something to undo and redo, and what. Every call here can
@@ -35,7 +41,7 @@ public actor UndoableChanges {
         _ shown: [MediaItem], unseen: UnseenMediaItems? = nil, label: Label?
     ) throws -> [MediaItem] {
         let (items, change) = try labels.change(shown, unseen: unseen, label: label)
-        history.record(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, .colorLabels(change))
+        record(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, .colorLabels(change))
         return items
     }
 
@@ -45,7 +51,7 @@ public actor UndoableChanges {
     ) throws -> KeywordChange {
         let change = try keywords.add(choices, moving: moves, to: shown)
         let count = Set(change.photos.lazy.flatMap(\.keywordIDs)).count
-        history.record(
+        record(
             change.moves.isEmpty ? .addKeywords(count: count) : .moveKeywords(count: change.moves.count),
             .keywords(change))
         return change
@@ -54,35 +60,50 @@ public actor UndoableChanges {
     /// Takes a keyword away like `PhotoKeywords.remove`.
     public func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
         let change = try keywords.remove(keywordID, from: shown)
-        history.record(.removeKeyword, .keywords(change))
+        record(.removeKeyword, .keywords(change))
         return change
     }
 
     /// Renames a keyword like `PhotoKeywords.rename`.
     public func renameKeyword(_ keywordID: Int64, to typed: String) throws -> KeywordRename {
         let rename = try keywords.rename(keywordID, to: typed)
-        history.record(.renameKeyword, .rename(rename))
+        record(.renameKeyword, .rename(rename))
         return rename
     }
 
     /// Deletes a keyword like `PhotoKeywords.delete`.
     public func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange {
         let change = try keywords.delete(keywordID)
-        history.record(.deleteKeyword, .keywords(change))
+        record(.deleteKeyword, .keywords(change))
         return change
     }
 
     /// Undoes the newest change, or returns nil if there is none. If it throws, nothing
     /// has changed, and the change can still be undone.
     ///
-    /// Afterwards, read `itemIDs` of the change that it returns again to show them, and
-    /// pass its `itemIDsWithNewAnnotation` to `CatalogIndexer.readFingerprints(ofItems:)`.
+    /// Afterwards, read `itemIDs` of the change that it returns again to show them.
     public func undo() throws -> UndoHistory.Result? {
-        try history.undo(writer.undo)
+        let result = try history.undo(writer.undo)
+        tellNewlyAnnotated(result?.undone.change)
+        return result
     }
 
     /// Does the change again that was undone last, in the same way.
     public func redo() throws -> UndoHistory.Result? {
-        try history.redo(writer.undo)
+        let result = try history.redo(writer.undo)
+        tellNewlyAnnotated(result?.undone.change)
+        return result
+    }
+
+    /// Every new change ends here, once the catalog has it.
+    private func record(_ action: UndoHistory.Action, _ change: AnnotationChange) {
+        history.record(action, change)
+        tellNewlyAnnotated(change)
+    }
+
+    private func tellNewlyAnnotated(_ change: AnnotationChange?) {
+        if let itemIDs = change?.itemIDsWithNewAnnotation, !itemIDs.isEmpty {
+            newlyAnnotated(itemIDs)
+        }
     }
 }
