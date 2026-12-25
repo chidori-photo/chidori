@@ -15,11 +15,15 @@ final class FolderList: Sendable {
     private let indexesByID: [Int64: Int]
     /// How much inside each folder is indexed.
     let marks: FolderTreeMarks
+    /// How many lists were built one from the other up to this one. Building takes time
+    /// for all folders, so tests count it.
+    let buildCount: Int
 
     /// Pass the list that is shown now as `previous`. The parts of its tree that
     /// didn't change are used again, so showing the new one takes less time.
     init(rows: [LibraryFolderRow] = [], previous: FolderList? = nil) {
         self.rows = rows
+        buildCount = (previous?.buildCount ?? 0) + 1
         // No two folders have the same ID. `uniquingKeysWith` would decide which
         // one counts.
         indexesByID = Dictionary(
