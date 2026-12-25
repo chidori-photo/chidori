@@ -267,6 +267,41 @@ extension CatalogDatabase {
                 """)
         }
         migrator.registerMigration("v9_collection_folders", migrate: createCollectionFolders)
+        // It changes no foreign key. With `immediate`, GRDB doesn't check those of all photos
+        // afterwards, which would read the whole table.
+        migrator.registerMigration("v10_missing_folder_contents", foreignKeyChecks: .immediate) { db in
+            // Nothing is present inside a missing folder (#509). The catalog refuses to save
+            // that now, but an earlier version may have, and then every scheduled rescan would
+            // fail. This does what marking the folder missing does, and changes nothing else.
+            // It is written out here, because a migration must not change when `Folder` does.
+            //
+            // `inside` has the missing folders and all folders below them. SQLite collects it
+            // completely before it changes the first row.
+            try db.execute(sql: """
+                UPDATE folders SET
+                    index_state = CASE
+                        WHEN index_state = 'indexed' THEN 'stale'
+                        WHEN index_state = 'indexing' THEN iif(
+                            last_checked_at IS NOT NULL
+                                OR EXISTS (SELECT 1 FROM media_items WHERE folder_id = folders.id),
+                            'stale', 'notIndexed')
+                        ELSE index_state
+                    END,
+                    is_missing = 1, other_name = NULL, subfolders_known = 0
+                WHERE is_missing = 0 AND id IN (
+                    WITH RECURSIVE inside(id) AS (
+                        SELECT id FROM folders WHERE is_missing = 1
+                        UNION
+                        SELECT folders.id FROM inside JOIN folders ON folders.parent_id = inside.id
+                    )
+                    SELECT id FROM inside
+                );
+
+                -- By now, all folders inside missing ones are missing too.
+                UPDATE media_items SET is_missing = 1, other_name = NULL
+                WHERE is_missing = 0 AND folder_id IN (SELECT id FROM folders WHERE is_missing = 1);
+                """)
+        }
         return migrator
     }
 

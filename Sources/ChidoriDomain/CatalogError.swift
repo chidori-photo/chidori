@@ -9,6 +9,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     case rootFolderNotFound
     /// No folder with this catalog ID exists.
     case folderNotFound(Int64)
+    /// This folder is missing, so nothing can be saved as present inside it.
+    case folderMissing(Int64)
     /// An index scope selection is empty or contains invalid IDs.
     case invalidIndexScope
     /// A caller supplied a malformed index-scope plan.

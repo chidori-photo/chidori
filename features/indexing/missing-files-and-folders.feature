@@ -53,6 +53,29 @@ Feature: Missing files and folders
     And the other folders are indexed and indexing completes
 
   @services
+  Scenario Outline: Nothing is there inside a missing folder
+    Given a missing folder with a photo and a subfolder
+    When something tries to save <what> there
+    Then it is refused and nothing changes
+    When the folder is found again
+    Then it can be saved
+
+    Examples:
+      | what                                              |
+      | a new subfolder                                   |
+      | the subfolder as found again                      |
+      | a new photo                                       |
+      | the photo as found again                          |
+      | a photo from another folder that was moved there  |
+
+  @services
+  Scenario: A folder goes missing while I choose a new one inside it
+    Given I choose a new folder for indexing
+    When chidori notices at the same moment that the folder above it is missing
+    Then I am told to check for changes first
+    And nothing is added or indexed
+
+  @services
   Scenario: The root folder is never missing
     Given the root folder can't be found
     When it is indexed or rescanned

@@ -413,6 +413,9 @@ public protocol CatalogWriter: Sendable {
     /// also indexes a folder that came back or was `notIndexed`, unless it
     /// failed. A new folder is chosen if its parent is.
     ///
+    /// A missing parent is refused with `CatalogError.folderMissing`: it has to be found
+    /// again first.
+    ///
     /// `path` and `otherName` are the names in the parent's listing. If the
     /// folder is known in another spelling, it takes over the new one, and so do
     /// the paths of all folders and items below it, in the same transaction.
@@ -442,15 +445,18 @@ public protocol CatalogWriter: Sendable {
     /// comes back only for the same file, and one with a label or keywords never
     /// takes over another photo. A present item that loses its place becomes missing
     /// if it has any of them, and is removed otherwise. One batch must not spell the same path in
-    /// two ways. Color labels and keywords stay.
+    /// two ways. Color labels and keywords stay. If any of the folders is missing, nothing
+    /// is saved, and this throws `CatalogError.folderMissing`.
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
     /// Marks existing items missing in one transaction and forgets their second
     /// names; unknown IDs fail.
     func markMediaItemsMissing(ids: [Int64]) throws
-    /// Replaces a missing item's path/state/metadata with a validated present item.
+    /// Replaces a missing item's path/state/metadata with a validated present item. A
+    /// missing folder is refused with `CatalogError.folderMissing`.
     func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem
     /// Atomically marks IDs missing, removes matched provisional items and
-    /// adopts missing items at their new paths, all or nothing.
+    /// adopts missing items at their new paths, all or nothing. A missing folder is
+    /// refused with `CatalogError.folderMissing`.
     ///
     /// Color labels and keywords come from the catalog, never from the given items.
     /// The adopted item gets the keywords of both. If the labels

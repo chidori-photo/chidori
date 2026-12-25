@@ -32,7 +32,6 @@ private struct Library {
         trip = try catalog.seedFolder(parentID: root, path: "Library/Trip", indexState: .indexed).id
         let day = try catalog.seedFolder(parentID: trip, path: "Library/Trip/Day", indexState: .indexed).id
         let gone = try catalog.seedFolder(parentID: trip, path: "Library/Trip/Gone", indexState: .indexed).id
-        _ = try catalog.markFolderMissing(folderID: gone)
         for (folder, path, names) in [
             (root, "Library", "r"), (trip, "Library/Trip", "abcdu"), (day, "Library/Trip/Day", "ef"),
             (gone, "Library/Trip/Gone", "g"),
@@ -45,6 +44,7 @@ private struct Library {
                     fileSize: 1, modifiedAt: 1, dateAdded: 1)
             })
         }
+        _ = try catalog.markFolderMissing(folderID: gone)
         var items: [String: MediaItem] = [:]
         for folder in [root, trip, day, gone] {
             for item in try catalog.mediaItems(inFolder: folder) { items[item.displayName] = item }

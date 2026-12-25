@@ -62,3 +62,12 @@ func missingFolderIsNeitherIndexedNorIndexing(
     #expect(!root.isMissing)
     #expect(root.indexState == .indexed)
 }
+
+@Test func contentsCanBePresentUnlessTheFolderIsMissing() throws {
+    var folder = try folder(.indexed)
+    #expect(throws: Never.self) { try folder.checkContentsCanBePresent() }
+    try folder.markMissing(hasItems: true)
+    #expect(throws: CatalogError.folderMissing(folder.id)) { try folder.checkContentsCanBePresent() }
+    folder.markFound()
+    #expect(throws: Never.self) { try folder.checkContentsCanBePresent() }
+}
