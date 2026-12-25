@@ -93,10 +93,13 @@ public struct KeywordChange: Equatable, Sendable {
     /// How many of the items got nothing because they can't get keywords
     /// (`MediaItem.canGetKeywords`).
     public let leftOutCount: Int
+    /// How many of `photos` can't get keywords and only had one from before, so that a message
+    /// can call them files. Not counted when a keyword is deleted, because no message needs it.
+    public let otherCount: Int
 
     public init(
         _ kind: Kind, photos: [Photo] = [], newKeywords: [Keyword] = [], deletedKeywords: [Keyword] = [],
-        moves: [Move] = [], matchCount: Int = 0, leftOutCount: Int = 0
+        moves: [Move] = [], matchCount: Int = 0, leftOutCount: Int = 0, otherCount: Int = 0
     ) {
         self.kind = kind
         self.photos = photos
@@ -105,5 +108,6 @@ public struct KeywordChange: Equatable, Sendable {
         self.moves = moves
         self.matchCount = matchCount
         self.leftOutCount = leftOutCount
+        self.otherCount = otherCount
     }
 }

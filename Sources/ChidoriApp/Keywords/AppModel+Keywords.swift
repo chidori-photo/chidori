@@ -85,6 +85,9 @@ enum KeywordText {
         count == 1 ? "1 photo or video" : "\(count.formatted()) photos and videos"
     }
 
+    /// - Parameter others: How many of them are unsupported files, which aren't photos or videos.
+    static func photos(_ count: Int, others: Int) -> String { others == 0 ? photos(count) : files(count) }
+
     static func quoted(_ names: [String]) -> String {
         names.map { "“\($0)”" }.formatted(.list(type: .and))
     }
@@ -285,7 +288,7 @@ enum KeywordText {
         case (.added, 0): alreadyThere(names, on: count - change.leftOutCount)
         case (.added, let changed): "Added \(list(names)) to \(photos(changed))"
         case (.removed, 0): "Nothing had \(list(names))"
-        case (.removed, let changed): "Removed \(list(names)) from \(photos(changed))"
+        case (.removed, let changed): "Removed \(list(names)) from \(photos(changed, others: change.otherCount))"
         }
         return change.leftOutCount == 0 ? done : "\(done). \(leftOut(change.leftOutCount))"
     }

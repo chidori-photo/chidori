@@ -76,6 +76,27 @@ func aKeywordThatCannotGoBackIsNamed(photoCount: Int64, start: String) throws {
         == "\(start) “Japan” stays where it is, because its former place is taken, gone or inside it now.")
 }
 
+/// Files that chidori can't show aren't photos or videos.
+@Test(arguments: [
+    (1, 0, 0, 0, "Undid “Remove Keyword” for 1 photo or video."),
+    (1, 1, 0, 0, "Undid “Remove Keyword” for 1 file."),
+    (3, 1, 1, 0, "Undid “Remove Keyword” for 3 files. 1 photo or video was left out, because its file, label or keywords have changed since."),
+    (2, 0, 1, 1, "Undid “Remove Keyword” for 2 photos and videos. 1 file was left out, because it, its label or keywords have changed since."),
+    (0, 0, 2, 1, "Couldn't undo “Remove Keyword”. 2 files were left out, because they, their labels or keywords have changed since."),
+])
+func undoCallsUnsupportedFilesFiles(count: Int64, others: Int, leftOut: Int, leftOutOthers: Int, text: String) throws {
+    let photos = (0..<count).map { KeywordChange.Photo(itemID: $0, fileSize: 1, modifiedAt: 1, keywordIDs: [1]) }
+    let change = KeywordChange(.added, photos: photos, otherCount: others)
+    var history = UndoHistory()
+    history.record(.removeKeyword, .keywords(KeywordChange(.removed, photos: [
+        .init(itemID: 1, fileSize: 1, modifiedAt: 1, keywordIDs: [1]),
+    ])))
+    let result = try #require(history.undo { _ in
+        UndoneChange(change: .keywords(change), leftOutCount: leftOut, leftOutOtherCount: leftOutOthers)
+    })
+    #expect(UndoText.report(result, .undo) == text)
+}
+
 @MainActor
 @Test func undoAndRedoShowWhatEachPhotoHadAtOnce() async throws {
     let browser = try await ShuffledBrowser.opened()

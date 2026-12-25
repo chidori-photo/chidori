@@ -94,8 +94,8 @@ struct KeywordsToConfirm {
     /// Without the keywords they are in.
     let names: [String]
     let photos: PhotosToKeyword
-    /// How many of them can't get a keyword that is added.
-    var leftOutCount = 0
+    /// How many of them can't get a keyword that is added, as far as the window knows.
+    var otherCount = 0
     /// What the user typed for them.
     let text: KeywordEntry.Typed
     /// What the keywords were when the user typed them, and answered questions about them.
@@ -124,8 +124,8 @@ struct KeywordsToConfirm {
 
     var title: String {
         switch edit {
-        case .add: "Add \(KeywordText.list(names)) to \(KeywordText.photos(photos.count - leftOutCount))?"
-        case .remove: "Remove \(KeywordText.list(names)) from \(KeywordText.photos(photos.count))?"
+        case .add: "Add \(KeywordText.list(names)) to \(KeywordText.photos(photos.count - otherCount))?"
+        case .remove: "Remove \(KeywordText.list(names)) from \(KeywordText.photos(photos.count, others: otherCount))?"
         }
     }
 
@@ -141,7 +141,7 @@ struct KeywordsToConfirm {
         case .add:
             moves.map { "This also moves \(KeywordText.move($0)). \(KeywordText.comesAlong($0.size)). " }.joined()
                 + "\(moves.isEmpty ? "They" : "The selected ones") keep the keywords they have now."
-                + (leftOutCount == 0 ? "" : " \(KeywordText.leftOut(leftOutCount, isDone: false)).")
+                + (otherCount == 0 ? "" : " \(KeywordText.leftOut(otherCount, isDone: false)).")
         case .remove: "Their other keywords stay, and so does the keyword itself."
         }
     }
@@ -513,16 +513,14 @@ extension AppModel {
         var change = KeywordsToConfirm(
             edit: edit, names: names, photos: photos, text: text, questions: questions, chosen: chosen)
         if asksBeforeChanging(photos.count, hasUnseen: photos.hasUnseen) {
-            if case .add = edit {
-                // Before the comparison below: other photos can be selected meanwhile.
-                change.leftOutCount = await photos.countOfThoseWithoutKeywords()
+            // Before the comparison below: other photos can be selected meanwhile.
+            change.otherCount = await photos.countOfThoseWithoutKeywords()
+            if case .add = edit, change.otherCount == photos.count
+                || cannotGetKeywords && photos.itemIDs == itemsForKeywords {
                 // As far as the window knows, there is nothing to ask. It can be behind, so the
                 // catalog decides, and after a refusal the window reads the files again.
-                guard change.leftOutCount < photos.count,
-                      !cannotGetKeywords || photos.itemIDs != itemsForKeywords else {
-                    await make(change)
-                    return
-                }
+                await make(change)
+                return
             }
             guard photos.itemIDs == selection.itemIDs else {
                 failToMake(change, .selectionChanged)

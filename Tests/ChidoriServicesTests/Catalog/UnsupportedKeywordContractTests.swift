@@ -25,8 +25,8 @@ private struct UnsupportedKeywordTest {
         try save("c", .unsupported)
     }
 
-    /// Saves the same file as before, as a check of the folder does.
-    func save(_ name: String, _ kind: MediaKind, isProvisional: Bool = false) throws {
+    /// Saves the same file as before, as a check of the folder does, or one with another size.
+    func save(_ name: String, _ kind: MediaKind, size: Int64 = 100, isProvisional: Bool = false) throws {
         let metadata: TechnicalMetadata = switch kind {
         case .photo: .photo(try PhotoMetadata(width: 10, height: 20))
         case .video: .video(try VideoMetadata(width: 10, height: 20, durationMilliseconds: 1_000, codec: "h264"))
@@ -34,7 +34,7 @@ private struct UnsupportedKeywordTest {
         }
         try catalog.upsertMediaItems([MediaItemDraft(
             volumeID: root.volumeID, folderID: root.id, kind: kind, path: RelativePath("Library/\(name)"),
-            metadata: metadata, fileSize: 100, modifiedAt: 1_000, dateAdded: 1, isProvisional: isProvisional
+            metadata: metadata, fileSize: size, modifiedAt: 1_000, dateAdded: 1, isProvisional: isProvisional
         )])
     }
 
@@ -146,6 +146,38 @@ func addingAKeywordIsUndoneAndRedoneOnAFileThatIsUnsupportedByNow(kind: CatalogK
     #expect(try test.names(1).isEmpty)
     #expect(try await test.changes.redo()?.undone.leftOutCount == 0)
     #expect(try test.names(1) == ["Rome"])
+}
+
+/// The messages call them files and not photos.
+@Test(arguments: CatalogKind.allCases)
+func aChangeCountsTheUnsupportedFilesThatItReached(kind: CatalogKind) async throws {
+    let test = try UnsupportedKeywordTest(kind)
+    let rome = try #require(try test.keywords.add(typed: "Rome", to: test.items(1, 2)).newKeywords.first)
+    try test.save("a", .unsupported)
+    let removed = try await test.changes.removeKeyword(rome.id, from: test.items(1, 2, 3))
+    #expect(removed.photos.count == 2 && removed.otherCount == 1)
+    for isUndo in [true, false] {
+        let undone = try #require(try await isUndo ? test.changes.undo() : test.changes.redo()).undone
+        #expect(undone.change.photoCount == 2 && undone.change.otherCount == 1, "\(isUndo)")
+        #expect(undone.leftOutCount == 0 && undone.leftOutOtherCount == 0, "\(isUndo)")
+    }
+    // Another file by now.
+    try test.save("a", .unsupported, size: 200)
+    let undone = try #require(try await test.changes.undo()).undone
+    #expect(undone.change.itemIDs == [2] && undone.change.otherCount == 0)
+    #expect(undone.leftOutCount == 1 && undone.leftOutOtherCount == 1)
+}
+
+/// The file is the same, but what it lost is gone.
+@Test(arguments: CatalogKind.allCases)
+func anUnsupportedFileWhoseKeywordIsGoneIsCountedAsLeftOut(kind: CatalogKind) async throws {
+    let test = try UnsupportedKeywordTest(kind)
+    let rome = try #require(try test.keywords.add(typed: "Rome", to: test.items(1, 2)).newKeywords.first)
+    try test.save("a", .unsupported)
+    _ = try await test.changes.removeKeyword(rome.id, from: test.items(1, 2))
+    _ = try test.catalog.deleteKeyword(rome.id)
+    let undone = try #require(try await test.changes.undo()).undone
+    #expect(undone.leftOutCount == 2 && undone.leftOutOtherCount == 1)
 }
 
 @Test(arguments: CatalogKind.allCases)

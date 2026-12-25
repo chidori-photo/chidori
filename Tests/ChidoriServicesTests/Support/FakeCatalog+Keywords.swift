@@ -98,7 +98,8 @@ extension FakeCatalog: KeywordCatalog {
         try requireInPlace(shown)
         guard storedKeywords[keywordID] != nil else { throw CatalogError.keywordNotFound(keywordID) }
         let photos = try change(shown) { has in has.remove(keywordID).map { [$0] } ?? [] }
-        return KeywordChange(.removed, photos: photos, matchCount: matches.count)
+        return KeywordChange(
+            .removed, photos: photos, matchCount: matches.count, otherCount: countOthers(photos))
     }
 
     func keywordDeletionSize(of keywordID: Int64) throws -> KeywordDeletionSize {

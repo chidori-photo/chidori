@@ -91,6 +91,7 @@ private extension AppModel {
     model.toggleKeyword(family)
     await model.newestChange?.value
     #expect(try model.savedKeywords(of: selected) == [[], [], []])
+    #expect(model.spokenText?.text == "Removed “Family” from 3 files")
 }
 
 @MainActor
@@ -106,6 +107,7 @@ private extension AppModel {
     model.toggleChosenKeyword()
     await model.newestChange?.value
     #expect(try model.savedKeywords(of: selected) == [[], [], []])
+    #expect(model.spokenText?.text == "Removed “Family” from 2 photos and videos", "the other file didn't have it")
 }
 
 /// The question names what happens, and not how much is selected.
@@ -126,6 +128,11 @@ private extension AppModel {
     #expect(try ids.map(model.savedKeywords) == Array(repeating: ["Boats"], count: 4) + [[], []])
     #expect(model.keywordNotice
         == "Added “Boats” to 4 photos and videos. 2 files were left out, because chidori can't show them.")
+
+    // The other files are selected too, although they don't have it.
+    model.changeSelectedKeyword(.remove(try model.keywordID("Boats")))
+    await model.newestChange?.value
+    #expect(model.keywordsToConfirm?.title == "Remove “Boats” from 6 files?")
 }
 
 // MARK: - Only such files
@@ -173,8 +180,13 @@ func noKeyAddsAKeywordToAnUnsupportedFile(showsPanel: Bool) async throws {
     model.toggleKeyword(family)
     await model.newestChange?.value
     #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])
+    #expect(model.spokenText?.text == "Removed “Family” from 1 file")
     await model.takeBack(.undo).value
     #expect(try model.savedKeywords(of: [unsupportedFile]) == [["Family"]])
+    #expect(model.undoReport?.text == "Undid “Remove Keyword” for 1 file.")
+    await model.takeBack(.redo).value
+    #expect(model.undoReport?.text == "Redid “Remove Keyword” for 1 file.")
+    await model.takeBack(.undo).value
 
     // Beside a photo that lacks it, it is in the panel too.
     try model.select(["harbor.jpg", unsupportedFile])

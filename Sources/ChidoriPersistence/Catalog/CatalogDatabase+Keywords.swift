@@ -162,9 +162,11 @@ extension CatalogDatabase: KeywordCatalog {
             let items = try Self.fetchItemsStillInPlace(db, shown)
             try Self.requireKeyword(db, keywordID)
             let keywordIDs = [keywordID]
-            return KeywordChange(.removed, photos: try Self.changeLinks(
-                db, .removed, items.map { .init($0, keywordIDs: keywordIDs) }
-            ), matchCount: matchCount)
+            let photos = try Self.changeLinks(db, .removed, items.map { .init($0, keywordIDs: keywordIDs) })
+            let others = Set(items.lazy.filter { !$0.canGetKeywords }.map(\.id))
+            return KeywordChange(
+                .removed, photos: photos, matchCount: matchCount,
+                otherCount: others.isEmpty ? 0 : photos.count { others.contains($0.itemID) })
         }
     }
 
