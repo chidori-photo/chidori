@@ -17,6 +17,7 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     static let iCloudLastCopyKey = "catalogBackupICloudLastTime"
     static let iCloudWaitingSinceKey = "catalogBackupICloudWaitingSince"
     static let iCloudLastUploadedKey = "catalogBackupICloudLastUploaded"
+    static let catalogWasDamagedKey = "catalogWasDamaged"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -57,8 +58,9 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         defaults.set(history.folderChosen, forKey: Self.folderChosenKey)
     }
 
-    func loadCatalogWasDamaged() -> Bool { false }
-    func saveCatalogWasDamaged(_ wasDamaged: Bool) {}
+    func loadCatalogWasDamaged() -> Bool { defaults.object(forKey: Self.catalogWasDamagedKey) as? Bool ?? false }
+    func saveCatalogWasDamaged(_ wasDamaged: Bool) { defaults.set(wasDamaged, forKey: Self.catalogWasDamagedKey) }
+
     func loadICloudCopies() -> ICloudCopyHistory {
         ICloudCopyHistory(
             turnedOn: defaults.object(forKey: Self.iCloudTurnedOnKey) as? Date,
@@ -82,13 +84,14 @@ final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @un
     private var folder: FolderLocation?
     private var history = CatalogBackupHistory()
     private var iCloudCopies = ICloudCopyHistory()
+    private var catalogWasDamaged = false
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
     func loadHistory() -> CatalogBackupHistory { lock.withLock { history } }
     func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
-    func loadCatalogWasDamaged() -> Bool { false }
-    func saveCatalogWasDamaged(_ wasDamaged: Bool) {}
     func loadICloudCopies() -> ICloudCopyHistory { lock.withLock { iCloudCopies } }
     func saveICloudCopies(_ history: ICloudCopyHistory) { lock.withLock { iCloudCopies = history } }
+    func loadCatalogWasDamaged() -> Bool { lock.withLock { catalogWasDamaged } }
+    func saveCatalogWasDamaged(_ wasDamaged: Bool) { lock.withLock { catalogWasDamaged = wasDamaged } }
 }

@@ -23,7 +23,7 @@ struct CatalogBackupSettingsView: View {
                 }
                 HStack {
                     ChooseBackupFolderButton(model: model)
-                    if status.folder != nil || status.iCloud.isOn {
+                    if !status.isCatalogDamaged, status.folder != nil || status.iCloud.isOn {
                         CatalogBackupButton(model: model)
                     }
                     if model.isBackingUpCatalog {
@@ -35,7 +35,13 @@ struct CatalogBackupSettingsView: View {
                 if let error = model.backupFolderError {
                     message(error.userMessage)
                 }
-                if let failure = status.failure {
+                if status.isCatalogDamaged {
+                    message(CatalogBackupText.damaged(status))
+                    HStack { RestoreBackupButtons(model: model) }
+                    if let reason = model.backupsNotShown {
+                        message(reason)
+                    }
+                } else if let failure = status.failure {
                     message(CatalogBackupText.failureText(failure, status))
                 }
                 if status.folder != nil {
@@ -66,7 +72,8 @@ struct CatalogBackupSettingsView: View {
         .disabled(!model.hasLibrary)
         if status.isOn {
             LabeledContent("Last iCloud copy") { value(CatalogBackupText.lastICloudCopy(status)) }
-            if let problem = CatalogBackupText.iCloudProblem(status) {
+            // A damaged catalog is reported above, for both places.
+            if status.failure != .catalog(.catalogDamaged), let problem = CatalogBackupText.iCloudProblem(status) {
                 message(problem)
             }
         }
@@ -92,11 +99,16 @@ struct CatalogBackupNoticeButtons: View {
     let model: AppModel
 
     var body: some View {
-        if needsFolder {
-            ChooseBackupFolderButton(model: model)
-        }
-        if let status = model.catalogBackupStatus, status.folder != nil || status.iCloud.isOn {
-            CatalogBackupButton(model: model)
+        if model.catalogBackupStatus?.isCatalogDamaged == true {
+            // Another backup would fail, too.
+            RestoreBackupButtons(model: model)
+        } else {
+            if needsFolder {
+                ChooseBackupFolderButton(model: model)
+            }
+            if let status = model.catalogBackupStatus, status.folder != nil || status.iCloud.isOn {
+                CatalogBackupButton(model: model)
+            }
         }
     }
 
@@ -108,6 +120,37 @@ struct CatalogBackupNoticeButtons: View {
         }
         return status.folder == nil
             || [.notConnected, .folderMissing, .folderInsideLibrary].contains(status.failure)
+    }
+}
+
+/// What helps when the catalog is damaged, in the message and in the Settings window.
+private struct RestoreBackupButtons: View {
+    let model: AppModel
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Show Backups in Finder") {
+            Task {
+                let before = model.backupsNotShown
+                await model.showBackups()
+                // A new reason is announced as part of the message. The same one again isn't.
+                if let reason = model.backupsNotShown, reason == before {
+                    Announcement.post(reason)
+                }
+            }
+        }
+        .disabled(model.isLookingForBackups)
+        .accessibilityHint("Selects the newest backup.")
+        // On a slow volume this takes a while.
+        .overlay {
+            if model.isLookingForBackups {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Looking for the backups")
+            }
+        }
+        Button("How to Restore") { openURL(CatalogBackupText.restoreSteps) }
+            .accessibilityHint("Opens the steps in the browser.")
     }
 }
 

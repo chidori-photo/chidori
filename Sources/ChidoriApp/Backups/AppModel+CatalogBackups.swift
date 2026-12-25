@@ -58,7 +58,13 @@ extension AppModel {
         guard hasLibrary else {
             return nil
         }
-        return catalogBackupStatus.flatMap(CatalogBackupText.notice)
+        return catalogBackupStatus.flatMap { status in
+            guard let notice = CatalogBackupText.notice(status) else {
+                return nil
+            }
+            return [notice, status.isCatalogDamaged ? backupsNotShown : nil]
+                .compactMap(\.self).joined(separator: " ")
+        }
     }
 
     var hasLibrary: Bool {
@@ -80,6 +86,8 @@ extension AppModel {
                 try environment.folderLocationResolver.location(forFolderAtPath: path)
             }.value
             try await backups.setFolder(folder)
+            // That was about the folder before.
+            backupsNotShown = nil
         } catch {
             backupFolderError = BackupFolderActionError(error)
             return
@@ -168,8 +176,20 @@ extension AppModel {
         }
     }
 
-    /// Selects the newest backup in Finder, for restoring it.
-    func showBackups() async {}
+    /// Selects the newest backup in Finder, for restoring it. If it can't, or a newer one
+    /// may exist, the message about the catalog says why.
+    func showBackups() async {
+        guard !isLookingForBackups, let backups = environment?.catalogBackups else {
+            return
+        }
+        isLookingForBackups = true
+        defer { isLookingForBackups = false }
+        let newest = await backups.newestBackup()
+        backupsNotShown = await CatalogBackupText.notShown(newest, backups.status())
+        if let path = newest.path {
+            showFileInFinder(path)
+        }
+    }
 
     func refreshCatalogBackupStatus() async {
         guard let backups = environment?.catalogBackups else {

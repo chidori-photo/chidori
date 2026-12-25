@@ -178,6 +178,8 @@ public final class AppModel {
     @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
     /// Why the user didn't see the newest backup in Finder, after asking for it.
     var backupsNotShown: String?
+    /// Looking for it can take a while on a slow volume.
+    var isLookingForBackups = false
     /// Shows a file in Finder. A variable, so that a test can take its place.
     @ObservationIgnored var showFileInFinder: @MainActor (_ path: String) -> Void = { path in
         // Without `isDirectory`, `URL` would look at the disk, which can be the NAS.
