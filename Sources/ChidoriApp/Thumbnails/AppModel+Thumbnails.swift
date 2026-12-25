@@ -146,6 +146,12 @@ extension AppModel {
         requestThumbnail(for: item, priority: priority, owner: owner)
     }
 
+    /// The photos whose thumbnails this owner waits for, and how urgently. Those that are
+    /// done aren't among them, so there are never more than fit into a view and beside it.
+    func thumbnailRequests(of owner: UUID) -> [Int64: ThumbnailPriority] {
+        thumbnailOwners.compactMapValues { $0[owner] }
+    }
+
     /// Cancels one owner's thumbnail request. Prefetch cancellation never
     /// removes a visible owner; the active job is cancelled only when the
     /// last owner leaves. Any retired prefetch waiter is cancelled once a
