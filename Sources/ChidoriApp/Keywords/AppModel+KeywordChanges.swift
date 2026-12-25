@@ -645,7 +645,6 @@ extension AppModel {
         } catch CatalogError.noItemCanGetKeywords {
             // The window took one of them for a photo. Now it shows what they are.
             await readRefusedItems(photos, known: items, using: environment)
-            keywordRevision += 1
             return .failure(.cantGetKeywords)
         } catch is KeywordsChanged {
             keywordRevision += 1

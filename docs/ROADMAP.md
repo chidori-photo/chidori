@@ -158,7 +158,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - Video metadata and poster frames: ffprobe/ffmpeg ([decision 0002](decisions/0002-video-metadata-backend.md)).
 - Single root folder: [decision 0003](decisions/0003-single-root-folder.md).
 - Ratings, color labels and keyword identity: [decision 0004](decisions/0004-labels-ratings-keywords.md).
-- How nested keywords are stored, follow their photos and can be undone: [decision 0021](decisions/0021-keywords-in-the-catalog.md). Only photos and videos have keywords, not folders.
+- How nested keywords are stored, follow their photos and can be undone: [decision 0021](decisions/0021-keywords-in-the-catalog.md). Only photos and videos have keywords, not folders, and nobody can add any to an unsupported file.
 - Which rules smart collections have, how they are stored, what refuses loops, and folders for them: [decision 0023](decisions/0023-smart-collections.md).
 - Catalog backups: destination [decision 0005](decisions/0005-backup-destination.md), schedule and retention [decision 0014](decisions/0014-backup-schedule-and-retention.md).
 - SMB volume identity: [decision 0013](decisions/0013-volume-identity-on-smb.md).

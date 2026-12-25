@@ -28,8 +28,6 @@ final class KeywordFieldFocus {
         whenInWindow = nil
         // Not again while it is edited, because that would select the text.
         if field.currentEditor() == nil {
-            // At once. SwiftUI turns it on a moment later, and until then it would refuse.
-            field.isEnabled = true
             window.makeFirstResponder(field)
         }
         action()
@@ -156,6 +154,7 @@ struct KeywordTextField: NSViewRepresentable {
             field.stringValue = text
         }
         if field.isEnabled != isEnabled {
+            // Only when it is turned off: one that was off has no editor.
             let hadKeyboard = field.currentEditor() != nil
             field.isEnabled = isEnabled
             if hadKeyboard {

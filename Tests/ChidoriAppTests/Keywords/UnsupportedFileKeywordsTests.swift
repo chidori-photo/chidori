@@ -329,9 +329,12 @@ extension WindowTests {
 
         // Choosing a keyword for Shift-K changes no file.
         #expect(try app.panelButton("Choose Keyword for Shift-K").isOn)
-        try app.pressPanelButton("Choose Keyword for Shift-K")
-        await waitUntil { app.keywordFieldNamed(KeywordText.chooseFieldName)?.currentEditor() != nil }
-        #expect(app.keywordFieldNamed(KeywordText.chooseFieldName)?.currentEditor() != nil)
+        try app.pressAnywhere("k", [.option, .shift, .command])
+        await waitUntil { app.keywordFieldNamed(KeywordText.chooseFieldName)?.isEnabled == true }
+        await app.settle()
+        try #require(app.keywordFieldNamed(KeywordText.chooseFieldName)?.currentEditor() != nil, "it keeps the keyboard")
+        for letter in "ita" { try app.pressAnywhere(String(letter)) }
+        #expect(model.keywordEntry.text == "ita")
         try await app.press(.escape)
         await waitUntil { app.keywordField?.isEnabled == false }
         #expect(app.keywordField?.isEnabled == false)
@@ -369,6 +372,42 @@ extension WindowTests {
         try app.pressPanelButton("Remove Family")
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])
+    }
+
+    /// One of two such files still has a keyword, so there would be a plus button.
+    @Test func onlyRemovingAKeywordIsOnForUnsupportedFiles() async throws {
+        let folder = try await LargeFolder(names: ["1.nef", "2.nef"])
+        defer { folder.remove() }
+        let model = folder.model
+        try model.save("1.nef", as: .photo)
+        let boats = KeywordChoice.new(KeywordPath(try KeywordName("Boats")), inside: nil)
+        _ = try folder.environment.photoKeywords.add([boats], to: Array(folder.items.prefix(1)))
+        try model.save("1.nef", as: .unsupported)
+        model.showsRightPanel = true
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        model.selectAllItems(activating: nil)
+        await showKeywords(of: model, in: app)
+        #expect(try app.panelTexts().isSuperset(of: ["Keywords of 2 files", "Boats, on 1 of 2 files"]))
+        let plus = try app.panelButton("Add Boats to All 2")
+        #expect(!plus.isOn && plus.help == cantGetKeywords)
+        #expect(try app.panelButton("Remove Boats").isOn)
+        try app.pressPanelButton("Remove Boats")
+        await model.newestChange?.value
+        #expect(try folder.environment.photoKeywords.counts(ofSelection: Set(folder.items.map(\.id))).onAll.isEmpty)
+    }
+
+    /// The window learns only from the refusal that it isn't a photo anymore.
+    @Test func theKeywordFieldIsOffAfterARefusal() async throws {
+        let (model, app) = try await openPanel()
+        defer { app.close() }
+        try await app.select("harbor.jpg")
+        await showKeywords(of: model, in: app)
+        try model.save("harbor.jpg", as: .unsupported)
+        await model.addKeywords("Boats")
+        await showKeywords(of: model, in: app)
+        #expect(app.keywordField?.isEnabled == false)
+        #expect(app.keywordField?.stringValue == "Boats")
     }
 
     /// Something else than the user can find out that the file can't be shown.
