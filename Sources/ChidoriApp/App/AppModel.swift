@@ -401,6 +401,8 @@ public final class AppModel {
     @ObservationIgnored var savedBrowserState: PersistedBrowserState?
     /// Set until the place from the last session is restored, or can't be anymore.
     @ObservationIgnored var unfinishedLaunch: UnfinishedLaunch?
+    /// Checks the folder shown at launch for changes. Nil until the launch is finished.
+    @ObservationIgnored var launchCheck: Task<Void, Never>?
     @ObservationIgnored var isBrowserStateReady = false
     @ObservationIgnored var browserStateSaveTask: Task<Void, Never>?
     @ObservationIgnored var browserStateSaveGeneration = 0

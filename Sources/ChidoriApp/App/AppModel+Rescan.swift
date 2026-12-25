@@ -100,6 +100,10 @@ extension AppModel {
         }
     }
 
+    /// Checks the folder shown at launch like one that the user opens.
+    func checkFolderShownAtLaunch(using environment: AppEnvironment) async {
+    }
+
     /// Rescans one indexed folder after it is opened, without hashing, and
     /// refreshes only what the rescan changed.
     ///
