@@ -27,7 +27,12 @@ extension AppModel {
                 return // The window was closed.
             }
             delay = Self.rescanDueInterval
-            if let environment, let rescan = await changeChecks?.dueCheck() {
+            guard let environment, let changeChecks else {
+                continue
+            }
+            // A task of its own, because work the user waits for comes first.
+            let look = Task.detached(priority: .utility) { await changeChecks.dueCheck() }
+            if let rescan = await look.value {
                 if currentSnapshot?.volumeStatus?.availability == .unavailable {
                     // It may be back, which nothing else notices.
                     await loadLibrary(using: environment)

@@ -493,6 +493,7 @@ func lookingWhetherACheckIsDueNeverBlocksTheWindow() async throws {
     let session = await DueSession(environment: environment)
     await session.look()
     #expect(probe.dueReadsOnMainThread == [false, false])
+    #expect(probe.dueReadPriorities == [.utility, .utility])
     #expect(probe.newPhotoReads == 1)
     await session.quit()
 }
