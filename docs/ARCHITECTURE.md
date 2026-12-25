@@ -247,6 +247,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Index scope | The part of the root folder queued for indexing: either the whole root ("Index everything") or selected folders and their descendants. Only selected scope is indexed; unselected folders remain Not indexed and can be queued later. |
 | Selected folders | The folders highlighted in the folder tree, one or several. Index Folder queues all of them as one index scope. |
 | Open folder | The one selected folder whose items the grid shows. It stays open while other folders are added to the selection. |
+| Requested folder | The folder that the user chose last. The folder tree shows it as selected at once, and it becomes the open folder when its photos are there. Until then no folder is open: the photos of the one from before can still be seen, but nothing the user does is done to them. |
 | Chosen folder | A folder the user wants indexed, because it was in a queued index scope or was found inside a chosen folder later. chidori indexes new chosen folders by itself until they were completely indexed once. |
 | Automatic job | An index job that chidori queued for new folders inside chosen ones, after a rescan or a job of the user's. It can be paused and abandoned like any other, and the user's own jobs replace it. |
 | Index state | A folder's coverage state: `notIndexed`, `indexing`, `indexed` or `stale`. Distinct from a volume's availability. |

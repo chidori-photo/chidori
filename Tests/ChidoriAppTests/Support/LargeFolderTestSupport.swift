@@ -67,7 +67,7 @@ private struct GatedDecoder: ImageDecoder {
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
@@ -300,10 +300,11 @@ final class SmallGrid {
         }
     }
 
-    /// The photos in view.
+    /// The photos in view, in their order. AppKit returns a set, whose order changes from one
+    /// call to the next.
     var shownItemIDs: [Int64] {
         let ids = model.folderContents?.snapshot.itemIDs ?? []
-        return collectionView.indexPathsForVisibleItems().map { ids[$0.item] }
+        return collectionView.indexPathsForVisibleItems().sorted().map { ids[$0.item] }
     }
 
     /// How far down the grid is scrolled.

@@ -120,7 +120,7 @@ private struct RecentKeywordRow: View {
             .keywordRow(isHighlighted: false)
         }
         .buttonStyle(.plain)
-        .disabled(!model.canChangePhotos)
+        .disabled(!model.enablesPhotoChanges)
         .accessibilityLabel("Add \(option.path)")
         .accessibilityValue(isOnAll ? id.flatMap { marks?.text(of: $0) } ?? "" : "")
         .help("\(help) (Option-\(number))")

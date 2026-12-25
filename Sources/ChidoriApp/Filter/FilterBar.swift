@@ -66,6 +66,8 @@ struct FilterBar: View {
             clearButton(room)
                 .fixedSize()
         }
+        // Not before the progress is there, or it would flicker if a folder is ready at once.
+        .disabled(model.shownContents == nil)
         .padding(.horizontal, 12)
     }
 
@@ -113,7 +115,6 @@ struct FilterBar: View {
             keywords
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .disabled(model.openContents == nil)
     }
 
     /// The chosen keywords, or only their number where there is no room for them.
@@ -155,7 +156,7 @@ struct FilterBar: View {
 
     @ViewBuilder
     private func count(_ room: Room) -> some View {
-        if let contents = model.openContents {
+        if let contents = model.shownContents {
             let total = contents.allItems.count
             let found = contents.snapshot.count
             Group {

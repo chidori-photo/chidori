@@ -134,7 +134,7 @@ final class HoldableDecoder: ImageDecoder, @unchecked Sendable {
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
@@ -144,7 +144,7 @@ struct FakeDecoder: ImageDecoder {
         try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
@@ -518,7 +518,7 @@ struct SlowPathDecoder: ImageDecoder {
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
@@ -548,7 +548,7 @@ struct BatchedSlowDecoder: ImageDecoder {
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }

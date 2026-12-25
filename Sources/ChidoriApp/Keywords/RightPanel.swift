@@ -124,7 +124,7 @@ private struct PanelScrolling: ViewModifier {
                     scrolling.scrollTo(row.id)
                 }
             }
-            .onChange(of: list.highlighted) {
+            .onChange(of: list.highlightRequest) {
                 if let row = list.highlightedRow {
                     scrolling.scrollTo(row.id)
                 }
@@ -222,7 +222,7 @@ private struct KeywordingRows: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(!model.canChangePhotos)
+        .disabled(!model.enablesPhotoChanges)
         .help("\(name) (\(key))")
         .accessibilityLabel(name)
     }

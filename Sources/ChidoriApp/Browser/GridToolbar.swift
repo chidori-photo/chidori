@@ -120,7 +120,7 @@ struct GridToolbar: View {
     /// Where the active photo is, if the photos of subfolders are shown.
     @ViewBuilder
     private func subfolderText(_ item: MediaItem?) -> some View {
-        if let item, let contents = model.openContents,
+        if let item, let contents = model.shownContents,
            contents.snapshot.population.includesSubfolders,
            let subfolder = FolderSortText.subfolder(of: item, in: contents.folder) {
             ViewThatFits(in: .horizontal) {

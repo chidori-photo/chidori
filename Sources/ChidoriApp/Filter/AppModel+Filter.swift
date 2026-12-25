@@ -60,7 +60,7 @@ extension AppModel {
 
     /// After an error.
     func tryFilterAgain() {
-        guard let failed = filtering.failed else {
+        guard openContents != nil, let failed = filtering.failed else {
             return
         }
         filtering.failed = nil
@@ -73,18 +73,18 @@ extension AppModel {
     /// Whether the row with the filter is there: the whole bar, or without it a line that
     /// says what is filtered.
     var showsFilterRow: Bool {
-        filtering.showsBar || openContents.map { !$0.filter.isEmpty || !filtering.chosen.isEmpty } == true
+        filtering.showsBar || shownContents.map { !$0.filter.isEmpty || !filtering.chosen.isEmpty } == true
     }
 
     /// Whether the photos in view are the answer to another filter than the chosen one.
     var isLookingForPhotos: Bool {
-        openContents.map { $0.filter != filtering.chosen } ?? false
+        shownContents.map { $0.filter != filtering.chosen } ?? false
     }
 
     /// Whether the filter can't find some photos because folders of the view aren't
     /// completely indexed.
     var filterMayLackPhotos: Bool {
-        guard let contents = openContents, !filtering.chosen.isEmpty else {
+        guard let contents = shownContents, !filtering.chosen.isEmpty else {
             return false
         }
         return folderList.marks.isPartial(contents.allItems.population, openFolder: contents.folder)
@@ -93,13 +93,13 @@ extension AppModel {
     /// The filter to name while the bar is hidden. After Clear Filter, that is still the
     /// one before until all photos are there.
     var namedFilter: MediaFilter {
-        filtering.chosen.isEmpty ? openContents?.filter ?? MediaFilter() : filtering.chosen
+        filtering.chosen.isEmpty ? shownContents?.filter ?? MediaFilter() : filtering.chosen
     }
 
     /// The message about a search that failed. If it was for the filter in view, something
     /// has changed since, such as the label of a photo that doesn't fit anymore.
     var filterFailureText: String? {
-        filtering.failed.map { $0 == openContents?.filter ? FilterText.notUpdated : FilterText.failed }
+        filtering.failed.map { $0 == shownContents?.filter ? FilterText.notUpdated : FilterText.failed }
     }
 
     // MARK: - Finding the photos
@@ -139,13 +139,23 @@ extension AppModel {
     }
 
     /// Whether the labels and keywords of photos can be changed now. Whatever changes them
-    /// for the selection asks this first.
+    /// for the selection asks this first. While another folder opens they can't.
     ///
     /// With a filter, one change locks the next until `filterAfterChange` has returned.
     /// Otherwise the user could change a photo that is about to disappear, and mean the
     /// next one.
     var canChangePhotos: Bool {
-        !isUpdatingLabel && (runningChangeCount == 0 || !isFiltering)
+        !isLeavingFolder && !isChangeLocked
+    }
+
+    /// Whether the buttons that change keywords are enabled. They stay so for a moment while
+    /// another folder opens, although `canChangePhotos` refuses what they do.
+    var enablesPhotoChanges: Bool {
+        !hasLeftFolder && !isChangeLocked
+    }
+
+    private var isChangeLocked: Bool {
+        isUpdatingLabel || runningChangeCount > 0 && isFiltering
     }
 
     /// Every change to labels or keywords of photos ends with this, inside

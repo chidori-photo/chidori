@@ -82,7 +82,6 @@ extension AppModel {
         guard let loadedItems = folderContents?.loadedItems else {
             return
         }
-        let changesBefore = loadedItems.changeCount
         for item in read {
             if let old = loadedItems.insert(item), !item.isSameFile(as: old) {
                 invalidateThumbnail(for: item.id)
@@ -95,9 +94,6 @@ extension AppModel {
         for id in goneIDs {
             loadedItems.remove(id)
             invalidateThumbnail(for: id)
-        }
-        if loadedItems.changeCount != changesBefore {
-            folderContentsVersion += 1
         }
         releaseUnusedItems()
     }

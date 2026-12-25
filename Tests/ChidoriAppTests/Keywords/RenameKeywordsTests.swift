@@ -342,9 +342,12 @@ extension WindowTests {
         #expect(app.isInKeywordList)
         #expect(model.keywordList.highlighted == id)
         #expect(model.keywordList.renamedID == nil && app.keywordNameField == nil)
-        // It is in view. SwiftUI can give it its new name for VoiceOver a moment later.
+        let index = try #require(model.keywordList.rows.firstIndex { $0.keywordID == id })
+        let firstRow = list.numberOfRows - model.keywordList.rows.count
+        #expect(list.visibleRect.contains(list.rect(ofRow: firstRow + index).insetBy(dx: 0, dy: 1)), "it is in view")
+        // SwiftUI can give it its new name for VoiceOver a moment later.
         await waitUntil { (try? app.panelTexts().contains(newName ?? "K250")) == true }
-        let place = try #require(model.keywordList.rows.firstIndex { $0.keywordID == id }) + 1
+        let place = index + 1
         let row = "\(newName ?? "K250"), Not added, \(place) of 303"
         switch newName {
         case nil: #expect(model.spokenText?.text == row && model.spokenText != spoken)
