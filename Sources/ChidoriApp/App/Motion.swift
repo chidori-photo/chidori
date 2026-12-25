@@ -13,6 +13,13 @@ enum Motion {
     static let zoom: TimeInterval = 0.18
     /// What appears by itself, such as the progress of a folder that takes a while to open.
     static let appearance: TimeInterval = 0.15
+    /// What comes out from under a toolbar, such as a message, and what goes back there. Not
+    /// used yet.
+    static let arrival: TimeInterval = 0
+    static let departure: TimeInterval = 0
+    /// How many times longer than that they take. A test that isn't about them sets 0, and
+    /// one that looks at them on their way a large number.
+    static var timeScale = (arrival: 1.0, departure: 1.0)
 
     /// Fast at first and slower toward the end. Both points of the curve are at most 1 high,
     /// so nothing goes too far and bounces back.

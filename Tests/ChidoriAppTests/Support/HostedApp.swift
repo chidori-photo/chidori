@@ -43,7 +43,7 @@ func waitUntilMainThreadIsIdle() async {
 final class HostedApp {
     /// The smallest size the app's window can get, without its toolbar. The photos have the
     /// least room in it while the right panel is shown.
-    static let smallest = NSSize(width: 960, height: 500)
+    nonisolated static let smallest = NSSize(width: 960, height: 500)
 
     /// A window whose rows of photos are as wide as in a window of this size without a
     /// permanent scroll bar. GitHub's Mac always shows scroll bars, and in the same window
@@ -62,6 +62,8 @@ final class HostedApp {
     /// - Parameter size: The size of the window below its toolbar.
     init(_ model: AppModel, size: NSSize = HostedApp.smallest) async {
         self.model = model
+        // Messages are at their place at once, unless a test looks at how they get there.
+        Motion.timeScale = (0, 0)
         window = PretendWindow(
             contentRect: NSRect(origin: .zero, size: size),
             // SwiftUI's own windows also reach under their toolbar.
@@ -395,11 +397,11 @@ final class HostedApp {
         return scrollView.convert(scrollView.bounds, to: nil)
     }
 
-    /// The part of the grid between the toolbars, in the window. It comes from
-    /// where the toolbars are and not from what the grid believes.
+    /// The part of the grid that neither a message, the filter row nor a toolbar covers, in
+    /// the window. It comes from where those are and not from what the grid believes.
     func uncoveredGridFrame() throws -> NSRect {
         var frame = try gridFrame()
-        let top = min(frame.maxY, window.contentLayoutRect.maxY)
+        let top = try min(frame.maxY, barsEnd())
         // The toolbar of the grid is as high as its controls and their glass.
         if let sort = try menus()["Filename"] {
             let bottom = window.convertFromScreen(sort).insetBy(dx: 0, dy: -9).maxY
@@ -407,6 +409,20 @@ final class HostedApp {
         }
         frame.size.height = top - frame.minY
         return frame
+    }
+
+    /// The lower edge of the messages and the filter row, or of the window's toolbar without
+    /// any.
+    func barsEnd() throws -> CGFloat {
+        var end = window.contentLayoutRect.maxY
+        if let area = messageArea {
+            // With the line below it.
+            end = min(end, area.convert(area.bounds, to: nil).minY - 1)
+        }
+        if let row = try controls(["AXGroup"])["Filter"] {
+            end = min(end, window.convertFromScreen(row).minY)
+        }
+        return end
     }
 
     /// Where a photo's whole cell is in the window, with its name.
@@ -458,7 +474,7 @@ final class HostedApp {
     /// The area with the messages, if there are any.
     var messageArea: NSScrollView? {
         views(NSScrollView.self).first {
-            !($0.documentView is NSCollectionView) && !($0.documentView is NSOutlineView)
+            !($0.documentView is NSCollectionView) && !($0.documentView is NSOutlineView) && !($0 is LoupeScrollView)
         }
     }
 
@@ -545,6 +561,11 @@ final class HostedApp {
             if let text = text?.takeUnretainedValue() as? String, !text.isEmpty { return text }
         }
         return nil
+    }
+
+    /// What VoiceOver reads from element to element in the window's content.
+    func namesInVoiceOverOrder() throws -> [String] {
+        ExposedElement(try #require(window.contentView)).all.map(\.text).filter { !$0.isEmpty }
     }
 
     /// The only element with this role and label in the window's content, or nil. A second
