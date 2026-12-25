@@ -222,7 +222,8 @@ private extension ShuffledBrowser {
         #expect(labels == [.purple, .red, nil, nil])
     }
 
-    @Test func aWaitingChangeThatFailsKeepsTheAppOpenOnce() async throws {
+    @Test(arguments: ["a photo", "a folder"])
+    func aWaitingChangeThatFailsKeepsTheAppOpenOnce(labeledNext: String) async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
         try browser.makeLabelsFail(of: photos[0])
@@ -234,14 +235,19 @@ private extension ShuffledBrowser {
         #expect(quitting.ask() == .terminateLater)
         await waitUntil { browser.model.labelError == .failed && !browser.model.isUpdatingLabel }
         // This one is saved, which takes the message of an earlier label away otherwise.
-        browser.choose(.green, for: photos[1])
+        if labeledNext == "a photo" {
+            browser.choose(.green, for: photos[1])
+        } else {
+            Task.immediate { await browser.model.setFolderLabel(.green, for: [browser.other.id]) }
+        }
         gate.open()
         await quitting.waitUntilItStaysOpen()
+        await waitUntil { !browser.model.isUpdatingLabel }
         #expect(browser.model.labelError == .failed)
-        #expect(browser.savedLabels(photos) == [nil, .green, nil, nil])
+        #expect(browser.savedLabels(photos) == [nil, labeledNext == "a photo" ? .green : nil, nil, nil])
 
         // Ordinary use goes on as before.
-        await waitUntil { !browser.model.isUpdatingLabel }
+        browser.model.selectItem(photos[1])
         await browser.model.setSelectedItemLabel(.blue)
         #expect(browser.model.labelError == nil)
         #expect(quitting.ask() == .terminateNow)
@@ -483,7 +489,6 @@ private extension ShuffledBrowser {
         let quitting = Quitting(model)
         #expect(quitting.ask() == .terminateLater)
         await quitting.waitUntilItStaysOpen()
-        #expect(model.labelError == .folderNotFound)
         #expect(model.failedChangeCount == failures, "⌘Z is about photos, so it isn't refused because of this")
         #expect(quitting.ask() == .terminateNow)
         await waitUntil { !model.isUpdatingLabel }

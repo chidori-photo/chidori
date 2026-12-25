@@ -66,18 +66,18 @@ extension AppModel {
         }
         // Quitting waits for this one (`canQuit`).
         let labeling = Task {
-            // In here, so that quitting knows of a failure, and shows it.
-            if let failure = await write.value.1 {
-                quitting?.hasOtherFailure = true
-                setLabelError(failure)
-            } else {
+            if await write.value.1 == nil {
+                // Here and not below: once chidori stays open after all, this could take
+                // away the message that it stays open for.
                 labelError = nil
+            } else {
+                quitting?.hasOtherFailure = true
             }
             folderLabeling = nil
         }
         folderLabeling = labeling
         await labeling.value
-        let saved = await write.value.0
+        let (saved, failure) = await write.value
         if !saved.isEmpty {
             for folder in saved {
                 foldersLabeledDuringLoad[folder.id] = folder
@@ -89,6 +89,9 @@ extension AppModel {
                 folderContents = contents.with(folder)
             }
             labeledFolderLast = true
+        }
+        if let failure {
+            setLabelError(failure)
         }
         return saved.count
     }
