@@ -3,6 +3,11 @@ import ChidoriDomain
 /// Twins are photos with the same size and modification time, so a listing can't tell when
 /// they change places. Only a fingerprint can (decision 0017, section 8; issue #513).
 extension CatalogIndexer {
+    /// How many photos to find the twins of at once. For each such step, SQLite goes through
+    /// all photos of their sizes, and hundreds of thousands can have the same one. With 200,
+    /// that took ten times as long (docs/benchmarks/move-matching.md).
+    private static let twinSearchSize = 2_000
+
     /// Finds the photos that this check has to read again although nothing seems to have
     /// changed, unless it has done so already:
     ///
@@ -23,12 +28,12 @@ extension CatalogIndexer {
         }
         var toRead: Set<Int64> = []
         let present = try await annotatedItemIDs(in: folders.map(\.id), areMissing: false, run: run)
-        for batch in batches(of: present) {
+        for batch in batches(of: present, size: Self.twinSearchSize) {
             try await giveWay(run)
             toRead.formUnion(try store.itemIDsWithTwins(among: batch, includingCopies: false))
         }
         let missing = try await annotatedItemIDs(in: folderIDs, areMissing: true, run: run)
-        for batch in batches(of: missing) {
+        for batch in batches(of: missing, size: Self.twinSearchSize) {
             try await giveWay(run)
             toRead.formUnion(try store.presentTwinIDs(ofMissingItems: batch, limit: .max))
         }
@@ -61,7 +66,7 @@ extension CatalogIndexer {
         return ids
     }
 
-    func batches(of ids: [Int64]) -> [[Int64]] {
-        stride(from: 0, to: ids.count, by: batchSize).map { Array(ids[$0..<min($0 + batchSize, ids.count)]) }
+    func batches(of ids: [Int64], size: Int) -> [[Int64]] {
+        stride(from: 0, to: ids.count, by: size).map { Array(ids[$0..<min($0 + size, ids.count)]) }
     }
 }

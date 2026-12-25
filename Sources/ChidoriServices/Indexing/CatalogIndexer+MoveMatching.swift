@@ -288,7 +288,7 @@ extension CatalogIndexer {
         rescan: inout ScheduledRescan,
         sizes: inout MatchingSizes
     ) async throws -> Set<ContentFingerprint> {
-        let batches = batches(of: sizes.idsToFollow)
+        let batches = batches(of: sizes.idsToFollow, size: batchSize)
         sizes.idsToFollow = []
         var found: Set<ContentFingerprint> = []
         for batch in batches {
@@ -408,7 +408,7 @@ extension CatalogIndexer {
         if !areTwinsOfMissingItems {
             // Nothing of a blocked size is decided in this round, so nothing is read for it.
             let labeled = present.filter { $0.isAnnotated && !sizes.blocked.contains($0.fileSize) }
-            for batch in batches(of: labeled.map(\.id)) {
+            for batch in batches(of: labeled.map(\.id), size: batchSize) {
                 try await giveWay(run)
                 idsToRead.formUnion(try store.itemIDsWithTwins(among: batch, includingCopies: true))
             }

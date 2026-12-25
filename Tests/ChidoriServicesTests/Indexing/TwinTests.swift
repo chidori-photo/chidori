@@ -396,10 +396,12 @@ private func aLabeledPhotoWithNearlyTheSameTimeIsReadOnce(check: ReplacementChec
     twins.recordReads()
 
     let before = try library.allItems()
+    let writes = library.catalog.writer.batchSizes.count
     library.nas.setBeforeMetadata { Issue.record("read the metadata of \($0)") }
     try await library.rescanAll()
     #expect(twins.reads.paths == [twins.path("a")])
     #expect(try library.allItems() == before)
+    #expect(library.catalog.writer.batchSizes.count == writes)
     #expect(library.nas.lookups.isEmpty)
 
     // Swapped photos without a label aren't noticed, and don't matter.
@@ -444,6 +446,45 @@ private func aLabeledPhotoWithNearlyTheSameTimeIsReadOnce(check: ReplacementChec
         all += twins.reads.takeAll()
     }
     #expect(Set(all).count == letters.count)
+}
+
+@Test func aCheckForNewPhotosReadsNoTwinsAgain() async throws {
+    let twins = try await TwinLibrary(labels: ["a": .red])
+    twins.recordReads()
+    let folders = Set(try "abc".map { try twins.library.folder("Library/\($0)").id })
+    var check = ScheduledRescan(newPhotosIn: folders, since: 0)
+    try await twins.library.indexer.rescanScheduledFolders(&check)
+    #expect(twins.reads.paths.isEmpty)
+}
+
+/// A labeled photo is gone. It may be in the place of any of its many twins.
+@Test func onlySomeTwinsOfAPhotoThatLeftAreReadAtOnce() async throws {
+    let twins = try await TwinLibrary("a", labels: ["a": .red])
+    let library = twins.library
+    let count = 1_050
+    for number in 0..<count { library.nas.addTwin("Library/One/\(number).jpg", "b") }
+    try await library.rescanAll()
+    library.nas.remove(twins.path("a"))
+    twins.recordReads()
+
+    // Those that the photo's own folder leads to, after the check of all folders.
+    try await library.rescanAll()
+    #expect(twins.reads.takeAll().count == 1_000)
+    // The next check reads them with their folder, and counts them.
+    try await library.rescanAll()
+    #expect(Set(twins.reads.takeAll()).count == count)
+}
+
+/// The photo itself was found, so nobody has to know what is in the place of its twin.
+@Test func aTwinThatCannotBeReadDoesNotHoldUpAMovedPhoto() async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    twins.library.nas.setBeforeHash { [path = twins.path("b")] in
+        if $0 == path { throw ContentHashingError.permissionDenied }
+    }
+    twins.rearrange("an")
+    try await twins.library.rescanAll()
+    #expect(try twins.presentLabels("n") == [.red])
+    #expect(try twins.library.missingPaths().isEmpty)
 }
 
 // MARK: - Thumbnails

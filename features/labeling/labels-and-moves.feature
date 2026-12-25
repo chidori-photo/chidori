@@ -156,10 +156,24 @@ Feature: Labels and keywords follow photos that I move soon
     And all twins are read in turn, those in the folder checked longest ago first
 
   @services
+  Scenario: Twins of a photo that is gone
+    Given a labeled photo that is gone, and more twins of it than a check reads at once
+    When a scheduled rescan notices that
+    Then it reads some of the twins, and the next one reads the others
+
+  @services
+  Scenario: Another photo that chidori has never seen is in the old place
+    Given a labeled photo that I moved to another folder
+    When a photo with the same size and modification time takes its place
+    And a scheduled rescan runs
+    Then the photo has its label in the new folder
+    And the one in the old place has none
+
+  @services @ui
   Scenario: Thumbnails of twins that changed places
     Given labeled twins whose thumbnails I have seen
     When they change places and a scheduled rescan runs
-    Then the thumbnail in each place shows the photo that is there now
+    Then the thumbnail in each place shows the photo that is there now, also in the open window
 
   @services
   Scenario Outline: A photo in a taken place never gets a label that may be of another one

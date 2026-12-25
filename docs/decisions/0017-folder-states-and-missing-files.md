@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -68,7 +68,7 @@ Matching covers the whole library instead of one folder. It runs at the start of
 
 - **Every newly created item is provisional**, whether an index job or a rescan created it. So is an item that took over another file (section 8). It stays provisional until it has a fingerprint and was compared. Empty files are never provisional and never matched.
 - A provisional item is compared with all other items that have the same size and fingerprint. The **candidates** are those that are missing, not counting missing items that are provisional themselves and have neither a color label nor keywords.
-- An item that still counts as present is looked up on the NAS first. This way it doesn't matter which of the two folders was rescanned first. If its file is gone, it is marked missing and is a candidate. If it is there with the same size and modification time, it is just a copy and doesn't count. If it changed, the change is handled first (section 8), and the item may be missing afterwards. A provisional item is looked up too if it has a label or keywords and another provisional item has its fingerprint.
+- An item that still counts as present is looked up on the NAS first. This way it doesn't matter which of the two folders was rescanned first. If its file is gone, it is marked missing and is a candidate. If it is there with the same size and modification time, it is just a copy and doesn't count, unless its fingerprint has to be read and is another one ([twins](#twins)). If it changed, the change is handled first (section 8), and the item may be missing afterwards. A provisional item is looked up too if it has a label or keywords and another provisional item has its fingerprint.
 - **If another photo is in a place that is looked up, matching follows it.** That photo is new there, so items with its size and fingerprint are looked up as well, also if its size had its turn already. What they lead to is followed in the same way, before anything is matched. So photos that swap places or move up one after the other keep their labels, whichever folder is checked first ([#479](https://github.com/chidori-photo/chidori/issues/479)). It happens in the same check, because the next one can be a day away. If a missing copy has the same content as the photo that is found, there are two candidates. Then it gets neither label, as for any two candidates, and both stay with the missing items. It ends, because a place leads further only once, unless its photo is replaced again meanwhile.
 - **It is a move** when there is exactly one candidate, and exactly one provisional item that isn't missing has the fingerprint. The candidate takes over the new path and technical details, keeps its ID, color label, keywords and date added, gets the keywords of the provisional item too, and that one is removed, all in one transaction.
 - If only the new item has a color label, the kept item takes it over. If both have different labels, they aren't matched and both stay.
@@ -88,9 +88,9 @@ Matching covers the whole library instead of one folder. It runs at the start of
 
 **A fingerprint counts only for the file that was listed.** Another photo may take the name between the listing and the reading, and its fingerprint would later send the label to it. So the open file must have the listed size and modification time both before and after it is read. Otherwise it gets no fingerprint, and the next rescan reads it. The details, such as the capture date, are read before the fingerprint, so this comparison covers them too.
 
-**"Same modification time" always means to the second,** also when a rescan decides whether a file changed. An unchanged item keeps the time it has, so a smaller difference is never read or saved again.
+**"Same modification time" always means to the second,** also when a rescan decides whether a file changed. An unchanged item keeps the time it has, so a smaller difference is never read or saved again. With a label or keywords, the fingerprint has to agree ([twins](#twins)).
 
-**Hashing** is limited to 50,000 files per pass, about one group, counting failed attempts. Labeled or keyworded photos come first ([section 8](#fingerprints-for-labeled-and-keyworded-photos)). The number may change once #112 has measured it. No progress is stored: whatever has no fingerprint is still to do. Folders are checked in the order of their last check, oldest first, so a stopped pass continues with the folders it didn't reach.
+**Hashing** is limited to 50,000 files per pass, about one group, counting failed attempts. Labeled or keyworded photos come first ([section 8](#fingerprints-for-labeled-and-keyworded-photos)). [Twins](#twins) that are read again count too, so on each day they take their share before the new photos get the rest. The number may change once #112 has measured it. No progress is stored: whatever has no fingerprint is still to do. Folders are checked in the order of their last check, oldest first, so a stopped pass continues with the folders it didn't reach.
 
 **Taking turns.** Opening a folder or starting an index job doesn't wait for a scheduled rescan to finish: the rescan gives way between folders, and while hashing between files. The user can stop it at the same points. What it already hashed is kept.
 
@@ -193,7 +193,7 @@ Decided and built on 2026-12-23 ([#261](https://github.com/chidori-photo/chidori
 
 Nothing is ever shown on a photo it wasn't given to, not even for a while. If the old photo turns up elsewhere, the ordinary matching of missing items brings it back, under any name.
 
-**What counts as the same file:** the same size and, to the second, the same modification time (`KnownFile.isSameFile`), as for missing items that come back (section 3). Every place that asks whether a file changed uses this one comparison. Everything else is another file until the fingerprints say otherwise.
+**What counts as the same file:** the same size and, to the second, the same modification time (`KnownFile.isSameFile`), as for missing items that come back (section 3). Every place that asks whether a file changed uses this one comparison. Everything else is another file until the fingerprints say otherwise. If both fingerprints are known and differ, it is another photo in spite of the same size and time ([twins](#twins)).
 
 **A missing item that fits comes first.** If a file has the size and time of a missing item with that name, that item comes back, and the present one follows the rule above: with a label or keywords it goes missing, without them it is removed.
 
@@ -264,6 +264,37 @@ Tried on the recorded catalog 4 with SQLite 3.55, filled with labels, items that
 
 `OnePhotoPerItemTests` has one test for each case above, for an index job, opening the folder and a scheduled rescan. `RandomLabelSafetyTests` moves, copies, rewrites and replaces photos at random, also while they are read, and checks one thing after every step: **each label is on exactly the content it was given to,** without exceptions.
 
+#### Twins
+
+Decided and built on 2026-12-25 ([#513](https://github.com/chidori-photo/chidori/issues/513)). **Twins** are photos in the catalog with the same size and, to the second, the same modification time. If two of them swap names, or one takes the other's place, no listing shows it. Their labels and keywords would stay with the names, on the wrong photos.
+
+- **A scheduled rescan reads labeled or keyworded photos with a twin again,** also if nothing seems to have changed. With the same fingerprint, nothing is written. With another one, it is another photo, and the rule above applies: the item goes missing, the photo there gets a new item, and matching takes the labels to the right places.
+- **Missing items count as twins.** If the photo in b takes the place of a deleted one in a, and the user opens the folder of b first, b is missing by the time a is checked.
+- **Copies don't.** If all photos with a size and time have the same fingerprint, it doesn't matter which one is where, so none is read. That saves most reads in a library with many copies.
+- **A labeled photo that left may be in the place of an unlabeled twin,** where nothing seems to have changed. So its present twins are read again in the same check, before anything is matched, also in folders that were checked already or weren't reached. If there are more than 1,000, the next checks read the others with their folders, as they do for all items that went missing earlier.
+- **A missing item doesn't come back for its twin.** In every kind of check, a labeled one with a twin comes back only if the fingerprint is its own.
+- **Matching reads the old place too.** If a new photo has the fingerprint of a labeled one that is still there with the same size and time, that one is read as well. Only then is it a copy. This also covers a photo in its place that the catalog has never seen, and checks for new photos.
+- **A time that differs by less than a second** isn't accepted unseen for a photo with a label or keywords, in any check. Its fingerprint decides. If it is the same photo, the item takes over the new time, so that this happens only once.
+- **Without a fingerprint of its own,** a labeled photo is accepted as before: nothing is known about it that could be compared. It is read right after it is labeled, so this is rare.
+- **If the file can't be read,** changes meanwhile or the NAS goes away, nothing is decided. The items stay as they are, and a file that may belong to a missing item gets none yet. The next check tries again.
+- **The new photo always gets a new item,** also in the place of an unlabeled one. The old item is removed then, and the date added starts anew. Otherwise the thumbnail of the old photo would be shown for the new one ([decision 0012](0012-thumbnail-cache-invalidation.md)).
+
+**How many reads.** They count towards the 50,000 of a pass. Twins are read with their folders, those checked longest ago first. If the limit is reached, the next pass goes on minutes later with the folders that weren't reached, and doesn't read a twin again that this check has read. After quitting, that memory is gone, but the folders that weren't reached still come first. So all twins are reached. Each day reads each of them once: with 5,000 labeled twins, new photos get 45,000 reads in the first pass of a day. What matching reads doesn't count, because it is limited by itself: at most 1,000 twins of photos that left, and one read for each labeled photo that a new one looks like.
+
+**A check for new photos reads no twins again** before it matches. It comes after each index job, and the daily check is soon enough.
+
+**Not noticed:** unlabeled photos that change places, because nothing the user added depends on them, and a labeled photo that was replaced by one that was never in the catalog. The catalog check of v0.3 will find the latter.
+
+**Finding twins needs no migration.** An index of all file sizes exists since the first one (`idx_media_items_file_size`). The search starts from the labeled and keyworded photos, goes through the photos of their sizes, and compares the times. It never reads the whole table (`twinsAreFoundWithIndexes`):
+
+```
+SEARCH media_items USING INTEGER PRIMARY KEY (rowid=?)
+SEARCH twin USING INDEX idx_media_items_file_size (file_size=?)
+SEARCH item USING AUTOMATIC COVERING INDEX (file_size=? AND second=?)
+```
+
+With 3,500,000 made-up photos, 70,000 of them labeled and 7,000 with a twin, it takes 2.7 s for each check, in steps of 67 ms at most, although 500,000 photos have the same size. With 350,000 photos and 7,000 labels it takes 0.1 s ([move-matching.md](../benchmarks/move-matching.md#searching-for-twins)). An index of size and time would make it faster, but it would cost a migration and be written with every photo, for a search that runs once a day in the background.
+
 #### Fingerprints for labeled and keyworded photos
 
 Decided and built on 2026-12-23 ([#262](https://github.com/chidori-photo/chidori/issues/262)). A label or keyword follows a moved photo only once that has a fingerprint, so two things make a move safe sooner:
@@ -286,6 +317,8 @@ Decided and built on 2026-12-23 ([#262](https://github.com/chidori-photo/chidori
 - **A renamed folder's photos show as missing** until chidori has indexed the new name and the check for new photos has compared them.
 - **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between, or the one that fingerprints new photos within minutes. The label stays with the missing item.
 - **A photo moved into a folder that wasn't chosen** shows as missing until the user indexes that folder.
+- **Labels of twins can be on the wrong photo until the next scheduled rescan,** which is at most a day while chidori is open.
+- **If unlabeled twins changed places, a label given afterwards** follows the photo that the catalog knows there, and not necessarily the one in the file.
 - **A folder's own color label doesn't follow a rename**, except a change of case. The missing folder stays visible with its label, so the user can set it on the new one.
 - **Missing items stay in the catalog** until v0.3 adds relinking and removal.
 - **Folders that were never completely indexed aren't retried automatically** after a failure. The others are tried again by every scheduled rescan.
