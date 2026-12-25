@@ -17,19 +17,20 @@ Hosted Macs can take many minutes to start and the free plan runs only a few at 
 
 1. checks out the pushed commit in a temporary worktree with no build products (uncommitted changes are not checked);
 2. runs `just check` with `CHIDORI_REQUIRE_FFMPEG=1`, so the tests of the real ffmpeg and ffprobe adapters fail instead of being skipped when a tool is missing. A docs-only pull request skips this step;
-3. runs the red-first check when the pull request carries the `behavior` label: the first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime. A crash (for example a `fatalError` stub) does not count;
-4. posts the result as the `Local check` commit status, which is `pending` while it runs.
+3. runs `just test-scripts` and `just lint-scripts` when anything in `scripts/`, the `Justfile` or a file that they read (`AppBuild.swift`, the app icon, `.shellcheckrc`) differs from `main`, or when Git can't tell, because these scripts guard merges, releases and backups. Without ShellCheck this step fails. It has no time limit: if it hangs, the status stays `pending`;
+4. runs the red-first check when the pull request carries the `behavior` label: the first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime. A crash (for example a `fatalError` stub) does not count;
+5. posts the result as the `Local check` commit status, which is `pending` while it runs. A step that got no build slot, took too long or was interrupted says nothing about the commit, so it posts `error` instead of `failure`: run the check again.
 
 The status belongs to one commit: run it again after every push, and after adding the `behavior` label, because GitHub keeps the old result. The status is only as honest as whoever posts it, because anyone with write access can post one: post it only through `just local-check`. The nightly `CI` run on `main` is the independent check.
 
 ## Build slots
 
-The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. In a terminal and on hosted CI nothing waits and there is no limit.
+The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. While a benchmark waits, no other command gets a slot, also one that has waited longer; those already running finish. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. In a terminal and on hosted CI nothing waits and there is no limit.
 
 ## Additional checks
 
 - **`CI`** — `.github/workflows/ci.yml`. Builds and tests `main` on a clean hosted Mac once a day, and any branch on demand (`gh workflow run ci.yml --ref <branch>`). It is scheduled for the night, but GitHub can start it hours later. It does not run after merges: there were so many that their runs kept replacing each other while they waited for a Mac, the nightly one included. So a problem that only a clean Mac shows can go unnoticed for a day; after a risky change, such as a new Xcode or a new action in `ci.yml`, start a run by hand. A newer run on the same branch replaces one that still waits. It does not block merging; when it fails on `main`, fix `main` before merging anything else.
-- **`Workflow lint`** — `.github/workflows/workflow-lint.yml`. Runs when workflows, scripts or the `Justfile` change. Runs `just lint-workflows` (actionlint + zizmor), `just lint-scripts` (ShellCheck, because these scripts guard merging, releases and backups) and `just test-scripts`. ShellCheck's warnings and errors fail it, its notes don't. It isn't a required check, so look at it before merging.
+- **`Workflow lint`** — `.github/workflows/workflow-lint.yml`. Runs when anything in `.github/`, `scripts/` or the `Justfile` changes. Runs `just lint-workflows` (actionlint and zizmor for the workflows, zizmor also for `.github/dependabot.yml`), `just lint-scripts` (ShellCheck, because these scripts guard merging, releases and backups) and `just test-scripts`. ShellCheck's warnings and errors fail it, its notes don't. It isn't a required check, so look at it before merging.
 - **`Rerun jobs GitHub never started`** — `.github/workflows/rerun-never-started.yml`. When a `CI` run ends in failure and GitHub canceled a job it never gave a runner (no runner, no steps, and the "not acquired by Runner" annotation), reruns that run's failed jobs. It does nothing for cancelled runs, superseded runs, real failures beside the dropped job, or attempts at the cap (four attempts, so three automatic reruns). It never checks out pull-request code and skips fork runs.
 
 ## Toolchain
@@ -73,7 +74,13 @@ Every `CI` run writes a job summary: the toolchain, test counts, failed tests, s
 
 `docs/**`, any `*.md`, `features/**`, `.impeccable/**` and `.opencode/**` count as docs-only when *every* changed path matches. A stacked pull request must also be docs-only compared with `main`. Everything else — including `.github/workflows/**`, `scripts/**`, `Justfile`, Swift sources and tests — needs the full local check.
 
-The checks run `changed-paths.sh`, `check-pr-title.sh` and `red-first.sh` from `main`, not from the pull request or its base, which in a stack is another pull request's branch. So a pull request cannot classify itself as docs-only or loosen those rules. A change to these scripts takes effect once merged. `local-check.sh` and the `Justfile` come from the checkout: review changes to them by hand.
+The checks run `changed-paths.sh`, `check-pr-title.sh` and `red-first.sh` from `main`, not from the pull request or its base, which in a stack is another pull request's branch. So a pull request cannot classify itself as docs-only or loosen those rules. A change to these scripts takes effect once merged.
+
+These come from the checkout, so a pull request can loosen the check that judges it. Review changes to them by hand:
+
+- the `Justfile` and `local-check.sh`, which decide what runs and what counts as passed;
+- `slot.sh`, `run-tests.sh`, `unfinished-tests.awk` and `with-temporary-home.sh`, through which the tests run;
+- the script tests in `scripts/tests/`, and a `.shellcheckrc`, which can silence ShellCheck.
 
 ## Mirror
 
