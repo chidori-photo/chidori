@@ -195,6 +195,7 @@ extension AppModel {
         } else {
             await showOrder(of: folderID, choice, seed: seed, turnsOnSubfolders: turnsOnSubfolders)
         }
+        await finishLaunch(using: environment)
         guard isShown else {
             return
         }
