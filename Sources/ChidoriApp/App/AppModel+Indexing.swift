@@ -157,19 +157,23 @@ extension AppModel {
     ///
     /// Call it after a rescan. If that failed because of the volume or a missing
     /// tool, indexing would fail too and leave a paused job behind.
-    func indexNewChosenFolders(using environment: AppEnvironment) async {
+    ///
+    /// Returns the task that asks for the job and runs it, or nil if there is nothing
+    /// to index. Only tests wait for it.
+    @discardableResult
+    func indexNewChosenFolders(using environment: AppEnvironment) async -> Task<Void, Never>? {
         guard !Task.isCancelled, rescanError == nil || rescanError == .failed else {
-            return
+            return nil
         }
         // Only a look, so that the window doesn't show indexing for a moment
         // whenever a folder is opened. If it fails, the next rescan tries again.
         let hasNewFolders = try? await environment.indexer.hasNewChosenFolders()
         guard hasNewFolders == true else {
-            return
+            return nil
         }
         // `Task` starts the work and returns at once. The job is queued only when
         // the work has begun, so if the user is faster, nothing is left behind.
-        Task {
+        return Task {
             await changeChecks?.during(.automaticIndexJob) {
                 await runJob(using: environment) { environment in
                     try await environment.indexer.queueAutomaticJob() == nil ? .nothing : .queued

@@ -767,11 +767,13 @@ func anIndexJobThatStartsByItselfWaitsForTheCheck() async throws {
     let check = Task { await model.rescanIndexedFolders() }
     await waitUntil { hasher.isBlocked(on: 1) }
 
-    await model.indexNewChosenFolders(using: library.environment)
-    // The job asks before this does.
-    await model.changeChecks?.during(.choosingFolders) {}
-    #expect(!model.isIndexing)
+    let job = try #require(await model.indexNewChosenFolders(using: library.environment))
+    await job.value
+    #expect(try library.folder("Library/A/New").indexState == .notIndexed)
+    #expect(model.isScheduledRescanning)
     hasher.openAll()
+    // A check that was interrupted would go on now.
+    (1...20).forEach { _ in library.pauses.endNext() }
     #expect(await check.value)
     #expect(library.pauses.startedCount == 0)
     await waitUntil { (try? library.folder("Library/A/New").indexState) == .indexed }
