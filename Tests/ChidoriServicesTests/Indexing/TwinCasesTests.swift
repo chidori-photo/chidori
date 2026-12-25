@@ -13,7 +13,8 @@ enum AcceptedTwinCase: String, CaseIterable, Sendable {
     case notReadInTime
     /// A photo with a label or keywords gets another one there.
     case hadALabel
-    /// Undo goes back to before the photos changed places (#592).
+    /// Undo gives something back to a place that stands for the other photo by now, because it
+    /// compares only size and time (#592).
     case undoneAcrossTheSwap
 }
 
@@ -201,6 +202,11 @@ private let twinCases: [TwinCase] = [
     .init("red, removed, swap, green, undone twice", "b: red", .undoneAcrossTheSwap) {
         try await $0.give("red", "a"); await $0.read(); try await $0.removeLabel("a"); $0.move("ab ba")
         try await $0.give("green", "a"); await $0.read(); try await $0.undo(); try await $0.undo(); await $0.read()
+    },
+    .init("a is red, swap, green on a, red removed from b, undo", "a: green, b: red", .undoneAcrossTheSwap) {
+        try await $0.give("red", "a"); await $0.read(); $0.move("ab ba")
+        try await $0.give("green", "b"); try await $0.removeLabel("a"); await $0.read()
+        try await $0.undo(); await $0.read()
     },
     // No swap at all.
     .init("red, deleted", "missing: red") { try await $0.give("red", "a"); await $0.read(); $0.delete("a") },

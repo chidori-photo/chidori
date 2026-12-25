@@ -1055,7 +1055,8 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     /// An item can stand for a twin of the photo that it was when the user gave it something.
-    /// Undo doesn't notice that (#592).
+    /// Undo doesn't notice that (#592), so one undo is enough: a label is taken away, twins change
+    /// places, and the label comes back (`AcceptedTwinCase.undoneAcrossTheSwap`).
     private func countOtherPhotos(_ id: Int64, gettingBack before: Marks) {
         guard let photo = photo(ofItem: id), pending[id] == nil else { return }
         for event in sources(ofItem: id) {
@@ -1627,4 +1628,12 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     #expect(total(\.twinsInPlace) > 200)
     #expect(total(\.takenPhotos) > 20)
     for twinCase in AcceptedTwinCase.allCases { #expect(accepted[twinCase, default: 0] > 5, "\(twinCase)") }
+    // Each is limited too, so that a new mistake can't hide in one: to half more than 2,000 seeds
+    // showed, for every 100 seeds. The 5 are for chance in a run with few seeds.
+    func limit(perHundredSeeds count: Int) -> Int { Int(seedCount) * count / 100 + 5 }
+    #expect(accepted[.notReadInTime, default: 0] <= limit(perHundredSeeds: 125))
+    #expect(accepted[.hadALabel, default: 0] <= limit(perHundredSeeds: 105))
+    #expect(accepted[.undoneAcrossTheSwap, default: 0] <= limit(perHundredSeeds: 28))
+    #expect(limits[.swappedBeforeTheRead, default: 0] <= limit(perHundredSeeds: 110))
+    #expect(limits[.neverInTheCatalog, default: 0] <= limit(perHundredSeeds: 3))
 }
