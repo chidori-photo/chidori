@@ -580,8 +580,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             for box in changedTriangles where !box.isExpandable && expandedIDs.contains(box.id) {
                 awaitingExpansionIDs.insert(box.id)
             }
-            expandAwaiting(changedTriangles)
         }
+        // Also those that had a triangle before: the root folder could be expanded all
+        // along, but waits for its first subfolders.
+        expandAwaiting(triangles.map(\.box))
         if !update.changedNodes.isEmpty {
             refreshVisibleCells()
         }
@@ -743,8 +745,14 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         loadingTasks[id] = nil
         // An open triangle with nothing below it would look like an empty node.
         // Closing it also lets the user try again with one click.
-        if !succeeded, let box = boxesByID[id], box.children.isEmpty, box.isExpandable {
+        if !succeeded, let box = boxesByID[id], box.children.isEmpty, box.isExpandable,
+           outlineView.isItemExpanded(box) {
             outlineView.collapseItem(box)
+            if box.parent == nil {
+                // The user didn't close it, so it still opens once it has children.
+                expandedIDs.insert(id)
+                awaitingExpansionIDs.insert(id)
+            }
         }
         refreshVisibleCells()
     }

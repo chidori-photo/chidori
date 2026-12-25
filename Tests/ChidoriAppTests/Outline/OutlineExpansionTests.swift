@@ -135,6 +135,19 @@ private struct Tree {
     tree.listings.finish(2)
 }
 
+/// Only the root folder opens by itself later.
+@MainActor
+@Test func subfolderThatCouldNotBeListedStaysClosedWhenItsSubfoldersAreFound() async {
+    let tree = Tree([node(1, [node(2, unlisted: true)])])
+    tree.click(2)
+    await tree.waitForListings([2])
+    tree.listings.finish(2, found: false)
+    await waitUntil { !tree.controller.isExpanded(2) }
+
+    tree.controller.setNodes([node(1, [node(2, unlisted: true, [node(3)])])])
+    #expect(!tree.controller.isExpanded(2))
+}
+
 @MainActor
 @Test func failedListingKeepsKnownSubfoldersInView() async {
     let tree = Tree([node(1, [node(2, unlisted: true, [node(3)])])])
