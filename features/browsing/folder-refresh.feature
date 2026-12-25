@@ -54,6 +54,18 @@ Feature: Refresh a folder without losing my place
       | I scrolled away from my active photo |
 
   @ui
+  Scenario Outline: At the start, I see new photos that come first
+    Given the grid and the filmstrip are at their start, <filter>
+    When a refresh finds new photos that come first, or no longer finds the first ones
+    Then both are still at their start and show the photos that come first now
+    But if I saw my active photo in one of them and it is still there, it stays in place
+
+    Examples:
+      | filter                           |
+      | without a filter                 |
+      | while a filter hides some photos |
+
+  @ui
   Scenario: Only I go to another photo
     Given I selected two photos that are far apart, and look at the active one
     When a refresh no longer finds the active one, or finds another photo in its place
