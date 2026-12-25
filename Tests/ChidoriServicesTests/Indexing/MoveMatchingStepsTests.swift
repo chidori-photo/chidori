@@ -7,20 +7,6 @@ import ChidoriDomain
 @testable import ChidoriPersistence
 
 extension MoveLibrary {
-    /// Another indexer for the same library that reads the catalog through `store`.
-    fileprivate func indexer(reading store: CountingStore, batchSize: Int) -> CatalogIndexer {
-        makeIndexer(
-            catalog: catalog,
-            fileSystem: nas,
-            decoder: nas,
-            connection: nas,
-            batchSize: batchSize,
-            contentHasher: nas,
-            clock: clock,
-            store: store
-        )
-    }
-
     /// Saves the fingerprints of new photos without comparing them, as after an
     /// earlier check that was interrupted.
     fileprivate func saveFingerprints(_ paths: String...) throws {
@@ -466,4 +452,46 @@ func copiesStayNewIfAnotherOneGetsItsFingerprintBeforeTheyAreMarked(batchSize: I
     #expect(try copies.flatMap { try library.labels($0) } == [nil, nil, nil])
     #expect(try copies.allSatisfy { try !library.item($0).isProvisional })
     #expect(try library.labels("Library/New/moved.jpg") == [.blue])
+}
+
+/// Following a photo reads only items with its fingerprint. A new photo of the same size
+/// without one still holds up that size, also if it gets its fingerprint right after that.
+@Test(arguments: [true, false])
+func aNewPhotoOfASizeThatIsFoundLateHoldsItUp(getsFingerprint: Bool) async throws {
+    let library = try MoveLibrary()
+    let nas = library.nas
+    nas.addFolders("Library/Src", "Library/New")
+    nas.addFile("Library/Src/place.jpg", content: "b")
+    nas.addFile("Library/Src/labeled.jpg", size: 200, modified: 2_000, content: "c")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try library.label("Library/Src/labeled.jpg")
+    nas.move("Library/Src/place.jpg", to: "Library/New/moved.jpg")
+    nas.move("Library/Src/labeled.jpg", to: "Library/Src/place.jpg")
+    nas.addFile("Library/New/copy.jpg", size: 200, modified: 2_000, content: "c")
+    _ = try await library.rescan("Library/New", policy: .folderOpen)
+    try library.saveFingerprints("Library/New/moved.jpg")
+
+    let store = CountingStore(base: library.catalog.database)
+    let isSaved = Mutex(false)
+    store.setAfterMatchingRead { _ in
+        // The first read after the search for sizes is the one that follows the photo.
+        guard getsFingerprint, store.matchingReads.dropLast().last == .nextSize(nil) else { return }
+        #expect(throws: Never.self) { try library.saveFingerprints("Library/New/copy.jpg") }
+        isSaved.withLock { $0 = true }
+    }
+    var rescan = ScheduledRescan()
+    try await library.indexer(reading: store).matchLeftovers(&rescan)
+
+    #expect(isSaved.withLock { $0 } == getsFingerprint)
+    #expect(try !library.item("Library/New/moved.jpg").isProvisional)
+    #expect(try library.item("Library/Src/place.jpg").isProvisional)
+    #expect(try library.item("Library/New/copy.jpg").isProvisional)
+    #expect(try library.item("Library/Src/labeled.jpg").isMissing)
+
+    // Either of the two may be the labeled photo.
+    try await library.rescanAll()
+    #expect(try library.labels("Library/Src/labeled.jpg") == [.red])
+    #expect(try library.labels("Library/Src/place.jpg") == [nil])
+    #expect(try library.labels("Library/New/copy.jpg") == [nil])
 }

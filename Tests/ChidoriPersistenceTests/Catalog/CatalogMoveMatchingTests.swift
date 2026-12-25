@@ -34,6 +34,9 @@ import ChidoriServices
     #expect(try catalog.itemsToMatch(fileSize: size, after: item, limit: 10).isEmpty)
     #expect(try catalog.mediaItems(fileSize: size, afterID: 0, limit: 10) == [item])
     let fingerprint = try #require(item.contentFingerprint)
+    #expect(try catalog.presentItems(
+        fileSize: size, fingerprints: [fingerprint], afterID: 0, limit: 10
+    ) == [item])
     #expect(try catalog.countsOfItemsToMatch([fingerprint]) == [fingerprint: 1])
     #expect(try catalog.countOfItemsToMatch(fileSize: size) == 1)
 
@@ -45,6 +48,7 @@ import ChidoriServices
         "\(toMatch)>?)",
         "\(toMatch)=? AND (quick_hash,rowid)>(?,?))",
         "\(toMatch)=? AND (quick_hash,rowid)>(?,?))",
+        "SEARCH media_items USING INDEX idx_media_items_file_size (file_size=? AND rowid>?)",
         "SEARCH media_items USING INDEX idx_media_items_file_size (file_size=? AND rowid>?)",
         "\(toMatch)=? AND quick_hash=?)",
         "\(toMatch)=? AND quick_hash>?)",

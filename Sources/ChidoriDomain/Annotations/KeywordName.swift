@@ -10,11 +10,30 @@ public enum KeywordTextError: Error, Equatable, Sendable {
     case incompletePath
 }
 
+/// A name that can get a number when it is taken.
+public protocol NumberableName {
+    var text: String { get }
+    init(_ typed: String) throws
+}
+
+public extension NumberableName {
+    /// This name, or if that is taken, the first free one with a number, such as "Rome 2".
+    func firstFree(_ isTaken: (Self) throws -> Bool) throws -> Self {
+        var name = self
+        var number = 2
+        while try isTaken(name) {
+            name = try Self("\(text) \(number)")
+            number += 1
+        }
+        return name
+    }
+}
+
 /// A valid name of a keyword (domain invariant D10, decision 0021).
 ///
 /// Like `RelativePath`, it keeps two forms: `text` to show and `canonicalText` to
 /// compare, so that "rome" and "Rome" are one name.
-public struct KeywordName: Hashable, Sendable {
+public struct KeywordName: NumberableName, Hashable, Sendable {
     /// The spelling as typed, in NFC, without invisible characters and superfluous spaces.
     public let text: String
     /// The same in NFC with folded case. Accents stay, so "Cafe" isn't "Café".
@@ -34,17 +53,6 @@ public struct KeywordName: Hashable, Sendable {
             throw KeywordTextError.emptyName
         }
         canonicalText = Self.comparable(text)
-    }
-
-    /// This name, or if that is taken, the first free one with a number, such as "Rome 2".
-    public func firstFree(_ isTaken: (KeywordName) throws -> Bool) throws -> KeywordName {
-        var name = self
-        var number = 2
-        while try isTaken(name) {
-            name = try KeywordName("\(text) \(number)")
-            number += 1
-        }
-        return name
     }
 
     /// Cleaned text as names are compared. Joiners and variation selectors only change
