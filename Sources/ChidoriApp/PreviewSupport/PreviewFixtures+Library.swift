@@ -557,8 +557,6 @@ private final class PreviewThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked 
         defer { lock.unlock() }
         for key in keys {
             try deleteFile(key)
-        }
-        for key in keys {
             rows.removeValue(forKey: key.hex)
         }
     }

@@ -90,12 +90,8 @@ private final class FakeThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked Sen
     ) throws {
         for key in keys {
             try deleteFile(key)
+            _ = lock.withLock { rows.removeValue(forKey: key) }
         }
-        lock.lock()
-        for key in keys {
-            rows.removeValue(forKey: key)
-        }
-        lock.unlock()
     }
 }
 

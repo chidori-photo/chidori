@@ -42,8 +42,10 @@ public protocol ThumbnailCacheIndex: Sendable {
   /// copy of the app that shares this cache.
   func totalBytes() throws -> Int64
   /// Removes entries together with their files: calls `deleteFile` for each key
-  /// while no other user of the index can write to it. If `deleteFile` throws,
-  /// every entry stays.
+  /// while no other user of the index can write to it.
+  ///
+  /// If `deleteFile` throws, this ends with that error. The entries of the files before that
+  /// one are gone like their files; its own and the later ones stay.
   func remove(keys: [ThumbnailKey], deletingFile deleteFile: (ThumbnailKey) throws -> Void) throws
 }
 

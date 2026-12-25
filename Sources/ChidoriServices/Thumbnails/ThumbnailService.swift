@@ -560,7 +560,7 @@ public actor ThumbnailService {
     ///
     /// A file that can't be deleted ends it, unlike in a cleanup. Otherwise a folder that
     /// chidori may not write to would lose all its entries here, and its files would take up
-    /// space that nobody counts.
+    /// space that nobody counts. The entries of the files deleted before it are gone.
     private func removeAllBatches() async throws {
         defer {
             isEmptying = false
