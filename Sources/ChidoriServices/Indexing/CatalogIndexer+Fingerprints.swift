@@ -47,40 +47,73 @@ extension CatalogIndexer {
     private func readWaitingFingerprints() async throws {
         // Only looked up if there is something to read.
         var connection: RunConnection?
-        while !itemsToFingerprint.isEmpty {
-            let ids = Array(itemsToFingerprint.prefix(batchSize))
-            let dueIDs = try store.itemIDsWithDueRead(among: ids)
-            let twinIDs = dueIDs.isEmpty
-                ? [] : try store.itemIDsWithTwins(among: dueIDs.sorted(), includingCopies: true)
-            let items = try store.mediaItems(ids: ids).filter {
-                !$0.isMissing && ($0.contentFingerprint == nil || twinIDs.contains($0.id))
+        // What one step of the search found, the next one last. They keep waiting until their turn.
+        var idsToRead: [Int64] = []
+        while true {
+            // Others that wait for this actor get their turn, such as opening a folder. They and
+            // the user can change everything, so nothing read from the catalog before this counts.
+            await Task.yield()
+            guard let id = idsToRead.popLast() else {
+                guard !itemsToFingerprint.isEmpty else { return }
+                idsToRead = try findItemsToRead().reversed()
+                continue
             }
-            let others = Set(ids).subtracting(items.map(\.id))
-            itemsToFingerprint.subtract(others)
-            writerWithoutRun.endDueReads(of: others)
-            for item in items {
-                // Before it is read, so that nothing the user does from now on is lost.
-                itemsToFingerprint.remove(item.id)
-                defer { writerWithoutRun.endDueReads(of: [item.id]) }
-                let current: RunConnection
-                if let connection {
-                    current = connection
-                } else {
-                    current = try await connectToRoot()
-                    connection = current
-                }
-                // One that can't be read says nothing about the others, because the
-                // NAS has just answered.
-                guard let fingerprint = try await readFingerprint(of: item, connection: current) else {
-                    continue
-                }
-                if KnownFile(item).isOtherPhoto(than: fingerprint) {
-                    try await takePhoto(inPlaceOf: item, connection: current)
-                } else {
-                    _ = try writerWithoutRun.saveFingerprint(fingerprint, of: item)
-                }
+            guard let item = try itemToRead(id) else {
+                stopWaiting(for: [id])
+                continue
+            }
+            // Before it is read, so that nothing the user does from now on is lost.
+            itemsToFingerprint.remove(id)
+            defer { writerWithoutRun.endDueReads(of: [id]) }
+            let current: RunConnection
+            if let connection {
+                current = connection
+            } else {
+                current = try await connectToRoot()
+                connection = current
+            }
+            // One that can't be read says nothing about the others, because the
+            // NAS has just answered.
+            guard let fingerprint = try await readFingerprint(of: item, connection: current) else {
+                continue
+            }
+            if KnownFile(item).isOtherPhoto(than: fingerprint) {
+                try await takePhoto(inPlaceOf: item, connection: current)
+            } else {
+                _ = try writerWithoutRun.saveFingerprint(fingerprint, of: item)
             }
         }
+    }
+
+    /// How many waiting items to look through at once. `findTwins` takes twice as many, but it doesn't
+    /// read their details, too. With 2,000, a step took 0.18 s in a debug build, and 0.3 s on a
+    /// busy Mac. Nobody should wait for longer than 0.2 s.
+    private static let waitingSearchSize = 1_000
+
+    /// Looks through some of the waiting items, and leaves only those waiting that have to be read.
+    private func findItemsToRead() throws -> [Int64] {
+        let ids = Array(itemsToFingerprint.prefix(Self.waitingSearchSize))
+        let dueIDs = try store.itemIDsWithDueRead(among: ids)
+        let twinIDs = dueIDs.isEmpty
+            ? [] : try store.itemIDsWithTwins(among: dueIDs.sorted(), includingCopies: true)
+        let toRead = try store.mediaItems(ids: ids)
+            .filter { !$0.isMissing && ($0.contentFingerprint == nil || twinIDs.contains($0.id)) }
+            .map(\.id)
+        stopWaiting(for: Set(ids).subtracting(toRead))
+        return toRead
+    }
+
+    /// Returns an item as it is now that its turn has come, or nil if there is nothing to read
+    /// anymore, for example because a check has read it meanwhile.
+    private func itemToRead(_ id: Int64) throws -> MediaItem? {
+        guard let item = try store.mediaItems(ids: [id]).first, !item.isMissing else { return nil }
+        let isNeeded = try item.contentFingerprint == nil || store.itemIDsWithDueRead(among: [id]).contains(id)
+        return isNeeded ? item : nil
+    }
+
+    private func stopWaiting(for ids: Set<Int64>) {
+        itemsToFingerprint.subtract(ids)
+        writerWithoutRun.endDueReads(of: ids)
     }
 
     /// Another photo is in the place of an item that has just got its first label or keyword. The
