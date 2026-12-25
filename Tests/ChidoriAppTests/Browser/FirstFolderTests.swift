@@ -180,6 +180,64 @@ struct FirstFolderTests {
         expectPlace(photo, in: browser)
     }
 
+    /// Nothing can interrupt the read of a sorted folder on its own. But the place doesn't
+    /// wait for it, or it would replace what I select meanwhile.
+    @Test func thePlaceIsThereAtOnceIfIGiveUpAFolderOnItsOwn() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let (photo, launch) = try await relaunchSlowly(browser)
+        let model = browser.model
+
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.pages.afterNextItemIDsRead { gate.pass() }
+        let choosing = Task.immediate { await model.setShowsSubfolders(false) }
+        await waitUntil { gate.didEnter && model.isRestoringBrowserState }
+        await model.cancelOrder()
+        await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
+        expectPlace(photo, in: browser)
+        #expect(model.isBrowserStateReady)
+
+        let other = try #require(browser.shown.first)
+        model.selectItem(other)
+        gate.release()
+        await choosing.value
+        await launch.value
+        #expect(model.selectedItemID == other)
+    }
+
+    /// A refresh takes over from the one that canceling began. Until it has read the folder,
+    /// there is nothing to restore, and the root folder doesn't open instead.
+    @Test func givingUpAFolderOnItsOwnDuringARefreshKeepsThePlace() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let (photo, launch) = try await relaunchSlowly(browser)
+        let model = browser.model
+        let gates = (choice: ReadGate(), cancel: ReadGate(), refresh: ReadGate())
+        defer { [gates.choice, gates.cancel, gates.refresh].forEach { $0.release() } }
+
+        browser.pages.afterNextItemIDsRead { gates.choice.pass() }
+        let choosing = Task.immediate { await model.setShowsSubfolders(false) }
+        await waitUntil { gates.choice.didEnter && model.isRestoringBrowserState }
+        browser.pages.afterNextItemIDsRead { gates.cancel.pass() }
+        let canceling = Task.immediate { await model.cancelOrder() }
+        await waitUntil { gates.cancel.didEnter }
+        browser.pages.afterNextItemIDsRead { gates.refresh.pass() }
+        let refreshing = Task.immediate { await model.refreshLibrary() }
+        await waitUntil { gates.refresh.didEnter }
+        gates.cancel.release()
+        await canceling.value
+        #expect(model.selectedFolderID == browser.trip.id)
+        #expect(model.isRestoringBrowserState)
+
+        gates.refresh.release()
+        await refreshing.value
+        gates.choice.release()
+        await choosing.value
+        await launch.value
+        expectPlace(photo, in: browser)
+    }
+
     /// Then that folder is the place to return to.
     @Test func anotherFolderChosenAfterAnotherSortOrderWins() async throws {
         let browser = try await ShuffledBrowser(showsSubfolders: true)
