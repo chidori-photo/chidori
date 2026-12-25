@@ -491,7 +491,7 @@ private func makeTrip() throws -> CatalogDatabase {
     let byFolder = CollectionRule.pathContains(try pathText("TRIP"))
     let byFilename = CollectionRule.pathContains(try pathText("IMG"))
     for (number, rule) in [byFolder, byFilename].enumerated() {
-        _ = try catalog.createSmartCollection(named: CollectionName("Some"), rules: RuleTree(rule))
+        _ = try catalog.createSmartCollection(named: CollectionName("Some \(number)"), rules: RuleTree(rule))
         #expect(try await catalog.itemIDs(inSmartCollection: Int64(number + 1)) == Array(4...203))
     }
     // The other way around, the filenames would find theirs first and take fewer steps.

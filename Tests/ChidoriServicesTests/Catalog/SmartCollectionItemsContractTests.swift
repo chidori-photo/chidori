@@ -69,8 +69,10 @@ private struct Library {
         .keyword(try #require(keywords[name]), includesNested: nested)
     }
 
-    func create(_ rule: CollectionRule, _ name: String = "Some") throws -> SmartCollection {
-        try catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule))
+    /// Without a name, it gets one that no other has.
+    func create(_ rule: CollectionRule, _ name: String? = nil) throws -> SmartCollection {
+        let name = try name ?? "Some \(catalog.smartCollections().count)"
+        return try catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule))
     }
 
     /// The names of the items in alphabetical order.
@@ -181,7 +183,8 @@ func aTextInThePathFindsItsPhotosAndNotFindsAllOthers(kind: CatalogKind, example
 
     let rule = CollectionRule.pathContains(try #require(PathText(example.typed)))
     func items(_ rule: CollectionRule) async throws -> [String] {
-        let id = try catalog.createSmartCollection(named: CollectionName("Some"), rules: RuleTree(rule)).id
+        let name = try CollectionName("Some \(catalog.smartCollections().count)")
+        let id = try catalog.createSmartCollection(named: name, rules: RuleTree(rule)).id
         return try await catalog.itemIDs(inSmartCollection: id).compactMap { names[$0] }.sorted()
     }
     let found = example.found.split(separator: " ").map(String.init)
@@ -259,7 +262,7 @@ func aSmartCollectionNeedsOnlySoManyRules(kind: CatalogKind) async throws {
 @Test(arguments: CatalogKind.allCases)
 func aSmartCollectionNeedsOnlySoManySharedCollectionsInARow(kind: CatalogKind) async throws {
     let library = try Library(kind)
-    func usingTwice(_ used: SmartCollection, _ name: String = "Some") throws -> SmartCollection {
+    func usingTwice(_ used: SmartCollection, _ name: String? = nil) throws -> SmartCollection {
         try library.create(
             .any([.all([.collection(used.id), .kind(.photo)]), .all([.collection(used.id), .noKeyword])]), name)
     }
@@ -435,8 +438,9 @@ private struct TwinLibraries {
         var texts: [PathText] = []
         for _ in 0..<30 {
             guard let text = twins.pathText() else { continue }
+            let name = try CollectionName("Some \(twins.collectionIDs.count)")
             let created = try twins.both {
-                try $0.createSmartCollection(named: CollectionName("Some"), rules: RuleTree(.pathContains(text)))
+                try $0.createSmartCollection(named: name, rules: RuleTree(.pathContains(text)))
             }
             twins.collectionIDs.append(try #require(created).id)
             texts.append(text)
@@ -444,8 +448,9 @@ private struct TwinLibraries {
         // The texts of a group are looked for together.
         for start in stride(from: 0, to: texts.count - 3, by: 3) {
             let group = CollectionRule.any(texts[start..<start + 3].map { .pathContains($0) })
+            let name = try CollectionName("Some \(twins.collectionIDs.count)")
             let created = try twins.both {
-                try $0.createSmartCollection(named: CollectionName("Some"), rules: RuleTree(group))
+                try $0.createSmartCollection(named: name, rules: RuleTree(group))
             }
             twins.collectionIDs.append(try #require(created).id)
         }

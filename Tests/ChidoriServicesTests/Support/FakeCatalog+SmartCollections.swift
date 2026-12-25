@@ -12,13 +12,31 @@ extension FakeCatalog: SmartCollectionCatalog {
         return collection
     }
 
-    func createSmartCollection(named name: CollectionName, rules: RuleTree) throws -> SmartCollection {
+    func createSmartCollection(
+        named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
+    ) throws -> SmartCollection {
         try requireTargets(of: rules)
         let collection = SmartCollection(id: nextSmartCollectionID, name: name, rules: rules)
         nextSmartCollectionID += 1
         storedSmartCollections[collection.id] = collection
         return collection
     }
+
+    func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws { throw CatalogError.storageFailure }
+
+    func createCollectionFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionFolder {
+        throw CatalogError.storageFailure
+    }
+
+    func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws { throw CatalogError.storageFailure }
+
+    func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws { throw CatalogError.storageFailure }
+
+    func deleteCollectionFolder(_ id: Int64, expecting size: CollectionFolderDeletionSize) throws {
+        throw CatalogError.storageFailure
+    }
+
+    func collectionTree() throws -> CollectionTree { throw CatalogError.storageFailure }
 
     func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {
         storedSmartCollections[id] = SmartCollection(id: id, name: name, rules: try smartCollection(id: id).rules)

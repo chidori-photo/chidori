@@ -66,7 +66,9 @@ private struct Bench {
 
     @discardableResult
     func save(_ rule: CollectionRule) throws -> CollectionRule {
-        .collection(try catalog.createSmartCollection(named: CollectionName("Some"), rules: RuleTree(rule)).id)
+        // Two collections can't have the same name.
+        let name = try CollectionName("Some \(catalog.smartCollections().count)")
+        return .collection(try catalog.createSmartCollection(named: name, rules: RuleTree(rule)).id)
     }
 
     /// Saves the rule as a collection, finds its items five times, and prints the median

@@ -1,0 +1,296 @@
+// Covers collection folders in features/collections/smart-collections.feature.
+import GRDB
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriPersistence
+
+private typealias Catalog = CatalogWriter & SmartCollectionCatalog
+
+/// What tests expect to stay the same: all folders and collections, with their rules.
+private struct State: Equatable {
+    let tree: CollectionTree
+    let collections: [SmartCollection]
+}
+
+private struct Library {
+    let catalog: any Catalog
+    let red = CollectionRule.label(.red)
+
+    init(_ kind: CatalogKind) throws {
+        catalog = try #require(try kind.make() as? any Catalog)
+    }
+
+    func folder(_ name: String, in parentID: Int64? = nil) throws -> CollectionFolder {
+        try catalog.createCollectionFolder(named: CollectionName(name), inFolder: parentID)
+    }
+
+    func collection(_ name: String, _ rule: CollectionRule? = nil, in folderID: Int64? = nil) throws -> SmartCollection {
+        try catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule ?? red), inFolder: folderID)
+    }
+
+    func state() throws -> State {
+        State(
+            tree: try catalog.collectionTree(),
+            collections: try catalog.smartCollections().map { try catalog.smartCollection(id: $0.id) })
+    }
+
+    /// Nothing may change when something is refused.
+    func expectRefused(_ error: CatalogError, _ change: () throws -> Void, _ location: SourceLocation = #_sourceLocation) throws {
+        let before = try state()
+        #expect(throws: error, sourceLocation: location, performing: change)
+        #expect(try state() == before, sourceLocation: location)
+    }
+
+    func delete(_ folder: CollectionFolder) throws {
+        try catalog.deleteCollectionFolder(folder.id, expecting: catalog.collectionTree().deletionSize(of: folder.id))
+    }
+}
+
+@Test(arguments: CatalogKind.allCases)
+func collectionFoldersHoldFoldersAndCollections(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    #expect(try catalog.collectionTree() == CollectionTree(folders: [], collections: []))
+    let trips = try library.folder(" Trips ")
+    let europe = try library.folder("Europe", in: trips.id)
+    let work = try library.folder("Work")
+    #expect(trips.name?.text == "Trips" && trips.parentID == nil && europe.parentID == trips.id)
+    let printed = try library.collection("Already printed")
+    let italy = try library.collection("Italy", .not(.collection(printed.id)), in: europe.id)
+    #expect(printed.folderID == nil && italy.folderID == europe.id)
+    #expect(try library.state().collections == [printed, italy])
+    #expect(try catalog.smartCollections() == [printed.reference, italy.reference])
+    #expect(try catalog.collectionTree().collection(id: italy.id) == italy.reference)
+
+    // What is inside comes along, and the rules stay.
+    try catalog.moveCollectionFolder(europe.id, toFolder: work.id)
+    try catalog.renameCollectionFolder(europe.id, to: CollectionName("Europa"))
+    try catalog.moveSmartCollection(printed.id, toFolder: europe.id)
+    let moved = CollectionFolder(id: europe.id, parentID: work.id, name: try CollectionName("Europa"))
+    let tree = try catalog.collectionTree()
+    #expect(Set(tree.folders) == [trips, moved, work])
+    #expect(tree.collections.map(\.folderID) == [europe.id, europe.id])
+    #expect(try catalog.smartCollection(id: italy.id) == italy)
+    #expect(try catalog.smartCollection(id: printed.id).rules == printed.rules)
+
+    // Another name or other rules leave a collection in its folder.
+    try catalog.renameSmartCollection(printed.id, to: CollectionName("Printed"))
+    try catalog.setRules(RuleTree(.noKeyword), ofSmartCollection: printed.id)
+    #expect(try catalog.smartCollection(id: printed.id).folderID == europe.id)
+
+    // Back to the top level.
+    try catalog.moveSmartCollection(italy.id, toFolder: nil)
+    try catalog.moveCollectionFolder(europe.id, toFolder: nil)
+    #expect(try catalog.smartCollection(id: italy.id).folderID == nil)
+    #expect(try catalog.collectionTree().folder(id: europe.id).parentID == nil)
+}
+
+/// Collections and folders share their names, at the top level and in a folder.
+@Test(arguments: CatalogKind.allCases, [false, true])
+func aNameIsTakenOnlyOnceInAFolder(kind: CatalogKind, isNested: Bool) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let place = isNested ? try library.folder("Place").id : nil
+    let elsewhere = try library.folder("Elsewhere").id
+    let cafe = try library.collection("Café", in: place)
+    let work = try library.folder("Work", in: place)
+    let otherFolder = try library.folder("Other", in: place), otherCollection = try library.collection("Another", in: place)
+
+    for (taken, by) in [("CAFE\u{301}", CollectionEntry.collection(cafe.reference)), (" wo\u{200B}rk", .folder(work))] {
+        let error = CatalogError.collectionNameTaken(by: by)
+        let name = try CollectionName(taken)
+        try library.expectRefused(error) { _ = try library.folder(taken, in: place) }
+        try library.expectRefused(error) { _ = try library.collection(taken, in: place) }
+        try library.expectRefused(error) { try catalog.renameCollectionFolder(otherFolder.id, to: name) }
+        try library.expectRefused(error) { try catalog.renameSmartCollection(otherCollection.id, to: name) }
+        // In another folder, the name is free until the two would come together.
+        let folder = try library.folder(taken, in: elsewhere)
+        try library.expectRefused(error) { try catalog.moveCollectionFolder(folder.id, toFolder: place) }
+        try library.delete(folder)
+        let collection = try library.collection(taken, in: elsewhere)
+        try library.expectRefused(error) { try catalog.moveSmartCollection(collection.id, toFolder: place) }
+        try catalog.deleteSmartCollection(collection.id)
+    }
+
+    // An accent makes another name, and each can have another spelling of its own.
+    _ = try library.collection("Cafe", in: place)
+    try catalog.renameSmartCollection(cafe.id, to: CollectionName("CAFÉ"))
+    try catalog.renameCollectionFolder(work.id, to: CollectionName("WORK"))
+    #expect(try catalog.collectionTree().folder(id: work.id).name?.text == "WORK")
+    // Moving something to where it is changes nothing.
+    let before = try library.state()
+    try catalog.moveSmartCollection(cafe.id, toFolder: place)
+    try catalog.moveCollectionFolder(work.id, toFolder: place)
+    #expect(try library.state() == before)
+    // A name is free again once it is gone.
+    try catalog.renameSmartCollection(cafe.id, to: CollectionName("Bar"))
+    try library.delete(work)
+    _ = try library.collection("work", in: place)
+    _ = try library.folder("café", in: place)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aCollectionFolderCannotGetIntoItself(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let trips = try library.folder("Trips")
+    let europe = try library.folder("Europe", in: trips.id)
+    let italy = try library.folder("Italy", in: europe.id)
+    for target in [trips, europe, italy] {
+        try library.expectRefused(.collectionFolderInsideItself(trips.id)) {
+            try library.catalog.moveCollectionFolder(trips.id, toFolder: target.id)
+        }
+    }
+    // The other way around, they can change places.
+    try library.catalog.moveCollectionFolder(italy.id, toFolder: nil)
+    try library.catalog.moveCollectionFolder(trips.id, toFolder: italy.id)
+    #expect(try library.catalog.collectionTree().folder(id: trips.id).parentID == italy.id)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func whatIsGoneCannotBeMovedOrChanged(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let gone = try library.folder("Gone"), trips = try library.folder("Trips"), red = try library.collection("Red")
+    try library.delete(gone)
+    let name = try CollectionName("New")
+    let size = CollectionFolderDeletionSize(folderCount: 1, collectionCount: 0)
+    for change in [
+        { _ = try library.folder("New", in: gone.id) }, { _ = try library.collection("New", in: gone.id) },
+        { try catalog.renameCollectionFolder(gone.id, to: name) },
+        { try catalog.moveCollectionFolder(gone.id, toFolder: nil) },
+        { try catalog.moveCollectionFolder(trips.id, toFolder: gone.id) },
+        { try catalog.moveSmartCollection(red.id, toFolder: gone.id) },
+        { try catalog.deleteCollectionFolder(gone.id, expecting: size) },
+    ] as [() throws -> Void] {
+        try library.expectRefused(.collectionFolderNotFound(gone.id), change)
+    }
+    try library.expectRefused(.smartCollectionNotFound(99)) { try catalog.moveSmartCollection(99, toFolder: trips.id) }
+    // Its ID is never used again.
+    #expect(try library.folder("Gone").id > trips.id)
+}
+
+/// The chain goes in and out of nested folders, so neither the folders nor the IDs give an
+/// order in which SQLite would let them go.
+@Test(arguments: CatalogKind.allCases)
+func deletingACollectionFolderDeletesCollectionsThatUseEachOther(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let trips = try library.folder("Trips")
+    let europe = try library.folder("Europe", in: trips.id)
+    let italy = try library.folder("Italy", in: europe.id)
+    let outside = try library.collection("Outside")
+    let last = try library.collection("1", .collection(outside.id), in: italy.id)
+    let third = try library.collection("2", in: trips.id)
+    let second = try library.collection("3", .not(.collection(last.id)), in: europe.id)
+    let first = try library.collection("4", .any([.collection(third.id), .collection(last.id)]), in: italy.id)
+    // An older one uses a newer one.
+    try catalog.setRules(RuleTree(.collection(second.id)), ofSmartCollection: third.id)
+    #expect(first.id > third.id)
+
+    let size = try catalog.collectionTree().deletionSize(of: trips.id)
+    #expect(size == CollectionFolderDeletionSize(folderCount: 3, collectionCount: 4))
+    try catalog.deleteCollectionFolder(trips.id, expecting: size)
+    #expect(try catalog.collectionTree() == CollectionTree(folders: [], collections: [outside.reference]))
+    #expect(try catalog.smartCollection(id: outside.id) == outside)
+    try catalog.deleteSmartCollection(outside.id)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aCollectionFolderThatChangedIsNotDeleted(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let trips = try library.folder("Trips"), europe = try library.folder("Europe", in: trips.id)
+    _ = try library.collection("Red", in: europe.id)
+    let shown = try catalog.collectionTree().deletionSize(of: trips.id)
+
+    let new = try library.collection("New", in: europe.id)
+    try library.expectRefused(.collectionFolderChanged(CollectionFolderDeletionSize(folderCount: 2, collectionCount: 2))) {
+        try catalog.deleteCollectionFolder(trips.id, expecting: shown)
+    }
+    try catalog.moveSmartCollection(new.id, toFolder: nil)
+    let inner = try library.folder("Inner", in: europe.id)
+    try library.expectRefused(.collectionFolderChanged(CollectionFolderDeletionSize(folderCount: 3, collectionCount: 1))) {
+        try catalog.deleteCollectionFolder(trips.id, expecting: shown)
+    }
+    try catalog.moveCollectionFolder(inner.id, toFolder: nil)
+    try catalog.deleteCollectionFolder(trips.id, expecting: shown)
+    #expect(try catalog.collectionTree() == CollectionTree(
+        folders: [catalog.collectionTree().folder(id: inner.id)], collections: [catalog.collectionTree().collection(id: new.id)]))
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aCollectionFolderIsNotDeletedWhileOneInsideIsUsedOutside(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let trips = try library.folder("Trips"), europe = try library.folder("Europe", in: trips.id)
+    let printed = try library.collection("Already printed", in: europe.id)
+    let beside = try library.collection("Beside", .collection(printed.id), in: trips.id)
+    let other = try library.folder("Other")
+    let italy = try library.collection("Italy", .not(.collection(printed.id)), in: other.id)
+    let france = try library.collection("France", .any([.collection(beside.id), .collection(printed.id)]))
+    // This one uses it only through another one outside.
+    _ = try library.collection("World", .collection(italy.id))
+
+    try library.expectRefused(.smartCollectionInUse(by: [italy.reference, france.reference])) { try library.delete(trips) }
+    // For the folder inside, the one around it is outside too.
+    try library.expectRefused(.smartCollectionInUse(by: [beside, italy, france].map(\.reference))) { try library.delete(europe) }
+
+    try catalog.setRules(RuleTree(library.red), ofSmartCollection: italy.id)
+    try catalog.setRules(RuleTree(library.red), ofSmartCollection: france.id)
+    try library.delete(trips)
+    #expect(try catalog.collectionTree().folders == [other])
+}
+
+/// Both catalogs do the same random changes. The rules are checked again here in the simplest
+/// way, because both use the same ones from the domain. `storageFailure` would mean that
+/// SQLite refuses something else than the domain does.
+@Test func randomChangesKeepNamesAndPlacesSound() throws {
+    var done = 0, taken = 0, inside = 0, inUse = 0, deleted = 0
+    for seed in 0..<40 as Range<UInt64> {
+        var random = SplitMix64(seed: seed)
+        let libraries = try CatalogKind.allCases.map(Library.init)
+        for _ in 0..<60 {
+            let tree = try libraries[0].catalog.collectionTree()
+            let folder = tree.folders.randomElement(using: &random)?.id, collection = tree.collections.randomElement(using: &random)?.id
+            let place = Int.random(in: 0..<4, using: &random) == 0 ? nil : tree.folders.randomElement(using: &random)?.id
+            let name = try CollectionName(["Rome", "ROME", "Café", "café", "Cafe", "Red"].randomElement(using: &random) ?? "")
+            let rule = collection.map { Bool.random(using: &random) ? CollectionRule.collection($0) : .noKeyword } ?? .noKeyword
+            let choice = Int.random(in: 0..<9, using: &random)
+            let errors = try libraries.map { library -> CatalogError? in
+                let catalog = library.catalog
+                do {
+                    switch (choice, folder, collection) {
+                    case (0...1, _, _): _ = try catalog.createCollectionFolder(named: name, inFolder: place)
+                    case (2...3, _, _): _ = try catalog.createSmartCollection(named: name, rules: RuleTree(rule), inFolder: place)
+                    case (4, let folder?, _): try catalog.renameCollectionFolder(folder, to: name)
+                    case (5, _, let collection?): try catalog.renameSmartCollection(collection, to: name)
+                    case (6, let folder?, _): try catalog.moveCollectionFolder(folder, toFolder: place)
+                    case (7, _, let collection?): try catalog.moveSmartCollection(collection, toFolder: place)
+                    case (8, let folder?, _):
+                        try catalog.deleteCollectionFolder(folder, expecting: tree.deletionSize(of: folder))
+                    default: break
+                    }
+                    return nil
+                } catch let error as CatalogError {
+                    return error
+                }
+            }
+            #expect(errors[0] == errors[1])
+            switch errors[1] {
+            case nil: done += 1; if choice == 8 { deleted += 1 }
+            case .collectionNameTaken: taken += 1
+            case .collectionFolderInsideItself: inside += 1
+            case .smartCollectionInUse: inUse += 1
+            case let error?: Issue.record("\(error)")
+            }
+            let after = try libraries.map { try $0.state() }
+            try #require(after[0].collections == after[1].collections)
+            try #require(Set(after[0].tree.folders) == Set(after[1].tree.folders))
+            let places = after[1].tree.folders.map { "\($0.parentID ?? 0) \($0.name?.text.lowercased() ?? "")" }
+                + after[1].tree.collections.map { "\($0.folderID ?? 0) \($0.name?.text.lowercased() ?? "")" }
+            #expect(Set(places).count == places.count, "\(places)")
+        }
+    }
+    #expect(done > 800 && taken > 200 && inside > 20 && inUse > 10 && deleted > 50, "\(done), \(taken), \(inside), \(inUse), \(deleted)")
+}

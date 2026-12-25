@@ -43,6 +43,65 @@ Feature: Smart collections
       Then all of them are there, and that one has no name
       And giving it a new name makes it work again
 
+  Rule: Collection folders keep my smart collections in order
+
+    @domain @services @persistence
+    Scenario: Folders inside each other
+      Given a collection folder "Trips" with the collection folder "Europe" in it
+      When I save the smart collection "Italy" in "Europe"
+      Then "Italy" is in "Europe", which is in "Trips"
+      And moving or renaming "Europe" takes everything in it along, and changes no rule
+
+    @domain @services @persistence
+    Scenario Outline: A name that is taken
+      Given a collection folder with the <kind> "Café" in it
+      When I save, rename or move another collection or folder so that it would be called "<name>" there
+      Then it is refused, and nothing has changed
+      And I read that the <kind> "Café" has the name
+
+      Examples:
+        | kind              | name  |
+        | smart collection  | CAFÉ  |
+        | collection folder | café  |
+
+    @domain @services
+    Scenario: The same name in another place
+      Given the smart collection "Italy" in a collection folder
+      When I save another "Italy" in another folder, and one at the top level
+      Then all three are there
+
+    @domain @services @persistence
+    Scenario: A folder can't get into itself
+      Given a collection folder "Trips" with "Europe" in it, and "Italy" in that one
+      When I move "Trips" into itself, into "Europe" or into "Italy"
+      Then it is refused, and nothing has changed
+
+    @domain @services @persistence
+    Scenario: Deleting a collection folder with everything in it
+      Given a collection folder with other folders in it, and smart collections that use each other
+      When I delete it, after I read how many folders and smart collections that deletes
+      Then all of them are gone, and no photo is
+
+    @domain @services
+    Scenario: The folder changed while I was asked
+      Given I read how much deleting a collection folder deletes
+      When there is more or less in it by the time I agree
+      Then nothing is deleted, and I read the new numbers
+
+    @domain @services
+    Scenario: A smart collection outside uses one inside
+      Given "Italy" leaves out what is in "Already printed", which is in a collection folder
+      When I delete that folder or the one around it
+      Then it is refused, and I read that "Italy" uses something in it
+      And nothing is deleted
+
+    @domain @persistence
+    Scenario: Updating a catalog that has equal names
+      Given a catalog of the release before with the smart collections "Rome", "rome" and "Rome 2"
+      When I open it with this version
+      Then all are at the top level with their rules, and those that use each other still do
+      And only the second one has a new name, "rome 3"
+
   Rule: No smart collection uses itself
 
     @domain @services @persistence

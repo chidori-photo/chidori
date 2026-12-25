@@ -59,7 +59,7 @@ public enum CatalogError: Error, Equatable, Sendable {
     /// The moves of one step name a keyword twice, or come without a keyword or photos to
     /// give it to.
     case invalidKeywordMoves
-    /// Nothing visible is left of the name of a collection.
+    /// Nothing visible is left of the name of a collection or a collection folder.
     case invalidCollectionName
     /// The rules of a smart collection have an empty group, too many levels or too many rules.
     case invalidRuleTree
@@ -68,8 +68,20 @@ public enum CatalogError: Error, Equatable, Sendable {
     /// With these rules, the first of these smart collections would use itself. Each one
     /// uses the next, and the last one uses the first.
     case smartCollectionLoop([CollectionReference])
-    /// The rules of these smart collections name the one to delete.
+    /// The rules of these smart collections name the one to delete, or one that is in the
+    /// collection folder to delete.
     case smartCollectionInUse(by: [CollectionReference])
+    /// No collection folder with this catalog ID exists.
+    case collectionFolderNotFound(Int64)
+    /// This other collection or folder in the same collection folder already has the name.
+    case collectionNameTaken(by: CollectionEntry)
+    /// The collection folder with this ID would be inside itself, directly or through others.
+    case collectionFolderInsideItself(Int64)
+    /// Something changed in the collection folder since the user was asked about deleting it.
+    /// This is how much it would delete now.
+    case collectionFolderChanged(CollectionFolderDeletionSize)
+    /// Collection folders contain each other, share an ID or are inside one that isn't there.
+    case invalidCollectionTree
     /// This version can't read the rules or the name of a smart collection: a newer one
     /// saved them, or they are damaged.
     case unreadableSmartCollection(CollectionReference)

@@ -16,7 +16,9 @@ extension CatalogDatabase: SmartCollectionCatalog {
         try readSmartCollections { try Self.fetchSmartCollection($0, id: id) }
     }
 
-    public func createSmartCollection(named name: CollectionName, rules: RuleTree) throws -> SmartCollection {
+    public func createSmartCollection(
+        named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
+    ) throws -> SmartCollection {
         try writeSmartCollections { db in
             // Nothing can use a collection that isn't there yet, so there is no loop.
             try Self.requireTargets(db, of: rules)
@@ -26,6 +28,22 @@ extension CatalogDatabase: SmartCollectionCatalog {
             return SmartCollection(id: db.lastInsertedRowID, name: name, rules: rules)
         }
     }
+
+    public func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws { throw CatalogError.storageFailure }
+
+    public func createCollectionFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionFolder {
+        throw CatalogError.storageFailure
+    }
+
+    public func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws { throw CatalogError.storageFailure }
+
+    public func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws { throw CatalogError.storageFailure }
+
+    public func deleteCollectionFolder(_ id: Int64, expecting size: CollectionFolderDeletionSize) throws {
+        throw CatalogError.storageFailure
+    }
+
+    public func collectionTree() throws -> CollectionTree { throw CatalogError.storageFailure }
 
     public func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {
         try writeSmartCollections { db in
