@@ -9,7 +9,7 @@ import ChidoriServices
 
 /// A view as macOS draws it, in a window that is never shown.
 @MainActor
-private final class DrawnView {
+final class DrawnView {
     private let window: NSWindow
     private let host: NSView
     private let bitmap: NSBitmapImageRep
@@ -78,6 +78,68 @@ private final class DrawnView {
         return found
     }
 
+    /// Where the panel has what VoiceOver reads with this name, or with one that begins like
+    /// that, in the points of the picture.
+    func frameInPanel(_ name: String) throws -> NSRect {
+        func find(_ element: NSObject, _ fits: @escaping (String) -> Bool) -> NSRect? {
+            guard element.responds(to: Selector(("accessibilityRole"))) else { return nil }
+            if !(element is NSView), ["accessibilityLabel", "accessibilityValue"].contains(where: {
+                (element.value(forKey: $0) as? String).map { fits($0) } == true
+            }), let frame = element.value(forKey: "accessibilityFrame") as? NSRect {
+                return host.convert(window.convertFromScreen(frame), from: nil)
+            }
+            return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap { find($0, fits) }.first
+        }
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let views = all(host)
+        let frame = views.lazy.compactMap { find($0) { $0 == name } }.first
+            ?? views.lazy.compactMap { find($0) { $0.hasPrefix(name) } }.first
+        return try #require(frame, "\(name)")
+    }
+
+    /// The most frequent color in a part of the view, which is the background.
+    func background(in frame: NSRect) -> CellPicture.Pixel? {
+        var counts: [CellPicture.Pixel: Int] = [:]
+        forEachPixel(in: frame) { color, _, _ in counts[color, default: 0] += 1 }
+        return counts.max { $0.value < $1.value }?.key
+    }
+
+    /// Where the text in a part of the view begins, and how many of its pixels are text.
+    func text(in frame: NSRect) -> (start: Double, pixels: Int) {
+        guard let background = background(in: frame) else { return (0, 0) }
+        var (start, pixels) = (Double.infinity, 0)
+        forEachPixel(in: frame) { color, x, _ in
+            if color.contrast(to: background) >= 3 {
+                start = min(start, x)
+                pixels += 1
+            }
+        }
+        return (start, pixels)
+    }
+
+    /// The height at which something has a color and not only a tone of gray.
+    func coloredHeights() -> [Double] {
+        var heights: [Double] = []
+        forEachPixel(in: host.bounds) { color, _, y in
+            if color.saturation > 0.4 { heights.append(y) }
+        }
+        return heights
+    }
+
+    private func forEachPixel(in frame: NSRect, _ body: (CellPicture.Pixel, _ x: Double, _ y: Double) -> Void) {
+        let scale = Double(bitmap.pixelsWide) / host.bounds.width
+        let area = frame.intersection(host.bounds)
+        for y in Int(area.minY * scale)..<Int(area.maxY * scale) {
+            for x in Int(area.minX * scale)..<Int(area.maxX * scale) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                func byte(_ part: CGFloat) -> UInt8 { UInt8((min(max(part, 0), 1) * 255).rounded()) }
+                body(.init(
+                    red: byte(color.redComponent), green: byte(color.greenComponent), blue: byte(color.blueComponent)
+                ), Double(x) / scale, Double(y) / scale)
+            }
+        }
+    }
+
     /// The contrast of what is at the right of each row in the lists: why a folder couldn't
     /// be read, or the other spelling. The path at the left and a button at the right don't
     /// count.
@@ -101,19 +163,8 @@ private final class DrawnView {
     /// Between the most frequent color, which is the background, and the one that differs
     /// most from it. The edges of letters are paler.
     private func contrast(in frame: NSRect) -> Double {
-        let scale = Double(bitmap.pixelsWide) / host.bounds.width
-        let area = frame.intersection(host.bounds)
-        guard !area.isEmpty else { return 1 }
         var counts: [CellPicture.Pixel: Int] = [:]
-        for y in Int(area.minY * scale)..<Int(area.maxY * scale) {
-            for x in Int(area.minX * scale)..<Int(area.maxX * scale) {
-                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                func byte(_ part: CGFloat) -> UInt8 { UInt8((min(max(part, 0), 1) * 255).rounded()) }
-                counts[.init(
-                    red: byte(color.redComponent), green: byte(color.greenComponent), blue: byte(color.blueComponent)
-                ), default: 0] += 1
-            }
-        }
+        forEachPixel(in: frame) { color, _, _ in counts[color, default: 0] += 1 }
         guard let background = counts.max(by: { $0.value < $1.value })?.key else { return 1 }
         return counts.keys.map { $0.contrast(to: background) }.max() ?? 1
     }

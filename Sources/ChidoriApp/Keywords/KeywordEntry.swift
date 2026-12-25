@@ -31,6 +31,9 @@ struct KeywordSuggestions: Equatable, Sendable {
     let hiddenCount: Int
     /// The keywords that the text would create as it stands.
     let new: [KeywordOption]
+    /// The keywords with the whole name that was typed that aren't offered, because all of the
+    /// photos have them.
+    let present: [KeywordOption] = []
 
     init(for text: String, in tree: KeywordTree) {
         let found = tree.suggestions(for: text)

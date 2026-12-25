@@ -82,8 +82,54 @@ private extension LargeFolder {
 }
 
 @MainActor
+@Test func suggestionsLeaveOutWhatAllOfThePhotosHave() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
+    await model.readKeywordTree()
+    func offered(_ text: String) -> [String]? {
+        model.typeKeywords(text)
+        return model.keywordSuggestions?.options.map(\.path)
+    }
+    #expect(offered("fam") == ["Family"], "nobody knows yet what the photos have")
+    try model.select(["beach.jpg", "sunset.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    #expect(offered("fam") == [])
+    #expect(model.keywordSuggestions?.present == [], "it isn't the whole name")
+    #expect(offered("rom") == ["Italy > Rome"], "one of them lacks it")
+    #expect(offered("Boats, family") == [])
+    #expect(model.keywordSuggestions?.present.map(\.path) == ["Family"])
+    #expect(model.keywordSuggestions?.new.map(\.path) == ["Boats"])
+    #expect(model.spokenText?.text == "0 suggestions, new keyword. All of them already have “Family”")
+
+    try model.select(["beach.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    #expect(offered("rome") == ["rome"], "a second one at the top is another keyword")
+    #expect(model.keywordSuggestions?.present.map(\.path) == ["Italy > Rome"])
+    #expect(offered("Italy > Rome") == [])
+    #expect(model.keywordSuggestions?.present.map(\.path) == ["Italy > Rome"])
+    #expect(model.spokenText?.text == "0 suggestions. Already has “Italy > Rome”")
+    // The keyword for Shift-K has nothing to do with these photos.
+    model.startChoosingKeyword()
+    #expect(offered("family") == ["Family"])
+    #expect(model.keywordSuggestions?.present == [])
+}
+
+@MainActor
+@Test func whatIsLeftOutIsNotCountedAsMissing() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.createKeywords((1...10).map { "Trip \($0)" }.joined(separator: ", "))
+    try model.select(["harbor.jpg"])
+    await model.addKeywords("Trip 1, Trip 2, Trip 3")
+    await model.readKeywords(of: model.itemsForKeywords)
+    model.keywordEntry.text = "trip"
+    #expect(model.keywordSuggestions?.options.map(\.path) == ([10] + Array(4...9)).map { "Trip \($0)" })
+    #expect(model.keywordSuggestions?.hiddenCount == 0)
+}
+
+@MainActor
 @Test func voiceOverSaysWhenTheSuggestionsChange() async throws {
     let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     var said: [String?] = []
     for text in ["f", "fa", "family", "familyx", ""] {
@@ -115,6 +161,7 @@ private extension LargeFolder {
 @MainActor
 @Test func theArrowKeysStayWithinTheSuggestions() async throws {
     let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
     #expect(!model.moveInKeywordOptions(forward: true), "nothing to choose from")
     await model.readKeywords(of: model.itemsForKeywords)
     model.keywordEntry.text = "m"

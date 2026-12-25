@@ -36,8 +36,25 @@ Feature: The Keywording panel
     @ui
     Scenario: The keywords of several photos
       Given three selected photos, all with Family and one with Rome
-      Then I read that Family is on all of them and Rome on 1 of 3
-      And VoiceOver says the same
+      Then one line says that these are the keywords of 3 photos and videos
+      And beside Rome I read "1 of 3", but beside Family nothing, because all have it
+      And VoiceOver says for each on how many it is
+      But with a single photo there is neither the line nor a number
+
+    @ui
+    Scenario: I can tell the three kinds of keywords apart without reading
+      Given two photos with some keywords, and some that I used last
+      When I type a part of a name
+      Then what I am offered lies on an area of its own below the field, in another tone
+      And only the keywords that the photos have are bold
+      And headings, texts and names begin at the same left edge
+      And nothing is blue, except the row that Return acts on
+
+    @ui
+    Scenario: The answers to a question look like something to click
+      Given I am asked which keyword I mean
+      Then each answer has a shape of its own, which the question doesn't have
+      And the shape changes while the pointer is on it
 
     @ui
     Scenario: Loupe view is about one photo
@@ -91,6 +108,17 @@ Feature: The Keywording panel
       And VoiceOver reads the one I go to with the arrow keys
       When I choose one with the arrow keys and press Return
       Then the photos get that one
+
+    @ui
+    Scenario: What all of the photos have isn't offered
+      Given two selected photos, both with Family and one with Rome in Italy
+      When I type "fam"
+      Then Family isn't offered
+      When I type "Family"
+      Then I read that all of them already have it, and VoiceOver says so
+      When I type "rom"
+      Then Rome is offered, because one of them lacks it
+      But when I choose the keyword for Shift-K, Family is offered too
 
     @ui
     Scenario: Several keywords at once
