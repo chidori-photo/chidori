@@ -75,7 +75,8 @@ Feature: Catalog schema
   @persistence
   Scenario: Items for matching are found without reading all
     Given a catalog with media items
-    Then finding provisional items and items by file size each use an index
+    Then finding new photos with a fingerprint and items by file size each use an index
+    And no index holds the other new photos
 
   @persistence
   Scenario: Chosen folders can be counted without reading all folders

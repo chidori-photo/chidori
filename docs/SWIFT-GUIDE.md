@@ -396,6 +396,7 @@ Production catalog storage lives in `ChidoriPersistence/Catalog/CatalogDatabase.
 - A partial index (`CREATE UNIQUE INDEX ... WHERE is_missing = 0`) holds only some rows. Here it makes a name unique in its folder only among items that aren't missing. An upsert must repeat that condition: `ON CONFLICT (folder_id, canonical_name) WHERE is_missing = 0`.
 - `WITH RECURSIVE` walks down the folder tree: it starts with one folder and adds the subfolders of each folder it has found. `UNION` leaves out those already found, so it ends even if damaged folders contain each other; `UNION ALL` wouldn't.
 - An index with every column a query needs is a *covering* index: SQLite then never reads the table. `idx_media_items_shuffle` makes reading millions of photos for a shuffle fast. `fetchCursor` returns one row at a time, and `row[0]` reads a number from it without making an object.
+- To read a long list in steps, remember the last row instead of counting rows: `WHERE file_size = ? AND (quick_hash, id) > (?, ?) ORDER BY quick_hash, id LIMIT ?` starts right after it in the index. SQLite compares such pairs from left to right, like Swift compares tuples. `db.cachedStatement(sql:)` keeps a prepared statement for queries that run thousands of times.
 - A `+` before a column, as in `+folder_id IN (...)`, keeps SQLite from using an index for that condition.
 - SQLite normally picks the order in which it reads joined tables. `CROSS JOIN` fixes it to the written order, for example to go through items by ID and look up each one's folder.
 - Before SQLite deletes a row, it looks for rows that refer to it through a foreign key. The referenced columns always have an index, because they must be a primary key or unique. The referring columns only have one if we create it; without it, each delete reads the whole table.
@@ -483,6 +484,7 @@ Media item actions are split between off-main resolution and main-actor AppKit c
 | `Sources/ChidoriServices/Shuffle/OrderingSessions.swift` | An actor in which the newest of several overlapping requests wins |
 | `Benchmarks/KeywordBench/` | Adding, removing and counting keywords for 10,000 photos of a made-up catalog, and filtering up to 1,000,000 (`just bench-keywords`) |
 | `Benchmarks/SmartCollectionBench/` | Finding the photos of smart collections among 3,500,000 made-up ones (`just bench-smart-collections`) |
+| `Benchmarks/MoveMatchingBench/` | Matching moved files among 3,500,000 new photos, and opening a folder meanwhile (`just bench-move-matching`) |
 | `Benchmarks/ShuffleSessionBench/` | A shuffled or sorted order from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`) |
 
 ## Swift glossary

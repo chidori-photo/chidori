@@ -118,3 +118,7 @@ bench-keywords:
 # Time finding the photos of smart collections in a catalog with 3,500,000 photos (release; synthetic).
 bench-smart-collections:
     @{{slot}} --all 3600 swift run -c release --force-resolved-versions SmartCollectionBench
+
+# Time matching moved files, and opening a folder meanwhile, with 3,500,000 new photos (release; synthetic).
+bench-move-matching:
+    @{{slot}} --all 3600 swift run -c release --force-resolved-versions MoveMatchingBench
