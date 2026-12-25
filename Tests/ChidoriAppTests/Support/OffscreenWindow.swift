@@ -39,6 +39,19 @@ final class OffscreenWindow {
 
     /// Presses a button as VoiceOver does, and returns whether there is one.
     func pressButton(_ name: String) -> Bool {
+        guard let button = button(name) else {
+            return false
+        }
+        _ = button.perform(Selector(("accessibilityPerformPress")))
+        return true
+    }
+
+    /// Nil if there is no such button.
+    func isButtonEnabled(_ name: String) -> Bool? {
+        button(name)?.value(forKey: "accessibilityEnabled") as? Bool
+    }
+
+    private func button(_ name: String) -> NSObject? {
         window.layoutIfNeeded()
         func search(_ element: NSObject) -> NSObject? {
             guard element.responds(to: Selector(("accessibilityRole"))) else {
@@ -50,11 +63,7 @@ final class OffscreenWindow {
             }
             return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(search).first
         }
-        guard let button = window.contentView.flatMap(search) else {
-            return false
-        }
-        _ = button.perform(Selector(("accessibilityPerformPress")))
-        return true
+        return window.contentView.flatMap(search)
     }
 
     /// What VoiceOver finds, by role: the names of the controls, and the texts.

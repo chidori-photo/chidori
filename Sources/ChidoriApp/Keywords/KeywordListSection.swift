@@ -175,7 +175,7 @@ private struct KeywordMarkButton: View {
         KeywordRowButton(symbol: marks?.mark(of: row.keywordID).symbol) {
             model.toggleKeyword(row.keywordID)
         }
-        .disabled(marks == nil || !model.canChangePhotos)
+        .disabled(marks == nil || !model.enablesPhotoChanges)
         .help(marks?.help(for: row) ?? KeywordMarks.help(for: row))
         // SwiftUI tells VoiceOver neither the level of a row nor that it is open. The path
         // stands for the first, and the value says the second.
@@ -193,6 +193,7 @@ private struct KeywordFilterButton: View {
         KeywordRowButton(symbol: isOn ? "arrow.right.circle.fill" : "arrow.right") {
             model.filterByKeyword(row.keywordID)
         }
+        .disabled(model.hasLeftFolder)
         .imageScale(isOn ? .medium : .small)
         .help("Show only photos with \(row.path) (Option-Return)")
         .accessibilityLabel("Filter by \(row.path)")

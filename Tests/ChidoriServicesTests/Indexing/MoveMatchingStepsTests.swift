@@ -495,3 +495,32 @@ func aNewPhotoOfASizeThatIsFoundLateHoldsItUp(getsFingerprint: Bool) async throw
     #expect(try library.labels("Library/Src/place.jpg") == [nil])
     #expect(try library.labels("Library/New/copy.jpg") == [nil])
 }
+
+/// Matching reads the items in steps, and gives way before each. If the user takes back a
+/// label that prevented a match meanwhile, the catalog allows it.
+@Test func aLabelRemovedDuringMatchingNoLongerPreventsIt() async throws {
+    let library = try MoveLibrary()
+    library.nas.addFolders("Library/Src", "Library/New")
+    library.nas.addFile("Library/Src/old.jpg", content: "b")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try library.label("Library/Src/old.jpg", .red)
+    let old = try library.item("Library/Src/old.jpg")
+    library.nas.move("Library/Src/old.jpg", to: "Library/New/moved.jpg")
+    _ = try await library.rescan("Library/Src")
+    _ = try await library.rescan("Library/New", policy: .folderOpen)
+    try library.saveFingerprints("Library/New/moved.jpg")
+    try library.label("Library/New/moved.jpg", .blue)
+
+    let store = CountingStore(base: library.catalog.database)
+    store.setAfterMatchingRead { read in
+        // The only read of a single photo is that of the photos to match.
+        guard read == .items(count: 1) else { return }
+        #expect(throws: Never.self) { try library.label("Library/New/moved.jpg", nil) }
+    }
+    var rescan = ScheduledRescan()
+    try await library.indexer(reading: store, batchSize: 200).matchLeftovers(&rescan)
+
+    #expect(try library.item("Library/New/moved.jpg").id == old.id)
+    #expect(try library.labels("Library/New/moved.jpg") == [.red])
+}

@@ -90,7 +90,7 @@ struct LibraryMessages: View {
         if let progress = model.orderProgress, model.openContents != nil {
             OrderProgressView(model: model, progress: progress)
         }
-        if let contents = model.openContents {
+        if let contents = model.shownContents {
             FolderNotices(model: model, snapshot: snapshot, contents: contents)
         }
         if model.filterMayLackPhotos {
@@ -163,7 +163,7 @@ struct LibraryMessages: View {
             }
         }
         // Without an open folder, its place says so.
-        if let error = model.browserError, model.openContents != nil {
+        if let error = model.browserError, model.shownContents != nil {
             LibraryMessage(text: error.userMessage) {
                 switch error {
                 case .loadFailed:

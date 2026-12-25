@@ -213,20 +213,19 @@ extension FakeCatalog {
         if let provisional {
             guard provisional.fileSize == item.fileSize,
                   provisional.modifiedAt == item.modifiedAt,
-                  provisional.contentFingerprint == item.contentFingerprint,
-                  existing.canTakeOverLabel(of: provisional) else {
+                  provisional.contentFingerprint == item.contentFingerprint else {
                 return nil
             }
+        }
+        guard let adopted = existing.takingOver(item.withAnnotations(of: provisional)) else {
+            return nil
+        }
+        if let provisional {
             items.removeValue(forKey: provisional.id)
             let handedOver = keywords.removeValue(forKey: provisional.id) ?? []
             if !handedOver.isEmpty { keywords[item.id, default: []].formUnion(handedOver) }
             matches.add(toItem: item.id, label: provisional.colorLabel, keywordIDs: Array(handedOver))
         }
-        let adopted = try existing.withFile(
-            of: item,
-            label: existing.colorLabel ?? provisional?.colorLabel,
-            hasKeywords: !(keywords[item.id] ?? []).isEmpty
-        )
         items[item.id] = adopted
         return adopted
     }
@@ -285,25 +284,6 @@ extension MediaItem {
             isProvisional: isProvisional,
             colorLabel: colorLabel,
             hasKeywords: hasKeywords
-        )
-    }
-
-    /// This item, present with the path and file of another one.
-    func withFile(of item: MediaItem, label: Label?, hasKeywords: Bool) throws -> MediaItem {
-        try MediaItem(
-            id: id,
-            volumeID: item.volumeID,
-            folderID: item.folderID,
-            kind: item.kind,
-            path: item.path,
-            metadata: item.metadata,
-            fileSize: item.fileSize,
-            modifiedAt: item.modifiedAt,
-            dateAdded: dateAdded,
-            contentFingerprint: item.contentFingerprint,
-            colorLabel: label,
-            hasKeywords: hasKeywords,
-            otherName: item.otherName
         )
     }
 

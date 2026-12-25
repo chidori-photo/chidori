@@ -41,7 +41,7 @@ extension AppModel {
         _ action: MediaItemBrowserAction,
         for item: MediaItem
     ) -> Bool {
-        guard !isPerformingMediaItemAction, !item.isMissing else {
+        guard !isPerformingMediaItemAction, !isLeavingFolder, !item.isMissing else {
             return false
         }
         switch action {
@@ -61,7 +61,7 @@ extension AppModel {
         _ action: MediaItemBrowserAction,
         forItemID: Int64? = nil
     ) async {
-        guard !isPerformingMediaItemAction, let environment else {
+        guard !isPerformingMediaItemAction, !isLeavingFolder, let environment else {
             return
         }
         guard let itemID = forItemID ?? selectedItemID else {
