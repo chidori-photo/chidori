@@ -156,6 +156,14 @@ Feature: Loupe view
         | needs more memory than there is    |
 
     @ui
+    Scenario: Neither the photo nor its thumbnail can be shown
+      Given a photo and a video without thumbnails
+      When the photo is still being loaded
+      Then I see the symbol for loading
+      When it turns out to be damaged, and no thumbnail can be made of either
+      Then I see the symbol for that in Loupe view, and not the one for loading
+
+    @ui
     Scenario: Trying again
       Given a photo took too long, or there wasn't enough memory for it
       When I choose Try Again

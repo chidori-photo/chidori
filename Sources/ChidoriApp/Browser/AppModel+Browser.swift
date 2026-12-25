@@ -95,6 +95,8 @@ extension AppModel {
     /// Brings a folder up to date that has just opened.
     func finishOpening(using environment: AppEnvironment) async {
         browserError = nil
+        // At launch, this may be the first folder that could be read.
+        await finishLaunch(using: environment)
         if let folder = folderContents?.folder, folder.indexState == .indexed {
             await rescanFolderOnOpen(folder.id, using: environment)
         }
@@ -132,6 +134,9 @@ extension AppModel {
     /// the same load selects its folder. The returned value says whether that
     /// folder was found; it is `.unknown` when the load failed or was dropped.
     /// `@discardableResult` lets every other caller ignore it.
+    ///
+    /// If that folder couldn't be read, later loads look for it too, as long as no
+    /// folder is selected (`finishLaunch`).
     @discardableResult
     func loadLibrary(
         using environment: AppEnvironment,
@@ -143,6 +148,7 @@ extension AppModel {
     ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
         let generation = loadGeneration
+        let savedState = savedState ?? (selectedFolderID == nil ? unfinishedLaunch?.savedState : nil)
         let savedFolder = await runLoad(
             generation, using: environment, refreshing: refresh, clearBrowserError: clearBrowserError,
             restoring: savedState, isProgressPoll: isProgressPoll, isVolumeCheck: isVolumeCheck)
@@ -238,6 +244,9 @@ extension AppModel {
             noteVolume(workspace.snapshot.volumeStatus?.availability, isAnswer: isVolumeCheck)
             pendingRefresh = []
             currentSnapshot = workspace.snapshot
+            if savedState != nil, workspace.folderList != nil {
+                unfinishedLaunch?.savedFolder = workspace.savedFolder
+            }
             libraryState = workspace.snapshot.rootFolder == nil
                 ? .noRootFolder
                 : .ready(workspace.snapshot)

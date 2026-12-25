@@ -627,6 +627,65 @@ extension WindowTests {
         #expect(try !app.texts().contains(message))
     }
 
+    @Test func withoutPhotoAndThumbnailTheSymbolSaysThatItFailed() async throws {
+        let loader = NumberedPhotoLoader()
+        loader.fail("beach.jpg", with: .damaged)
+        let gate = AppTestGate()
+        defer { gate.open() }
+        loader.block(with: gate)
+        let model = try makeLoupeModel(loader)
+        let contents = try #require(model.folderContents)
+        func id(_ name: String) throws -> Int64 {
+            try #require(contents.snapshot.itemIDs.first { contents.loadedItems[$0]?.displayName == name })
+        }
+        let (photo, video) = (try id("beach.jpg"), try id("clip.mkv"))
+        model.thumbnailStates[photo] = .loading
+        model.thumbnailStates[video] = .loading
+        model.selectItem(photo)
+        model.loupe = LoupeState()
+        // Loupe view alone, because only the window server can draw a window with glass.
+        let size = NSSize(width: 400, height: 300)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: LoupeView(model: model, contents: contents)
+            .frame(width: size.width, height: size.height)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        window.contentView = host
+
+        /// The middle of Loupe view while the thumbnail of the item has this state.
+        func symbol(of id: Int64, _ state: ThumbnailState) async throws -> Data {
+            model.selectItem(id)
+            model.thumbnailStates[id] = state
+            for _ in 0..<5 {
+                window.layoutIfNeeded()
+                await waitUntilMainThreadIsIdle()
+            }
+            let middle = NSRect(x: 160, y: 100, width: 80, height: 100)
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: middle))
+            host.cacheDisplay(in: middle, to: bitmap)
+            #expect(model.thumbnailStates[id] == state)
+            return try #require(bitmap.representation(using: .png, properties: [:]))
+        }
+        let loadingPhoto = try await symbol(of: photo, .loading)
+        await waitUntil { loader.reads.contains("beach.jpg") }
+        #expect(try await symbol(of: photo, .unavailable) == loadingPhoto, "the photo itself can still come")
+
+        gate.open()
+        await waitUntil { model.loupe?.failedItem?.id == photo }
+        // The line below the photo that says why moves the symbol a little.
+        let withoutPhoto = try await symbol(of: photo, .loading)
+        #expect(try await symbol(of: photo, .unavailable) != withoutPhoto)
+        #expect(try await symbol(of: photo, .loading) == withoutPhoto, "the same picture each time")
+
+        // A video is never loaded itself.
+        let loadingVideo = try await symbol(of: video, .loading)
+        #expect(loadingVideo != loadingPhoto)
+        await waitUntil { model.loupe?.failedItem?.id == video }
+        #expect(try await symbol(of: video, .unavailable) != loadingVideo)
+    }
+
     @Test(arguments: [LargePhotoError.tooSlow, .noMemory])
     func tryingAgainLoadsThePhoto(after error: LargePhotoError) async throws {
         let loader = NumberedPhotoLoader()

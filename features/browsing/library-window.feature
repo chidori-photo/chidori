@@ -88,7 +88,7 @@ Feature: The library window
     Scenario Outline: One symbol moves while something runs
       When chidori is <working>
       Then the symbol of the details in the toolbar moves, and nothing else that shows this work
-      But if Reduce Motion is on in System Settings, or I turn it on, a still symbol takes its place
+      But if Reduce Motion is on in System Settings, or I turn it on, the symbol stays as it is without work
       And the toolbar stays as wide as it was
 
       Examples:
