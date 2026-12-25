@@ -272,16 +272,24 @@ private func waitUntilEnded(_ pid: pid_t) {
     // MARK: - Nothing is left behind
 
     /// Stands for a process that waits for a stalled NAS: macOS can't end it
-    /// yet, not even with SIGKILL.
+    /// yet, not even with SIGKILL. Only its own thread may wait for it.
     @Test func threadStaysBlockedByAProcessThatCannotBeEndedYet() async throws {
         let pid = Box<pid_t>()
         let isKilled = Box<Bool>()
+        let isBlocked = Box<Bool>()
         let hooks = ProcessHooks(
             didLaunch: { pid.value = $0 },
-            kill: { if $1 == SIGKILL { isKilled.value = true } }
+            kill: { if $1 == SIGKILL { isKilled.value = true } },
+            waitUntilEnded: {
+                isBlocked.value = true
+                waitUntilEnded($0)
+            }
         )
         let result = runShellOnAThread("exec sleep 60", timeoutSeconds: 0.1, hooks: hooks)
-        #expect(await waitUntil { isKilled.value != nil })
+        #expect(await waitUntil { isBlocked.value != nil })
+        #expect(isKilled.value != nil)
+        // Would wait until the first one has ended if the thread blocked others too.
+        #expect(try runShell("exit 0").exitCode == 0)
         let child = try #require(pid.value)
         #expect(exists(child))
         #expect(result.value == nil)
@@ -314,6 +322,56 @@ private func waitUntilEnded(_ pid: pid_t) {
             )
         }
         #expect(try openFileCount() < before + 100)
+    }
+
+    // MARK: - Quitting
+
+    /// macOS doesn't end the processes of an app that quits. The test runs in a
+    /// process of its own, which quits as AppKit does: with `exit`.
+    @Test func quittingEndsTheRunningProcesses() async throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chidori-quit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        await #expect(processExitsWith: .success) { [path = file.path as String] in
+            let pid = Box<pid_t>()
+            let hooks = ProcessHooks(didLaunch: { pid.value = $0 })
+            _ = runShellOnAThread("exec sleep 60", timeoutSeconds: 50, hooks: hooks)
+            #expect(await waitUntil { pid.value != nil })
+            try String(try #require(pid.value)).write(toFile: path, atomically: true, encoding: .utf8)
+            exit(EXIT_SUCCESS)
+        }
+
+        let child = try #require(pid_t(try String(contentsOf: file, encoding: .utf8)))
+        #expect(await waitUntil { !exists(child) })
+    }
+
+    /// Threads go on for a moment while chidori quits. A video must not look
+    /// damaged then, only because its process was ended.
+    @Test func processEndedByQuittingCountsAsCanceled() async throws {
+        await #expect(processExitsWith: .success) {
+            let pid = Box<pid_t>()
+            let hooks = ProcessHooks(didLaunch: { pid.value = $0 })
+            let result = runShellOnAThread("exec sleep 60", timeoutSeconds: 50, hooks: hooks)
+            #expect(await waitUntil { pid.value != nil })
+            let process = try #require(pid.value)
+            #expect(RunningProcesses.shared.endAll() == [process])
+            #expect(await waitUntil { result.value != nil })
+            #expect(throws: ProcessRunnerError.cancelled) { try result.value?.get() }
+
+            // Nor does a new one start, which nobody would end.
+            pid.value = nil
+            #expect(throws: ProcessRunnerError.cancelled) { try runShell("exit 0", hooks: hooks) }
+            #expect(pid.value == nil)
+        }
+    }
+
+    /// Its ID may belong to a process of another app by now.
+    @Test func quittingLeavesProcessesAloneThatEndedBefore() async {
+        await #expect(processExitsWith: .success) {
+            _ = try runShell("exit 0")
+            #expect(RunningProcesses.shared.endAll().isEmpty)
+        }
     }
 
     // MARK: - Starting and ending

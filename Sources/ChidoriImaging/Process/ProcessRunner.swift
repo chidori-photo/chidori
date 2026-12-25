@@ -60,12 +60,19 @@ struct ProcessHooks: Sendable {
     var didLaunch: @Sendable (pid_t) -> Void = { _ in }
     var kill: @Sendable (pid_t, Int32) -> Void = { _ = Darwin.kill($0, $1) }
     var read: @Sendable (Int32, UnsafeMutableRawPointer, Int) -> Int = { Darwin.read($0, $1, $2) }
+    /// Blocks until the process has ended. WNOWAIT leaves it a zombie, which still
+    /// has its ID.
+    var waitUntilEnded: @Sendable (pid_t) -> Void = {
+        var info = siginfo_t()
+        while waitid(P_PID, id_t($0), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
+    }
 }
 
 /// Lets any thread cancel a process at any time, even before it starts.
 ///
-/// It only wakes the thread that waits for the process. That thread alone sends
-/// signals, so none can reach another process that got the same ID later.
+/// It only wakes the thread that waits for the process. While chidori runs, that
+/// thread alone sends signals, so none can reach another process that got the
+/// same ID later. Quitting is the exception (`RunningProcesses`).
 ///
 /// `@unchecked Sendable` tells the compiler that `lock` protects the state.
 final class ProcessCancellation: @unchecked Sendable {
@@ -86,6 +93,71 @@ final class ProcessCancellation: @unchecked Sendable {
     /// in `isCancelled`.
     fileprivate func connect(to events: EventQueue) {
         lock.withLock { self.events = events }
+    }
+}
+
+/// All processes that were started and haven't ended. macOS would let them go on
+/// after chidori has quit, so quitting ends them.
+///
+/// Quitting doesn't wait for the threads that run them, so it sends the signals
+/// itself. macOS can't give a process's ID to another one before `waitpid` was
+/// called for it. That and forgetting the ID happen together, under `lock`, so
+/// every ID in `processes` still stands for the process that was started.
+///
+/// `@unchecked Sendable` tells the compiler that `lock` protects the state.
+final class RunningProcesses: @unchecked Sendable {
+    static let shared = RunningProcesses()
+
+    private let lock = NSLock()
+    private var processes: Set<pid_t> = []
+    private var ended = false
+
+    private init() {
+        // `exit` calls this function, and AppKit calls `exit` when the user quits.
+        atexit { RunningProcesses.shared.endAll() }
+    }
+
+    /// Whether chidori quits. A process that ends now may have been ended by that,
+    /// so its result says nothing about the file it read.
+    var areEnded: Bool { lock.withLock { ended } }
+
+    /// Starts a process with `launch`, unless chidori quits.
+    fileprivate func start(
+        _ launch: () throws(ProcessRunnerError) -> pid_t
+    ) throws(ProcessRunnerError) -> pid_t {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !ended else {
+            throw .cancelled
+        }
+        let process = try launch()
+        processes.insert(process)
+        return process
+    }
+
+    /// Forgets a process that has ended, like macOS, and returns its status. It must
+    /// have ended: this would block all others until it has, and quitting too.
+    fileprivate func remove(_ process: pid_t) -> Int32 {
+        lock.withLock {
+            var status: Int32 = 0
+            while waitpid(process, &status, 0) == -1, errno == EINTR {}
+            processes.remove(process)
+            return status
+        }
+    }
+
+    /// Ends every process for good, and returns their IDs. The tools only read, so
+    /// SIGKILL does no harm, and nobody is left who could send it after a SIGTERM
+    /// that did nothing.
+    @discardableResult
+    func endAll() -> Set<pid_t> {
+        lock.withLock {
+            ended = true
+            for process in processes {
+                kill(process, SIGKILL)
+            }
+            return processes
+        }
     }
 }
 
@@ -127,12 +199,15 @@ private final class ChildProcess {
         guard !cancellation.isCancelled else {
             throw .cancelled
         }
-        pid = try Self.launch(
-            executablePath,
-            arguments: arguments,
-            stdout: stdout.writeEnd,
-            stderr: stderr.writeEnd
-        )
+        // The closure can't use `self`, which isn't complete yet.
+        pid = try RunningProcesses.shared.start { [stdout, stderr] () throws(ProcessRunnerError) in
+            try Self.launch(
+                executablePath,
+                arguments: arguments,
+                stdout: stdout.writeEnd,
+                stderr: stderr.writeEnd
+            )
+        }
         // The output ends when nobody holds a write end anymore.
         stdout.writeEnd.close()
         stderr.writeEnd.close()
@@ -154,7 +229,7 @@ private final class ChildProcess {
         while true {
             let now = clock.now
             if failure == nil {
-                if cancellation.isCancelled {
+                if cancellation.isCancelled || RunningProcesses.shared.areEnded {
                     stop(.cancelled)
                 } else if let exitCode, stdout.isAtEnd, stderr.isAtEnd {
                     return .success(
@@ -193,8 +268,8 @@ private final class ChildProcess {
         guard exitCode == nil else {
             return
         }
-        var status: Int32 = 0
-        while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+        hooks.waitUntilEnded(pid)
+        let status = RunningProcesses.shared.remove(pid)
         let signal = status & 0x7F
         exitCode = signal == 0 ? (status >> 8) & 0xFF : 128 + signal
     }
