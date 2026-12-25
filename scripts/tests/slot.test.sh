@@ -25,12 +25,37 @@ until_true() {
 }
 running() { [[ "$(find "$work" -name 'run.*' | wc -l)" -eq $1 ]]; }
 is_gone() { ! kill -0 "$1" 2>/dev/null; }
+runs() { [[ -e "$work/run.$1" ]]; }
+says_it_waits() { grep -qs "Waiting for a build slot" "$work/says.$1"; }
+runs_or_waits() { runs "$1" || says_it_waits "$1"; }
+waits() { says_it_waits "$1" && ! runs "$1"; }
+# begin NAME [--all] — starts a job and returns once it runs, or has looked for
+# a slot and waits.
+begin() {
+  local name=$1
+  shift
+  bash "$root/scripts/slot.sh" "$@" 60 "$work/job" "$name" 2>"$work/says.$name" &
+  echo $! > "$work/pid.$name"
+  until_true runs_or_waits "$name"
+}
+# end NAME — ends one job and returns once its slot is free.
+end() { touch "$work/end.$1"; wait "$(cat "$work/pid.$1")"; }
+queue_is_free() {
+  if [[ -x /usr/bin/lockf ]]; then
+    /usr/bin/lockf -s -t 0 14
+  else
+    flock -n 14
+  fi 14>"$work/slots/queue"
+}
 
-# job NAME — runs until $WORK/go exists.
+# job NAME — runs until $WORK/go or $WORK/end.NAME exists, and notes how many
+# run at once.
 cat > "$work/job" <<'SH'
 #!/usr/bin/env bash
 touch "$WORK/run.$1"
-while [[ ! -e "$WORK/go" ]]; do sleep 0.05; done
+all=("$WORK"/run.*)
+echo "${#all[@]}" >> "$WORK/counts"
+while [[ ! -e "$WORK/go" && ! -e "$WORK/end.$1" ]]; do sleep 0.05; done
 rm "$WORK/run.$1"
 echo "$1" >> "$WORK/done"
 SH
@@ -42,7 +67,9 @@ echo $! > "$WORK/child"
 wait
 SH
 chmod +x "$work/job" "$work/parent"
-reset() { rm -f "$work"/run.* "$work/go" "$work/done" "$work/child"; }
+reset() {
+  rm -f "$work"/{run,end,says,pid}.* "$work/go" "$work/done" "$work/child"
+}
 
 for i in 1 2 3 4 5; do slot 60 "$work/job" "$i" & done
 check "three commands run" until_true running 3
@@ -69,6 +96,42 @@ sleep 1
 check "nothing starts beside it" running 1
 touch "$work/go"
 wait
+
+# One after the other, so that "first" has the first slot, which a benchmark
+# needs first, and "third" the last.
+reset
+begin first
+begin second
+begin third
+begin benchmark --all
+end third
+begin later
+check "a command that comes after a waiting benchmark waits, even with a slot free" waits later
+end second
+begin latest
+check "so does the next one" waits latest
+end first
+check "the benchmark gets its turn" until_true runs benchmark
+check "it runs alone" running 1
+check "nobody queues once it runs" queue_is_free
+touch "$work/go"
+wait
+check "the later ones run after it" test "$(sed -n 4p "$work/done")" = benchmark -a \
+  "$(wc -l < "$work/done")" -eq 6
+
+for signal in TERM KILL; do
+  reset
+  begin first
+  begin benchmark --all
+  benchmark=$(cat "$work/pid.benchmark")
+  begin later
+  check "a command waits behind a benchmark (SIG$signal)" waits later
+  kill -s "$signal" "$benchmark"
+  wait "$benchmark" 2>/dev/null || true
+  check "it runs once the waiting benchmark is stopped (SIG$signal)" until_true runs later
+  touch "$work/go"
+  wait
+done
 
 reset
 touch "$work/go"
@@ -98,5 +161,7 @@ status=0
 touch "$work/go"
 for i in 1 2 3; do slot 60 "$work/job" "$i" || status=$?; done
 check "no slot is lost afterwards" test "$status" -eq 0
+
+check "never more than three ran at once" test "$(sort -n "$work/counts" | tail -n 1)" -eq 3
 
 exit $((failures > 0))

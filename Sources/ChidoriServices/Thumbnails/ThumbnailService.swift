@@ -50,8 +50,11 @@ public actor ThumbnailService {
     private var pendingAccessKeys: [ThumbnailKey] = []
     private var pendingAccessSet: Set<ThumbnailKey> = []
     private var accessesSinceFlush = 0
-    /// Cleanup that goes on after the limit was lowered; nil when none runs.
-    private var cleanupTask: Task<Void, Never>?
+    /// Cleanup that goes on after the limit was lowered, or the emptying of the cache; nil
+    /// when neither runs. Its error matters only to the caller of `emptyCache`.
+    private var cleanupTask: Task<Void, any Error>?
+    /// Whether `cleanupTask` removes everything, whatever the limit is.
+    private var isEmptying = false
 
     /// Makes the reader for thumbnails, which nothing else should share.
     ///
@@ -95,14 +98,49 @@ public actor ThumbnailService {
     /// thumbnails if the cache is over the new high-water mark.
     ///
     /// Only the first batch is removed before this returns; the rest follow in
-    /// the background. If the first batch fails, the old budget stays.
+    /// the background. If the first batch fails, the old budget stays. While the
+    /// cache is emptied, that goes on and makes the most room anyway.
     public func updateBudget(_ newBudget: ThumbnailCacheBudget) throws {
+        guard !isEmptying else {
+            budget = newBudget
+            return
+        }
         let needsMore = try removeOldestBatch(under: newBudget)
         budget = newBudget
         cleanupTask?.cancel()
         cleanupTask = needsMore
             ? Task(priority: .utility) { await self.removeOldestBatches() }
             : nil
+    }
+
+    /// The space that all cached thumbnails use. The index keeps this number, so nothing is
+    /// counted.
+    public func usedBytes() throws -> Int64 {
+        try cacheIndex.totalBytes()
+    }
+
+    /// Whether thumbnails are being removed in the background.
+    public var isRemovingThumbnails: Bool { cleanupTask != nil }
+
+    /// Returns once no thumbnails are being removed in the background anymore.
+    public func waitUntilThumbnailsAreRemoved() async {
+        // Another limit replaces a cleanup, so there may be a new one afterwards.
+        while let cleanupTask {
+            _ = await cleanupTask.result
+        }
+    }
+
+    /// Removes all thumbnails and returns when that is done. Requests run meanwhile, and what
+    /// they add is removed too, unless it comes after the last batch.
+    ///
+    /// If this throws or the app quits, the thumbnails that are left still work and count.
+    public func emptyCache() async throws {
+        if !isEmptying {
+            cleanupTask?.cancel()
+            isEmptying = true
+            cleanupTask = Task(priority: .utility) { try await self.removeAllBatches() }
+        }
+        try await cleanupTask?.value
     }
 
     /// Returns the thumbnail from the cache, or nil if it has to be made with
@@ -499,10 +537,10 @@ public actor ThumbnailService {
     /// Removes batches down to the low-water mark. `Task.yield()` between them
     /// lets waiting thumbnail requests run first.
     ///
-    /// Only `updateBudget` cancels a run, and it replaces `cleanupTask` in the
-    /// same step. So a cancelled run must leave `cleanupTask` alone: it may
-    /// already belong to a newer run. Any other run clears it when it ends, with
-    /// no `await` since the check that it isn't cancelled.
+    /// Only `updateBudget` and `emptyCache` cancel a run, and they replace
+    /// `cleanupTask` in the same step. So a cancelled run must leave `cleanupTask`
+    /// alone: it may already belong to a newer run. Any other run clears it when it
+    /// ends, with no `await` since the check that it isn't cancelled.
     private func removeOldestBatches() async {
         while !Task.isCancelled {
             var needsMore = false
@@ -514,6 +552,26 @@ public actor ThumbnailService {
                 cleanupTask = nil
                 return
             }
+            await Task.yield()
+        }
+    }
+
+    /// Removes everything in the same small batches. Nothing cancels this run.
+    ///
+    /// A file that can't be deleted ends it, unlike in a cleanup. Otherwise a folder that
+    /// chidori may not write to would lose all its entries here, and its files would take up
+    /// space that nobody counts. The entries of the files deleted before it are gone.
+    private func removeAllBatches() async throws {
+        defer {
+            isEmptying = false
+            cleanupTask = nil
+        }
+        while true {
+            let batch = try cacheIndex.oldestEntries(limit: ThumbnailCacheEviction.batchSize)
+            guard !batch.isEmpty else {
+                return
+            }
+            try cacheIndex.remove(keys: batch.map(\.key)) { try fileStore.removeThumbnail(for: $0) }
             await Task.yield()
         }
     }

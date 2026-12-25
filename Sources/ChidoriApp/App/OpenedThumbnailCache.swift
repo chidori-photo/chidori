@@ -130,8 +130,12 @@ private struct NoThumbnailCache: ThumbnailFileStore, ThumbnailCacheIndex {
 
 extension AppModel {
     /// Why thumbnails aren't kept, for the settings. Nil while the cache works.
+    ///
+    /// The start tells whether the folder can be used. An index that gets damaged later, and
+    /// again after it was replaced, is noticed when the settings read the space used.
     var thumbnailCacheProblem: String? {
-        guard case .ready(let environment) = phase, !environment.keepsThumbnails else {
+        guard case .ready(let environment) = phase,
+              !environment.keepsThumbnails || thumbnailSpace == .unreadable else {
             return nil
         }
         return "chidori can't use its cache folder, so it makes thumbnails again each time. "
