@@ -124,8 +124,18 @@ Feature: The Keywording panel
     @ui
     Scenario: The suggestion I went to isn't offered for other photos
       Given I typed "fam" and went to Family with the arrow keys
-      When I select photos that all have Family, and press Return in the field
-      Then they get "fam", as the panel says, because Family isn't offered anymore
+      When I select photos that all have Family
+      Then I read that all of them already have it
+      And Return adds nothing, "fam" stays in the field, and VoiceOver says why
+      When I type on or use the arrow keys, Return is about the text or the new suggestion
+      But if Family is deleted or renamed meanwhile, Return adds nothing either, and I learn why
+
+    @ui
+    Scenario: The panel doesn't claim what it hasn't read again
+      Given all of my photos have Family, and I take it away
+      When I type "Family" before the panel has read the keywords again
+      Then I don't read that all of them already have it
+      And the marks in the Keyword List don't disappear meanwhile
 
     @ui
     Scenario: Rows that can't be used are pale
@@ -222,6 +232,7 @@ Feature: The Keywording panel
       When I add another keyword and at once a second one
       Then the second one waits in the field until the filter has answered, and I read that
       And what I type next replaces it
+      And if I answer a question meanwhile, I read the same, and can answer it again
 
     @ui
     Scenario: Undoing a keyword

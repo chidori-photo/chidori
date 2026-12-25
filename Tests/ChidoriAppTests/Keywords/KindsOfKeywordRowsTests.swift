@@ -104,6 +104,35 @@ extension WindowTests {
         #expect(drawn.textsInPanel().contains { $0.text == "All of them already have “Family”." })
     }
 
+    @Test func thePanelSaysWhyTheChosenSuggestionIsGone() async throws {
+        let model = try await makeModel()
+        try model.select(["harbor.jpg"])
+        await model.readKeywords(of: model.itemsForKeywords)
+        // Without a new keyword or another suggestion, nothing else is on the area.
+        model.keywordEntry.text = "Italy >"
+        _ = model.moveInKeywordOptions(forward: true)
+        try #require(model.keywordEntry.highlighted?.path == "Italy > Rome")
+        try model.select(["beach.jpg"])
+        await model.readKeywords(of: model.itemsForKeywords)
+        for text in ["Italy >", "Rome"] {
+            if text == "Rome" {
+                // Typed in full, the name has a line that says the same.
+                try model.select(["harbor.jpg"])
+                await model.readKeywords(of: model.itemsForKeywords)
+                model.keywordEntry.text = text
+                _ = model.moveInKeywordOptions(forward: true)
+                try model.select(["beach.jpg"])
+                await model.readKeywords(of: model.itemsForKeywords)
+            }
+            let drawn = try await draw(model, .aqua)
+            defer { drawn.close() }
+            // Each view that has the text in it finds it once more.
+            let line = "Already has “Italy > Rome”."
+            let frames = Set(drawn.textsInPanel(named: line).map { "\($0)" })
+            #expect(frames.count == 1, "\(text): \(frames)")
+        }
+    }
+
     /// Otherwise the second line of a place looks as if it began with a sign of its own.
     @Test func thePanelBeginsNoLineOfAPlaceWithItsSign() async throws {
         let (model, _) = try makeKeywordModel()

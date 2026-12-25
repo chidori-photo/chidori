@@ -78,6 +78,22 @@ final class DrawnView {
         return found
     }
 
+    /// Where these texts of the panel are.
+    func textsInPanel(named name: String) -> [NSRect] {
+        var found: [NSRect] = []
+        func collect(_ element: NSObject) {
+            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+            if !(element is NSView), let frame = element.value(forKey: "accessibilityFrame") as? NSRect,
+               ["accessibilityLabel", "accessibilityValue"].contains(where: { element.value(forKey: $0) as? String == name }) {
+                found.append(frame)
+            }
+            (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).forEach(collect)
+        }
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        all(host).forEach(collect)
+        return found
+    }
+
     /// Where the panel has what VoiceOver reads with this name, or with one that begins like
     /// that, in the points of the picture.
     func frameInPanel(_ name: String) throws -> NSRect {
