@@ -292,12 +292,16 @@ func openingAFolderWhilePhotosAreFollowedKeepsTheirLabels(opened: String) async 
             }
         }
         var rescan = ScheduledRescan()
+        var wasCanceled = false
         do {
             try await indexer.matchLeftovers(&rescan)
-        } catch is CancellationError {}
+        } catch is CancellationError {
+            wasCanceled = true
+        }
         let task = opening.withLock { $0 }
         _ = try await task?.value
         wasOpened = task != nil
+        #expect(wasCanceled == wasOpened, "opened after read \(number)")
 
         let labeled = try library.allItems().filter { $0.colorLabel != nil }
         #expect(labeled.count == 3, "opened after read \(number)")
