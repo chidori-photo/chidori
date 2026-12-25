@@ -266,6 +266,11 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
         }
     }
 
+    /// Whether every thumbnail file has an entry here. Always no so far.
+    public func hasOnlyCountedFiles() throws -> Bool { false }
+
+    public func setHasOnlyCountedFiles() throws {}
+
     private static func formatName(_ format: ThumbnailFormat) -> String {
         switch format {
         case .jpegBaseline:

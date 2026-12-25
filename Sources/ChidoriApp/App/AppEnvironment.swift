@@ -124,6 +124,10 @@ struct AppEnvironment: Sendable {
     /// The clock the indexer saves times with.
     var clock: any CatalogClock = SystemCatalogClock()
     let thumbnailService: ThumbnailService
+    /// False if the cache can't be used, so that every thumbnail is made again.
+    var keepsThumbnails = true
+    /// Tests wait for its end. Nil in previews and without a cache.
+    var thumbnailCleanup: UncountedThumbnailCleanup?
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
     let thumbnailDecoding: ThumbnailDecoding
     /// Loads the photos for Loupe view.

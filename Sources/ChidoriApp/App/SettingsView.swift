@@ -38,6 +38,10 @@ public struct SettingsView: View {
     return SettingsView(model: model)
 }
 
+#Preview("Settings: thumbnails aren't kept") {
+    SettingsView(model: PreviewFixtures.makeModelWithoutThumbnailCache())
+}
+
 #Preview("Settings: development build") {
     SettingsView(model: PreviewFixtures.makeModel())
 }

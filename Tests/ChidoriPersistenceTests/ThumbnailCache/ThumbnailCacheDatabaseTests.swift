@@ -213,6 +213,29 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
     try assertThumbnailCacheIndexContract(fixture)
 }
 
+/// The index that the app uses, in a folder of its own.
+private struct SelfRepairingIndexFixture: ThumbnailCacheIndexFixture {
+    let index: any ThumbnailCacheIndex
+    let folder: URL
+
+    init() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chidori-thumb-index-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        index = try SelfRepairingThumbnailCacheIndex(directory: folder) { _ in }
+    }
+
+    func tearDown() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+}
+
+@Test func selfRepairingThumbnailCacheIndexSatisfiesContract() throws {
+    let fixture = try SelfRepairingIndexFixture()
+    defer { fixture.tearDown() }
+    try assertThumbnailCacheIndexContract(fixture)
+}
+
 @Test func thumbnailCacheDatabaseRejectsCorruptStoredRows() throws {
     let fixture = try DatabaseIndexFixture()
     defer { fixture.tearDown() }
