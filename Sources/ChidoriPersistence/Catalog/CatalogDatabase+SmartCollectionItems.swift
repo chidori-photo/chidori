@@ -8,7 +8,7 @@ extension CatalogDatabase {
     static let maxNeededCollections = 100
     static let maxNeededRules = 1_000
     /// How many shared collections can be in a row, each used by the next one more than once.
-    /// The time grows faster than their number. The benchmark confirms or changes this limit.
+    /// 10 take 1.6 seconds with 3,500,000 photos (docs/benchmarks/smart-collections.md).
     static let maxLayers = 10
 
     public func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] {

@@ -287,7 +287,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Loop | (v0.2) Smart collections of which each uses the next, and the last one the first. chidori refuses it. |
 | Loupe view | Shows one photo large in the center of the window, in place of the grid. The folder tree and the filmstrip stay. |
 | Right panel | Beside the photos on the right, in the grid and in Loupe view. Its sections are about the selection, or in Loupe view about the photo shown. Keywording is the first one, the Keyword List the second. |
-| Keyword List | All keywords as a tree in the right panel, each with a mark that says whether all, some or none of the photos have it. Implied keywords don't count. |
+| Keyword List | All keywords as a tree in the right panel, each with a mark that says whether all, some or none of the photos have it, or only a keyword inside it. An implied keyword counts as that, not as one that the photos have. |
 | Recent keywords | The nine keywords that the user added last, the newest first. Each has a key, and keeps it until other photos are selected. |
 | Chosen keyword | The one keyword that `⇧K` adds to the selected photos, or removes if all of them have it. |
 | Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for 100%. Kept only in memory. A video has none, so its thumbnail is shown. |

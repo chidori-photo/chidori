@@ -132,12 +132,16 @@ public final class AppModel {
     var selection = MediaSelection() {
         didSet {
             // Without `oldValue`, which would copy up to a million IDs for each change.
+            selectionRevision += 1
             readUnseenSelectedItems()
             endKeywordQuestionsForOtherPhotos()
             updateShownRecentKeywords()
             updateKeywordMarks()
         }
     }
+    /// Goes up whenever `selection` may have changed. Comparing this number takes no time,
+    /// however many items are selected.
+    @ObservationIgnored private(set) var selectionRevision = 0
     /// The active one of the selected items. Everything that is about a single photo
     /// uses it, such as Loupe view, the details and the color label.
     var selectedItemID: Int64? { selection.activeID }
@@ -280,6 +284,8 @@ public final class AppModel {
     var keywordTree: KeywordTree? {
         didSet {
             keywordList.show(keywordTree)
+            // Which keywords are inside which can have changed.
+            updateKeywordMarks()
         }
     }
     /// The `keywordRevision` from which `keywordTree` was read, or nil before that.

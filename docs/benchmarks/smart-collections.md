@@ -1,9 +1,30 @@
 # Smart collections
 
-**Not measured yet.** `just bench-smart-collections` makes a catalog with 3,500,000 photos in 3,900 folders, 2,000 keywords and about 5,800,000 links in a temporary folder, and removes it afterwards. If a run is interrupted, the next one removes what it left. It times how long finding the photos of a smart collection takes ([decision 0023](../decisions/0023-smart-collections.md#6-finding-the-items)): by label, keyword, capture date and folder, for a group of keywords, with the slow rule first and last, and with other collections that are used, left out or shared.
+How long it takes to find the photos of a smart collection ([decision 0023](../decisions/0023-smart-collections.md#6-finding-the-items)). Measured on 2026-12-24 with `just bench-smart-collections`: release build, the production catalog and query, 3,500,000 made-up photos in 3,900 folders, 2,000 keywords and about 5,800,000 links in a temporary folder, which is removed afterwards. Apple M5 Pro, macOS 27.4. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle.
 
-It needs all three build slots and a Mac that does nothing else, so indexing must not run.
+The goal was 2 seconds for each. All meet it, so no index is needed.
 
-The goal is 2 seconds for each. For anything slower, write down here which index would help, and what it costs in space and when writing.
+| 3,500,000 photos | Found | Median | Longest |
+|---|---:|---:|---:|
+| Label | 83,333 | 0.21 s | 0.22 s |
+| No label | 3,333,334 | 0.38 s | 0.38 s |
+| Capture date, one year | 171,814 | 0.22 s | 0.23 s |
+| Folder with 100 subfolders | 90,698 | 0.18 s | 0.18 s |
+| Keyword with few photos | 2,917 | 0.01 s | 0.01 s |
+| Keyword with 1,000 nested ones | 1,166,666 | 0.73 s | 0.78 s |
+| Not that keyword | 2,333,334 | 0.95 s | 1.01 s |
+| No keyword | 2,333,334 | 0.72 s | 0.74 s |
+| That keyword, one year and red, the keyword first | 4,007 | 0.66 s | 0.70 s |
+| The same, the keyword last | 4,007 | 0.65 s | 0.66 s |
+| Any of 10 keywords | 1,166,666 | 0.66 s | 0.67 s |
+| Any of 100 keywords | 1,166,666 | 1.07 s | 1.11 s |
+| In another collection, and one year | 53,264 | 0.64 s | 0.65 s |
+| One year, but not in another collection | 118,550 | 0.59 s | 0.59 s |
+| Two collections that share a third one | 3,425,000 | 1.47 s | 1.47 s |
+| 3 shared collections in a row | 241,667 | 0.59 s | 0.59 s |
+| 5 shared collections in a row | 241,667 | 0.89 s | 0.90 s |
+| 10 shared collections in a row | 83,333 | 1.60 s | 1.61 s |
 
-The rows with 3, 5 and 10 shared collections in a row confirm or change the limit of 10 layers (`CatalogDatabase.maxLayers`).
+- **The order of the rules makes no difference** any more: with the slow rule first or last, it takes the same time.
+- **10 shared collections in a row** take 1.6 seconds, and 5 take 0.9. So the limit of 10 layers (`CatalogDatabase.maxLayers`) stays.
+- The benchmark needs all three build slots, and indexing must not run.

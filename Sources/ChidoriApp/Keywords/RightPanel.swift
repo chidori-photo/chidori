@@ -16,7 +16,7 @@ struct RightPanel: View {
         // would go through all rows of the list again, and there can be thousands.
         return ScrollViewReader { scrolling in
             List {
-                Section("Keywording", isExpanded: $model.expandsKeywording) {
+                Section(isExpanded: $model.expandsKeywording) {
                     Group {
                         KeywordField(model: model)
                             .id(Self.fieldID)
@@ -26,11 +26,15 @@ struct RightPanel: View {
                         ChosenKeywordRow(model: model)
                             .lineLimit(nil)
                     }
-                    .font(.body)
+                    .panelText()
+                } header: {
+                    heading("Keywording")
                 }
-                Section("Keyword List", isExpanded: $model.expandsKeywordList) {
+                Section(isExpanded: $model.expandsKeywordList) {
                     KeywordListSection(model: model)
-                        .font(.body)
+                        .panelText()
+                } header: {
+                    heading("Keyword List")
                 }
             }
             .modifier(PanelScrolling(model: model, scrolling: scrolling))
@@ -41,6 +45,20 @@ struct RightPanel: View {
         .environment(\.sidebarRowSize, .small)
         .accessibilityLabel("Keywords")
         .modifier(KeywordReading(model: model))
+    }
+
+    /// macOS draws the headings in a sidebar's list so pale that they are hard to read, with a
+    /// contrast of 1.9 to 1 in light mode. Their weight and their place set them off as well.
+    private func heading(_ title: String) -> some View {
+        Text(title).foregroundStyle(Color.primary)
+    }
+}
+
+private extension View {
+    /// The size and color of the text in the rows, unless one of them has its own. Without a
+    /// color, macOS draws it gray in a sidebar's list while another window is in front.
+    func panelText() -> some View {
+        font(.body).foregroundStyle(Color.primary)
     }
 }
 

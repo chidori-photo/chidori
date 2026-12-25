@@ -5,8 +5,8 @@ import ChidoriServices
 /// field for adding keywords.
 extension AppModel {
     /// Shows what the photos have that the panel is about now, or no marks until that is
-    /// read. Only called when one of the two changes, because comparing a large selection
-    /// for each row would take long.
+    /// read. Only called when one of the two or the tree changes, because comparing a large
+    /// selection for each row would take long.
     func updateKeywordMarks() {
         let photoCount = itemsForKeywords.count
         var marks: KeywordMarks?
@@ -14,7 +14,8 @@ extension AppModel {
         if photoCount > 0, photoCount <= Self.labelLimit, let entries = shownKeywords?.entries {
             marks = KeywordMarks(
                 photoCount: photoCount,
-                counts: Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.count) }))
+                counts: Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.count) }),
+                tree: keywordTree)
         }
         if marks != keywordList.marks {
             keywordList.marks = marks
