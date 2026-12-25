@@ -44,6 +44,10 @@ func manyTestsCanHoldUpAThreadEach(number: Int) async {
     } matching: { issue in
         issue.comments.contains { $0.rawValue.contains("last free thread") }
     }
+
+    // Nothing waits at an open one, so it is no reason for a report.
+    gate.open()
+    gate.blockUntilOpen()
 }
 
 /// The reads of `NASReader`, for example, have threads of their own.

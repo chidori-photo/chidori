@@ -39,6 +39,9 @@ final class AppTestGate: @unchecked Sendable {
     /// For fakes of ports that block their thread, such as `ImageDecoder`. A gate
     /// that a test never opens is reported, and then lets the thread go on.
     func blockUntilOpen() {
+        guard !lock.withLock({ isOpen }) else {
+            return
+        }
         threads.hold(for: testName) {
             let deadline = SuspendingClock.now + hangLimit
             let opened = lock.withLock {
