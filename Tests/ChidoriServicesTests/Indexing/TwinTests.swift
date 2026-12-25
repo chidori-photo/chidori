@@ -332,6 +332,30 @@ func aTwinThatCannotBeReadOnceFollowsInTheNextCheck(number: Int, limit: Int) asy
     #expect(try twins.library.missingPaths().isEmpty)
 }
 
+/// The limit ends the check after the first twin. Its new photo looks like a copy of the second
+/// one, whose place can't be read, or only once. It has to stay new until that can be read, or
+/// the second label would never find its photo.
+@Test(arguments: [1, 2])
+func aNewPhotoWaitsForATwinThatCannotBeRead(firstFailure: Int) async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red, "b": .blue])
+    twins.rearrange("ab ba")
+    let count = Mutex(0)
+    twins.library.nas.setBeforeHash { [path = twins.path("b")] in
+        if $0 == path, count.withLock({ $0 += 1; return $0 >= firstFailure }) {
+            throw ContentHashingError.fileChanged
+        }
+    }
+    try await twins.library.indexer.rescanScheduledFolders(hashingLimit: 1)
+    #expect(count.withLock { $0 } >= firstFailure)
+    #expect(try twins.presentLabels("a") == [nil])
+    #expect(try twins.presentLabels("b") == [.blue])
+
+    twins.library.nas.setBeforeHash(nil)
+    try await twins.library.rescanAll()
+    try twins.expectLabelsOnTheirPhotos("")
+    #expect(try twins.library.missingPaths().isEmpty)
+}
+
 /// Nobody can tell whether the labeled photo is back or its twin is there. So the file gets no
 /// item until it can be read.
 @Test(arguments: ReplacementCheck.allCases)
