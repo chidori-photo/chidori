@@ -140,11 +140,10 @@ extension ThumbnailGridView {
                 collectionView.reloadData()
                 resolveSelectionIndex()
                 let place = PlaceAfterChange.place(after: change, from: before, to: placeNow)
-                if place == .stay {
+                if place == .stay, itemIDs.count < before.order.count {
                     stayAsFarAsPossible()
-                } else {
-                    go(to: place, showingWhole: sideChanged)
                 }
+                go(to: place, showingWhole: sideChanged)
                 attemptPendingScrollRestore()
                 // The photos on screen can be others now, without any scrolling.
                 noteScrollAnchor(isScrolled: false)
@@ -432,8 +431,8 @@ extension ThumbnailGridView {
             }
         }
 
-        /// Leaves the grid where it is after its photos changed, or brings it to its start or
-        /// end if too few are left. AppKit alone would take that for photos that bounce, and
+        /// Leaves the grid where it is after photos went, or brings it to its start or end if
+        /// too few are left. AppKit alone would take that for photos that bounce, and
         /// leave a space there that belonged to others.
         private func stayAsFarAsPossible() {
             guard layout == .grid, !hasPendingScrollRestore, let scrollView, let collectionView,
