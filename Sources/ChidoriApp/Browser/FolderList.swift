@@ -59,15 +59,18 @@ final class FolderList: Sendable {
         return .indexFolders(FoldersToIndex(ids: folders.map(\.id), hasUnfinished: hasUnfinished))
     }
 
-    /// This list with another color label on one folder.
-    func settingColorLabel(_ label: Label?, of folderID: Int64) -> FolderList {
-        guard let index = rows.firstIndex(where: { $0.folder.id == folderID }) else {
+    /// This list with another color label on these folders.
+    func settingColorLabel(_ label: Label?, of folderIDs: [Int64]) -> FolderList {
+        let indexes = folderIDs.compactMap { indexesByID[$0] }
+        guard !indexes.isEmpty else {
             return self
         }
-        var folder = rows[index].folder
-        folder.setColorLabel(label)
         var changed = rows
-        changed[index] = LibraryFolderRow(folder: folder, depth: rows[index].depth)
+        for index in indexes {
+            var folder = rows[index].folder
+            folder.setColorLabel(label)
+            changed[index] = LibraryFolderRow(folder: folder, depth: rows[index].depth)
+        }
         return FolderList(rows: changed, previous: self)
     }
 

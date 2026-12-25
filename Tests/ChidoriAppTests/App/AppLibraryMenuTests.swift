@@ -498,6 +498,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(model.folderContents?.folder.colorLabel == .red)
     #expect(model.folderList.buildCount == before + 1)
     #expect(model.labelError == nil)
+    #expect(model.folderList.settingColorLabel(.blue, of: [999]) === model.folderList, "not in the list")
 }
 
 @MainActor

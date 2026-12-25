@@ -192,7 +192,7 @@ extension WindowTests {
         volume.folders.afterNextFolderListRead { gate.pass() }
         let check = Task { await model.checkVolume() }
         await waitUntil { gate.didEnter }
-        await model.setFolderLabel(.red, for: try #require(model.selectedFolderID))
+        await model.setFolderLabel(.red, for: [try #require(model.selectedFolderID)])
         _ = await volume.said()
         gate.release()
         await check.value

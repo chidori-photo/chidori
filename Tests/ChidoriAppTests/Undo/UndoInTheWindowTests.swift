@@ -111,7 +111,7 @@ func aKeywordThatCannotGoBackIsNamed(photoCount: Int64, start: String) throws {
     let model = browser.model
     model.selectItem(browser.shown[0])
     await model.setSelectedItemLabel(.red)
-    await model.setFolderLabel(.red, for: browser.other.id)
+    await model.setFolderLabel(.red, for: [browser.other.id])
     #expect(model.undoMenu.undo == "Set Red Label on Photos")
     await model.takeBack(.undo).value
     #expect(try browser.savedLabels([browser.shown[0]]) == [nil])

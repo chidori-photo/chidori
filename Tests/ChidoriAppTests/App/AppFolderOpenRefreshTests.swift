@@ -366,7 +366,7 @@ private struct OpenedLibrary {
     await waitUntil { gate.didEnter }
 
     // The reopening read already has the folder without the label.
-    await library.model.setFolderLabel(.red, for: library.photos.id)
+    await library.model.setFolderLabel(.red, for: [library.photos.id])
     gate.release()
     await reopening.value
 
