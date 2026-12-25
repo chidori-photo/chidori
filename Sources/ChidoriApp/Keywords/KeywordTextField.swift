@@ -33,6 +33,32 @@ final class KeywordFieldFocus {
         action()
     }
 
+    /// Gives the keyboard to the field above the last rows of the panel's list, which stays
+    /// where it is. Far down, the field has no view. The list makes one as soon as it scrolls
+    /// there, and keeps it while the field has the keyboard. macOS draws the window only after
+    /// all of this.
+    ///
+    /// - Returns: Whether the field has the keyboard now.
+    func takeKeyboard(rowsBelow: Int) -> Bool {
+        guard field?.window == nil else {
+            takeKeyboard()
+            return true
+        }
+        guard let list = list as? NSTableView, let scrollView = list.enclosingScrollView else {
+            return false
+        }
+        let place = scrollView.contentView.bounds.origin
+        list.scrollRowToVisible(list.numberOfRows - rowsBelow - 1)
+        list.layoutSubtreeIfNeeded()
+        let hasView = field?.window != nil
+        if hasView {
+            takeKeyboard()
+        }
+        scrollView.contentView.scroll(to: place)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        return hasView
+    }
+
     /// Shows the text at once. SwiftUI does it a moment later, and a letter typed before
     /// that would be added to the text from before.
     func show(_ text: String) {
@@ -71,6 +97,8 @@ struct KeywordTextField: NSViewRepresentable {
     let label: String
     let help: String
     let focus: KeywordFieldFocus
+    /// Whether it has the magnifying glass of a field for searching.
+    var isSearch = false
     let onChange: (String) -> Void
     /// Whether there was something to move in. Otherwise the key moves in the text.
     let onMove: (_ forward: Bool) -> Bool
@@ -90,14 +118,24 @@ struct KeywordTextField: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = Field()
-        field.focus = focus
+        let field = makeField()
         field.delegate = context.coordinator
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         // Otherwise a long text would make the panel wider.
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         focus.field = field
+        return field
+    }
+
+    private func makeField() -> NSTextField {
+        if isSearch {
+            let field = SearchField()
+            field.focus = focus
+            return field
+        }
+        let field = Field()
+        field.focus = focus
         return field
     }
 
@@ -115,6 +153,19 @@ struct KeywordTextField: NSViewRepresentable {
     }
 
     private final class Field: NSTextField {
+        weak var focus: KeywordFieldFocus?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                focus?.fieldDidMoveToWindow()
+            }
+        }
+    }
+
+    /// The same with a magnifying glass, and a button that empties it. AppKit's field for
+    /// that is a class of its own.
+    private final class SearchField: NSSearchField {
         weak var focus: KeywordFieldFocus?
 
         override func viewDidMoveToWindow() {
