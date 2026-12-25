@@ -12,14 +12,21 @@ scripts="$(cd "$(dirname "$0")" && pwd)"
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
+# On its own, because it keeps the real home, where SwiftPM has its caches.
+swift build --build-tests --force-resolved-versions
+
 # Without NSUnbufferedIO, `swift test` holds its output back for minutes unless
 # it writes to a terminal, and a stopped run doesn't show which test was running.
 #
 # Only a few tests run at once, because some of them hold up threads of Swift's
 # shared pool, which has one per CPU core. Once all are held up, no test goes on
 # (docs/CI.md). `red-first.sh` has the same limit.
+#
+# SwiftPM reads Package.swift in a sandbox of its own, which can't start inside
+# the one of with-temporary-home.sh.
 status=0
-NSUnbufferedIO=YES swift test --force-resolved-versions \
+NSUnbufferedIO=YES bash "$scripts/with-temporary-home.sh" \
+  swift test --skip-build --disable-sandbox --force-resolved-versions \
   --experimental-maximum-parallelization-width 4 "$@" 2>&1 | tee "$log" || status=$?
 
 # The C locale, because a test may print bytes that aren't valid text.

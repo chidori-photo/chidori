@@ -75,7 +75,7 @@ in_temporary_home() {
   fi
 }
 builds_as_usual() {
-  check "$1: the build keeps its caches" test -e "$work/build.home" -a ! -s "$work/build.home"
+  check "$1: the build keeps its caches" test "$(cat "$work/build.home" 2>&1)" = ""
 }
 
 status=0

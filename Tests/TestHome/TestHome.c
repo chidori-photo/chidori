@@ -5,6 +5,7 @@
 #include <pwd.h>
 #include <servers/bootstrap.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 bool realLibraryIsWritable(void) {
@@ -21,4 +22,14 @@ bool preferencesServiceIsReachable(void) {
     if (bootstrap_look_up(bootstrap_port, "com.apple.cfprefsd.agent", &port) != KERN_SUCCESS) return false;
     mach_port_deallocate(mach_task_self(), port);
     return true;
+}
+
+/// Runs when macOS loads the test bundle, before any test, and ends the process
+/// if the tests could reach the real home. A failing test would be too late: the
+/// others run beside it.
+__attribute__((constructor)) static void stopUnlessHomeIsTemporary(void) {
+    if (getenv("CFFIXED_USER_HOME") != NULL && !preferencesServiceIsReachable() && !realLibraryIsWritable()) return;
+    fputs("error: These tests could reach your real home folder, so none of them ran. "
+          "Use `just test`, not `swift test`.\n", stderr);
+    _exit(1);
 }

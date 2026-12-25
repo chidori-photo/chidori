@@ -44,6 +44,15 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 
 `just test` and `just red-first` run at most four tests at once. Some tests hold up a read by blocking its thread, at most three each so far, and Swift's shared pool has only one thread per CPU core (18 on the maintainer's Mac). When all of them were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the run with a message before the last one is taken. Hosted CI runs one test at a time (`--no-parallel`).
 
+## A home folder for each run
+
+`just test`, `just red-first` and the benchmarks give the code they run a temporary home folder and remove it at the end, so that a mistake can't reach the maintainer's catalog, caches or settings ([#568](https://github.com/chidori-photo/chidori/issues/568)). `scripts/with-temporary-home.sh` does it in two ways:
+
+- `CFFIXED_USER_HOME` makes Foundation find the temporary folder: `FileManager`, `URL`, `NSHomeDirectory()` and `~`. It doesn't cover `UserDefaults`, the Trash, `$HOME` or the user database.
+- A sandbox (`sandbox-exec`) therefore closes `Library` and `.Trash` in the real home, also for child processes, and the service that stores `UserDefaults`, which then keep their values only in memory. Everything else stays open, such as the rest of the home folder, `/Applications` and `/Volumes`.
+
+The build runs before, with the real home, because SwiftPM keeps its caches there. `red-first.sh` has a copy of these lines, because it runs on its own. `just run` and releases use the real home. Every test target depends on `TestHome`, which ends the test process before its first test if the protection is missing, as with a plain `swift test`; a new test target needs it too.
+
 ## Dependencies
 
 `just build` and `just test` pass `--force-resolved-versions`, so a `Package.swift` change without a matching `Package.resolved` fails locally and in CI. After changing dependencies, run `swift package resolve` and commit both files.

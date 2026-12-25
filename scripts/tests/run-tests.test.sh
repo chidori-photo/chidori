@@ -28,7 +28,9 @@ fi
 if [[ "${NSUnbufferedIO:-}" != YES ]]; then cat "$WORK/log"; fi
 exit "${STATUS:-0}"
 SH
-chmod +x "$work/bin/swift"
+# Hosted Linux has none; with-temporary-home.test.sh tests the real one.
+printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
+chmod +x "$work/bin/swift" "$work/bin/sandbox-exec"
 export PATH="$work/bin:$PATH"
 
 check() {
