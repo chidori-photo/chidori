@@ -54,6 +54,15 @@ Feature: Persisted resumable index jobs
     And no folder that is already indexed is read again
 
   @services
+  Scenario: A video that was being read when I paused isn't taken for a damaged one
+    Given indexing is reading a video
+    When I pause it
+    Then the video isn't shown as an unsupported file
+    When I resume it
+    Then the video is indexed with its details, such as its length
+    And the same holds for a check for changes that ends while it reads a new video
+
+  @services
   Scenario: Bad folders don't keep the others from being indexed
     Given one folder I have no permission for, one damaged folder and one that was just deleted
     And no photo has been indexed yet

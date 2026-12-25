@@ -20,5 +20,10 @@ public protocol ImageDecoder: Sendable {
     /// Reads whitelisted technical metadata from a still image file.
     func photoMetadata(atPath path: String) throws -> PhotoMetadata
     /// Reads whitelisted technical metadata from a video container.
-    func videoMetadata(atPath path: String) throws -> VideoMetadata
+    ///
+    /// Throws `CancellationError` without reading anything if `cancellation` was
+    /// already canceled. Later, it ends the read at once. It never reports a
+    /// canceled read as an `ImageDecodingError`, which would say that the video
+    /// is damaged.
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata
 }

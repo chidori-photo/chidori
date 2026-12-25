@@ -150,10 +150,15 @@ extension CatalogDatabase {
         if let provisional {
             guard provisional.fileSize == item.fileSize,
                   provisional.modifiedAt == item.modifiedAt,
-                  provisional.contentFingerprint == item.contentFingerprint,
-                  existing.canTakeOverLabel(of: provisional) else {
+                  provisional.contentFingerprint == item.contentFingerprint else {
                 return nil
             }
+        }
+        // What the user added comes from the two items in the catalog, never from `item`.
+        guard let adopted = existing.takingOver(item.withAnnotations(of: provisional)) else {
+            return nil
+        }
+        if let provisional {
             let keywordIDs = try Self.handOverKeywords(db, from: provisional.id, to: item.id)
             // Only once it is saved, and still before the next transaction can begin.
             db.afterNextTransaction { _ in
@@ -164,7 +169,7 @@ extension CatalogDatabase {
                 arguments: [provisional.id]
             )
         }
-        let columns = Self.metadataColumns(for: item.metadata)
+        let columns = Self.metadataColumns(for: adopted.metadata)
         try db.execute(
             sql: """
                 UPDATE media_items SET
@@ -183,30 +188,32 @@ extension CatalogDatabase {
                     quick_hash = ?,
                     other_name = ?,
                     color_label = ?,
-                    is_missing = 0,
-                    is_provisional = 0
+                    is_missing = ?,
+                    is_provisional = ?
                 WHERE id = ?
                 """,
             arguments: [
-                item.folderID,
-                item.kind.rawValue,
-                item.displayName,
-                item.path.canonicalName,
+                adopted.folderID,
+                adopted.kind.rawValue,
+                adopted.displayName,
+                adopted.path.canonicalName,
                 columns.captureDate,
                 columns.width,
                 columns.height,
                 columns.orientation,
                 columns.durationMilliseconds,
                 columns.codec,
-                item.fileSize,
-                item.modifiedAt,
-                Self.quickHash(of: item.contentFingerprint),
-                item.otherName,
-                (existing.colorLabel ?? provisional?.colorLabel)?.rawValue,
-                item.id,
+                adopted.fileSize,
+                adopted.modifiedAt,
+                Self.quickHash(of: adopted.contentFingerprint),
+                adopted.otherName,
+                adopted.colorLabel?.rawValue,
+                adopted.isMissing,
+                adopted.isProvisional,
+                adopted.id,
             ]
         )
-        return try Self.fetchMediaItem(db, id: item.id)
+        return try Self.fetchMediaItem(db, id: adopted.id)
     }
 
     /// Reads one item inside a transaction.

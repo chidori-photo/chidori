@@ -63,7 +63,7 @@ struct MoveLibrary {
         return try #require(found.first)
     }
 
-    func label(_ path: String, _ label: Label = .red) throws {
+    func label(_ path: String, _ label: Label? = .red) throws {
         _ = try catalog.database.setMediaItemColorLabel(itemID: try item(path).id, label: label)
     }
 

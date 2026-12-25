@@ -454,7 +454,7 @@ public protocol CatalogWriter: Sendable {
     ///
     /// Color labels and keywords come from the catalog, never from the given items.
     /// The adopted item gets the keywords of both. If the labels
-    /// of the two items can't be merged (`MediaItem.canTakeOverLabel(of:)`), or
+    /// of the two items can't be merged (`MediaItem.takingOver(_:)`), or
     /// the provisional item no longer has the given file, both stay as they are,
     /// and the result leaves that adoption out.
     func applyRenameMoveAdoptions(

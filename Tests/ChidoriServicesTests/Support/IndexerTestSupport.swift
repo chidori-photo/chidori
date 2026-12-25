@@ -111,7 +111,7 @@ final class DisconnectingDecoder: ImageDecoder, @unchecked Sendable {
         throw ImageDecodingError.unreadable
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         resolver.setPath(nil)
         throw ImageDecodingError.unreadable
     }
@@ -292,7 +292,7 @@ final class TestDecoder: ImageDecoder, @unchecked Sendable {
         )
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         let error = beginVideo(path)
         if let error {
             throw error
@@ -854,7 +854,7 @@ final class ConcurrencyProbeDecoder: ImageDecoder, @unchecked Sendable {
         )
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
@@ -867,7 +867,7 @@ struct FailingPathDecoder: ImageDecoder {
         return try PhotoMetadata(captureDate: 100, width: 100, height: 50, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
