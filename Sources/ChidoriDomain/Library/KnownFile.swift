@@ -12,7 +12,6 @@ public struct KnownFile: Hashable, Sendable {
     /// Whether the user gave the item a color label or keywords. It then stands for
     /// this one photo and never for another.
     public let isAnnotated: Bool
-    /// Only needed for an annotated item.
     public let fingerprint: ContentFingerprint?
 
     public init(
@@ -55,14 +54,38 @@ public struct KnownFile: Hashable, Sendable {
         second(of: lhs) == second(of: rhs)
     }
 
+    /// Whether `fingerprint` shows another photo than this one. If either isn't known,
+    /// nobody can tell, and this is false.
+    public func isOtherPhoto(than fingerprint: ContentFingerprint?) -> Bool {
+        guard let fingerprint, let known = self.fingerprint else {
+            return false
+        }
+        return fingerprint != known
+    }
+
+    /// Whether a file that `isSameFile` accepts may still be another photo than the
+    /// annotated one, so that its fingerprint has to decide.
+    ///
+    /// Without a fingerprint of its own there is nothing to compare, so such an item keeps
+    /// the file.
+    ///
+    /// - Parameter hasTwin: Whether another photo in the catalog has the same size and
+    ///   modification time.
+    public func needsProof(ofFileModifiedAt modifiedAt: Int64, hasTwin: Bool) -> Bool {
+        isAnnotated && fingerprint != nil && (hasTwin || self.modifiedAt != modifiedAt)
+    }
+
     /// Chooses the item that a file belongs to, among those with its name.
     ///
     /// - The present item keeps its file.
-    /// - A missing item comes back only for the same file. Of several that fit, the
-    ///   newest comes back.
+    /// - A missing item comes back only for the same file. Of several that fit, one with
+    ///   the file's fingerprint comes back, or else the newest.
     /// - Any other file is another photo. A present item without a label or keywords
     ///   takes it over. One with them doesn't, unless `fingerprint`, which is that of
     ///   the new file, says that only the time changed.
+    /// - A file with the same size and time is another photo too if both fingerprints are
+    ///   known and differ. Then no item takes it over, also none without a label: the ID
+    ///   tells whose thumbnail is in the cache, where the two have the same key (D18).
     ///
     /// Returns nil if the file needs a new item. If the present item isn't the owner,
     /// its file is gone. The caller marks it missing if it is annotated, and removes it
@@ -74,16 +97,19 @@ public struct KnownFile: Hashable, Sendable {
         among known: [KnownFile]
     ) -> KnownFile? {
         let present = known.first { !$0.isMissing }
-        if let present, present.isSameFile(size: size, modifiedAt: modifiedAt) {
+        let looksUnchanged = present?.isSameFile(size: size, modifiedAt: modifiedAt) ?? false
+        if let present, looksUnchanged, !present.isOtherPhoto(than: fingerprint) {
             return present
         }
-        let returning = known
-            .filter { $0.isMissing && $0.isSameFile(size: size, modifiedAt: modifiedAt) }
-            .max { $0.itemID < $1.itemID }
-        if let returning {
+        let returning = known.filter {
+            $0.isMissing && $0.isSameFile(size: size, modifiedAt: modifiedAt)
+                && !$0.isOtherPhoto(than: fingerprint)
+        }
+        let proven = returning.filter { fingerprint != nil && $0.fingerprint == fingerprint }
+        if let returning = (proven.isEmpty ? returning : proven).max(by: { $0.itemID < $1.itemID }) {
             return returning
         }
-        guard let present, present.isAnnotated else {
+        guard let present, present.isAnnotated || looksUnchanged else {
             return present
         }
         return fingerprint != nil && fingerprint == present.fingerprint ? present : nil

@@ -91,6 +91,16 @@ public protocol CatalogStore: Sendable {
     /// that aren't missing and have no fingerprint. Until they have one, their labels
     /// and keywords can't follow a move.
     func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
+    /// Returns the IDs of the items with a label or keywords and a fingerprint directly in
+    /// these folders: those that are missing, or those that aren't.
+    func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64], areMissing: Bool) throws -> [Int64]
+    /// Returns which of these items have a twin: another item, missing or not, with the same
+    /// size and, to the second, the same modification time. A copy with the same fingerprint
+    /// is none.
+    func itemIDsWithTwins(among itemIDs: [Int64]) throws -> Set<Int64>
+    /// Returns up to `limit` twins, in ID order, of those of the given items that are missing.
+    /// The twins themselves aren't missing, so one of the photos may be in the place of one.
+    func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64]
 }
 
 public extension CatalogStore {
@@ -204,6 +214,33 @@ public extension CatalogStore {
             .flatMap { try mediaItems(inFolder: $0) }
             .filter { !$0.isMissing && $0.isAnnotated && $0.contentFingerprint == nil }
             .map(\.id)
+    }
+
+    func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64], areMissing: Bool) throws -> [Int64] {
+        try folderIDs
+            .flatMap { try mediaItems(inFolder: $0) }
+            .filter { $0.isMissing == areMissing && $0.isAnnotated && $0.contentFingerprint != nil }
+            .map(\.id)
+    }
+
+    func itemIDsWithTwins(among itemIDs: [Int64]) throws -> Set<Int64> {
+        Set(try twins(ofItems: itemIDs).map(\.item.id))
+    }
+
+    func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64] {
+        let found = try twins(ofItems: itemIDs).filter { $0.item.isMissing && !$0.twin.isMissing }
+        return Array(Set(found.map(\.twin.id)).sorted().prefix(limit))
+    }
+
+    private func twins(ofItems itemIDs: [Int64]) throws -> [(item: MediaItem, twin: MediaItem)] {
+        let all = try folders().flatMap { try mediaItems(inFolder: $0.id) }
+        return all.filter { itemIDs.contains($0.id) }.flatMap { item in
+            all.filter { other in
+                other.id != item.id
+                    && KnownFile(item).isSameFile(size: other.fileSize, modifiedAt: other.modifiedAt)
+                    && (item.contentFingerprint == nil || item.contentFingerprint != other.contentFingerprint)
+            }.map { (item, $0) }
+        }
     }
 
     /// Default for lightweight fakes and test stores; adapters override with a

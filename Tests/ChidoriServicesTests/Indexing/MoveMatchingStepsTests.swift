@@ -300,9 +300,11 @@ private func readsOfMatching(
     nas.remove("Library/Src/twin.jpg")
     _ = try await library.rescan("Library/Src")
 
+    // The one that is gone has a time of its own. Otherwise matching would read the photo
+    // itself, as a twin.
     // The photo has the last fingerprint but one, so that it can also be on a later page.
     for content in "01c" { nas.addFile("Library/New/\(content).jpg", content: content) }
-    if photo == .couldNotBeReadAndAnotherIsGone { nas.addFile("Library/New/gone.jpg", content: "d") }
+    if photo == .couldNotBeReadAndAnotherIsGone { nas.addFile("Library/New/gone.jpg", modified: 7_000, content: "d") }
     _ = try await library.rescan("Library/New", policy: .folderOpen)
     try library.saveFingerprints("Library/New/0.jpg", "Library/New/1.jpg", "Library/New/c.jpg")
     if photo == .couldNotBeReadAndAnotherIsGone {
@@ -315,7 +317,7 @@ private func readsOfMatching(
     let moved = "Library/New/moved.jpg"
     nas.move("Library/Src/original.jpg", to: moved)
     // Without this, opening the folder would mark it missing before matching looks it up.
-    if photo == .couldNotBeReadAndAnotherIsGone { nas.addFile("Library/New/gone.jpg", content: "d") }
+    if photo == .couldNotBeReadAndAnotherIsGone { nas.addFile("Library/New/gone.jpg", modified: 7_000, content: "d") }
     _ = try await library.rescan("Library/New", policy: .folderOpen)
     if photo == .couldNotBeReadAndAnotherIsGone { nas.remove("Library/New/gone.jpg") }
 
@@ -468,7 +470,8 @@ func aNewPhotoOfASizeThatIsFoundLateHoldsItUp(getsFingerprint: Bool) async throw
     try library.label("Library/Src/labeled.jpg")
     nas.move("Library/Src/place.jpg", to: "Library/New/moved.jpg")
     nas.move("Library/Src/labeled.jpg", to: "Library/Src/place.jpg")
-    nas.addFile("Library/New/copy.jpg", size: 200, modified: 2_000, content: "c")
+    // With the time of the labeled photo it would be a twin, and read at once.
+    nas.addFile("Library/New/copy.jpg", size: 200, modified: 3_000, content: "c")
     _ = try await library.rescan("Library/New", policy: .folderOpen)
     try library.saveFingerprints("Library/New/moved.jpg")
 

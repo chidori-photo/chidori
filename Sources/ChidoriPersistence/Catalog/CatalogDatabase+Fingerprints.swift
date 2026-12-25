@@ -27,6 +27,82 @@ extension CatalogDatabase {
             ) THEN quick_hash IS NULL END
         """
 
+    public func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64], areMissing: Bool) throws -> [Int64] {
+        do {
+            let folders = try Self.json(folderIDs)
+            return try dbQueue.read { db in
+                try Int64.fetchAll(db, sql: Self.annotatedItemsWithFingerprintSQL, arguments: [folders, areMissing])
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Like `annotatedItemsWithoutFingerprintSQL`.
+    static let annotatedItemsWithFingerprintSQL = """
+        SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
+        WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = ?
+            AND CASE WHEN color_label IS NOT NULL OR EXISTS (
+                SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
+            ) THEN quick_hash IS NOT NULL END
+        """
+
+    public func itemIDsWithTwins(among itemIDs: [Int64]) throws -> Set<Int64> {
+        do {
+            let items = try Self.json(itemIDs)
+            return try dbQueue.read { db in
+                try Int64.fetchSet(db, sql: Self.itemsWithTwinsSQL, arguments: [items])
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    public func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64] {
+        do {
+            let items = try Self.json(itemIDs)
+            return try dbQueue.read { db in
+                try Int64.fetchAll(db, sql: Self.presentTwinsSQL, arguments: [items, limit])
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    static let itemsWithTwinsSQL = twinsSQL("SELECT DISTINCT item.id")
+
+    static let presentTwinsSQL = """
+        \(twinsSQL("SELECT DISTINCT twin.id")) AND item.is_missing = 1 AND twin.is_missing = 0
+        ORDER BY twin.id LIMIT ?
+        """
+
+    /// Pairs the given items with their twins (`KnownFile.isSameFile`).
+    ///
+    /// The index finds photos of the same size. Many can have one size, so SQLite goes
+    /// through the photos of each size once, whatever the number of given items that have it,
+    /// and looks for these among the few given. `CROSS JOIN` keeps that order, and
+    /// `MATERIALIZED` reads the given items only once.
+    private static func twinsSQL(_ select: String) -> String {
+        """
+        WITH item AS MATERIALIZED (
+            SELECT id, is_missing, file_size, \(second("modified_at")) AS second, quick_hash
+            FROM media_items WHERE id IN (SELECT value FROM json_each(?))
+        )
+        \(select)
+        FROM media_items AS twin INDEXED BY idx_media_items_file_size CROSS JOIN item
+        WHERE twin.file_size IN (SELECT file_size FROM item)
+            AND item.file_size = twin.file_size AND item.second = \(second("twin.modified_at"))
+            AND item.id <> twin.id
+            AND (item.quick_hash IS NULL OR item.quick_hash IS NOT twin.quick_hash)
+        """
+    }
+
+    /// The whole second of a time in milliseconds, rounded down also before 1970, as in
+    /// `KnownFile`. The division of SQLite rounds towards zero.
+    private static func second(_ time: String) -> String {
+        "((\(time) - ((\(time) % 1000) + 1000) % 1000) / 1000)"
+    }
+
     public func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {
         do {
             return try dbQueue.write { db in

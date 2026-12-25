@@ -102,8 +102,9 @@ public actor CatalogIndexer {
             self.modifiedAt = modifiedAt
         }
 
-        /// Whether this is the file that `item` was last seen with. If its time
-        /// differs by less than a second, the item keeps the one it has.
+        /// Whether this is the file that `item` was last seen with, as far as size and time
+        /// tell. If its time differs by less than a second, the item keeps the one it has,
+        /// unless it has a label or keywords (`Comparison.isInDoubt`).
         func isFile(of item: MediaItem) -> Bool {
             KnownFile(item).isSameFile(size: fileSize, modifiedAt: modifiedAt)
         }

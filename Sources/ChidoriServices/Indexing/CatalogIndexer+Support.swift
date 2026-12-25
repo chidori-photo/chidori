@@ -127,6 +127,9 @@ extension CatalogIndexer {
         in folder: Folder
     ) throws -> MediaItemDraft {
         let isUnchanged = owner.map(listed.isFile) ?? false
+        // An item with a label or keywords then takes over a time that differs by less than a
+        // second. Otherwise it would be in doubt again at each check.
+        let isProven = owner?.isAnnotated == true && reading.fingerprint != nil
         let isSamePhoto = isUnchanged || owner?.isAnnotated == true
         return try MediaItemDraft(
             volumeID: folder.volumeID,
@@ -135,7 +138,7 @@ extension CatalogIndexer {
             path: listed.path,
             metadata: reading.media?.metadata ?? owner?.metadata ?? .unsupported,
             fileSize: listed.fileSize,
-            modifiedAt: isUnchanged ? owner?.modifiedAt ?? listed.modifiedAt : listed.modifiedAt,
+            modifiedAt: isUnchanged && !isProven ? owner?.modifiedAt ?? listed.modifiedAt : listed.modifiedAt,
             dateAdded: clock.nowMilliseconds(),
             contentFingerprint: reading.fingerprint,
             isProvisional: isSamePhoto ? owner?.isProvisional ?? true : true,
@@ -153,6 +156,8 @@ extension CatalogIndexer {
         let itemsByPath: [String: [MediaItem]]
         /// Direct subfolders by canonical path, missing ones included.
         let subfolders: [String: Folder]
+        /// The missing items with a listed name that have a twin (`CatalogStore.itemIDsWithTwins`).
+        let missingIDsWithTwins: Set<Int64>
         // Both are sorted by name, so results don't depend on the order in
         // which the filesystem adapter lists them.
         let listedFolders: [ListedEntry]
@@ -186,10 +191,28 @@ extension CatalogIndexer {
             itemsByPath[listed.path.canonicalKey]?.first { !$0.isMissing }
         }
 
-        /// Whether only a fingerprint can tell if a labeled photo is still there.
+        /// Whether only a fingerprint can tell if a labeled photo is still there, or back.
         /// Without one of its own, nothing is known about it (decision 0017).
         func needsFingerprint(_ listed: ListedFile) -> Bool {
-            item(for: listed) == nil && presentItem(named: listed)?.contentFingerprint != nil
+            guard let item = item(for: listed) else {
+                return presentItem(named: listed)?.contentFingerprint != nil
+            }
+            return isInDoubt(listed, as: item)
+        }
+
+        /// Whether a file with the size and time of `item`, to which it seems to belong, may
+        /// be another photo. If its fingerprint can't be read, nothing is decided: the file
+        /// is left out, and the next check tries again.
+        ///
+        /// Whether a present item has a twin is up to scheduled rescans, because they would
+        /// read all of these again each time (`findTwins`).
+        func isInDoubt(_ listed: ListedFile, as item: MediaItem?) -> Bool {
+            guard let item, listed.isFile(of: item) else {
+                return false
+            }
+            return KnownFile(item).needsProof(
+                ofFileModifiedAt: listed.modifiedAt, hasTwin: missingIDsWithTwins.contains(item.id)
+            )
         }
 
         /// What the catalog has as present, but the listing doesn't show.
@@ -238,10 +261,16 @@ extension CatalogIndexer {
                 unreadableFiles.append(file.path)
             }
         }
+        let listedKeys = Set(listedFiles.map(\.path.canonicalKey))
+        let mayReturn = items.filter {
+            $0.isMissing && $0.isAnnotated && $0.contentFingerprint != nil
+                && listedKeys.contains($0.path.canonicalKey)
+        }
         return Comparison(
             items: items,
             itemsByPath: itemsByPath,
             subfolders: subfolders,
+            missingIDsWithTwins: mayReturn.isEmpty ? [] : try store.itemIDsWithTwins(among: mayReturn.map(\.id)),
             listedFolders: Self.listedEntries(entries, of: .directory, in: folder) {
                 subfolders[$0]?.path
             },

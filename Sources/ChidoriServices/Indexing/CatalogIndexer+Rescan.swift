@@ -41,6 +41,9 @@ extension CatalogIndexer {
         let result: FolderRescan
         do {
             connection = try await connectToRoot()
+            if policy == .scheduled {
+                try await findTwins(in: [folder], missingIn: [folder.id], run: run, rescan: &rescan)
+            }
             result = try await rescanFolderContents(
                 folder: folder,
                 connection: connection,
@@ -132,6 +135,7 @@ extension CatalogIndexer {
     /// runs, this throws `CatalogError.indexJobAlreadyActive`.
     ///
     /// Photos with a label or keywords get their fingerprints first (`fingerprintAnnotatedItems`).
+    /// Those with a twin are read again with their folder (`findTwins`).
     ///
     /// Whole-library matching (`matchAcrossLibrary`) runs at the start, for what
     /// earlier rescans left over, and once everything else is done.
@@ -143,7 +147,7 @@ extension CatalogIndexer {
     /// also when this throws.
     ///
     /// If `rescan` is only for new photos, it checks only their folders, looks for
-    /// no missing ones and saves no time.
+    /// no missing ones, reads no twins again before matching and saves no time.
     public func rescanScheduledFolders(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
         let folders = try store.folders()
@@ -174,6 +178,11 @@ extension CatalogIndexer {
                 try await fingerprintAnnotatedItems(
                     in: known, connection: connection, run: run, rescan: &rescan
                 )
+                if !rescan.isOnlyForNewPhotos {
+                    try await findTwins(
+                        in: known, missingIn: folders.map(\.id), run: run, rescan: &rescan
+                    )
+                }
                 let returned = try await findAgain(
                     missing, connection: connection, run: run, rescan: &rescan
                 )
@@ -507,8 +516,14 @@ extension CatalogIndexer {
                 // Every other check hashes only what may not be the labeled photo
                 // anymore.
                 let lacksFingerprint = known?.contentFingerprint == nil || !(known.map(disk.isFile) ?? false)
+                let isInDoubt = comparison.isInDoubt(disk, as: known)
+                // A twin is read once, although nothing seems to have changed.
+                let twinID = isHashing && isUnchanged
+                    ? known.map(\.id).flatMap { rescan.twins?.toRead.contains($0) == true ? $0 : nil }
+                    : nil
                 let readsFingerprint = isHashing
-                    ? lacksFingerprint && !(isUnchanged && rescan.failedPaths.contains(key))
+                    ? twinID != nil || (lacksFingerprint || isInDoubt)
+                        && !((isUnchanged || isInDoubt) && rescan.failedPaths.contains(key))
                     : comparison.needsFingerprint(disk)
                 if readsFingerprint {
                     // The allowance is checked before another attempt, so a
@@ -518,7 +533,7 @@ extension CatalogIndexer {
                     }
                     try rescan.countHashAttempt()
                 }
-                let reading = try await read(
+                var reading = try await read(
                     disk,
                     in: folder,
                     connection: connection,
@@ -528,6 +543,20 @@ extension CatalogIndexer {
                 if readsFingerprint, reading.fingerprint == nil {
                     rescan.recordHashFailure(of: key)
                 }
+                if let twinID {
+                    rescan.recordRead(ofTwin: twinID)
+                }
+                if isUnchanged, reading.media == nil, let known,
+                   KnownFile(known).isOtherPhoto(than: reading.fingerprint) {
+                    // It gets a new item, which needs its details. They have to be of the
+                    // same file, so the fingerprint is read once more after them.
+                    reading = try await read(
+                        disk, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
+                    )
+                }
+                if reading.fingerprint == nil, twinID != nil || isInDoubt {
+                    continue
+                }
                 let owner = comparison.item(for: disk, fingerprint: reading.fingerprint)
                 if let present = comparison.presentItem(named: disk), present.id != owner?.id,
                    present.isAnnotated {
@@ -535,7 +564,10 @@ extension CatalogIndexer {
                 }
                 let isUpdated = !isUnchanged || reading.media.map { $0.kind != .unsupported } ?? false
                     || !(owner?.isListed(as: disk.path, otherName: disk.otherName) ?? false)
-                if isUpdated || reading.fingerprint != nil {
+                // Reading a twin or a photo in doubt often only confirms what is known.
+                let hasNewDetails = reading.fingerprint != nil
+                    && (owner?.contentFingerprint != reading.fingerprint || owner?.modifiedAt != disk.modifiedAt)
+                if isUpdated || hasNewDetails {
                     drafts.append(try draft(for: disk, as: reading, owner: owner, in: folder))
                 }
                 if owner == nil {

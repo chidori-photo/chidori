@@ -182,7 +182,7 @@ extension CatalogDatabase {
                         fileSize: row["file_size"],
                         modifiedAt: row["modified_at"],
                         isAnnotated: row["is_annotated"],
-                        fingerprint: try fingerprint(fileSize: row["file_size"], quickHash: row["annotated_hash"])
+                        fingerprint: try fingerprint(fileSize: row["file_size"], quickHash: row["quick_hash"])
                     ))
                 }
             }
@@ -218,15 +218,12 @@ extension CatalogDatabase {
     static func itemsByNameSQL(nameCount: Int) -> String {
         let placeholders = Array(repeating: "?", count: nameCount).joined(separator: ",")
         return """
-            SELECT id, canonical_name, is_missing, file_size, modified_at,
-                is_annotated, CASE WHEN is_annotated THEN quick_hash END AS annotated_hash
-            FROM (
-                SELECT *, color_label IS NOT NULL OR EXISTS (
+            SELECT id, canonical_name, is_missing, file_size, modified_at, quick_hash,
+                color_label IS NOT NULL OR EXISTS (
                     SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
                 ) AS is_annotated
-                FROM media_items
-                WHERE folder_id = ? AND canonical_name IN (\(placeholders))
-            )
+            FROM media_items
+            WHERE folder_id = ? AND canonical_name IN (\(placeholders))
             """
     }
 }

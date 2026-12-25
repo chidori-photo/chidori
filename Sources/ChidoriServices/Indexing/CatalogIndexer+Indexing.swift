@@ -124,6 +124,10 @@ extension CatalogIndexer {
                     if reading.media?.kind != .unsupported, work.listed.fileSize > 0 {
                         readFile = work.listed.path
                     }
+                    if reading.fingerprint == nil,
+                       comparison.isInDoubt(work.listed, as: comparison.item(for: work.listed)) {
+                        continue
+                    }
                     drafts.append(try draft(
                         for: work.listed,
                         as: reading,
