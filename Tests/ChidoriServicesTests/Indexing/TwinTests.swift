@@ -311,6 +311,46 @@ private func twinsThatCannotBeReadStayAsTheyAre(problem: ReadProblem) async thro
     #expect(try twins.presentLabels("b") == [.red])
 }
 
+/// One read fails, whichever it is: the first one of a twin, or the one after its details. With
+/// a limit of 1, matching reads the second twin.
+@Test(arguments: 1...4, [50_000, 1])
+func aTwinThatCannotBeReadOnceFollowsInTheNextCheck(number: Int, limit: Int) async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red, "b": .blue])
+    twins.rearrange("ab ba")
+    let count = Mutex(0)
+    twins.library.nas.setBeforeHash { _ in
+        if count.withLock({ $0 += 1; return $0 == number }) { throw ContentHashingError.fileChanged }
+    }
+    try await twins.library.indexer.rescanScheduledFolders(hashingLimit: limit)
+    for item in try twins.library.allItems() {
+        guard let label = item.colorLabel else { continue }
+        #expect(item.id == twins.ids[label == .red ? "a" : "b"])
+    }
+    twins.library.nas.setBeforeHash(nil)
+    try await twins.library.rescanAll()
+    try twins.expectLabelsOnTheirPhotos("read \(number)")
+    #expect(try twins.library.missingPaths().isEmpty)
+}
+
+/// Nobody can tell whether the labeled photo is back or its twin is there. So the file gets no
+/// item until it can be read.
+@Test(arguments: ReplacementCheck.allCases)
+private func aFileInThePlaceOfAMissingPhotoWaitsUntilItCanBeRead(check: ReplacementCheck) async throws {
+    let twins = try await TwinLibrary(labels: ["a": .red, "b": .blue])
+    let library = twins.library
+    library.nas.remove(twins.path("a"))
+    try await library.rescanAll()
+    twins.rearrange("ba")
+    library.nas.setBeforeHash { _ in throw ContentHashingError.permissionDenied }
+    try await library.run(check, in: "Library/a")
+    #expect(try twins.presentLabels("a").isEmpty)
+
+    library.nas.setBeforeHash(nil)
+    try await library.rescanAll()
+    try twins.expectLabelsOnTheirPhotos("\(check)")
+    #expect(try twins.presentLabels("a") == [.blue])
+}
+
 // MARK: - A time that differs by less than a second
 
 private let laterPlace = "Library/a/photo.jpg"

@@ -554,7 +554,7 @@ extension CatalogIndexer {
                         disk, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
                     )
                 }
-                if reading.fingerprint == nil, twinID != nil || isInDoubt {
+                if reading.fingerprint == nil, isInDoubt {
                     continue
                 }
                 let owner = comparison.item(for: disk, fingerprint: reading.fingerprint)
