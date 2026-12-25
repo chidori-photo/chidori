@@ -77,13 +77,13 @@ private struct Thumbnails {
     ) throws -> Task<LargePhoto, any Error> {
         let item = try request(itemID: Int64(tag), path: "\(tag).jpg")
         let loaded = ThumbnailResult(data: jpeg(tag: tag), key: try key(for: item), cacheHit: true)
-        return Task { try await decoding.photo(of: loaded, for: item, priority: priority, from: service) }
+        return Task { try await decoding.photo(of: loaded, priority: priority, from: service) { item } }
     }
 
     /// Loads a thumbnail as the app does, and decodes what came.
     func load(_ item: ThumbnailRequest) async throws -> LargePhoto {
         let loaded = try await service.requestThumbnail(for: item)
-        return try await decoding.photo(of: loaded, for: item, priority: CurrentThumbnailPriority(.visible), from: service)
+        return try await decoding.photo(of: loaded, priority: CurrentThumbnailPriority(.visible), from: service) { item }
     }
 }
 
@@ -184,7 +184,7 @@ struct ThumbnailDecodingTests {
             let item = try request(itemID: 2, path: "2.jpg")
             let loaded = ThumbnailResult(data: jpeg(tag: 2), key: try key(for: item), cacheHit: true)
             return try await thumbnails.decoding.photo(
-                of: loaded, for: item, priority: CurrentThumbnailPriority(.visible), from: thumbnails.service)
+                of: loaded, priority: CurrentThumbnailPriority(.visible), from: thumbnails.service) { item }
         }
         gone.cancel()
         try await waitUntil { hasLeft.value == 1 }
@@ -205,12 +205,30 @@ struct ThumbnailDecodingTests {
         try #require(found.cacheHit)
         for _ in 1...2 {
             let photo = try await thumbnails.decoding.photo(
-                of: found, for: item, priority: CurrentThumbnailPriority(.visible), from: thumbnails.service)
+                of: found, priority: CurrentThumbnailPriority(.visible), from: thumbnails.service) { item }
             #expect(photo.pixels.first == 1)
         }
         #expect(thumbnails.generator.calls().count == 1)
         #expect(try thumbnails.files.readThumbnail(for: itemKey) == jpeg(tag: 1))
         #expect(thumbnails.index.contains(itemKey))
+    }
+
+    /// Finding out where the volume is mounted can take long, and a good thumbnail shows
+    /// without it.
+    @Test func onlyADamagedCachedThumbnailNeedsARequest() async throws {
+        let thumbnails = try Thumbnails()
+        let requests = TestCounter()
+        for (tag, expected) in [(UInt8(1), 0), (RecordingDecoder.damaged, 1)] {
+            let item = try request(itemID: Int64(tag), path: "\(tag).jpg")
+            let found = ThumbnailResult(data: jpeg(tag: tag), key: try key(for: item), cacheHit: true)
+            _ = try await thumbnails.decoding.photo(
+                of: found, priority: CurrentThumbnailPriority(.visible), from: thumbnails.service
+            ) {
+                _ = requests.increment()
+                return item
+            }
+            #expect(requests.value == expected)
+        }
     }
 
     /// Its photo may scroll into view meanwhile, and the service wouldn't notice.

@@ -105,6 +105,27 @@ Feature: Thumbnail service
     When I open a folder
     Then its thumbnails load once the NAS answers, instead of being unavailable
 
+  @services @ui
+  Scenario Outline: Photos I have seen before don't need the NAS
+    Given the thumbnail of a photo is in the cache
+    And <problem>
+    When the photo comes into view
+    Then its thumbnail appears at once, without asking where the NAS is mounted
+
+    Examples:
+      | problem                                          |
+      | the NAS stopped answering                        |
+      | the NAS hasn't answered since I started chidori  |
+      | the volume isn't mounted                         |
+
+  @ui
+  Scenario: A photo I haven't seen before waits for the NAS
+    Given the thumbnails of two photos aren't in the cache, and the NAS doesn't answer
+    When both photos come into view, and I scroll away from one of them
+    And the NAS answers again
+    Then the thumbnail of the photo in view is made
+    And the other photo is never read
+
   @services
   Scenario: Thumbnails in view get ready first
     Given many thumbnails arrive at once, some of them of photos I don't see yet

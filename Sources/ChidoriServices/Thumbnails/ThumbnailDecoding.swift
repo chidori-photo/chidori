@@ -48,21 +48,25 @@ public actor ThumbnailDecoding {
         self.maxDecodes = max(1, maxDecodes)
     }
 
-    /// Decodes a thumbnail that `service` just returned for `request`.
+    /// Decodes a thumbnail that `service` just returned.
     ///
     /// If a file from the cache is damaged, it is made again, but only once: another damaged
     /// one would only cost more reads from the NAS. No damaged file stays in the cache. A
     /// file that couldn't be decoded for lack of memory isn't damaged, so it does stay.
     ///
-    /// - Parameter priority: Counts when the next thumbnail is chosen, so change it while
-    ///   this one waits instead of asking again.
+    /// - Parameters:
+    ///   - priority: Counts when the next thumbnail is chosen, so change it while this one
+    ///     waits instead of asking again.
+    ///   - makeRequest: Runs only if the thumbnail has to be made again, because it may have
+    ///     to wait until the NAS tells where it is mounted.
     /// - Throws: `LargePhotoError` if there is no good thumbnail, `CancellationError` if the
-    ///   calling task was canceled before its turn came, or what `service` throws.
+    ///   calling task was canceled before its turn came, or what `service` or `makeRequest`
+    ///   throws.
     public func photo(
         of result: ThumbnailResult,
-        for request: ThumbnailRequest,
         priority: CurrentThumbnailPriority,
-        from service: ThumbnailService
+        from service: ThumbnailService,
+        makingAgainWith makeRequest: @Sendable () async throws -> ThumbnailRequest
     ) async throws -> LargePhoto {
         do {
             return try await decode(result.data, priority)
@@ -72,6 +76,7 @@ public actor ThumbnailDecoding {
                 throw error
             }
         }
+        let request = try await makeRequest()
         // As if in view, because the service wouldn't notice if that changes now. This is rare
         // enough that nothing in view waits for long.
         let new = try await service.requestThumbnail(for: request, priority: .visible)

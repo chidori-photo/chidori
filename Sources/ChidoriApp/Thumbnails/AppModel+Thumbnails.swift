@@ -80,18 +80,22 @@ extension AppModel {
         let itemID = item.id
         let task = Task { @MainActor [weak self] in
             do {
-                let request = try await builder.makeRequest(for: item)
-                guard let self, self.thumbnailGenerations[itemID] == generation else {
-                    return
+                var result = try await service.cachedThumbnail(for: item)
+                if result == nil {
+                    // Only now, because this waits for the NAS to tell where it is mounted.
+                    let request = try await builder.makeRequest(for: item)
+                    guard let self, self.thumbnailGenerations[itemID] == generation else {
+                        return
+                    }
+                    self.thumbnailRequests[itemID] = request
+                    let requestPriority = self.effectivePriorityForItem(itemID) ?? effective
+                    result = try await service.requestThumbnail(
+                        for: request,
+                        priority: requestPriority
+                    )
                 }
-                self.thumbnailRequests[itemID] = request
-                let requestPriority = self.effectivePriorityForItem(itemID) ?? effective
-                let result = try await service.requestThumbnail(
-                    for: request,
-                    priority: requestPriority
-                )
                 // Before decoding, so that a request that was replaced doesn't do it too.
-                guard self.thumbnailGenerations[itemID] == generation else {
+                guard let self, let result, self.thumbnailGenerations[itemID] == generation else {
                     return
                 }
                 let decodePriority = CurrentThumbnailPriority(
@@ -99,9 +103,9 @@ extension AppModel {
                 self.thumbnailDecodePriorities[itemID] = decodePriority
                 let photo = try await decoding.photo(
                     of: result,
-                    for: request,
                     priority: decodePriority,
-                    from: service
+                    from: service,
+                    makingAgainWith: { try await builder.makeRequest(for: item) }
                 )
                 guard self.thumbnailGenerations[itemID] == generation else {
                     return

@@ -99,6 +99,7 @@ struct LargeFolder {
         thumbnailGenerator: any ThumbnailGenerator = NumberedThumbnailGenerator(),
         thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
         maxDecodes: Int = 4,
+        thumbnailMountResolver: (any VolumeMountResolver)? = nil,
         memoryPressure: FakeMemoryPressure = FakeMemoryPressure(),
         loadedItemLimit: Int = 5_000,
         thumbnailLimit: Int = 4_096,
@@ -153,7 +154,10 @@ struct LargeFolder {
             mediaItemActionPerformer: base.mediaItemActionPerformer,
             indexer: base.indexer,
             thumbnailService: base.thumbnailService,
-            thumbnailRequestBuilder: base.thumbnailRequestBuilder,
+            // One of its own, so that it doesn't know the mount path yet, as after a launch.
+            thumbnailRequestBuilder: thumbnailMountResolver.map {
+                ThumbnailRequestBuilder(store: base.catalogStore, mountResolver: $0)
+            } ?? base.thumbnailRequestBuilder,
             thumbnailDecoding: ThumbnailDecoding(decoder: thumbnailDecoder, maxDecodes: maxDecodes),
             largePhotos: base.largePhotos,
             observeMemoryPressure: memoryPressure.observe
