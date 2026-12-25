@@ -5,18 +5,27 @@ import ChidoriDomain
 
 /// A library on a `FakeNAS`, indexed into a real catalog, in memory unless a test brings one.
 struct MoveLibrary {
-    let nas = FakeNAS()
-    let clock = AdjustableClock()
+    let nas: FakeNAS
+    let clock: AdjustableClock
     let catalog: TestCatalog
     let indexer: CatalogIndexer
+
+    /// The same library after quitting and opening chidori (`TestCatalog.reopened`).
+    func reopened(path: String? = nil) throws -> MoveLibrary {
+        try MoveLibrary(catalog: catalog.reopened(path: path), nas: nas, clock: clock)
+    }
 
     /// `hasher` reads the fingerprints instead of `nas`.
     init(
         catalog existing: TestCatalog? = nil,
+        nas: FakeNAS = FakeNAS(),
+        clock: AdjustableClock = AdjustableClock(),
         batchSize: Int = 200,
         hasher: (any ContentHasher)? = nil,
         reader: NASReader = NASReader(maxReads: 1)
     ) throws {
+        self.nas = nas
+        self.clock = clock
         catalog = try existing ?? makeCatalog()
         indexer = makeIndexer(
             catalog: catalog,
@@ -102,7 +111,11 @@ func makeLabeledInbox(isHashed: Bool = true) async throws -> MoveLibrary {
     if isHashed {
         try await library.rescanAll()
     }
-    try library.label(inbox, .red)
+    if isHashed {
+        try await library.labelAndRead(inbox)
+    } else {
+        try library.label(inbox, .red)
+    }
     return library
 }
 

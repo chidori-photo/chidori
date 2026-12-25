@@ -62,7 +62,8 @@ private func assertDraftFingerprintContract(_ catalog: any CatalogStore & Catalo
     #expect(preserved.id == created.id)
     #expect(preserved.contentFingerprint == first)
 
-    // A supplied fingerprint replaces the cached one even when identity matches.
+    // Another fingerprint is another photo, although size and time are the same. It gets an
+    // item of its own, because the thumbnail of the old one has the same key.
     try catalog.upsertMediaItems([
         try makeDraft(
             volumeID: root.volumeID,
@@ -73,7 +74,10 @@ private func assertDraftFingerprintContract(_ catalog: any CatalogStore & Catalo
             fingerprint: second
         ),
     ])
-    #expect(try catalog.mediaItems(inFolder: root.id).first?.contentFingerprint == second)
+    let other = try #require(try catalog.mediaItems(inFolder: root.id).first)
+    #expect(other.contentFingerprint == second)
+    #expect(other.id != created.id)
+    #expect(try catalog.mediaItems(inFolder: root.id).count == 1)
 
     // A changed file clears the old fingerprint when no new one is supplied.
     try catalog.upsertMediaItems([
@@ -88,7 +92,7 @@ private func assertDraftFingerprintContract(_ catalog: any CatalogStore & Catalo
     ])
     let cleared = try #require(try catalog.mediaItems(inFolder: root.id).first)
     #expect(cleared.contentFingerprint == nil)
-    #expect(cleared.id == created.id)
+    #expect(cleared.id == other.id)
 
     // A changed file with a new fingerprint stores it.
     try catalog.upsertMediaItems([
@@ -103,8 +107,8 @@ private func assertDraftFingerprintContract(_ catalog: any CatalogStore & Catalo
     ])
     let replaced = try #require(try catalog.mediaItems(inFolder: root.id).first)
     #expect(replaced.contentFingerprint == third)
-    #expect(replaced.id == created.id)
-    #expect(replaced.dateAdded == created.dateAdded)
+    #expect(replaced.id == other.id)
+    #expect(replaced.dateAdded == other.dateAdded)
 }
 
 @Test func fakeCatalogSatisfiesDraftFingerprintContract() throws {

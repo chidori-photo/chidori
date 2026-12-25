@@ -113,13 +113,16 @@ public struct MediaItem: Hashable, Sendable {
     /// Whether `other` describes the same unchanged file, so a thumbnail of one
     /// also fits the other. Catalog details that say nothing about the file,
     /// such as a color label or a fingerprint computed later, may differ. So may
-    /// the spelling of the name, because it is still the same path.
+    /// the spelling of the name, because it is still the same path. But two known fingerprints
+    /// that differ are two photos.
     public func isSameFile(as other: MediaItem) -> Bool {
         path.canonicalKey == other.path.canonicalKey
             && fileSize == other.fileSize
             && modifiedAt == other.modifiedAt
             && kind == other.kind
             && isMissing == other.isMissing
+            && (contentFingerprint == nil || other.contentFingerprint == nil
+                || contentFingerprint == other.contentFingerprint)
     }
 
     /// Whether this item, as the catalog has it now, is still where `shown` says,

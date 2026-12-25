@@ -188,7 +188,7 @@ struct AppEnvironment: Sendable {
 
         let database: CatalogDatabase
         do {
-            database = try CatalogDatabase(path: databaseURL.path)
+            database = try CatalogDatabase(path: databaseURL.path, clock: clock)
         } catch CatalogError.unknownMigrations {
             throw AppStartupError.catalogHasUnknownChanges
         } catch {
@@ -196,17 +196,6 @@ struct AppEnvironment: Sendable {
         }
 
         let connection = connection ?? SystemVolumeConnection(mountResolver: mountResolver)
-        let indexer = CatalogIndexer(
-            store: database,
-            writer: database,
-            fileSystem: fileSystem,
-            decoder: decoder,
-            connection: connection,
-            contentHasher: contentHasher,
-            clock: clock,
-            randomSeed: randomSeed,
-            reader: indexingReader
-        )
         // Create the service with the saved limit. Starting with the
         // default could remove thumbnails that a larger limit allows.
         let budget = try thumbnailBudget ?? thumbnailCacheSettingsStore.load().makeBudget()
@@ -228,6 +217,21 @@ struct AppEnvironment: Sendable {
             loader: largePhotoLoader,
             reader: largePhotoReader,
             randomSeed: randomSeed
+        )
+        let indexer = CatalogIndexer(
+            store: database,
+            writer: database,
+            fileSystem: fileSystem,
+            decoder: decoder,
+            connection: connection,
+            contentHasher: contentHasher,
+            clock: clock,
+            randomSeed: randomSeed,
+            reader: indexingReader,
+            forgetPictures: { item in
+                await thumbnailService.forgetThumbnail(of: item)
+                await largePhotos.forget(item)
+            }
         )
         return AppEnvironment(
             catalogStore: database,

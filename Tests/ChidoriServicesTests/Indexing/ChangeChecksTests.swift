@@ -15,7 +15,7 @@ func aNewOrRestoredCatalogIsCheckedSoonButOnlyOnce(savedTime: Int64?) async thro
     let library = try await CheckedLibrary()
     if let savedTime {
         try library.catalog.database.recordScheduledRescan(
-            volumeID: library.catalog.root.volumeID, at: savedTime
+            volumeID: library.catalog.root.volumeID, at: savedTime, isComplete: true
         )
     }
     let checks = library.open()

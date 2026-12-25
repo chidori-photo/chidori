@@ -48,7 +48,7 @@ extension LocalThumbnailFileStore {
     /// Opens a folder for `body`. Returns nil if there is none by that name, or something
     /// else, such as a link.
     @discardableResult
-    private static func withFolder<T>(
+    static func withFolder<T>(
         _ name: String,
         in parent: Int32,
         followingLink: Bool = false,
@@ -121,10 +121,7 @@ extension LocalThumbnailFileStore {
         guard isFile(name, in: folder, savedBefore: date) else {
             return
         }
-        // Even if something takes its place right now, `unlinkat` deletes neither a folder
-        // nor what a link leads to.
-        guard unlinkat(folder, name, 0) == 0 || errno == ENOENT else {
-            throw ThumbnailCacheError.storageFailure
-        }
+        // Something can still take its place right now.
+        try unlink(name, in: folder)
     }
 }

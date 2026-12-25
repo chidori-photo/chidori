@@ -312,13 +312,9 @@ final class TestCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
     ) throws {
         for key in keys {
             try deleteFile(key)
+            _ = lock.withLock { rows.removeValue(forKey: key.hex) }
         }
-        lock.lock()
-        recordedRemovals.append(keys)
-        for key in keys {
-            rows.removeValue(forKey: key.hex)
-        }
-        lock.unlock()
+        lock.withLock { recordedRemovals.append(keys) }
     }
 
     func upserts() -> [ThumbnailKey] {

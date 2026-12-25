@@ -542,7 +542,8 @@ struct MissingFilesTests {
     func newPhotoWithARepeatedNameGetsItsOwnItem(check: FolderCheck) async throws {
         let library = try Library()
         let path = "Library/IMG_0001.JPG"
-        library.nas.addFile(path, size: 100, modified: 1_000)
+        // No other file has this time, or it could be a twin that has to be read.
+        library.nas.addFile(path, size: 100, modified: 2_000)
         try await library.indexEverything()
         try library.label(path)
         let old = try library.item(path)
@@ -562,7 +563,7 @@ struct MissingFilesTests {
         // added to that one, so its item goes too. It needs no lookup of its own; whole-library matching may still look up
         // present items while comparing a provisional one.
         let pathLookups = library.nas.lookups.filter { $0 == path }.count
-        library.nas.addFile(path, size: 100, modified: 1_000)
+        library.nas.addFile(path, size: 100, modified: 2_000)
         try await library.run(check)
 
         let returned = try library.item(path)

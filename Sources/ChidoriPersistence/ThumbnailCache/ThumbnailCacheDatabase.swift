@@ -260,18 +260,27 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
         }
         do {
             // GRDB's `write` takes SQLite's write lock before running the
-            // closure and rolls every row back if the closure throws. So no
-            // other copy of the app can add a row for a file being deleted.
-            // If the app quits halfway, the rows stay and the missing files
-            // are cache misses.
-            try dbQueue.write { db in
+            // closure, so no other copy of the app can add a row for a file
+            // being deleted. If the app quits halfway, the rows stay and the
+            // missing files are cache misses.
+            let failure: (any Error)? = try dbQueue.write { db in
                 for key in keys {
-                    try deleteFile(key)
+                    do {
+                        try deleteFile(key)
+                    } catch {
+                        // Throwing in here would bring back the rows of the
+                        // files that are already deleted.
+                        return error
+                    }
                     try db.execute(
                         sql: "DELETE FROM thumbnail_cache WHERE key = ?",
                         arguments: [key.hex]
                     )
                 }
+                return nil
+            }
+            if let failure {
+                throw failure
             }
         } catch {
             throw Self.cacheError(for: error)
