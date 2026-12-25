@@ -11,6 +11,11 @@ struct FilmstripPane: View {
     let largestSide: Double
     let scrollerStyle: NSScroller.Style
 
+    /// With the line above it.
+    static func height(side: Double, scrollerStyle: NSScroller.Style) -> Double {
+        ThumbnailGridMetrics.filmstripHeight(side: side, scrollerStyle: scrollerStyle) + 1
+    }
+
     var body: some View {
         let side = model.filmstripSize.drawn(upTo: largestSide)
         VStack(spacing: 0) {

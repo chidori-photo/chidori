@@ -190,12 +190,126 @@ Feature: The library window
       Then the thumbnails get larger
       And Command and the minus key make them smaller
 
+  Rule: Messages and the filter row don't move the photos
+
+    Photos move only when I move them.
+
+    @ui
+    Scenario Outline: The photos stay where they are
+      Given I look at the <place> of a folder, in a large window or in the smallest one
+      When a message or the filter row appears, changes its height or goes away
+      Then every photo stays in its place on the screen, also meanwhile
+      And the message or the row covers what is below it
+
+      Examples:
+        | place  |
+        | start  |
+        | middle |
+        | end    |
+
+    @ui
+    Scenario: A message at the top of a folder
+      Given I see the first row of photos
+      When a message appears
+      Then it covers a part of that row
+      When I scroll up
+      Then I see the whole row below the message
+      When the message goes away
+      Then the row stays there until I scroll
+      And if I pull it farther down on the trackpad, it goes back to that place
+
+    @ui
+    Scenario Outline: The photos stay after a message too
+      Given a message has come or gone since I scrolled
+      When <something else happens>
+      Then the photos are where they were
+
+      Examples:
+        | something else happens                          |
+        | a refresh finds nothing new                     |
+        | I open Loupe view and go back                   |
+        | I hide the sidebar and show it again            |
+        | I make the thumbnails larger and smaller again  |
+
+    @ui
+    Scenario: A taller window after a message
+      Given I scrolled to the end of a folder, and a message appeared
+      When I make the window taller, little by little
+      Then the last photos keep their distance from its lower edge
+
+    @ui
+    Scenario: Most photos are gone after a message
+      Given I scrolled to the end of a folder, and a message appeared
+      When a refresh finds only a few of the photos
+      Then I see the last of them
+
+    @ui
+    Scenario: A folder that opens with a message
+      When I open a folder that has something to tell me
+      Then its first row is completely in view below the message
+
+    @ui
+    Scenario: Moving through the photos below messages
+      Given messages and the filter row are shown
+      When I go from photo to photo with the arrow keys, or select one in the filmstrip
+      Then each selected photo is completely in view
+
+    @ui
+    Scenario: Clicking on a message
+      When I click on a message or the filter row
+      Then no photo behind it is selected
+      But right beside it, I can click on the photos
+
+    @ui
+    Scenario: The place is remembered without the messages
+      Given a message appeared after I scrolled
+      When I quit chidori and open it again
+      Then I see the photos as I had scrolled to them
+
+    @ui
+    Scenario: Messages in Loupe view
+      Given Loupe view shows a photo
+      When a message appears
+      Then it stands above the photo and covers nothing of it
+      When I go back to the grid
+      Then the photos are where they were
+      But if the message would cover the photo I looked at, that one is completely in view
+
+    @ui
+    Scenario: Messages without photos
+      Given a folder without photos
+      When a message appears
+      Then I still read that the folder has none, below the message
+
+    @ui
+    Scenario: How they come and go
+      When a message or the filter row appears
+      Then it slides out from under the window's toolbar, and slides back faster
+      And that is so too if another one comes at the moment when it goes
+      But with Reduce Motion it fades
+
+    @ui
+    Scenario Outline: I can read a message over any photo
+      When a message lies over <photos> photos in light or in dark mode
+      Then its text has a contrast of at least 4.5 to 1
+
+      Examples:
+        | photos |
+        | white  |
+        | black  |
+
+    @ui
+    Scenario: A message with the keyboard goes away
+      Given a button of a message has the keyboard
+      When the message goes away
+      Then the keys act on the photos
+
   Rule: Messages have one place
 
     @ui
-    Scenario: Messages stand above the photos
+    Scenario: Messages stand below the window's toolbar
       When something needs my attention
-      Then I read it between the window's toolbar and the photos
+      Then I read it right below the window's toolbar
       And several messages stand below each other, each with its buttons
       And without any, they take no space
 

@@ -113,9 +113,7 @@ private struct KeywordListRowView: View {
         // The buttons take their own clicks. Without the mouse, the arrow keys do the same.
         .onTapGesture { model.clickOnKeyword(row.keywordID) }
         .listRowInsets(EdgeInsets())
-        .contextMenu {
-            KeywordRowMenuItems(model: model, keywordID: row.keywordID)
-        }
+        .keywordContextMenu(model: model, keywordID: row.keywordID)
     }
 
     @ViewBuilder
@@ -130,31 +128,6 @@ private struct KeywordListRowView: View {
             // Text, so that it has a baseline to stand on.
             Text(verbatim: "")
         }
-    }
-}
-
-/// What a right-click on a keyword offers, as a view so that tests can make a menu of it.
-struct KeywordRowMenuItems: View {
-    let model: AppModel
-    let keywordID: Int64
-
-    var body: some View {
-        let name = model.keywordTree?.keyword(id: keywordID)?.name.text ?? ""
-        let marks = model.keywordList.marks
-        // Among several keywords, the arrow is filled, but a click on it leaves only this one.
-        Button(model.filtering.chosen.keywordIDs == [keywordID]
-            ? "Remove “\(name)” from the Filter" : "Show Only Photos with “\(name)”") {
-            model.filterByKeyword(keywordID)
-        }
-        .disabled(model.hasLeftFolder)
-        Button("\(marks?.mark(of: keywordID) == .onAll ? "Remove" : "Add") “\(name)”") {
-            model.toggleKeyword(keywordID)
-        }
-        .disabled(!model.enablesKeywordMark(keywordID))
-        .help(marks?.canChange(keywordID) == false ? KeywordText.cantGetKeywords : "")
-        Divider()
-        Button("Rename Keyword…") { model.startRenamingKeyword(keywordID) }
-        Button("Delete Keyword…", role: .destructive) { model.askToDeleteKeyword(keywordID) }
     }
 }
 

@@ -289,10 +289,10 @@ extension WindowTests {
         try await app.select("beach.jpg")
         await waitUntil { model.shownKeywords != nil }
         app.window.makeFirstResponder(try app.grid())
-        let menu = NSHostingMenu(rootView: KeywordRowMenuItems(
+        let menu = NSHostingMenu(rootView: KeywordContextMenu(
             model: model, keywordID: try model.keywordID("Italy > Rome")))
         menu.update()
-        let index = menu.indexOfItem(withTitle: "Rename Keyword…")
+        let index = menu.indexOfItem(withTitle: "Rename “Rome”…")
         try #require(index >= 0)
         menu.performActionForItem(at: index)
         try #require(model.keywordList.renamedID != nil)

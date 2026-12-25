@@ -64,7 +64,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
         case .selectionChanged:
             "The selection changed before you confirmed. Check it and try again."
         case .keywordsChanged:
-            "The keywords changed before you answered. Check them and add it again."
+            "The keywords changed before you answered. Check them and try again."
         case .stillChanging:
             "chidori was still looking for the photos that fit the filter. Try again."
         case .noChosenKeyword:
@@ -460,6 +460,21 @@ extension AppModel {
         if let photos = takePhotosToKeyword() {
             afterEarlierChanges { await $0.confirmOrChange(edit, of: photos) }
         }
+    }
+
+    /// What a menu item does whose title named these photos, and whether it adds the keyword or
+    /// takes it away. If either is different by now, nothing changes: the user meant what the
+    /// title said.
+    func changeKeyword(_ keywordID: Int64, isRemoving: Bool, of itemIDs: Set<Int64>) {
+        let edit: KeywordEdit = isRemoving ? .remove(keywordID) : .add([.existing(keywordID)])
+        let isSelectionSame = itemIDs == itemsForKeywords
+        guard isSelectionSame, isRemoving == (keywordList.marks?.mark(of: keywordID) == .onAll) else {
+            failToMake(
+                KeywordsToConfirm(edit: edit, names: keywordNames(of: edit), photos: photosToKeyword, text: .init()),
+                isSelectionSame ? .keywordsChanged : .selectionChanged)
+            return
+        }
+        changeSelectedKeyword(edit)
     }
 
     /// The keyword of the selection that the arrow keys chose in the empty field.

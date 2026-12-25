@@ -30,7 +30,7 @@ private extension HostedApp {
         _ = try switchElement().perform(Selector(("accessibilityPerformPress")))
     }
 
-    /// The topmost photo and how far below the start of the grid it is.
+    /// The topmost photo and how far below the start of the grid, or below the filter row, it is.
     func topPhoto() throws -> (id: Int64, distance: CGFloat) {
         let photos = try photosInView()
         return (try #require(model.openContents).snapshot[photos.range.lowerBound], photos.distance)
@@ -39,7 +39,7 @@ private extension HostedApp {
     func distance(of itemID: Int64, in view: NSCollectionView? = nil) throws -> CGPoint {
         let index = try #require(model.openContents?.snapshot.itemIDs.firstIndex(of: itemID))
         let cell = try cellFrame(ofItem: index, in: view)
-        return CGPoint(x: cell.minX, y: try gridFrame().maxY - cell.maxY)
+        return CGPoint(x: cell.minX, y: try uncoveredGridFrame().maxY - cell.maxY)
     }
 }
 

@@ -3,14 +3,21 @@ import ChidoriDomain
 import ChidoriServices
 
 /// Everything the window has to say about problems, errors, the open folder and
-/// an order that takes a while, in one matte area below the toolbar. Each message has a
-/// line of its own. Without messages, the area takes no space, and many of them
-/// scroll inside it.
+/// an order that takes a while, in one matte area below the window's toolbar. Each
+/// message has a line of its own. Without messages, the area takes no space, and many of
+/// them scroll inside it. The filter row follows below them.
+///
+/// Both lie over the grid, so that no photo moves when they come or go
+/// (`FolderContentsView`).
 struct LibraryMessages: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
     /// The photos keep the rest of the window.
     var maxHeight: CGFloat = .infinity
+    var showsFilterRow = false
+    /// Whether they slide out from under the window's toolbar. Not above a large photo,
+    /// which makes room for them at once.
+    var isAnimated = false
 
     /// How much of the height beside the sidebar the messages may take: 40 percent, or
     /// less in a low window, so that a full row of thumbnails stays in view. The area
@@ -19,49 +26,76 @@ struct LibraryMessages: View {
         max(0, min(height * 0.4, height - ThumbnailGridMetrics.fullRowHeight - 2))
     }
 
-    /// The message whose button has the keyboard focus. `Subview` is what
-    /// `Group(subviews:)` makes of a view.
-    @FocusState private var focusedMessage: Subview.ID?
+    /// The message whose button has the keyboard focus, or the filter row.
+    @FocusState private var focusedPart: AnyHashable?
+    private static let filterRow = AnyHashable("filter row")
 
     var body: some View {
         // `Group(subviews:)` resolves the messages first, so that it can tell
         // whether there are any.
         Group(subviews: messages) { messages in
-            if !messages.isEmpty {
-                ScrollViewReader { scrolling in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(messages) { message in
-                                message.focused($focusedMessage, equals: message.id)
-                            }
+            let parts = messages.map { AnyHashable($0.id) } + (showsFilterRow ? [Self.filterRow] : [])
+            VStack(spacing: 0) {
+                if !messages.isEmpty {
+                    area(messages)
+                        .lyingOverPhotos(isAnimated: isAnimated)
+                        // The filter row comes out from under it.
+                        .zIndex(1)
+                }
+                if showsFilterRow {
+                    FilterBar(model: model)
+                        .focused($focusedPart, equals: Self.filterRow)
+                        .lyingOverPhotos(isAnimated: isAnimated)
+                }
+            }
+            .modifier(MotionOverPhotos(parts: parts, isOn: isAnimated))
+            // SwiftUI would give the keyboard to whatever comes next, such as the filmstrip.
+            // The photos are what the user goes on with.
+            .onChange(of: parts) { _, parts in
+                if let focusedPart, !parts.contains(focusedPart) {
+                    model.panels?.barWithKeyboardDidHide()
+                }
+            }
+        }
+    }
+
+    private func area(_ messages: SubviewsCollection) -> some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { scrolling in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(messages) { message in
+                            message
+                                .focused($focusedPart, equals: AnyHashable(message.id))
+                                .transition(isAnimated ? .fadingOverPhotos : .identity)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
                     }
-                    // SwiftUI moves the focus to a button that is out of view, but
-                    // doesn't scroll to it.
-                    .onChange(of: focusedMessage) { _, id in
-                        if let id {
-                            scrolling.scrollTo(id)
-                        }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                }
+                // SwiftUI moves the focus to a button that is out of view, but
+                // doesn't scroll to it.
+                .onChange(of: focusedPart) { _, id in
+                    if let id = id?.base as? Subview.ID {
+                        scrolling.scrollTo(id)
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                // Shows for a moment that there is more, also for a new message.
-                .scrollIndicatorsFlash(onAppear: true)
-                .scrollIndicatorsFlash(trigger: messages.count)
-                // A scroll view takes all the height it is offered. `fixedSize`
-                // offers none in particular, so it asks for that of its content.
-                .frame(maxHeight: maxHeight)
-                .fixedSize(horizontal: false, vertical: true)
-                // A scroll view that touches the toolbar goes on under it. Then the
-                // messages would shine through the title.
-                .padding(.top, 1)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Messages")
-                Divider()
             }
+            .scrollBounceBehavior(.basedOnSize)
+            // Shows for a moment that there is more, also for a new message.
+            .scrollIndicatorsFlash(onAppear: true)
+            .scrollIndicatorsFlash(trigger: messages.count)
+            // A scroll view takes all the height it is offered. `fixedSize`
+            // offers none in particular, so it asks for that of its content.
+            .frame(maxHeight: maxHeight)
+            .fixedSize(horizontal: false, vertical: true)
+            // A scroll view that touches the toolbar goes on under it. Then the
+            // messages would shine through the title.
+            .padding(.top, 1)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Messages")
+            Divider()
         }
     }
 
@@ -214,6 +248,66 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Filter Message") { model.filtering.failed = nil }
             }
         }
+    }
+}
+
+private extension View {
+    /// Matte, so that text can be read over any photo, and no click goes through to one.
+    func lyingOverPhotos(isAnimated: Bool) -> some View {
+        background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: [])
+            .transition(isAnimated ? .slidingOverPhotos : .identity)
+    }
+}
+
+private extension AnyTransition {
+    /// From under the window's toolbar, or a fade with Reduce Motion.
+    @MainActor static var slidingOverPhotos: AnyTransition {
+        Motion.isReduced() ? fadingOverPhotos : AnyTransition(SlideFromAbove())
+    }
+
+    @MainActor static var fadingOverPhotos: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.animation(Motion.overPhotos(isLeaving: false)),
+            removal: .opacity.animation(Motion.overPhotos(isLeaving: true)))
+    }
+}
+
+/// Like `.move(edge: .top)`, but only what is drawn moves. A scroll view that really is
+/// under the window's toolbar would put its text below that.
+private struct SlideFromAbove: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.visualEffect { content, geometry in
+            content.offset(y: phase.isIdentity ? 0 : -geometry.size.height)
+        }
+    }
+}
+
+/// Animates messages and the filter row as they come and go. Only they move: whoever makes
+/// room for them does so at once. If one goes at the moment when another comes, both take the
+/// shorter time.
+private struct MotionOverPhotos: ViewModifier {
+    /// What there is now, from top to bottom.
+    let parts: [AnyHashable]
+    let isOn: Bool
+    /// What there was before.
+    @State private var before: [AnyHashable] = []
+
+    func body(content: Content) -> some View {
+        content
+            .animation(
+                isOn && !Motion.isReduced() ? Motion.overPhotos(isLeaving: !before.allSatisfy(parts.contains)) : nil,
+                value: parts)
+            .onChange(of: parts, initial: true) { before = parts }
+            // They come from behind the window's toolbar, whose title has no background.
+            .clipShape(BelowUpperEdge())
+    }
+}
+
+/// Everything below the upper edge of a view, also what has just left the view and is
+/// still on its way.
+private struct BelowUpperEdge: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 10_000))
     }
 }
 

@@ -38,13 +38,15 @@ final class KeywordFieldFocus {
     /// there, and keeps it while the field has the keyboard. macOS draws the window only after
     /// all of this.
     ///
+    /// - Parameter other: Another field of the panel. It knows the list if this one never had a
+    ///   view, because it was too far down when the panel appeared.
     /// - Returns: Whether the field has the keyboard now.
-    func takeKeyboard(rowsBelow: Int) -> Bool {
+    func takeKeyboard(rowsBelow: Int, inListOf other: KeywordFieldFocus) -> Bool {
         guard field?.window == nil else {
             takeKeyboard()
             return true
         }
-        guard let list = list as? NSTableView, let scrollView = list.enclosingScrollView else {
+        guard let list = (list ?? other.list) as? NSTableView, let scrollView = list.enclosingScrollView else {
             return false
         }
         let place = scrollView.contentView.bounds.origin

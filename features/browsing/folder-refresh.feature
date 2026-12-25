@@ -55,15 +55,18 @@ Feature: Refresh a folder without losing my place
 
   @ui
   Scenario Outline: At the start, I see new photos that come first
-    Given the grid and the filmstrip are at their start, <filter>
+    Given the grid and the filmstrip are at their start, <situation>
     When a refresh finds new photos that come first, or no longer finds the first ones
-    Then both are still at their start and show the photos that come first now
+    Then both are at their start and show the photos that come first now
+    And none of these is below a message or the filter row
     But if I saw my active photo in one of them and it is still there, it stays in place
 
     Examples:
-      | filter                           |
-      | without a filter                 |
-      | while a filter hides some photos |
+      | situation                                                          |
+      | without a filter                                                   |
+      | while a filter hides some photos                                   |
+      | and a message or the filter row has come since I opened the folder |
+      | and a message or the filter row has gone                           |
 
   @ui
   Scenario: Only I go to another photo

@@ -326,6 +326,17 @@ final class KeywordListState {
         updateRows()
     }
 
+    /// Makes sure that a keyword has a row: opens those it is in, and empties the field above
+    /// the list if the text there leaves it out.
+    func showRow(of keywordID: Int64) {
+        guard let tree, !rows.contains(where: { $0.keywordID == keywordID }) else {
+            return
+        }
+        text = ""
+        openIDs.formUnion(tree.path(of: keywordID).dropLast().map(\.id))
+        updateRows()
+    }
+
     private func updateRows() {
         // While a text narrows the list, everything that fits is shown and nothing can be
         // opened or closed. What was open before is open again afterwards.

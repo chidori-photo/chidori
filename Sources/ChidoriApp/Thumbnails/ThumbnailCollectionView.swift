@@ -96,11 +96,52 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     }
 }
 
+/// Lets the photos stay where they are when a bar over them comes or goes.
+///
+/// Its scroll view would otherwise move them as soon as they are scrolled farther than the
+/// bars that are left allow: at the start, once a message is gone, and in a folder with few
+/// photos also when one comes.
+final class ThumbnailClipView: NSClipView {
+    /// How far the grid may be scrolled if this view has the given height. Nil in the
+    /// filmstrip, which nothing covers.
+    var limits: ((_ height: CGFloat) -> ScrollLimits?)?
+
+    /// The limits while the photos are where a bar has left a space, or beyond it. Everywhere
+    /// else, macOS comes to the same result by itself.
+    private func limitsInSpace(height: CGFloat) -> ScrollLimits? {
+        limits?(height).flatMap { $0.range(from: bounds.minY) == $0.normal ? nil : $0 }
+    }
+
+    /// - Parameter proposedBounds: Also with another size, which the view is about to have.
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var allowed = super.constrainBoundsRect(proposedBounds)
+        if let limits = limitsInSpace(height: proposedBounds.height) {
+            allowed.origin.y = limits.nearest(to: proposedBounds.minY, from: bounds.minY)
+        }
+        return allowed
+    }
+
+    /// Where the content is. With a trackpad, macOS lets the photos bounce back to its edges
+    /// and doesn't ask `constrainBoundsRect` about them, so the space belongs to it.
+    override var documentRect: NSRect {
+        var content = super.documentRect
+        if let limits = limitsInSpace(height: bounds.height) {
+            let range = limits.range(from: bounds.minY)
+            let end = max(content.maxY, range.upperBound + bounds.height - contentInsets.bottom)
+            content.origin.y = min(content.minY, range.lowerBound + contentInsets.top)
+            content.size.height = end - content.minY
+        }
+        return content
+    }
+}
+
 /// Shows whether the photos in it have the keyboard. Also tells when macOS has arranged
 /// its parts, which it does after the toolbars began to cover more or less of the photos
 /// too.
 final class ThumbnailScrollView: NSScrollView {
     var onTile: (() -> Void)?
+    /// Called when macOS has set `contentInsets` and is done with everything that follows.
+    var onInsetsChange: (() -> Void)?
     let keyboardFrame: KeyboardFrame = PassiveFrame()
 
     override init(frame: NSRect) {
@@ -111,6 +152,10 @@ final class ThumbnailScrollView: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    override var contentInsets: NSEdgeInsets {
+        didSet { onInsetsChange?() }
     }
 
     override func tile() {

@@ -534,7 +534,10 @@ extension WindowTests {
         #expect(model.keywordList.renamedID == nil && app.keywordNameField == nil)
         #expect(model.keywordList.highlighted == id && app.isInKeywordList)
         #expect(model.keywordList.text == "K")
-        #expect(list.visibleRect == place)
+        // AppKit guesses how high a row is until it was in view, and corrects the place of the
+        // list by a tiny part of a pixel once it knows. Nobody can see less than half of one.
+        let moved = abs(list.visibleRect.minY - place.minY) * app.window.backingScaleFactor
+        #expect(moved < 0.5, "\(place) \(list.visibleRect)")
         // The next letter goes on with the text.
         try app.pressAnywhere("2")
         #expect(model.keywordList.text == "K2")

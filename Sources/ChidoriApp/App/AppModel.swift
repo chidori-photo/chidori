@@ -421,6 +421,11 @@ public final class AppModel {
     @ObservationIgnored var browserStateItemKeys: [Int64: String] = [:]
     @ObservationIgnored var browserStatePendingKeyFetches: Set<Int64> = []
     @ObservationIgnored var browserScrollAnchors: [ThumbnailGridViewLayout: BrowserScrollAnchor] = [:]
+    /// What the messages and the filter row did to the grid when the user scrolled to its noted
+    /// place. That place counts from there, and until the user scrolls again, the photos may
+    /// stay in it (`ScrollLimits`). It isn't saved: the next time, the photos begin below what
+    /// there is then.
+    @ObservationIgnored var barsAtGridAnchor = BarsOverGrid()
     @ObservationIgnored var scrollRestoreToken = 0
     @ObservationIgnored var environment: AppEnvironment? {
         didSet {
