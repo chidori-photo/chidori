@@ -18,6 +18,8 @@ struct OpenedThumbnailCache {
     /// Nil if the cache can't be used, and thumbnails are shown without one.
     let cleanup: UncountedThumbnailCleanup?
 
+    /// - Parameter directory: The cache's folder. Everything that is deleted is in there, so
+    ///   nothing here may look for a folder by itself. Nil if there is none.
     static func open(in directory: URL?) -> OpenedThumbnailCache {
         do {
             guard let directory else {

@@ -71,12 +71,11 @@ enum AppCacheLocation {
         cacheDirectory.appendingPathComponent(SelfRepairingThumbnailCacheIndex.fileName, isDirectory: false)
     }
 
-    /// Nil if macOS names no folder for caches. Ask only `fileManager`: a test passes one
-    /// that keeps it away from the real cache.
-    static func defaultCacheDirectoryURL(
-        build: AppBuild,
-        fileManager: FileManager = .default
-    ) -> URL? {
+    /// Nil if `fileManager` names no folder for caches.
+    ///
+    /// chidori deletes files in this folder. So the caller has to say whose it is: with a
+    /// default, a test that forgets to would work on the real cache.
+    static func defaultCacheDirectoryURL(build: AppBuild, fileManager: FileManager) -> URL? {
         fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first.map {
             cacheDirectoryURL(in: $0, build: build)
         }
@@ -332,7 +331,7 @@ struct AppEnvironment: Sendable {
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
         shuffleSettingsStore: ShuffleSettingsStore,
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
-        fileManager: FileManager = .default
+        fileManager: FileManager
     ) throws -> AppEnvironment {
         try open(
             databaseURL: AppCatalogLocation.defaultDatabaseURL(build: build, fileManager: fileManager),

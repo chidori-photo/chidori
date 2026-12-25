@@ -87,6 +87,28 @@ private func number(_ sql: String, in url: URL) throws -> Int {
     return Int(sqlite3_column_int64(statement, 0))
 }
 
+/// Names only the folders that the test chose, and none for caches if that is nil.
+private final class ChosenFoldersFileManager: FileManager, @unchecked Sendable {
+    let support: URL
+    let caches: URL?
+
+    init(support: URL, caches: URL?) {
+        self.support = support
+        self.caches = caches
+        super.init()
+    }
+
+    override func urls(
+        for directory: FileManager.SearchPathDirectory, in domainMask: FileManager.SearchPathDomainMask
+    ) -> [URL] {
+        switch directory {
+        case .applicationSupportDirectory: [support]
+        case .cachesDirectory: caches.map { [$0] } ?? []
+        default: []
+        }
+    }
+}
+
 /// Whether new thumbnails appear and are kept.
 private func expectWorkingCache(
     _ environment: AppEnvironment,
@@ -316,6 +338,34 @@ struct ThumbnailCacheRecoveryTests {
         try #require(sqlite3_open(folders.catalog.path, &database) == SQLITE_OK)
         defer { sqlite3_close(database) }
         #expect(sqlite3_exec(database, "SELECT 1 FROM thumbnail_cache", nil, nil, nil) == SQLITE_ERROR)
+    }
+
+    /// chidori deletes files in this folder. If it asked macOS for one by itself, a test
+    /// would delete thumbnails from the real cache.
+    @Test(arguments: [true, false])
+    func onlyTheFolderThatTheCallerNamesIsCleanedUp(_ namesOne: Bool) async throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let caches = root.appendingPathComponent("Caches", isDirectory: true)
+        let old = caches.appendingPathComponent(
+            "Chidori Dev/\(try ThumbnailKey(hex: String(repeating: "a", count: 64)).relativePath)")
+        try FileManager.default.createDirectory(
+            at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: old)
+
+        let environment = try AppEnvironment.openDefault(
+            build: .development,
+            thumbnailCacheSettingsStore: .ephemeral(),
+            shuffleSettingsStore: .ephemeral(),
+            fileManager: ChosenFoldersFileManager(
+                support: root.appendingPathComponent("Support", isDirectory: true),
+                caches: namesOne ? caches : nil)
+        )
+        await environment.thumbnailCleanup?.waitUntilDone()
+
+        // Without a folder, there is no cache, rather than one somewhere else.
+        #expect(environment.keepsThumbnails == namesOne)
+        #expect(FileManager.default.fileExists(atPath: old.path) != namesOne)
     }
 
     /// Opens the app, and expects thumbnails and a message in the settings.
