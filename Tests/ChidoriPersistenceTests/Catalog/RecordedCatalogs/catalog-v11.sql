@@ -84,9 +84,7 @@ CREATE TABLE media_items (
     color_label TEXT CHECK (
     color_label IS NULL
     OR color_label IN ('red', 'yellow', 'green', 'blue', 'purple')
-), unread_change INTEGER
-    CHECK (unread_change IS NULL OR is_missing = 0), given_annotations TEXT
-    CHECK ((given_annotations IS NULL) = (unread_change IS NULL)), missing_since INTEGER
+), missing_since INTEGER
     CHECK (missing_since IS NULL OR is_missing = 1),
     CHECK (kind <> 'photo' OR (duration_ms IS NULL AND codec IS NULL)),
     CHECK (kind <> 'video' OR orientation IS NULL),

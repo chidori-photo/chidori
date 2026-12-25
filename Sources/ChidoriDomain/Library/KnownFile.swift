@@ -13,10 +13,8 @@ public struct KnownFile: Hashable, Sendable {
     /// this one photo and never for another.
     public let isAnnotated: Bool
     public let fingerprint: ContentFingerprint?
-    /// `MediaItem.unreadChange`: if it isn't nil, `fingerprint` may be that of a photo which
-    /// was in this place before the user gave the item something. Then the item belongs to the
-    /// file in its place. The fingerprint only helps to find it elsewhere.
-    public let unreadChange: Int64?
+    /// Whether the item takes the photo in its place, whichever that is (`DueReads`).
+    public let isReadDue: Bool
 
     public init(
         itemID: Int64,
@@ -25,7 +23,7 @@ public struct KnownFile: Hashable, Sendable {
         modifiedAt: Int64,
         isAnnotated: Bool,
         fingerprint: ContentFingerprint?,
-        unreadChange: Int64? = nil
+        isReadDue: Bool = false
     ) {
         self.itemID = itemID
         self.isMissing = isMissing
@@ -33,10 +31,10 @@ public struct KnownFile: Hashable, Sendable {
         self.modifiedAt = modifiedAt
         self.isAnnotated = isAnnotated
         self.fingerprint = fingerprint
-        self.unreadChange = unreadChange
+        self.isReadDue = isReadDue
     }
 
-    public init(_ item: MediaItem) {
+    public init(_ item: MediaItem, isReadDue: Bool = false) {
         self.init(
             itemID: item.id,
             isMissing: item.isMissing,
@@ -44,7 +42,7 @@ public struct KnownFile: Hashable, Sendable {
             modifiedAt: item.modifiedAt,
             isAnnotated: item.isAnnotated,
             fingerprint: item.contentFingerprint,
-            unreadChange: item.unreadChange
+            isReadDue: isReadDue
         )
     }
 
@@ -61,14 +59,9 @@ public struct KnownFile: Hashable, Sendable {
         second(of: lhs) == second(of: rhs)
     }
 
-    /// Whether `fingerprint` shows another photo than this one. If either isn't known, or the
-    /// user means the file, whatever it is (`unreadChange`), this is false.
+    /// Whether `fingerprint` shows another photo than this one. If either isn't known,
+    /// nobody can tell, and this is false.
     public func isOtherPhoto(than fingerprint: ContentFingerprint?) -> Bool {
-        unreadChange == nil && hasOtherFingerprint(than: fingerprint)
-    }
-
-    /// Whether both fingerprints are known and differ.
-    public func hasOtherFingerprint(than fingerprint: ContentFingerprint?) -> Bool {
         guard let fingerprint, let known = self.fingerprint else {
             return false
         }
@@ -97,7 +90,8 @@ public struct KnownFile: Hashable, Sendable {
     ///   the new file, says that only the time changed.
     /// - A file with the same size and time is another photo too if both fingerprints are
     ///   known and differ. Then no item takes it over, also none without a label: the ID
-    ///   tells whose thumbnail is in the cache, where the two have the same key (D18).
+    ///   tells whose thumbnail is in the cache, where the two have the same key (D18). Only
+    ///   an item that has just got its first label or keyword does (`isReadDue`).
     ///
     /// Returns nil if the file needs a new item. If the present item isn't the owner,
     /// its file is gone. The caller marks it missing if it is annotated, and removes it
@@ -110,7 +104,7 @@ public struct KnownFile: Hashable, Sendable {
     ) -> KnownFile? {
         let present = known.first { !$0.isMissing }
         let looksUnchanged = present?.isSameFile(size: size, modifiedAt: modifiedAt) ?? false
-        if let present, looksUnchanged, !present.isOtherPhoto(than: fingerprint) {
+        if let present, looksUnchanged, present.isReadDue || !present.isOtherPhoto(than: fingerprint) {
             return present
         }
         let returning = known.filter {

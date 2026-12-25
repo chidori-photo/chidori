@@ -38,11 +38,10 @@ func aMovedKeywordKeepsItsPhotosAndWhatIsInsideIt(kind: CatalogKind) async throw
         [.existing(japan)], moving: [KeywordMove(japan, into: .new(path("Travel"), inside: nil))], to: test.items(2, 3))
     let travel = try test.id("Travel")
     // The first two only have another place, so nothing about them has changed.
-    let number = try test.matchCount()
     #expect(change == KeywordChange(
         .added, photos: [.init(itemID: 3, fileSize: 100, modifiedAt: 1_000, keywordIDs: [japan])],
         newKeywords: [Keyword(id: travel, parentID: nil, name: try KeywordName("Travel"))],
-        moves: [.init(keywordID: japan, before: nil, after: travel)], matchCount: number))
+        moves: [.init(keywordID: japan, before: nil, after: travel)]))
     let after = try test.state()
     #expect(Array(after.prefix(4))
         == ["none, Travel > Japan > Kyoto", "none, Travel > Japan", "none, Travel > Japan", "none"])

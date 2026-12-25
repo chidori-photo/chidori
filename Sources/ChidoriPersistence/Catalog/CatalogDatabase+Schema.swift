@@ -303,11 +303,8 @@ extension CatalogDatabase {
                 """)
         }
         migrator.registerMigration("v11_twins", foreignKeyChecks: .immediate) { db in
-            // For photos that a listing can't tell apart (#513). All of it starts as NULL, so no
-            // row is written.
-            //
-            // unread_change and given_annotations: the user gave the item something, and its
-            // file wasn't read since (`CatalogDatabase.noteGiven`). Never for a missing item.
+            // For photos that a listing can't tell apart (#513). Both columns start as NULL, so
+            // no row is written.
             //
             // missing_since: when an item went missing (`CatalogDatabase.markMissingSQL`), in
             // milliseconds. NULL for those that already were.
@@ -315,10 +312,6 @@ extension CatalogDatabase {
             // last_full_rescan_at: when a scheduled rescan last ended that had read everything it
             // wanted to. `last_rescan_at` also counts those that reached their limit.
             try db.execute(sql: """
-                ALTER TABLE media_items ADD COLUMN unread_change INTEGER
-                    CHECK (unread_change IS NULL OR is_missing = 0);
-                ALTER TABLE media_items ADD COLUMN given_annotations TEXT
-                    CHECK ((given_annotations IS NULL) = (unread_change IS NULL));
                 ALTER TABLE media_items ADD COLUMN missing_since INTEGER
                     CHECK (missing_since IS NULL OR is_missing = 1);
                 ALTER TABLE volumes ADD COLUMN last_full_rescan_at INTEGER;

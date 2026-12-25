@@ -84,7 +84,7 @@ extension CatalogDatabase {
                     }
                 }
 
-                let (skippedPaths, newItemIDs) = try prepareItems(db, for: drafts)
+                try prepareItems(db, for: drafts)
 
                 // All folders are on the root's volume, so the path is enough.
                 var batchPaths: [String: RelativePath] = [:]
@@ -95,9 +95,6 @@ extension CatalogDatabase {
                             volumeID: draft.volumeID,
                             canonicalKey: draft.path.canonicalKey
                         )
-                    }
-                    if skippedPaths.contains(draft.path.canonicalKey) {
-                        continue
                     }
                     let columns = Self.metadataColumns(for: draft.metadata)
                     try db.execute(
@@ -119,17 +116,6 @@ extension CatalogDatabase {
                                     THEN excluded.quick_hash
                                     ELSE media_items.quick_hash
                                 END,
-                                -- What was given to another file says nothing about this one.
-                                unread_change = iif(
-                                    media_items.file_size <> excluded.file_size
-                                        OR media_items.modified_at <> excluded.modified_at,
-                                    NULL, media_items.unread_change
-                                ),
-                                given_annotations = iif(
-                                    media_items.file_size <> excluded.file_size
-                                        OR media_items.modified_at <> excluded.modified_at,
-                                    NULL, media_items.given_annotations
-                                ),
                                 display_name = excluded.display_name,
                                 other_name = excluded.other_name,
                                 kind = excluded.kind,
@@ -163,9 +149,6 @@ extension CatalogDatabase {
                         ]
                     )
                 }
-                for id in newItemIDs {
-                    try db.execute(sql: "UPDATE media_items SET is_provisional = 1 WHERE id = ?", arguments: [id])
-                }
             }
         } catch let error as CatalogError {
             throw error
@@ -183,62 +166,50 @@ extension CatalogDatabase {
     /// The unique name index covers only items that aren't missing, so an item must
     /// leave before another one can come back.
     ///
-    /// If the user gave an item something since its file was last read, the file decides whose
-    /// that is (`takeFile`).
-    ///
-    /// - Returns: `skippedPaths` are those of files that were read before the user's last change
-    ///   and showed another photo. That says nothing about the change, so they are read again
-    ///   later. `newItemIDs` are the items that have to
-    ///   be compared with missing ones, whatever their drafts say.
-    private func prepareItems(
-        _ db: Database, for drafts: [MediaItemDraft]
-    ) throws -> (skippedPaths: Set<String>, newItemIDs: [Int64]) {
-        var skippedPaths: Set<String> = []
-        var newItemIDs: [Int64] = []
+    /// An item that has just got its first label or keyword keeps its place, also if another
+    /// photo is there (`DueReads`).
+    private func prepareItems(_ db: Database, for drafts: [MediaItemDraft]) throws {
         for (folderID, drafts) in Dictionary(grouping: drafts, by: \.folderID) {
-            let known = try Self.knownFiles(db, inFolder: folderID, names: Set(drafts.map { $0.path.canonicalName }))
+            var rows: [Row] = []
+            let names = Set(drafts.map { $0.path.canonicalName }).sorted()
+            for start in stride(from: 0, to: names.count, by: 400) {
+                let chunk = names[start..<min(start + 400, names.count)]
+                rows += try Row.fetchAll(
+                    db,
+                    sql: Self.itemsByNameSQL(nameCount: chunk.count),
+                    arguments: [folderID] + StatementArguments(chunk)
+                )
+            }
+            let dueIDs = try itemIDsWithDueRead(db, among: rows.map { $0["id"] })
+            var known: [String: [KnownFile]] = [:]
+            for row in rows {
+                known[row["canonical_name"], default: []].append(KnownFile(
+                    itemID: row["id"],
+                    isMissing: row["is_missing"],
+                    fileSize: row["file_size"],
+                    modifiedAt: row["modified_at"],
+                    isAnnotated: row["is_annotated"],
+                    fingerprint: try Self.fingerprint(fileSize: row["file_size"], quickHash: row["quick_hash"]),
+                    isReadDue: dueIDs.contains(row["id"])
+                ))
+            }
             for draft in drafts {
-                var sameName = known[draft.path.canonicalName] ?? []
-                func findOwner() -> KnownFile? {
-                    KnownFile.owner(
-                        ofFileWithSize: draft.fileSize,
-                        modifiedAt: draft.modifiedAt,
-                        fingerprint: draft.contentFingerprint,
-                        among: sameName
-                    )
-                }
-                var owner = findOwner()
-                if let unread = owner, let change = unread.unreadChange, draft.contentFingerprint != nil {
-                    let isOtherPhoto = unread.isSameFile(size: draft.fileSize, modifiedAt: draft.modifiedAt)
-                        && unread.hasOtherFingerprint(than: draft.contentFingerprint)
-                    if draft.unreadChange != change {
-                        if isOtherPhoto {
-                            skippedPaths.insert(draft.path.canonicalKey)
-                            continue
-                        }
-                        // Another photo may be there by now, so nobody knows which one was compared.
-                        let item = try Self.fetchMediaItem(db, id: unread.itemID)
-                        if item.isProvisional, try Self.hasTwin(db, item) {
-                            newItemIDs.append(item.id)
-                        }
-                    } else if isOtherPhoto {
-                        let item = try Self.fetchMediaItem(db, id: unread.itemID)
-                        if let id = try takeFile(db, item, draft) {
-                            newItemIDs.append(id)
-                        }
-                        let name = draft.path.canonicalName
-                        sameName = try Self.knownFiles(db, inFolder: folderID, names: [name])[name] ?? []
-                        owner = findOwner()
-                    } else {
-                        try endUnread(db, itemID: unread.itemID, change: change)
-                    }
-                }
+                let sameName = known[draft.path.canonicalName] ?? []
+                let owner = KnownFile.owner(
+                    ofFileWithSize: draft.fileSize,
+                    modifiedAt: draft.modifiedAt,
+                    fingerprint: draft.contentFingerprint,
+                    among: sameName
+                )
                 if let present = sameName.first(where: { !$0.isMissing }), present != owner {
                     if present.isAnnotated {
                         try markMediaItemsMissing(db, ids: [present.itemID])
                     } else {
                         try db.execute(sql: "DELETE FROM media_items WHERE id = ?", arguments: [present.itemID])
                     }
+                }
+                if let owner, owner.isReadDue, owner.isOtherPhoto(than: draft.contentFingerprint) {
+                    try Self.forgetOtherPlaces(db, of: draft, exceptItem: owner.itemID)
                 }
                 guard let owner, owner.isMissing || owner.modifiedAt != draft.modifiedAt,
                       owner.isSameFile(size: draft.fileSize, modifiedAt: draft.modifiedAt) else {
@@ -250,34 +221,6 @@ extension CatalogDatabase {
                 )
             }
         }
-        return (skippedPaths, newItemIDs)
-    }
-
-    /// Reads what is known about the files with these names, missing ones included.
-    private static func knownFiles(
-        _ db: Database, inFolder folderID: Int64, names: Set<String>
-    ) throws -> [String: [KnownFile]] {
-        var known: [String: [KnownFile]] = [:]
-        let names = names.sorted()
-        for start in stride(from: 0, to: names.count, by: 400) {
-            let chunk = names[start..<min(start + 400, names.count)]
-            for row in try Row.fetchAll(
-                db,
-                sql: itemsByNameSQL(nameCount: chunk.count),
-                arguments: [folderID] + StatementArguments(chunk)
-            ) {
-                known[row["canonical_name"], default: []].append(KnownFile(
-                    itemID: row["id"],
-                    isMissing: row["is_missing"],
-                    fileSize: row["file_size"],
-                    modifiedAt: row["modified_at"],
-                    isAnnotated: row["is_annotated"],
-                    fingerprint: try fingerprint(fileSize: row["file_size"], quickHash: row["quick_hash"]),
-                    unreadChange: row["unread_change"]
-                ))
-            }
-        }
-        return known
     }
 
     /// Finds a folder's items by name. Missing ones aren't in the unique name
@@ -285,7 +228,7 @@ extension CatalogDatabase {
     static func itemsByNameSQL(nameCount: Int) -> String {
         let placeholders = Array(repeating: "?", count: nameCount).joined(separator: ",")
         return """
-            SELECT id, canonical_name, is_missing, file_size, modified_at, quick_hash, unread_change,
+            SELECT id, canonical_name, is_missing, file_size, modified_at, quick_hash,
                 color_label IS NOT NULL OR EXISTS (
                     SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
                 ) AS is_annotated

@@ -8,20 +8,22 @@ extension CatalogIndexer {
     /// Reads the fingerprints of those items that have none yet, in the background.
     /// Returns before anything is read.
     ///
-    /// Those with a twin are read once more. The user means the file that they saw, and it can
-    /// be another photo than the catalog knows there (`readFile`).
+    /// Those that had no label or keyword before and have a twin are read once more, also if they
+    /// have a fingerprint. The user means the file that they saw, and it can be another photo than
+    /// the catalog knows there (`takePhoto`). Copies count as twins, because one of the two can
+    /// have left its place since they were compared.
     ///
     /// `UndoableChanges` has it called after the user gave photos something, such as a color
-    /// label or a keyword. It ignores items that are missing or have nothing to read. An item
-    /// that already waits isn't read twice, but one that gets something while it is read is
-    /// looked at again.
+    /// label or a keyword. It ignores all other items that are missing or have a fingerprint. An item
+    /// that already waits isn't read twice.
     ///
     /// It goes on beside index jobs and rescans and needs no `RunToken`, because the
     /// catalog compares the item in the transaction that saves the fingerprint. It
     /// reads one file at a time, so it takes at most one of the turns of `reader`.
     ///
     /// Nobody is told if this fails, and nothing is tried again: the next scheduled
-    /// rescan finds what has no fingerprint, also after quitting.
+    /// rescan finds what has no fingerprint, also after quitting. A photo that couldn't be read
+    /// once more is an ordinary one then: what it got belongs to the photo the catalog knows.
     public func readFingerprints(ofItems itemIDs: [Int64]) {
         itemsToFingerprint.formUnion(itemIDs)
         guard fingerprintTask == nil, !itemsToFingerprint.isEmpty else {
@@ -30,6 +32,7 @@ extension CatalogIndexer {
         // The task belongs to this actor too, so it can't end before it is stored.
         fingerprintTask = Task(priority: .utility) {
             try? await readWaitingFingerprints()
+            writerWithoutRun.endDueReads(of: itemsToFingerprint)
             itemsToFingerprint = []
             fingerprintTask = nil
         }
@@ -46,14 +49,19 @@ extension CatalogIndexer {
         var connection: RunConnection?
         while !itemsToFingerprint.isEmpty {
             let ids = Array(itemsToFingerprint.prefix(batchSize))
-            let items = try itemsToRead(among: store.mediaItems(ids: ids), writer: writerWithoutRun)
-            itemsToFingerprint.subtract(Set(ids).subtracting(items.map(\.id)))
-            for id in items.map(\.id) {
-                // Before it is looked up, so that nothing the user does from now on is lost.
-                itemsToFingerprint.remove(id)
-                guard let item = try itemsToRead(among: store.mediaItems(ids: [id]), writer: writerWithoutRun).first else {
-                    continue
-                }
+            let dueIDs = try store.itemIDsWithDueRead(among: ids)
+            let twinIDs = dueIDs.isEmpty
+                ? [] : try store.itemIDsWithTwins(among: dueIDs.sorted(), includingCopies: true)
+            let items = try store.mediaItems(ids: ids).filter {
+                !$0.isMissing && ($0.contentFingerprint == nil || twinIDs.contains($0.id))
+            }
+            let others = Set(ids).subtracting(items.map(\.id))
+            itemsToFingerprint.subtract(others)
+            writerWithoutRun.endDueReads(of: others)
+            for item in items {
+                // Before it is read, so that nothing the user does from now on is lost.
+                itemsToFingerprint.remove(item.id)
+                defer { writerWithoutRun.endDueReads(of: [item.id]) }
                 let current: RunConnection
                 if let connection {
                     current = connection
@@ -63,47 +71,55 @@ extension CatalogIndexer {
                 }
                 // One that can't be read says nothing about the others, because the
                 // NAS has just answered.
-                let result = try await readFile(
-                    of: item, connection: current, countRead: {}, writer: { writerWithoutRun }
-                )
-                if case .otherPhoto(let id) = result {
-                    var changes = ScheduledRescan.Changes()
-                    changes.add(item, isNow: id)
-                    try await readCopies(ofItem: id, connection: current, changes: &changes)
-                    sendFoundPhotos.yield(changes)
+                guard let fingerprint = try await readFingerprint(of: item, connection: current) else {
+                    continue
+                }
+                if KnownFile(item).isOtherPhoto(than: fingerprint) {
+                    try await takePhoto(inPlaceOf: item, connection: current)
+                } else {
+                    _ = try writerWithoutRun.saveFingerprint(fingerprint, of: item)
                 }
             }
         }
     }
 
-    /// An item has just taken the photo in its place, or got it as a new item. The catalog still
-    /// has that photo in its old place, too, although another one is there by now. As long as
-    /// both seem to be copies, nobody would notice if they changed places again. So the other
-    /// one is read now. If that fails, the next check does it (`lookUpPresentItems`).
-    private func readCopies(
-        ofItem itemID: Int64, connection: RunConnection, changes: inout ScheduledRescan.Changes
-    ) async throws {
-        guard let item = try store.mediaItems(ids: [itemID]).first, let fingerprint = item.contentFingerprint else {
+    /// Another photo is in the place of an item that has just got its first label or keyword. The
+    /// user saw that one, so the item stands for it from now on, and its pictures are made anew.
+    /// The catalog leaves the item as it is if it has got back something older meanwhile.
+    private func takePhoto(inPlaceOf item: MediaItem, connection: RunConnection) async throws {
+        guard let folder = try store.folder(id: item.folderID) else {
             return
         }
-        let copies = try store.presentItems(
-            fileSize: item.fileSize, fingerprints: [fingerprint], afterID: 0, limit: batchSize
+        let listed = ListedFile(
+            path: item.path, otherName: item.otherName, fileSize: item.fileSize, modifiedAt: item.modifiedAt
         )
-        for copy in copies
-        where copy.id != item.id && KnownFile(copy).isSameFile(size: item.fileSize, modifiedAt: item.modifiedAt) {
-            let result = try await readFile(
-                of: copy, connection: connection, countRead: {}, writer: { writerWithoutRun }
-            )
-            if case .otherPhoto(let id) = result {
-                changes.add(copy, isNow: id)
-            }
+        // Its details have to be of the same file, so the fingerprint is read once more after them.
+        let reading = try await read(
+            listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
+        )
+        guard let fingerprint = reading.fingerprint, KnownFile(item).isOtherPhoto(than: fingerprint) else {
+            return
         }
+        await forgetPictures(item)
+        // Where the catalog had this photo until now, another one is as well.
+        for other in try store.presentItems(
+            fileSize: item.fileSize, fingerprints: [fingerprint], afterID: 0, limit: batchSize
+        ) where KnownFile(other).isSameFile(size: item.fileSize, modifiedAt: item.modifiedAt) {
+            await forgetPictures(other)
+        }
+        // Nothing can change between this and the write, because there is no `await`.
+        guard try store.itemIDsWithDueRead(among: [item.id]).contains(item.id) else {
+            return
+        }
+        try writerWithoutRun.upsertMediaItems([draft(for: listed, as: reading, owner: nil, in: folder)])
+        var changes = ScheduledRescan.Changes()
+        changes.itemFolderIDs = [folder.id]
+        sendFoundPhotos.yield(changes)
     }
 
     // MARK: - In a scheduled rescan
 
-    /// Reads the files of items with a label or keywords that have no fingerprint, or got
-    /// something since they were last read, before the rescan
+    /// Reads the fingerprints of items with a label or keywords before the rescan
     /// uses up its hashing limit for others. After giving way, it goes on with those
     /// that still have none and weren't tried yet.
     ///
@@ -119,29 +135,18 @@ extension CatalogIndexer {
         // More folders in each one don't make it faster (docs/benchmarks/keywords.md).
         for start in stride(from: 0, to: folders.count, by: 50) {
             try await giveWay(run)
-            let ids = try store.annotatedItemIDsToRead(
+            let ids = try store.annotatedItemIDsWithoutFingerprint(
                 inFolders: folders[start..<min(start + 50, folders.count)].map(\.id)
             )
             for start in stride(from: 0, to: ids.count, by: batchSize) {
                 let items = try store.mediaItems(ids: Array(ids[start..<min(start + batchSize, ids.count)]))
-                for item in try itemsToRead(among: items, writer: currentWriter(for: run))
-                where !rescan.failedPaths.contains(item.path.canonicalKey) {
+                for item in items where !rescan.failedPaths.contains(item.path.canonicalKey) {
                     try checkCanContinue(run)
                     try rescan.countHashAttempt()
-                    let result = try await readFile(
-                        of: item,
-                        connection: connection,
-                        countRead: { rescan.countRead() },
-                        writer: { try currentWriter(for: run) }
-                    )
-                    switch result {
-                    case .failed: rescan.recordHashFailure(of: item.path.canonicalKey)
-                    case .samePhoto: rescan.recordRead(ofTwin: item.id)
-                    // It is read with its folder.
-                    case .changedMeanwhile: break
-                    case .otherPhoto(let id):
-                        rescan.recordRead(ofTwin: id)
-                        rescan.changes.add(item, isNow: id)
+                    if let fingerprint = try await readFingerprint(of: item, connection: connection) {
+                        _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: item)
+                    } else {
+                        rescan.recordHashFailure(of: item.path.canonicalKey)
                     }
                 }
             }
@@ -150,74 +155,24 @@ extension CatalogIndexer {
 
     // MARK: - Both
 
-    /// Leaves out what needn't be read: missing items, and those with a fingerprint unless
-    /// they got something since they were last read. Of these, the ones without a twin are
-    /// marked as read, because no other photo can be in their places unnoticed.
-    private func itemsToRead(among items: [MediaItem], writer: any CatalogWriter) throws -> [MediaItem] {
-        let present = items.filter { !$0.isMissing }
-        let unread = present.filter { $0.contentFingerprint != nil && $0.unreadChange != nil && $0.isAnnotated }
-        var twinIDs: Set<Int64> = []
-        if !unread.isEmpty {
-            twinIDs = try store.itemIDsWithTwins(among: unread.map(\.id), includingCopies: false)
-            let others = unread.filter { !twinIDs.contains($0.id) }
-            if !others.isEmpty {
-                try writer.confirmFingerprints(of: others)
-            }
-        }
-        return present.filter { $0.contentFingerprint == nil || twinIDs.contains($0.id) }
-    }
-
-    private enum FileResult {
-        /// It changed or can't be read, so nothing is known.
-        case failed
-        case samePhoto
-        /// The user changed what the item has while the file was read, or it left its place.
-        case changedMeanwhile
-        /// Another photo was there. This item has the file now.
-        case otherPhoto(itemID: Int64)
-    }
-
-    /// Reads an item's file, if it is still the one the catalog knows, and saves which photo it
-    /// is. Throws if the volume is gone.
-    ///
-    /// If it is another photo than the item had, what the user gave the item since it was last
-    /// read is for that one (`CatalogWriter.replacePhoto`).
-    ///
-    /// - Parameters:
-    ///   - countRead: Called before the file is read a second time.
-    ///   - writer: Asked again for each write.
-    private func readFile(
+    /// Reads an item's file, if it is still the one the catalog knows. Returns nil if
+    /// it isn't or can't be read, and throws if the volume is gone.
+    private func readFingerprint(
         of item: MediaItem,
-        connection: RunConnection,
-        countRead: () -> Void,
-        writer: () throws -> any CatalogWriter
-    ) async throws -> FileResult {
+        connection: RunConnection
+    ) async throws -> ContentFingerprint? {
         guard let folder = try store.folder(id: item.folderID) else {
-            return .failed
+            return nil
         }
-        let listed = ListedFile(
-            path: item.path, otherName: item.otherName, fileSize: item.fileSize, modifiedAt: item.modifiedAt
-        )
-        var reading = try await read(
-            listed, in: folder, connection: connection, readsMedia: false, readsFingerprint: true
-        )
-        if KnownFile(item).hasOtherFingerprint(than: reading.fingerprint) {
-            // Its details have to be of the same file, so the fingerprint is read once more
-            // after them.
-            countRead()
-            reading = try await read(
-                listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
-            )
-        }
-        guard let fingerprint = reading.fingerprint else {
-            return .failed
-        }
-        guard KnownFile(item).hasOtherFingerprint(than: fingerprint) else {
-            _ = try writer().saveFingerprint(fingerprint, of: item)
-            return .samePhoto
-        }
-        await forgetPictures(item)
-        let draft = try draft(for: listed, as: reading, owner: item, in: folder)
-        return try writer().replacePhoto(of: item, with: draft).map { .otherPhoto(itemID: $0) } ?? .changedMeanwhile
+        return try await read(
+            ListedFile(
+                path: item.path, otherName: item.otherName,
+                fileSize: item.fileSize, modifiedAt: item.modifiedAt
+            ),
+            in: folder,
+            connection: connection,
+            readsMedia: false,
+            readsFingerprint: true
+        ).fingerprint
     }
 }

@@ -590,17 +590,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         return try base.saveFingerprint(fingerprint, of: item)
     }
 
-    func confirmFingerprints(of items: [MediaItem]) throws {
-        try base.confirmFingerprints(of: items)
-    }
-
-    func replacePhoto(of item: MediaItem, with draft: MediaItemDraft) throws -> Int64? {
-        if let failure = lock.withLock({ mediaFailure }) {
-            throw failure
-        }
-        try countWrite()
-        return try base.replacePhoto(of: item, with: draft)
-    }
+    func endDueReads(of itemIDs: Set<Int64>) { base.endDueReads(of: itemIDs) }
 }
 
 final class CountingStore: CatalogStore, @unchecked Sendable {
@@ -626,6 +616,10 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
             throw error
         }
         return try base.lastScheduledRescanAt(volumeID: volumeID)
+    }
+
+    func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64> {
+        try base.itemIDsWithDueRead(among: itemIDs)
     }
 
     func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
@@ -757,8 +751,8 @@ struct TestCatalog {
     let identity: VolumeIdentity
 }
 
-func makeCatalog() throws -> TestCatalog {
-    let database = try CatalogDatabase(path: ":memory:")
+func makeCatalog(path: String = ":memory:") throws -> TestCatalog {
+    let database = try CatalogDatabase(path: path)
     let identity = try #require(VolumeIdentity(networkServer: "test-nas.local", share: "TestShare"))
     let root = try database.addRootFolder(
         AddRootFolderCommand(
@@ -772,6 +766,23 @@ func makeCatalog() throws -> TestCatalog {
         writer: RecordingWriter(base: database),
         identity: identity
     )
+}
+
+extension TestCatalog {
+    /// The same catalog after quitting and opening chidori: only what it has saved is there.
+    /// - Parameter path: The path of its file, or nil if it is in memory. Then its contents are
+    ///   copied to a new one.
+    func reopened(path: String? = nil) throws -> TestCatalog {
+        let new: CatalogDatabase
+        if let path {
+            try database.dbQueue.close()
+            new = try CatalogDatabase(path: path)
+        } else {
+            new = try CatalogDatabase(path: ":memory:")
+            try database.dbQueue.backup(to: new.dbQueue)
+        }
+        return TestCatalog(database: new, root: root, writer: RecordingWriter(base: new), identity: identity)
+    }
 }
 
 func queueEverything(_ catalog: TestCatalog) throws -> IndexJob {
@@ -798,7 +809,8 @@ func makeIndexer(
     contentHasher: any ContentHasher = NoopContentHasher(),
     clock: any CatalogClock = FixedClock(value: 5_000),
     reader: NASReader? = nil,
-    store: (any CatalogStore)? = nil
+    store: (any CatalogStore)? = nil,
+    forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
 ) -> CatalogIndexer {
     let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
         paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
@@ -813,7 +825,8 @@ func makeIndexer(
         clock: clock,
         randomSeed: 7,
         batchSize: batchSize,
-        reader: reader ?? NASReader(maxReads: maxReads)
+        reader: reader ?? NASReader(maxReads: maxReads),
+        forgetPictures: forgetPictures
     )
 }
 

@@ -155,12 +155,6 @@ extension CatalogDatabase {
                 return nil
             }
         }
-        // The user gave the new item something after it was read, maybe because another photo is
-        // there by now. It stays new until it was read again.
-        if let provisional, provisional.unreadChange != nil, provisional.contentFingerprint != nil,
-           try Self.hasTwin(db, provisional) {
-            return nil
-        }
         // What the user added comes from the two items in the catalog, never from `item`.
         guard let adopted = existing.takingOver(item.withAnnotations(of: provisional)) else {
             return nil
@@ -280,17 +274,12 @@ extension CatalogDatabase {
 
     /// Every item goes missing with this. The first argument is the time now.
     ///
-    /// Without its file, nobody can find out which photo the user saw when they gave it
-    /// something, so that is for the one it is known to have.
-    ///
     /// The time is always after the last full rescan, also if the clock was set back since,
     /// because the next one looks for these items (`missingItemsToFollowSQL`). An
     /// item that is missing already keeps its time, or none.
     private static let markMissingSQL = """
         UPDATE media_items SET
             other_name = NULL,
-            unread_change = NULL,
-            given_annotations = NULL,
             missing_since = iif(is_missing, missing_since,
                 max(?, (SELECT ifnull(max(last_full_rescan_at) + 1, 0) FROM volumes))),
             is_missing = 1

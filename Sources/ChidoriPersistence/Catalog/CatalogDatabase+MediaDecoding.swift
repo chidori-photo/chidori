@@ -10,7 +10,7 @@ extension CatalogDatabase {
         id, folder_id, kind, display_name, canonical_name,
         capture_date, width, height,
         orientation, duration_ms, codec, file_size, modified_at,
-        date_added, quick_hash, is_missing, is_provisional, color_label, other_name, unread_change,
+        date_added, quick_hash, is_missing, is_provisional, color_label, other_name,
         EXISTS (SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id) AS has_keywords
         """
 
@@ -160,8 +160,7 @@ extension CatalogDatabase {
                 isProvisional: isProvisionalRaw == 1,
                 colorLabel: colorLabel,
                 hasKeywords: row["has_keywords"],
-                otherName: row["other_name"],
-                unreadChange: row["unread_change"]
+                otherName: row["other_name"]
             )
         } catch {
             throw CatalogError.invalidStoredData

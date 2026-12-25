@@ -47,8 +47,9 @@ private struct Twins {
         )])
         let item = try #require(try catalog.mediaItems(inFolder: folder.id).last { $0.displayName == name })
         if let label {
+            _ = try catalog.setMediaItemColorLabels([item], label: label)
             // It is read right after that.
-            try catalog.confirmFingerprints(of: catalog.setMediaItemColorLabels([item], label: label).items)
+            catalog.endDueReads(of: [item.id])
         }
         if isMissing { try catalog.markMediaItemsMissing(ids: [item.id]) }
         return item.id
@@ -162,7 +163,6 @@ func aMissingItemIsFollowedUntilOneCompleteRescanEnded(kind: CatalogKind) throws
         { _ = try catalog.applyRenameMoveAdoptions(markingMissingIDs: [id], adoptions: []) },
         { _ = try catalog.markFolderMissing(folderID: folder.id) },
         { try catalog.upsertMediaItems([draft("b")]) },
-        { _ = try catalog.replacePhoto(of: item(), with: draft("b")) },
     ]
     for (number, leave) in ways.enumerated() {
         try leave()

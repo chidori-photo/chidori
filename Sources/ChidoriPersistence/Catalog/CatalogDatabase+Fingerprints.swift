@@ -5,11 +5,11 @@ import ChidoriServices
 
 /// Fingerprints of single items for `CatalogDatabase`.
 extension CatalogDatabase {
-    public func annotatedItemIDsToRead(inFolders folderIDs: [Int64]) throws -> [Int64] {
+    public func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
         do {
             let folders = try Self.json(folderIDs)
             return try dbQueue.read { db in
-                try Int64.fetchAll(db, sql: Self.annotatedItemsToReadSQL, arguments: [folders])
+                try Int64.fetchAll(db, sql: Self.annotatedItemsWithoutFingerprintSQL, arguments: [folders])
             }
         } catch {
             throw CatalogError.storageFailure
@@ -19,12 +19,12 @@ extension CatalogDatabase {
     /// The index holds the label and the ID, and the keywords are looked up by ID. `CASE`
     /// keeps the order: SQLite reads the row of an item, which has the fingerprint, only
     /// if it has a label or keywords. With `AND`, it would read all rows first.
-    static let annotatedItemsToReadSQL = """
+    static let annotatedItemsWithoutFingerprintSQL = """
         SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
         WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 0
             AND CASE WHEN color_label IS NOT NULL OR EXISTS (
                 SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
-            ) THEN quick_hash IS NULL OR unread_change IS NOT NULL END
+            ) THEN quick_hash IS NULL END
         """
 
     public func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
@@ -38,7 +38,7 @@ extension CatalogDatabase {
         }
     }
 
-    /// Like `annotatedItemsToReadSQL`.
+    /// Like `annotatedItemsWithoutFingerprintSQL`.
     static let annotatedItemsWithFingerprintSQL = """
         SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
         WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 0
@@ -58,11 +58,6 @@ extension CatalogDatabase {
         }
     }
 
-    /// Whether an item has a twin that isn't a copy, or may not be one.
-    static func hasTwin(_ db: Database, _ item: MediaItem) throws -> Bool {
-        try Int64.fetchOne(db, sql: itemsWithTwinsSQL, arguments: [json([item.id]), false]) != nil
-    }
-
     public func missingItemIDsToFollow(inFolders folderIDs: [Int64]) throws -> [Int64] {
         do {
             let folders = try Self.json(folderIDs)
@@ -72,7 +67,7 @@ extension CatalogDatabase {
         }
     }
 
-    /// Like `annotatedItemsToReadSQL`. Those that were missing during a whole rescan were
+    /// Like `annotatedItemsWithoutFingerprintSQL`. Those that were missing during a whole rescan were
     /// followed by it, and so were those without a time, from before it was saved.
     static let missingItemsToFollowSQL = """
         SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
@@ -129,29 +124,88 @@ extension CatalogDatabase {
         "((\(time) - ((\(time) % 1000) + 1000) % 1000) / 1000)"
     }
 
+    /// The user gave these items something in this transaction. `items` are as they were before.
+    func noteGiven(_ db: Database, to items: [MediaItem], label: Label? = nil, keywordIDs: [Int64] = []) {
+        // Only once it is saved, and still before the next transaction can begin.
+        db.afterNextTransaction { _ in
+            self.dueReads.withLock { due in
+                for item in items { due.give(item, label: label, keywordIDs: keywordIDs) }
+            }
+        }
+    }
+
+    public func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64> {
+        do {
+            return try dbQueue.read { try itemIDsWithDueRead($0, among: itemIDs) }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    func itemIDsWithDueRead(_ db: Database, among itemIDs: [Int64]) throws -> Set<Int64> {
+        let due = dueReads.withLock { $0 }
+        let ids = itemIDs.filter(due.isDue)
+        guard !ids.isEmpty else { return [] }
+        let keywordIDs = Dictionary(
+            grouping: try Row.fetchAll(db, sql: """
+                SELECT item_id, keyword_id FROM media_item_keywords WHERE item_id IN (SELECT value FROM json_each(?))
+                """, arguments: [Self.json(ids)]),
+            by: { $0[0] as Int64 }
+        ).mapValues { Set($0.map { $0[1] as Int64 }) }
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT id, color_label FROM media_items
+            WHERE is_missing = 0 AND id IN (SELECT value FROM json_each(?))
+            """, arguments: [Self.json(ids)])
+        return Set(rows.compactMap { row in
+            let id: Int64 = row[0]
+            let label = (row[1] as String?).flatMap(Label.init(rawValue:))
+            return due.isDue(id, having: label, keywordIDs: keywordIDs[id] ?? []) ? id : nil
+        })
+    }
+
+    public func endDueReads(of itemIDs: Set<Int64>) {
+        dueReads.withLock { $0.end(itemIDs) }
+    }
+
+    /// An item takes the photo with this fingerprint, which the catalog may have in another place.
+    /// Another photo is there by now, and as long as both places seem to have copies, nobody would
+    /// notice if the two changed places again. So the other one has to be read as well.
+    ///
+    /// It keeps its fingerprint if it has a label or keywords, because these need it to follow
+    /// their photo. As a new item, it is compared with the one here all the same.
+    static func forgetOtherPlaces(_ db: Database, of draft: MediaItemDraft, exceptItem itemID: Int64) throws {
+        try db.execute(
+            sql: """
+                UPDATE media_items INDEXED BY idx_media_items_file_size SET
+                    is_provisional = 1,
+                    quick_hash = iif(color_label IS NOT NULL OR EXISTS (
+                        SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
+                    ), quick_hash, NULL)
+                WHERE file_size = ? AND quick_hash = ? AND is_missing = 0 AND id <> ?
+                    AND \(second("modified_at")) = \(second("?"))
+                """,
+            arguments: [draft.fileSize, quickHash(of: draft.contentFingerprint), itemID]
+                + StatementArguments(Array(repeating: draft.modifiedAt, count: 2))
+        )
+    }
+
     public func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {
         do {
             return try dbQueue.write { db in
                 // Matching may have removed it.
                 let id = try Int64.fetchOne(db, sql: "SELECT id FROM media_items WHERE id = ?", arguments: [item.id])
                 guard let now = try id.map({ try Self.fetchMediaItem(db, id: $0) }),
-                      now.isStillInPlace(item) else {
+                      now.isStillInPlace(item), now.contentFingerprint == nil else {
                     return false
                 }
                 guard fingerprint.fileSize == now.fileSize else {
                     throw CatalogError.invalidMediaItem
                 }
-                let isNew = now.contentFingerprint == nil
-                if isNew {
-                    try db.execute(
-                        sql: "UPDATE media_items SET quick_hash = ? WHERE id = ?",
-                        arguments: [Self.quickHash(of: fingerprint), now.id]
-                    )
-                }
-                guard isNew || now.contentFingerprint == fingerprint, let change = item.unreadChange else {
-                    return isNew
-                }
-                return try endUnread(db, itemID: now.id, change: change) || isNew
+                try db.execute(
+                    sql: "UPDATE media_items SET quick_hash = ? WHERE id = ?",
+                    arguments: [Self.quickHash(of: fingerprint), now.id]
+                )
+                return true
             }
         } catch let error as CatalogError {
             throw error

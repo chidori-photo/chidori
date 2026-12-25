@@ -65,7 +65,7 @@ func openWindowShowsTheThumbnailsOfTwinsInTheirNewPlaces(labeled: [String]) asyn
         folder.model.selectItem(item.id)
         await folder.model.setSelectedItemLabel(.red)
         // The app reads them now. Until then, nobody knows which photo got the label.
-        await waitUntil { (try? folder.environment.catalogStore.mediaItems(ids: [item.id]).first?.unreadChange) == .some(nil) }
+        await waitUntil { (try? folder.environment.catalogStore.itemIDsWithDueRead(among: [item.id]).isEmpty) == true }
     }
 
     files.swap("b.jpg", "e.jpg")

@@ -245,8 +245,6 @@ extension CatalogIndexer {
         var toMatch: Set<Int64> = []
         /// Sizes that wait for the next round.
         var blocked: Set<Int64> = []
-        /// The fingerprints of new items with a label or keywords.
-        var annotated: Set<ContentFingerprint> = []
         /// How many items to match each size had during the lookups, corrected by what this
         /// round changed itself.
         var itemCounts: [Int64: Int] = [:]
@@ -420,9 +418,6 @@ extension CatalogIndexer {
             if page.contains(where: { waitsForFingerprint($0, rescan) }) {
                 sizes.blocked.insert(size)
             }
-            sizes.annotated.formUnion(
-                page.filter { $0.isProvisional && $0.isAnnotated && !$0.isMissing }.compactMap(\.contentFingerprint)
-            )
             present += try itemsLikeNewOnes(in: page)
         }
         return present
@@ -438,32 +433,11 @@ extension CatalogIndexer {
             return []
         }
         let newItemCounts = try store.countsOfItemsToMatch(known.compactMap(\.contentFingerprint))
-        let idsWithCopies = try idsWithPresentCopies(known.filter(\.isProvisional))
         return known.filter { item in
             let count = item.contentFingerprint.flatMap { newItemCounts[$0] } ?? 0
             // A provisional one is counted itself.
-            return count > (item.isProvisional ? 1 : 0) || idsWithCopies.contains(item.id)
+            return count > (item.isProvisional ? 1 : 0)
         }
-    }
-
-    /// Returns which of these new items with a label or keywords have a copy with the same time
-    /// that seems to be there, too. One of the two may have taken the photo of the other
-    /// (`readCopies`), and they may have changed places again since. If the other one couldn't
-    /// be read, the catalog has the same photo in both places and knows of no other.
-    private func idsWithPresentCopies(_ new: [MediaItem]) throws -> Set<Int64> {
-        guard !new.isEmpty else {
-            return []
-        }
-        let twinIDs = try store.itemIDsWithTwins(among: new.map(\.id), includingCopies: true)
-        var ids: Set<Int64> = []
-        for item in new where twinIDs.contains(item.id) {
-            guard let fingerprint = item.contentFingerprint else { continue }
-            let copies = try store.presentItems(
-                fileSize: item.fileSize, fingerprints: [fingerprint], afterID: 0, limit: 2
-            )
-            if copies.count > 1 { ids.insert(item.id) }
-        }
-        return ids
     }
 
     /// Looks up these items on the NAS and saves what changed. Returns the fingerprints of
@@ -486,11 +460,7 @@ extension CatalogIndexer {
         var idsToRead = Set(areTwinsOfMissingItems ? present.map(\.id) : [])
         if !areTwinsOfMissingItems {
             // Nothing of a blocked size is decided in this round, so nothing is read for it.
-            // A photo without a label is only read if a new one with the same content has one.
-            let labeled = present.filter { item in
-                !sizes.blocked.contains(item.fileSize)
-                    && (item.isAnnotated || item.contentFingerprint.map(sizes.annotated.contains) ?? false)
-            }
+            let labeled = present.filter { $0.isAnnotated && !sizes.blocked.contains($0.fileSize) }
             for batch in batches(of: labeled.map(\.id), size: batchSize) {
                 try await giveWay(run)
                 idsToRead.formUnion(try store.itemIDsWithTwins(among: batch, includingCopies: true))
@@ -599,9 +569,6 @@ extension CatalogIndexer {
                     return .changed(fileSize: item.fileSize, fingerprint: fingerprint)
                 }
                 if fingerprint == item.contentFingerprint {
-                    if item.unreadChange != nil {
-                        _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: item)
-                    }
                     return .unchanged
                 }
             }
@@ -611,6 +578,7 @@ extension CatalogIndexer {
                 return .unknown
             }
             rescan.countRead()
+            if looksUnchanged { await forgetPictures(item) }
             let reading = try await read(
                 listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
             )
@@ -618,11 +586,12 @@ extension CatalogIndexer {
                looksUnchanged || comparison.isInDoubt(listed, as: comparison.item(for: listed)) {
                 return .unknown
             }
-            let owner = comparison.item(for: listed, fingerprint: reading.fingerprint)
-            if let owner, takesOtherPhoto(owner, reading.fingerprint) {
-                await forgetPictures(owner)
-            }
-            let draft = try draft(for: listed, as: reading, owner: owner, in: folder)
+            let draft = try draft(
+                for: listed,
+                as: reading,
+                owner: comparison.item(for: listed, fingerprint: reading.fingerprint),
+                in: folder
+            )
             try countingChanges(of: [item.fileSize, listed.fileSize], in: &sizes) {
                 try currentWriter(for: run).upsertMediaItems([draft])
             }

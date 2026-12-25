@@ -163,7 +163,7 @@ public actor CatalogIndexer {
     var itemsToFingerprint: Set<Int64> = []
     /// Reads them one after another. Nil if none wait.
     var fingerprintTask: Task<Void, Never>?
-    /// What reading photos outside of a check found: another photo than the one the user
+    /// Where reading photos outside of a check found another photo than the one the user
     /// seemed to label. The window has to show that. Only one task can listen.
     ///
     /// An `AsyncStream` keeps what is sent until somebody asks for the next value.
@@ -286,8 +286,7 @@ public actor CatalogIndexer {
     }
 
     /// The catalog writer for what was read outside of any run (`readFingerprints`). That
-    /// needs no token, because the catalog saves it only if the item still stands for the
-    /// file that was read.
+    /// needs no token, because the catalog compares it with what it has by then.
     var writerWithoutRun: any CatalogWriter { writer }
 
     /// Interrupts a job that is `running` in the catalog, so that its folders

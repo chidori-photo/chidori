@@ -17,10 +17,8 @@ private let changedSinceRelease4 = rememberedPhoto.union(["random_key"]).union(u
 /// whole app has one (decision 0019). Nothing else is lost.
 private let unusedSeed: Set = ["shuffle_seed"]
 
-/// What migration 11 adds. `aCatalogOfRelease0_1_12KeepsEverything` checks that all of it is empty.
-private let addedForTwins: Set = [
-    "unread_change", "given_annotations", "missing_since", "last_full_rescan_at",
-]
+/// What migration 11 adds. `aCatalogOfRelease0_1_14KeepsEverything` checks that all of it is empty.
+private let addedForTwins: Set = ["missing_since", "last_full_rescan_at"]
 
 /// Every row of the tables that hold the library, as text, and the highest ID
 /// that each table ever gave out. Columns that a migration changes are left out.
@@ -550,9 +548,9 @@ private let addedToCollections: Set = ["folder_id", "canonical_name"]
     #expect(try catalog.folders().filter { $0.indexState == .indexing }.map(\.id) == [2])
 }
 
-/// Releases 0.1.10 to 0.1.12 have catalog number 10. What migration 11 adds is empty, so nothing
-/// is known to be unread, and no missing item is new.
-@Test func aCatalogOfRelease0_1_12KeepsEverything() throws {
+/// Releases 0.1.10 to 0.1.14 have catalog number 10. What migration 11 adds is empty, so no
+/// missing item is new.
+@Test func aCatalogOfRelease0_1_14KeepsEverything() throws {
     let old = try OldCatalog(catalogNumber: 6, content: contentOfRelease10 + keywordsOfRelease0_1)
     defer { old.remove() }
     let queue = try DatabaseQueue(path: old.path)
@@ -579,9 +577,8 @@ private let addedToCollections: Set = ["folder_id", "canonical_name"]
     }
     let items = try catalog.mediaItems(ids: [1, 2, 3, 4])
     #expect(items.map(\.colorLabel) == [.red, nil, .yellow, .blue])
-    #expect(items.allSatisfy { $0.unreadChange == nil })
     // The app can write to them.
-    #expect(try catalog.setMediaItemColorLabels([items[1]], label: .green).items.first?.unreadChange != nil)
+    #expect(try catalog.setMediaItemColorLabels([items[1]], label: .green).items.first?.colorLabel == .green)
     try catalog.read(expectNewestAndSound)
 }
 

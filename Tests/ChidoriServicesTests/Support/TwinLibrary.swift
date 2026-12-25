@@ -34,12 +34,13 @@ struct TwinLibrary {
     let reads = ReadLog()
 
     init(
-        _ letters: String = "abc", labels: [Character: Label], isOneFolder: Bool = false, areHashed: Bool = true
+        _ letters: String = "abc", labels: [Character: Label], isOneFolder: Bool = false, areHashed: Bool = true,
+        catalog: TestCatalog? = nil
     ) async throws {
         self.isOneFolder = isOneFolder
         self.labels = labels
         // The closures below can't use `self` before all of its properties are set.
-        let library = try MoveLibrary()
+        let library = try MoveLibrary(catalog: catalog)
         self.library = library
         library.nas.addFolders("Library/One")
         for letter in letters + "n" { library.nas.addFolders("Library/\(letter)") }
@@ -53,6 +54,12 @@ struct TwinLibrary {
         ids = try Dictionary(uniqueKeysWithValues: letters.map { letter in
             (letter, try library.item(Self.path(letter, isOneFolder)).id)
         })
+    }
+
+    /// The same library after quitting and opening chidori with its catalog at `path`.
+    init(_ old: TwinLibrary, reopenedFrom path: String) throws {
+        (isOneFolder, labels, ids) = (old.isOneFolder, old.labels, old.ids)
+        library = try old.library.reopened(path: path)
     }
 
     private static func path(_ letter: Character, _ isOneFolder: Bool) -> String {

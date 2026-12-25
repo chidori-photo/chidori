@@ -8,15 +8,8 @@ import ChidoriServices
 
 extension FakeCatalog {
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
-        let before = (
-            storedMediaItems, nextMediaItemID, itemKeywords, givenAnnotations, matches
-        )
-        var isSaved = false
-        defer {
-            if !isSaved {
-                (storedMediaItems, nextMediaItemID, itemKeywords, givenAnnotations, matches) = before
-            }
-        }
+        var updatedItems = storedMediaItems
+        var nextID = nextMediaItemID
         var batchPaths: [String: RelativePath] = [:]
         for draft in drafts {
             guard let folder = storedFolders[draft.folderID] else {
@@ -36,47 +29,35 @@ extension FakeCatalog {
                     canonicalKey: draft.path.canonicalKey
                 )
             }
-            var samePath: [MediaItem] = []
-            func findOwner() -> KnownFile? {
-                samePath = storedMediaItems.values.filter {
-                    $0.volumeID == draft.volumeID && $0.path.canonicalKey == draft.path.canonicalKey
-                }
-                return KnownFile.owner(
-                    ofFileWithSize: draft.fileSize,
-                    modifiedAt: draft.modifiedAt,
-                    fingerprint: draft.contentFingerprint,
-                    among: samePath.map { KnownFile($0) }
-                )
+            let samePath = updatedItems.values.filter {
+                $0.volumeID == draft.volumeID && $0.path.canonicalKey == draft.path.canonicalKey
             }
-            var owner = findOwner()
-            var isNewPhoto = false
-            if let unread = owner, unread.unreadChange != nil, draft.contentFingerprint != nil,
-               let item = storedMediaItems[unread.itemID] {
-                let isOtherPhoto = item.fileSize == draft.fileSize
-                    && KnownFile.isSameTime(item.modifiedAt, draft.modifiedAt)
-                    && unread.hasOtherFingerprint(than: draft.contentFingerprint)
-                if draft.unreadChange != unread.unreadChange {
-                    if isOtherPhoto { continue }
-                    isNewPhoto = item.isProvisional && hasTwin(item, among: storedMediaItems)
-                } else if isOtherPhoto {
-                    isNewPhoto = try takeFile(item, draft) != nil
-                    owner = findOwner()
-                } else {
-                    endUnread(item.id, draft.unreadChange)
-                    owner = findOwner()
-                }
-            }
+            let owner = KnownFile.owner(
+                ofFileWithSize: draft.fileSize,
+                modifiedAt: draft.modifiedAt,
+                fingerprint: draft.contentFingerprint,
+                among: try samePath.map { KnownFile($0, isReadDue: try !itemIDsWithDueRead(among: [$0.id]).isEmpty) }
+            )
             if let present = samePath.first(where: { !$0.isMissing }), present.id != owner?.itemID {
-                storedMediaItems[present.id] = present.isAnnotated ? try present.markedMissing() : nil
+                updatedItems[present.id] = present.isAnnotated ? try present.markedMissing() : nil
             }
-            if let owner, let existing = storedMediaItems[owner.itemID] {
+            if let owner, let existing = updatedItems[owner.itemID] {
+                if owner.isReadDue, owner.isOtherPhoto(than: draft.contentFingerprint) {
+                    for other in updatedItems.values where other.id != owner.itemID && !other.isMissing
+                        && other.contentFingerprint == draft.contentFingerprint
+                        && KnownFile.isSameTime(other.modifiedAt, draft.modifiedAt) {
+                        updatedItems[other.id] = try other.withFingerprint(
+                            other.isAnnotated ? other.contentFingerprint : nil, isProvisional: true
+                        )
+                    }
+                }
                 let fingerprint: ContentFingerprint?
                 if owner.isSameFile(size: draft.fileSize, modifiedAt: draft.modifiedAt) {
                     fingerprint = draft.contentFingerprint ?? existing.contentFingerprint
                 } else {
                     fingerprint = draft.contentFingerprint
                 }
-                storedMediaItems[existing.id] = try MediaItem(
+                updatedItems[existing.id] = try MediaItem(
                     id: existing.id,
                     volumeID: draft.volumeID,
                     folderID: draft.folderID,
@@ -87,17 +68,14 @@ extension FakeCatalog {
                     modifiedAt: draft.modifiedAt,
                     dateAdded: existing.dateAdded,
                     contentFingerprint: fingerprint,
-                    isProvisional: draft.isProvisional || isNewPhoto,
+                    isProvisional: draft.isProvisional,
                     colorLabel: existing.colorLabel,
                     hasKeywords: existing.hasKeywords,
-                    otherName: draft.otherName,
-                    // What was given to another file says nothing about this one.
-                    unreadChange: owner.isSameFile(size: draft.fileSize, modifiedAt: draft.modifiedAt)
-                        ? existing.unreadChange : nil
+                    otherName: draft.otherName
                 )
             } else {
                 let item = try MediaItem(
-                    id: nextMediaItemID,
+                    id: nextID,
                     volumeID: draft.volumeID,
                     folderID: draft.folderID,
                     kind: draft.kind,
@@ -110,12 +88,31 @@ extension FakeCatalog {
                     isProvisional: draft.isProvisional,
                     otherName: draft.otherName
                 )
-                storedMediaItems[nextMediaItemID] = item
-                nextMediaItemID += 1
+                updatedItems[nextID] = item
+                nextID += 1
             }
         }
-        isSaved = true
+        storedMediaItems = updatedItems
+        nextMediaItemID = nextID
     }
+
+    func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {
+        guard let existing = storedMediaItems[item.id], existing.isStillInPlace(item),
+              existing.contentFingerprint == nil else {
+            return false
+        }
+        storedMediaItems[item.id] = try existing.withFingerprint(fingerprint)
+        return true
+    }
+
+    func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64> {
+        Set(itemIDs.filter { id in
+            guard let item = storedMediaItems[id], !item.isMissing else { return false }
+            return dueReads.isDue(id, having: item.colorLabel, keywordIDs: itemKeywords[id] ?? [])
+        })
+    }
+
+    func endDueReads(of itemIDs: Set<Int64>) { dueReads.end(itemIDs) }
 
     func markMediaItemsMissing(ids: [Int64]) throws {
         var updatedItems = storedMediaItems
@@ -178,13 +175,6 @@ extension FakeCatalog {
     }
 
 
-    private func hasTwin(_ item: MediaItem, among items: [Int64: MediaItem]) -> Bool {
-        item.contentFingerprint != nil && items.values.contains { twin in
-            KnownFile(twin).isSameFile(size: item.fileSize, modifiedAt: item.modifiedAt)
-                && twin.contentFingerprint != item.contentFingerprint
-        }
-    }
-
     private func applyAdoption(
         _ item: MediaItem,
         removingProvisionalID: Int64?,
@@ -246,9 +236,6 @@ extension FakeCatalog {
                   provisional.contentFingerprint == item.contentFingerprint else {
                 return nil
             }
-            if provisional.unreadChange != nil, hasTwin(provisional, among: items) {
-                return nil
-            }
         }
         guard let adopted = existing.takingOver(item.withAnnotations(of: provisional)) else {
             return nil
@@ -280,7 +267,7 @@ extension FakeCatalog: MediaTestSeeding {
 }
 
 extension MediaItem {
-    func withFingerprint(_ fingerprint: ContentFingerprint) throws -> MediaItem {
+    func withFingerprint(_ fingerprint: ContentFingerprint?, isProvisional: Bool? = nil) throws -> MediaItem {
         try MediaItem(
             id: id,
             volumeID: volumeID,
@@ -293,11 +280,10 @@ extension MediaItem {
             dateAdded: dateAdded,
             contentFingerprint: fingerprint,
             isMissing: isMissing,
-            isProvisional: isProvisional,
+            isProvisional: isProvisional ?? self.isProvisional,
             colorLabel: colorLabel,
             hasKeywords: hasKeywords,
-            otherName: otherName,
-            unreadChange: unreadChange
+            otherName: otherName
         )
     }
 
@@ -337,8 +323,7 @@ extension MediaItem {
             isProvisional: isProvisional,
             colorLabel: colorLabel,
             hasKeywords: hasKeywords ?? self.hasKeywords,
-            otherName: otherName,
-            unreadChange: unreadChange
+            otherName: otherName
         )
     }
 }

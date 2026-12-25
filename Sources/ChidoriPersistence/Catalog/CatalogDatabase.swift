@@ -19,8 +19,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// `Mutex` tells the compiler that this is safe. A match whose transaction fails adds
     /// nothing.
     let matches = Mutex(MatchHistory())
-    /// The newest `MediaItem.unreadChange`.
-    let lastUnreadChange = Mutex(Int64(0))
+    /// Which photos have to be read once more. Only a transaction that was saved changes it.
+    let dueReads = Mutex(DueReads())
     let clock: any CatalogClock
 
     /// Opens the catalog at `path` and applies pending migrations.

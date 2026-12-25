@@ -1,68 +1,49 @@
 // Covers what I give to twins that changed places unnoticed, in
-// features/labeling/labels-and-moves.feature (decision 0017, section 8).
+// features/labeling/labels-and-moves.feature (decision 0017, section 8). `TwinCasesTests` has
+// where labels end up in all cases that the reviews of #513 compared.
 import Synchronization
 import Testing
 import ChidoriDomain
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
-/// What happens between the change and the next check of all folders.
-private enum UntilTheCheck: CaseIterable {
-    /// The photo is read at once, as nearly always.
-    case read
-    /// chidori quits before that.
-    case quit
-    /// The photo can't be read, neither then nor by the first check.
-    case unreadable
-    /// The folder is opened before the photo is read.
-    case opened
-    case indexed
-}
-
 /// Two photos with fingerprints that changed places. A check noticed nothing, because nobody
 /// had given them anything.
-private func swappedTwins() async throws -> (TwinLibrary, TwinUser) {
-    let twins = try await TwinLibrary("ab", labels: [:])
+private func swappedTwins(isOneFolder: Bool = false) async throws -> (TwinLibrary, TwinUser) {
+    let twins = try await TwinLibrary("ab", labels: [:], isOneFolder: isOneFolder)
     twins.rearrange("ab ba")
     try await twins.library.rescanAll()
     return (twins, TwinUser(twins.library))
 }
 
-private func go(_ until: UntilTheCheck, _ twins: TwinLibrary, _ user: TwinUser) async throws {
-    let library = twins.library
-    switch until {
-    case .read: await user.read()
-    case .quit: break
-    case .unreadable:
-        library.nas.setBeforeHash { _ in throw ContentHashingError.permissionDenied }
-        await user.read()
-        try await library.rescanAll()
-        library.nas.setBeforeHash(nil)
-    case .opened:
-        for folder in ["Library/a", "Library/b"] { _ = try await library.rescan(folder, policy: .folderOpen) }
-        await user.read()
-    case .indexed: try await library.indexEverything()
-    }
+private enum BeforeTheRead: CaseIterable {
+    case nothing, folderIsOpened, everythingIsIndexed, everythingIsChecked
 }
 
 /// The large photo shows the file, so the user means that one, whatever the catalog has there.
-@Test(arguments: ["red", "Rome"], UntilTheCheck.allCases)
-private func whatIGiveStaysOnTheFileInThatPlace(mark: String, until: UntilTheCheck) async throws {
+/// The item takes that photo and keeps its ID, also if a check comes first.
+@Test(arguments: ["red", "Rome"], BeforeTheRead.allCases)
+private func theFirstThingIGiveIsForTheFileInThatPlace(mark: String, before: BeforeTheRead) async throws {
     let (twins, user) = try await swappedTwins()
     let library = twins.library
     let id = try library.item(twins.path("a")).id
     try await user.mark(twins.path("a"), mark)
-    try await go(until, twins, user)
+    switch before {
+    case .nothing: break
+    case .folderIsOpened: _ = try await library.rescan("Library/a", policy: .folderOpen)
+    case .everythingIsIndexed: try await library.indexEverything()
+    case .everythingIsChecked: try await library.rescanAll()
+    }
+    await user.read()
 
-    #expect(try library.marks(ofPhoto: "b") == [mark])
     #expect(try library.item(twins.path("a")).id == id)
+    #expect(try library.item(twins.path("a")).contentFingerprint == fingerprint("b", size: 200))
     for _ in 1...2 {
         try await library.rescanAll()
         #expect(try library.marks(ofPhoto: "b") == [mark])
         #expect(try library.marks(ofPhoto: "a").isEmpty)
         #expect(try library.missingPaths().isEmpty)
     }
-    #expect(try library.item(twins.path("a")).contentFingerprint == fingerprint("b", size: 200))
 
     // From now on it follows that photo.
     twins.rearrange("ab ba")
@@ -71,139 +52,96 @@ private func whatIGiveStaysOnTheFileInThatPlace(mark: String, until: UntilTheChe
     #expect(try library.item(twins.path("b")).id == id)
 }
 
-/// The first photo keeps what it had, and the one in the file gets only what is new.
-@Test(arguments: ["green", "Rome"], UntilTheCheck.allCases)
-private func whatIGiveToALabeledPhotoThatLeftIsSplit(mark: String, until: UntilTheCheck) async throws {
+/// The second one comes before the file was read, or while it is read.
+@Test(arguments: [true, false])
+func severalThingsGivenQuicklyAreAllForThatFile(whileItIsRead: Bool) async throws {
+    let (twins, user) = try await swappedTwins()
+    let library = twins.library
+    let path = twins.path("a")
+    try await user.label(path, .red)
+    if whileItIsRead {
+        let isFirst = Mutex(true)
+        library.nas.setAfterReading { read in
+            guard read == path, isFirst.withLock({ defer { $0 = false }; return $0 }) else { return }
+            // Without a step for undo, because this can't wait.
+            #expect(throws: Never.self) {
+                try library.give("Rome", to: library.present(path))
+                try library.label(path, .green)
+            }
+        }
+    } else {
+        try await user.give("Rome", path)
+        try await user.label(path, .green)
+    }
+    await user.read()
+    library.nas.setAfterReading(nil)
+    for _ in 1...2 { try await library.rescanAll() }
+    #expect(try library.marks(ofPhoto: "b") == ["green", "Rome"])
+    #expect(try library.marks(ofPhoto: "a").isEmpty)
+}
+
+/// Undo brought back what the first photo had, before the file was read. The item doesn't take
+/// the other photo then, and the next check brings the label to the first one.
+@Test func whatUndoBringsBackBeforeTheReadStaysWithItsPhoto() async throws {
     let twins = try await TwinLibrary("ab", labels: [:])
     let user = TwinUser(twins.library)
     let library = twins.library
-    try await user.label(twins.path("a"), .red)
-    try await user.give("Italy", twins.path("a"))
+    let path = twins.path("a")
+    try await user.label(path, .red)
     await user.read()
+    try await user.label(path, nil)
     twins.rearrange("ab ba")
-    try await user.mark(twins.path("a"), mark)
-    try await go(until, twins, user)
-
-    for _ in 1...2 {
-        try await library.rescanAll()
-        #expect(try library.marks(ofPhoto: "a") == ["red", "Italy"])
-        #expect(try library.marks(ofPhoto: "b") == [mark])
-        #expect(try library.missingPaths().isEmpty)
-    }
-    #expect(try library.item(twins.path("b")).id == twins.ids["a"])
+    try await user.label(path, .green)
+    for _ in 1...2 { #expect(try await user.undo() == 0) }
+    await user.read()
+    #expect(try library.item(path).contentFingerprint == fingerprint("a", size: 200))
+    try await library.rescanAll()
+    #expect(try library.marks(ofPhoto: "a") == ["red"])
+    #expect(try library.marks(ofPhoto: "b").isEmpty)
 }
 
-/// Both had something. A keyword joins what its photo has. Two labels are never merged, so
-/// the older one stays with a missing item.
-@Test(arguments: ["green", "Rome"])
-func whatIGiveJoinsWhatThePhotoInTheFileHad(mark: String) async throws {
-    let twins = try await TwinLibrary("ab", labels: ["a": .red, "b": .blue])
-    let user = TwinUser(twins.library)
-    twins.rearrange("ab ba")
-    try await user.mark(twins.path("a"), mark)
-    await user.read()
-    for _ in 1...2 { try await twins.library.rescanAll() }
-
-    #expect(try twins.library.marks(ofPhoto: "a") == ["red"])
-    #expect(try twins.library.marks(ofPhoto: "b") == (mark == "green" ? ["green"] : ["blue", "Rome"]))
-    #expect(try twins.library.marksOfMissingPhotos() == (mark == "green" ? ["blue"] : []))
-}
-
-/// The other photo had a keyword, and the check hasn't noticed yet that both changed places.
-@Test func aTwinThatGotALabelIsStillFoundByTheKeywordOfThatPhoto() async throws {
+/// The catalog had the photo in b's place, too, until a took it. That one has a keyword, so it
+/// keeps its fingerprint. If the two change places again right then, a check still notices.
+@Test func aCheckNoticesThatTwinsChangedPlacesAgain() async throws {
     let twins = try await TwinLibrary("ab", labels: [:])
     let user = TwinUser(twins.library)
+    let library = twins.library
     try await user.give("Rome", twins.path("b"))
     await user.read()
     twins.rearrange("ab ba")
     try await user.label(twins.path("a"), .red)
     await user.read()
-    for _ in 1...2 { try await twins.library.rescanAll() }
-    #expect(try twins.library.marks(ofPhoto: "b") == ["red", "Rome"])
-    #expect(try twins.library.marks(ofPhoto: "a").isEmpty)
-    #expect(try twins.library.missingPaths().isEmpty)
-}
-
-/// Nothing is left for the photo in the file. The label is still on the wrong one, so the check
-/// has to notice that as if nothing had been given.
-@Test func aKeywordThatITookBackDoesNotHideTheSwap() async throws {
-    let twins = try await TwinLibrary("ab", labels: ["a": .red])
-    let user = TwinUser(twins.library)
     twins.rearrange("ab ba")
-    try await user.give("Rome", twins.path("a"))
-    _ = try await user.undo()
-    try await twins.library.rescanAll()
-    #expect(try twins.library.marks(ofPhoto: "a") == ["red"])
-    #expect(try twins.library.marks(ofPhoto: "b").isEmpty)
+    for _ in 1...2 {
+        try await library.rescanAll()
+        #expect(try library.marks(ofPhoto: "b") == ["red", "Rome"])
+        #expect(try library.marks(ofPhoto: "a").isEmpty)
+        #expect(try library.missingPaths().isEmpty)
+    }
 }
 
-/// Twins that have just changed places again while a check had read the first one. What the
-/// check read is older than the label, so it says nothing about it.
-@Test func aReadFromBeforeTheChangeProvesNothing() async throws {
-    let twins = try await TwinLibrary("ab", labels: ["a": .red], isOneFolder: true)
+/// The catalog had both photos in each other's places, so both thumbnails are wrong. Nothing in
+/// their keys changes.
+@Test func thePicturesOfBothPlacesAreMadeAnew() async throws {
+    let (twins, _) = try await swappedTwins()
     let library = twins.library
-    let isFirst = Mutex(true)
-    library.nas.setAfterReading { path in
-        guard path == twins.path("a"), isFirst.withLock({ defer { $0 = false }; return $0 }) else { return }
-        twins.rearrange("ab ba")
-        // Without a step for undo, because this can't wait.
-        #expect(throws: Never.self) {
-            try library.give("Rome", to: library.present(path))
-        }
-    }
-    try await library.rescanAll()
-    library.nas.setAfterReading(nil)
-    for _ in 1...2 { try await library.rescanAll() }
-    #expect(try library.marks(ofPhoto: "a") == ["red"])
-    #expect(try library.marks(ofPhoto: "b") == ["Rome"])
+    let forgotten = Mutex<Set<String>>([])
+    let indexer = makeIndexer(
+        catalog: library.catalog, fileSystem: library.nas, decoder: library.nas, connection: library.nas,
+        contentHasher: library.nas, clock: library.clock,
+        forgetPictures: { item in forgotten.withLock { _ = $0.insert(item.path.displayPath) } }
+    )
+    try library.label(twins.path("a"))
+    await indexer.readFingerprints(ofItems: [try library.item(twins.path("a")).id])
+    await indexer.waitForFingerprints()
+    #expect(forgotten.withLock { $0 } == [twins.path("a"), twins.path("b")])
 }
 
 // MARK: - What is read
 
-/// Until the other one is read too, the catalog has the same photo in both places. If they
-/// change places again, that would hide it.
-@Test(arguments: [true, false])
-func theOtherPlaceIsReadToo(canBeRead: Bool) async throws {
-    let (twins, user) = try await swappedTwins()
-    let library = twins.library
-    if !canBeRead {
-        library.nas.setBeforeHash { [other = twins.path("b")] path in
-            if path == other { throw ContentHashingError.permissionDenied }
-        }
-    }
-    try await user.label(twins.path("a"), .red)
-    await user.read()
-    library.nas.setBeforeHash(nil)
-    #expect(try library.present(twins.path("a")).contentFingerprint == fingerprint("b", size: 200))
-    #expect(try library.present(twins.path("b")).contentFingerprint == fingerprint(canBeRead ? "a" : "b", size: 200))
-
-    twins.rearrange("ab ba")
-    for _ in 1...2 {
-        try await library.rescanAll()
-        #expect(try library.marks(ofPhoto: "a").isEmpty)
-        // If it couldn't be read, the photo there counts as an old one, and those get nothing
-        // from a missing item. The label stays with that, and never gets onto the other photo.
-        #expect(try library.marks(ofPhoto: "b") == (canBeRead ? ["red"] : []))
-        #expect(try library.marksOfMissingPhotos() == (canBeRead ? [] : ["red"]))
-    }
-}
-
-/// chidori quit before it looked at the photo, so the check does.
-@Test func aCheckReadsNoLabeledPhotoWithoutATwinAgain() async throws {
-    let twins = try await TwinLibrary("ab", labels: [:])
-    let library = twins.library
-    library.nas.addFile("Library/One/alone.jpg", size: 300, modified: 5_000, content: "d")
-    try await library.rescanAll()
-    twins.recordReads()
-    try library.label("Library/One/alone.jpg")
-    try await library.rescanAll()
-    #expect(twins.reads.takeAll().isEmpty)
-    #expect(try library.item("Library/One/alone.jpg").unreadChange == nil)
-}
-
-/// Only a photo with a twin is read once more when it gets something, and nothing is written
-/// about it if it is still the same.
-@Test func onlyAPhotoWithATwinIsReadOnceMore() async throws {
+/// Only the first label or keyword of a photo with a twin or a copy has it read once more, and
+/// nothing is written about it if it is still the same.
+@Test func onlyTheFirstThingIGiveToATwinHasItReadOnceMore() async throws {
     let twins = try await TwinLibrary("ab", labels: [:])
     let library = twins.library
     library.nas.addFile("Library/One/alone.jpg", size: 300, modified: 5_000, content: "d")
@@ -213,119 +151,35 @@ func theOtherPlaceIsReadToo(canBeRead: Bool) async throws {
     let user = TwinUser(library)
     twins.recordReads()
     library.nas.setBeforeMetadata { Issue.record("read the metadata of \($0)") }
-    for path in ["Library/One/alone.jpg", "Library/One/original.jpg"] { try await user.label(path, .red) }
+    try await user.label("Library/One/alone.jpg", .red)
     await user.read()
     #expect(twins.reads.takeAll().isEmpty)
+    for path in ["Library/One/original.jpg", twins.path("a")] {
+        let before = try library.item(path)
+        try await user.label(path, .red)
+        await user.read()
+        #expect(twins.reads.takeAll() == [path])
+        #expect(try library.item(path) == before.withColorLabel(.red))
 
-    let before = try library.item(twins.path("a"))
-    try await user.label(twins.path("a"), .red)
-    await user.read()
-    #expect(twins.reads.takeAll() == [twins.path("a")])
-    #expect(try library.item(twins.path("a")) == before.withColorLabel(.red))
-    try await user.give("Rome", twins.path("a"))
-    await user.read()
-    #expect(twins.reads.takeAll() == [twins.path("a")])
-    // Taking something away reads nothing.
-    try await user.label(twins.path("a"), nil)
-    await user.read()
-    #expect(twins.reads.takeAll().isEmpty)
-}
-
-// MARK: - Undo
-
-/// Undo gives a label back to a photo and not to a place. The next check brings it there.
-@Test func undoGivesTheLabelBackToItsPhotoAndNotToItsPlace() async throws {
-    let twins = try await TwinLibrary("ab", labels: [:])
-    let user = TwinUser(twins.library)
-    let library = twins.library
-    try await user.label(twins.path("a"), .red)
-    await user.read()
-    try await user.label(twins.path("a"), nil)
-    twins.rearrange("ab ba")
-    try await library.rescanAll()
-
-    #expect(try await user.undo() == 0)
-    await user.read()
-    try await library.rescanAll()
-    #expect(try library.marks(ofPhoto: "a") == ["red"])
-    #expect(try library.marks(ofPhoto: "b").isEmpty)
-}
-
-/// Right after I labeled the file in that place, undo takes the label away again. Older steps
-/// were for the photo that was there before, so they are left out.
-@Test func undoAfterTheItemTookThePhotoInTheFile() async throws {
-    let twins = try await TwinLibrary("ab", labels: [:])
-    let user = TwinUser(twins.library)
-    let library = twins.library
-    try await user.label(twins.path("a"), .red)
-    await user.read()
-    try await user.label(twins.path("a"), nil)
-    twins.rearrange("ab ba")
-    try await user.label(twins.path("a"), .green)
-    await user.read()
-    #expect(try library.marks(ofPhoto: "b") == ["green"])
-
-    #expect(try await user.undo() == 0)
-    #expect(try library.marks(ofPhoto: "b").isEmpty)
-    #expect(try await user.undo() == 1)
-    for _ in 1...2 {
-        #expect(try library.marks(ofPhoto: "a").isEmpty && library.marks(ofPhoto: "b").isEmpty)
-        try await library.rescanAll()
+        try await user.give("Rome", path)
+        try await user.label(path, .green)
+        await user.read()
+        try await user.label(path, nil)
+        await user.read()
+        #expect(twins.reads.takeAll().isEmpty)
     }
 }
 
-/// The step after the swap was for the other photo, which is another item now.
-@Test func undoAfterASplitNeverGivesOnePhotoWhatTheOtherHad() async throws {
+/// Undo and redo give a photo back what it had, wherever that is by now.
+@Test func undoAndRedoHaveNothingReadOnceMore() async throws {
     let twins = try await TwinLibrary("ab", labels: [:])
     let user = TwinUser(twins.library)
-    let library = twins.library
     try await user.label(twins.path("a"), .red)
     await user.read()
-    twins.rearrange("ab ba")
-    try await user.label(twins.path("a"), .green)
-    try await user.give("Rome", twins.path("a"))
-    try await user.label(twins.path("a"), nil)
+    _ = try await user.undo()
+    twins.recordReads()
+    _ = try await user.changes.redo()
     await user.read()
-    try await library.rescanAll()
-    // I removed the label that I saw, so none of them has one.
-    #expect(try library.marks(ofPhoto: "a").isEmpty)
-    #expect(try library.marks(ofPhoto: "b") == ["Rome"])
-
-    for _ in 1...3 { #expect(try await user.undo() == 1) }
-    #expect(try library.marks(ofPhoto: "a").isEmpty)
-    #expect(try library.marks(ofPhoto: "b") == ["Rome"])
-}
-
-@Test func undoAfterASplitStillReachesTheFirstPhoto() async throws {
-    let twins = try await TwinLibrary("ab", labels: [:])
-    let user = TwinUser(twins.library)
-    let library = twins.library
-    try await user.label(twins.path("a"), .red)
-    await user.read()
-    twins.rearrange("ab ba")
-    try await user.give("Rome", twins.path("a"))
-    await user.read()
-    try await library.rescanAll()
-    #expect(try await user.undo() == 1)
-    #expect(try await user.undo() == 0)
-    #expect(try library.marks(ofPhoto: "a").isEmpty)
-    #expect(try library.marks(ofPhoto: "b") == ["Rome"])
-}
-
-/// The label was gone again before the photo was read, so nothing changes. Undo gives it back
-/// to the file that I saw then.
-@Test func aLabelThatIRemovedBeforeTheReadComesBackToThatFile() async throws {
-    let (twins, user) = try await swappedTwins()
-    let library = twins.library
-    let before = try library.item(twins.path("a")).contentFingerprint
-    try await user.label(twins.path("a"), .red)
-    try await user.label(twins.path("a"), nil)
-    await user.read()
-    #expect(try library.item(twins.path("a")).contentFingerprint == before)
-
-    #expect(try await user.undo() == 0)
-    await user.read()
-    for _ in 1...2 { try await library.rescanAll() }
-    #expect(try library.marks(ofPhoto: "b") == ["red"])
-    #expect(try library.marks(ofPhoto: "a").isEmpty)
+    #expect(twins.reads.takeAll().isEmpty)
+    #expect(try twins.library.marks(ofPhoto: "a") == ["red"])
 }

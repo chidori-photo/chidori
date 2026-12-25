@@ -40,13 +40,6 @@ struct UndoTest {
         for name in ["a", "b", "c", "d"] { try save(name) }
     }
 
-    /// The number that a change would get now.
-    func matchCount() throws -> Int {
-        let item = try #require(try catalog.mediaItems(ids: [4]).first)
-        // It has this label already, so nothing changes.
-        return try catalog.setMediaItemColorLabels([item], label: item.colorLabel).change.matchCount
-    }
-
     func save(_ name: String, size: Int64 = 100, modifiedAt: Int64 = 1_000) throws {
         try catalog.upsertMediaItems([MediaItemDraft(
             volumeID: root.volumeID, folderID: root.id, kind: .photo, path: RelativePath("Library/\(name).jpg"),
@@ -151,18 +144,16 @@ func undoingTheRemovalOfAKeywordGivesItBack(kind: CatalogKind) async throws {
 func newKeywordsAreRemovedAndComeBackWithTheirIDs(kind: CatalogKind) async throws {
     let test = try UndoTest(kind)
     let before = try test.state()
-    let first = try await test.add("Italy > Rome > Forum", to: 1)
-    let new = first.newKeywords
+    let new = try await test.add("Italy > Rome > Forum", to: 1).newKeywords
     let after = try test.state()
     try await test.add("Forum", to: 2)
 
     _ = try await test.changes.undo()
     let undone = try #require(try await test.changes.undo())
     #expect(try test.state() == before)
-    let number = try test.matchCount()
     #expect(undone.undone.change == .keywords(KeywordChange(.removed, photos: [
         .init(itemID: 1, fileSize: 100, modifiedAt: 1_000, keywordIDs: [new[2].id]),
-    ], deletedKeywords: new, matchCount: number, madeAt: first.matchCount, isUndo: true)))
+    ], deletedKeywords: new)))
     _ = try await test.changes.redo()
     #expect(try test.state() == after)
     // This step names a keyword that was gone meanwhile.
