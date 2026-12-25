@@ -146,7 +146,7 @@ extension WindowTests {
 
     @Test func onlyTheViewMenuHasTheShuffleBesideTheSortOrders() throws {
         let model = PreviewFixtures.makeShuffledModel()
-        let orders = ["Filename", "Capture Date", "Date Added", "Random"]
+        let orders = ["Filename", "Capture Date", "Date Modified", "Date Added", "Random"]
         // As an item of another menu, it shows what it has.
         let toolbar = try #require(menu(FolderSortMenu(model: model)).items.first?.submenu)
         toolbar.update()

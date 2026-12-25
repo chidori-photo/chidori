@@ -7,6 +7,7 @@ private func sortItem(
     name: String,
     in folder: String = "Library",
     captureDate: Int64? = nil,
+    modifiedAt: Int64 = 1_000,
     dateAdded: Int64 = 1_000
 ) throws -> MediaItem {
     try MediaItem(
@@ -17,7 +18,7 @@ private func sortItem(
         path: try RelativePath("\(folder)/\(name)"),
         metadata: .photo(try PhotoMetadata(captureDate: captureDate)),
         fileSize: 100,
-        modifiedAt: 1_000,
+        modifiedAt: modifiedAt,
         dateAdded: dateAdded,
         contentFingerprint: nil
     )
@@ -46,8 +47,10 @@ private func sortItem(
     }
     #expect(items[0].captureDate == 300)
     #expect(items[1].captureDate == nil)
-    #expect(FolderSortOrder.allCases.map(\.rawValue) == ["filename", "captureDate", "dateAdded", "random"])
-    #expect(FolderSortOrder.allCases.map(\.stored) == [.filename, .captureDate, .dateAdded, nil])
+    #expect(FolderSortOrder.allCases.map(\.rawValue) == ["filename", "captureDate", "dateModified", "dateAdded", "random"])
+    #expect(FolderSortOrder(rawValue: "dateModified")?.stored != nil)
+    #expect(FolderSortOrder.allCases.compactMap(\.stored).count == 4)
+    #expect(StoredSortOrder.allCases.count == 4)
 }
 
 @Test func itemsOfSeveralFoldersAreMixedInOneOrder() throws {
@@ -76,4 +79,13 @@ private func sortItem(
     for order in StoredSortOrder.allCases {
         #expect(FolderSort.sorted(items.reversed(), by: order).map(\.id) == [1, 2, 3, 4, 5])
     }
+}
+
+@Test func sortingByCaptureDateIgnoresModificationDates() throws {
+    let items = [
+        try sortItem(id: 1, name: "a.jpg", captureDate: 100, modifiedAt: 9_000),
+        try sortItem(id: 2, name: "b.jpg", captureDate: nil, modifiedAt: 10_000),
+        try sortItem(id: 3, name: "c.jpg", captureDate: 50, modifiedAt: 99_000),
+    ]
+    #expect(FolderSort.sorted(items, by: .captureDate).map(\.id) == [1, 3, 2])
 }

@@ -13,10 +13,11 @@ Feature: Photos in subfolders
 
       Examples:
         | order        |
-        | filename     |
-        | capture date |
-        | date added   |
-        | random order |
+        | filename      |
+        | capture date  |
+        | date modified |
+        | date added    |
+        | random order  |
 
     @ui
     Scenario: Turning the switch off

@@ -89,6 +89,7 @@ private func makeSortFixture(
 }
 
 private func assertSortContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+    #expect(StoredSortOrder.allCases.count == 4)
     let fixture = try makeSortFixture(catalog)
     let ids = fixture.rootItemIDs
     #expect(ids.count == 4)

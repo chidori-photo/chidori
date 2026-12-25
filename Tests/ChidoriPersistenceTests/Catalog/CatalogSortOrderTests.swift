@@ -16,3 +16,7 @@ func sortingAFolderReadsOnlyItsIndex(order: StoredSortOrder, index: String) thro
     // One step means no temporary sort either.
     #expect(plan == ["SEARCH media_items USING COVERING INDEX \(index) (folder_id=?)"])
 }
+
+@Test func everyStoredSortOrderHasAFolderIndex() {
+    #expect(StoredSortOrder.allCases.count == 4)
+}
