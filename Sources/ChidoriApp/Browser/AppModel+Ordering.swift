@@ -143,6 +143,10 @@ extension AppModel {
             if let order = choice.plainOrder {
                 if replaced.map({ $0.choice.plainOrder == nil }) == true {
                     await cancelRequest(using: environment)
+                    // During the `await`, the user may have chosen something else.
+                    guard pendingOrder?.request == request else {
+                        return false
+                    }
                 }
                 return try await showPlainFolder(pending, order, using: environment)
             }
