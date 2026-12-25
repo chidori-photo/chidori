@@ -598,6 +598,28 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private var beforeFolderLookup: (@Sendable () -> Void)?
     private var reads: [MatchingRead] = []
     private var afterMatchingRead: (@Sendable (MatchingRead) -> Void)?
+    private var savedTimeFailure: CatalogError?
+    private var newPhotoReadCount = 0
+
+    /// How often it was asked for folders with new photos.
+    var newPhotoReads: Int { lock.withLock { newPhotoReadCount } }
+
+    /// Makes reading the time of the last scheduled rescan fail, or work again.
+    func failSavedTime(_ error: CatalogError?) {
+        lock.withLock { savedTimeFailure = error }
+    }
+
+    func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
+        if let error = lock.withLock({ savedTimeFailure }) {
+            throw error
+        }
+        return try base.lastScheduledRescanAt(volumeID: volumeID)
+    }
+
+    func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
+        lock.withLock { newPhotoReadCount += 1 }
+        return try base.folderIDsWithUnhashedItems(checkedAfter: start, upTo: end)
+    }
 
     /// One read of the catalog for matching moved files.
     enum MatchingRead: Equatable {

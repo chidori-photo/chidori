@@ -1,4 +1,3 @@
-import ChidoriDomain
 import ChidoriServices
 
 /// Checks for changes that start by themselves (decision 0017).
@@ -28,7 +27,12 @@ extension AppModel {
                 return // The window was closed.
             }
             delay = Self.rescanDueInterval
-            if let environment, let rescan = await dueRescan(using: environment) {
+            guard let environment, let changeChecks else {
+                continue
+            }
+            // A task of its own, because work the user waits for comes first.
+            let look = Task.detached(priority: .utility) { await changeChecks.dueCheck() }
+            if let rescan = await look.value {
                 if currentSnapshot?.volumeStatus?.availability == .unavailable {
                     // It may be back, which nothing else notices.
                     await loadLibrary(using: environment)
@@ -37,50 +41,5 @@ extension AppModel {
                 await checkFolders(with: rescan, isAutomatic: true)
             }
         }
-    }
-
-    /// The check that is due now, or nil if none is: one of all folders, or only of
-    /// those with new photos.
-    private func dueRescan(using environment: AppEnvironment) async -> ScheduledRescan? {
-        guard let volumeID = currentSnapshot?.rootFolder?.volumeID else {
-            return nil
-        }
-        let lastEnd = lastRescanEnd
-        let unfinished = unfinishedRescan
-        let hashingLimit = rescanHashingLimit
-        // `Task.detached` leaves the main actor, so that a busy catalog can't
-        // block the window.
-        return await Task.detached(priority: .utility) {
-            let store = environment.catalogStore
-            let now = environment.clock.nowMilliseconds()
-            do {
-                let schedule = RescanSchedule(
-                    lastRescanAt: try store.lastScheduledRescanAt(volumeID: volumeID),
-                    lastEnd: lastEnd
-                )
-                switch schedule.dueCheck(at: now) {
-                case .none:
-                    return nil
-                case .allFolders:
-                    // After a day, everything is tried again.
-                    return ScheduledRescan(
-                        continuing: lastEnd == .cutShort ? unfinished : nil, hashingLimit: hashingLimit
-                    )
-                case .newPhotos(let last):
-                    let folderIDs = try store.foldersWithNewPhotos(since: last, upTo: now)
-                    // An unfinished one may only have matching left to do.
-                    guard !folderIDs.isEmpty || unfinished != nil else {
-                        return nil
-                    }
-                    return ScheduledRescan(
-                        newPhotosIn: folderIDs, since: last,
-                        continuing: unfinished, hashingLimit: hashingLimit
-                    )
-                }
-            } catch {
-                // A check couldn't read the catalog either. It looks again soon.
-                return nil
-            }
-        }.value
     }
 }
