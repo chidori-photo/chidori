@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
 # Run `swift test`, and fail if a test process quit before its tests were done.
 #
-# Usage: scripts/run-tests.sh [ARGUMENT...]    (they go to `swift test`)
+# Usage: scripts/run-tests.sh [ARGUMENT...]    (they go to `swift test`, so only
+# those that choose or report tests; the build is always the same)
 #
 # `swift test` reports success when a test process ends with status 0 partway
 # through, for example because the code under test calls exit(0). `just test`
 # calls this, and with it `just check`, the local check, a release and CI.
 set -euo pipefail
+
+# The tests are built before, without the arguments, so these would do nothing.
+for argument in "$@"; do
+  case $argument in
+    -c* | --configuration* | -X* | --sanitize* | --scratch-path* | --build-path* | --enable-code-coverage | --triple* | --swift-sdk*)
+      echo "error: $argument would change the build, which this script doesn't support." >&2
+      exit 2
+      ;;
+  esac
+done
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
 log=$(mktemp)

@@ -51,7 +51,7 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 - `CFFIXED_USER_HOME` makes Foundation find the temporary folder: `FileManager`, `URL`, `NSHomeDirectory()` and `~`. It doesn't cover `UserDefaults`, the Trash, `$HOME` or the user database.
 - A sandbox (`sandbox-exec`) therefore closes `Library` and `.Trash` in the real home, also for child processes, and the service that stores `UserDefaults`, which then keep their values only in memory. Everything else stays open, such as the rest of the home folder, `/Applications` and `/Volumes`.
 
-The build runs before, with the real home, because SwiftPM keeps its caches there. `red-first.sh` has a copy of these lines, because it runs on its own. `just run` and releases use the real home. Every test target depends on `TestHome`, which ends the test process before its first test if the protection is missing, as with a plain `swift test`; a new test target needs it too.
+The build runs before, with the real home, because SwiftPM keeps its caches there. So `just test` refuses arguments that would change the build. `red-first.sh` has a copy of these lines, because it runs on its own. `just run` and releases use the real home. `Package.swift` makes every test target depend on `TestHome`, which ends the test process before its first test if the protection is missing, as with a plain `swift test` or in Xcode.
 
 ## Dependencies
 

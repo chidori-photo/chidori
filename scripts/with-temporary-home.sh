@@ -26,10 +26,12 @@ trap remove_home EXIT
 
 # From the user database, as $HOME may be another one.
 real=$(eval "cd ~$(id -un) && pwd -P")
-CFFIXED_USER_HOME="$home" sandbox-exec -D "HOME=$real" -p '
+# In a variable, or a stopped run would print all of it.
+profile='
   (version 1)
   (allow default)
   (deny file-read* file-write*
     (subpath (string-append (param "HOME") "/Library"))
     (subpath (string-append (param "HOME") "/.Trash")))
-  (deny mach-lookup (global-name-prefix "com.apple.cfprefsd."))' "$@"
+  (deny mach-lookup (global-name-prefix "com.apple.cfprefsd."))'
+CFFIXED_USER_HOME="$home" sandbox-exec -D "HOME=$real" -p "$profile" "$@"

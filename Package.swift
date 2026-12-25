@@ -171,15 +171,14 @@ let package = Package(
             dependencies: ["ChidoriServices", "ChidoriImaging"],
             path: "Benchmarks/LargePhotoBench"
         ),
-        // Keeps the tests away from the real home folder (docs/CI.md). Every test target
-        // needs it, because each one runs in a process of its own.
+        // Keeps the tests away from the real home folder (docs/CI.md).
         .target(name: "TestHome", path: "Tests/TestHome"),
-        .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain", "TestHome"]),
+        .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
         .testTarget(
             name: "ChidoriServicesTests",
             dependencies: [
                 "ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriFileSystem",
-                "ChidoriImaging", "TestHome",
+                "ChidoriImaging",
             ]
         ),
         .testTarget(
@@ -188,26 +187,30 @@ let package = Package(
                 "ChidoriDomain",
                 "ChidoriServices",
                 "ChidoriPersistence",
-                "TestHome",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             resources: [.copy("Catalog/RecordedCatalogs")]
         ),
         .testTarget(
             name: "ChidoriFileSystemTests",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "TestHome"]
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem"]
         ),
         .testTarget(
             name: "ChidoriImagingTests",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging", "TestHome"]
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging"]
         ),
         .testTarget(
             name: "ChidoriAppTests",
             dependencies: [
-                "ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriApp", "TestHome",
+                "ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriApp",
             ]
         ),
     ],
     // Swift 6 strict concurrency from the start.
     swiftLanguageModes: [.v6]
 )
+
+// Here, so that no test target can forget it. Each one runs in a process of its own.
+for target in package.targets where target.type == .test {
+    target.dependencies.append("TestHome")
+}

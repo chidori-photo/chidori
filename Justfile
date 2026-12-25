@@ -21,7 +21,7 @@ build-release:
     @{{slot}} 900 swift build -c release --force-resolved-versions
 
 # It also fails when a test process quits before its tests are done.
-# Run the production Swift Testing suite; arguments go to `swift test`.
+# Run the production Swift Testing suite; arguments choose tests, such as --filter.
 [positional-arguments]
 test *args:
     @{{slot}} 600 bash scripts/run-tests.sh "$@"

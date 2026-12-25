@@ -13,8 +13,8 @@ unset CFFIXED_USER_HOME
 failures=0
 
 mkdir "$work/bin" "$work/products"
-# note PART — how that part sees its home. The real Library is only asked whether
-# it may be changed.
+# note PART — how that part sees its home. The real Library and Trash are only asked
+# whether they may be changed.
 cat > "$work/bin/note" <<'SH'
 #!/usr/bin/env bash
 home="${CFFIXED_USER_HOME:-}"
@@ -24,8 +24,8 @@ if [[ -n "$home" && -d "$home" ]]; then
   mkdir -p "$home/Library/Preferences"
   touch "$home/Library/Preferences/left-behind"
 fi
-real="$(eval "cd ~$(id -un) && pwd -P")/Library"
-if [[ ! -w "$real" ]]; then touch "$WORK/$1.locked"; fi
+real="$(eval "cd ~$(id -un) && pwd -P")"
+if [[ ! -w "$real/Library" && ! -w "$real/.Trash" ]]; then touch "$WORK/$1.locked"; fi
 SH
 # The build notes its home, and so do the tests and the benchmark. With HANG the
 # tests go on until they are stopped.
@@ -71,7 +71,7 @@ in_temporary_home() {
   check "$2: it gets an empty home folder of its own" test -n "$home" -a -e "$work/$1.empty"
   check "$2: the folder is gone afterwards" test -n "$home" -a ! -e "$home"
   if [[ $sandbox == yes ]]; then
-    check "$2: it can't change the real Library" test -e "$work/$1.locked"
+    check "$2: it can't change the real Library or Trash" test -e "$work/$1.locked"
   fi
 }
 builds_as_usual() {
@@ -109,6 +109,10 @@ git init --quiet --initial-branch=main "$work/repo"
 ) || true
 in_temporary_home test "red-first"
 builds_as_usual "red-first"
+# An older first commit has no guard, so nothing else would notice a difference.
+profile() { sed -n '/(version 1)/,/cfprefsd/p' "$root/scripts/$1"; }
+check "red-first closes the same as the others" \
+  test -n "$(profile red-first.sh)" -a "$(profile red-first.sh)" = "$(profile with-temporary-home.sh)"
 
 reset
 status=0
