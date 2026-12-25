@@ -132,8 +132,8 @@ extension AppModel {
         if orderProgress != nil {
             // That of the request before is still shown, and may say something else. While
             // a folder opens it stays, or the photos from before would come back for a
-            // moment. Sorting the open folder on its own is usually done at once.
-            orderProgress = pending.opensFolder || choice.plainOrder == nil ? pending.progress : nil
+            // moment.
+            orderProgress = pending.progress
         }
         let progress = Task { await showProgress(of: request) }
         // `defer` runs when the function ends, whichever way that is.
@@ -371,7 +371,6 @@ extension AppModel {
         let isSameChoice = isPlain && choice == orderChoice
         if folderContents?.folder.id == folderID {
             if isSameChoice, !isCanceled {
-                folderContents?.loadedItems.markAllOutdated()
                 setBrowserError(isFolderGone ? .folderNotFound : .loadFailed, folderID: folderID)
             } else if !isCanceled {
                 let changes = shownOrder != nil && !isShownOrderCurrent
@@ -414,7 +413,7 @@ extension AppModel {
         // Whatever changed in the meantime wasn't shown.
         await loadLibrary(using: environment, refreshing: .contents)
         guard isSameChoice, !isCanceled, !isFolderGone, let shownFolderID,
-              pendingOrder == nil, selectedFolderID == shownFolderID else {
+              selectedFolderID == shownFolderID else {
             return
         }
         if browserErrorSequence == errors {
