@@ -345,7 +345,7 @@ private func hasOnlyCountedFiles(_ fixture: CacheFixture) throws -> Bool {
     let higher = try budget(high: 2_000_000, low: 1_500_000)
     let fixture = try CacheFixture(cached: 10 * batchSize, budget: original)
     let changed = fixture.duringCleanup { service in
-        (try? service.updateBudget(higher)) != nil
+        (try? service.updateBudget(higher)) != nil && service.isRemovingThumbnails
     }
 
     try await fixture.service.emptyCache()
