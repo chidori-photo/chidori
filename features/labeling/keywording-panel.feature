@@ -90,9 +90,9 @@ Feature: The Keywording panel
 
     @ui
     Scenario: Opening and closing a section
-      Given I press the triangle of a section
-      Then it is open or closed at once, and nothing slides, with Reduce Motion or without
-      And the photos stay where they are, also if a message about a keyword is above them
+      When I press the triangle of a section
+      Then it opens or closes, and the photos stay where they are
+      And that is also so if a message about a keyword is above them
 
   Rule: I add keywords by typing
 

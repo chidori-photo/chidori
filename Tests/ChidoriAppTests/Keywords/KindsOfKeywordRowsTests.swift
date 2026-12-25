@@ -162,30 +162,34 @@ extension WindowTests {
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
     func aRecentKeywordThatAllPhotosHaveHasACheckMark(appearance: NSAppearance.Name) async throws {
         let model = try await makeModel()
-        // It needs a second line only because the mark always has its room.
-        let place = "Places > Coast > Lighthouse"
+        // Each a little longer. Some have room on one line only if the mark doesn't keep its own.
+        let places = (0..<8).map { "Places > Coast > Lighthouse" + String(repeating: "i", count: $0) }
         try model.select(["beach.jpg"])
-        await model.addKeywords(place)
+        await model.addKeywords(places.joined(separator: ", "))
         try model.select(["beach.jpg", "sunset.jpg"])
         await model.readKeywords(of: model.itemsForKeywords)
-        /// Between the names and the keys.
-        func look() async throws -> (row: NSRect, mark: Double, contrast: Double) {
-            let drawn = try await draw(model, appearance)
+        func look() async throws -> (heights: [CGFloat], mark: Double, contrast: Double) {
+            let drawn = try await DrawnView(RightPanel(model: model), width: RightPanel.width, height: 1_600, appearance)
             defer { drawn.close() }
-            let row = try drawn.frameInPanel("Add \(place)")
-            let middle = NSRect(x: row.maxX - 74, y: row.minY, width: 40, height: row.height)
-            return (row, Double(drawn.text(in: middle).pixels), drawn.contrast(in: row))
+            let row = try drawn.frameInPanel("Add Boats")
+            // Between the name and the key.
+            let middle = NSRect(x: row.midX, y: row.minY, width: row.maxX - 27 - row.midX, height: row.height)
+            return (
+                try places.map { try drawn.frameInPanel("Add \($0)").height },
+                Double(drawn.text(in: middle).pixels), drawn.contrast(in: row)
+            )
         }
         let before = try await look()
         #expect(before.mark == 0)
         #expect(before.contrast >= 4.5)
-        try #require(before.row.height > 30)
+        #expect(try #require(before.heights.first) < 30, "one line is enough")
+        try #require(try #require(before.heights.last) > 30)
         try model.select(["beach.jpg"])
         await model.readKeywords(of: model.itemsForKeywords)
         let after = try await look()
         #expect(after.mark > 0)
         #expect(after.contrast >= 4.5)
-        #expect(after.row.size == before.row.size)
+        #expect(after.heights == before.heights)
     }
 
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])

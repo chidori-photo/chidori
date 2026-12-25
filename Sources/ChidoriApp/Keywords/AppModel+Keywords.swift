@@ -54,7 +54,7 @@ enum KeywordText {
     static let noKeywords = "No keywords"
     /// In the section Recent Keywords. What is added now isn't there before other photos are
     /// selected.
-    static let noRecentKeywords = "Keywords that you add are here for the next photos."
+    static let noRecentKeywords = "Keywords you add appear here for the next photos."
     static let notRead = "Couldn't read the keywords."
     static let selectFirst = "Select a photo or video first."
     static let fieldName = "Add Keywords"

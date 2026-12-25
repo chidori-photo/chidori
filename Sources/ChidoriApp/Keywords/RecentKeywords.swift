@@ -105,11 +105,14 @@ private struct RecentKeywordRow: View {
         Button {
             model.addRecentKeyword(option)
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
                 KeywordPlaceText(option.path)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                // It keeps its room, so that no name gets another line for other photos.
-                Image(systemName: KeywordMark.onAll.symbol)
+                // It keeps its room, so that no name gets another line for other photos. Without
+                // the box of the Keyword List, because a click here never takes a keyword away.
+                Image(systemName: "checkmark")
+                    .font(.caption)
+                    .padding(.trailing, 2)
                     .opacity(isOnAll ? 1 : 0)
                 Text("⌥\(number)")
                     .monospacedDigit()

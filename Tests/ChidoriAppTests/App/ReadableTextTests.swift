@@ -266,7 +266,7 @@ extension WindowTests {
         }
         try await check(try await makeModel(selecting: []), expecting: [KeywordText.nothingSelected])
         try await check(try await makeModel(selecting: ["harbor.jpg"]), expecting: [
-            KeywordText.noKeywords, "Keywords that you add are here",
+            KeywordText.noKeywords, KeywordText.noRecentKeywords,
         ])
 
         let tooMany = try await makeModel()

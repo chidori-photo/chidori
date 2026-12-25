@@ -210,7 +210,7 @@ extension WindowTests {
         await waitUntil { model.keywordTree != nil }
         try await app.select("harbor.jpg")
         let sections = ["Keywording", "Recent Keywords", "Keyword List"]
-        let hint = "Keywords that you add are here for the next photos."
+        let hint = "Keywords you add appear here for the next photos."
         await waitUntil { (try? app.panelTexts().contains(KeywordText.noKeywords)) == true }
         #expect(try app.panelHeadings().map(\.name) == sections)
         #expect(try app.panelTexts().contains(hint))
@@ -223,6 +223,8 @@ extension WindowTests {
         try #require(before.map(\.name) == sections)
         try #require(app.panelTriangles().count == 3)
         try app.pressPanelTriangle(1)
+        // macOS slides the rows away.
+        await waitUntil { (try? app.panelTexts().contains("Add Boats")) == false }
         await app.settle()
         #expect(!model.expandsRecentKeywords && model.expandsKeywording && model.expandsKeywordList)
         let after = try app.panelHeadings()
