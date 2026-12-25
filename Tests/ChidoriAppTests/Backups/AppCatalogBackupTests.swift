@@ -105,6 +105,11 @@ private final class ICloudAccount: @unchecked Sendable {
     }
 }
 
+/// Finds the catalog damaged each time.
+private struct DamagedCatalogCopier: CatalogCopier {
+    func copyCatalog(toFileAtPath path: String) throws -> Int { throw CatalogBackupError.catalogDamaged }
+}
+
 /// A model that backs up a real catalog to a temporary folder.
 @MainActor
 private struct BackupApp {
@@ -117,7 +122,7 @@ private struct BackupApp {
     let iCloud = ICloudAccount()
 
     /// The picker returns `picking` when a backup folder is chosen.
-    init(hasFolder: Bool = true, picking path: String? = nil) throws {
+    init(hasFolder: Bool = true, picking path: String? = nil, copier: (any CatalogCopier)? = nil) throws {
         directory = try makeTemporaryDirectory()
         files = ObservedBackupFiles(temporaryDirectory: directory)
         picker = FakeFolderPicker()
@@ -149,7 +154,7 @@ private struct BackupApp {
         try addLibraryRoot(to: environment)
         environment.catalogBackups = CatalogBackups(
             store: environment.catalogStore,
-            copier: try #require(environment.catalogStore as? any CatalogCopier),
+            copier: try copier ?? #require(environment.catalogStore as? any CatalogCopier),
             files: files,
             iCloud: SystemICloudCopyStore(
                 drive: directory.appendingPathComponent("icloud"), isSignedIn: { [iCloud] in iCloud.isSignedIn }
@@ -726,6 +731,94 @@ extension WindowTests {
             #expect(try await backUp() == [failure])
             #expect(model.catalogBackupNotice == failure)
         }
+    }
+}
+
+/// The same words, and the same buttons in the same order.
+@MainActor
+@Test func settingsShowADamagedCatalogAsTheWindowDoes() throws {
+    let model = PreviewFixtures.makeModel()
+    model.catalogBackupStatus = CatalogBackupStatus(
+        folder: PreviewFixtures.backupFolder, lastBackup: Date(timeIntervalSince1970: 1_700_000_000), isCatalogDamaged: true)
+    model.backupsNotShown = "No backup was found."
+    let messages = OffscreenWindow(LibraryMessages(model: model, snapshot: try #require(model.currentSnapshot)))
+    defer { messages.close() }
+    let settings = OffscreenWindow(BackupSettings(model: model))
+    defer { settings.close() }
+
+    let text = "Urgent: \(try #require(model.catalogBackupNotice))"
+    #expect(messages.spokenNames(.staticText) == [text])
+    let names = settings.spokenNames(.staticText)
+    #expect(names.contains(text), "\(names)")
+    #expect(!names.contains("No backup was found."), "not a second time")
+    #expect(settings.spokenNames(.button).filter(restoreButtons.contains) == restoreButtons)
+}
+
+extension WindowTests {
+    @Test(.timeLimit(.minutes(5))) func voiceOverSaysOnlyWhyTheBackupsAreNotShown() async throws {
+        let backups = try BackupApp()
+        defer { backups.remove() }
+        // Without the daily backup, which would come in between.
+        let model = AppModel(
+            openEnvironment: backups.model.openEnvironment, scheduledRescansEnabled: false,
+            catalogBackupLaunchDelay: .seconds(86_400)
+        )
+        var shown: [String] = []
+        model.showFileInFinder = { shown.append($0) }
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let app = await HostedApp(model)
+        defer { app.close() }
+        await waitUntil { model.isCatalogOpen && model.hasLibrary }
+        model.catalogBackupStatus = CatalogBackupStatus(folder: PreviewFixtures.backupFolder, isCatalogDamaged: true)
+        #expect(await announcements.said(in: app).joined().hasPrefix("Urgent: The catalog is damaged."))
+
+        func show() async throws {
+            let button = try #require(try app.element("AXButton", "Show Backups in Finder"))
+            _ = button.perform(Selector(("accessibilityPerformPress")))
+        }
+        for _ in 1...2 {
+            try await show()
+            var said: [String] = []
+            await waitUntil {
+                said += announcements.said()
+                return !said.isEmpty
+            }
+            #expect(await said + announcements.said(in: app) == ["Problem: No backup was found."])
+        }
+
+        #expect(await model.backUpCatalog())
+        model.catalogBackupStatus?.isCatalogDamaged = true
+        _ = await announcements.said(in: app)
+        try await show()
+        await waitUntil { shown.count == 1 && !model.isLookingForBackups }
+        #expect(model.backupsNotShown == nil)
+        #expect(await announcements.said(in: app) == [])
+    }
+
+    /// Both windows say it, and VoiceOver says it once.
+    @Test(.timeLimit(.minutes(5))) func aBackupFromTheSettingsThatFindsDamageIsUrgent() async throws {
+        let backups = try BackupApp(copier: DamagedCatalogCopier())
+        defer { backups.remove() }
+        let model = AppModel(
+            openEnvironment: backups.model.openEnvironment, scheduledRescansEnabled: false,
+            catalogBackupLaunchDelay: .seconds(86_400)
+        )
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let app = await HostedApp(model)
+        defer { app.close() }
+        await waitUntil { model.isCatalogOpen && model.hasLibrary }
+        await model.refreshCatalogBackupStatus()
+        _ = await announcements.said(in: app)
+        let settings = OffscreenWindow(CatalogBackupButton(model: model))
+        defer { settings.close() }
+
+        #expect(settings.pressButton("Back Up Now"))
+        await waitUntil { model.catalogBackupStatus?.isCatalogDamaged == true && !model.isBackingUpCatalog }
+        let danger = "Urgent: \(CatalogBackupText.damaged(try #require(model.catalogBackupStatus)))"
+        #expect(await announcements.said(in: app) == [danger])
+        #expect(await model.backUpCatalogNow() == danger, "also without the main window")
     }
 }
 
