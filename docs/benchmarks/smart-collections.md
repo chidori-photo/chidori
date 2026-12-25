@@ -28,3 +28,22 @@ The goal was 2 seconds for each. All meet it, so no index is needed.
 - **The order of the rules makes no difference** any more: with the slow rule first or last, it takes the same time.
 - **10 shared collections in a row** take 1.6 seconds, and 5 take 0.9. So the limit of 10 layers (`CatalogDatabase.maxLayers`) stays.
 - The benchmark needs all three build slots, and indexing must not run.
+
+## Text in the path
+
+Measured on 2026-12-24 at `97d7fe33`, after the rule for a text in the path ([#468](https://github.com/chidori-photo/chidori/issues/468)), in the same way. All meet the goal of 2 seconds.
+
+| 3,500,000 photos | Found | Median | Longest |
+|---|---:|---:|---:|
+| Path contains a whole folder name | 898 | 0.14 s | 0.14 s |
+| Path contains a part of folder names | 996,780 | 0.30 s | 0.31 s |
+| Path contains a part of filenames | 1,111 | 0.26 s | 0.26 s |
+| Path contains a folder name and the start of a filename | 898 | 0.19 s | 0.19 s |
+| Path contains a text that no path has | 0 | 0.24 s | 0.24 s |
+| Path doesn't contain that text | 3,500,000 | 0.39 s | 0.39 s |
+| Path doesn't contain a part of filenames | 3,498,889 | 0.40 s | 0.40 s |
+| Path contains any of 10 texts that no path has | 0 | 0.84 s | 0.86 s |
+| In another collection, and a part of filenames in the path | 342 | 0.67 s | 0.68 s |
+| A part of filenames in the path, but not in another collection | 769 | 0.66 s | 0.67 s |
+
+The rules in the first table take as long as before. In one of three runs, 10 shared collections in a row took up to 2.1 seconds. In the other two it was 1.6 at most, so that was probably other work on the Mac.
