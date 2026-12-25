@@ -177,6 +177,51 @@ extension WindowTests {
         #expect(!second.expandsKeywording)
     }
 
+    /// AppKit slides the rows of a section when its triangle is pressed, for a quarter of a
+    /// second, and doesn't look at Reduce Motion. On the screen, because it slides nothing
+    /// elsewhere.
+    @Test(
+        .enabled("macOS slides nothing while the display sleeps") { PretendWindow.canBePictured },
+        arguments: [false, true]
+    )
+    func openingAndClosingASectionMovesNothingElse(reducesMotion: Bool) async throws {
+        let (model, _) = try makeKeywordModel()
+        await model.readKeywordTree()
+        try model.select(["harbor.jpg"])
+        await model.addKeywords("Boats")
+        try model.select(["sunset.jpg"])
+        model.showsRightPanel = true
+        model.expandsKeywording = false
+        let app = await openApp(model)
+        defer { app.close() }
+        await app.setReduceMotion(reducesMotion)
+        app.window.orderFrontRegardless()
+        // Its message is above the photos.
+        model.addRecentKeyword(try #require(model.recentKeywords.first))
+        await model.newestChange?.value
+        try #require(model.keywordNotice != nil)
+        await app.settle()
+        let photos = try app.gridFrame()
+        let photo = try app.cellFrame(ofItem: 0)
+        let list = try app.panelList()
+        func rows() -> [NSTableRowView] {
+            (0..<list.numberOfRows).compactMap { list.rowView(atRow: $0, makeIfNecessary: false) }
+        }
+        try #require(rows().contains { $0.layer != nil })
+        for number in 0..<3 {
+            for time in 1...2 {
+                let count = list.numberOfRows
+                try #require(app.panelTriangles().count == 3)
+                try app.panelTriangles()[number].performClick(nil)
+                #expect(rows().allSatisfy { $0.layer?.animationKeys()?.isEmpty != false }, "section \(number), \(time)")
+                await app.settle()
+                #expect(list.numberOfRows != count, "section \(number), \(time)")
+                #expect(try app.gridFrame() == photos, "section \(number), \(time)")
+                #expect(try app.cellFrame(ofItem: 0) == photo, "section \(number), \(time)")
+            }
+        }
+    }
+
     @Test func theSmallestWindowHasRoomForThePanel() async throws {
         let (model, _) = try makeKeywordModel()
         let app = await openApp(model, size: HostedApp.smallest)

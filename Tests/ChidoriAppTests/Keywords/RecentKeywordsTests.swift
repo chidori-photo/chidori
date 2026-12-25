@@ -86,6 +86,18 @@ private func recent(_ model: AppModel) -> [String] { model.recentKeywords.map(\.
     #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Family", "Trip 9"]])
 }
 
+@MainActor
+@Test func theSectionForRecentKeywordsIsAsILeftIt() throws {
+    let name = "RecentKeywordsTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let first = AppModel(loupeDefaults: defaults)
+    #expect(first.expandsRecentKeywords)
+    first.expandsRecentKeywords = false
+    let second = AppModel(loupeDefaults: defaults)
+    #expect(!second.expandsRecentKeywords && second.expandsKeywording && second.expandsKeywordList)
+}
+
 /// While the panel is hidden, nothing else shows what a key did.
 @MainActor
 @Test func withThePanelHiddenAMessageSaysWhatChanged() async throws {
@@ -187,6 +199,98 @@ extension WindowTests {
         try app.pressPanelButton("Add Italy > Rome")
         await waitUntil { model.shownKeywords?.entries?.count == 2 }
         #expect(try model.savedKeywords(of: ["sunset.jpg"]) == [["Family", "Italy > Rome"]])
+    }
+
+    @Test func recentKeywordsHaveASectionOfTheirOwn() async throws {
+        let (model, _) = try makeKeywordModel()
+        model.showsRightPanel = true
+        model.expandsKeywordList = true
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        await waitUntil { model.keywordTree != nil }
+        try await app.select("harbor.jpg")
+        let sections = ["Keywording", "Recent Keywords", "Keyword List"]
+        let hint = "Keywords that you add are here for the next photos."
+        await waitUntil { (try? app.panelTexts().contains(KeywordText.noKeywords)) == true }
+        #expect(try app.panelHeadings().map(\.name) == sections)
+        #expect(try app.panelTexts().contains(hint))
+
+        await model.addKeywords("Rome, Boats")
+        try await app.select("sunset.jpg")
+        await waitUntil { (try? app.panelTexts().contains("Add Boats")) == true }
+        #expect(try !app.panelTexts().contains(hint))
+        let before = try app.panelHeadings()
+        try #require(before.map(\.name) == sections)
+        try #require(app.panelTriangles().count == 3)
+        try app.panelTriangles()[1].performClick(nil)
+        await app.settle()
+        #expect(!model.expandsRecentKeywords && model.expandsKeywording && model.expandsKeywordList)
+        let after = try app.panelHeadings()
+        #expect(after.map(\.name) == sections)
+        #expect(try !app.panelTexts().contains("Add Boats"))
+        #expect(try #require(after.last).top > #require(before.last).top + 40, "the Keyword List has their room")
+
+        // The section above it doesn't take it along.
+        model.expandsRecentKeywords = true
+        model.expandsKeywording = false
+        await app.settle()
+        #expect(app.keywordField == nil)
+        #expect(try app.panelTexts().contains("Add Boats"))
+    }
+
+    /// Which sections are open, or nil if the panel is hidden.
+    @Test(arguments: [nil, (true, false), (false, true), (false, false)] as [(keywording: Bool, recent: Bool)?])
+    func theKeysWorkWhateverISeeOfThePanel(open: (keywording: Bool, recent: Bool)?) async throws {
+        let (model, _) = try makeKeywordModel()
+        model.showsRightPanel = open != nil
+        model.expandsKeywording = open?.keywording ?? true
+        model.expandsRecentKeywords = open?.recent ?? true
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        await waitUntil { model.keywordTree != nil }
+        try model.select(["harbor.jpg"])
+        await model.addKeywords("Boats")
+        model.chooseKeyword(.existing(try model.keywordID("Italy > Rome")))
+        try await app.select("sunset.jpg")
+        app.window.makeFirstResponder(try app.grid())
+        try app.pressAnywhere("1", .option)
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: ["sunset.jpg"]) == [["Boats", "Family"]])
+        try app.pressAnywhere("K", .shift)
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: ["sunset.jpg"]) == [["Boats", "Family", "Italy > Rome"]])
+    }
+
+    @Test func voiceOverSaysWhichRecentKeywordsAllPhotosHave() async throws {
+        let (model, probe) = try makeKeywordModel()
+        model.showsRightPanel = true
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        await waitUntil { model.keywordTree != nil }
+        try model.select(["harbor.jpg"])
+        await model.addKeywords("Rome, Boats")
+        try model.select(["beach.jpg", "sunset.jpg"])
+        await waitUntil { (try? app.panelTexts().isSuperset(of: ["Add Boats", "Italy > Rome, on 1 of 2 photos and videos"])) == true }
+        await app.settle()
+        #expect(try app.markValue("Add Boats") == nil)
+        #expect(try app.markValue("Add Italy > Rome") == nil, "one of them lacks it")
+        try app.pressPanelButton("Add Boats")
+        await waitUntil { (try? app.markValue("Add Boats")) == "On all 2 photos and videos" }
+        try #require(app.markValue("Add Boats") == "On all 2 photos and videos")
+        #expect(try app.tooltip("Add Boats") == "All of them already have “Boats” (Option-1)")
+        #expect(recent(model) == ["Boats", "Italy > Rome"])
+
+        // While chidori doesn't know what the photos have, it says nothing.
+        let gate = AppTestGate()
+        defer { gate.open() }
+        probe.blockNextRead(with: gate)
+        try await app.select("beach.jpg")
+        #expect(try app.panelTexts().contains("Add Boats"))
+        #expect(try app.markValue("Add Boats") == nil)
+        gate.open()
+        await waitUntil { (try? app.markValue("Add Boats")) == "Added" }
+        #expect(try app.markValue("Add Boats") == "Added")
+        #expect(try app.tooltip("Add Boats") == "Already has “Boats” (Option-1)")
     }
 }
 #endif

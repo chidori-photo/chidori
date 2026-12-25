@@ -1,6 +1,7 @@
 // Scenarios: features/labeling/keywording-panel.feature
 #if DEBUG
 import AppKit
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -393,6 +394,44 @@ func theKeyNeverCreatesASecondKeywordSilently(chosen: String, other: String, ans
 }
 
 extension WindowTests {
+    @Test func thePanelShowsTheKeyOnlyOnceAKeywordIsChosen() async throws {
+        let (model, _) = try makeKeywordModel()
+        model.showsRightPanel = true
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        await waitUntil { model.keywordTree != nil }
+        try await app.select("harbor.jpg")
+        await model.addKeywords("Boats")
+        await waitUntil { model.keywordTree?.suggestions(for: "Boats").isEmpty == false }
+        await app.settle()
+        let texts: Set = [KeywordText.chooseFieldName, "Choose Keyword for Shift-K"]
+        #expect(try app.panelTexts().isDisjoint(with: texts))
+        app.window.makeFirstResponder(try app.grid())
+        try app.pressAnywhere("K", .shift)
+        #expect(model.keywordError == .noChosenKeyword)
+
+        // The menu is where to find it, whatever I see of the panel.
+        let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
+        menu.update()
+        let item = try #require(menu.items.first { $0.title == "Choose Keyword for Shift-K…" })
+        #expect(item.isEnabled && item.keyEquivalentModifierMask == [.option, .shift, .command])
+        (model.expandsKeywording, model.expandsRecentKeywords) = (false, false)
+        model.toggleRightPanel()
+        await app.settle()
+        try app.pressAnywhere("k", [.option, .shift, .command])
+        await waitUntil { app.keywordFieldNamed(KeywordText.chooseFieldName)?.currentEditor() != nil }
+        #expect(model.showsKeywording && !model.expandsRecentKeywords)
+        await model.addKeywords("Boats")
+        await waitUntil { (try? app.panelTexts().isSuperset(of: texts)) == true }
+        #expect(try app.panelTexts().isSuperset(of: texts.union(["Add or Remove Boats"])))
+
+        // It is gone once nothing has created it.
+        await model.takeBack(.undo).value
+        await waitUntil { model.chosenKeyword == nil }
+        await app.settle()
+        #expect(try app.panelTexts().isDisjoint(with: texts))
+    }
+
     @Test func iChooseAKeywordAndUseItWithTheKeyboard() async throws {
         let (model, _) = try makeKeywordModel()
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))

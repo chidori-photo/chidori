@@ -25,6 +25,7 @@ extension WindowTests {
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
     func theThreeKindsOfKeywordsDifferWithoutReadingThem(appearance: NSAppearance.Name) async throws {
         let model = try await makeModel()
+        model.chooseKeyword(.existing(try model.keywordID("Family")))
         model.keywordEntry.text = "boa"
         let drawn = try await draw(model, appearance)
         defer { drawn.close() }
@@ -155,6 +156,29 @@ extension WindowTests {
             let half = NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height / 2)
             #expect(firstLetter(half.offsetBy(dx: 0, dy: half.height)) > 0.7 * firstLetter(half), "\(row)")
         }
+    }
+
+    /// The one that all photos have is marked, and as easy to read and in the same place as before.
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func aRecentKeywordThatAllPhotosHaveHasACheckMark(appearance: NSAppearance.Name) async throws {
+        let model = try await makeModel()
+        /// Between the names and the keys.
+        func look() async throws -> (row: NSRect, mark: Double, contrast: Double) {
+            let drawn = try await draw(model, appearance)
+            defer { drawn.close() }
+            let row = try drawn.frameInPanel("Add Boats")
+            let middle = NSRect(x: row.midX, y: row.minY, width: row.maxX - 34 - row.midX, height: row.height)
+            return (row, Double(drawn.text(in: middle).pixels), drawn.contrast(in: row))
+        }
+        let before = try await look()
+        #expect(before.mark == 0)
+        #expect(before.contrast >= 4.5)
+        try model.select(["beach.jpg"])
+        await model.readKeywords(of: model.itemsForKeywords)
+        let after = try await look()
+        #expect(after.mark > 0)
+        #expect(after.contrast >= 4.5)
+        #expect(after.row.size == before.row.size)
     }
 
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])

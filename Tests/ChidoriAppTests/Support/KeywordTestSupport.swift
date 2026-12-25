@@ -204,6 +204,28 @@ extension HostedApp {
         return try all(panelList()).dropFirst().flatMap(collect)
     }
 
+    /// The headings of the panel's sections as VoiceOver finds them, from top to bottom.
+    func panelHeadings() throws -> [(name: String, top: CGFloat)] {
+        var tops: [String: CGFloat] = [:]
+        for element in try panelElements() where element.value(forKey: "accessibilityRole") as? String == "AXHeading" {
+            if let name = element.value(forKey: "accessibilityLabel") as? String,
+               let frame = element.value(forKey: "accessibilityFrame") as? NSRect {
+                tops[name] = frame.maxY
+            }
+        }
+        return tops.map { (name: $0.key, top: $0.value) }.sorted { $0.top > $1.top }
+    }
+
+    /// The triangles that open and close the panel's sections, from top to bottom.
+    func panelTriangles() throws -> [NSButton] {
+        let list = try panelList()
+        return (0..<list.numberOfRows).compactMap { row in
+            list.rowView(atRow: row, makeIfNecessary: true).flatMap { view in
+                views(NSButton.self, in: view).first { $0.identifier == NSOutlineView.showHideButtonIdentifier }
+            }
+        }
+    }
+
     func panelTexts() throws -> Set<String> {
         Set(try panelElements().flatMap { element in
             ["accessibilityLabel", "accessibilityValue"].compactMap { element.value(forKey: $0) as? String }

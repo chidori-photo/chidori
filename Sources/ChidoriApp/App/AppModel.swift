@@ -262,6 +262,7 @@ public final class AppModel {
         }
     }
     private static let expandsKeywordingKey = "expandsKeywording"
+    var expandsRecentKeywords = true
     var expandsKeywordList: Bool {
         didSet {
             loupeDefaults?.set(expandsKeywordList, forKey: Self.expandsKeywordListKey)
