@@ -40,6 +40,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `CatalogWriter` | The single SQL writer; serializes catalog mutations | M1 |
 | `FileOperations` | Plan, journal, execute, commit moves and renames; undo is planning the inverse | v0.3 |
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
+| `ChangeChecks` | Remembers how the last check for changes ended and what an unfinished one has left, and decides which check is due (decision [0017](decisions/0017-folder-states-and-missing-files.md#when-checks-start-by-themselves)) | M1 |
 | `OrderingSessions` | The order of the open view if it is shuffled (decision [0019](decisions/0019-shuffle-strategies.md)) or sorted together with subfolders (decision [0022](decisions/0022-photos-in-subfolders.md)): starting, reshuffling, refreshing and canceling | M3 |
 | `UndoableChanges` | Changes the labels and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
@@ -130,7 +131,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 | Target | Subfolders |
 |---|---|
 | `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Collections/`, `Backups/`, `Editing/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
-| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer` and rescans), `Backups/`, `LargePhotos/`, `Shuffle/` and `Thumbnails/` |
+| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer`, rescans and `ChangeChecks`), `Backups/`, `LargePhotos/`, `Shuffle/` and `Thumbnails/` |
 | `Sources/ChidoriPersistence/` | `Catalog/` for `CatalogDatabase.swift` and its `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
 | `Sources/ChidoriFileSystem/` | `Backups/`, `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
 | `Sources/ChidoriImaging/` | `Decoding/`, `Editing/`, `LargePhotos/`, `Metadata/`, `Thumbnails/`, `Process/` |
@@ -153,7 +154,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 
 ## Concurrency and threading
 
-- Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `OrderingSessions`, `UndoableChanges`, `Thumbnails`, `LargePhotos`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
+- Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `ChangeChecks`, `OrderingSessions`, `UndoableChanges`, `Thumbnails`, `LargePhotos`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
 - The main actor is reserved for UI. No NAS or slow file I/O runs on the main thread; NAS stalls and disconnects are detected and shown without hanging the interface.
 - `NASReader` runs every NAS call of index jobs and rescans on threads of its own, never on Swift's shared pool: mount lookups, listings, lookups of single names, metadata, fingerprints and the connection check. It allows 16 reads at once, gives up after 60 s or when the job is paused, and limits the stuck reads this leaves behind (decision [0016](decisions/0016-nas-connection-checks.md)). The volume status shown in the app has an instance of its own and uses the last known answer while a lookup is slow. Folders expanded in the tree have one too, with 4 reads at once: so they never wait for indexing, and leave the NAS free for thumbnails. Catalog backups have one as well, at a low priority; they send the catalog in parts, so that the time limit applies to each part. Thumbnails have one with 8 reads at once and 16 threads. Their mount lookups share one more thread and use the last known answer too. Reveal in Finder and Open in External Player have one with 1 lookup at once and 4 threads, and a separate mount lookup of the same kind.
 - `CatalogIndexer.readFingerprints(ofItems:)` reads the fingerprints of photos that just got a label or keywords, one at a time beside index jobs and rescans. `UndoableChanges` names these photos to a function that it is given at its start, and the composition root connects that to the indexer, so neither service knows the other. It needs no `RunToken`, because the catalog compares the item in the transaction that saves the fingerprint (decision [0017](decisions/0017-folder-states-and-missing-files.md#fingerprints-for-labeled-and-keyworded-photos)).
@@ -321,6 +322,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Thumbnail cache budget | The user-set size cap expressed as high- and low-water marks; once total entry bytes exceed the high mark, LRU entries are evicted until the total is at or below the low mark. |
 | Indexer | The service that discovers folders and media items in place, builds and resumes the catalog index, and handles rescans and rename/move detection. |
 | Rescan | Re-checking a folder on open or a scheduled full rescan to pick up external changes. |
+| Check for changes | A scheduled rescan of all folders, or only of those with new photos. The user starts it with the command of that name, or chidori does when it is due. It makes way for the user's work and then goes on. |
 | Quick content hash | File size plus SHA-256 over up to three 64 KiB samples (head, middle, tail; whole file if smaller), computed lazily and used only for unambiguous rename/move matching. Duplicates are distinct media items, never merged. |
 | ID snapshot | The immutable list of item IDs a grid or filmstrip renders from, so views handle 3.5M items without holding model objects. |
 | Operation plan | (v0.3) The pure description of moves and renames to perform, before anything touches disk. |
