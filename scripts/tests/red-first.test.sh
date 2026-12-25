@@ -71,7 +71,9 @@ printf '%s\n' "$*" > "$WORK/arguments"
 echo "✘ Test run with 1 test in 0 suites failed after 0.001 seconds with 1 issue."
 exit 1
 SWIFT
-chmod +x "$work/bin/swift"
+# Hosted Linux has none; with-temporary-home.test.sh tests the real one.
+printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
+chmod +x "$work/bin/swift" "$work/bin/sandbox-exec"
 export PATH="$work/bin:$PATH" WORK="$work"
 
 git init --quiet --initial-branch=main "$work/repo"
@@ -98,7 +100,7 @@ expect_branch() {
 }
 
 expect_branch 0 "Red confirmed" "failing test: commit first" "test: specify it" "feat: do it"
-if grep -Fxq -- "test --experimental-maximum-parallelization-width 4" "$work/arguments"; then
+if grep -Eq -- "^test .*--experimental-maximum-parallelization-width 4$" "$work/arguments"; then
   echo "ok: only a few tests run at once"
 else
   echo "FAILED: only a few tests run at once; swift got: $(cat "$work/arguments")"
