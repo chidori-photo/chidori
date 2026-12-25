@@ -1,7 +1,7 @@
 // Covers the Library menu and Index Folder in
 // features/browsing/folder-tree.feature and
-// features/indexing/indexing-flow.feature, and the shortcuts in
-// features/browsing/library-window.feature.
+// features/indexing/indexing-flow.feature, and the shortcuts and labels for
+// several folders in features/browsing/library-window.feature.
 #if DEBUG
 import AppKit
 import Foundation
@@ -519,6 +519,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(try ids.map { try library.environment.catalogStore.folder(id: $0)?.colorLabel } == [.red, .red, nil])
     #expect(model.folderContents?.folder.colorLabel == .red)
     #expect(model.labelError == .folderNotFound)
+    #expect(model.spokenText?.text.contains("2 of 4 folders") == true)
     #expect(model.folderList.buildCount == before + 1)
 
     // Nothing was saved, so there is nothing new to show.
