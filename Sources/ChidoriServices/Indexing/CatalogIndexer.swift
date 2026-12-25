@@ -163,6 +163,15 @@ public actor CatalogIndexer {
     var itemsToFingerprint: Set<Int64> = []
     /// Reads them one after another. Nil if none wait.
     var fingerprintTask: Task<Void, Never>?
+    /// What reading photos outside of a check found: another photo than the one the user
+    /// seemed to label. The window has to show that. Only one task can listen.
+    ///
+    /// An `AsyncStream` keeps what is sent until somebody asks for the next value.
+    public nonisolated let foundPhotos: AsyncStream<ScheduledRescan.Changes>
+    let sendFoundPhotos: AsyncStream<ScheduledRescan.Changes>.Continuation
+    /// Called before an item stands for another photo in the same place, with the same size
+    /// and time. Its pictures have to be made again, because no cache can see that.
+    let forgetPictures: @Sendable (MediaItem) async -> Void
     private var lastRunNumber: UInt64 = 0
     /// The only run or rescan that may write, or nil when none is active.
     private(set) var currentRun: RunToken? {
@@ -195,7 +204,8 @@ public actor CatalogIndexer {
         clock: any CatalogClock,
         randomSeed: UInt64,
         batchSize: Int = 200,
-        reader: NASReader = NASReader()
+        reader: NASReader = NASReader(),
+        forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
     ) {
         self.store = store
         self.writer = writer
@@ -207,6 +217,13 @@ public actor CatalogIndexer {
         self.reader = reader
         self.batchSize = max(1, batchSize)
         self.checkFileGenerator = SplitMix64(seed: randomSeed)
+        self.forgetPictures = forgetPictures
+        (foundPhotos, sendFoundPhotos) = AsyncStream.makeStream()
+    }
+
+    /// Ends the task that listens to `foundPhotos`.
+    deinit {
+        sendFoundPhotos.finish()
     }
 
     /// Makes a new run current, taking over from any earlier one.
@@ -268,11 +285,10 @@ public actor CatalogIndexer {
         return writer
     }
 
-    /// Saves a fingerprint that was read outside of any run. Needs no token, because
-    /// the catalog saves it only if the item still stands for the file that was read.
-    func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws {
-        _ = try writer.saveFingerprint(fingerprint, of: item)
-    }
+    /// The catalog writer for what was read outside of any run (`readFingerprints`). That
+    /// needs no token, because the catalog saves it only if the item still stands for the
+    /// file that was read.
+    var writerWithoutRun: any CatalogWriter { writer }
 
     /// Interrupts a job that is `running` in the catalog, so that its folders
     /// follow the stop rule and the job can be resumed or abandoned instead of

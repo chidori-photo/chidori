@@ -53,6 +53,11 @@ extension FakeCatalog: KeywordCatalog {
             guard !leftPlaces.contains(where: { left in new.contains { $0.hasSamePlace(as: left) } }) else {
                 throw CatalogError.invalidKeywordTree
             }
+            noteGiven(photosShown.compactMap { storedMediaItems[$0.id] }.filter { item in
+                chosen.contains { itemKeywords[item.id]?.contains($0) != true }
+            }) { item, given in
+                given.give(keywordIDs: chosen.filter { itemKeywords[item.id]?.contains($0) != true })
+            }
             let photos = try change(photosShown) { has in chosen.filter { has.insert($0).inserted } }
             return KeywordChange(
                 .added, photos: photos, newKeywords: new, moves: moved, matchCount: matches.count,

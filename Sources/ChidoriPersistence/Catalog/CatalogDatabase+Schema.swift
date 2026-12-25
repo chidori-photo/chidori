@@ -302,6 +302,19 @@ extension CatalogDatabase {
                 WHERE is_missing = 0 AND folder_id IN (SELECT id FROM folders WHERE is_missing = 1);
                 """)
         }
+        migrator.registerMigration("v11_twins", foreignKeyChecks: .immediate) { db in
+            // For photos that a listing can't tell apart (#513). All of it starts as NULL, so no
+            // row is written.
+            //
+            // unread_change and given_annotations: the user gave the item something, and its
+            // file wasn't read since (`CatalogDatabase.noteGiven`). Never for a missing item.
+            try db.execute(sql: """
+                ALTER TABLE media_items ADD COLUMN unread_change INTEGER
+                    CHECK (unread_change IS NULL OR is_missing = 0);
+                ALTER TABLE media_items ADD COLUMN given_annotations TEXT
+                    CHECK ((given_annotations IS NULL) = (unread_change IS NULL));
+                """)
+        }
         return migrator
     }
 

@@ -84,7 +84,7 @@ private func measureSearch(_ path: String, _ name: String) throws {
             for start in stride(from: 0, to: folderIDs.count, by: size) {
                 let step = Array(folderIDs[start..<min(start + size, folderIDs.count)])
                 let time = try clock.measure {
-                    found += try catalog.annotatedItemIDsWithoutFingerprint(inFolders: step).count
+                    found += try catalog.annotatedItemIDsToRead(inFolders: step).count
                 } / .milliseconds(1)
                 total += time
                 longest = max(longest, time)

@@ -47,6 +47,9 @@ private func labelsFollowTwinsThatChangePlaces(moves: String, labels: [Character
     let twins = try await TwinLibrary(labels: [:])
     let library = twins.library
     try library.give("Rome", to: library.item(twins.path("a")))
+    // As the app does right after each change.
+    await library.indexer.readFingerprints(ofItems: [try library.item(twins.path("a")).id])
+    await library.indexer.waitForFingerprints()
     twins.rearrange("ab ba")
     try await library.rescanAll()
 
@@ -385,9 +388,9 @@ private func aLabeledPhotoWithNearlyTheSameTimeIsReadOnce(check: ReplacementChec
     library.nas.addFile("Library/One/twin1.jpg", size: 500, modified: 5_000, content: "f")
     library.nas.addFile("Library/One/twin2.jpg", size: 500, modified: 5_000, content: "0")
     try await library.rescanAll()
-    try library.label("Library/One/alone.jpg")
-    try library.label("Library/One/othertime.jpg")
-    try library.label("Library/One/original.jpg")
+    try await library.labelAndRead(
+        "Library/One/alone.jpg", "Library/One/othertime.jpg", "Library/One/original.jpg"
+    )
     twins.recordReads()
 
     let before = try library.allItems()

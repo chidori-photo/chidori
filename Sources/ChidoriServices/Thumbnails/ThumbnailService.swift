@@ -230,6 +230,24 @@ public actor ThumbnailService {
         }
     }
 
+    /// Removes the thumbnail of an item from the cache, because the item is about to stand for
+    /// another photo with the same path, size and time (`CatalogIndexer`, issue #513). If that
+    /// fails, the thumbnail stays wrong until its place in the cache is needed.
+    public func forgetThumbnail(of item: MediaItem) {
+        logFailure(of: "removing the thumbnail of another photo") {
+            let key = try ThumbnailKey.make(
+                spec: spec,
+                volumeID: item.volumeID,
+                path: item.path,
+                fileSize: item.fileSize,
+                modifiedAt: item.modifiedAt,
+                editVersion: ThumbnailRequestBuilder.editVersion
+            )
+            try cacheIndex.remove(keys: [key]) { try fileStore.removeThumbnail(for: $0) }
+            forgetAccess(to: key)
+        }
+    }
+
     /// Writes pending access-time updates to the cache index in one batch.
     public func flushAccessUpdates() throws {
         try flushPendingAccess(at: max(0, clock.nowMilliseconds()))

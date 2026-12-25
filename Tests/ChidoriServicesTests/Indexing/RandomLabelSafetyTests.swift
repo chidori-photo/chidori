@@ -19,10 +19,12 @@ import ChidoriDomain
 /// Every version of a file has its own time, and the test remembers what it wrote
 /// with it (`versions`). So it knows which content an item stands for without asking
 /// the catalog about identity. Only twins share a time, and then the fingerprint tells which
-/// one an item stands for. Until one is read, the user gives nothing to them.
+/// one an item stands for.
 ///
 /// Nothing in a listing shows that twins changed places. So their labels may be in the wrong
 /// place until a check of all folders ends, and after that they mustn't be (`expectInPlace`).
+/// What the user gives to a twin is for the file in its place, whatever the catalog has there.
+/// Until chidori has read that file, the item can have marks for two photos (`Unread`).
 private final class RandomLibrary: @unchecked Sendable {
     /// What the user gives to photos.
     private enum Mark: Hashable {
@@ -66,6 +68,8 @@ private final class RandomLibrary: @unchecked Sendable {
         let number: Int
         /// One for each keyword that a photo got or lost, those of one photo together.
         let photos: [ChangedPhoto]
+        /// When the user made it, also if it is an undo or redo of that (`changeCount`).
+        var time = 0
         /// The keywords that the change created or deleted, each after its parent.
         var created: [Keyword] = []
         var deleted: [Keyword] = []
@@ -86,12 +90,29 @@ private final class RandomLibrary: @unchecked Sendable {
         enum Kind {
             /// A change with the number of its step.
             case change(ChangedPhoto.Change, step: Int)
-            /// The item is the same photo as another one, which had these marks.
+            /// The item is the same photo as another one, which had these marks, or has its
+            /// place now.
             case match(Marks)
+            /// The item doesn't have these anymore, because they are for another photo.
+            case lost(Marks)
         }
 
         let kind: Kind
         var isUndone = false
+    }
+
+    /// The user gave something to a twin, and its file wasn't read since.
+    private struct Unread {
+        /// The photo that the catalog had there, or nil if it was never read.
+        let known: Int64?
+        /// The photo that was in the file.
+        let seen: Int64
+        /// The numbers of the first change (`changeCount` and `stepCount`).
+        let firstChange: Int
+        let firstStep: Int
+        /// Another photo was in the place before the file was read, or the catalog knows of no
+        /// twin. Then nobody can tell which one the user saw, and the marks may be with either.
+        var isUnclear = false
     }
 
     /// How a rescan or index job ends too early.
@@ -159,6 +180,17 @@ private final class RandomLibrary: @unchecked Sendable {
     private var history = UndoHistory(maxSteps: .max, maxPhotos: .max)
     private var events: [Int64: [Event]] = [:] { didSet { expectsChange = true } }
     private var stepCount = 0
+    /// How many changes, undos and redos there were.
+    private var changeCount = 0
+    /// The last change of each item (`changeCount`).
+    private var lastChanges: [Int64: Int] = [:]
+    private var unread: [Int64: Unread] = [:] { didSet { expectsChange = true } }
+    /// The changes to an item that were for another photo than it has now, by their time.
+    private var forOtherPhotos: [Int64: [ClosedRange<Int>]] = [:]
+    /// Items about which nobody can tell which changes were for them.
+    private var unclearIDs: Set<Int64> = []
+    /// Items that lost marks to a new one in their place.
+    private var splitIDs: Set<Int64> = []
     private var undoSteps: [Step] = []
     private var redoSteps: [Step] = []
 
@@ -212,6 +244,12 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many labels and keywords of photos with twins were compared with the files in
     /// their places after a check.
     private(set) var twinsInPlace = 0
+    /// How many items took the photo that the user saw in their place, and how many left it to
+    /// a new item because they had something before.
+    private(set) var takenPhotos = 0
+    private(set) var splitItems = 0
+    /// How many photos were left out by undo because the change was for another one.
+    private(set) var undoneForOthers = 0
 
     init(seed: UInt64) throws {
         random = SplitMix64(seed: seed)
@@ -241,7 +279,7 @@ private final class RandomLibrary: @unchecked Sendable {
             if Int.random(in: 0..<30, using: &moveRandom) == 0 { try await markMovedPhoto() }
             if Int.random(in: 0..<20, using: &twinRandom) == 0 { try await addTwins() }
             if Int.random(in: 0..<4, using: &twinRandom) == 0 { changePlacesOfTwins() }
-            if Int.random(in: 0..<4, using: &twinRandom) == 0 { markTwin() }
+            if Int.random(in: 0..<4, using: &twinRandom) == 0 { try await markTwin() }
             if Int.random(in: 0..<6, using: &undoRandom) == 0 { undoAndRedo() }
             if Int.random(in: 0..<25, using: &undoRandom) == 0 { quit() }
             if Int.random(in: 0..<3, using: &random) == 0 { window = known }
@@ -339,7 +377,17 @@ private final class RandomLibrary: @unchecked Sendable {
             .map(place).sorted().randomElement(using: &random)
     }
 
+    /// Another file is in a place now, or none. If the user marked the one before and nobody has
+    /// read it, that is unclear for good.
+    private func placeChanged(_ path: String, to file: File?) {
+        for (id, item) in known where place(item) == path {
+            guard let seen = unread[id]?.seen else { continue }
+            if file?.content != seen || file?.time != item.modifiedAt / 1_000 { unread[id]?.isUnclear = true }
+        }
+    }
+
     private func put(_ file: File, _ path: String) {
+        placeChanged(path, to: file)
         if let old = files[path], !isSame(old, file) { previousFile[path] = old }
         files[path] = file
         copying[path] = nil
@@ -369,6 +417,7 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     private func delete(_ path: String) {
+        placeChanged(path, to: nil)
         if let old = files[path] { previousFile[path] = old }
         files[path] = nil
         copying[path] = nil
@@ -431,17 +480,37 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
-    /// Labels a twin or changes its keywords, as the catalog has it now.
-    private func markTwin() {
+    /// Labels a twin or changes its keywords, as the catalog has it now. Often one in whose
+    /// place another one is, unnoticed. Usually its file is read then, sometimes after an undo.
+    private func markTwin() async throws {
         lock.withLock {
             look()
-            let twins = known.values.filter { item in
-                !item.isMissing && version(of: item) != nil && versions[item.modifiedAt / 1_000, default: []].count > 1
+            let twins = known.values.filter { !$0.isMissing && isTwin($0) }
+            let moved = twins.filter { item in
+                photoSeen(item).map { $0.content != version(of: item)?.content } ?? false
             }
-            guard problem == nil, let id = twins.map(\.id).sorted().randomElement(using: &twinRandom) else { return }
-            window[id] = known[id]
-            if Bool.random(using: &twinRandom) { label(id) } else { changeKeyword(id) }
+            let some = !moved.isEmpty && Int.random(in: 0..<4, using: &twinRandom) > 0 ? moved : twins
+            guard problem == nil, let id = some.map(\.id).sorted().randomElement(using: &twinRandom) else { return }
+            for _ in 0..<Int.random(in: 1...2, using: &twinRandom) {
+                window[id] = known[id]
+                if Bool.random(using: &twinRandom) { label(id) } else { changeKeyword(id) }
+            }
         }
+        if Int.random(in: 0..<4, using: &twinRandom) == 0 { undoAndRedo() }
+        if Int.random(in: 0..<3, using: &twinRandom) > 0 { try await readFingerprintOfMarkedItem() }
+    }
+
+    private func isTwin(_ item: MediaItem) -> Bool { versions[item.modifiedAt / 1_000, default: []].count > 1 }
+
+    /// The photo that the user means who gives an item something: the one in its file, as the
+    /// large photo shows it. If there is none, it is the one that chidori knows, also if the
+    /// window is behind.
+    private func photoSeen(_ item: MediaItem) -> File? {
+        guard known[item.id]?.isMissing == false, let file = files[place(item)],
+              file.time == item.modifiedAt / 1_000, size(file) == item.fileSize else {
+            return version(of: known[item.id].flatMap { $0.modifiedAt / 1_000 == item.modifiedAt / 1_000 ? $0 : nil } ?? item)
+        }
+        return file
     }
 
     /// Whether another item may stand for another photo with the same size and time.
@@ -453,13 +522,20 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     /// After a check of all folders, no label or keyword is where a twin of its photo is.
-    /// - Parameter before: The items with a label or keywords, a fingerprint and a twin when
-    ///   the check began.
-    private func expectInPlace(_ before: Set<Int64>) {
+    /// - Parameters:
+    ///   - before: The items with a label or keywords, a fingerprint and a twin when
+    ///     the check began.
+    ///   - changesBefore: How many changes there were then.
+    private func expectInPlace(_ before: Set<Int64>, changesBefore: Int) {
         look()
         for id in before {
             guard problem == nil, let item = known[id], item.isAnnotated, !item.isMissing else { continue }
+            // What the user does while the check reads a photo is left to the read right after that.
+            guard lastChanges[id, default: 0] <= changesBefore else { continue }
             twinsInPlace += 1
+            if unread[id] != nil, item.unreadChange != nil {
+                problem = "item \(id) wasn't read, although it got something before the check"
+            }
             if files[place(item)]?.content != version(of: item)?.content {
                 problem = "item \(id) is still at \(place(item)), where another photo is"
             }
@@ -610,7 +686,7 @@ private final class RandomLibrary: @unchecked Sendable {
             look()
             if chosen == nil, Int.random(in: 0..<4, using: &random) == 0 { window = known }
             guard problem == nil, let id = chosen ?? window.keys.sorted().randomElement(using: &random),
-                  let shown = window[id], let seen = version(of: shown) else {
+                  let shown = window[id], let seen = photoSeen(shown) else {
                 return
             }
             let label = ([nil] + Label.allCases.prefix(2).map(Optional.some)).randomElement(using: &random)!
@@ -633,12 +709,71 @@ private final class RandomLibrary: @unchecked Sendable {
             }
             let old = marks(ofItem: id).label
             if old != label {
+                if label != nil { startUnread(id, seen) }
                 remember([ChangedPhoto(itemID: id, file: seen, change: .label(from: old, to: label))])
             }
             if label != nil { markedID = id }
             window[id] = shown.withColorLabel(label)
             look()
         }
+    }
+
+    /// The user gives something to an item. Only twins can be other photos than the catalog
+    /// thinks. Call it before the change is remembered.
+    private func startUnread(_ id: Int64, _ seen: File) {
+        guard let item = known[id], !item.isMissing, isTwin(item) else { return }
+        if let old = unread[id] {
+            if old.seen != seen.content { unread[id]?.isUnclear = true }
+        } else {
+            unread[id] = Unread(
+                known: version(of: item)?.content, seen: seen.content,
+                firstChange: changeCount + 1, firstStep: stepCount + 1
+            )
+        }
+    }
+
+    private func wishes(_ content: Int64?, _ marks: Marks) -> [Wish] {
+        guard let content else { return [] }
+        return marks.keywords.map { Wish(content: content, mark: .keyword($0)) }
+            + (marks.label.map { [Wish(content: content, mark: .label($0))] } ?? [])
+    }
+
+    /// The photos that the marks of an item are for.
+    private func wishes(ofItem id: Int64) -> [Wish] {
+        guard let unread = unread[id] else {
+            return wishes(known[id].flatMap(version)?.content, marks(ofItem: id))
+        }
+        guard let photo = unread.known, photo != unread.seen else {
+            return wishes(unread.seen, marks(ofItem: id))
+        }
+        let (first, seen) = owners(ofItem: id, since: unread.firstStep)
+        return wishes(photo, first) + wishes(unread.seen, seen)
+    }
+
+    /// Each mark belongs to the photo that the user saw when they gave it. So the marks from
+    /// `firstStep` on are for the one in the file, and all others for the one before. That keeps
+    /// a label that was replaced, unless the user took the new one away too.
+    private func owners(ofItem id: Int64, since firstStep: Int) -> (first: Marks, seen: Marks) {
+        var (first, seen) = (Marks(), Marks())
+        for event in events[id] ?? [] where !event.isUndone {
+            switch event.kind {
+            case .change(.label(_, to: nil), _): (first.label, seen.label) = (nil, nil)
+            case .change(.label(_, let label), let step):
+                if step >= firstStep { seen.label = label } else { first.label = label }
+            case .change(.keyword(let id, isAdded: true), let step):
+                if step >= firstStep { seen.keywords.insert(id) } else { first.keywords.insert(id) }
+            case .change(.keyword(let id, isAdded: false), _):
+                first.keywords.remove(id)
+                seen.keywords.remove(id)
+            case .match(let other):
+                if seen.label == nil { first.label = other.label ?? first.label }
+                first.keywords.formUnion(other.keywords.subtracting(seen.keywords))
+            case .lost(let other):
+                if first.label == other.label { first.label = nil }
+                first.keywords.subtract(other.keywords)
+            }
+        }
+        return (first, seen)
     }
 
     private func change(_ wish: Wish, by difference: Int) {
@@ -657,6 +792,9 @@ private final class RandomLibrary: @unchecked Sendable {
             case .match(let other):
                 marks.label = other.label ?? marks.label
                 marks.keywords.formUnion(other.keywords)
+            case .lost(let other):
+                if other.label == marks.label { marks.label = nil }
+                marks.keywords.subtract(other.keywords)
             }
         }
         return marks
@@ -665,7 +803,8 @@ private final class RandomLibrary: @unchecked Sendable {
     /// Remembers a change of the user's. It ends redo.
     private func remember(_ photos: [ChangedPhoto], created: [Keyword] = [], deleted: [Keyword] = []) {
         stepCount += 1
-        let step = Step(number: stepCount, photos: photos, created: created, deleted: deleted)
+        changeCount += 1
+        let step = Step(number: stepCount, photos: photos, time: changeCount, created: created, deleted: deleted)
         guard !step.isEmpty else { return }
         undoSteps.append(step)
         redoSteps = []
@@ -680,18 +819,12 @@ private final class RandomLibrary: @unchecked Sendable {
     /// look saw. Returns whether the item has other marks now.
     private func expect(_ photo: ChangedPhoto, _ changeEvents: () -> Void) -> Bool {
         let id = photo.itemID
+        lastChanges[id] = changeCount
         let old = marks(ofItem: id)
+        for wish in wishes(ofItem: id) { change(wish, by: -1) }
         changeEvents()
         let new = marks(ofItem: id)
-        func wish(_ mark: Mark, _ difference: Int) {
-            change(Wish(content: photo.file.content, mark: mark), by: difference)
-        }
-        if old.label != new.label {
-            if let label = old.label { wish(.label(label), -1) }
-            if let label = new.label { wish(.label(label), 1) }
-        }
-        for id in old.keywords.subtracting(new.keywords) { wish(.keyword(id), -1) }
-        for id in new.keywords.subtracting(old.keywords) { wish(.keyword(id), 1) }
+        for wish in wishes(ofItem: id) { change(wish, by: 1) }
         known[id] = known[id]?.withColorLabel(new.label)
         knownKeywords[id] = new.keywords
         return old != new
@@ -724,8 +857,11 @@ private final class RandomLibrary: @unchecked Sendable {
         // may look like the first and be its twin. The catalog can't tell before it is read, and
         // undo compares only size and time. So nothing is undone then.
         let isUnclear = (isRedo ? redoSteps : undoSteps).last?.photos.contains { photo in
-            known[photo.itemID].map { item in
+            unclearIDs.contains(photo.itemID) || known[photo.itemID].map { item in
                 item.modifiedAt / 1_000 == photo.file.time && version(of: item)?.content != photo.file.content
+                    // While it is unread, it has the marks of both.
+                    && unread[item.id] == nil
+                    && !wasForOther(item.id, (isRedo ? redoSteps : undoSteps).last)
             } ?? false
         } ?? false
         guard problem == nil, !isUnclear else { return }
@@ -744,9 +880,12 @@ private final class RandomLibrary: @unchecked Sendable {
             return
         }
         // Each time belongs to one version of a file that the test wrote.
-        let unchanged = step.photos.filter { photo in
-            known[photo.itemID].flatMap(version)?.time == photo.file.time
+        let sameFile = step.photos.filter { photo in
+            known[photo.itemID].map { $0.modifiedAt / 1_000 == photo.file.time } ?? false
         }
+        let unchanged = sameFile.filter { !wasForOther($0.itemID, step) }
+        undoneForOthers += sameFile.count - unchanged.count
+        changeCount += 1
         var kept: Set<Int64> = []
         let restored = unchanged.filter { photo in
             guard let index = events[photo.itemID]?.firstIndex(where: {
@@ -766,7 +905,7 @@ private final class RandomLibrary: @unchecked Sendable {
             if !isAsWanted { kept.insert(photo.itemID) }
             return false
         }
-        var inverse = Step(number: step.number, photos: restored)
+        var inverse = Step(number: step.number, photos: restored, time: step.time)
         inverse.created = step.deleted.map(restore)
         if !step.deleted.isEmpty { restoredLinks += restored.count }
         for created in step.created.reversed() {
@@ -796,6 +935,11 @@ private final class RandomLibrary: @unchecked Sendable {
             known[id].map { $0.isMissing || files[place($0)]?.time != version(of: $0)?.time } ?? false
         }
         look()
+    }
+
+    /// Whether a step was for another photo than the item has now.
+    private func wasForOther(_ id: Int64, _ step: Step?) -> Bool {
+        step.map { step in forOtherPhotos[id]?.contains { $0.contains(step.time) } ?? false } ?? false
     }
 
     /// The items of these photos, each once.
@@ -858,7 +1002,7 @@ private final class RandomLibrary: @unchecked Sendable {
         if Bool.random(using: &moveRandom) { label(new.id) }
         if Bool.random(using: &moveRandom), let path = deleteKeyword() { changeKeyword(new.id, adding: path) }
         try await rescan(limit: 50_000, interrupted: false)
-        while undoSteps.count > countBefore, problem == nil { takeBack(isRedo: false) }
+        for _ in countBefore..<max(countBefore, undoSteps.count) { takeBack(isRedo: false) }
         for _ in 0..<Int.random(in: 0...3, using: &moveRandom) { takeBack(isRedo: true) }
     }
 
@@ -886,8 +1030,8 @@ private final class RandomLibrary: @unchecked Sendable {
             let count = Int.random(in: 1...3, using: &keywordRandom)
             let others = window.keys.sorted().filter { $0 != chosen }.shuffled(using: &keywordRandom)
             let shown = ((chosen.map { [$0] } ?? []) + others).prefix(count).compactMap { window[$0] }
-                // Nobody knows yet which of the twins it is.
-                .filter { version(of: $0) != nil }
+                // Nobody knows which one a missing twin is that was never read.
+                .filter { photoSeen($0) != nil }
             guard !shown.isEmpty else { return }
             let path = newPath ?? [["Rome"], ["Italy"], ["Italy", "Rome"]].randomElement(using: &keywordRandom)!
             let isAdded = newPath != nil || Int.random(in: 0..<3, using: &keywordRandom) > 0
@@ -927,10 +1071,11 @@ private final class RandomLibrary: @unchecked Sendable {
                     problem = "the change says that it did something else: \(change)"
                 }
                 let photos = expected.compactMap { item in
-                    version(of: item).map {
+                    photoSeen(item).map {
                         ChangedPhoto(itemID: item.id, file: $0, change: .keyword(id, isAdded: isAdded))
                     }
                 }
+                if isAdded { for photo in photos { startUnread(photo.itemID, photo.file) } }
                 remember(photos, created: change.newKeywords)
                 history.record(isAdded ? .addKeywords(count: 1) : .removeKeyword, .keywords(change))
             } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
@@ -979,7 +1124,7 @@ private final class RandomLibrary: @unchecked Sendable {
             do {
                 let photos = known.values.sorted { $0.id < $1.id }.flatMap { item in
                     branch.filter { knownKeywords[item.id, default: []].contains($0.id) }.compactMap { keyword in
-                        version(of: item).map {
+                        (photoSeen(item) ?? unreadFile(of: item)).map {
                             ChangedPhoto(itemID: item.id, file: $0, change: .keyword(keyword.id, isAdded: false))
                         }
                     }
@@ -1001,6 +1146,11 @@ private final class RandomLibrary: @unchecked Sendable {
             look()
             return [parent, keyword].compactMap { $0?.name.text }
         }
+    }
+
+    /// The photo that the user saw when they marked a twin that was never read.
+    private func unreadFile(of item: MediaItem) -> File? {
+        versions[item.modifiedAt / 1_000]?.first { $0.content == unread[item.id]?.seen }
     }
 
     /// The file that an item describes. Its time says which one the test wrote, or for twins
@@ -1054,6 +1204,7 @@ private final class RandomLibrary: @unchecked Sendable {
             item.isAnnotated && item.contentFingerprint != nil && hasTwin(item, among: known.values)
         }
         let changes = replacements + twinChanges
+        let changesBefore = changeCount
         let isDone = await watch(interrupted: interrupted) { [self] in
             var check = lock.withLock { self.check } ?? ScheduledRescan()
             defer { lock.withLock { self.check = check } }
@@ -1061,7 +1212,7 @@ private final class RandomLibrary: @unchecked Sendable {
             check = ScheduledRescan()
         }
         if isDone { check = nil }
-        if isDone, changes == replacements + twinChanges { expectInPlace(Set(marked.map(\.id))) }
+        if isDone, changes == replacements + twinChanges { expectInPlace(Set(marked.map(\.id)), changesBefore: changesBefore) }
     }
 
     private func index(interrupted: Bool) async throws {
@@ -1150,13 +1301,14 @@ private final class RandomLibrary: @unchecked Sendable {
                 known = Dictionary(uniqueKeysWithValues: try readItems()
                     .filter { !place($0).hasPrefix("library/other/") }.map { ($0.id, $0) })
                 try readKeywords()
+                for id in unread.keys.sorted() { endUnread(id, from: before) }
                 followMatches(from: before)
                 var found: [Wish: Int] = [:]
                 for item in known.values {
-                    if item.contentFingerprint == nil, !item.isAnnotated, versions[item.modifiedAt / 1_000]?.count ?? 0 > 1 {
+                    if item.contentFingerprint == nil, !item.isAnnotated, isTwin(item) {
                         continue
                     }
-                    guard let file = version(of: item), item.fileSize == size(file) else {
+                    guard let file = version(of: item) ?? unreadFile(of: item), item.fileSize == size(file) else {
                         problem = "unknown file: \(item)"
                         return
                     }
@@ -1170,11 +1322,8 @@ private final class RandomLibrary: @unchecked Sendable {
                             + "but was given \(marks(ofItem: item.id))"
                         return
                     }
-                    for id in keywords {
-                        found[Wish(content: file.content, mark: .keyword(id)), default: 0] += 1
-                    }
-                    if let label = item.colorLabel {
-                        found[Wish(content: file.content, mark: .label(label)), default: 0] += 1
+                    for wish in wishes(ofItem: item.id) {
+                        found[wish, default: 0] += 1
                     }
                     if item.hasKeywords != !keywords.isEmpty {
                         problem = "item \(item.id) is wrong about whether it has keywords"
@@ -1183,7 +1332,8 @@ private final class RandomLibrary: @unchecked Sendable {
                     // The user's own changes are already in `known`, so an item only
                     // ever gets more.
                     let hadKeywords = keywordsBefore[item.id] ?? []
-                    if !hadKeywords.isSubset(of: keywords) || old.colorLabel != nil && old.colorLabel != item.colorLabel {
+                    let hasLostLabel = old.colorLabel != nil && old.colorLabel != item.colorLabel
+                    if !splitIDs.contains(item.id), hasLostLabel || !hadKeywords.isSubset(of: keywords) {
                         problem = "item \(item.id) lost a label or keyword"
                     }
                     if !hadKeywords.isEmpty, hadKeywords != keywords { combinations += 1 }
@@ -1211,6 +1361,80 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
+    /// The file of an item was read since the last look. Then the item has only marks for its own
+    /// photo, and those for the other one are on an item in its place. `look` compares all of
+    /// them with what the user wants, so this only follows them.
+    private func endUnread(_ id: Int64, from before: [Int64: MediaItem]) {
+        guard let state = unread[id], let old = before[id], known[id]?.unreadChange == nil else { return }
+        if let item = known[id] {
+            if !item.isAnnotated, item.modifiedAt / 1_000 != old.modifiedAt / 1_000 {
+                // It had nothing anymore, and stands for another file.
+                unread[id] = nil
+                return
+            }
+            if item.isAnnotated, version(of: item) == nil {
+                // It went missing and was never read. If a twin comes back there, nobody can tell.
+                unread[id]?.isUnclear = true
+                return
+            }
+        }
+        let all = marks(ofItem: id)
+        let now = known[id].map { Marks(label: $0.colorLabel, keywords: knownKeywords[id] ?? []) } ?? Marks()
+        let (first, seen) = owners(ofItem: id, since: state.firstStep)
+        let isUnclear = state.isUnclear || !hasTwin(old, among: before.values)
+        steps.append("  item \(id) was read or is gone: known \(state.known ?? 0), seen \(state.seen)"
+            + (isUnclear ? ", unclear" : ""))
+        // Before anything else changes, because wishes follow from it.
+        let wanted = wishes(ofItem: id)
+        unread[id] = nil
+
+        let new = known.values.first { before[$0.id] == nil && place($0) == place(old) && $0.isAnnotated }
+        if let new {
+            splitIDs.insert(id)
+            if !isUnclear { splitItems += 1 }
+            events[new.id] = [Event(kind: .match(seen))]
+            events[id] = known[id] == nil ? nil : (events[id] ?? []).filter { event in
+                // What was given since is for the other photo. What was taken away is gone.
+                switch event.kind {
+                case .change(.label(_, to: _?), let step), .change(.keyword(_, isAdded: true), let step):
+                    step < state.firstStep
+                default: true
+                }
+            }
+            if known[id] != nil {
+                let has = marks(ofItem: id)
+                events[id, default: []] += [
+                    Event(kind: .lost(Marks(
+                        label: first.label == nil ? has.label : nil, keywords: has.keywords.subtracting(first.keywords)
+                    ))),
+                    Event(kind: .match(Marks(
+                        label: first.label == has.label ? nil : first.label,
+                        keywords: first.keywords.subtracting(has.keywords)
+                    ))),
+                ]
+            }
+            forOtherPhotos[id, default: []].append(state.firstChange...changeCount)
+        } else if let item = known[id], let content = version(of: item)?.content {
+            if let first = state.known, content != first {
+                if !isUnclear { takenPhotos += 1 }
+                forOtherPhotos[id, default: []].append(0...(state.firstChange - 1))
+            } else if seen == Marks(), state.known != nil, state.known != state.seen, item.isMissing {
+                // The user took everything back before the read, which then found the other photo.
+                forOtherPhotos[id, default: []].append(state.firstChange...changeCount)
+            }
+        }
+        guard isUnclear else { return }
+        unclearIDs.insert(id)
+        for wish in wanted { change(wish, by: -1) }
+        if known[id] == nil, new == nil {
+            // Matched with a missing item of the photo that the catalog had there.
+            for wish in version(of: old).map({ wishes($0.content, all) }) ?? wanted { change(wish, by: 1) }
+        }
+        for itemID in [id, new?.id].compactMap(\.self) where known[itemID] != nil {
+            for wish in wishes(ofItem: itemID) { change(wish, by: 1) }
+        }
+    }
+
     /// Gives the marks of items that are gone to the items that took their places. Only a
     /// match may remove an item with marks, and only for the same photo.
     private func followMatches(from before: [Int64: MediaItem]) {
@@ -1218,9 +1442,9 @@ private final class RandomLibrary: @unchecked Sendable {
             let marks = marks(ofItem: id)
             events[id] = nil
             guard marks != Marks() else { continue }
-            guard let item = known.values.first(where: {
-                place($0) == place(old) && isSame(version(of: $0), version(of: old))
-            }) else {
+            let atPlace = known.values.filter { place($0) == place(old) }
+            guard let item = atPlace.first(where: { isSame(version(of: $0), version(of: old)) })
+                ?? atPlace.first(where: { unclearIDs.contains(id) && !$0.isMissing }) else {
                 problem = "item \(id) is gone with \(marks)"
                 return
             }
@@ -1254,13 +1478,15 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 }
 
-/// `CHIDORI_RANDOM_SEEDS=3000 just test --filter randomChanges` tries more.
+/// `CHIDORI_RANDOM_SEEDS=3000 just test --filter randomChanges` tries more, and
+/// `CHIDORI_RANDOM_FIRST_SEED=151` others.
 private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEEDS"].flatMap(UInt64.init) ?? 150
+private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRST_SEED"].flatMap(UInt64.init) ?? 1
 
 // Every seed is one fixed series of steps, so a failure can be repeated.
 @Test func randomChangesNeverMisplaceOrLoseALabelOrKeyword() async throws {
     let results = try await withThrowingTaskGroup(of: RandomLibrary.self) { group in
-        for seed in UInt64(1)...seedCount {
+        for seed in firstSeed..<firstSeed + seedCount {
             group.addTask {
                 let library = try RandomLibrary(seed: seed)
                 try await library.run(stepCount: 70)
@@ -1287,7 +1513,9 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
           "Deleting keywords took \(total(\.deletedLinks)) from photos, and \(total(\.restoredLinks)) came back,",
           "\(total(\.numberedKeywords)) keywords with a number.",
           "Twins changed places \(total(\.twinChanges)) times, \(total(\.markedTwinChanges)) times with a label or",
-          "keywords, and \(total(\.twinsInPlace)) were in the right place after a check")
+          "keywords, and \(total(\.twinsInPlace)) were in the right place after a check.",
+          "Marked where another photo was: \(total(\.takenPhotos)) items took that, \(total(\.splitItems)) were split,",
+          "and undo left out \(total(\.undoneForOthers)) photos because of that")
     // Otherwise nothing was tested.
     #expect(total(\.moves) > 40)
     #expect(total(\.departures) > 40)
@@ -1314,4 +1542,7 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     #expect(total(\.numberedKeywords) > 10)
     #expect(total(\.markedTwinChanges) > 200)
     #expect(total(\.twinsInPlace) > 200)
+    #expect(total(\.takenPhotos) > 20)
+    #expect(total(\.splitItems) > 20)
+    #expect(total(\.undoneForOthers) > 5)
 }

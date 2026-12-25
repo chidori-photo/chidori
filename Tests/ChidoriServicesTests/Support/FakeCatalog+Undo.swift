@@ -7,7 +7,7 @@ extension FakeCatalog {
         var foreign = 0
         switch change {
         case .colorLabels(let change):
-            let photos = change.photos.filter(hasSameFile)
+            let photos = change.photos.filter { hasSameFile($0, change.madeAt) }
             let restored = photos.compactMap { photo -> ColorLabelChange.Photo? in
                 guard let item = storedMediaItems[photo.itemID], item.colorLabel != photo.before else { return nil }
                 guard item.colorLabel == photo.after,
@@ -16,10 +16,15 @@ extension FakeCatalog {
                     return nil
                 }
                 storedMediaItems[item.id] = item.withColorLabel(photo.before)
+                updateGiven(item.id, madeAt: change.madeAt) { given in
+                    if change.isUndo, let label = photo.before { given.give(label, replacing: photo.after) }
+                    if !change.isUndo, let label = photo.after { given.takeBack(label) }
+                }
                 return .init(itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt,
                              before: item.colorLabel, after: photo.before)
             }
-            return UndoneChange(change: .colorLabels(ColorLabelChange(photos: restored, matchCount: matches.count)),
+            return UndoneChange(change: .colorLabels(ColorLabelChange(
+                photos: restored, matchCount: matches.count, madeAt: change.madeAt, isUndo: !change.isUndo)),
                                 leftOutCount: change.photos.count - photos.count + foreign)
         case .rename(let rename):
             guard let keyword = storedKeywords[rename.keywordID] else {
@@ -39,7 +44,7 @@ extension FakeCatalog {
                 leftOutCount: 0, takenName: isTaken ? rename.before : nil
             )
         case .keywords(let change):
-            let photos = change.photos.filter(hasSameFile)
+            let photos = change.photos.filter { hasSameFile($0, change.madeAt) }
             var leftOutOthers = countOthers(change.photos) - countOthers(photos)
             let back = try change.deletedKeywords.map { deleted in
                 let parentID = deleted.parentID.flatMap { storedKeywords[$0]?.id }
@@ -64,6 +69,11 @@ extension FakeCatalog {
                 }
                 guard !changed.isEmpty else { return nil }
                 try setKeywords(keywords, of: item)
+                if (change.kind == .added) != change.isUndo {
+                    updateGiven(item.id, madeAt: change.madeAt) { given in
+                        if change.isUndo { given.give(keywordIDs: changed) } else { given.takeBack(keywordIDs: changed) }
+                    }
+                }
                 return .init(itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt, keywordIDs: changed)
             }
             var moves: [KeywordChange.Move] = []
@@ -91,6 +101,7 @@ extension FakeCatalog {
                 change: .keywords(KeywordChange(
                     change.kind == .added ? .removed : .added, photos: restored,
                     newKeywords: back, deletedKeywords: deleted, moves: moves, matchCount: matches.count,
+                    madeAt: change.madeAt, isUndo: !change.isUndo,
                     otherCount: countOthers(restored)
                 )),
                 leftOutCount: change.photos.count - photos.count + foreign,
@@ -108,9 +119,10 @@ extension FakeCatalog {
         photos.count { storedMediaItems[$0.itemID]?.canGetKeywords == false }
     }
 
-    private func hasSameFile(_ photo: some ChangedPhoto) -> Bool {
+    private func hasSameFile(_ photo: some ChangedPhoto, _ madeAt: Int) -> Bool {
         storedMediaItems[photo.itemID].map {
             photo.hasSameFile(size: $0.fileSize, modifiedAt: $0.modifiedAt)
+                && !matches.wasForOtherPhoto(photo.itemID, madeAt: madeAt)
         } ?? false
     }
 }

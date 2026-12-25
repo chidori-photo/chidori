@@ -142,8 +142,18 @@ extension CatalogIndexer {
             dateAdded: clock.nowMilliseconds(),
             contentFingerprint: reading.fingerprint,
             isProvisional: isSamePhoto ? owner?.isProvisional ?? true : true,
-            otherName: listed.otherName
+            otherName: listed.otherName,
+            unreadChange: reading.fingerprint == nil ? nil : owner?.unreadChange
         )
+    }
+
+    /// Whether the user gave something to the item that owns a file, and another photo was
+    /// read from that file. It is for that photo then, and the item may take it.
+    func takesOtherPhoto(_ owner: MediaItem?, _ fingerprint: ContentFingerprint?) -> Bool {
+        guard let owner, owner.unreadChange != nil else {
+            return false
+        }
+        return KnownFile(owner).hasOtherFingerprint(than: fingerprint)
     }
 
     /// A folder's listing next to what the catalog has. Index jobs and rescans

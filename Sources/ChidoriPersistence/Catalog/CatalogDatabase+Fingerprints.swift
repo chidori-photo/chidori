@@ -5,11 +5,11 @@ import ChidoriServices
 
 /// Fingerprints of single items for `CatalogDatabase`.
 extension CatalogDatabase {
-    public func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
+    public func annotatedItemIDsToRead(inFolders folderIDs: [Int64]) throws -> [Int64] {
         do {
             let folders = try Self.json(folderIDs)
             return try dbQueue.read { db in
-                try Int64.fetchAll(db, sql: Self.annotatedItemsWithoutFingerprintSQL, arguments: [folders])
+                try Int64.fetchAll(db, sql: Self.annotatedItemsToReadSQL, arguments: [folders])
             }
         } catch {
             throw CatalogError.storageFailure
@@ -19,12 +19,12 @@ extension CatalogDatabase {
     /// The index holds the label and the ID, and the keywords are looked up by ID. `CASE`
     /// keeps the order: SQLite reads the row of an item, which has the fingerprint, only
     /// if it has a label or keywords. With `AND`, it would read all rows first.
-    static let annotatedItemsWithoutFingerprintSQL = """
+    static let annotatedItemsToReadSQL = """
         SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
         WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 0
             AND CASE WHEN color_label IS NOT NULL OR EXISTS (
                 SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
-            ) THEN quick_hash IS NULL END
+            ) THEN quick_hash IS NULL OR unread_change IS NOT NULL END
         """
 
     public func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64], areMissing: Bool) throws -> [Int64] {
@@ -38,7 +38,7 @@ extension CatalogDatabase {
         }
     }
 
-    /// Like `annotatedItemsWithoutFingerprintSQL`.
+    /// Like `annotatedItemsToReadSQL`.
     static let annotatedItemsWithFingerprintSQL = """
         SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
         WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = ?
@@ -56,6 +56,11 @@ extension CatalogDatabase {
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    /// Whether an item has a twin that isn't a copy, or may not be one.
+    static func hasTwin(_ db: Database, _ item: MediaItem) throws -> Bool {
+        try Int64.fetchOne(db, sql: itemsWithTwinsSQL, arguments: [json([item.id]), false]) != nil
     }
 
     public func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64] {
@@ -109,17 +114,23 @@ extension CatalogDatabase {
                 // Matching may have removed it.
                 let id = try Int64.fetchOne(db, sql: "SELECT id FROM media_items WHERE id = ?", arguments: [item.id])
                 guard let now = try id.map({ try Self.fetchMediaItem(db, id: $0) }),
-                      now.isStillInPlace(item), now.contentFingerprint == nil else {
+                      now.isStillInPlace(item) else {
                     return false
                 }
                 guard fingerprint.fileSize == now.fileSize else {
                     throw CatalogError.invalidMediaItem
                 }
-                try db.execute(
-                    sql: "UPDATE media_items SET quick_hash = ? WHERE id = ?",
-                    arguments: [Self.quickHash(of: fingerprint), now.id]
-                )
-                return true
+                let isNew = now.contentFingerprint == nil
+                if isNew {
+                    try db.execute(
+                        sql: "UPDATE media_items SET quick_hash = ? WHERE id = ?",
+                        arguments: [Self.quickHash(of: fingerprint), now.id]
+                    )
+                }
+                guard isNew || now.contentFingerprint == fingerprint, let change = item.unreadChange else {
+                    return isNew
+                }
+                return try endUnread(db, itemID: now.id, change: change) || isNew
             }
         } catch let error as CatalogError {
             throw error

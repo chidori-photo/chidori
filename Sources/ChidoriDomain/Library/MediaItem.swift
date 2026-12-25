@@ -33,6 +33,11 @@ public struct MediaItem: Hashable, Sendable {
     /// A second name for this file in its folder's last listing, which differs
     /// only by case or Unicode form. Nil if there was just one.
     public private(set) var otherName: String?
+    /// Not nil while nobody knows whether `contentFingerprint` is still that of the file: the
+    /// user gave the item something, and what they saw is the file. Reading that ends it
+    /// (decision 0017, section 8), and so does going missing. Each change has another number, so that a read that began
+    /// before the last one can be told from a later one.
+    public private(set) var unreadChange: Int64?
 
     public init(
         id: Int64,
@@ -49,7 +54,8 @@ public struct MediaItem: Hashable, Sendable {
         isProvisional: Bool = false,
         colorLabel: Label? = nil,
         hasKeywords: Bool = false,
-        otherName: String? = nil
+        otherName: String? = nil,
+        unreadChange: Int64? = nil
     ) throws {
         guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0, metadata.kind == kind else {
             throw CatalogError.invalidMediaItem
@@ -73,6 +79,7 @@ public struct MediaItem: Hashable, Sendable {
         self.colorLabel = colorLabel
         self.hasKeywords = hasKeywords
         self.otherName = otherName
+        self.unreadChange = unreadChange
     }
 
     /// Whether the user gave the item a color label or keywords. It then stands for
@@ -91,6 +98,13 @@ public struct MediaItem: Hashable, Sendable {
     public func withColorLabel(_ label: Label?) -> MediaItem {
         var copy = self
         copy.colorLabel = label
+        return copy
+    }
+
+    /// Returns a copy whose file has to be read again, or was read if `change` is nil.
+    public func withUnreadChange(_ change: Int64?) -> MediaItem {
+        var copy = self
+        copy.unreadChange = change
         return copy
     }
 
@@ -113,13 +127,16 @@ public struct MediaItem: Hashable, Sendable {
     /// Whether `other` describes the same unchanged file, so a thumbnail of one
     /// also fits the other. Catalog details that say nothing about the file,
     /// such as a color label or a fingerprint computed later, may differ. So may
-    /// the spelling of the name, because it is still the same path.
+    /// the spelling of the name, because it is still the same path. But two known fingerprints
+    /// that differ are two photos.
     public func isSameFile(as other: MediaItem) -> Bool {
         path.canonicalKey == other.path.canonicalKey
             && fileSize == other.fileSize
             && modifiedAt == other.modifiedAt
             && kind == other.kind
             && isMissing == other.isMissing
+            && (contentFingerprint == nil || other.contentFingerprint == nil
+                || contentFingerprint == other.contentFingerprint)
     }
 
     /// Whether this item, as the catalog has it now, is still where `shown` says,

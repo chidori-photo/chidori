@@ -19,6 +19,9 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// `Mutex` tells the compiler that this is safe. A match whose transaction fails adds
     /// nothing.
     let matches = Mutex(MatchHistory())
+    /// The newest `MediaItem.unreadChange`.
+    let lastUnreadChange = Mutex(Int64(0))
+    let clock: any CatalogClock
 
     /// Opens the catalog at `path` and applies pending migrations.
     ///
@@ -27,7 +30,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     ///
     /// - Throws: `CatalogError.unknownMigrations` if the catalog has
     ///   migrations this build doesn't know. Its files are then unchanged.
-    public init(path: String) throws {
+    public init(path: String, clock: any CatalogClock = SystemCatalogClock()) throws {
+        self.clock = clock
         try Self.refuseUnknownMigrations(inCatalogAt: path)
         var configuration = Configuration()
         // Foreign keys are enabled explicitly so constraint failures are

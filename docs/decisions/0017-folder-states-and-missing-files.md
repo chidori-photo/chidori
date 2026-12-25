@@ -280,6 +280,23 @@ Decided and built on 2026-12-25 ([#513](https://github.com/chidori-photo/chidori
 - **If the file can't be read,** changes meanwhile or the NAS goes away, nothing is decided. The items stay as they are, and a file that may belong to a missing item gets none yet. The next check tries again.
 - **The new photo always gets a new item,** also in the place of an unlabeled one. The old item is removed then, and the date added starts anew. Otherwise the thumbnail of the old photo would be shown for the new one ([decision 0012](0012-thumbnail-cache-invalidation.md)).
 
+**A label or keyword is for the file in that place.** Unlabeled twins can change places without anyone noticing. If the user then labels one, the catalog and the large photo disagree about which photo is there. The user means what they see, so the file decides. Added on 2026-12-25 after a review: until then, the next check took the label to the other photo.
+
+- **An item that gets a label or keyword is unread** (`MediaItem.unreadChange`), until its file was read once more. That is done right away, in the background, but only if it has a twin; otherwise its fingerprint is trusted. The catalog saves this, together with what the item got since its last read (`GivenAnnotations`), in the transaction that saves the label. So neither quitting nor a check in between can lose it, and every kind of check that reads the file follows the same rules.
+- **If the file is the known photo,** the item isn't unread anymore, and nothing else changes.
+- **If it is another photo, and the item had nothing before,** the item takes the file's fingerprint and details, and keeps its ID and label. All of it happens in one transaction, only if the file is still the listed one and the user gave the item nothing else since the read began. Its pictures are removed from the caches, because their keys stay the same.
+- **If it had a label or keywords before,** they belong to the first photo, and what was added belongs to the one in the file. So the item goes missing with what it had, and the file gets a new item with what was added. The first photo gets its item back in its new place, in the same way as any other that left.
+  - A label that the new one replaced goes back to the first photo. The user saw the other photo when they replaced it.
+  - What the user took away since then, neither photo has.
+  - If nothing is left of what the item had, it is removed. It doesn't take the file then, because undo could give it back a label that was for the first photo.
+- **The item with the file counts as new,** so that a missing item of the same photo is found. If both have labels that differ, both items stay as they are, as with every match.
+- **Undo is for photos, not for places.** Undo and redo make nothing unread. While an item is unread, a change that was undone counts as never made, so what comes back belongs to the photo that had it. If a label comes back to an item whose photo has left, the next check takes it to that photo. A change that turned out to be for the other photo is left out, and the message counts it (`MatchHistory.wasForOtherPhoto`).
+- **Matching waits.** An unread new photo with a twin gets nothing from a missing item until it was read.
+
+This rule never mixes what the user gave two photos. The other choices do: letting the item take the file with everything it had would put the older label on a photo the user never gave it to, and leaving it with the first photo does the same to the new label.
+
+**What remains.** If the file can't be read, the label stays on the item in that place, which is where the user put it, and each check tries again. If the twins change places once more before the file was read, nobody can tell which one the user saw, and the label goes to the photo that is there when it is read. That takes a swap within the moment between the label and the read, or while the file can't be read.
+
 **How many reads.** They count towards the 50,000 of a pass. Twins are read with their folders, those checked longest ago first. If the limit is reached, the next pass goes on minutes later with the folders that weren't reached, and doesn't read a twin again that this check has read. After quitting, that memory is gone, but the folders that weren't reached still come first. So all twins are reached. Each day reads each of them once: with 5,000 labeled twins, new photos get 45,000 reads in the first pass of a day. What matching reads doesn't count, because it is limited by itself: at most 1,000 twins of photos that left, one read for each labeled photo that a new one looks like, and one for each match with a twin.
 
 **A check for new photos reads no twins again** before it matches. It comes after each index job, and the daily check is soon enough.
@@ -300,7 +317,7 @@ With 3,500,000 made-up photos, 70,000 of them labeled and 7,000 with a twin, it 
 
 Decided and built on 2026-12-23 ([#262](https://github.com/chidori-photo/chidori/issues/262)). A label or keyword follows a moved photo only once that has a fingerprint, so two things make a move safe sooner:
 
-- **Labeled or keyworded photos get their fingerprint right away.** After photos get a label or keywords, also through undo or redo, those without a fingerprint are read in the background (`CatalogIndexer.readFingerprints(ofItems:)`). `UndoableChanges`, which makes all these changes, says which photos got something they didn't have, so that no caller can forget it ([#492](https://github.com/chidori-photo/chidori/issues/492)). Otherwise a photo that is tagged in an inbox and moved on before the next scheduled rescan would lose its label or keywords to a missing item for good.
+- **Labeled or keyworded photos get their fingerprint right away.** After photos get a label or keywords, also through undo or redo, those without a fingerprint are read in the background (`CatalogIndexer.readFingerprints(ofItems:)`). Those with a twin are read once more, unless it was undo or redo ([twins](#twins)). `UndoableChanges`, which makes all these changes, says which photos got something they didn't have, so that no caller can forget it ([#492](https://github.com/chidori-photo/chidori/issues/492)). Otherwise a photo that is tagged in an inbox and moved on before the next scheduled rescan would lose its label or keywords to a missing item for good.
   - **One file at a time,** through the reader that index jobs and rescans use. So it takes at most one of their 16 reads, and the thumbnails keep almost all of the network. The label is saved before, and never waits. A job or rescan that starts, pauses or stops doesn't end it.
   - **Only the item IDs wait,** each once, so labeling 10,000 photos needs little memory. Their details are read from the catalog 200 at a time.
   - **It is saved only for the file that was read.** The catalog compares the item's folder, name, size and time once more in the transaction that saves it. An item that went missing meanwhile gets it too: it still stands for that photo, and needs the fingerprint to be found again.
@@ -319,7 +336,8 @@ Decided and built on 2026-12-23 ([#262](https://github.com/chidori-photo/chidori
 - **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between, or the one that fingerprints new photos within minutes. The label stays with the missing item.
 - **A photo moved into a folder that wasn't chosen** shows as missing until the user indexes that folder.
 - **Labels of twins can be on the wrong photo until the next scheduled rescan,** which is at most a day while chidori is open.
-- **If unlabeled twins changed places, a label given afterwards** follows the photo that the catalog knows there, and not necessarily the one in the file.
+- **If unlabeled twins changed places, a label given afterwards** is for the photo in the file. The grid can show the thumbnail of the other one until the file was read, usually within a second.
+- **If twins change places again before a labeled one was read,** the label goes to the photo that is there when it is read.
 - **A folder's own color label doesn't follow a rename**, except a change of case. The missing folder stays visible with its label, so the user can set it on the new one.
 - **Missing items stay in the catalog** until v0.3 adds relinking and removal.
 - **Folders that were never completely indexed aren't retried automatically** after a failure. The others are tried again by every scheduled rescan.

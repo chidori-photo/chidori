@@ -55,13 +55,21 @@ extension CatalogDatabase {
                         arguments: [label?.rawValue, item.id]
                     )
                 }
+                let unreadChange = try label.map { label in
+                    try noteGiven(db, to: changed) { $1.give(label, replacing: $0.colorLabel) }
+                }
                 let photos = changed.map {
                     ColorLabelChange.Photo(
                         itemID: $0.id, fileSize: $0.fileSize, modifiedAt: $0.modifiedAt,
                         before: $0.colorLabel, after: label
                     )
                 }
-                return (items.map { $0.withColorLabel(label) }, ColorLabelChange(photos: photos, matchCount: matchCount))
+                let itemsNow = items.map { item in
+                    let labeled = item.withColorLabel(label)
+                    return unreadChange == nil || item.isMissing || item.colorLabel == label
+                        ? labeled : labeled.withUnreadChange(unreadChange)
+                }
+                return (itemsNow, ColorLabelChange(photos: photos, matchCount: matchCount))
             }
         } catch let error as CatalogError {
             throw error

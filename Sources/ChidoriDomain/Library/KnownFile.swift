@@ -13,6 +13,10 @@ public struct KnownFile: Hashable, Sendable {
     /// this one photo and never for another.
     public let isAnnotated: Bool
     public let fingerprint: ContentFingerprint?
+    /// `MediaItem.unreadChange`: if it isn't nil, `fingerprint` may be that of a photo which
+    /// was in this place before the user gave the item something. Then the item belongs to the
+    /// file in its place. The fingerprint only helps to find it elsewhere.
+    public let unreadChange: Int64?
 
     public init(
         itemID: Int64,
@@ -20,7 +24,8 @@ public struct KnownFile: Hashable, Sendable {
         fileSize: Int64,
         modifiedAt: Int64,
         isAnnotated: Bool,
-        fingerprint: ContentFingerprint?
+        fingerprint: ContentFingerprint?,
+        unreadChange: Int64? = nil
     ) {
         self.itemID = itemID
         self.isMissing = isMissing
@@ -28,6 +33,7 @@ public struct KnownFile: Hashable, Sendable {
         self.modifiedAt = modifiedAt
         self.isAnnotated = isAnnotated
         self.fingerprint = fingerprint
+        self.unreadChange = unreadChange
     }
 
     public init(_ item: MediaItem) {
@@ -37,7 +43,8 @@ public struct KnownFile: Hashable, Sendable {
             fileSize: item.fileSize,
             modifiedAt: item.modifiedAt,
             isAnnotated: item.isAnnotated,
-            fingerprint: item.contentFingerprint
+            fingerprint: item.contentFingerprint,
+            unreadChange: item.unreadChange
         )
     }
 
@@ -54,9 +61,14 @@ public struct KnownFile: Hashable, Sendable {
         second(of: lhs) == second(of: rhs)
     }
 
-    /// Whether `fingerprint` shows another photo than this one. If either isn't known,
-    /// nobody can tell, and this is false.
+    /// Whether `fingerprint` shows another photo than this one. If either isn't known, or the
+    /// user means the file, whatever it is (`unreadChange`), this is false.
     public func isOtherPhoto(than fingerprint: ContentFingerprint?) -> Bool {
+        unreadChange == nil && hasOtherFingerprint(than: fingerprint)
+    }
+
+    /// Whether both fingerprints are known and differ.
+    public func hasOtherFingerprint(than fingerprint: ContentFingerprint?) -> Bool {
         guard let fingerprint, let known = self.fingerprint else {
             return false
         }

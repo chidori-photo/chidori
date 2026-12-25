@@ -1,3 +1,5 @@
+import ChidoriDomain
+
 /// How much lazy fingerprint work a folder rescan may perform.
 public enum RescanPolicy: Equatable, Sendable {
     /// Folder-open rescan: hashes no files, so opening a folder never blocks
@@ -39,6 +41,13 @@ public struct ScheduledRescan: Sendable {
         public internal(set) var replacedItemIDs: [Int64: Int64] = [:]
 
         public var isEmpty: Bool { !hasFolderChanges && itemFolderIDs.isEmpty }
+
+        /// Another photo was in the place of an item, and `itemID` stands for that one now. It
+        /// is the same item or a new one.
+        mutating func add(_ item: MediaItem, isNow itemID: Int64) {
+            itemFolderIDs.insert(item.folderID)
+            if itemID != item.id { replacedItemIDs[item.id] = itemID }
+        }
     }
 
     public static let defaultHashingLimit = 50_000
@@ -125,6 +134,12 @@ public struct ScheduledRescan: Sendable {
         guard hashAttempts < hashingLimit else {
             throw RescanHashingLimitReached()
         }
+        hashAttempts += 1
+    }
+
+    /// Counts reading a file once more, for one that turned out to be another photo. What was
+    /// begun is finished, also if that is one more than the limit.
+    mutating func countRead() {
         hashAttempts += 1
     }
 

@@ -38,10 +38,17 @@ public struct ColorLabelChange: Equatable, Sendable {
     public let photos: [Photo]
     /// `MatchHistory.count` when it was made.
     public let matchCount: Int
+    /// `matchCount` of the change that the user made, if this undid or redid it. It says which
+    /// photo that was for (`MatchHistory.wasForOtherPhoto`).
+    public let madeAt: Int
+    /// Whether this took back what the user did, so that undoing it means doing that again.
+    public let isUndo: Bool
 
-    public init(photos: [Photo], matchCount: Int = 0) {
+    public init(photos: [Photo], matchCount: Int = 0, madeAt: Int? = nil, isUndo: Bool = false) {
         self.photos = photos
         self.matchCount = matchCount
+        self.madeAt = madeAt ?? matchCount
+        self.isUndo = isUndo
     }
 }
 

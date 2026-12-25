@@ -22,7 +22,7 @@ extension CatalogDatabase {
 
     private func undo(_ db: Database, _ change: ColorLabelChange) throws -> UndoneChange {
         let matches = matches.withLock { $0 }
-        let photos = try Self.photosWithSameFile(db, change.photos).same
+        let photos = try photosWithSameFile(db, change.photos, madeAt: change.madeAt).same
         var leftOutCount = change.photos.count - photos.count
         let read = try db.makeStatement(sql: "SELECT color_label FROM media_items WHERE id = ?")
         let write = try db.makeStatement(sql: "UPDATE media_items SET color_label = ? WHERE id = ?")
@@ -39,13 +39,22 @@ extension CatalogDatabase {
                 return nil
             }
             try write.execute(arguments: [photo.before?.rawValue, photo.itemID])
+            try updateGiven(db, itemID: photo.itemID, madeAt: change.madeAt) { given in
+                if !change.isUndo {
+                    if let label = photo.after { given.takeBack(label) }
+                } else if let label = photo.before {
+                    given.give(label, replacing: photo.after)
+                }
+            }
             return .init(
                 itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt,
                 before: photo.after, after: photo.before
             )
         }
         return UndoneChange(
-            change: .colorLabels(ColorLabelChange(photos: restored, matchCount: matches.count)),
+            change: .colorLabels(ColorLabelChange(
+                photos: restored, matchCount: matches.count, madeAt: change.madeAt, isUndo: !change.isUndo
+            )),
             leftOutCount: leftOutCount
         )
     }
@@ -75,7 +84,7 @@ extension CatalogDatabase {
         var existing = Set(try Int64.fetchAll(db, sql: "SELECT id FROM keywords"))
         // First, so that the photos can get them back.
         let restored = try Self.restoreKeywords(db, change.deletedKeywords, existing: &existing)
-        var (photos, others) = try Self.photosWithSameFile(db, change.photos)
+        var (photos, others) = try photosWithSameFile(db, change.photos, madeAt: change.madeAt)
         var leftOutCount = change.photos.count - photos.count
         var leftOutOtherCount = others.count - photos.count { others.contains($0.itemID) }
         func isLeftOut(_ keywordID: Int64, _ photo: KeywordChange.Photo) -> Bool {
@@ -96,13 +105,25 @@ extension CatalogDatabase {
         }
         let kind: KeywordChange.Kind = change.kind == .added ? .removed : .added
         let changed = try Self.changeLinks(db, kind, photos)
+        // Only keywords that the user gave, and not those that they took away.
+        if (change.kind == .added) != change.isUndo {
+            for photo in changed {
+                try updateGiven(db, itemID: photo.itemID, madeAt: change.madeAt) { given in
+                    if change.isUndo {
+                        given.give(keywordIDs: photo.keywordIDs)
+                    } else {
+                        given.takeBack(keywordIDs: photo.keywordIDs)
+                    }
+                }
+            }
+        }
         // Before the new keywords are deleted, because one can be what they were moved into.
         let (moves, notMoved) = try Self.moveBack(db, change.moves)
         let deleted = try Self.deleteUnusedKeywords(db, change.newKeywords.filter { existing.contains($0.id) })
         return UndoneChange(
             change: .keywords(KeywordChange(
                 kind, photos: changed, newKeywords: restored, deletedKeywords: deleted, moves: moves,
-                matchCount: matches.count, otherCount: changed.count { others.contains($0.itemID) }
+                matchCount: matches.count, madeAt: change.madeAt, isUndo: !change.isUndo, otherCount: changed.count { others.contains($0.itemID) }
             )),
             leftOutCount: leftOutCount,
             leftOutOtherCount: leftOutOtherCount,
@@ -174,17 +195,19 @@ extension CatalogDatabase {
         }.reversed()
     }
 
-    /// Leaves out those that are gone from the catalog or have another file by now. `others` are
-    /// the IDs of all that can't get keywords, with those that have another file.
-    private static func photosWithSameFile<Photo: ChangedPhoto>(
-        _ db: Database, _ photos: [Photo]
+    /// Leaves out those that are gone from the catalog, have another file by now, or turned out
+    /// to be another photo than the one that the change was for. `others` are the IDs of all that can't get keywords, with those that have another file.
+    private func photosWithSameFile<Photo: ChangedPhoto>(
+        _ db: Database, _ photos: [Photo], madeAt: Int
     ) throws -> (same: [Photo], others: Set<Int64>) {
         let statement = try db.makeStatement(sql: "SELECT file_size, modified_at, kind FROM media_items WHERE id = ?")
+        let matches = matches.withLock { $0 }
         var others: Set<Int64> = []
         let same = try photos.filter { photo in
             guard let row = try Row.fetchOne(statement, arguments: [photo.itemID]) else { return false }
             if MediaKind(rawValue: row[2])?.canGetKeywords == false { others.insert(photo.itemID) }
             return photo.hasSameFile(size: row[0], modifiedAt: row[1])
+                && !matches.wasForOtherPhoto(photo.itemID, madeAt: madeAt)
         }
         return (same, others)
     }

@@ -124,6 +124,19 @@ func whatIGiveJoinsWhatThePhotoInTheFileHad(mark: String) async throws {
     #expect(try twins.library.missingPaths().isEmpty)
 }
 
+/// Nothing is left for the photo in the file. The label is still on the wrong one, so the check
+/// has to notice that as if nothing had been given.
+@Test func aKeywordThatITookBackDoesNotHideTheSwap() async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    let user = TwinUser(twins.library)
+    twins.rearrange("ab ba")
+    try await user.give("Rome", twins.path("a"))
+    _ = try await user.undo()
+    try await twins.library.rescanAll()
+    #expect(try twins.library.marks(ofPhoto: "a") == ["red"])
+    #expect(try twins.library.marks(ofPhoto: "b").isEmpty)
+}
+
 /// Twins that have just changed places again while a check had read the first one. What the
 /// check read is older than the label, so it says nothing about it.
 @Test func aReadFromBeforeTheChangeProvesNothing() async throws {

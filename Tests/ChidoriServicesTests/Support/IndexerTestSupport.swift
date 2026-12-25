@@ -589,6 +589,18 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try countWrite()
         return try base.saveFingerprint(fingerprint, of: item)
     }
+
+    func confirmFingerprints(of items: [MediaItem]) throws {
+        try base.confirmFingerprints(of: items)
+    }
+
+    func replacePhoto(of item: MediaItem, with draft: MediaItemDraft) throws -> Int64? {
+        if let failure = lock.withLock({ mediaFailure }) {
+            throw failure
+        }
+        try countWrite()
+        return try base.replacePhoto(of: item, with: draft)
+    }
 }
 
 final class CountingStore: CatalogStore, @unchecked Sendable {

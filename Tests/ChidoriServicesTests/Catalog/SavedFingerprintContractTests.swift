@@ -85,19 +85,19 @@ private func assertLabeledItemsContract(_ catalog: any CatalogStore & CatalogWri
     for path in paths { try shelf.save(path) }
     let items = try paths.map { try shelf.item($0) }
     _ = try catalog.setMediaItemColorLabels([items[0], items[2], items[3], items[4]], label: .red)
-    _ = try catalog.saveFingerprint(fingerprint("a"), of: items[2])
+    _ = try catalog.saveFingerprint(fingerprint("a"), of: shelf.now(items[2]))
     try catalog.markMediaItemsMissing(ids: [items[3].id])
     let rome = KeywordChoice.new(KeywordPath(try KeywordName("Rome")), inside: nil)
     _ = try catalog.addKeywords([rome], to: Array(items[5...7]) + [shelf.now(items[3])])
     _ = try catalog.setMediaItemColorLabels([items[6]], label: .red)
-    _ = try catalog.saveFingerprint(fingerprint("a"), of: items[7])
+    _ = try catalog.saveFingerprint(fingerprint("a"), of: shelf.now(items[7]))
 
     let ids = shelf.folders.map(\.id)
-    #expect(try catalog.annotatedItemIDsWithoutFingerprint(inFolders: [ids[0]]).sorted()
+    #expect(try catalog.annotatedItemIDsToRead(inFolders: [ids[0]]).sorted()
         == [items[0].id, items[5].id, items[6].id])
-    #expect(try Set(catalog.annotatedItemIDsWithoutFingerprint(inFolders: ids))
+    #expect(try Set(catalog.annotatedItemIDsToRead(inFolders: ids))
         == [items[0].id, items[4].id, items[5].id, items[6].id])
-    #expect(try catalog.annotatedItemIDsWithoutFingerprint(inFolders: []).isEmpty)
+    #expect(try catalog.annotatedItemIDsToRead(inFolders: []).isEmpty)
 }
 
 @Test func fakeCatalogSavesFingerprintsOnlyForTheFileThatWasRead() throws {

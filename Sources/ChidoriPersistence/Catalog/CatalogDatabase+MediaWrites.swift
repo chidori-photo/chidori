@@ -155,6 +155,12 @@ extension CatalogDatabase {
                 return nil
             }
         }
+        // The user gave the new item something after it was read, maybe because another photo is
+        // there by now. It stays new until it was read again.
+        if let provisional, provisional.unreadChange != nil, provisional.contentFingerprint != nil,
+           try Self.hasTwin(db, provisional) {
+            return nil
+        }
         // What the user added comes from the two items in the catalog, never from `item`.
         guard let adopted = existing.takingOver(item.withAnnotations(of: provisional)) else {
             return nil
@@ -248,6 +254,12 @@ extension CatalogDatabase {
         }
     }
 
+    /// Every item goes missing with this. Without its file, nobody can find out which photo the
+    /// user saw when they gave it something, so that is for the one it is known to have.
+    private static let isMissingNowSQL = """
+        is_missing = 1, other_name = NULL, unread_change = NULL, given_annotations = NULL
+        """
+
     /// Marks items missing. They keep everything they say about their files.
     ///
     /// Throws `CatalogError.mediaItemNotFound` for an unknown ID, which has to roll back
@@ -255,7 +267,7 @@ extension CatalogDatabase {
     static func markMediaItemsMissing(_ db: Database, ids: [Int64]) throws {
         // SQLite reads the SQL only once for all of them.
         let update = try db.makeStatement(
-            sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?"
+            sql: "UPDATE media_items SET \(isMissingNowSQL) WHERE id = ?"
         )
         for id in ids {
             try update.execute(arguments: [id])
@@ -269,7 +281,7 @@ extension CatalogDatabase {
     /// The same for all items in a folder that are still present.
     static func markMediaItemsMissing(_ db: Database, inFolder folderID: Int64) throws {
         try db.execute(
-            sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE folder_id = ? AND is_missing = 0",
+            sql: "UPDATE media_items SET \(isMissingNowSQL) WHERE folder_id = ? AND is_missing = 0",
             arguments: [folderID]
         )
     }

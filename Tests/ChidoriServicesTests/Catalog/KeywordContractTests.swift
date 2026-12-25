@@ -72,12 +72,13 @@ func aChangeReturnsOnlyWhatItReallyChanged(kind: CatalogKind) throws {
     #expect(second.newKeywords.map(\.name.text) == ["Family"])
     #expect(second.photos.map(\.itemID) == [1, 2])
     #expect(second.photos.map(\.keywordIDs) == [[family.id], [rome.id, family.id]])
-    #expect(try test.keywords.add(typed: "Rome", to: test.items(1, 2)) == KeywordChange(.added))
+    #expect(try test.keywords.add(typed: "Rome", to: test.items(1, 2))
+        == KeywordChange(.added, matchCount: second.matchCount))
 
     let removed = try test.keywords.remove(rome.id, from: test.items(2, 3))
     #expect(removed == KeywordChange(.removed, photos: [
         .init(itemID: 2, fileSize: 100, modifiedAt: 1_000, keywordIDs: [rome.id]),
-    ]))
+    ], matchCount: second.matchCount))
     #expect(try test.names(1) == ["Rome", "Family"])
     #expect(try test.names(2) == ["Family"])
     // Nobody has it, but it stays a keyword.

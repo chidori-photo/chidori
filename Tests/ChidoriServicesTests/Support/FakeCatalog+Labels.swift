@@ -26,13 +26,18 @@ extension FakeCatalog {
             guard existing.isStillInPlace(shown) else {
                 throw CatalogError.mediaItemMoved(shown.id)
             }
+            let isGiven = label != nil && existing.colorLabel != label && !existing.isMissing
             let labeled = existing.withColorLabel(label)
+                .withUnreadChange(isGiven ? lastUnreadChange + 1 : existing.unreadChange)
             updated[shown.id] = labeled
             results.append(labeled)
             if existing.colorLabel != label {
                 photos.append(.init(itemID: existing.id, fileSize: existing.fileSize, modifiedAt: existing.modifiedAt,
                                     before: existing.colorLabel, after: label))
             }
+        }
+        if let label {
+            noteGiven(photos.compactMap { storedMediaItems[$0.itemID] }) { $1.give(label, replacing: $0.colorLabel) }
         }
         storedMediaItems = updated
         return (results, ColorLabelChange(photos: photos, matchCount: matches.count))

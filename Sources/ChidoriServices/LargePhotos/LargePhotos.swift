@@ -177,6 +177,12 @@ public actor LargePhotos {
         return try await photo(sufficient.map { Wanted(item, $0.key.size) } ?? full)
     }
 
+    /// Forgets the decoded photos of an item that is about to stand for another photo with the
+    /// same path, size and time (`CatalogIndexer`, issue #513).
+    public func forget(_ item: MediaItem) {
+        cache.removeAll { $0.key.itemID == item.id }
+    }
+
     /// Forgets all decoded photos, and stops loading ahead until the next call.
     /// A photo that a caller waits for still arrives.
     public func freeMemory() {

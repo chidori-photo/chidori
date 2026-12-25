@@ -102,7 +102,11 @@ func makeLabeledInbox(isHashed: Bool = true) async throws -> MoveLibrary {
     if isHashed {
         try await library.rescanAll()
     }
-    try library.label(inbox, .red)
+    if isHashed {
+        try await library.labelAndRead(inbox)
+    } else {
+        try library.label(inbox, .red)
+    }
     return library
 }
 

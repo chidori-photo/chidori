@@ -46,7 +46,10 @@ private struct Twins {
             isProvisional: true
         )])
         let item = try #require(try catalog.mediaItems(inFolder: folder.id).last { $0.displayName == name })
-        if let label { _ = try catalog.setMediaItemColorLabels([item], label: label) }
+        if let label {
+            // It is read right after that.
+            try catalog.confirmFingerprints(of: catalog.setMediaItemColorLabels([item], label: label).items)
+        }
         if isMissing { try catalog.markMediaItemsMissing(ids: [item.id]) }
         return item.id
     }

@@ -88,9 +88,10 @@ public protocol CatalogStore: Sendable {
     /// Returns how many items to match have a file size.
     func countOfItemsToMatch(fileSize: Int64) throws -> Int
     /// Returns the IDs of the items with a label or keywords directly in these folders
-    /// that aren't missing and have no fingerprint. Until they have one, their labels
-    /// and keywords can't follow a move.
-    func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
+    /// that aren't missing and whose files have to be read. Those without a fingerprint can't
+    /// be followed when they move. The others got something since their files were last read
+    /// (`MediaItem.unreadChange`).
+    func annotatedItemIDsToRead(inFolders folderIDs: [Int64]) throws -> [Int64]
     /// Returns the IDs of the items with a label or keywords and a fingerprint directly in
     /// these folders: those that are missing, or those that aren't.
     func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64], areMissing: Bool) throws -> [Int64]
@@ -210,10 +211,10 @@ public extension CatalogStore {
             .filter { $0.isProvisional && !$0.isMissing && $0.contentFingerprint != nil }
     }
 
-    func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
+    func annotatedItemIDsToRead(inFolders folderIDs: [Int64]) throws -> [Int64] {
         try folderIDs
             .flatMap { try mediaItems(inFolder: $0) }
-            .filter { !$0.isMissing && $0.isAnnotated && $0.contentFingerprint == nil }
+            .filter { !$0.isMissing && $0.isAnnotated && ($0.contentFingerprint == nil || $0.unreadChange != nil) }
             .map(\.id)
     }
 
@@ -520,6 +521,10 @@ public protocol CatalogWriter: Sendable {
     /// (`MediaItem.isStillInPlace(_:)`), this throws `CatalogError.mediaItemMoved`.
     /// It checks and writes in one transaction, all or nothing.
     ///
+    /// An item that gets a label has to be read then (`MediaItem.unreadChange`), and so has one
+    /// that gets a keyword. Undo and redo change nothing about that: they give photos back
+    /// what these had, wherever they are.
+    ///
     /// Returns all the items as they are now, and what changed about them.
     func setMediaItemColorLabels(
         _ shown: [MediaItem], label: Label?
@@ -580,12 +585,34 @@ public protocol CatalogWriter: Sendable {
     func undo(_ change: AnnotationChange) throws -> UndoneChange
     /// Saves the fingerprint that was read from the file of `item`, if the item is
     /// still in that place with that file (`MediaItem.isStillInPlace(_:)`) and has
-    /// none yet. It compares and writes in one transaction. Returns whether it saved.
+    /// none yet. If it has the same one, the item is known to stand for that file, so nothing
+    /// is unread anymore (`MediaItem.unreadChange`), unless the user gave it something since
+    /// `item` was looked up. It compares and writes in one transaction. Returns whether it
+    /// changed anything.
     ///
     /// An item that went missing meanwhile gets it too: it still stands for the file
     /// that was read, and needs the fingerprint to be found again. A provisional item
     /// stays provisional, because it wasn't compared with the others.
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool
+    /// Trusts the fingerprints of these items without reading their files, because they have
+    /// no twin. Leaves out what the user gave something since they were looked up.
+    func confirmFingerprints(of items: [MediaItem]) throws
+    /// Follows the rules for another photo in the place of `item`, after its file was read
+    /// (decision 0017, section 8). `draft` describes the file, and its `unreadChange` is that
+    /// of `item`, looked up before the file was read.
+    ///
+    /// - What the user gave the item since its file was last read is for the photo in the file.
+    ///   If the item had nothing before, it takes the file and keeps its ID. Otherwise it goes
+    ///   missing with what it had, and the file gets a new item with what was added.
+    /// - If nothing was given since, the file gets a new item without anything. The old one
+    ///   goes missing if it has a label or keywords, and is removed otherwise.
+    ///
+    /// All of it happens in one transaction. Returns the ID of the item that has the file now.
+    ///
+    /// Returns nil and changes nothing if the item isn't in that place with that file
+    /// anymore, if it got something else meanwhile, or if the user has taken away again
+    /// everything that it had.
+    func replacePhoto(of item: MediaItem, with draft: MediaItemDraft) throws -> Int64?
     /// Saves a new smart collection in a collection folder, or at the top level. Its rules can
     /// only name keywords, folders and smart collections that exist (`keywordNotFound`,
     /// `folderNotFound`, `smartCollectionNotFound`).

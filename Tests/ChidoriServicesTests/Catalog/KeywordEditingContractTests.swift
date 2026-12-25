@@ -133,11 +133,12 @@ func deletingAKeywordDeletesThoseInsideItEverywhere(kind: CatalogKind) async thr
 
     let change = try await test.changes.deleteKeyword(new[0].id)
     let (italy, rome, forum, pisa) = (new[0], new[1], new[2], new[3])
+    let number = try test.matchCount()
     #expect(change == KeywordChange(.removed, photos: [
         .init(itemID: 1, fileSize: 100, modifiedAt: 1_000, keywordIDs: [forum.id, pisa.id]),
         .init(itemID: 2, fileSize: 100, modifiedAt: 1_000, keywordIDs: [rome.id]),
         .init(itemID: 4, fileSize: 100, modifiedAt: 1_000, keywordIDs: [italy.id]),
-    ], deletedKeywords: [italy, rome, pisa, forum]))
+    ], deletedKeywords: [italy, rome, pisa, forum], matchCount: number))
     #expect(try test.state() == ["none", "none, Family", "none, Family", "none", "\(test.id("Family")) Family in 0"])
     #expect(await test.changes.state.undo == .deleteKeyword)
     states.append(try test.state())
@@ -178,15 +179,16 @@ func aDeletedKeywordWhoseNameIsTakenComesBackWithANumber(kind: CatalogKind) asyn
     let start = try test.state()
     let old = try await test.add("Italy > Rome, Italy > Pisa", to: 1).newKeywords
     let (italy, rome, pisa) = (old[0], old[1], old[2])
-    _ = try await test.changes.deleteKeyword(italy.id)
+    let deletion = try await test.changes.deleteKeyword(italy.id)
     try await test.addForGood("italy > rome", to: 4)
     let deleted = try test.state()
 
     let undone = try #require(try await test.changes.undo())
     let italy2 = Keyword(id: italy.id, parentID: nil, name: try KeywordName("Italy 2"))
+    let number = try test.matchCount()
     #expect(undone.undone.change == .keywords(KeywordChange(.added, photos: [
         .init(itemID: 1, fileSize: 100, modifiedAt: 1_000, keywordIDs: [rome.id, pisa.id]),
-    ], newKeywords: [italy2, rome, pisa])))
+    ], newKeywords: [italy2, rome, pisa], matchCount: number, madeAt: deletion.matchCount, isUndo: true)))
     #expect(undone.undone.leftOutCount == 0)
     #expect(undone.undone.newNames == [.init(keywordID: italy.id, before: italy.name, after: italy2.name)])
     #expect(try test.state()[0] == "none, Italy 2 > Pisa, Italy 2 > Rome")

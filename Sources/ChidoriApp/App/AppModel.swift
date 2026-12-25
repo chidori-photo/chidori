@@ -385,11 +385,14 @@ public final class AppModel {
     @ObservationIgnored var environment: AppEnvironment? {
         didSet {
             freeThumbnailsWhenMemoryIsShort()
+            showFoundPhotos()
             changeChecks = environment.map {
                 ChangeChecks(store: $0.catalogStore, clock: $0.clock, hashingLimit: rescanHashingLimit)
             }
         }
     }
+    /// Listens to what reading labeled photos finds out (`showFoundPhotos`).
+    @ObservationIgnored var foundPhotosTask: Task<Void, Never>?
     /// Knows how the last check for changes ended and which one is due. There is one
     /// as soon as there is an environment.
     @ObservationIgnored private(set) var changeChecks: ChangeChecks?

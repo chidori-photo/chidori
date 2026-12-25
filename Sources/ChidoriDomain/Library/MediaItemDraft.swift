@@ -26,6 +26,9 @@ public struct MediaItemDraft: Hashable, Sendable {
     public let isProvisional: Bool
     /// A second name for this file in the listing, if there was one.
     public let otherName: String?
+    /// `MediaItem.unreadChange` of the file's item before the fingerprint was read. Only a read
+    /// that began after the user's last change says which photo that was for.
+    public let unreadChange: Int64?
 
     public init(
         volumeID: Int64,
@@ -38,7 +41,8 @@ public struct MediaItemDraft: Hashable, Sendable {
         dateAdded: Int64,
         contentFingerprint: ContentFingerprint? = nil,
         isProvisional: Bool = false,
-        otherName: String? = nil
+        otherName: String? = nil,
+        unreadChange: Int64? = nil
     ) throws {
         guard volumeID > 0, folderID > 0, fileSize >= 0, metadata.kind == kind else {
             throw CatalogError.invalidMediaItem
@@ -58,6 +62,7 @@ public struct MediaItemDraft: Hashable, Sendable {
         self.contentFingerprint = contentFingerprint
         self.isProvisional = isProvisional && fileSize > 0
         self.otherName = otherName
+        self.unreadChange = unreadChange
     }
 
     /// Describes an item whose file didn't change, but whose name is spelled

@@ -90,6 +90,11 @@ public struct KeywordChange: Equatable, Sendable {
     public let moves: [Move]
     /// `MatchHistory.count` when it was made.
     public let matchCount: Int
+    /// `matchCount` of the change that the user made, if this undid or redid it. It says which
+    /// photo that was for (`MatchHistory.wasForOtherPhoto`).
+    public let madeAt: Int
+    /// Whether this took back what the user did, so that undoing it means doing that again.
+    public let isUndo: Bool
     /// How many of the items got nothing because they can't get keywords
     /// (`MediaItem.canGetKeywords`).
     public let leftOutCount: Int
@@ -99,7 +104,8 @@ public struct KeywordChange: Equatable, Sendable {
 
     public init(
         _ kind: Kind, photos: [Photo] = [], newKeywords: [Keyword] = [], deletedKeywords: [Keyword] = [],
-        moves: [Move] = [], matchCount: Int = 0, leftOutCount: Int = 0, otherCount: Int = 0
+        moves: [Move] = [], matchCount: Int = 0, madeAt: Int? = nil, isUndo: Bool = false, leftOutCount: Int = 0,
+        otherCount: Int = 0
     ) {
         self.kind = kind
         self.photos = photos
@@ -107,6 +113,8 @@ public struct KeywordChange: Equatable, Sendable {
         self.deletedKeywords = deletedKeywords
         self.moves = moves
         self.matchCount = matchCount
+        self.madeAt = madeAt ?? matchCount
+        self.isUndo = isUndo
         self.leftOutCount = leftOutCount
         self.otherCount = otherCount
     }

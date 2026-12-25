@@ -547,9 +547,9 @@ extension CatalogIndexer {
                     rescan.recordRead(ofTwin: twinID)
                 }
                 if isUnchanged, reading.media == nil, let known,
-                   KnownFile(known).isOtherPhoto(than: reading.fingerprint) {
-                    // It gets a new item, which needs its details. They have to be of the
-                    // same file, so the fingerprint is read once more after them.
+                   KnownFile(known).hasOtherFingerprint(than: reading.fingerprint) {
+                    // Its item needs its details. They have to be of the same file, so the
+                    // fingerprint is read once more after them.
                     reading = try await read(
                         disk, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
                     )
@@ -566,7 +566,12 @@ extension CatalogIndexer {
                     || !(owner?.isListed(as: disk.path, otherName: disk.otherName) ?? false)
                 // Reading a twin or a photo in doubt often only confirms what is known.
                 let hasNewDetails = reading.fingerprint != nil
-                    && (owner?.contentFingerprint != reading.fingerprint || owner?.modifiedAt != disk.modifiedAt)
+                    && (owner?.contentFingerprint != reading.fingerprint || owner?.modifiedAt != disk.modifiedAt
+                        || owner?.unreadChange != nil)
+                if let owner, takesOtherPhoto(owner, reading.fingerprint) {
+                    await forgetPictures(owner)
+                    try checkCanContinue(run)
+                }
                 if isUpdated || hasNewDetails {
                     drafts.append(try draft(for: disk, as: reading, owner: owner, in: folder))
                 }

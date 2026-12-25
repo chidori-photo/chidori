@@ -28,6 +28,9 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     /// fake always have a readable one.
     var unreadableFolderNames: [Int64: String] = [:]
     var matches = MatchHistory()
+    /// For the items with an `unreadChange`.
+    var givenAnnotations: [Int64: GivenAnnotations] = [:]
+    var lastUnreadChange: Int64 = 0
     var lastRescanAt: [Int64: Int64] = [:]
 
     func rootFolder() throws -> RootFolder? {
