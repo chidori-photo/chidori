@@ -113,6 +113,20 @@ Feature: The Keyword List
       When I press Return on a keyword
       Then I read that I have to select a photo first
 
+    @ui
+    Scenario: Photos and files that can't get keywords
+      Given I selected two photos and an unsupported file
+      When I click on the mark of a keyword
+      Then both photos have it, and it has a check mark, because the other file doesn't count
+      When I click on it again
+      Then none of the three has it
+
+    @ui
+    Scenario: Only files that can't get keywords
+      Given I selected only an unsupported file, which still has Rome
+      Then Rome has a check mark, and a click takes it away
+      But every other box is off, also in the context menu, and says why
+
   Rule: An arrow behind a keyword filters by it
 
     @ui

@@ -309,7 +309,8 @@ public final class AppModel {
         }
     }
     private static let recentKeywordsKey = "recentKeywords"
-    /// What the last change of keywords did, if the panel that shows it was hidden. It stays
+    /// What the last change of keywords did, if the panel that shows it was hidden, or files
+    /// were left out, which the panel doesn't say. It stays
     /// until the next change. Selecting a photo doesn't end it, because the photos would
     /// move while the user clicks on one.
     var keywordNotice: String?

@@ -83,6 +83,10 @@ public struct MediaItem: Hashable, Sendable {
         colorLabel != nil || hasKeywords
     }
 
+    /// Whether the user can give the item keywords. It can still have some if not: a photo
+    /// that can't be decoded for a while is stored as unsupported and keeps its own.
+    public var canGetKeywords: Bool { kind.canGetKeywords }
+
     /// Returns a copy carrying the supplied color label; nil clears it.
     public func withColorLabel(_ label: Label?) -> MediaItem {
         var copy = self

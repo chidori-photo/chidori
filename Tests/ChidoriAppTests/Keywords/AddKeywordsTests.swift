@@ -16,7 +16,7 @@ private extension LargeFolder {
     /// How many photos of the folder have each keyword.
     func counts() throws -> [String: Int] {
         let tree = try environment.photoKeywords.all()
-        return try environment.photoKeywords.counts(ofSelection: Set(ids)).reduce(into: [:]) {
+        return try environment.photoKeywords.counts(ofSelection: Set(ids)).onAll.reduce(into: [:]) {
             $0[tree.path(of: $1.key).map(\.name.text).joined(separator: " > ")] = $1.value
         }
     }
@@ -663,7 +663,7 @@ private func makeFoodModel() async throws -> AppModel {
     folder.model.openLoupe()
     await folder.model.addKeywords("Boats")
     #expect(folder.model.keywordsToConfirm == nil, "it is a single photo that I see")
-    #expect(try folder.environment.photoKeywords.counts(ofSelection: [folder.ids[5]]).count == 1)
+    #expect(try folder.environment.photoKeywords.counts(ofSelection: [folder.ids[5]]).onAll.count == 1)
     #expect(try folder.counts() == ["Boats": 1])
 }
 

@@ -328,6 +328,7 @@ private struct TwinLibraries {
         }
         folderIDs = folders.map(\.id)
 
+        var unsupported: [MediaItemDraft] = []
         for number in 1...25 {
             let folder = folders.randomElement(using: &random) ?? folders[0]
             let date = Int.random(in: 0..<3, using: &random) == 0 ? nil : Int64.random(in: 0..<10, using: &random)
@@ -338,10 +339,15 @@ private struct TwinLibraries {
             }
             let path = "\(folder.path)/\(Self.name(number, &random)).JPG"
             itemPaths.append(path)
-            let draft = try MediaItemDraft(
-                volumeID: 1, folderID: folder.id, kind: metadata.kind, path: RelativePath(path),
-                metadata: metadata, fileSize: 1, modifiedAt: 1, dateAdded: 1)
-            for catalog in catalogs { try catalog.upsertMediaItems([draft]) }
+            func draft(_ metadata: TechnicalMetadata) throws -> MediaItemDraft {
+                try MediaItemDraft(
+                    volumeID: 1, folderID: folder.id, kind: metadata.kind, path: RelativePath(path),
+                    metadata: metadata, fileSize: 1, modifiedAt: 1, dateAdded: 1)
+            }
+            if metadata == .unsupported { unsupported.append(try draft(metadata)) }
+            // An unsupported file only has keywords from when it was a photo.
+            let first = try draft(metadata == .unsupported ? .photo(PhotoMetadata()) : metadata)
+            for catalog in catalogs { try catalog.upsertMediaItems([first]) }
             let id = Int64(number)
             if Bool.random(using: &random) {
                 let label = Label.allCases.prefix(3).randomElement(using: &random)
@@ -357,6 +363,7 @@ private struct TwinLibraries {
                 }
             }
         }
+        for catalog in catalogs { try catalog.upsertMediaItems(unsupported) }
         for catalog in catalogs { try catalog.markMediaItemsMissing(ids: [3, 7]) }
         keywordIDs = try #require(try both { try $0.keywordTree().keywords.map(\.id).sorted() })
     }
