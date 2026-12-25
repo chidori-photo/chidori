@@ -128,9 +128,9 @@ private struct EscapeCancels: ViewModifier {
                 stop()
                 if isAsking {
                     monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                        // 53 is Escape. In another window, it isn't meant for the question.
-                        guard event.keyCode == 53, let dialog = event.window, dialog.isSheet,
-                              let cancel = dialog.defaultButtonCell else {
+                        // 53 is Escape. It can also be meant for another window.
+                        guard event.keyCode == 53, let cancel = event.window?.defaultButtonCell,
+                              cancel.title == "Cancel" else {
                             return event
                         }
                         // Not `isAsking = false`, which SwiftUI ignores while the dialog opens.

@@ -179,9 +179,16 @@ extension WindowTests {
                 charactersIgnoringModifiers: key, isARepeat: false, keyCode: key == "\r" ? 36 : 53)))
         }
         if key != "\r" {
-            // In another window, the key isn't meant for the question.
-            try press(in: settings.window)
-            await settings.settle()
+            // In another window, Escape doesn't press the default button.
+            let other = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
+            other.isReleasedWhenClosed = false
+            defer { other.close() }
+            let apply = NSButton(checkboxWithTitle: "Apply", target: nil, action: nil)
+            other.contentView?.addSubview(apply)
+            other.defaultButtonCell = apply.cell as? NSButtonCell
+            try #require(other.defaultButtonCell != nil)
+            try press(in: other)
+            #expect(apply.state == .off)
             #expect(settings.window.attachedSheet === question)
         }
         try press(in: question)
