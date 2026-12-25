@@ -46,5 +46,10 @@ func makeInboxWithKeyword(isHashed: Bool = true) async throws -> MoveLibrary {
     try await library.indexEverything()
     if isHashed { try await library.rescanAll() }
     try library.give("Rome", to: library.item(inbox))
+    if isHashed {
+        // As the app does right after each change.
+        await library.indexer.readFingerprints(ofItems: [try library.item(inbox).id])
+        await library.indexer.waitForFingerprints()
+    }
     return library
 }

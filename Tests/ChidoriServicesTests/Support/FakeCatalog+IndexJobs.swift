@@ -234,8 +234,16 @@ extension FakeCatalog {
         return folder
     }
 
-    func recordScheduledRescan(volumeID: Int64, at time: Int64) throws {
+    func recordScheduledRescan(volumeID: Int64, at time: Int64, isComplete: Bool) throws {
         lastRescanAt[volumeID] = time
+        if isComplete { followedMissingIDs = Set(storedMediaItems.values.filter(\.isMissing).map(\.id)) }
+    }
+
+    func missingItemIDsToFollow(inFolders folderIDs: [Int64]) throws -> [Int64] {
+        storedMediaItems.values.filter { item in
+            folderIDs.contains(item.folderID) && item.isMissing && item.isAnnotated && item.contentFingerprint != nil
+                && !followedMissingIDs.contains(item.id)
+        }.map(\.id)
     }
 
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {

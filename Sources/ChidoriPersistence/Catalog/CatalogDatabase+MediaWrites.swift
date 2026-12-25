@@ -15,7 +15,7 @@ extension CatalogDatabase {
             return
         }
         do {
-            try dbQueue.write { try Self.markMediaItemsMissing($0, ids: ids) }
+            try dbQueue.write { try markMediaItemsMissing($0, ids: ids) }
         } catch let error as CatalogError {
             throw error
         } catch {
@@ -59,7 +59,7 @@ extension CatalogDatabase {
     ) throws -> [MediaItem] {
         do {
             return try dbQueue.write { db in
-                try Self.markMediaItemsMissing(db, ids: markingMissingIDs)
+                try markMediaItemsMissing(db, ids: markingMissingIDs)
                 var results: [MediaItem] = []
                 results.reserveCapacity(adoptions.count)
                 for adoption in adoptions {
@@ -189,7 +189,7 @@ extension CatalogDatabase {
                     quick_hash = ?,
                     other_name = ?,
                     color_label = ?,
-                    is_missing = ?,
+                    \(Self.isPresentAgainSQL),
                     is_provisional = ?
                 WHERE id = ?
                 """,
@@ -209,7 +209,6 @@ extension CatalogDatabase {
                 Self.quickHash(of: adopted.contentFingerprint),
                 adopted.otherName,
                 adopted.colorLabel?.rawValue,
-                adopted.isMissing,
                 adopted.isProvisional,
                 adopted.id,
             ]
@@ -252,13 +251,12 @@ extension CatalogDatabase {
     ///
     /// Throws `CatalogError.mediaItemNotFound` for an unknown ID, which has to roll back
     /// the transaction of the caller.
-    static func markMediaItemsMissing(_ db: Database, ids: [Int64]) throws {
+    func markMediaItemsMissing(_ db: Database, ids: [Int64]) throws {
         // SQLite reads the SQL only once for all of them.
-        let update = try db.makeStatement(
-            sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?"
-        )
+        let update = try db.makeStatement(sql: Self.markMissingSQL + " WHERE id = ?")
+        let now = clock.nowMilliseconds()
         for id in ids {
-            try update.execute(arguments: [id])
+            try update.execute(arguments: [now, id])
             // Counts the row also if the item was already missing.
             guard db.changesCount == 1 else {
                 throw CatalogError.mediaItemNotFound(id)
@@ -267,10 +265,26 @@ extension CatalogDatabase {
     }
 
     /// The same for all items in a folder that are still present.
-    static func markMediaItemsMissing(_ db: Database, inFolder folderID: Int64) throws {
+    func markMediaItemsMissing(_ db: Database, inFolder folderID: Int64) throws {
         try db.execute(
-            sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE folder_id = ? AND is_missing = 0",
-            arguments: [folderID]
+            sql: Self.markMissingSQL + " WHERE folder_id = ? AND is_missing = 0",
+            arguments: [clock.nowMilliseconds(), folderID]
         )
     }
+
+    /// Every item goes missing with this. The first argument is the time now.
+    ///
+    /// The time is always after the last full rescan, also if the clock was set back since,
+    /// because the next one looks for these items (`missingItemsToFollowSQL`). An
+    /// item that is missing already keeps its time, or none.
+    private static let markMissingSQL = """
+        UPDATE media_items SET
+            other_name = NULL,
+            missing_since = iif(is_missing, missing_since,
+                max(?, (SELECT ifnull(max(last_full_rescan_at) + 1, 0) FROM volumes))),
+            is_missing = 1
+        """
+
+    /// Every item that is there again is saved with this.
+    static let isPresentAgainSQL = "is_missing = 0, missing_since = NULL"
 }

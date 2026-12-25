@@ -12,6 +12,9 @@ import ChidoriPersistence
 // The goals are less than 100 ms for the longest step, less than 200 ms until an opened
 // folder is checked, and the same memory whatever the size of the library.
 //
+// It also times the search for twins (#513), which every scheduled rescan makes: labeled photos
+// with the size and time of another one.
+//
 // It makes catalogs of its own in a temporary folder and removes them again. It never
 // opens the real one and never reads the NAS.
 
@@ -149,6 +152,52 @@ private func measureOpening(_ folderID: Int64, _ indexer: CatalogIndexer) async 
     return times.sorted()
 }
 
+/// Labels every 50th photo, and gives every tenth of those the size and time of the photo
+/// before it, unless matching has removed that. A thousand of them are missing. One in seven
+/// still has the shared size.
+private func addTwins(_ path: String) throws {
+    let queue = try DatabaseQueue(path: path)
+    try queue.write { db in
+        try db.execute(sql: """
+            UPDATE media_items SET color_label = 'red', quick_hash = coalesce(quick_hash, randomblob(32))
+            WHERE id % 50 = 0;
+            UPDATE media_items SET (file_size, modified_at) =
+                (SELECT file_size, modified_at FROM media_items AS other WHERE other.id = media_items.id - 1)
+            WHERE id % 500 = 0 AND EXISTS (SELECT 1 FROM media_items AS other WHERE other.id = media_items.id - 1);
+            UPDATE media_items SET is_missing = 1, missing_since = 1 WHERE id % 500 = 0 AND id <= 500000;
+            """)
+    }
+    try queue.close()
+}
+
+/// Does what `CatalogIndexer.findTwins` does, with steps of the same size. Returns the time of
+/// each step in ms.
+private func findTwins(_ catalog: CatalogDatabase) throws -> (steps: [Double], labeled: Int, toRead: Int) {
+    let clock = ContinuousClock()
+    var steps: [Double] = []
+    func step<Value>(_ body: () throws -> Value) rethrows -> Value {
+        let start = clock.now
+        defer { steps.append((clock.now - start) / .milliseconds(1)) }
+        return try body()
+    }
+    func batches(_ read: ([Int64]) throws -> [Int64]) throws -> [[Int64]] {
+        var ids: [Int64] = []
+        for start in stride(from: 1, through: folderCount, by: 50) {
+            let folders = (start..<start + 50).map(Int64.init)
+            ids += try step { try read(folders) }
+        }
+        return stride(from: 0, to: ids.count, by: 2_000).map { Array(ids[$0..<min($0 + 2_000, ids.count)]) }
+    }
+    var toRead: Set<Int64> = []
+    let present = try batches(catalog.annotatedItemIDsWithFingerprint)
+    for batch in present { toRead.formUnion(try step { try catalog.itemIDsWithTwins(among: batch, includingCopies: false) }) }
+    let missing = try batches(catalog.missingItemIDsToFollow)
+    for batch in missing {
+        toRead.formUnion(try step { try catalog.presentTwinIDs(ofMissingItems: batch, limit: .max) })
+    }
+    return (steps, (present + missing).joined().count, toRead.count)
+}
+
 private func text(_ value: Double) -> String { String(format: "%.1f", value) }
 
 @main
@@ -193,5 +242,11 @@ struct MoveMatchingBench {
         let times = try await measureOpening(emptyFolderID, indexer)
         print("\n| Opening a folder meanwhile | Median | Longest |\n|---|---:|---:|")
         print("| Until it is checked | \(text(times[times.count / 2])) ms | \(text(times[times.count - 1])) ms |")
+        try addTwins(path)
+        print("\n| Search for twins | Labeled photos | To read again | Time | Longest step |\n|---|---:|---:|---:|---:|")
+        for name in ["First", "Again"] {
+            let (steps, labeled, toRead) = try findTwins(catalog)
+            print("| \(name) | \(labeled) | \(toRead) | \(text(steps.reduce(0, +) / 1_000)) s | \(text(steps.max() ?? 0)) ms |")
+        }
     }
 }

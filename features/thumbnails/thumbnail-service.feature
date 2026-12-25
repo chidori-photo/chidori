@@ -158,3 +158,9 @@ Feature: Thumbnail service
       | result                                                                        |
       | the photo shows the new thumbnail                                             |
       | if that is damaged too, the photo is unavailable, and VoiceOver says the same |
+
+  @services
+  Scenario: Another photo with the same size and date is in the place of an old one
+    Given I have seen the thumbnail of a photo
+    When a photo with the same size and modification time takes its place, and chidori noticed that
+    Then I see the thumbnail of the new photo

@@ -17,6 +17,9 @@ private let changedSinceRelease4 = rememberedPhoto.union(["random_key"]).union(u
 /// whole app has one (decision 0019). Nothing else is lost.
 private let unusedSeed: Set = ["shuffle_seed"]
 
+/// What migration 11 adds. `aCatalogOfRelease0_1_14KeepsEverything` checks that all of it is empty.
+private let addedForTwins: Set = ["missing_since", "last_full_rescan_at"]
+
 /// Every row of the tables that hold the library, as text, and the highest ID
 /// that each table ever gave out. Columns that a migration changes are left out.
 private func contents(_ db: Database, without columns: Set<String> = []) throws -> [String] {
@@ -26,7 +29,7 @@ private func contents(_ db: Database, without columns: Set<String> = []) throws 
     return try tables.flatMap { table in
         // `rowid` is SQLite's own number for a row, and gives a fixed order.
         try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY rowid").map { row in
-            "\(table): \(row.filter { !columns.contains($0.0) })"
+            "\(table): \(row.filter { !columns.contains($0.0) && !addedForTwins.contains($0.0) })"
         }
     }
 }
@@ -545,6 +548,40 @@ private let addedToCollections: Set = ["folder_id", "canonical_name"]
     #expect(try catalog.folders().filter { $0.indexState == .indexing }.map(\.id) == [2])
 }
 
+/// Releases 0.1.10 to 0.1.14 have catalog number 10. What migration 11 adds is empty, so no
+/// missing item is new.
+@Test func aCatalogOfRelease0_1_14KeepsEverything() throws {
+    let old = try OldCatalog(catalogNumber: 6, content: contentOfRelease10 + keywordsOfRelease0_1)
+    defer { old.remove() }
+    let queue = try DatabaseQueue(path: old.path)
+    try CatalogDatabase.migrator.migrate(queue, upTo: "v10_missing_folder_contents")
+    try queue.write { try $0.execute(sql: "UPDATE volumes SET last_rescan_at = 7") }
+    try queue.close()
+    #expect(try old.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: 10))
+    func everything(_ db: Database) throws -> [String] {
+        let keywords = try ["keywords", "media_item_keywords"].flatMap { table in
+            try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { "\(table): \($0)" }
+        }
+        return try contents(db) + keywords
+    }
+    let before = try old.read(everything)
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(try catalog.read(everything) == before)
+    try catalog.read(expectNewestAndSound)
+    for column in addedForTwins {
+        let table = column.hasPrefix("last_") ? "volumes" : "media_items"
+        #expect(try catalog.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table) WHERE \(column) IS NOT NULL")
+        } == 0, "\(column)")
+    }
+    let items = try catalog.mediaItems(ids: [1, 2, 3, 4])
+    #expect(items.map(\.colorLabel) == [.red, nil, .yellow, .blue])
+    // The app can write to them.
+    #expect(try catalog.setMediaItemColorLabels([items[1]], label: .green).items.first?.colorLabel == .green)
+    try catalog.read(expectNewestAndSound)
+}
+
 /// Copies the catalog's files right before every commit, as a crash at that
 /// moment would leave them.
 private final class CrashCopies: TransactionObserver {
@@ -585,8 +622,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 8)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9]) {
+    #expect(crash.copies.count == 9)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))
