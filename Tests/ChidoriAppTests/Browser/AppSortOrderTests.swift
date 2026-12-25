@@ -111,29 +111,23 @@ private final class GatedSortStore: CatalogStore, @unchecked Sendable {
     private let lock = NSLock()
     private var armed = false
     private var consumed = false
-    private var entered = false
-    private let release = DispatchSemaphore(value: 0)
+    private let gate = ReadGate()
 
     init(base: any CatalogStore) {
         self.base = base
     }
 
-    var didEnter: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return entered
-    }
+    var didEnter: Bool { gate.didEnter }
 
     func arm() {
         lock.lock()
         armed = true
         consumed = false
-        entered = false
         lock.unlock()
     }
 
     func releaseGate() {
-        release.signal()
+        gate.release()
     }
 
     private func gateIfArmed() {
@@ -141,11 +135,10 @@ private final class GatedSortStore: CatalogStore, @unchecked Sendable {
         let shouldWait = armed && !consumed
         if shouldWait {
             consumed = true
-            entered = true
         }
         lock.unlock()
         if shouldWait {
-            release.wait()
+            gate.pass()
         }
     }
 

@@ -83,6 +83,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 - Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter.
 - Wait for a signal or a condition, never for a fixed time. A test that fails only while the Mac is busy has a timing assumption: fix that, not the number.
 - Remove each new rule once by hand: a test must fail.
+- In the app tests, hold up a thread only with `AppTestGate` or `ReadGate`, never with a semaphore of your own: [too many blocked threads stop the whole run](docs/CI.md#few-tests-at-once).
 - A test that can't run here is skipped with its reason, never passed silently. One that fails is never skipped.
 - UI tests find controls by accessibility role and label.
 - A test file names its feature file at the top; add that when you change it.
