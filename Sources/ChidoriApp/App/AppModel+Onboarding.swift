@@ -42,47 +42,66 @@ extension AppModel {
                 clearBrowserError: true,
                 restoring: validSaved
             )
-            var openedAnotherFolder = selectionGeneration != selectionAtStart
-            if openedAnotherFolder {
-                // Shuffling took a while, and the user didn't wait for it.
-            } else if let validSaved {
-                switch savedFolder {
-                case .unknown:
-                    // A missing root or volume status, or a failed read, can
-                    // be temporary; keep the saved state.
-                    savedBrowserState = validSaved
-                case .gone:
-                    browserStateWriter.clear()
-                case .found(let folderID) where folderContents?.folder.id == folderID:
-                    await applyRestoredBrowserState(
-                        validSaved,
-                        folderID: folderID,
-                        using: environment
-                    )
-                    openedAnotherFolder = selectionGeneration != selectionAtStart
-                case .found:
-                    // The saved folder is in the tree but failed to load;
-                    // fall back to the root silently instead of showing an
-                    // error banner for stale saved state.
-                    browserError = nil
-                    browserStateWriter.clear()
-                    if let rootID = currentSnapshot?.rootFolder?.id {
-                        await selectFolder(rootID)
-                    }
-                }
-            } else if saved != nil {
+            if saved != nil, validSaved == nil {
                 browserStateWriter.clear()
             }
-            isBrowserStateReady = true
-            if openedAnotherFolder {
-                // That one is the place to return to now.
-                recordBrowserStateChange()
-            }
+            unfinishedLaunch = UnfinishedLaunch(
+                savedState: validSaved, savedFolder: savedFolder, selectionGeneration: selectionAtStart)
+            await finishLaunch(using: environment)
             phase = .ready(environment)
         } catch let error as AppStartupError {
             phase = .failed(error)
         } catch {
             phase = .failed(.unexpected)
+        }
+    }
+
+    /// Goes back to the place from the last session, once its folder is there.
+    ///
+    /// Working out the order of the first folder can take long, and the window opens
+    /// meanwhile. If the user then chooses another order, the first request ends without
+    /// photos. That isn't an error: the choice shows the folder, and calls this again. So
+    /// does a library load that starts the order of the folder.
+    func finishLaunch(using environment: AppEnvironment) async {
+        guard let launch = unfinishedLaunch else {
+            return
+        }
+        var openedAnotherFolder = selectionGeneration != launch.selectionGeneration
+        if case .found(let folderID) = launch.savedFolder, let selectedFolderID, selectedFolderID != folderID {
+            // The saved folder is gone by now, so a library load opened the root folder.
+            openedAnotherFolder = true
+        }
+        if !openedAnotherFolder, folderContents == nil, pendingOrder != nil || isUpdatingSort {
+            return
+        }
+        // Before the first `await`, so that only one call goes on.
+        unfinishedLaunch = nil
+        if !openedAnotherFolder, let saved = launch.savedState {
+            switch launch.savedFolder {
+            case .unknown:
+                // A missing root or volume status, or a failed read, can
+                // be temporary; keep the saved state.
+                savedBrowserState = saved
+            case .gone:
+                browserStateWriter.clear()
+            case .found(let folderID) where folderContents?.folder.id == folderID:
+                await applyRestoredBrowserState(saved, folderID: folderID, using: environment)
+                openedAnotherFolder = selectionGeneration != launch.selectionGeneration
+            case .found:
+                // The saved folder is in the tree but failed to load;
+                // fall back to the root silently instead of showing an
+                // error banner for stale saved state.
+                browserError = nil
+                browserStateWriter.clear()
+                if let rootID = currentSnapshot?.rootFolder?.id {
+                    await selectFolder(rootID)
+                }
+            }
+        }
+        isBrowserStateReady = true
+        if openedAnotherFolder {
+            // That one is the place to return to now.
+            recordBrowserStateChange()
         }
     }
 
