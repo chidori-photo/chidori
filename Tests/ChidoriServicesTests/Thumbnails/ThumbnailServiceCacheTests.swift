@@ -295,3 +295,54 @@ private func catalogItem(of item: ThumbnailRequest) throws -> MediaItem {
     gone.cancel()
     await #expect(throws: CancellationError.self) { try await gone.value }
 }
+
+/// Two photos that look alike to a listing have the same key after they swapped places
+/// (decision 0012). Only the item tells whose thumbnail it is.
+@Test(arguments: [true, false])
+func thumbnailOfAnotherItemIsMadeAgain(canBeRemoved: Bool) async throws {
+    let content = TestCounter()
+    let generator = TestGenerator { _, _ in jpeg(tag: UInt8(content.increment())) }
+    let store = TestFileStore()
+    let index = TestCacheIndex()
+    let service = ThumbnailService(
+        generator: generator, fileStore: store, cacheIndex: index, clock: TestClock(),
+        budget: try budget(high: 1_000_000, low: 500_000)
+    )
+    let old = try request(itemID: 1, path: "place.jpg")
+    let new = try request(itemID: 2, path: "place.jpg")
+    #expect(try await service.requestThumbnail(for: old).data == jpeg(tag: 1))
+    if !canBeRemoved { store.makeUndeletable(try key(for: old)) }
+
+    #expect(try await service.requestThumbnail(for: new).data == jpeg(tag: 2))
+    let again = try await service.requestThumbnail(for: new)
+    #expect(again.data == jpeg(tag: 2))
+    #expect(again.cacheHit)
+    #expect(try index.entry(for: key(for: new))?.itemID == 2)
+    #expect(generator.calls().count == 2)
+}
+
+/// One that is being made may have read the photo that was there before.
+@Test(.timeLimit(.minutes(1)))
+func thumbnailThatIsBeingMadeForAnotherItemIsNotShared() async throws {
+    let gate = TestGate()
+    defer { gate.open() }
+    let count = TestCounter()
+    let generator = TestGenerator { _, _ in
+        let number = count.increment()
+        if number == 1 { gate.wait() }
+        return jpeg(tag: UInt8(number))
+    }
+    let service = ThumbnailService(
+        generator: generator, fileStore: TestFileStore(), cacheIndex: TestCacheIndex(), clock: TestClock(),
+        budget: try budget(high: 1_000_000, low: 500_000)
+    )
+    let old = try request(itemID: 1, path: "place.jpg")
+    let new = try request(itemID: 2, path: "place.jpg")
+    let first = Task { try await service.requestThumbnail(for: old) }
+    try await generator.waitUntilStarted(old.absolutePath)
+    #expect(try await service.requestThumbnail(for: new).data == jpeg(tag: 2))
+    gate.open()
+    #expect(try await first.value.data == jpeg(tag: 1))
+    // The late one took the place in the cache, but not for the new item.
+    #expect(try await service.requestThumbnail(for: new).data == jpeg(tag: 3))
+}

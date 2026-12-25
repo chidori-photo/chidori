@@ -213,6 +213,23 @@ extension AppModel {
         await loadLibrary(using: environment, refreshing: refresh)
     }
 
+    /// Shows it whenever reading a photo that just got a label or keyword found another photo
+    /// in its place than chidori knew (`CatalogIndexer.foundPhotos`).
+    ///
+    /// The task holds only the stream, which ends with the indexer. So neither this model nor
+    /// the catalog stays in memory because of it.
+    func showFoundPhotos() {
+        foundPhotosTask?.cancel()
+        foundPhotosTask = (environment?.indexer.foundPhotos).map { foundPhotos in
+            Task { [weak self] in
+                for await changes in foundPhotos {
+                    guard let self, let environment = self.environment else { return }
+                    await self.showChanges(changes, using: environment)
+                }
+            }
+        }
+    }
+
     /// Refreshes the parts of the browser that a finished folder-open rescan
     /// changed. Reading the folder list and reloading the grid are slow in a
     /// large library, so an unchanged folder does neither.

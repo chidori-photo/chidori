@@ -144,7 +144,7 @@ bench-keywords:
 bench-smart-collections:
     @{{slot}} --all 3600 bash scripts/run-bench.sh SmartCollectionBench
 
-# Time matching moved files, and opening a folder meanwhile, with 3,500,000 new photos (release; synthetic).
+# Time matching moved files, opening a folder meanwhile, and the search for twins, with 3,500,000 photos (release; synthetic).
 [group('Benchmarks')]
 bench-move-matching:
     @{{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench

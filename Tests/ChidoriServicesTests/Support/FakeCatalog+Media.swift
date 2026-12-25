@@ -36,12 +36,21 @@ extension FakeCatalog {
                 ofFileWithSize: draft.fileSize,
                 modifiedAt: draft.modifiedAt,
                 fingerprint: draft.contentFingerprint,
-                among: samePath.map { KnownFile($0) }
+                among: try samePath.map { KnownFile($0, isReadDue: try !itemIDsWithDueRead(among: [$0.id]).isEmpty) }
             )
             if let present = samePath.first(where: { !$0.isMissing }), present.id != owner?.itemID {
                 updatedItems[present.id] = present.isAnnotated ? try present.markedMissing() : nil
             }
             if let owner, let existing = updatedItems[owner.itemID] {
+                if owner.isReadDue, owner.isOtherPhoto(than: draft.contentFingerprint) {
+                    for other in updatedItems.values where other.id != owner.itemID && !other.isMissing
+                        && other.contentFingerprint == draft.contentFingerprint
+                        && KnownFile.isSameTime(other.modifiedAt, draft.modifiedAt) {
+                        updatedItems[other.id] = try other.withFingerprint(
+                            other.isAnnotated ? other.contentFingerprint : nil, isProvisional: true
+                        )
+                    }
+                }
                 let fingerprint: ContentFingerprint?
                 if owner.isSameFile(size: draft.fileSize, modifiedAt: draft.modifiedAt) {
                     fingerprint = draft.contentFingerprint ?? existing.contentFingerprint
@@ -95,6 +104,15 @@ extension FakeCatalog {
         storedMediaItems[item.id] = try existing.withFingerprint(fingerprint)
         return true
     }
+
+    func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64> {
+        Set(itemIDs.filter { id in
+            guard let item = storedMediaItems[id], !item.isMissing else { return false }
+            return dueReads.isDue(id, having: item.colorLabel, keywordIDs: itemKeywords[id] ?? [])
+        })
+    }
+
+    func endDueReads(of itemIDs: Set<Int64>) { dueReads.end(itemIDs) }
 
     func markMediaItemsMissing(ids: [Int64]) throws {
         var updatedItems = storedMediaItems
@@ -249,7 +267,7 @@ extension FakeCatalog: MediaTestSeeding {
 }
 
 extension MediaItem {
-    func withFingerprint(_ fingerprint: ContentFingerprint) throws -> MediaItem {
+    func withFingerprint(_ fingerprint: ContentFingerprint?, isProvisional: Bool? = nil) throws -> MediaItem {
         try MediaItem(
             id: id,
             volumeID: volumeID,
@@ -262,7 +280,7 @@ extension MediaItem {
             dateAdded: dateAdded,
             contentFingerprint: fingerprint,
             isMissing: isMissing,
-            isProvisional: isProvisional,
+            isProvisional: isProvisional ?? self.isProvisional,
             colorLabel: colorLabel,
             hasKeywords: hasKeywords,
             otherName: otherName

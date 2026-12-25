@@ -260,8 +260,10 @@ func checkTellsWhichFoldersMatchingChanged(isReplaced: Bool) async throws {
     #expect(try library.labels(archive) == [nil])
 }
 
+/// Without a label, nothing depends on which photo it is, so nothing is read.
 @Test func timeThatDiffersByLessThanASecondIsNoChange() async throws {
     let library = try await makeLabeledInbox()
+    try library.label(inbox, nil)
     let before = try library.item(inbox)
     library.nas.addFile(inbox, size: before.fileSize, modified: before.modifiedAt + 400, content: "a")
     library.nas.setBeforeHash { Issue.record("read \($0) for a fingerprint") }
@@ -282,7 +284,6 @@ func checkTellsWhichFoldersMatchingChanged(isReplaced: Bool) async throws {
     #expect(try library.item(inbox).isMissing)
 
     library.nas.addFile(inbox, size: before.fileSize, modified: before.modifiedAt + 400, content: "a")
-    library.nas.setBeforeHash { Issue.record("read \($0) for a fingerprint") }
     try await library.rescanAll()
     let after = try library.item(inbox)
     #expect(!after.isMissing)
@@ -299,7 +300,8 @@ func checkTellsWhichFoldersMatchingChanged(isReplaced: Bool) async throws {
     let report = try await library.rescan("Library/Inbox")
     #expect(!report.itemsChanged)
     #expect(try library.item(inbox).contentFingerprint != nil)
-    #expect(try library.item(inbox).modifiedAt == before.modifiedAt)
+    // The fingerprint is that of the file with this time, so nothing is in doubt later.
+    #expect(try library.item(inbox).modifiedAt == before.modifiedAt + 400)
 
     library.nas.setBeforeHash { if $0 == inbox { Issue.record("read it again for a fingerprint") } }
     try await library.rescanAll()

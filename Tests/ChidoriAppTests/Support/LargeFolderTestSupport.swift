@@ -97,6 +97,7 @@ struct LargeFolder {
         names: [String],
         travelNames: [String] = [],
         decoderGate: AppTestGate? = nil,
+        hasher: (any ContentHasher)? = nil,
         thumbnailGenerator: any ThumbnailGenerator = NumberedThumbnailGenerator(),
         thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
         maxDecodes: Int = 4,
@@ -116,7 +117,7 @@ struct LargeFolder {
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
             decoder: GatedDecoder(gate: gate),
-            hasher: NameHasher(),
+            hasher: hasher ?? NameHasher(),
             thumbnailGenerator: thumbnailGenerator
         )
         try addLibraryRoot(to: base)

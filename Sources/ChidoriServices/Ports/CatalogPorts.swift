@@ -91,6 +91,30 @@ public protocol CatalogStore: Sendable {
     /// that aren't missing and have no fingerprint. Until they have one, their labels
     /// and keywords can't follow a move.
     func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
+    /// Returns those of the items that are present and whose files have to be read once more, because
+    /// the user gave them something, and they had nothing before and have nothing older by now
+    /// (`DueReads`). This is remembered only while chidori runs.
+    ///
+    /// Until `CatalogWriter.endDueReads`, such an item takes another photo that
+    /// `CatalogWriter.upsertMediaItems` finds in its place, with the same size and time.
+    func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64>
+    /// Returns the IDs of the items with a label or keywords and a fingerprint directly in
+    /// these folders that aren't missing.
+    func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
+    /// Returns the IDs of the missing items with a label or keywords and a fingerprint directly
+    /// in these folders, whose photos may be in the places of twins: those that went missing
+    /// after the last complete scheduled rescan ended (`recordScheduledRescan`).
+    ///
+    /// Items that went missing before the catalog saved when are left out.
+    func missingItemIDsToFollow(inFolders folderIDs: [Int64]) throws -> [Int64]
+    /// Returns which of these items have a twin: another item, missing or not, with the same
+    /// size and, to the second, the same modification time. An item with the same fingerprint
+    /// counts only if `includingCopies` is true.
+    func itemIDsWithTwins(among itemIDs: [Int64], includingCopies: Bool) throws -> Set<Int64>
+    /// Returns up to `limit` twins, in ID order, of those of the given items that are missing.
+    /// The twins themselves aren't missing, so one of the photos may be in the place of one.
+    /// Copies are left out.
+    func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64]
 }
 
 public extension CatalogStore {
@@ -204,6 +228,47 @@ public extension CatalogStore {
             .flatMap { try mediaItems(inFolder: $0) }
             .filter { !$0.isMissing && $0.isAnnotated && $0.contentFingerprint == nil }
             .map(\.id)
+    }
+
+    func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
+        try folderIDs
+            .flatMap { try mediaItems(inFolder: $0) }
+            .filter { !$0.isMissing && $0.isAnnotated && $0.contentFingerprint != nil }
+            .map(\.id)
+    }
+
+    /// Default for stores in which nobody labels anything.
+    func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64> { [] }
+
+    /// Default for lightweight fakes and test stores, which don't know when an item went missing.
+    func missingItemIDsToFollow(inFolders folderIDs: [Int64]) throws -> [Int64] {
+        try folderIDs
+            .flatMap { try mediaItems(inFolder: $0) }
+            .filter { $0.isMissing && $0.isAnnotated && $0.contentFingerprint != nil }
+            .map(\.id)
+    }
+
+    func itemIDsWithTwins(among itemIDs: [Int64], includingCopies: Bool) throws -> Set<Int64> {
+        Set(try twins(ofItems: itemIDs, includingCopies: includingCopies).map(\.item.id))
+    }
+
+    func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64] {
+        let found = try twins(ofItems: itemIDs, includingCopies: false).filter { $0.item.isMissing && !$0.twin.isMissing }
+        return Array(Set(found.map(\.twin.id)).sorted().prefix(limit))
+    }
+
+    private func twins(
+        ofItems itemIDs: [Int64], includingCopies: Bool
+    ) throws -> [(item: MediaItem, twin: MediaItem)] {
+        let all = try folders().flatMap { try mediaItems(inFolder: $0.id) }
+        return all.filter { itemIDs.contains($0.id) }.flatMap { item in
+            all.filter { other in
+                other.id != item.id
+                    && KnownFile(item).isSameFile(size: other.fileSize, modifiedAt: other.modifiedAt)
+                    && (includingCopies || item.contentFingerprint == nil
+                        || item.contentFingerprint != other.contentFingerprint)
+            }.map { (item, $0) }
+        }
     }
 
     /// Default for lightweight fakes and test stores; adapters override with a
@@ -396,7 +461,10 @@ public protocol CatalogWriter: Sendable {
     /// indexed. Other states are refused with `CatalogError.invalidIndexTransition`.
     func recordFolderCheck(folderID: Int64, checkedAt: Int64) throws -> Folder
     /// Saves when the last scheduled rescan finished or reached its hashing limit.
-    func recordScheduledRescan(volumeID: Int64, at time: Int64) throws
+    ///
+    /// `isComplete` says that it read everything it wanted to. Then nobody has to look for the
+    /// items that are missing by now anymore (`missingItemIDsToFollow`).
+    func recordScheduledRescan(volumeID: Int64, at time: Int64, isComplete: Bool) throws
     /// Records why an `indexing` folder couldn't be read, and applies the stop
     /// rule to it and to every folder inside it that is still `indexing`.
     /// Returns the IDs of those folders inside it.
@@ -546,6 +614,9 @@ public protocol CatalogWriter: Sendable {
     /// that was read, and needs the fingerprint to be found again. A provisional item
     /// stays provisional, because it wasn't compared with the others.
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool
+    /// The files of these items were read once more, or can't be. From now on, all that is on them
+    /// belongs to the photos that the catalog knows (`CatalogStore.itemIDsWithDueRead`).
+    func endDueReads(of itemIDs: Set<Int64>)
     /// Saves a new smart collection in a collection folder, or at the top level. Its rules can
     /// only name keywords, folders and smart collections that exist (`keywordNotFound`,
     /// `folderNotFound`, `smartCollectionNotFound`).

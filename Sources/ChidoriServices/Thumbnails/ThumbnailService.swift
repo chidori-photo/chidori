@@ -192,7 +192,9 @@ public actor ThumbnailService {
         let waiterID = nextWaiterID
         nextWaiterID += 1
         let jobID: Int
-        if let existingID = jobIDByKey[key], var existing = jobs[existingID] {
+        // One for another item may show the photo that was in this place before.
+        if let existingID = jobIDByKey[key], var existing = jobs[existingID],
+           existing.request.itemID == request.itemID {
             existing.waiters.insert(waiterID)
             if priority > existing.priority {
                 existing.priority = priority
@@ -266,11 +268,36 @@ public actor ThumbnailService {
         }
     }
 
+    /// Removes the thumbnail of an item from the cache, because the item is about to stand for
+    /// another photo with the same path, size and time (`CatalogIndexer`, issue #513). If that
+    /// fails, the thumbnail stays wrong until its place in the cache is needed.
+    public func forgetThumbnail(of item: MediaItem) {
+        logFailure(of: "removing the thumbnail of another photo") {
+            let key = try ThumbnailKey.make(
+                spec: spec,
+                volumeID: item.volumeID,
+                path: item.path,
+                fileSize: item.fileSize,
+                modifiedAt: item.modifiedAt,
+                editVersion: ThumbnailRequestBuilder.editVersion
+            )
+            try cacheIndex.remove(keys: [key]) { try fileStore.removeThumbnail(for: $0) }
+            forgetAccess(to: key)
+        }
+    }
+
     /// Writes pending access-time updates to the cache index in one batch.
     public func flushAccessUpdates() throws {
         try flushPendingAccess(at: max(0, clock.nowMilliseconds()))
     }
 
+    /// Returns the cached thumbnail of an item.
+    ///
+    /// Two photos with the same size and modification time that change places also change
+    /// cache keys (`KnownFile.owner`, issue #513). Each photo is an item of its own, so a
+    /// thumbnail made for another item is removed, and the caller makes a new one. That
+    /// also happens once to a photo that was seen in its new place before chidori
+    /// recognized it, because its new item is gone since.
     private func cachedResult(
         for key: ThumbnailKey,
         itemID: Int64,
@@ -285,12 +312,23 @@ public actor ThumbnailService {
                     try cacheIndex.remove(keys: [key])
                 }
             }
-            pendingAccessKeys.removeAll { $0 == key }
-            pendingAccessSet.remove(key)
+            forgetAccess(to: key)
+            return nil
+        }
+        var entry: ThumbnailCacheEntry?
+        // Without the index nobody knows whose thumbnail it is. It is nearly always right.
+        logFailure(of: "reading the cache index") {
+            entry = try cacheIndex.entry(for: key)
+        }
+        if let entry, entry.itemID != itemID {
+            logFailure(of: "removing the thumbnail of another photo") {
+                try cacheIndex.remove(keys: [key]) { try fileStore.removeThumbnail(for: $0) }
+            }
+            forgetAccess(to: key)
             return nil
         }
         logFailure(of: "updating the cache index") {
-            if try cacheIndex.entry(for: key) == nil {
+            if entry == nil {
                 // A disposable index can be cleared while files survive; rebuild
                 // the missing row so LRU accounting still sees this file.
                 let entry = try ThumbnailCacheEntry(
@@ -308,6 +346,11 @@ public actor ThumbnailService {
             }
         }
         return ThumbnailResult(data: data, key: key, cacheHit: true)
+    }
+
+    private func forgetAccess(to key: ThumbnailKey) {
+        pendingAccessKeys.removeAll { $0 == key }
+        pendingAccessSet.remove(key)
     }
 
     /// Runs cache upkeep that must not hide a thumbnail: a failure is logged,
