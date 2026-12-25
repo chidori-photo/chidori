@@ -65,6 +65,13 @@ Feature: Smart collections
         | collection folder | café  |
 
     @domain @services
+    Scenario: A name that chidori can't read is still taken
+      Given something else changed the name of the collection folder "Trips" in the catalog
+      When I save, rename or move another collection or folder so that it would be called "Trips" there
+      Then it is refused, and I read which folder has the name
+      And giving that one a new name frees the old one
+
+    @domain @services
     Scenario: The same name in another place
       Given the smart collection "Italy" in a collection folder
       When I save another "Italy" in another folder, and one at the top level

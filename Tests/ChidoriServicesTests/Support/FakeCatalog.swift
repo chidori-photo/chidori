@@ -24,6 +24,9 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     var nextSmartCollectionID: Int64 = 1
     var storedCollectionFolders: [Int64: CollectionFolder] = [:]
     var nextCollectionFolderID: Int64 = 1
+    /// How the names of folders are compared whose own name can't be read. Collections in the
+    /// fake always have a readable one.
+    var unreadableFolderNames: [Int64: String] = [:]
     var matches = MatchHistory()
     var lastRescanAt: [Int64: Int64] = [:]
 

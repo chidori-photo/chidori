@@ -100,6 +100,13 @@ public struct CollectionTree: Equatable, Sendable {
         return collection
     }
 
+    /// Stub: ignores the compared names.
+    public init(
+        folders: [CollectionFolder], collections: [CollectionReference], comparedNames: [CollectionEntry: String]
+    ) throws {
+        try self.init(folders: folders, collections: collections)
+    }
+
     // MARK: Names and places
 
     /// Checks that a new folder or collection can have this name in this folder, or at the top

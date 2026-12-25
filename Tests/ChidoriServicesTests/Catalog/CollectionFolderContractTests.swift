@@ -130,6 +130,62 @@ func aNameIsTakenOnlyOnceInAFolder(kind: CatalogKind, isNested: Bool) throws {
     _ = try library.folder("café", in: place)
 }
 
+/// Something else changed the name, but not the form in which it is compared. The fake can
+/// hold such a name only for a folder.
+@Test(arguments: [(.fake, true), (.grdb, true), (.grdb, false)] as [(CatalogKind, Bool)])
+func aNameThatCannotBeReadIsStillTaken(kind: CatalogKind, isFolder: Bool) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let trips: CollectionEntry
+    if isFolder {
+        let folder = try library.folder("Trips")
+        trips = .folder(CollectionFolder(id: folder.id, parentID: nil, name: nil))
+        if let fake = catalog as? FakeCatalog {
+            fake.storedCollectionFolders[folder.id] = CollectionFolder(id: folder.id, parentID: nil, name: nil)
+            fake.unreadableFolderNames[folder.id] = "trips"
+        }
+    } else {
+        trips = .collection(CollectionReference(id: try library.collection("Trips").id, name: nil))
+    }
+    try (catalog as? CatalogDatabase)?.write { db in
+        try db.execute(sql: "UPDATE \(isFolder ? "collection_folders" : "smart_collections") SET name = 'Trips '")
+    }
+    let other = try library.folder("Other"), red = try library.collection("Red")
+    let sameFolder = try library.folder("Trips", in: other.id)
+    let place = try library.folder("Place"), sameCollection = try library.collection("TRIPS", in: place.id)
+    let name = try CollectionName("TRIPS")
+    func move(toFolder folderID: Int64?) throws {
+        switch trips {
+        case .folder(let folder): try catalog.moveCollectionFolder(folder.id, toFolder: folderID)
+        case .collection(let collection): try catalog.moveSmartCollection(collection.id, toFolder: folderID)
+        }
+    }
+    func expectTaken(by entry: CollectionEntry, _ change: () throws -> Void, _ location: SourceLocation = #_sourceLocation) throws {
+        let before = try catalog.collectionTree()
+        #expect(throws: CatalogError.collectionNameTaken(by: entry), sourceLocation: location, performing: change)
+        #expect(try catalog.collectionTree() == before, sourceLocation: location)
+    }
+
+    try expectTaken(by: trips) { _ = try library.folder("Trips") }
+    try expectTaken(by: trips) { _ = try library.collection("TRIPS") }
+    try expectTaken(by: trips) { try catalog.renameCollectionFolder(other.id, to: name) }
+    try expectTaken(by: trips) { try catalog.renameSmartCollection(red.id, to: name) }
+    try expectTaken(by: trips) { try catalog.moveCollectionFolder(sameFolder.id, toFolder: nil) }
+    try expectTaken(by: trips) { try catalog.moveSmartCollection(sameCollection.id, toFolder: nil) }
+    // It can't go where its name is taken either, but anywhere else.
+    try expectTaken(by: .folder(sameFolder)) { try move(toFolder: other.id) }
+    try expectTaken(by: .collection(sameCollection.reference)) { try move(toFolder: place.id) }
+    try move(toFolder: sameFolder.id)
+    try move(toFolder: nil)
+
+    // A new name frees the old one.
+    switch trips {
+    case .folder(let folder): try catalog.renameCollectionFolder(folder.id, to: CollectionName("New"))
+    case .collection(let collection): try catalog.renameSmartCollection(collection.id, to: CollectionName("New"))
+    }
+    _ = try library.folder("Trips")
+}
+
 @Test(arguments: CatalogKind.allCases)
 func aCollectionFolderCannotGetIntoItself(kind: CatalogKind) throws {
     let library = try Library(kind)

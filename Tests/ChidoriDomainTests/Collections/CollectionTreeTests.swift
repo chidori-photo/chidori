@@ -74,7 +74,29 @@ func foldersThatDoNotFitTogetherAreNoTree(places: [(Int64, Int64?)]) throws {
     #expect(throws: CatalogError.collectionFolderNotFound(9)) { try tree.checkNew(CollectionName("Best"), inFolder: 9) }
 }
 
-/// It takes no name, and can be moved and renamed.
+/// The stored form for comparing decides, as in SQLite, also if the name is another one.
+@Test func aNameIsTakenAsItIsStoredForComparing() throws {
+    let unreadable = try folder(1, nil), work = try folder(2, "Work"), rome = try collection(1, "Rome", in: 2)
+    let changed = try collection(2, "Paris")
+    let tree = try CollectionTree(folders: [unreadable, work], collections: [rome, changed], comparedNames: [
+        .folder(unreadable): "rome", .folder(work): "work", .collection(rome): "rome", .collection(changed): "red",
+    ])
+    let name = try CollectionName("ROME")
+    #expect(throws: CatalogError.collectionNameTaken(by: .folder(unreadable))) { try tree.checkNew(name, inFolder: nil) }
+    #expect(throws: CatalogError.collectionNameTaken(by: .folder(unreadable))) {
+        try tree.checkMove(of: .collection(rome), toFolder: nil)
+    }
+    #expect(throws: CatalogError.collectionNameTaken(by: .collection(rome))) {
+        try tree.checkMove(of: .folder(unreadable), toFolder: 2)
+    }
+    try tree.checkRename(of: .folder(unreadable), to: name)
+    #expect(throws: CatalogError.collectionNameTaken(by: .collection(changed))) {
+        try tree.checkNew(CollectionName("Red"), inFolder: nil)
+    }
+    try tree.checkNew(CollectionName("Paris"), inFolder: nil)
+}
+
+/// Without a stored form for comparing, it takes no name, and can be moved and renamed.
 @Test func anUnreadableNameIsInNobodysWay() throws {
     let tree = try CollectionTree(
         folders: [folder(1, nil), folder(2, nil), folder(3, "Trips")], collections: [collection(1, nil), collection(2, nil)])
