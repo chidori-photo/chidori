@@ -139,9 +139,10 @@ public final class AppModel {
     /// The active one of the selected items. Everything that is about a single photo
     /// uses it, such as Loupe view, the details and the color label.
     var selectedItemID: Int64? { selection.activeID }
-    /// The active item, if a refresh chose it because the one before is gone or stands for
-    /// another photo now. The grid and the filmstrip don't go to it: only the user moves them.
-    @ObservationIgnored var activeIDChosenByRefresh: Int64?
+    /// The active item, if the user didn't choose it: the one before is gone, is hidden by
+    /// the filter or stands for another photo now. The grid and the filmstrip don't go to it
+    /// by themselves: only the user moves them.
+    @ObservationIgnored var activeIDChosenByApp: Int64?
     /// The items that took the place of selected ones, because a check of all
     /// folders recognized their photos. The next refresh of the open folder selects
     /// them, unless the selected ones are still there.

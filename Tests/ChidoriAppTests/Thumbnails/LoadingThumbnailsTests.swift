@@ -1,6 +1,7 @@
 // Covers "Thumbnails go on loading during a refresh" in features/browsing/folder-refresh.feature,
-// and "Thumbnails I scroll away from stop loading" and "Thumbnails that are loaded ahead make
-// room after a refresh" in features/thumbnails/thumbnail-app-integration.feature.
+// and "Thumbnails I scroll away from stop loading", "Thumbnails go on loading while I filter or
+// open another folder" and "Thumbnails that are loaded ahead make room after a refresh" in
+// features/thumbnails/thumbnail-app-integration.feature.
 import AppKit
 import Foundation
 import Testing
@@ -19,7 +20,8 @@ private struct SlowFolder {
     var model: AppModel { folder.model }
 
     init() async throws {
-        folder = try await LargeFolder(names: names, thumbnailGenerator: generator)
+        folder = try await LargeFolder(
+            names: names, travelNames: (0..<10).map { "t\($0).jpg" }, thumbnailGenerator: generator)
     }
 
     func remove() {
@@ -265,4 +267,61 @@ func aRefreshDoesNotStartThumbnailsInViewAgain(layout: ThumbnailGridViewLayout, 
     starting.scrollToStart()
     await waitUntilMainThreadIsIdle()
     #expect(slow.requests.isEmpty)
+}
+
+/// The user filters, so there may be no place to keep. But some photos are still in view.
+@MainActor
+@Test func aFilterDoesNotStartThumbnailsInViewAgain() async throws {
+    let slow = try await SlowFolder()
+    defer { slow.remove() }
+    let grid = SmallGrid(model: slow.model)
+    let filmstrip = SmallGrid(model: slow.model, layout: .filmstrip)
+    defer { [grid, filmstrip].forEach { $0.coordinator.tearDown() } }
+    [grid, filmstrip].forEach { $0.update() }
+    await slow.waitUntilLoading(in: grid, filmstrip)
+    let before = slow.requests
+    let hidden = try #require(grid.shownItemIDs.first)
+    let catalog = slow.folder.environment.catalogStore
+    slow.model.probeFilter { _, population in
+        try Set(catalog.mediaItems(inFolder: population.folderID).map(\.id))
+            .subtracting([hidden])
+    }
+    await slow.model.filter(labels: [nil])
+    await slow.waitUntilLoading(in: grid, filmstrip)
+    #expect(slow.requests[hidden] == nil)
+    let stillShown = Set(before.keys).subtracting([hidden])
+    #expect(stillShown.count > 1)
+    for id in stillShown {
+        #expect(slow.requests[id] == before[id])
+    }
+    #expect(Set(slow.requests.keys) == Set(grid.shownItemIDs + filmstrip.shownItemIDs))
+}
+
+/// The photos of the folder from before stay in view until the others are ready.
+@MainActor
+@Test func thumbnailsGoOnLoadingUntilAnotherFolderAppears() async throws {
+    let slow = try await SlowFolder()
+    defer { slow.remove() }
+    let grid = SmallGrid(model: slow.model)
+    let filmstrip = SmallGrid(model: slow.model, layout: .filmstrip)
+    defer { [grid, filmstrip].forEach { $0.coordinator.tearDown() } }
+    [grid, filmstrip].forEach { $0.update() }
+    await slow.waitUntilLoading(in: grid, filmstrip)
+    let before = slow.requests
+
+    let gate = ReadGate()
+    defer { gate.release() }
+    slow.folder.pageProbe.afterNextItemIDsRead { gate.pass() }
+    let opening = Task { await slow.model.selectFolder(slow.folder.travel.id) }
+    await waitUntil { gate.didEnter }
+    try #require(slow.model.isLeavingFolder)
+    await slow.settle([grid, filmstrip])
+    #expect(slow.requests == before)
+
+    gate.release()
+    await opening.value
+    try #require(slow.model.folderContents?.folder.id == slow.folder.travel.id)
+    await slow.waitUntilLoading(in: grid, filmstrip)
+    #expect(Set(slow.requests.keys).isDisjoint(with: before.keys))
+    #expect(Set(slow.requests.keys) == Set(grid.shownItemIDs + filmstrip.shownItemIDs))
 }

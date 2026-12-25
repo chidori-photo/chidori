@@ -62,6 +62,13 @@ Feature: Refresh a folder without losing my place
     And in Loupe view, which shows the other photo now, the filmstrip goes there too
 
   @ui
+  Scenario: A refresh while I filter
+    Given a filter hides some photos, and I scrolled down
+    When a refresh finds new photos that fit, or no longer finds some of those in view
+    Then the photos in view stay where they are, as without a filter
+    And also if another of my selected photos becomes the active one
+
+  @ui
   Scenario: Thumbnails go on loading during a refresh
     Given the thumbnails of the photos in view are still loading, in the grid and in the filmstrip
     When the folder is refreshed, also several times

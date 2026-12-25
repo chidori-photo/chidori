@@ -36,6 +36,14 @@ Feature: Thumbnail app integration
     Then it stops
 
   @ui
+  Scenario: Thumbnails go on loading while I filter or open another folder
+    Given the thumbnails of the photos in view are still loading
+    When I filter
+    Then those of the photos that are still in view go on loading and don't start again
+    When I open another folder
+    Then they go on loading until its photos appear, and then stop
+
+  @ui
   Scenario: Thumbnails that are loaded ahead make room after a refresh
     Given chidori loads the thumbnails of the photos below the ones in view
     When a refresh finds many new photos between them

@@ -264,6 +264,10 @@ extension AppModel {
     private struct NewPlace: Sendable {
         let place: Place
         let isSameOrder: Bool
+        /// Whether the active photo, or one that tells where a view is, is still in the
+        /// folder but doesn't fit the filter. Only the user does that, with another filter,
+        /// label or keyword. A refresh finds new photos, or doesn't find some anymore.
+        let hidesPlace: Bool
     }
 
     /// - Parameter all: What was searched. It can be older than `folderContents` by now.
@@ -293,8 +297,10 @@ extension AppModel {
         // Loading the same photos again would only cost time.
         if !new.isSameOrder || filtering.showsOldOrder {
             // With a new sort order, the views go to the active photo by themselves.
-            // While the user scrolls, they stay where they are.
-            if !filtering.showsOldOrder, browserScrollAnchors == before.anchors {
+            // While the user scrolls, they stay where they are. After a refresh, they keep
+            // the photos in view in place by themselves too.
+            if !filtering.showsOldOrder, isAnotherFilter || new.hidesPlace,
+               browserScrollAnchors == before.anchors {
                 restoreScroll(new.place.anchors, showsActiveItem: isAnotherFilter || isAnotherPhoto)
             }
             filtering.showsOldOrder = false
@@ -307,6 +313,7 @@ extension AppModel {
         if selection != new.place.selection {
             selection = new.place.selection
             if isAnotherPhoto {
+                activeIDChosenByApp = selection.activeID
                 mediaActionRevision += 1
             }
             recordBrowserStateChange()
@@ -349,19 +356,25 @@ extension AppModel {
         replacements: [Int64: Int64]
     ) async -> NewPlace {
         var new = old
+        var hidesPlace = false
         let shown = shown?.itemIDs ?? []
         new.selection.follow(from: shown, to: found.itemIDs, replacements: replacements)
-        if new.selection.isEmpty, let active = old.selection.activeID {
-            new.selection = MediaSelection(all.nearest(to: active, in: found))
+        if let active = old.selection.activeID, new.selection.activeID != active {
+            let nearest = all.nearest(to: active, in: found)
+            hidesPlace = nearest != nil
+            if new.selection.isEmpty {
+                new.selection = MediaSelection(nearest)
+            }
         }
         for (layout, anchor) in old.anchors {
             // Without any photo, it stays for when the filter is cleared.
             if let itemID = all.nearest(to: anchor.itemID, in: found), itemID != anchor.itemID {
                 new.anchors[layout] = BrowserScrollAnchor(
                     itemID: itemID, offsetX: anchor.offsetX, offsetY: anchor.offsetY)
+                hidesPlace = true
             }
         }
-        return NewPlace(place: new, isSameOrder: shown == found.itemIDs)
+        return NewPlace(place: new, isSameOrder: shown == found.itemIDs, hidesPlace: hidesPlace)
     }
 
     // MARK: - Keywords

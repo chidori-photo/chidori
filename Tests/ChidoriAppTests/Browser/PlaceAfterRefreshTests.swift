@@ -1,5 +1,6 @@
-// Covers "New photos don't move the ones I look at" and "Only I go to another photo" in
-// features/browsing/folder-refresh.feature.
+// Covers "New photos don't move the ones I look at", "Only I go to another photo" and "A
+// refresh while I filter" in features/browsing/folder-refresh.feature, and "I stay where I
+// was" in features/browsing/filter-bar.feature.
 #if DEBUG
 import AppKit
 import Testing
@@ -32,6 +33,30 @@ private extension HostedApp {
         change(&itemIDs)
         model.showFolderContents(FolderContents(
             folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: itemIDs), items: []))
+        await settle()
+    }
+
+    /// Hides every third photo, but none that a refresh adds.
+    func hideEveryThird(besides hidden: Set<Int64> = []) async throws {
+        let folder = try #require(model.folderContents)
+        let first = try #require(folder.allItems.itemIDs.first)
+        model.probeFilter { [model] _, _ in
+            let all = await model.folderContents?.allItems.itemIDs ?? []
+            return Set(all.filter { $0 >= 20_000 || ($0 - first) % 3 != 0 }).subtracting(hidden)
+        }
+        await model.filter(labels: [nil])
+        await settle()
+    }
+
+    /// The same as `refresh` while a filter hides photos.
+    func refreshWithFilter(_ change: (inout [Int64]) -> Void) async throws {
+        let contents = try #require(model.folderContents)
+        var itemIDs = contents.allItems.itemIDs
+        change(&itemIDs)
+        model.showFolderContents(FolderContents(
+            folder: contents.folder,
+            snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: itemIDs), items: []))
+        await model.waitForFilter()
         await settle()
     }
 
@@ -219,6 +244,74 @@ extension WindowTests {
             await app.settle()
             #expect(try app.showsWholeCell(ofItem: 20))
         }
+    }
+
+    // MARK: - With a filter
+
+    /// - Parameter isGone: Whether the first photo in view isn't found anymore.
+    @Test(arguments: ActivePhoto.allCases, [false, true])
+    func aRefreshKeepsThePhotosInPlaceWhileAFilterHidesOthers(active: ActivePhoto, isGone: Bool) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.hideEveryThird()
+        if active != .none {
+            app.model.selectItem(app.itemIDs[active == .inView ? 151 : 250])
+            await app.settle()
+        }
+        let row = try #require(app.grid().layoutAttributesForItem(at: IndexPath(item: 151, section: 0))).frame
+        try app.scrollGrid(to: row.minY - 70)
+        try await app.scrollStrip(to: 149 * 92 - 333)
+        let inView = try app.photosInView().range
+        let first = app.itemIDs[inView.lowerBound]
+        let photo = active == .inView ? app.itemIDs[151] : app.itemIDs[inView.lowerBound + (isGone ? 1 : 0)]
+        try #require(photo != first || !isGone)
+        let stripPhoto = active == .inView ? photo : try app.photoInTheMiddleOfTheStrip()
+        let (height, stripPlace) = (try app.height(of: photo), try app.stripPlace(of: stripPhoto))
+        try await app.refreshWithFilter { itemIDs in
+            itemIDs.removeAll { isGone && $0 == first }
+            itemIDs.insert(contentsOf: 20_000..<20_104, at: 0)
+        }
+        try #require(app.itemIDs.contains(20_000) && app.itemIDs.contains(first) != isGone)
+        #expect(abs(try app.height(of: photo) - height) < 1)
+        #expect(abs(try app.stripPlace(of: stripPhoto) - stripPlace) < 1)
+    }
+
+    @Test func anotherActivePhotoAfterARefreshDoesNotScrollWhileAFilterHidesOthers() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.hideEveryThird()
+        let (active, other, left) = (app.itemIDs[200], app.itemIDs[20], app.itemIDs[199])
+        app.model.selection = MediaSelection([active, other], activeID: active)
+        await app.settle()
+        let (height, place) = (try app.height(of: left), try app.stripPlace(of: left))
+        try await app.refreshWithFilter { $0.removeAll { $0 == active } }
+        try #require(app.model.selectedItemID == other)
+        #expect(abs(try app.height(of: left) - height) < 1)
+        #expect(abs(try app.stripPlace(of: left) - place) <= 93)
+    }
+
+    /// The active photo disappears, and the next one becomes active. The user is elsewhere.
+    @Test func whereIScrollWhileThePhotosAreFoundStays() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.hideEveryThird()
+        try app.scrollGrid(to: 5_000)
+        await app.settle()
+        let seen = app.itemIDs[try app.photosInView().range.lowerBound]
+        let height = try app.height(of: seen)
+        let photo = app.itemIDs[20]
+        app.model.selectItem(photo)
+        await app.settle()
+        app.model.filtering.whilePlacing = { [model = app.model] in
+            model.filtering.whilePlacing = nil
+            try? app.scrollGrid(to: 5_000)
+        }
+        try await app.hideEveryThird(besides: [photo])
+        // As after a label, which changes what the same filter finds.
+        await app.model.filterAfterChange(.labels)
+        await app.settle()
+        try #require(!app.itemIDs.contains(photo) && app.model.selectedItemID == app.itemIDs[20])
+        #expect(abs(try app.height(of: seen) - height) < 1)
     }
 }
 #endif

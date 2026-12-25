@@ -116,7 +116,7 @@ extension ThumbnailGridView {
             // it, so looking through all photos is fine.
             let isSwitch = keepsPlace && sortChanged
             let goesToActiveItem = folderChanged || hasNewOrder || activeItemChanged
-                && (selection.activeID != model.activeIDChosenByRefresh || isHorizontal && model.loupe != nil)
+                && (selection.activeID != model.activeIDChosenByApp || isHorizontal && model.loupe != nil)
             // Noted before the photos and their size change.
             let stripPlaces = sideChanged || keepsPlace ? filmstripPlaces() : []
             let gridPlaces = keepsPlace ? gridPlaces() : []
