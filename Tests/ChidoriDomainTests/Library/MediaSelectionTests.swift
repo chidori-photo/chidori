@@ -143,6 +143,18 @@ private func selection(_ ids: Set<Int64>, active: Int64) -> MediaSelection {
         try #require(returned == gone, "round \(round)")
         try #require(followed.itemIDs == expected, "round \(round)")
         try #require(followed.activeID == expectedActive, "round \(round)")
+
+        // Taking the active one out goes to the nearest one left in the same way.
+        let left = ids.subtracting([active])
+        let index = old.firstIndex(of: active)
+        let nearest = index.flatMap { old[$0...].first(where: left.contains) }
+            ?? index.flatMap { old[..<$0].last(where: left.contains) }
+        var toggled = selection(ids, active: active)
+        toggled.toggle(active, in: old)
+        try #require(toggled.itemIDs == left && toggled.activeID == nearest, "round \(round)")
+        var removed = selection(ids, active: active)
+        removed.remove([active], in: old)
+        try #require(removed.itemIDs == left && removed.activeID == nearest, "round \(round)")
     }
 }
 
