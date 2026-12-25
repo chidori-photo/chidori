@@ -193,6 +193,21 @@ public actor ThumbnailService {
         }
     }
 
+    /// Removes a thumbnail that can't be decoded, so that the next request makes it again
+    /// (domain invariant D18). `ThumbnailFileStore` finds only files that are cut off.
+    ///
+    /// Another request may have found the same damage and replaced the file already. That
+    /// new one stays. Nothing can come between looking and removing, because there is no
+    /// `await`.
+    func discardDamagedThumbnail(_ damaged: ThumbnailResult) {
+        logFailure(of: "removing a damaged thumbnail") {
+            guard try fileStore.readThumbnail(for: damaged.key) == damaged.data else {
+                return
+            }
+            try cacheIndex.remove(keys: [damaged.key]) { try fileStore.removeThumbnail(for: $0) }
+        }
+    }
+
     /// Writes pending access-time updates to the cache index in one batch.
     public func flushAccessUpdates() throws {
         try flushPendingAccess(at: max(0, clock.nowMilliseconds()))

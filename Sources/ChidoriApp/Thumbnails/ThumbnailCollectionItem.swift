@@ -170,12 +170,6 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         self.view = root
     }
 
-    /// Cache key includes content identity so a rescan that changes bytes for
-    /// the same catalog item ID cannot serve a stale decoded image.
-    nonisolated static func imageCacheKey(item: MediaItem, data: Data) -> NSString {
-        "\(item.id)|\(item.modifiedAt)|\(item.fileSize)|\(item.path.canonicalKey)|\(data.count)|\(data.hashValue)" as NSString
-    }
-
     /// The filmstrip has no names at any size.
     private var showsName: Bool { configuredLayout == .grid }
 
@@ -247,7 +241,6 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     func configure(
         item: MediaItem,
         state: ThumbnailState?,
-        imageCache: NSCache<NSString, NSImage>? = nil,
         layout: ThumbnailGridViewLayout = .grid
     ) {
         if configuredItem == item,
@@ -301,19 +294,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         case .photo, .video:
             let detail: String
             switch state {
-            case .loaded(let data):
-                let cacheKey = Self.imageCacheKey(item: item, data: data)
-                if let cached = imageCache?.object(forKey: cacheKey) {
-                    show(photo: cached)
-                    detail = ""
-                } else if let image = NSImage(data: data) {
-                    imageCache?.setObject(image, forKey: cacheKey, cost: data.count)
-                    show(photo: image)
-                    detail = ""
-                } else {
-                    show(PlaceholderSymbol.photo)
-                    detail = "Unavailable"
-                }
+            case .loaded(let thumbnail):
+                show(photo: thumbnail.image)
+                detail = ""
             case .unavailable:
                 show(PlaceholderSymbol.photo)
                 detail = "Unavailable"
@@ -330,6 +313,20 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
                 ColorLabelText.accessibilityLabel(parts: parts, label: item.colorLabel)
             )
         }
+    }
+
+    /// Lets go of the picture when the cell is out of view. AppKit keeps such cells to use
+    /// them again, and `AppModel` could otherwise not free the pictures in them.
+    ///
+    /// Not in `prepareForReuse`: AppKit calls that only when it takes the cell out again.
+    /// Then it also asks for the cell's new content, before anything is drawn. So the cell
+    /// forgets what it showed, or it would stay empty if it gets the same photo.
+    func releasePicture() {
+        configuredItem = nil
+        configuredState = nil
+        configuredPlaceholderID = nil
+        configuredUnavailableID = nil
+        thumbnailView.image = nil
     }
 
     private func show(photo: NSImage) {

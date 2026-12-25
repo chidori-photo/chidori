@@ -288,6 +288,28 @@ struct LargePhotoDecodingTests {
         }
     }
 
+    // Covers features/thumbnails/thumbnail-service.feature.
+    @Test func thumbnailsKeepTheirColorsAndOrientationAndHaveASizeLimit() throws {
+        let small = try loader.decodeThumbnail(encode(
+            makeQuarters(), as: .jpeg, [kCGImagePropertyOrientation: 6]))
+        #expect(small.size == PixelSize(width: 200, height: 400))
+        #expect(isClose(small.quarters, to: try #require(Self.upright[6])), "\(small.quarters)")
+        let large = try loader.decodeThumbnail(encode(makeQuarters(width: 4_000, height: 2_000), as: .jpeg))
+        #expect(large.size == PixelSize(width: 512, height: 256))
+        // Complete by its first and last bytes, but empty.
+        #expect(throws: LargePhotoError.damaged) {
+            try loader.decodeThumbnail(Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9]))
+        }
+    }
+
+    /// The file is good, so nothing may treat it as a damaged one.
+    @Test func withoutMemoryForThePixelsTheFileIsntDamaged() throws {
+        let file = try encode(makeQuarters(), as: .jpeg)
+        let loader = ImageIOLargePhotoLoader(allocate: { _, _ in nil })
+        #expect(throws: LargePhotoError.noMemory) { try loader.decode(file, at: .full) }
+        #expect(throws: LargePhotoError.noMemory) { try loader.decodeThumbnail(file) }
+    }
+
     /// The file is complete, but the decoder rejects the picture in it. ImageIO
     /// then returns an image anyway, and drawing it draws nothing.
     @Test(arguments: [LargePhotoSize.full, .fit(PixelSize(width: 100, height: 100)!)])

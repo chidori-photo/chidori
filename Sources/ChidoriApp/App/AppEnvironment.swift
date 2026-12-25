@@ -125,11 +125,15 @@ struct AppEnvironment: Sendable {
     var clock: any CatalogClock = SystemCatalogClock()
     let thumbnailService: ThumbnailService
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
+    let thumbnailDecoding: ThumbnailDecoding
     /// Loads the photos for Loupe view.
     var largePhotos: LargePhotos
     /// Frees large photos when memory runs short. Nothing calls it, but it works
     /// only as long as something holds it. Nil in previews.
     var memoryPressureObserver: (any Sendable)?
+    /// Calls a function whenever memory runs short, for as long as something holds the
+    /// object it returns. `AppModel` frees thumbnails with it. Nil in previews.
+    var observeMemoryPressure: (@Sendable (@escaping @Sendable () -> Void) -> any Sendable)?
     /// Nil in a development build, which never backs up its catalog. A `var`, so
     /// that tests can replace it in a copy.
     var catalogBackups: CatalogBackups?
@@ -155,6 +159,7 @@ struct AppEnvironment: Sendable {
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max),
         thumbnailGenerator: any ThumbnailGenerator = ChidoriImageDecoder(),
         thumbnailReader: NASReader = ThumbnailService.makeReader(),
+        thumbnailDecoder: any ThumbnailDecoder = ImageIOLargePhotoLoader(),
         thumbnailCacheDirectoryURL cacheDirectory: URL,
         thumbnailBudget: ThumbnailCacheBudget? = nil,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
@@ -164,7 +169,7 @@ struct AppEnvironment: Sendable {
         thumbnailAccessBatchSize: Int = 32,
         largePhotoLoader: any LargePhotoLoader = ImageIOLargePhotoLoader(),
         largePhotoReader: NASReader = AppEnvironment.makeLargePhotoReader(),
-        observeMemoryPressure: (@escaping @Sendable () -> Void) -> any Sendable = {
+        observeMemoryPressure: @escaping @Sendable (@escaping @Sendable () -> Void) -> any Sendable = {
             MemoryPressureObserver(onPressure: $0)
         },
         folderPageSize: Int = 512,
@@ -284,12 +289,14 @@ struct AppEnvironment: Sendable {
                 store: database,
                 mountResolver: mountResolver
             ),
+            thumbnailDecoding: ThumbnailDecoding(decoder: thumbnailDecoder),
             largePhotos: largePhotos,
             // `weak`, because macOS lets go of this closure some time after the
             // observer is gone. The catalog would stay open until then.
             memoryPressureObserver: observeMemoryPressure { [weak largePhotos] in
                 Task { await largePhotos?.freeMemory() }
             },
+            observeMemoryPressure: observeMemoryPressure,
             catalogBackups: backsUpCatalog
                 ? CatalogBackups(
                     store: database,

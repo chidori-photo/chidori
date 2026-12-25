@@ -97,8 +97,12 @@ struct LargeFolder {
         names: [String],
         decoderGate: AppTestGate? = nil,
         thumbnailGenerator: any ThumbnailGenerator = NumberedThumbnailGenerator(),
+        thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
+        maxDecodes: Int = 4,
+        memoryPressure: FakeMemoryPressure = FakeMemoryPressure(),
         loadedItemLimit: Int = 5_000,
-        thumbnailLimit: Int = 4_096
+        thumbnailLimit: Int = 4_096,
+        thumbnailByteLimit: Int64 = 1 << 30
     ) async throws {
         directory = try makeTemporaryDirectory()
         fileSystem = FakeFileSystem([Self.photosPath: names.map { Self.file($0) }, travelPath: []])
@@ -150,7 +154,9 @@ struct LargeFolder {
             indexer: base.indexer,
             thumbnailService: base.thumbnailService,
             thumbnailRequestBuilder: base.thumbnailRequestBuilder,
-            largePhotos: base.largePhotos
+            thumbnailDecoding: ThumbnailDecoding(decoder: thumbnailDecoder, maxDecodes: maxDecodes),
+            largePhotos: base.largePhotos,
+            observeMemoryPressure: memoryPressure.observe
         )
         self.probe = probe
         self.pageProbe = pageProbe
@@ -158,6 +164,7 @@ struct LargeFolder {
         model = AppModel(
             openEnvironment: { environment },
             pollInterval: .milliseconds(5),
+            thumbnailMemoryByteLimit: thumbnailByteLimit,
             thumbnailMemoryCountLimit: thumbnailLimit,
             loadedItemLimit: loadedItemLimit
         )
@@ -213,9 +220,10 @@ struct LargeFolder {
         items.first { $0.id == id }
     }
 
+    /// The pixels of a photo's thumbnail.
     func thumbnail(of id: Int64) -> Data? {
-        if case .loaded(let data)? = model.thumbnailStates[id] {
-            return data
+        if case .loaded(let thumbnail)? = model.thumbnailStates[id] {
+            return thumbnail.photo.pixels
         }
         return nil
     }
