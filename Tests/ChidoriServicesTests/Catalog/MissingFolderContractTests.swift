@@ -321,3 +321,104 @@ func missingFoldersCannotBeChosenForIndexing(kind: CatalogKind) throws {
     }
     #expect(known == [library.root.id])
 }
+
+/// What someone could try to save as present inside a missing folder.
+private enum PresentThing: CaseIterable {
+    case newFolder, newFolderOfAJob, returnedFolder, returnedFolderOfAJob, respelledFolder
+    case newPhoto, returnedPhoto, changedPhoto
+    case adoptedPhoto, photoAdoptedOverANewItem, photoAdoptedAlone
+}
+
+/// The missing folder `Trip` with a subfolder and two photos, one of them not compared yet,
+/// and next to it a missing photo with a label and a present one.
+private struct LibraryWithMissingFolder {
+    let library: Library
+    let trip, day: Int64
+    let provisional, moved: MediaItem
+
+    init(_ kind: CatalogKind) throws {
+        library = try Library(kind)
+        let catalog = library.catalog
+        let rootID = library.root.id
+        trip = try library.add("Library/Trip", .indexed)
+        day = try library.add("Library/Trip/Day", in: trip, .indexed)
+        let new = try library.draft("new.jpg", in: trip, number: 2)
+        try catalog.upsertMediaItems([
+            library.draft("a.jpg", in: trip, number: 1),
+            MediaItemDraft(
+                volumeID: new.volumeID, folderID: trip, kind: .photo, path: new.path, metadata: new.metadata,
+                fileSize: new.fileSize, modifiedAt: new.modifiedAt, dateAdded: new.dateAdded, isProvisional: true
+            ),
+            library.draft("moved.jpg", in: rootID, number: 3),
+            library.draft("here.jpg", in: rootID, number: 4),
+        ])
+        provisional = try #require(try library.items(in: trip).first(where: \.isProvisional))
+        moved = try #require(try library.items(in: rootID).first { $0.displayName == "moved.jpg" })
+        _ = try catalog.setMediaItemColorLabels(ids: [moved.id], label: .red)
+        try catalog.markMediaItemsMissing(ids: [moved.id])
+        _ = try catalog.markFolderMissing(folderID: trip)
+    }
+
+    /// Everything in the catalog, with names in their exact spelling.
+    func state() throws -> [String] {
+        let folders = try library.catalog.folders()
+        return folders.map { "\($0) \($0.path.displayPath)" }
+            + (try folders.flatMap { try library.items(in: $0.id) }.map { "\($0) \($0.path.displayPath)" })
+    }
+
+    /// Each batch begins with something that could be saved alone.
+    func save(_ thing: PresentThing) throws {
+        let catalog = library.catalog
+        func upsert(_ path: String, otherName: String? = nil, _ state: IndexState) throws {
+            _ = try catalog.upsertFolder(
+                volumeID: library.root.volumeID, parentID: trip, path: RelativePath(path),
+                otherName: otherName, indexState: state
+            )
+        }
+        func upsert(_ draft: MediaItemDraft) throws {
+            try catalog.upsertMediaItems([library.draft("first.jpg", in: library.root.id, number: 8), draft])
+        }
+        func adopt(as name: String, removing provisionalID: Int64?) throws {
+            let here = try #require(try library.items(in: library.root.id).first { $0.displayName == "here.jpg" })
+            _ = try catalog.applyRenameMoveAdoptions(markingMissingIDs: [here.id], adoptions: [
+                RenameMoveAdoption(item: here.copy(path: RelativePath("Library/renamed.jpg"))),
+                RenameMoveAdoption(item: movedItem(as: name), removeProvisionalID: provisionalID),
+            ])
+        }
+        switch thing {
+        case .newFolder: try upsert("Library/Trip/New", .notIndexed)
+        case .newFolderOfAJob: try upsert("Library/Trip/New", .indexing)
+        case .returnedFolder: try upsert("Library/Trip/Day", .notIndexed)
+        case .returnedFolderOfAJob: try upsert("Library/Trip/Day", .indexing)
+        case .respelledFolder: try upsert("Library/Trip/DAY", otherName: "Day", .notIndexed)
+        case .newPhoto: try upsert(library.draft("b.jpg", in: trip, number: 9))
+        case .returnedPhoto: try upsert(library.draft("a.jpg", in: trip, number: 9))
+        case .changedPhoto: try upsert(library.draft("a.jpg", in: trip, size: 200, number: 9))
+        case .adoptedPhoto: try adopt(as: "b.jpg", removing: nil)
+        case .photoAdoptedOverANewItem: try adopt(as: "new.jpg", removing: provisional.id)
+        case .photoAdoptedAlone: _ = try catalog.adoptMissingMediaItem(movedItem(as: "b.jpg"))
+        }
+    }
+
+    private func movedItem(as name: String) throws -> MediaItem {
+        try MediaItem(
+            id: moved.id, volumeID: moved.volumeID, folderID: trip, kind: moved.kind,
+            path: RelativePath("Library/Trip/" + name), metadata: moved.metadata, fileSize: moved.fileSize,
+            modifiedAt: moved.modifiedAt, dateAdded: moved.dateAdded, contentFingerprint: nil
+        )
+    }
+}
+
+@Test(arguments: CatalogKind.allCases, PresentThing.allCases)
+private func nothingIsSavedAsPresentInsideAMissingFolder(kind: CatalogKind, thing: PresentThing) throws {
+    let test = try LibraryWithMissingFolder(kind)
+    let before = try test.state()
+
+    #expect(throws: CatalogError.folderMissing(test.trip)) { try test.save(thing) }
+    #expect(try test.state() == before)
+
+    // The folder has to be found again first.
+    _ = try test.library.find(test.trip, .notIndexed)
+    #expect(throws: Never.self) { try test.save(thing) }
+    #expect(try test.state() != before)
+}

@@ -2,7 +2,7 @@
 import Foundation
 import GRDB
 import Testing
-import ChidoriDomain
+@testable import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -49,6 +49,26 @@ func readingAPopulationOnlyReadsItsIndex(grouping: ShuffleGrouping?) throws {
         try queryPlan(db, CatalogDatabase.folderLinksSQL, arguments: [1, true])
     }
     #expect(plan.allSatisfy(isFolderStep), "\(plan)")
+}
+
+/// Nothing saves a photo as present in a missing folder anymore, so this puts it there with
+/// SQL. Even then, a shuffle must not show it.
+@Test(arguments: [nil] + ShuffleGrouping.allCases.map(Optional.some))
+func aPhotoInAMissingFolderIsNeverShuffled(grouping: ShuffleGrouping?) throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try db.execute(sql: presentInsideMissingFolders)
+    }
+    let configuration = grouping.map { ShuffleConfiguration.stratified(by: $0) } ?? .uniform
+
+    let input = try database.shuffleInput(
+        of: Population(folderID: 3), for: configuration, checkCancellation: {}
+    ).input
+
+    #expect(input.itemIDs.isEmpty)
+    #expect(input.missingItemIDs.sorted() == [11, 12, 13])
 }
 
 @Test(arguments: [

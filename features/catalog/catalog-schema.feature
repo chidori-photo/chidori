@@ -107,6 +107,28 @@ Feature: Catalog schema
     And everything else is unchanged
 
   @persistence
+  Scenario: An update marks everything inside a missing folder as missing
+    Given a catalog of release 0.1.9 with photos and folders that look present inside a missing folder
+    When I open it with this version of chidori
+    Then all of them are missing, at every level
+    And they keep their color labels and keywords
+    And everything outside the folder is unchanged
+    And an unfinished index job can go on
+
+  @services
+  Scenario Outline: A scheduled rescan works after such an update
+    Given a catalog of release 0.1.9 with photos and folders that look present inside a missing folder
+    And the folder <is> on the NAS
+    When I open it with this version of chidori
+    And a scheduled rescan runs
+    Then the photos inside the folder are <result>, with their color labels and keywords
+
+    Examples:
+      | is         | result      |
+      | is back    | there again |
+      | isn't back | missing     |
+
+  @persistence
   Scenario: An update that is cut short leaves my catalog as it was
     Given a catalog of the release before
     When chidori crashes or fails while it updates the catalog

@@ -573,9 +573,8 @@ extension CatalogDatabase {
     /// index job passes `.indexing`, and then also indexes a folder that came
     /// back or is `notIndexed`, unless it failed. Otherwise this inserts a new
     /// child with `indexState`, which is chosen if its parent is. Parent
-    /// existence, same-volume membership and direct child path shape are
-    /// validated before inserting or before giving an existing folder and
-    /// everything below it a new spelling.
+    /// existence, same-volume membership, direct child path shape and that the
+    /// parent isn't missing are validated before anything is saved.
     public func upsertFolder(
         volumeID: Int64,
         parentID: Int64?,
@@ -678,11 +677,12 @@ extension CatalogDatabase {
             guard existing.parentID == parentID else {
                 throw CatalogError.invalidFolder
             }
+            let isRespelled = !existing.path.hasSameDisplaySpelling(as: path)
+            // Only the root folder is in no other one, and it can't be respelled.
+            if parentID != nil || isRespelled {
+                try requireParent(db, id: parentID, of: path, volumeID: volumeID)
+            }
             if !existing.isListed(as: path, otherName: otherName) {
-                let isRespelled = !existing.path.hasSameDisplaySpelling(as: path)
-                if isRespelled {
-                    try requireParent(db, id: parentID, of: path, volumeID: volumeID)
-                }
                 try existing.updateNames(path: path, otherName: otherName)
                 try saveFolderNames(db, existing, isRespelled: isRespelled)
             }
@@ -730,8 +730,9 @@ extension CatalogDatabase {
         )
     }
 
-    /// Returns the folder `id`, or throws unless it exists on the volume and
-    /// `path` is directly inside it, in the spelling the catalog has for it.
+    /// Returns the folder `id`, or throws unless it exists on the volume, isn't
+    /// missing, and `path` is directly inside it, in the spelling the catalog has
+    /// for it.
     @discardableResult
     private static func requireParent(
         _ db: Database,
@@ -754,6 +755,7 @@ extension CatalogDatabase {
               path.isDirectChild(of: parent.path) else {
             throw CatalogError.invalidFolder
         }
+        try parent.checkContentsCanBePresent()
         return parent
     }
 }
