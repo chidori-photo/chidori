@@ -176,7 +176,9 @@ extension AppModel {
     /// has it all the time.
     var canBackUpCatalog: Bool {
         let hasPlace = catalogBackupStatus?.hasPlace ?? hadBackupPlaceAtLaunch
-        return hasPlace && !isBackingUpCatalog && hasLibrary
+        // A backup of a damaged catalog fails.
+        let isDamaged = catalogBackupStatus?.isCatalogDamaged == true
+        return hasPlace && !isDamaged && !isBackingUpCatalog && hasLibrary
     }
 
     /// Back Up Now in the Library menu. Like the button in the settings, it lets VoiceOver

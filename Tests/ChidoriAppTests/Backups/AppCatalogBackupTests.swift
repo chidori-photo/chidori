@@ -644,6 +644,7 @@ private func isBackUpNowInMenuEnabled(_ model: AppModel) throws -> Bool {
         (CatalogBackupStatus(folder: nil), false, true, false),
         (folder, true, true, false),
         (folder, false, false, false),
+        (CatalogBackupStatus(folder: PreviewFixtures.backupFolder, isCatalogDamaged: true), false, true, false),
         (nil, false, true, false),
     ]
     for (index, given) in cases.enumerated() {

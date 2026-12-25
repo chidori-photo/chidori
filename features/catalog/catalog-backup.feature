@@ -158,6 +158,7 @@ Feature: Catalog backups
       | there is neither a backup folder nor a copy in iCloud Drive    | gray      |
       | a backup is being made                                         | gray      |
       | there is no library yet                                        | gray      |
+      | the catalog is damaged                                         | gray      |
       | this is a development build                                    | gray      |
 
   @ui
