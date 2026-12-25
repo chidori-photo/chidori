@@ -29,47 +29,19 @@ struct SelectionMenuItems: View {
         }
         .keyboardShortcut("d", modifiers: .command)
         .disabled(model.selection.isEmpty)
-        Button("Select Only the Active Photo") {
+        Button("Select Only Active Photo") {
             model.selectItem(model.selectedItemID)
         }
         .keyboardShortcut("d", modifiers: [.command, .shift])
         .disabled(model.selection.count < 2)
-        // The others are never disabled. A menu takes its keys even then, so they
-        // couldn't be typed into a text field.
-        Button("Deselect the Active Photo") {
+        // Never disabled. A menu takes its keys even then, so a slash couldn't be typed
+        // into a text field.
+        Button("Deselect Active Photo") {
             Self.ifForPhotos {
                 model.selectedItemID.map(model.toggleItem)
             }
         }
         .keyboardShortcut("/", modifiers: [])
-        Divider()
-        Button("Previous Photo") {
-            step(forward: false)
-        }
-        .keyboardShortcut(.leftArrow, modifiers: [])
-        Button("Next Photo") {
-            step(forward: true)
-        }
-        .keyboardShortcut(.rightArrow, modifiers: [])
-        Button("First Photo") {
-            Self.ifForPhotos { model.selectFirstItem() }
-        }
-        .keyboardShortcut(.home, modifiers: [])
-        Button("Last Photo") {
-            Self.ifForPhotos { model.selectLastItem() }
-        }
-        .keyboardShortcut(.end, modifiers: [])
-    }
-
-    private func step(forward: Bool) {
-        Self.ifForPhotos {
-            // The grid scrolls no further than it has to if it moves by itself.
-            if model.loupe == nil, let grid = NSApp.currentEvent?.window?.firstResponder as? ThumbnailCollectionView {
-                forward ? grid.moveRight(nil) : grid.moveLeft(nil)
-            } else {
-                model.stepToPhoto(forward: forward)
-            }
-        }
     }
 
     /// Runs the action, unless its key was pressed while something other than the

@@ -625,6 +625,110 @@ private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
 }
 
 #if DEBUG
+@MainActor
+private func isBackUpNowInMenuEnabled(_ model: AppModel) throws -> Bool {
+    let menu = NSHostingMenu(rootView: LibraryMenuItems(model: model))
+    menu.update()
+    return try #require(menu.items.first { $0.title == "Back Up Now" }).isEnabled
+}
+
+/// The settings show their button only with somewhere to back up. The menu's item is always
+/// there, and gray instead.
+@MainActor
+@Test func theMenuBacksUpExactlyWhenTheSettingsDo() throws {
+    let folder = CatalogBackupStatus(folder: PreviewFixtures.backupFolder)
+    let iCloud = CatalogBackupStatus(folder: nil, iCloud: ICloudCopyStatus(isOn: true))
+    let cases: [(status: CatalogBackupStatus?, isRunning: Bool, hasLibrary: Bool, isAvailable: Bool)] = [
+        (folder, false, true, true),
+        (iCloud, false, true, true),
+        (CatalogBackupStatus(folder: nil), false, true, false),
+        (folder, true, true, false),
+        (folder, false, false, false),
+        (CatalogBackupStatus(folder: PreviewFixtures.backupFolder, isCatalogDamaged: true), false, true, false),
+        (nil, false, true, false),
+    ]
+    for (index, given) in cases.enumerated() {
+        let model = PreviewFixtures.makeModel()
+        model.catalogBackupStatus = given.status
+        model.isBackingUpCatalog = given.isRunning
+        if !given.hasLibrary {
+            model.libraryState = .noRootFolder
+        }
+        let settings = OffscreenWindow(BackupSettings(model: model))
+        defer { settings.close() }
+        #expect((settings.isButtonEnabled("Back Up Now") ?? false) == given.isAvailable, "settings, case \(index)")
+        #expect(try isBackUpNowInMenuEnabled(model) == given.isAvailable, "menu, case \(index)")
+    }
+}
+
+/// The window reads the state of the backups only after a while, or when the settings open.
+@MainActor
+@Test(arguments: [true, false])
+func theMenuKnowsRightAfterLaunchWhetherThereIsABackupFolder(hasFolder: Bool) async throws {
+    let app = try BackupApp(hasFolder: hasFolder)
+    defer { app.remove() }
+    await app.model.start()
+    #expect(app.model.catalogBackupStatus == nil)
+    #expect(try isBackUpNowInMenuEnabled(app.model) == hasFolder)
+}
+
+extension WindowTests {
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    func backUpNowInTheMenuMakesABackupAndSaysSo(isOverdue: Bool) async throws {
+        let backups = try BackupApp()
+        defer { backups.remove() }
+        if isOverdue {
+            backups.settings.saveHistory(CatalogBackupHistory(lastBackup: Date(timeIntervalSince1970: 1_799_000_000)))
+        }
+        // Without the daily backup, which would come in between.
+        let model = AppModel(
+            openEnvironment: backups.model.openEnvironment, scheduledRescansEnabled: false,
+            catalogBackupLaunchDelay: .seconds(86_400)
+        )
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let app = await HostedApp(model)
+        defer { app.close() }
+        await waitUntil { model.isCatalogOpen }
+        _ = await announcements.said(in: app)
+
+        func backUp() async throws -> [String] {
+            let menu = NSHostingMenu(rootView: LibraryMenuItems(model: model))
+            menu.update()
+            let item = try #require(menu.items.first { $0.title == "Back Up Now" })
+            try #require(item.isEnabled)
+            #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
+            var said: [String] = []
+            await waitUntil {
+                said += announcements.said()
+                return !said.isEmpty
+            }
+            return await said + announcements.said(in: app)
+        }
+        if isOverdue {
+            // Then the message is about the last backup, with the same reason in other words.
+            backups.files.setFailure(.nasFull)
+            let said = try await backUp()
+            let notice = try #require(model.catalogBackupNotice)
+            #expect(notice.hasPrefix("The last backup of your catalog is from "))
+            #expect(notice.contains("There isn't enough space on the NAS."))
+            #expect(said == [notice])
+            return
+        }
+        #expect(try await backUp() == ["The catalog is backed up."])
+        #expect(backups.backupCount() == 1)
+
+        // The window also says the message above the photos when it comes. The second time
+        // it is there already, and only the result says that nothing changed.
+        backups.files.setFailure(.nasFull)
+        let failure = "The catalog couldn't be backed up. There isn't enough space on the NAS. Free some space, then try again."
+        for _ in 1...2 {
+            #expect(try await backUp() == [failure])
+            #expect(model.catalogBackupNotice == failure)
+        }
+    }
+}
+
 /// Both windows also offer the picker once, by the name that is on the button, so
 /// that "Click Choose Backup Folder" works with Voice Control.
 @MainActor

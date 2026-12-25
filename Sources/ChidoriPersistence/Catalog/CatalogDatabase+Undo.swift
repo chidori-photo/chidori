@@ -22,31 +22,14 @@ extension CatalogDatabase {
 
     private func undo(_ db: Database, _ change: ColorLabelChange) throws -> UndoneChange {
         let matches = matches.withLock { $0 }
-        let photos = try Self.photosWithSameFile(db, change.photos).same
-        var leftOutCount = change.photos.count - photos.count
-        let read = try db.makeStatement(sql: "SELECT color_label FROM media_items WHERE id = ?")
+        let answer = UndoRule(items: try Self.itemsNow(db, change.photos), matches: matches).undo(change)
         let write = try db.makeStatement(sql: "UPDATE media_items SET color_label = ? WHERE id = ?")
-        let restored: [ColorLabelChange.Photo] = try photos.compactMap { photo in
-            let now = try String.fetchOne(read, arguments: [photo.itemID]).map { stored in
-                guard let label = Label(rawValue: stored) else { throw CatalogError.invalidStoredData }
-                return label
-            }
-            guard now != photo.before else { return nil }
-            // Another label, or the same one once more, is from a match. The user gave it to
-            // the other item, which this change had nothing to do with.
-            guard now == photo.after, !matches.broughtLabel(toItem: photo.itemID, after: change.matchCount) else {
-                leftOutCount += 1
-                return nil
-            }
-            try write.execute(arguments: [photo.before?.rawValue, photo.itemID])
-            return .init(
-                itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt,
-                before: photo.after, after: photo.before
-            )
+        for photo in answer.restored {
+            try write.execute(arguments: [photo.after?.rawValue, photo.itemID])
         }
         return UndoneChange(
-            change: .colorLabels(ColorLabelChange(photos: restored, matchCount: matches.count)),
-            leftOutCount: leftOutCount
+            change: .colorLabels(ColorLabelChange(photos: answer.restored, matchCount: matches.count)),
+            leftOutCount: answer.leftOut.count
         )
     }
 
@@ -75,37 +58,20 @@ extension CatalogDatabase {
         var existing = Set(try Int64.fetchAll(db, sql: "SELECT id FROM keywords"))
         // First, so that the photos can get them back.
         let restored = try Self.restoreKeywords(db, change.deletedKeywords, existing: &existing)
-        var (photos, others) = try Self.photosWithSameFile(db, change.photos)
-        var leftOutCount = change.photos.count - photos.count
-        var leftOutOtherCount = others.count - photos.count { others.contains($0.itemID) }
-        func isLeftOut(_ keywordID: Int64, _ photo: KeywordChange.Photo) -> Bool {
-            switch change.kind {
-            // The user also gave it to the item that a match removed, so it stays.
-            case .added: matches.broughtKeyword(keywordID, toItem: photo.itemID, after: change.matchCount)
-            case .removed: !existing.contains(keywordID)
-            }
-        }
-        photos = photos.map { photo in
-            guard photo.keywordIDs.contains(where: { isLeftOut($0, photo) }) else { return photo }
-            leftOutCount += 1
-            if others.contains(photo.itemID) { leftOutOtherCount += 1 }
-            return KeywordChange.Photo(
-                itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt,
-                keywordIDs: photo.keywordIDs.filter { !isLeftOut($0, photo) }
-            )
-        }
+        let items = try Self.itemsNow(db, change.photos)
+        let answer = UndoRule(items: items, matches: matches).undo(change, existing: existing)
         let kind: KeywordChange.Kind = change.kind == .added ? .removed : .added
-        let changed = try Self.changeLinks(db, kind, photos)
+        let changed = try Self.changeLinks(db, kind, answer.restored)
         // Before the new keywords are deleted, because one can be what they were moved into.
         let (moves, notMoved) = try Self.moveBack(db, change.moves)
         let deleted = try Self.deleteUnusedKeywords(db, change.newKeywords.filter { existing.contains($0.id) })
         return UndoneChange(
             change: .keywords(KeywordChange(
                 kind, photos: changed, newKeywords: restored, deletedKeywords: deleted, moves: moves,
-                matchCount: matches.count, otherCount: changed.count { others.contains($0.itemID) }
+                matchCount: matches.count, otherCount: changed.count { items[$0.itemID]?.canGetKeywords == false }
             )),
-            leftOutCount: leftOutCount,
-            leftOutOtherCount: leftOutOtherCount,
+            leftOutCount: answer.leftOut.count,
+            leftOutOtherCount: answer.leftOutOtherCount,
             newNames: zip(change.deletedKeywords, restored).filter { $0.name != $1.name }.map {
                 KeywordRename(keywordID: $0.id, before: $0.name, after: $1.name)
             },
@@ -174,18 +140,27 @@ extension CatalogDatabase {
         }.reversed()
     }
 
-    /// Leaves out those that are gone from the catalog or have another file by now. `others` are
-    /// the IDs of all that can't get keywords, with those that have another file.
-    private static func photosWithSameFile<Photo: ChangedPhoto>(
-        _ db: Database, _ photos: [Photo]
-    ) throws -> (same: [Photo], others: Set<Int64>) {
-        let statement = try db.makeStatement(sql: "SELECT file_size, modified_at, kind FROM media_items WHERE id = ?")
-        var others: Set<Int64> = []
-        let same = try photos.filter { photo in
-            guard let row = try Row.fetchOne(statement, arguments: [photo.itemID]) else { return false }
-            if MediaKind(rawValue: row[2])?.canGetKeywords == false { others.insert(photo.itemID) }
-            return photo.hasSameFile(size: row[0], modifiedAt: row[1])
+    /// What `UndoRule` asks about the items of these photos, read with one query for all of
+    /// them. Those that are gone from the catalog aren't there.
+    private static func itemsNow(_ db: Database, _ photos: [some ChangedPhoto]) throws -> [Int64: UndoRule.Item] {
+        var items = [Int64: UndoRule.Item](minimumCapacity: photos.count)
+        let rows = try Row.fetchCursor(db, sql: itemsNowSQL, arguments: [try json(photos.map(\.itemID))])
+        while let row = try rows.next() {
+            let label = try (row[3] as String?).map { stored in
+                guard let label = Label(rawValue: stored) else { throw CatalogError.invalidStoredData }
+                return label
+            }
+            items[row[0]] = UndoRule.Item(
+                fileSize: row[1], modifiedAt: row[2], colorLabel: label,
+                canGetKeywords: MediaKind(rawValue: row[4])?.canGetKeywords != false
+            )
         }
-        return (same, others)
+        return items
     }
+
+    /// Goes through the IDs in a JSON array and looks up the item of each.
+    static let itemsNowSQL = """
+        SELECT items.id, items.file_size, items.modified_at, items.color_label, items.kind
+        FROM json_each(?) AS changed CROSS JOIN media_items AS items ON items.id = changed.value
+        """
 }

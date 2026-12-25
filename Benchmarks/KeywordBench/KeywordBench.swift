@@ -104,7 +104,7 @@ private func measureUndo(
     func undo(_ action: String, _ change: () throws -> AnnotationChange) throws {
         var made: AnnotationChange?
         try measure("Undo \(action), \(name)", before: { made = try change() }) {
-            guard let change = made, try catalog.undo(change).change.photoCount == selectionSize
+            guard let change = made, try catalog.undo(change).change.photoCount == shown.count
             else { throw WrongResult() }
         }
     }
@@ -306,6 +306,11 @@ struct KeywordBench {
                 guard try !keywords.counts(ofSelection: ids).onAll.isEmpty else { throw WrongResult() }
             }
         }
+        // As many as can get a keyword at once.
+        let many = try catalog.mediaItems(ids: (1...100_000).map { $0 * 9 })
+        let new = try keywords.add([choice], to: many)
+        guard many.count == 100_000, let id = new.photos.first?.keywordIDs.first else { throw WrongResult() }
+        try measureUndo(catalog, keywordID: id, many, "100000 all over the library")
         try measure("Load all \(keywordCount) keywords") { _ = try keywords.all() }
         let tree = try keywords.all()
         try measure("Suggest keywords for one letter") { _ = tree.suggestions(for: "k") }
