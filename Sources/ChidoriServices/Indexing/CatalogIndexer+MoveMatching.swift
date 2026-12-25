@@ -236,6 +236,12 @@ extension CatalogIndexer {
     /// provisional itself. If another provisional item has the same one, that may be
     /// its new place, and it is looked up as well.
     ///
+    /// Another photo may be in the place of one that is looked up. It is new there, so
+    /// everything like it is looked up as well, and so on. Otherwise, matching would take it
+    /// for a photo it has never seen, or for a missing copy, although it was only moved
+    /// (issue #479). This ends, because a place leads further only once, unless its photo is
+    /// replaced again meanwhile.
+    ///
     /// Returns the sizes for which that was done. Sizes for which it can't be decided are
     /// blocked, and so are those with a new item that has no fingerprint yet. It could get
     /// one before its size is matched (`readFingerprints`), and nothing like it was looked up.
@@ -253,36 +259,76 @@ extension CatalogIndexer {
             lastSize = size
             sizes.toMatch.insert(size)
             sizes.itemCounts[size] = try store.countOfItemsToMatch(fileSize: size)
-            var lastID: Int64? = 0
-            while let afterID = lastID {
-                let page = try await items(ofSize: size, afterID: afterID, run: run)
-                lastID = page.count < batchSize ? nil : page.last?.id
-                if page.contains(where: { waitsForFingerprint($0, rescan) }) {
-                    sizes.blocked.insert(size)
-                }
-                let known = page.filter {
-                    !$0.isMissing && $0.contentFingerprint != nil && (!$0.isProvisional || $0.isAnnotated)
-                }
-                guard !known.isEmpty else {
-                    continue
-                }
-                let newItemCounts = try store.countsOfItemsToMatch(known.compactMap(\.contentFingerprint))
-                present += known.filter { item in
-                    let count = item.contentFingerprint.flatMap { newItemCounts[$0] } ?? 0
-                    // A provisional one is counted itself.
-                    return count > (item.isProvisional ? 1 : 0)
-                }
+            present += try await itemsToLookUp(ofSize: size, run: run, rescan: rescan, sizes: &sizes)
+        }
+        while !present.isEmpty {
+            let found = try await lookUp(
+                present, connection: connection, run: run, rescan: &rescan, sizes: &sizes
+            )
+            present = []
+            // This includes items that were looked up before. They may have moved since.
+            for size in Set(found.map(\.fileSize)).sorted() {
+                present += try await itemsToLookUp(ofSize: size, run: run, rescan: rescan, sizes: &sizes)
+                    .filter { $0.contentFingerprint.map(found.contains) ?? false }
             }
         }
+        return sizes
+    }
+
+    /// Returns the items of a size that count as present and have the same fingerprint as
+    /// a new one. Blocks the size if a new item has no fingerprint yet.
+    private func itemsToLookUp(
+        ofSize size: Int64,
+        run: RunToken,
+        rescan: ScheduledRescan,
+        sizes: inout MatchingSizes
+    ) async throws -> [MediaItem] {
+        var present: [MediaItem] = []
+        var lastID: Int64? = 0
+        while let afterID = lastID {
+            let page = try await items(ofSize: size, afterID: afterID, run: run)
+            lastID = page.count < batchSize ? nil : page.last?.id
+            if page.contains(where: { waitsForFingerprint($0, rescan) }) {
+                sizes.blocked.insert(size)
+            }
+            let known = page.filter {
+                !$0.isMissing && $0.contentFingerprint != nil && (!$0.isProvisional || $0.isAnnotated)
+            }
+            guard !known.isEmpty else {
+                continue
+            }
+            let newItemCounts = try store.countsOfItemsToMatch(known.compactMap(\.contentFingerprint))
+            present += known.filter { item in
+                let count = item.contentFingerprint.flatMap { newItemCounts[$0] } ?? 0
+                // A provisional one is counted itself.
+                return count > (item.isProvisional ? 1 : 0)
+            }
+        }
+        return present
+    }
+
+    /// Looks up these items on the NAS and saves what changed. Returns the fingerprints of
+    /// other files that are in their places now.
+    private func lookUp(
+        _ present: [MediaItem],
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan,
+        sizes: inout MatchingSizes
+    ) async throws -> Set<ContentFingerprint> {
+        var found: Set<ContentFingerprint> = []
         var goneItems: [MediaItem] = []
         for item in present {
             try checkCanContinue(run)
             switch try await probePresentItem(item, connection: connection, run: run, sizes: &sizes) {
             case .unchanged: break
-            case .changed(let newSize):
+            case .changed(let newSize, let fingerprint):
                 rescan.changes.itemFolderIDs.insert(item.folderID)
                 // The other file that is there now may be a missing photo.
                 sizes.toMatch.insert(newSize)
+                if let fingerprint {
+                    found.insert(fingerprint)
+                }
             case .gone: goneItems.append(item)
             case .unknown: sizes.blocked.insert(item.fileSize)
             }
@@ -309,14 +355,15 @@ extension CatalogIndexer {
                 sizes.blocked.insert(item.fileSize)
             }
         }
-        return sizes
+        return found
     }
 
     private enum PresentItemLookup {
         case unchanged
         case gone
-        /// Another file is there, which has this size.
-        case changed(fileSize: Int64)
+        /// Another file is there, which has this size. The fingerprint is nil if it
+        /// couldn't be read.
+        case changed(fileSize: Int64, fingerprint: ContentFingerprint?)
         case unknown
     }
 
@@ -365,7 +412,7 @@ extension CatalogIndexer {
             try countingChanges(of: [item.fileSize, listed.fileSize], in: &sizes) {
                 try currentWriter(for: run).upsertMediaItems([draft])
             }
-            return .changed(fileSize: listed.fileSize)
+            return .changed(fileSize: listed.fileSize, fingerprint: reading.fingerprint)
         } catch FileSystemError.unavailable {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
         } catch where error is FileSystemError || error is NASReadError {
