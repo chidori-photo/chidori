@@ -517,6 +517,25 @@ func theTwinsOfADeletedPhotoAreReadByOneCheckOnly(isNoticedBefore: Bool) async t
     }
 }
 
+/// The photo leaves after its folder was listed, so only matching notices that, at the very end.
+/// Two copies are new, so nobody knows which one it is.
+@Test func aPhotoThatLeavesAtTheEndOfACheckIsFollowedByTheNextOne() async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    let library = twins.library
+    for name in ["1", "2"] { library.nas.addTwin("Library/One/\(name).jpg", "a") }
+    library.nas.setAfterListing { [nas = library.nas, place = twins.path("a")] path in
+        if path == "Library/a" { nas.remove(place) }
+    }
+    try await library.rescanAll()
+    library.nas.setAfterListing(nil)
+    try #require(try library.missingPaths() == [twins.path("a")])
+
+    twins.recordReads()
+    library.clock.advance(by: 1_000)
+    try await library.rescanAll()
+    #expect(twins.reads.takeAll().contains(twins.path("b")))
+}
+
 /// The first part of the check ends at its limit, before it reaches the twin. After quitting,
 /// chidori has to know that it isn't done.
 @Test func aCheckThatEndsAtItsLimitStillLeavesTheTwinsToTheNextOne() async throws {

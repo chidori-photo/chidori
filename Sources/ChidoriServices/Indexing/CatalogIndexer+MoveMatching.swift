@@ -446,14 +446,15 @@ extension CatalogIndexer {
         }
     }
 
-    /// Returns which of these new items with a label or keywords have a twin, and a copy that
-    /// seems to be there, too. One of the two may have taken the photo of the other
-    /// (`readCopies`), and they may have changed places again since.
+    /// Returns which of these new items with a label or keywords have a copy with the same time
+    /// that seems to be there, too. One of the two may have taken the photo of the other
+    /// (`readCopies`), and they may have changed places again since. If the other one couldn't
+    /// be read, the catalog has the same photo in both places and knows of no other.
     private func idsWithPresentCopies(_ new: [MediaItem]) throws -> Set<Int64> {
         guard !new.isEmpty else {
             return []
         }
-        let twinIDs = try store.itemIDsWithTwins(among: new.map(\.id), includingCopies: false)
+        let twinIDs = try store.itemIDsWithTwins(among: new.map(\.id), includingCopies: true)
         var ids: Set<Int64> = []
         for item in new where twinIDs.contains(item.id) {
             guard let fingerprint = item.contentFingerprint else { continue }

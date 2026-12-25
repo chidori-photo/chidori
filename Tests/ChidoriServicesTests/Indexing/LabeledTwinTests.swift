@@ -160,6 +160,47 @@ func whatIGiveJoinsWhatThePhotoInTheFileHad(mark: String) async throws {
 
 // MARK: - What is read
 
+/// Until the other one is read too, the catalog has the same photo in both places. If they
+/// change places again, that would hide it.
+@Test(arguments: [true, false])
+func theOtherPlaceIsReadToo(canBeRead: Bool) async throws {
+    let (twins, user) = try await swappedTwins()
+    let library = twins.library
+    if !canBeRead {
+        library.nas.setBeforeHash { [other = twins.path("b")] path in
+            if path == other { throw ContentHashingError.permissionDenied }
+        }
+    }
+    try await user.label(twins.path("a"), .red)
+    await user.read()
+    library.nas.setBeforeHash(nil)
+    #expect(try library.present(twins.path("a")).contentFingerprint == fingerprint("b", size: 200))
+    #expect(try library.present(twins.path("b")).contentFingerprint == fingerprint(canBeRead ? "a" : "b", size: 200))
+
+    twins.rearrange("ab ba")
+    for _ in 1...2 {
+        try await library.rescanAll()
+        #expect(try library.marks(ofPhoto: "a").isEmpty)
+        // If it couldn't be read, the photo there counts as an old one, and those get nothing
+        // from a missing item. The label stays with that, and never gets onto the other photo.
+        #expect(try library.marks(ofPhoto: "b") == (canBeRead ? ["red"] : []))
+        #expect(try library.marksOfMissingPhotos() == (canBeRead ? [] : ["red"]))
+    }
+}
+
+/// chidori quit before it looked at the photo, so the check does.
+@Test func aCheckReadsNoLabeledPhotoWithoutATwinAgain() async throws {
+    let twins = try await TwinLibrary("ab", labels: [:])
+    let library = twins.library
+    library.nas.addFile("Library/One/alone.jpg", size: 300, modified: 5_000, content: "d")
+    try await library.rescanAll()
+    twins.recordReads()
+    try library.label("Library/One/alone.jpg")
+    try await library.rescanAll()
+    #expect(twins.reads.takeAll().isEmpty)
+    #expect(try library.item("Library/One/alone.jpg").unreadChange == nil)
+}
+
 /// Only a photo with a twin is read once more when it gets something, and nothing is written
 /// about it if it is still the same.
 @Test func onlyAPhotoWithATwinIsReadOnceMore() async throws {
