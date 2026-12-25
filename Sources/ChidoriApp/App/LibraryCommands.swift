@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The Library menu: every indexing action, with keyboard shortcuts (#121), the
-/// color label of the selected folders, Reveal in Finder for one, and the details.
+/// color label of the selected folders, Reveal in Finder for one, the details and a backup.
 ///
 /// An item is enabled exactly when its button is, because both ask
 /// `AppModel.canPerform`. The buttons have no shortcuts of their own, or a key
@@ -63,5 +63,10 @@ struct LibraryMenuItems: View {
         }
         .keyboardShortcut(LibraryCommands.detailsShortcut)
         .disabled(!model.hasLibrary)
+        Divider()
+        Button("Back Up Now") {
+            Task { await model.backUpCatalogFromMenu() }
+        }
+        .disabled(!model.canBackUpCatalog)
     }
 }

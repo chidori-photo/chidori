@@ -173,6 +173,18 @@ Feature: The library window
       And a tooltip names a shortcut only if it does the same as the button
 
     @ui
+    Scenario: The View menu starts with what I use most
+      When I open the View menu
+      Then it starts with Grid and Loupe
+      And after them come the items for going to another photo, those for which photos I see and how, those for the filter and those for the panels, with a line between these groups
+
+    @ui
+    Scenario: The Help menu
+      When I open the Help menu
+      Then I can search the menus there
+      And no item offers a help that chidori doesn't have
+
+    @ui
     Scenario: Larger and smaller thumbnails
       When I press Command and the key with the plus sign, without Shift
       Then the thumbnails get larger
