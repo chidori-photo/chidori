@@ -94,7 +94,7 @@ struct RecentKeywordRows: View {
                         .keywordRow(isHighlighted: false)
                     }
                     .buttonStyle(.plain)
-                    .disabled(!model.canChangePhotos)
+                    .disabled(!model.enablesPhotoChanges)
                     .accessibilityLabel("Add \(option.path)")
                     .help("Add \(option.path) (Option-\(index + 1))")
                 }

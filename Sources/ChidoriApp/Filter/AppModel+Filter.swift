@@ -145,7 +145,17 @@ extension AppModel {
     /// Otherwise the user could change a photo that is about to disappear, and mean the
     /// next one.
     var canChangePhotos: Bool {
-        !isLeavingFolder && !isUpdatingLabel && (runningChangeCount == 0 || !isFiltering)
+        !isLeavingFolder && !isChangeLocked
+    }
+
+    /// Whether the buttons that change keywords are enabled. They stay so for a moment while
+    /// another folder opens, although `canChangePhotos` refuses what they do.
+    var enablesPhotoChanges: Bool {
+        !hasLeftFolder && !isChangeLocked
+    }
+
+    private var isChangeLocked: Bool {
+        isUpdatingLabel || runningChangeCount > 0 && isFiltering
     }
 
     /// Every change to labels or keywords of photos ends with this, inside

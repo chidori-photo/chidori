@@ -136,10 +136,17 @@ extension AppModel {
         selectedFolderID != nil && folderContents != nil && openContents == nil
     }
 
+    /// Whether the progress has taken the place of the photos from before. Controls are
+    /// disabled only from then on. If they were as soon as `isLeavingFolder` is true, they
+    /// would flicker whenever a folder is ready at once.
+    var hasLeftFolder: Bool {
+        isLeavingFolder && orderProgress != nil
+    }
+
     /// What the window shows: the photos from before stay until the others are there, or
     /// until that takes longer than a moment. Only for showing something, see `openContents`.
     var shownContents: OpenFolderContents? {
-        selectedFolderID == nil || isLeavingFolder && orderProgress != nil ? nil : folderContents
+        selectedFolderID == nil || hasLeftFolder ? nil : folderContents
     }
 
     /// The folder to name: the one whose photos are in view, or else the one that opens.
