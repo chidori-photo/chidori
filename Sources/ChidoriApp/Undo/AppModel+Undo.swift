@@ -69,14 +69,15 @@ extension AppModel {
     ///
     /// While a change is running, the user means that one. If it fails or changes nothing,
     /// there is nothing to undo of it, and an older change that the user didn't mean stays.
-    /// Once a message has said so, the user can know that undo is about the older one.
+    /// That is so for each change that wasn't done when the user asked, not only the last:
+    /// several quick ⌘Z are for several of them.
     @discardableResult
     func takeBack(_ direction: UndoDirection) -> Task<Void, Never> {
         let (failures, emptyChanges) = (failedChangeCount, emptyChangeCount)
         return afterEarlierChanges {
             if $0.failedChangeCount != failures {
                 $0.report(UndoReport(text: UndoText.nothingDone(direction), isShown: true, isProblem: true))
-            } else if $0.undoState.isAfterEmptyChange, $0.emptyChangeCount != emptyChanges {
+            } else if $0.emptyChangeCount != emptyChanges {
                 $0.report(UndoReport(text: UndoText.nothingToTakeBack(direction), isShown: true, isProblem: true))
             } else {
                 await $0.takeBackNow(direction)

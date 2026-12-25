@@ -235,24 +235,34 @@ func aLabelThatChangedNothingSaysSoAndLeavesNothingToUndo(count: Int) async thro
     #expect(model.undoReport?.text == "Undid “Set Red Label” for 1 photo or video.")
 }
 
-/// ⌘Z is for the blue label, and not for the one before it that changed nothing.
+/// The second ⌘Z is for the red label that changes nothing. It must not reach the one before.
 @MainActor
-@Test func undoTakesBackAChangeThatCameAfterOneThatChangedNothing() async throws {
+@Test func undoBeforeAnEarlierChangeTurnsOutToChangeNothingUndoesNothing() async throws {
     let browser = try await ShuffledBrowser.opened()
     defer { browser.remove() }
     let model = browser.model
     let environment = browser.environment
-    let id = browser.shown[0]
-    model.selectItem(id)
+    let ids = Array(browser.shown.prefix(2))
+    // Undo shows no text for photos that are in view.
+    model.visibleItemIDsByView[UUID()] = { ids }
+    model.selectItem(ids[0])
     await model.setSelectedItemLabel(.red)
-    let photo = try browser.item(id)
-    for label in [ChidoriDomain.Label.red, .blue] {
+    let photos = try ids.map { try browser.item($0) }
+    for (photo, label) in zip(photos, [ChidoriDomain.Label.red, .blue]) {
         model.afterEarlierChanges {
             _ = try? await $0.changePhotos(using: environment) { try $0.setColorLabels([photo], label: label) }
         }
     }
+    let undos = [model.takeBack(.undo), model.takeBack(.undo)]
+    for undo in undos {
+        await undo.value
+    }
+    #expect(try browser.savedLabels(ids) == [.red, .blue])
+    #expect(model.undoReport?.text == "Nothing was undone, because the change before didn't change anything.")
+    #expect(model.undoReport?.isShown == true)
+    // From now on it is about the newest one again.
     await model.takeBack(.undo).value
-    #expect(try browser.savedLabels([id]) == [.red])
+    #expect(try browser.savedLabels(ids) == [.red, nil])
     #expect(model.undoMenu == UndoMenu(undo: "Set Red Label", redo: "Set Blue Label"))
 }
 

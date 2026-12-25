@@ -75,6 +75,15 @@ Feature: Undoing and redoing labels and keywords
     When I press ⌘Z again
     Then the label is undone
 
+  @ui
+  Scenario: Undo twice while a change that changes nothing isn't the last one
+    Given I gave a photo a red label
+    And then I gave it red again and another photo blue, and both changes are still running
+    When I press ⌘Z twice, and giving it red again turns out to change nothing
+    Then both photos keep their labels, and a message says why
+    When I press ⌘Z again
+    Then the blue label is undone
+
   @services
   Scenario: Only some of the selected photos changed
     Given two selected photos, one of which is green and has Rome
