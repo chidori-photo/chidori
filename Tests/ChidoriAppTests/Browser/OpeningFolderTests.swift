@@ -548,6 +548,28 @@ extension WindowTests {
         #expect(browser.pages.orderReadCount == reads + 1)
     }
 
+    /// Sorting reads the photos for the refresh, so it also does the rest of it.
+    @Test func aRefreshWhileSortingLetsThumbnailsThatFailedLoadAgain() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let gates = (sort: ReadGate(), refresh: ReadGate())
+        defer { [gates.sort, gates.refresh].forEach { $0.release() } }
+        browser.pages.afterNextItemIDsRead { gates.sort.pass() }
+        let sorting = Task { await model.setFolderSortOrder(.dateAdded) }
+        await waitUntil { gates.sort.didEnter }
+        model.thumbnailStates[browser.shown[0]] = .unavailable
+        browser.pages.afterNextItemIDsRead { gates.refresh.pass() }
+        let refresh = Task { _ = await model.loadLibrary(using: browser.environment, refreshing: .contents) }
+        await waitUntil { gates.refresh.didEnter }
+        gates.sort.release()
+        await sorting.value
+        gates.refresh.release()
+        await refresh.value
+        #expect(model.folderSortOrder == .dateAdded)
+        #expect(model.thumbnailStates.isEmpty)
+    }
+
     /// New photos come several times a second then, and would start the read over each time.
     /// Once the folder is sorted, the next poll brings those that are missing.
     @Test func sortingEndsWhilePhotosAreIndexed() async throws {
