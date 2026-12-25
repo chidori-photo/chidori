@@ -124,13 +124,11 @@ extension CatalogDatabase {
         "((\(time) - ((\(time) % 1000) + 1000) % 1000) / 1000)"
     }
 
-    /// The user gave these items something in this transaction. `items` are as they were before.
-    func noteGiven(_ db: Database, to items: [MediaItem], label: Label? = nil, keywordIDs: [Int64] = []) {
-        // Only once it is saved, and still before the next transaction can begin.
-        db.afterNextTransaction { _ in
-            self.dueReads.withLock { due in
-                for item in items { due.give(item, label: label, keywordIDs: keywordIDs) }
-            }
+    /// The user gave these items something. `items` are as they were before. Call it at the end of
+    /// the transaction, when nothing can refuse the change anymore.
+    func noteGiven(to items: [MediaItem], label: Label? = nil, keywordIDs: [Int64] = []) {
+        dueReads.withLock { due in
+            for item in items { due.give(item, label: label, keywordIDs: keywordIDs) }
         }
     }
 

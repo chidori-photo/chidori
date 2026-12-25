@@ -19,7 +19,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// `Mutex` tells the compiler that this is safe. A match whose transaction fails adds
     /// nothing.
     let matches = Mutex(MatchHistory())
-    /// Which photos have to be read once more. Only a transaction that was saved changes it.
+    /// Which photos have to be read once more. Labels and keywords change it inside write
+    /// transactions, so it has the same order.
     let dueReads = Mutex(DueReads())
     let clock: any CatalogClock
 

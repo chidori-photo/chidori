@@ -120,6 +120,23 @@ func severalThingsGivenQuicklyAreAllForThatFile(whileItIsRead: Bool) async throw
     }
 }
 
+/// The NAS is gone when the photos should be read. From then on they are ordinary labeled ones, as
+/// after quitting (`AcceptedTwinCase.notReadInTime`).
+@Test func losingTheNASEndsTheWaitForTheRead() async throws {
+    let (twins, user) = try await swappedTwins()
+    let library = twins.library
+    try await user.label(twins.path("a"), .red)
+    try await user.label(twins.path("b"), .green)
+    library.nas.setMounted(false)
+    await user.read()
+    library.nas.setMounted(true)
+    let ids = try "ab".map { try library.item(twins.path($0)).id }
+    #expect(try library.catalog.database.itemIDsWithDueRead(among: ids).isEmpty)
+    try await library.rescanAll()
+    #expect(try library.marks(ofPhoto: "a") == ["red"])
+    #expect(try library.marks(ofPhoto: "b") == ["green"])
+}
+
 /// The catalog had both photos in each other's places, so both thumbnails are wrong. Nothing in
 /// their keys changes.
 @Test func thePicturesOfBothPlacesAreMadeAnew() async throws {
@@ -154,6 +171,8 @@ func severalThingsGivenQuicklyAreAllForThatFile(whileItIsRead: Bool) async throw
     try await user.label("Library/One/alone.jpg", .red)
     await user.read()
     #expect(twins.reads.takeAll().isEmpty)
+    let alone = try library.item("Library/One/alone.jpg").id
+    #expect(try library.catalog.database.itemIDsWithDueRead(among: [alone]).isEmpty)
     for path in ["Library/One/original.jpg", twins.path("a")] {
         let before = try library.item(path)
         try await user.label(path, .red)

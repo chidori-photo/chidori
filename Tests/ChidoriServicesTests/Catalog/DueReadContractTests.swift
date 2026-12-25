@@ -73,6 +73,21 @@ func onlyTheFirstLabelOrKeywordMakesAReadDue(kind: CatalogKind) throws {
     #expect(try shelf.catalog.itemIDsWithDueRead(among: [missing.id]).isEmpty)
 }
 
+/// It was labeled, and its file left before it was read. What it gets then is for the photo that
+/// it had, also when that is back.
+@Test(arguments: CatalogKind.allCases)
+func aLabelForAMissingItemEndsItsDueRead(kind: CatalogKind) throws {
+    let shelf = try Shelf(kind)
+    try shelf.label("a", .red)
+    let item = try shelf.item("a")
+    try shelf.catalog.markMediaItemsMissing(ids: [item.id])
+    _ = try shelf.catalog.setMediaItemColorLabels([item], label: nil)
+    _ = try shelf.catalog.setMediaItemColorLabels([item], label: .green)
+    try shelf.save("a", "a")
+    #expect(try shelf.item("a").id == item.id)
+    #expect(try !shelf.isDue("a"))
+}
+
 /// If one of several photos has moved, none of them gets the label.
 @Test(arguments: CatalogKind.allCases)
 func aLabelThatIsRefusedMakesNoReadDue(kind: CatalogKind) throws {

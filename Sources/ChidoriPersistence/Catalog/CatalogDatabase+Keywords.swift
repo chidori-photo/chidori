@@ -148,7 +148,7 @@ extension CatalogDatabase: KeywordCatalog {
                 throw CatalogError.invalidKeywordTree
             }
             let photos = try Self.changeLinks(db, .added, items.map { .init($0, keywordIDs: keywordIDs) })
-            noteGiven(db, to: items, keywordIDs: keywordIDs)
+            noteGiven(to: items, keywordIDs: keywordIDs)
             return KeywordChange(
                 .added, photos: photos, newKeywords: newKeywords, moves: moved, matchCount: matchCount,
                 leftOutCount: shown.count - items.count)
