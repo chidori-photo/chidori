@@ -16,7 +16,7 @@ extension AppModel {
     /// (`runCheck`). Returns false if it couldn't start or lost the volume.
     @discardableResult
     func rescanIndexedFolders() async -> Bool {
-        await checkFolders(with: ScheduledRescan(), isAutomatic: false)
+        await checkFolders(with: ScheduledRescan(hashingLimit: rescanHashingLimit), isAutomatic: false)
     }
 
     /// Does what `rescanIndexedFolders` describes, for all folders or only those with

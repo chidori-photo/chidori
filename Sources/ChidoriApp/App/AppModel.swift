@@ -350,6 +350,8 @@ public final class AppModel {
     /// runs. Reading all folders takes much longer than counting them.
     let folderListInterval: Duration
     let scheduledRescansEnabled: Bool
+    /// How many files one check for changes may hash, whoever starts it.
+    let rescanHashingLimit: Int
     let catalogBackupLaunchDelay: Duration
     let catalogBackupCheckInterval: Duration
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
@@ -376,7 +378,9 @@ public final class AppModel {
     @ObservationIgnored var environment: AppEnvironment? {
         didSet {
             freeThumbnailsWhenMemoryIsShort()
-            changeChecks = environment.map { ChangeChecks(store: $0.catalogStore, clock: $0.clock) }
+            changeChecks = environment.map {
+                ChangeChecks(store: $0.catalogStore, clock: $0.clock, hashingLimit: rescanHashingLimit)
+            }
         }
     }
     /// Knows how the last check for changes ended and which one is due. There is one
@@ -513,6 +517,7 @@ public final class AppModel {
         pollInterval: Duration = .milliseconds(400),
         folderListInterval: Duration = .seconds(5),
         scheduledRescansEnabled: Bool = true,
+        rescanHashingLimit: Int = ScheduledRescan.defaultHashingLimit,
         pauseBeforeDueCheck: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
@@ -546,6 +551,7 @@ public final class AppModel {
         self.pollInterval = pollInterval
         self.folderListInterval = folderListInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled
+        self.rescanHashingLimit = rescanHashingLimit
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay

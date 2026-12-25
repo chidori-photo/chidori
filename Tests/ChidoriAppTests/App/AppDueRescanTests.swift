@@ -116,11 +116,12 @@ private final class DueSession {
     let pauses = DuePauses()
     private let schedule: Task<Void, Never>
 
-    init(environment: AppEnvironment) async {
+    init(environment: AppEnvironment, hashingLimit: Int = 50_000) async {
         self.environment = environment
         let model = AppModel(
             openEnvironment: { environment },
             pollInterval: .milliseconds(5),
+            rescanHashingLimit: hashingLimit,
             pauseBeforeDueCheck: { [pauses] in try await pauses.pause($0) },
             pauseBeforeContinuing: { try await Task.sleep(for: .milliseconds(5)) }
         )
@@ -192,8 +193,8 @@ private struct DueLibrary {
         )
     }
 
-    func launch() async throws -> DueSession {
-        await DueSession(environment: try open())
+    func launch(hashingLimit: Int = 50_000) async throws -> DueSession {
+        await DueSession(environment: try open(), hashingLimit: hashingLimit)
     }
 
     func setFiles(_ names: [String], in folder: String) {
@@ -362,6 +363,27 @@ func aDueCheckWaitsForTheIndexJob() async throws {
     await indexing.value
     await session.look()
     #expect(library.hasher.takeNames().sorted() == ["a.jpg", "new.jpg"])
+    await session.quit()
+}
+
+/// Also if I started the first one myself.
+@MainActor
+@Test(.timeLimit(.minutes(5)), arguments: [false, true])
+func aCheckAtItsHashingLimitGoesOnUntilEveryPhotoHasAFingerprint(startedByMe: Bool) async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    try await library.index("B", ["b1.jpg", "b2.jpg", "b3.jpg", "b4.jpg"], in: library.open())
+    let session = try await library.launch(hashingLimit: 2)
+    var counts: [Int] = []
+    if startedByMe {
+        #expect(await session.model.rescanIndexedFolders())
+        counts.append(library.hasher.takeNames().count)
+    }
+    while counts.count < 4 {
+        await session.look()
+        counts.append(library.hasher.takeNames().count)
+    }
+    #expect(counts == [2, 2, 1, 0])
     await session.quit()
 }
 
