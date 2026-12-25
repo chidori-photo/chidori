@@ -26,6 +26,13 @@ Feature: Recovering the thumbnail cache
     And thumbnails still appear
 
   @filesystem @persistence @ui
+  Scenario: The cache folder is deleted while chidori runs
+    Given chidori is open and something deletes the whole cache folder
+    When I look at photos
+    Then their thumbnails appear and are cached in a new index
+    But if the folder that held the cache folder is gone too, chidori doesn't make it again for the index
+
+  @filesystem @persistence @ui
   Scenario: Thumbnails from an older index don't fill the disk
     Given the cache holds thumbnails, but its index is gone
     When I open chidori

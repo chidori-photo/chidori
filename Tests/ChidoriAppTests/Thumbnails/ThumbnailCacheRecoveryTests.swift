@@ -184,6 +184,23 @@ struct ThumbnailCacheRecoveryTests {
         #expect(folders.thumbnailFiles().count == 1)
     }
 
+    @Test func deletingTheWholeCacheWhileTheAppRunsOnlyEmptiesIt() async throws {
+        let folders = try Folders()
+        defer { folders.delete() }
+        let environment = try folders.open()
+        await environment.thumbnailCleanup?.waitUntilDone()
+        try await expectWorkingCache(environment, 1)
+
+        try FileManager.default.removeItem(at: folders.cache)
+
+        // The first one was cached, the second one wasn't.
+        for number in 1...2 {
+            try await expectWorkingCache(environment, number)
+        }
+        await environment.thumbnailCleanup?.waitUntilDone()
+        #expect(folders.thumbnailFiles().count == 2)
+    }
+
     @Test func oldThumbnailsWithoutAnIndexDontStayOnTheDisk() async throws {
         let folders = try Folders()
         defer { folders.delete() }

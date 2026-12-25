@@ -138,6 +138,71 @@ struct SelfRepairingThumbnailCacheIndexTests {
         }
     }
 
+    /// Programs that free disk space delete the whole folder. SQLite then reports a plain
+    /// error of the disk. `ThumbnailService` may have made the folder again already.
+    @Test(arguments: [true, false])
+    func anIndexWhoseFolderIsDeletedWhileOpenIsMadeAgain(_ isFolderBack: Bool) throws {
+        try withFolder { parent, _ in
+            let folder = parent.appendingPathComponent("Chidori", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let replacements = Counter()
+            let index = try SelfRepairingThumbnailCacheIndex(directory: folder) { _ in replacements.add() }
+            try index.upsert(try entry("old"))
+            try FileManager.default.removeItem(at: folder)
+            if isFolderBack {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            }
+            let saved = try entry("a")
+            try index.upsert(saved)
+            #expect(try index.oldestEntries(limit: 10) == [saved])
+            #expect(replacements.value == 1)
+        }
+    }
+
+    /// The folder above may be on a disk that was ejected. A folder made in its place would
+    /// be on another disk. Once it is back, the index can still be made again.
+    @Test(arguments: [true, false])
+    func theFoldersAboveTheCacheAreNeverMade(_ isAnotherCopyFaster: Bool) throws {
+        try withFolder { root, _ in
+            let parent = root.appendingPathComponent("Caches", isDirectory: true)
+            let folder = parent.appendingPathComponent("Chidori", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let index = try SelfRepairingThumbnailCacheIndex(directory: folder) { _ in }
+            try FileManager.default.removeItem(at: parent)
+            let saved = try entry("a")
+            #expect(throws: ThumbnailCacheError.storageFailure) { try index.upsert(saved) }
+            #expect(!FileManager.default.fileExists(atPath: parent.path))
+
+            try FileManager.default.createDirectory(
+                at: isAnotherCopyFaster ? folder : parent, withIntermediateDirectories: true)
+            let other = try entry("other")
+            if isAnotherCopyFaster {
+                try SelfRepairingThumbnailCacheIndex(directory: folder) { _ in }.upsert(other)
+            }
+            try index.upsert(saved)
+            #expect(try index.entry(for: saved.key) == saved)
+            // The index of the other copy is used, not replaced.
+            #expect(try index.entry(for: other.key) == (isAnotherCopyFaster ? other : nil))
+        }
+    }
+
+    /// For example, a file that can't be deleted, or a full disk.
+    @Test func anotherFailureReplacesNothingWhileTheIndexIsThere() throws {
+        try withFolder { folder, url in
+            let index = try SelfRepairingThumbnailCacheIndex(directory: folder) { _ in
+                Issue.record("replaced a good index")
+            }
+            let saved = try entry("a")
+            try index.upsert(saved)
+            let number = try fileNumber(of: url)
+            #expect(throws: ThumbnailCacheError.storageFailure) {
+                try index.remove(keys: [saved.key]) { _ in throw ThumbnailCacheError.storageFailure }
+            }
+            #expect(try fileNumber(of: url) == number)
+            #expect(try index.entry(for: saved.key) == saved)
+        }
+    }
+
     /// Whoever locks the index can still use it.
     @Test func aLockedIndexIsNotDamaged() throws {
         try withFolder { folder, url in

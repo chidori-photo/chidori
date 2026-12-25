@@ -92,13 +92,15 @@ public final class SelfRepairingThumbnailCacheIndex: ThumbnailCacheIndex, Sendab
 
     // MARK: - Repair
 
-    /// Runs `body`. If it finds damage, replaces the index and runs it once more.
+    /// Runs `body`. If it finds damage, or the file of the index is gone, replaces the index
+    /// and runs it once more.
     private func repairing<T>(_ body: (ThumbnailCacheDatabase) throws -> T) throws -> T {
-        let database = state.withLock { $0.open.database }
+        let open = state.withLock { $0.open }
         do {
-            return try body(database)
-        } catch ThumbnailCacheError.damaged {
-            let (replacement, isNew) = try replacement(for: database)
+            return try body(open.database)
+        } catch let error as ThumbnailCacheError
+            where error == .damaged || (error == .storageFailure && isGone(open)) {
+            let (replacement, isNew) = try replacement(for: open.database)
             // Afterwards, so that what `body` saves is in the new index before anyone looks
             // for files that aren't.
             defer {
@@ -107,6 +109,17 @@ public final class SelfRepairingThumbnailCacheIndex: ThumbnailCacheIndex, Sendab
                 }
             }
             return try body(replacement)
+        }
+    }
+
+    /// Whether the file that is open was deleted or replaced. If the whole folder is deleted,
+    /// SQLite's error looks like that of a failing disk, so only the path tells. If it can't
+    /// be looked up, nobody knows, and nothing may be replaced.
+    private func isGone(_ open: OpenIndex) -> Bool {
+        switch try? Self.lookUp(path) {
+        case .nothing: true
+        case .file(let number, _, _): number != open.fileNumber
+        case .somethingElse, nil: false
         }
     }
 
@@ -121,12 +134,17 @@ public final class SelfRepairingThumbnailCacheIndex: ThumbnailCacheIndex, Sendab
             guard state.mayReplace else {
                 throw ThumbnailCacheError.damaged
             }
+            // Only the cache's own folder: if the one above is gone too, its disk may just be
+            // away. This comes first, so that such a failure doesn't use up the replacement.
+            guard mkdir((path as NSString).deletingLastPathComponent, 0o755) == 0 || errno == EEXIST else {
+                throw ThumbnailCacheError.storageFailure
+            }
             state.mayReplace = false
             // SQLite writes to other files beside the index and finds them by name. An open
             // connection could still change those of the new index, so close it first.
             try? damaged.close()
             // Another file is there already if another copy of the app was faster, and none
-            // if someone emptied the cache's folder.
+            // if someone emptied or deleted the cache's folder.
             if case .file(let number, _, _) = try Self.lookUp(path), number == state.open.fileNumber {
                 try Self.deleteIndex(atPath: path)
             }
