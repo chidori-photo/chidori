@@ -277,8 +277,8 @@ func aViewReturnsToItsNotedPhoto(cause: ReturnCause, activeIndex: Int?) {
         var view = PretendView(
             layout: layout, columns: layout == .grid ? .random(in: 1...6, using: &random) : 1,
             order: hundred.shuffled(using: &random))
-        // Whole numbers, so that nothing is rounded.
-        view.origin = Double(Int.random(in: 1...1_500, using: &random))
+        // Whole numbers, so that nothing is rounded. Every fifth view is at its start.
+        view.origin = step.isMultiple(of: 5) ? 0 : Double(Int.random(in: 1...1_500, using: &random))
         view.activeID = Bool.random(using: &random) ? hundred.randomElement(using: &random) : nil
         let share = Double.random(in: 0...1, using: &random)
         var order = view.order.filter { _ in Double.random(in: 0...1, using: &random) < share }
@@ -291,6 +291,11 @@ func aViewReturnsToItsNotedPhoto(cause: ReturnCause, activeIndex: Int?) {
             photos: Bool.random(using: &random) ? .refresh : .subfolders,
             activePhoto: active == view.activeID ? nil : .app)
         let place = view.place(after: change, order: order, activeID: .some(active))
+        // There, only the active photo stays. Otherwise the view shows new ones that come first.
+        if view.origin == 0, !left.contains(where: { $0.itemID == active }) {
+            #expect(place == .stay, "step \(step)")
+            continue
+        }
         guard !left.isEmpty else {
             #expect(place == .stay || change.photos == .subfolders, "step \(step)")
             continue
