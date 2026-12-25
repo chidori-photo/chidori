@@ -476,6 +476,43 @@ func whatACheckFoundIsShownAfterTheOpenedFolder() async throws {
     #expect(isShown("SUB"))
 }
 
+/// Indexing can take hours, so the open folder doesn't wait for its end.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func whatACheckFoundInTheOpenFolderIsShownWhileAnIndexJobRuns() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [3])
+    let library = try await makeThreeFolders(hasher)
+    let gate = AppTestGate()
+    defer {
+        gate.open()
+        hasher.openAll()
+        library.remove()
+    }
+    let model = library.model
+    func shownNames() -> [String]? { model.folderContents?.items.map(\.displayName) }
+    await model.selectFolder(try library.folder("Library/A").id)
+    library.setFiles(["a.jpg", "a2.jpg"], in: "Library/A")
+    let new = try library.addUnindexedFolder("Library/New")
+    let newPath = library.absolute("Library/New")
+    library.setFiles([], in: "Library/New")
+    library.fileSystem.setBeforeListing { if $0 == newPath { gate.blockUntilOpen() } }
+    let check = Task { await model.rescanIndexedFolders() }
+    await waitUntil { hasher.isBlocked(on: 3) }
+
+    let indexing = Task { await model.indexFolders([new.id]) }
+    await waitUntil { library.pauses.startedCount == 1 && model.isIndexing }
+    #expect(shownNames() == ["a.jpg"])
+    library.pauses.endNext()
+    await waitUntil { library.pauses.startedCount == 2 }
+    await waitUntil { shownNames() == ["a.jpg", "a2.jpg"] }
+    #expect(model.isIndexing)
+
+    gate.open()
+    await indexing.value
+    check.cancel()
+    _ = await check.value
+}
+
 @MainActor
 @Test(.timeLimit(.minutes(5)))
 func aCheckThatFindsNothingReloadsNeitherTheGridNorTheFolderList() async throws {
