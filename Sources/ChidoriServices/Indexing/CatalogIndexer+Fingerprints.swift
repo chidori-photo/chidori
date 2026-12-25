@@ -8,9 +8,9 @@ extension CatalogIndexer {
     /// Reads the fingerprints of those items that have none yet, in the background.
     /// Returns before anything is read.
     ///
-    /// Call it after the user gave photos something, such as a color label or a keyword. It
-    /// ignores items that are missing or have a fingerprint. An item that already
-    /// waits isn't read twice.
+    /// `UndoableChanges` has it called after the user gave photos something, such as a color
+    /// label or a keyword. It ignores items that are missing or have a fingerprint. An item
+    /// that already waits isn't read twice.
     ///
     /// It goes on beside index jobs and rescans and needs no `RunToken`, because the
     /// catalog compares the item in the transaction that saves the fingerprint. It
