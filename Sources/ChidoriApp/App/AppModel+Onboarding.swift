@@ -93,6 +93,11 @@ extension AppModel {
             case .gone:
                 browserStateWriter.clear()
             case .found(let folderID) where folderContents?.folder.id == folderID:
+                if failedFolderID == folderID {
+                    // It couldn't be read before, but is there now. A message about another
+                    // folder, which the user tried to open, stays.
+                    browserError = nil
+                }
                 await applyRestoredBrowserState(saved, folderID: folderID, using: environment)
                 openedAnotherFolder = selectionGeneration != launch.selectionGeneration
             case .found:
