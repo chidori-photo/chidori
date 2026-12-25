@@ -129,7 +129,7 @@ private struct RestoreBackupButtons: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Button("Show Backups in Finder") {
+        Button {
             Task {
                 let before = model.backupsNotShown
                 await model.showBackups()
@@ -138,7 +138,11 @@ private struct RestoreBackupButtons: View {
                     Announcement.post(reason)
                 }
             }
+        } label: {
+            // Keeps its place under the spinner, so that the button keeps its width.
+            Text("Show Backups in Finder").opacity(model.isLookingForBackups ? 0 : 1)
         }
+        .accessibilityLabel("Show Backups in Finder")
         .disabled(model.isLookingForBackups)
         .accessibilityHint("Selects the newest backup.")
         // On a slow volume this takes a while.
