@@ -55,7 +55,7 @@ enum UndoText {
         if leftOut > 0 || !result.undone.notMoved.isEmpty, result.undone.change.isEmpty {
             done = "Couldn't \(verb(direction)) “\(name)”."
         } else {
-            let target = count > 0 ? " for \(photos(count))" : ""
+            let target = count > 0 ? " for \(KeywordText.photos(count, others: result.undone.change.otherCount))" : ""
             done = "\(direction == .undo ? "Undid" : "Redid") “\(name)”\(target)."
         }
         let renamed = result.undone.newNames.map {
@@ -63,11 +63,14 @@ enum UndoText {
         }.joined() + result.undone.notMoved.map {
             " “\($0.text)” stays where it is, because its former place is taken, gone or inside it now."
         }.joined()
-        return switch leftOut {
-        case 0: done + renamed
-        case 1: "\(done)\(renamed) 1 photo or video was left out, because its file, label or keywords have changed since."
-        default: "\(done)\(renamed) \(photos(leftOut)) were left out, because their files, labels or keywords have changed since."
+        let leftOutText = switch (leftOut, result.undone.leftOutOtherCount) {
+        case (0, _): ""
+        case (1, 0): " 1 photo or video was left out, because its file, label or keywords have changed since."
+        case (_, 0): " \(KeywordText.photos(leftOut)) were left out, because their files, labels or keywords have changed since."
+        case (1, _): " 1 file was left out, because it, its label or keywords have changed since."
+        default: " \(KeywordText.files(leftOut)) were left out, because they, their labels or keywords have changed since."
         }
+        return done + renamed + leftOutText
     }
 
     static func failure(_ action: UndoHistory.Action?, _ direction: UndoDirection) -> String {
@@ -81,9 +84,5 @@ enum UndoText {
 
     private static func verb(_ direction: UndoDirection) -> String {
         direction == .undo ? "undo" : "redo"
-    }
-
-    private static func photos(_ count: Int) -> String {
-        count == 1 ? "1 photo or video" : "\(count.formatted()) photos and videos"
     }
 }

@@ -129,7 +129,9 @@ extension AppModel {
                 await model.askAboutChosenKeyword(chosen)
                 return
             }
-            if case .existing(let id) = option.choice, read.counts[id] == photos.count {
+            // The same as `SelectionKeywords.total`: only files that can get it count.
+            let total = photos.count - read.counts.otherCount
+            if case .existing(let id) = option.choice, read.counts.onPhotos[id] == total {
                 await model.confirmOrChange(.remove(id), of: photos)
             } else {
                 await model.confirmOrChange(.add([option.choice]), of: photos, chosen: option.isNew ? chosen : nil)
@@ -182,9 +184,10 @@ struct ChosenKeywordRow: View {
                     .keywordRow(isHighlighted: false)
                 }
                 .buttonStyle(.plain)
-                .disabled(!model.enablesPhotoChanges)
+                .disabled(!model.enablesAddingKeywords)
                 .accessibilityLabel("Add or Remove \(chosen.path)")
-                .help("Add \(chosen.path), or remove it if all have it (Shift-K)")
+                .help(model.cannotGetKeywords
+                    ? KeywordText.cantGetKeywords : "Add \(chosen.path), or remove it if all have it (Shift-K)")
                 Button("Choose…") { model.startChoosingKeyword() }
                     .controlSize(.small)
                     .accessibilityLabel("Choose Keyword for Shift-K")

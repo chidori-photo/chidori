@@ -21,20 +21,36 @@ extension CatalogDatabase: KeywordCatalog {
         }
     }
 
-    public func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> [Int64: Int] {
+    public func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> KeywordCounts {
         do {
             let ids = try Self.json(Array(itemIDs))
             return try dbQueue.read { db in
-                var counts: [Int64: Int] = [:]
-                let rows = try Row.fetchCursor(db, sql: Self.keywordCountsSQL, arguments: [ids])
-                while let row = try rows.next() {
-                    counts[row[0]] = row[1]
+                // Always one row, also without any item.
+                let items = try Row.fetchOne(db, sql: Self.itemCountsSQL, arguments: [ids])
+                let (count, otherCount): (Int, Int) = (items?[0] ?? 0, items?[1] ?? 0)
+                var onPhotos = try Self.keywordCounts(db, ofItems: ids)
+                // Usually none or a few, so asking for them once more is much faster than reading
+                // the kind of the item for each of its keywords.
+                let onOthers = otherCount == 0 ? [:] : try Self.keywordCounts(db, ofItems: items?[2] ?? "[]")
+                for (keywordID, count) in onOthers {
+                    onPhotos[keywordID] = onPhotos[keywordID].flatMap { $0 > count ? $0 - count : nil }
                 }
-                return counts
+                return KeywordCounts(
+                    photoCount: count - otherCount, otherCount: otherCount, onPhotos: onPhotos, onOthers: onOthers)
             }
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    /// How many of the items in a JSON array of IDs have each keyword.
+    private static func keywordCounts(_ db: Database, ofItems ids: String) throws -> [Int64: Int] {
+        var counts: [Int64: Int] = [:]
+        let rows = try Row.fetchCursor(db, sql: keywordCountsSQL, arguments: [ids])
+        while let row = try rows.next() {
+            counts[row[0]] = row[1]
+        }
+        return counts
     }
 
     /// Reads a row with the ID, the parent, the name and the canonical name.
@@ -86,6 +102,18 @@ extension CatalogDatabase: KeywordCatalog {
         GROUP BY links.keyword_id
         """
 
+    /// How many of these items there are, how many of them can't get keywords, and the IDs of
+    /// those as a JSON array, all in one pass.
+    static let itemCountsSQL = """
+        SELECT COUNT(*), COUNT(*) FILTER (WHERE \(cannotGetKeywordsSQL)),
+            json_group_array(items.id) FILTER (WHERE \(cannotGetKeywordsSQL))
+        FROM json_each(?) AS selected
+        CROSS JOIN media_items AS items ON items.id = selected.value
+        """
+
+    /// The rule of `MediaKind.canGetKeywords`, written out from there.
+    private static let cannotGetKeywordsSQL = "items.kind IN (\(MediaKind.allCases.filter { !$0.canGetKeywords }.map { "'\($0.rawValue)'" }.joined(separator: ", ")))"
+
     public func addKeywords(
         _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
     ) throws -> KeywordChange {
@@ -95,7 +123,9 @@ extension CatalogDatabase: KeywordCatalog {
         }
         guard Set(moves.map(\.keywordID)).count == moves.count else { throw CatalogError.invalidKeywordMoves }
         return try writeKeywords { db in
-            let items = try Self.fetchItemsStillInPlace(db, shown)
+            // As they are now, because the window can be behind.
+            let items = try Self.fetchItemsStillInPlace(db, shown).filter(\.canGetKeywords)
+            guard !items.isEmpty else { throw CatalogError.noItemCanGetKeywords }
             var newKeywords: [Keyword] = []
             var moved: [KeywordChange.Move] = []
             var leftPlaces: [Keyword] = []
@@ -119,7 +149,8 @@ extension CatalogDatabase: KeywordCatalog {
             }
             let photos = try Self.changeLinks(db, .added, items.map { .init($0, keywordIDs: keywordIDs) })
             return KeywordChange(
-                .added, photos: photos, newKeywords: newKeywords, moves: moved, matchCount: matchCount)
+                .added, photos: photos, newKeywords: newKeywords, moves: moved, matchCount: matchCount,
+                leftOutCount: shown.count - items.count)
         }
     }
 
@@ -131,9 +162,11 @@ extension CatalogDatabase: KeywordCatalog {
             let items = try Self.fetchItemsStillInPlace(db, shown)
             try Self.requireKeyword(db, keywordID)
             let keywordIDs = [keywordID]
-            return KeywordChange(.removed, photos: try Self.changeLinks(
-                db, .removed, items.map { .init($0, keywordIDs: keywordIDs) }
-            ), matchCount: matchCount)
+            let photos = try Self.changeLinks(db, .removed, items.map { .init($0, keywordIDs: keywordIDs) })
+            let others = Set(items.lazy.filter { !$0.canGetKeywords }.map(\.id))
+            return KeywordChange(
+                .removed, photos: photos, matchCount: matchCount,
+                otherCount: others.isEmpty ? 0 : photos.count { others.contains($0.itemID) })
         }
     }
 

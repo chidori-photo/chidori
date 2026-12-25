@@ -6,10 +6,17 @@ extension FakeCatalog: KeywordCatalog {
         try KeywordTree(Array(storedKeywords.values))
     }
 
-    func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> [Int64: Int] {
-        itemIDs.reduce(into: [:]) { counts, id in
-            for keywordID in itemKeywords[id] ?? [] { counts[keywordID, default: 0] += 1 }
+    func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> KeywordCounts {
+        let items = itemIDs.compactMap { storedMediaItems[$0] }
+        func counts(_ items: [MediaItem]) -> [Int64: Int] {
+            items.reduce(into: [:]) { counts, item in
+                for keywordID in itemKeywords[item.id] ?? [] { counts[keywordID, default: 0] += 1 }
+            }
         }
+        let photos = items.filter(\.canGetKeywords)
+        let others = items.filter { !$0.canGetKeywords }
+        return KeywordCounts(
+            photoCount: photos.count, otherCount: others.count, onPhotos: counts(photos), onOthers: counts(others))
     }
 
     func addKeywords(
@@ -20,6 +27,9 @@ extension FakeCatalog: KeywordCatalog {
             return KeywordChange(.added)
         }
         guard Set(moves.map(\.keywordID)).count == moves.count else { throw CatalogError.invalidKeywordMoves }
+        try requireInPlace(shown)
+        let photosShown = shown.filter { storedMediaItems[$0.id]?.canGetKeywords == true }
+        guard !photosShown.isEmpty else { throw CatalogError.noItemCanGetKeywords }
         let (before, nextID) = (storedKeywords, nextKeywordID)
         do {
             var new: [Keyword] = []
@@ -43,9 +53,10 @@ extension FakeCatalog: KeywordCatalog {
             guard !leftPlaces.contains(where: { left in new.contains { $0.hasSamePlace(as: left) } }) else {
                 throw CatalogError.invalidKeywordTree
             }
-            try requireInPlace(shown)
-            let photos = try change(shown) { has in chosen.filter { has.insert($0).inserted } }
-            return KeywordChange(.added, photos: photos, newKeywords: new, moves: moved, matchCount: matches.count)
+            let photos = try change(photosShown) { has in chosen.filter { has.insert($0).inserted } }
+            return KeywordChange(
+                .added, photos: photos, newKeywords: new, moves: moved, matchCount: matches.count,
+                leftOutCount: shown.count - photosShown.count)
         } catch {
             (storedKeywords, nextKeywordID) = (before, nextID)
             throw error
@@ -87,7 +98,8 @@ extension FakeCatalog: KeywordCatalog {
         try requireInPlace(shown)
         guard storedKeywords[keywordID] != nil else { throw CatalogError.keywordNotFound(keywordID) }
         let photos = try change(shown) { has in has.remove(keywordID).map { [$0] } ?? [] }
-        return KeywordChange(.removed, photos: photos, matchCount: matches.count)
+        return KeywordChange(
+            .removed, photos: photos, matchCount: matches.count, otherCount: countOthers(photos))
     }
 
     func keywordDeletionSize(of keywordID: Int64) throws -> KeywordDeletionSize {

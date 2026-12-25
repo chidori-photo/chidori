@@ -63,17 +63,23 @@ extension AppModel {
     /// photos. That isn't an error: the choice shows the folder, and calls this again. If the
     /// choice comes to nothing as well, a library load shows the folder. So as long as either
     /// is on its way, this waits: whichever ends last calls it.
+    ///
+    /// If the library or the folder couldn't be read, that may only be temporary. Then the
+    /// place stays saved, and this waits until a folder opens: that one after all, or
+    /// another one that the user chose.
     func finishLaunch(using environment: AppEnvironment) async {
         guard let launch = unfinishedLaunch else {
             return
         }
         var openedAnotherFolder = selectionGeneration != launch.selectionGeneration
-        if case .found(let folderID) = launch.savedFolder, let selectedFolderID, selectedFolderID != folderID {
-            // The saved folder is gone by now, so a library load opened the root folder.
-            openedAnotherFolder = true
+        if case .found(let folderID) = launch.savedFolder, let selectedFolderID {
+            // The user can also have opened the saved folder itself, for example with Try
+            // Again. If it is gone by now, a library load opened the root folder.
+            openedAnotherFolder = selectedFolderID != folderID
         }
         let isOnItsWay = pendingOrder != nil || endedLoadGeneration != loadGeneration
-        if !openedAnotherFolder, folderContents == nil, isOnItsWay {
+        let couldNotBeRead = folderListSnapshot == nil || browserError == .loadFailed
+        if !openedAnotherFolder, folderContents == nil, isOnItsWay || couldNotBeRead {
             return
         }
         // Before the first `await`, so that only one call goes on.
@@ -81,18 +87,23 @@ extension AppModel {
         if !openedAnotherFolder, let saved = launch.savedState {
             switch launch.savedFolder {
             case .unknown:
-                // A missing root or volume status, or a failed read, can
-                // be temporary; keep the saved state.
+                // A missing root or volume status can be temporary; keep the
+                // saved state.
                 savedBrowserState = saved
             case .gone:
                 browserStateWriter.clear()
             case .found(let folderID) where folderContents?.folder.id == folderID:
+                if failedFolderID == folderID {
+                    // It couldn't be read before, but is there now. A message about another
+                    // folder, which the user tried to open, stays.
+                    browserError = nil
+                }
                 await applyRestoredBrowserState(saved, folderID: folderID, using: environment)
                 openedAnotherFolder = selectionGeneration != launch.selectionGeneration
             case .found:
-                // The saved folder is in the tree but failed to load;
-                // fall back to the root silently instead of showing an
-                // error banner for stale saved state.
+                // The saved folder was in the tree, but is gone by now; fall
+                // back to the root silently instead of showing an error
+                // banner for stale saved state.
                 browserError = nil
                 browserStateWriter.clear()
                 if let rootID = currentSnapshot?.rootFolder?.id {

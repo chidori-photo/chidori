@@ -50,7 +50,10 @@ struct KeywordMarks: Equatable {
         var sum = 0
     }
 
+    /// What "all" means (`SelectionKeywords.total`).
     let photoCount: Int
+    /// Whether any of them can get keywords. If not, only a check mark can be clicked.
+    let canAdd: Bool
     /// By keyword ID. Keywords that no photo has are left out.
     let counts: [Int64: Int]
     /// By the ID of the keyword around them. Those without any on the photos are left out.
@@ -58,8 +61,9 @@ struct KeywordMarks: Equatable {
 
     /// Goes up from each keyword that the photos have. They have few, but there can be
     /// thousands in the tree.
-    init(photoCount: Int, counts: [Int64: Int], tree: KeywordTree?) {
+    init(photoCount: Int, canAdd: Bool, counts: [Int64: Int], tree: KeywordTree?) {
         self.photoCount = photoCount
+        self.canAdd = canAdd
         self.counts = counts
         var inside: [Int64: Inside] = [:]
         for (id, count) in counts {
@@ -82,6 +86,9 @@ struct KeywordMarks: Equatable {
         }
     }
 
+    /// Whether a click on the mark can do anything: take the keyword away, or add it.
+    func canChange(_ keywordID: Int64) -> Bool { canAdd || mark(of: keywordID) == .onAll }
+
     /// What VoiceOver reads for the mark.
     func text(of keywordID: Int64) -> String {
         let count = counts[keywordID] ?? 0
@@ -93,11 +100,12 @@ struct KeywordMarks: Equatable {
             case .onNone: "Not added"
             }
         }
+        let all = "\(photoCount.formatted()) \(canAdd ? "photos and videos" : "files")"
         return switch mark {
-        case .onAll: "On all \(photoCount.formatted()) photos and videos"
-        case .onSome: "On \(count.formatted()) of \(photoCount.formatted()) photos and videos"
-        case .onlyInside: "On none of \(photoCount.formatted()) photos and videos, but \(textOfInside(keywordID))"
-        case .onNone: "On none of \(photoCount.formatted()) photos and videos"
+        case .onAll: "On all \(all)"
+        case .onSome: "On \(count.formatted()) of \(all)"
+        case .onlyInside: "On none of \(all), but \(textOfInside(keywordID))"
+        case .onNone: "On none of \(all)"
         }
     }
 
@@ -117,7 +125,10 @@ struct KeywordMarks: Equatable {
     /// The tooltip of the mark: what a click does, and before that what the mark for the
     /// keywords inside means, because no other app has taught it.
     func help(for row: KeywordListRow) -> String {
-        mark(of: row.keywordID) == .onlyInside
+        guard canChange(row.keywordID) else {
+            return KeywordText.cantGetKeywords
+        }
+        return mark(of: row.keywordID) == .onlyInside
             ? "\(text(of: row.keywordID)). Add \(row.path) (Return)"
             : Self.help(for: row)
     }

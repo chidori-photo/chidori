@@ -42,7 +42,7 @@ private func linkCount(_ catalog: CatalogDatabase) throws -> Int? {
     let reopened = try CatalogDatabase(path: path)
     #expect(try reopened.keywordTree() == catalog.keywordTree())
     #expect(try reopened.keywordTree().path(of: new[1]).map(\.name.text) == ["Italy", "Rome"])
-    #expect(try reopened.keywordCounts(ofItems: [1, 2]) == [new[1]: 1, new[2]: 1])
+    #expect(try reopened.keywordCounts(ofItems: [1, 2]).onAll == [new[1]: 1, new[2]: 1])
     #expect(try reopened.mediaItems(inFolder: 1).map(\.hasKeywords) == [true, false, false])
 }
 
@@ -125,6 +125,11 @@ func aDamagedKeywordIsReported(sql: String) throws {
         "SCAN selected VIRTUAL TABLE INDEX 1:",
         "SEARCH links USING PRIMARY KEY (item_id=?)",
         "USE TEMP B-TREE FOR GROUP BY",
+    ])
+    let itemPlan = try catalog.read { try queryPlan($0, CatalogDatabase.itemCountsSQL, arguments: ["[1]"]) }
+    #expect(itemPlan == [
+        "SCAN selected VIRTUAL TABLE INDEX 1:",
+        "SEARCH items USING INTEGER PRIMARY KEY (rowid=?)",
     ])
 }
 

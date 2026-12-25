@@ -21,6 +21,33 @@ Feature: Explore folders before they are indexed
     And nothing is indexed
 
   @ui
+  Scenario: The root folder opens when its first subfolders are found
+    Given I just added the root folder and none of its subfolders are known
+    When indexing finds the first ones
+    Then the root folder opens by itself and I see them
+    When I close it and indexing finds more
+    Then it stays closed
+
+  @ui
+  Scenario: The root folder stays closed if I closed it before anything was found
+    Given I expanded the root folder and closed it again while the NAS was slow
+    When indexing finds its first subfolders
+    Then it stays closed
+
+  @ui
+  Scenario: The root folder also opens after it couldn't be listed
+    Given I expanded the root folder, but it couldn't be listed
+    When indexing finds its first subfolders
+    Then the root folder opens by itself and I see them
+
+  @ui
+  Scenario: Any other folder stays closed after it couldn't be listed
+    Given I expanded a folder inside the root folder, but it couldn't be listed
+    And the folder tree changed while the NAS was slow
+    When indexing finds its first subfolders
+    Then it stays closed
+
+  @ui
   Scenario: Known folders are there at once
     Given I expanded a folder earlier
     When I open chidori again and expand the folder
