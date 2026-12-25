@@ -299,6 +299,15 @@ enum KeywordText {
 
     static func remove(_ entry: SelectionKeywords.Entry) -> String { "Remove \(entry.path)" }
 
+    /// The name of a keyword in the title of a menu item, or nil if there is none with this ID.
+    /// Only if another one has the same name, it stands after those it is in, as in the rows.
+    static func titleName(of id: Int64, in tree: KeywordTree?) -> String? {
+        guard let tree, let name = tree.keyword(id: id)?.name else {
+            return nil
+        }
+        return tree.keywords(named: name).count > 1 ? FilterText.keyword(id, in: tree) : name.text
+    }
+
     // The menu bar and the context menu have the same titles.
     static func rename(_ name: String) -> String { "Rename “\(name)”…" }
     static func delete(_ name: String) -> String { "Delete “\(name)”…" }

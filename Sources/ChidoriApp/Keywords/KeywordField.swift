@@ -390,7 +390,8 @@ private struct KeywordListMenuItems: View {
         .keyboardShortcut("k", modifiers: [.shift, .command])
         .disabled(!model.hasLibrary)
         let row = model.keywordList.highlightedRow
-        Button(row.map { KeywordText.rename($0.name) } ?? "Rename Keyword…") {
+        let name = row.flatMap { KeywordText.titleName(of: $0.keywordID, in: model.keywordList.tree) }
+        Button(name.map(KeywordText.rename) ?? "Rename Keyword…") {
             // Not the one that the item names. An arrow key pressed right before can have
             // gone on from it.
             if let row = model.keywordList.highlightedRow {
@@ -398,7 +399,7 @@ private struct KeywordListMenuItems: View {
             }
         }
         .disabled(row == nil)
-        Button(row.map { KeywordText.delete($0.name) } ?? "Delete Keyword…") {
+        Button(name.map(KeywordText.delete) ?? "Delete Keyword…") {
             deleteHighlighted()
         }
         // While it is gray, ⌘⌫ belongs to the text fields.

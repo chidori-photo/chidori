@@ -50,17 +50,13 @@ final class KeywordFieldFocus {
             return false
         }
         let place = scrollView.contentView.bounds.origin
-        // The list only guesses how high a row is until it has a view. So the rows in view can
-        // be somewhere else afterwards, and the list goes back to the first one of them.
-        let topRow = list.rows(in: list.visibleRect).location
-        let distance = place.y - list.rect(ofRow: topRow).minY
         list.scrollRowToVisible(list.numberOfRows - rowsBelow - 1)
         list.layoutSubtreeIfNeeded()
         let hasView = field?.window != nil
         if hasView {
             takeKeyboard()
         }
-        scrollView.contentView.scroll(to: NSPoint(x: place.x, y: list.rect(ofRow: topRow).minY + distance))
+        scrollView.contentView.scroll(to: place)
         scrollView.reflectScrolledClipView(scrollView.contentView)
         return hasView
     }

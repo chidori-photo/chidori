@@ -76,8 +76,14 @@ extension AppModel {
     /// Shows only the photos with this keyword, or no longer. As in Lightroom Classic, it
     /// takes the place of the keywords that were chosen before. Chosen labels stay.
     func filterByKeyword(_ keywordID: Int64) {
+        filterByKeyword(keywordID, isRemoving: filtering.chosen.keywordIDs == [keywordID])
+    }
+
+    /// The same for a menu item, which says which of the two it does. If the filter has changed
+    /// since, other keywords stay in it when this one is removed.
+    func filterByKeyword(_ keywordID: Int64, isRemoving: Bool) {
         var filter = filtering.chosen
-        filter.keywordIDs = filter.keywordIDs == [keywordID] ? [] : [keywordID]
+        filter.keywordIDs = isRemoving ? filter.keywordIDs.subtracting([keywordID]) : [keywordID]
         // The bar names it. What it read before can lack a new keyword.
         filtering.keywords = keywordTree
         setFilter(filter)

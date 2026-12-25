@@ -213,7 +213,7 @@ private struct KeywordingRows: View {
                 model.changeSelectedKeyword(.remove(entry.id))
             }
         }
-        .keywordRow(isHighlighted: isHighlighted, verticalPadding: 2)
+        .keywordRow(isHighlighted: isHighlighted)
         .keywordListRow(model: model, keywordID: entry.id)
     }
 

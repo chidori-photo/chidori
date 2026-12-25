@@ -11,18 +11,19 @@ struct KeywordContextMenu: View {
 
     var body: some View {
         // Without the keyword, such as after it was deleted, macOS opens no empty menu.
-        if let name = model.keywordTree?.keyword(id: keywordID)?.name.text {
+        if let name = KeywordText.titleName(of: keywordID, in: model.keywordTree) {
             // Among several keywords, the arrow is filled, but a click on it leaves only this one.
-            Button(model.filtering.chosen.keywordIDs == [keywordID]
-                ? "Remove “\(name)” from the Filter" : "Show Only Photos with “\(name)”") {
-                model.filterByKeyword(keywordID)
+            let isOnlyFilter = model.filtering.chosen.keywordIDs == [keywordID]
+            Button(isOnlyFilter ? "Remove “\(name)” from the Filter" : "Show Only Photos with “\(name)”") {
+                model.filterByKeyword(keywordID, isRemoving: isOnlyFilter)
             }
             .disabled(model.hasLeftFolder)
             .help(model.hasLeftFolder ? AppModel.folderIsOpening : "")
+            // What the title is about. A refresh can change it while the menu is open.
+            let itemIDs = model.itemsForKeywords
             let isOnAll = model.keywordList.marks?.mark(of: keywordID) == .onAll
             Button(KeywordText.change(name, isRemoving: isOnAll, of: model.keywordPhotoCount)) {
-                // What the title says, even if the marks have changed since.
-                model.changeSelectedKeyword(isOnAll ? .remove(keywordID) : .add([.existing(keywordID)]))
+                model.changeKeyword(keywordID, isRemoving: isOnAll, of: itemIDs)
             }
             .disabled(!model.enablesKeywordMark(keywordID))
             .help(model.whyKeywordMarkIsOff(keywordID) ?? "")
