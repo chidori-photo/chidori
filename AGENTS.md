@@ -28,7 +28,7 @@ This never relaxes the invariants, the protection of originals or the accessibil
 | [Up next, issue #243](https://github.com/chidori-photo/chidori/issues/243) | Before starting work: what is in progress and what comes next |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | For milestones, their status and the decision log. New ideas go to "Later" |
 | [PRODUCT.md](PRODUCT.md) | Before changing what chidori does: purpose, boundaries, accessibility floor, tone |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before changing code: module map, source layout, dependency rules, glossary, invariants S1–S8 and D1–D19 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before changing code: module map, source layout, dependency rules, glossary, invariants S1–S8 and D1–D20 |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Before writing Swift |
 | [DESIGN.md](DESIGN.md) | Before UI work |
 | [features/README.md](features/README.md) | Before writing scenarios: tags and which tests cover them |

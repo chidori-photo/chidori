@@ -61,9 +61,9 @@ func aSmartCollectionIsSavedWithItsNameAndRules(kind: CatalogKind) throws {
     #expect(try catalog.smartCollections() == [printed.reference, italy.reference])
     #expect(try library.state() == [printed, italy])
 
-    // The name is only a name: the same one twice is fine, and a new one changes no rule.
-    try catalog.renameSmartCollection(printed.id, to: CollectionName("Italy"))
-    #expect(try library.state().map(\.name.text) == ["Italy", "Italy"])
+    // The name is only a name: a new one changes no rule.
+    try catalog.renameSmartCollection(printed.id, to: CollectionName("Printed"))
+    #expect(try library.state().map(\.name.text) == ["Printed", "Italy"])
     #expect(try library.state().map(\.rules) == [printed.rules, italy.rules])
 
     try library.setRule(.not(library.red), of: italy)
