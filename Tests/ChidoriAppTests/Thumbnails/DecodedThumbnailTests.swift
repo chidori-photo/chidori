@@ -233,7 +233,7 @@ struct DecodedThumbnailTests {
         /// Looks right after the layout. Whatever is missing now would flash on the screen.
         func check(_ step: String) throws {
             grid.collectionView.layoutSubtreeIfNeeded()
-            let inView = try grid.collectionView.indexPathsForVisibleItems().map { path in
+            let inView = try grid.collectionView.indexPathsForVisibleItems().sorted().map { path in
                 try #require(grid.collectionView.item(at: path)?.view)
             }
             try #require(!inView.isEmpty)
