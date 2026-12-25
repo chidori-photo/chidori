@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// The part of the Settings window for the thumbnail cache: the space it uses, its limit, and
@@ -76,13 +75,10 @@ struct ThumbnailCacheSettingsView: View {
             Button("Empty Cache", role: .destructive) {
                 model.emptyThumbnailCache()
             }
-            // Otherwise Return would do nothing.
             Button("Cancel", role: .cancel) {}
-                .keyboardShortcut(.defaultAction)
         } message: {
             Text("This removes all cached thumbnails from this Mac. chidori makes them again when you look at the photos, which takes longer. Your photos, labels and keywords aren't touched.")
         }
-        .modifier(EscapeCancels(isAsking: isAskingToEmpty))
     }
 
     private func problemText(_ text: String) -> some View {
@@ -111,40 +107,6 @@ struct ThumbnailCacheSettingsView: View {
     /// Counts as the limits do: 1 GB is 1,024 MB.
     static func label(for bytes: Int64, locale: Locale = .current) -> String {
         bytes.formatted(.byteCount(style: .memory, spellsOutZero: false).locale(locale))
-    }
-}
-
-/// Lets Escape cancel a question whose Cancel button is the default one.
-///
-/// A button in such a dialog has a single key. With Return for Cancel, macOS leaves none for
-/// Escape. So this looks at each key before the dialog gets it, for as long as it is open.
-private struct EscapeCancels: ViewModifier {
-    let isAsking: Bool
-    @State private var monitor: Any?
-
-    func body(content: Content) -> some View {
-        content
-            .onChange(of: isAsking) {
-                stop()
-                if isAsking {
-                    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                        // 53 is Escape. It can also be meant for another window.
-                        guard event.keyCode == 53, let cancel = event.window?.defaultButtonCell,
-                              cancel.title == "Cancel" else {
-                            return event
-                        }
-                        // Not `isAsking = false`, which SwiftUI ignores while the dialog opens.
-                        cancel.performClick(nil)
-                        return nil
-                    }
-                }
-            }
-            .onDisappear(perform: stop)
-    }
-
-    private func stop() {
-        monitor.map(NSEvent.removeMonitor)
-        monitor = nil
     }
 }
 

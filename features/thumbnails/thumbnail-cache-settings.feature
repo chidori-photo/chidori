@@ -66,7 +66,7 @@ Feature: User-set thumbnail cache cap
   Scenario: I'm asked before the cache is emptied
     When I choose Empty Cache… in the settings
     Then chidori asks first, and says that my photos, labels and keywords aren't touched
-    And both Return and Escape cancel
+    And Escape cancels, and Return empties nothing
 
   @services @ui
   Scenario: Emptying the cache

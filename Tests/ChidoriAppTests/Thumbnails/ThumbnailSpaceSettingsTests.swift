@@ -159,8 +159,7 @@ extension WindowTests {
         #expect(bytes <= gigabyte / 4 * 3 && bytes > 0)
     }
 
-    @Test(arguments: ["\r", "\u{1b}"])
-    func returnAndEscapeKeepTheThumbnails(key: String) async throws {
+    @Test func returnAndEscapeKeepTheThumbnails() async throws {
         let app = try await CacheApp()
         defer { app.remove() }
         try await app.addThumbnail(1)
@@ -171,27 +170,19 @@ extension WindowTests {
         #expect(texts.contains { $0.contains("photos, labels and keywords aren't touched") }, "\(texts)")
         #expect(Set(HostedSettings.buttons(of: question).map(\.title)).isSuperset(of: ["Cancel", "Empty Cache"]))
 
-        func press(in window: NSWindow) throws {
+        func press(_ key: String, code: UInt16) throws {
             // Through the app, as macOS sends the keys.
             NSApplication.shared.sendEvent(try #require(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, characters: key,
-                charactersIgnoringModifiers: key, isARepeat: false, keyCode: key == "\r" ? 36 : 53)))
+                windowNumber: question.windowNumber, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: code)))
         }
-        if key != "\r" {
-            // In another window, Escape doesn't press the default button.
-            let other = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
-            other.isReleasedWhenClosed = false
-            defer { other.close() }
-            let apply = NSButton(checkboxWithTitle: "Apply", target: nil, action: nil)
-            other.contentView?.addSubview(apply)
-            other.defaultButtonCell = apply.cell as? NSButtonCell
-            try #require(other.defaultButtonCell != nil)
-            try press(in: other)
-            #expect(apply.state == .off)
-            #expect(settings.window.attachedSheet === question)
-        }
-        try press(in: question)
+        try press("\r", code: 36)
+        await settings.settle()
+        #expect(!app.model.isEmptyingThumbnailCache)
+        #expect(app.files().count == 1)
+
+        try press("\u{1b}", code: 53)
         await waitUntil { settings.window.attachedSheet == nil }
         await settings.settle()
         #expect(app.files().count == 1)
