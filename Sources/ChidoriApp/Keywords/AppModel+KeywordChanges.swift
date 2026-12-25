@@ -149,16 +149,19 @@ extension AppModel {
         guard keywordEntry.showsSuggestions, let keywordTree else {
             return nil
         }
-        return KeywordSuggestions(for: keywordEntry.text, in: keywordTree)
+        // The keyword for ⇧K is for any photos, not for the selected ones.
+        let marks = keywordEntry.isChoosing ? nil : keywordList.marks
+        return KeywordSuggestions(for: keywordEntry.text, in: keywordTree, marks: marks)
     }
 
-    /// Takes over what the user typed. VoiceOver says how many suggestions there are, but
-    /// not after each letter.
+    /// Takes over what the user typed. VoiceOver says how many suggestions there are and what
+    /// the photos have already, but not after each letter.
     func typeKeywords(_ text: String) {
-        let before = keywordSuggestions.map(KeywordText.count)
+        let photoCount = itemsForKeywords.count
+        let before = keywordSuggestions.map { KeywordText.spoken($0, for: photoCount) }
         keywordEntry.text = text
-        if let count = keywordSuggestions.map(KeywordText.count), count != before {
-            announceKeywords(count)
+        if let spoken = keywordSuggestions.map({ KeywordText.spoken($0, for: photoCount) }), spoken != before {
+            announceKeywords(spoken)
         }
     }
 

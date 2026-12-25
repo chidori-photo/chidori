@@ -36,7 +36,8 @@ extension WindowTests {
 
         // Only what is offered is on the area.
         let panel = try #require(drawn.background(in: heading))
-        #expect(drawn.background(in: offered) != panel)
+        let area = try #require(drawn.background(in: offered))
+        #expect(area.contrast(to: panel) >= 1.07, "\(area.contrast(to: panel)), too little to see")
         #expect(drawn.background(in: try drawn.frameInPanel("New keyword boa")) == drawn.background(in: offered))
         #expect(drawn.background(in: onPhotos) == panel)
         #expect(drawn.background(in: recent) == panel)
@@ -85,7 +86,8 @@ extension WindowTests {
         #expect(question != drawn.background(in: try drawn.frameInPanel("Keywording")))
         for answer in ["Move Italy > Rome", "Create a second one"] {
             let frame = try drawn.frameInPanel(answer)
-            #expect(drawn.background(in: frame) != question, "\(answer)")
+            let shape = try #require(drawn.background(in: frame))
+            #expect(shape.contrast(to: question) >= 1.07, "\(answer): \(shape.contrast(to: question)), too little to see")
         }
         // Two shapes and not one.
         let (first, second) = (try drawn.frameInPanel("Move Italy > Rome"), try drawn.frameInPanel("Create a second one"))

@@ -50,7 +50,10 @@ struct RightPanel: View {
     /// macOS draws the headings in a sidebar's list so pale that they are hard to read, with a
     /// contrast of 1.9 to 1 in light mode. Their weight and their place set them off as well.
     private func heading(_ title: String) -> some View {
-        Text(title).foregroundStyle(Color.primary)
+        Text(title)
+            .foregroundStyle(Color.primary)
+            // To the left edge of the rows, which the list puts a little further to the right.
+            .padding(.leading, 2)
     }
 }
 
@@ -142,9 +145,6 @@ private struct KeywordingRows: View {
             Text(KeywordText.tooMany)
         } else if let keywords = model.shownKeywords {
             if let entries = keywords.entries {
-                if entries.isEmpty {
-                    Text(KeywordText.noKeywords)
-                }
                 rows(entries, total: total)
             } else {
                 Text(KeywordText.notRead)
@@ -159,11 +159,20 @@ private struct KeywordingRows: View {
     private func rows(_ entries: [SelectionKeywords.Entry], total: Int) -> some View {
         // One row of the list, whose rows would be twice as far apart.
         VStack(alignment: .leading, spacing: 0) {
+            if total > 1 {
+                Text(KeywordText.keywords(of: total))
+                    .font(.callout)
+                    .monospacedDigit()
+                    .padding(.bottom, 3)
+            }
+            if entries.isEmpty {
+                Text(KeywordText.noKeywords)
+            }
             ForEach(entries) { entry in
                 let isHighlighted = entry.id == model.highlightedKeyword?.id
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     HStack(alignment: .firstTextBaseline) {
-                        KeywordPathView(names: entry.names)
+                        path(entry.names)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if let share = KeywordText.share(entry.count, of: total) {
                             Text(share)
@@ -188,6 +197,13 @@ private struct KeywordingRows: View {
                 .keywordRow(isHighlighted: isHighlighted)
             }
         }
+    }
+
+    /// The name of a keyword after those it is in, as in `Italy > Rome`. Its own name is bold,
+    /// as nowhere else in the panel: these are the keywords that the photos have.
+    private func path(_ names: [String]) -> Text {
+        let parents = names.dropLast().map { "\($0) > " }.joined()
+        return Text("\(Text(verbatim: parents))\(Text(verbatim: names.last ?? "").fontWeight(.semibold))")
     }
 
     /// - Parameter key: What does the same in the empty field, once the arrow keys chose

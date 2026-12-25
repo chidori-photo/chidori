@@ -145,11 +145,20 @@ enum KeywordText {
     }
 
     /// What VoiceOver says about the suggestions while the user types.
-    static func count(_ suggestions: KeywordSuggestions) -> String {
+    static func spoken(_ suggestions: KeywordSuggestions, for photoCount: Int) -> String {
         let count = suggestions.options.count + suggestions.hiddenCount
         return (count == 1 ? "1 suggestion" : "\(count.formatted()) suggestions")
             + (suggestions.new.isEmpty ? "" : ", new keyword")
+            + (suggestions.present.isEmpty ? "" : ". \(alreadyThere(suggestions.present.map(\.path), on: photoCount))")
     }
+
+    /// Says that adding these would change nothing.
+    static func alreadyThere(_ names: [String], on photoCount: Int) -> String {
+        "\(photoCount == 1 ? "Already has" : "All of them already have") \(list(names))"
+    }
+
+    /// Stands above the keywords of several photos.
+    static func keywords(of photoCount: Int) -> String { "Keywords of \(photos(photoCount))" }
 
     /// What VoiceOver reads for a keyword to choose.
     static func spoken(_ option: KeywordOption) -> String {
@@ -226,7 +235,7 @@ enum KeywordText {
     /// What VoiceOver says after a change.
     static func changed(_ names: [String], change: KeywordChange, of count: Int) -> String {
         switch (change.kind, change.photos.count) {
-        case (.added, 0): count == 1 ? "Already has \(list(names))" : "All of them already have \(list(names))"
+        case (.added, 0): alreadyThere(names, on: count)
         case (.added, let changed): "Added \(list(names)) to \(photos(changed))"
         case (.removed, 0): "Nothing had \(list(names))"
         case (.removed, let changed): "Removed \(list(names)) from \(photos(changed))"
@@ -239,12 +248,9 @@ enum KeywordText {
         "Add \(entry.path) to All \(total.formatted())"
     }
 
-    /// Beside a keyword, or nil for a single photo.
+    /// Beside a keyword, or nil if all have it.
     static func share(_ count: Int, of total: Int) -> String? {
-        guard total > 1 else {
-            return nil
-        }
-        return count == total ? "All \(total.formatted())" : "\(count.formatted()) of \(total.formatted())"
+        count == total ? nil : "\(count.formatted()) of \(total.formatted())"
     }
 
     /// What VoiceOver reads for a keyword.

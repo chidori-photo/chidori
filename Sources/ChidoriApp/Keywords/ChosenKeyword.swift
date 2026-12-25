@@ -174,7 +174,7 @@ struct ChosenKeywordRow: View {
                         if chosen.isNew {
                             NewKeywordMark()
                         }
-                        KeywordPathView(names: chosen.names)
+                        Text(chosen.path)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text("⇧K")
                     }
