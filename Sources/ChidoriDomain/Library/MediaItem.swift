@@ -16,23 +16,23 @@
 public struct MediaItem: Hashable, Sendable {
     public let id: Int64
     public let volumeID: Int64
-    public let folderID: Int64
-    public let kind: MediaKind
-    public let path: RelativePath
-    public let metadata: TechnicalMetadata
-    public let fileSize: Int64
-    public let modifiedAt: Int64
+    public private(set) var folderID: Int64
+    public private(set) var kind: MediaKind
+    public private(set) var path: RelativePath
+    public private(set) var metadata: TechnicalMetadata
+    public private(set) var fileSize: Int64
+    public private(set) var modifiedAt: Int64
     public let dateAdded: Int64
-    public let contentFingerprint: ContentFingerprint?
-    public let isMissing: Bool
-    public let isProvisional: Bool
+    public private(set) var contentFingerprint: ContentFingerprint?
+    public private(set) var isMissing: Bool
+    public private(set) var isProvisional: Bool
     public private(set) var colorLabel: Label?
     /// Whether the item has any keywords. Which ones only `KeywordCatalog` says,
     /// because nothing that handles many items needs to know.
-    public let hasKeywords: Bool
+    public private(set) var hasKeywords: Bool
     /// A second name for this file in its folder's last listing, which differs
     /// only by case or Unicode form. Nil if there was just one.
-    public let otherName: String?
+    public private(set) var otherName: String?
 
     public init(
         id: Int64,
@@ -77,7 +77,8 @@ public struct MediaItem: Hashable, Sendable {
 
     /// Whether the user gave the item a color label or keywords. It then stands for
     /// one photo for good (decision 0017, section 8). Whatever else the user can add
-    /// to an item later has to count here too.
+    /// to an item later has to count here too, and in `withAnnotations(of:)` and
+    /// `takingOver(_:)`.
     public var isAnnotated: Bool {
         colorLabel != nil || hasKeywords
     }
@@ -86,6 +87,15 @@ public struct MediaItem: Hashable, Sendable {
     public func withColorLabel(_ label: Label?) -> MediaItem {
         var copy = self
         copy.colorLabel = label
+        return copy
+    }
+
+    /// Returns a copy with what the user gave `other` instead of this item, or with
+    /// nothing if there is no other one.
+    public func withAnnotations(of other: MediaItem?) -> MediaItem {
+        var copy = self
+        copy.colorLabel = other?.colorLabel
+        copy.hasKeywords = other?.hasKeywords ?? false
         return copy
     }
 
@@ -118,10 +128,38 @@ public struct MediaItem: Hashable, Sendable {
             && KnownFile(self).isSameFile(size: shown.fileSize, modifiedAt: shown.modifiedAt)
     }
 
-    /// Whether this missing item may take over the file of `newItem`, as far as
-    /// labels are concerned. Two different labels are never merged (D17). Keywords
-    /// can't contradict each other, so they never prevent it.
-    public func canTakeOverLabel(of newItem: MediaItem) -> Bool {
+    /// This missing item once it has taken over the place and the file of `newItem`,
+    /// because both turned out to be the same photo (D7, D17). The new item is removed then.
+    ///
+    /// It keeps its ID, volume and date added, and what the user gave either of the two. It
+    /// is an ordinary item afterwards, because its photo is known.
+    ///
+    /// Returns nil if the two have different labels: then both stay as they are.
+    public func takingOver(_ newItem: MediaItem) -> MediaItem? {
+        guard canTakeOverLabel(of: newItem) else {
+            return nil
+        }
+        // It starts as a copy of this item, not of the new one. So if a later property is
+        // forgotten here, the item keeps its own instead of losing what the user added.
+        var item = self
+        item.folderID = newItem.folderID
+        item.kind = newItem.kind
+        item.path = newItem.path
+        item.otherName = newItem.otherName
+        item.metadata = newItem.metadata
+        item.fileSize = newItem.fileSize
+        item.modifiedAt = newItem.modifiedAt
+        item.contentFingerprint = newItem.contentFingerprint
+        item.isMissing = false
+        item.isProvisional = false
+        item.colorLabel = colorLabel ?? newItem.colorLabel
+        item.hasKeywords = hasKeywords || newItem.hasKeywords
+        return item
+    }
+
+    /// Two different labels are never merged. Keywords can't contradict each other, so
+    /// they never prevent anything.
+    private func canTakeOverLabel(of newItem: MediaItem) -> Bool {
         colorLabel == nil || newItem.colorLabel == nil || colorLabel == newItem.colorLabel
     }
 
