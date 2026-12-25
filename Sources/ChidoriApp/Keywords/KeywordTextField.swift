@@ -110,7 +110,7 @@ struct KeywordTextField: NSViewRepresentable {
     /// The delete key in the empty field. Returns whether it did anything.
     let onDelete: () -> Bool
     /// ⌘⌫, and whether it did anything. Otherwise it deletes text. The menu bar has this key
-    /// too, but learns of a highlighted keyword a moment later than the field.
+    /// too, but can learn of a highlighted keyword later than the field.
     var onCommandDelete: () -> Bool = { false }
     let onEscape: () -> Void
     /// Something else has the keyboard now.

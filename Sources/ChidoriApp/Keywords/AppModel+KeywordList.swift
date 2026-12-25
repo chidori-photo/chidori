@@ -170,6 +170,11 @@ extension AppModel {
             toggleRightPanel()
         }
         expandsKeywordList = true
+        if keywordList.field.hasKeyboard, keywordList.highlightedRow != nil {
+            // Already there. The field can be far above the keyword that the keys are about.
+            keywordList.highlightRequest += 1
+            return
+        }
         keywordList.fieldRequest += 1
         keywordList.field.takeKeyboard()
     }

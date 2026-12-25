@@ -117,7 +117,7 @@ extension WindowTests {
         // macOS asks the menus from left to right.
         let menus = [
             NSHostingMenu(rootView: AnyView(LibraryMenuItems(model: app.model))),
-            NSHostingMenu(rootView: AnyView(ItemMenuItems(model: app.model))),
+            NSHostingMenu(rootView: AnyView(PhotoMenuItems(model: app.model))),
         ]
         menus.forEach { $0.update() }
         #expect(menus.contains { $0.performKeyEquivalent(with: event) })
