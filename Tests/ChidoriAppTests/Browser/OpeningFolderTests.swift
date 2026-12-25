@@ -48,6 +48,15 @@ private extension ShuffledBrowser {
         return photo
     }
 
+    /// A check finds a new photo. It is on the NAS too, so the check of the folder that
+    /// opens finds nothing new and doesn't make up for what opening it missed.
+    func findPhoto(in folder: Folder, besides others: [FileEntry]) throws {
+        fileSystem.setListing(
+            others + [FileEntry(name: "new.jpg", kind: .regularFile, fileSize: 1, modifiedAt: 1_000)],
+            at: "/Volumes/Test/\(folder.path.displayPath)")
+        try save(1, as: "new.jpg", in: folder)
+    }
+
     func expectTrip(selecting photo: Int64) {
         #expect(model.selectedFolderID == trip.id)
         #expect(model.selectedFolderIDs == [trip.id])
@@ -306,6 +315,37 @@ extension WindowTests {
         #expect(model.folderSortOrder == .filename)
     }
 
+    /// The request in the middle still waits for the shuffle to end when the last one
+    /// begins. What a check finds from then on is for the last one.
+    @Test func aRequestThatWasReplacedDoesNotHideWhatChangedFromTheNewestOne() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        let shuffle = try await browser.startHeld { await $0.setFolderSortOrder(.random) }
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.pages.afterNextItemIDsRead { gate.pass() }
+        var hasSortingEnded = false
+        // Both run up to their first `await`, before anything else can.
+        let sorting = Task.immediate {
+            await model.setFolderSortOrder(.filename)
+            hasSortingEnded = true
+        }
+        let third = Task.immediate { await model.selectFolder(browser.day.id) }
+        model.refreshOrderAfterChanges()
+        await waitUntil { gate.didEnter && (hasSortingEnded || model.openContents != nil) }
+        try browser.findPhoto(in: browser.day, besides: ShuffledBrowser.photos("d", 5))
+        gate.release()
+        await third.value
+        #expect(model.openContents?.folder.id == browser.day.id)
+        #expect(browser.shown.count == 6)
+        await sorting.value
+        await shuffle.value
+        await opening.finish()
+    }
+
     /// A check can end meanwhile, and its refresh of the library reads the new folder too.
     @Test(arguments: [false, true])
     func photosFoundMeanwhileAreThereOnceTheFolderIs(isShuffled: Bool) async throws {
@@ -314,7 +354,7 @@ extension WindowTests {
         let model = browser.model
         let opening = try await browser.startOpening(browser.other)
         defer { opening.release() }
-        try browser.save(1, as: "new.jpg", in: browser.other)
+        try browser.findPhoto(in: browser.other, besides: ShuffledBrowser.photos("o", 6))
         let refresh = Task { await model.refreshLibrary() }
         await waitUntil { model.pendingOrder?.isOutdated == true }
         // Only the request that opens the folder shows it.
