@@ -97,6 +97,25 @@ struct LargePhotosTests {
         try await waitUntil { await !photos.isLoading }
     }
 
+    // MARK: - Twins
+
+    /// Another photo with the same size and time can take the place of the first one, and
+    /// then it is another item (issue #513).
+    @Test func anotherItemInTheSamePlaceIsReadAgain() async throws {
+        let old = try addPhotos(1)[0]
+        let new = try MediaItem(
+            id: old.id + 100, volumeID: old.volumeID, folderID: old.folderID, kind: old.kind, path: old.path,
+            metadata: old.metadata, fileSize: old.fileSize, modifiedAt: old.modifiedAt,
+            dateAdded: old.dateAdded, contentFingerprint: nil
+        )
+        let photos = makePhotos()
+        for item in [old, old, new, new] { _ = try await photos.show(item, fitting: Self.box) }
+        #expect(loader.reads == ["0.jpg", "0.jpg"])
+        _ = try await photos.fullSize(of: old)
+        _ = try await photos.fullSize(of: new)
+        #expect(loader.reads.count == 4)
+    }
+
     // MARK: - Order
 
     @Test func photoAskedForIsLoadedBeforeItsNeighbors() async throws {

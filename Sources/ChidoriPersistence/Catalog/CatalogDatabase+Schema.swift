@@ -302,7 +302,22 @@ extension CatalogDatabase {
                 WHERE is_missing = 0 AND folder_id IN (SELECT id FROM folders WHERE is_missing = 1);
                 """)
         }
-        migrator.registerMigration("v11_sort_by_date_modified") { db in
+        migrator.registerMigration("v11_twins", foreignKeyChecks: .immediate) { db in
+            // For photos that a listing can't tell apart (#513). Both columns start as NULL, so
+            // no row is written.
+            //
+            // missing_since: when an item went missing (`CatalogDatabase.markMissingSQL`), in
+            // milliseconds. NULL for those that already were.
+            //
+            // last_full_rescan_at: when a scheduled rescan last ended that had read everything it
+            // wanted to. `last_rescan_at` also counts those that reached their limit.
+            try db.execute(sql: """
+                ALTER TABLE media_items ADD COLUMN missing_since INTEGER
+                    CHECK (missing_since IS NULL OR is_missing = 1);
+                ALTER TABLE volumes ADD COLUMN last_full_rescan_at INTEGER;
+                """)
+        }
+        migrator.registerMigration("v12_sort_by_date_modified") { db in
             // Date modified is a sort order of its own (#437, decision 0024). The
             // catalog already stores modified_at. This index lets a single folder
             // sort by it without a temporary sort, like every other stored order.

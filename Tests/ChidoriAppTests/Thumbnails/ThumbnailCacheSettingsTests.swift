@@ -21,8 +21,7 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
     #expect(budget.highWaterBytes == settings.capBytes)
     #expect(budget.lowWaterBytes == settings.lowWaterBytes)
     #expect(ThumbnailCacheSettings.presets.contains(ThumbnailCacheSettings.defaultCapBytes))
-    #expect(ThumbnailCacheSettings.presets.first == ThumbnailCacheSettings.minimumCapBytes)
-    #expect(ThumbnailCacheSettings.presets.last == ThumbnailCacheSettings.maximumCapBytes)
+    #expect(ThumbnailCacheSettings.presets == [1, 2, 4, 16, 64].map { $0 * 1_073_741_824 })
 
     #expect(throws: ThumbnailCacheSettingsError.invalidCap(1024)) {
         _ = try ThumbnailCacheSettings(capBytes: 1024)
@@ -354,15 +353,19 @@ private func withThumbnailService(
     )
 }
 
-@Test func cacheSettingsStoreSnapsValidNonPresetValuesToNearestPreset() throws {
+@Test func aLimitThatIsNoLongerOfferedStays() throws {
     let (defaults, suite) = try makeSettingsDefaults()
     defer { defaults.removePersistentDomain(forName: suite) }
     let store = ThumbnailCacheSettingsStore(defaults: defaults)
+    let gigabyte = ThumbnailCacheSettings.gigabyte
 
-    defaults.set(300 * 1_048_576, forKey: ThumbnailCacheSettingsStore.defaultsKey)
-    #expect(store.load().capBytes == 256 * 1_048_576)
-    defaults.set(700 * 1_048_576, forKey: ThumbnailCacheSettingsStore.defaultsKey)
-    #expect(store.load().capBytes == 512 * 1_048_576)
+    for before in [256, 512, 8 * 1_024, 32 * 1_024].map({ $0 * ThumbnailCacheSettings.megabyte }) {
+        defaults.set(before, forKey: ThumbnailCacheSettingsStore.defaultsKey)
+        #expect(store.load().capBytes == before)
+        #expect(ThumbnailCacheSettings.choices(with: before)
+            == ([1, 2, 4, 16, 64].map { $0 * gigabyte } + [before]).sorted())
+    }
+    #expect(ThumbnailCacheSettings.choices(with: 2 * gigabyte) == ThumbnailCacheSettings.presets)
 }
 
 @MainActor

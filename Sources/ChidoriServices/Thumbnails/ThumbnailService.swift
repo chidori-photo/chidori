@@ -50,8 +50,11 @@ public actor ThumbnailService {
     private var pendingAccessKeys: [ThumbnailKey] = []
     private var pendingAccessSet: Set<ThumbnailKey> = []
     private var accessesSinceFlush = 0
-    /// Cleanup that goes on after the limit was lowered; nil when none runs.
-    private var cleanupTask: Task<Void, Never>?
+    /// Cleanup that goes on after the limit was lowered, or the emptying of the cache; nil
+    /// when neither runs. Its error matters only to the caller of `emptyCache`.
+    private var cleanupTask: Task<Void, any Error>?
+    /// Whether `cleanupTask` removes everything, whatever the limit is.
+    private var isEmptying = false
 
     /// Makes the reader for thumbnails, which nothing else should share.
     ///
@@ -95,14 +98,49 @@ public actor ThumbnailService {
     /// thumbnails if the cache is over the new high-water mark.
     ///
     /// Only the first batch is removed before this returns; the rest follow in
-    /// the background. If the first batch fails, the old budget stays.
+    /// the background. If the first batch fails, the old budget stays. While the
+    /// cache is emptied, that goes on and makes the most room anyway.
     public func updateBudget(_ newBudget: ThumbnailCacheBudget) throws {
+        guard !isEmptying else {
+            budget = newBudget
+            return
+        }
         let needsMore = try removeOldestBatch(under: newBudget)
         budget = newBudget
         cleanupTask?.cancel()
         cleanupTask = needsMore
             ? Task(priority: .utility) { await self.removeOldestBatches() }
             : nil
+    }
+
+    /// The space that all cached thumbnails use. The index keeps this number, so nothing is
+    /// counted.
+    public func usedBytes() throws -> Int64 {
+        try cacheIndex.totalBytes()
+    }
+
+    /// Whether thumbnails are being removed in the background.
+    public var isRemovingThumbnails: Bool { cleanupTask != nil }
+
+    /// Returns once no thumbnails are being removed in the background anymore.
+    public func waitUntilThumbnailsAreRemoved() async {
+        // Another limit replaces a cleanup, so there may be a new one afterwards.
+        while let cleanupTask {
+            _ = await cleanupTask.result
+        }
+    }
+
+    /// Removes all thumbnails and returns when that is done. Requests run meanwhile, and what
+    /// they add is removed too, unless it comes after the last batch.
+    ///
+    /// If this throws or the app quits, the thumbnails that are left still work and count.
+    public func emptyCache() async throws {
+        if !isEmptying {
+            cleanupTask?.cancel()
+            isEmptying = true
+            cleanupTask = Task(priority: .utility) { try await self.removeAllBatches() }
+        }
+        try await cleanupTask?.value
     }
 
     /// Returns the thumbnail from the cache, or nil if it has to be made with
@@ -154,7 +192,9 @@ public actor ThumbnailService {
         let waiterID = nextWaiterID
         nextWaiterID += 1
         let jobID: Int
-        if let existingID = jobIDByKey[key], var existing = jobs[existingID] {
+        // One for another item may show the photo that was in this place before.
+        if let existingID = jobIDByKey[key], var existing = jobs[existingID],
+           existing.request.itemID == request.itemID {
             existing.waiters.insert(waiterID)
             if priority > existing.priority {
                 existing.priority = priority
@@ -228,11 +268,36 @@ public actor ThumbnailService {
         }
     }
 
+    /// Removes the thumbnail of an item from the cache, because the item is about to stand for
+    /// another photo with the same path, size and time (`CatalogIndexer`, issue #513). If that
+    /// fails, the thumbnail stays wrong until its place in the cache is needed.
+    public func forgetThumbnail(of item: MediaItem) {
+        logFailure(of: "removing the thumbnail of another photo") {
+            let key = try ThumbnailKey.make(
+                spec: spec,
+                volumeID: item.volumeID,
+                path: item.path,
+                fileSize: item.fileSize,
+                modifiedAt: item.modifiedAt,
+                editVersion: ThumbnailRequestBuilder.editVersion
+            )
+            try cacheIndex.remove(keys: [key]) { try fileStore.removeThumbnail(for: $0) }
+            forgetAccess(to: key)
+        }
+    }
+
     /// Writes pending access-time updates to the cache index in one batch.
     public func flushAccessUpdates() throws {
         try flushPendingAccess(at: max(0, clock.nowMilliseconds()))
     }
 
+    /// Returns the cached thumbnail of an item.
+    ///
+    /// Two photos with the same size and modification time that change places also change
+    /// cache keys (`KnownFile.owner`, issue #513). Each photo is an item of its own, so a
+    /// thumbnail made for another item is removed, and the caller makes a new one. That
+    /// also happens once to a photo that was seen in its new place before chidori
+    /// recognized it, because its new item is gone since.
     private func cachedResult(
         for key: ThumbnailKey,
         itemID: Int64,
@@ -247,12 +312,23 @@ public actor ThumbnailService {
                     try cacheIndex.remove(keys: [key])
                 }
             }
-            pendingAccessKeys.removeAll { $0 == key }
-            pendingAccessSet.remove(key)
+            forgetAccess(to: key)
+            return nil
+        }
+        var entry: ThumbnailCacheEntry?
+        // Without the index nobody knows whose thumbnail it is. It is nearly always right.
+        logFailure(of: "reading the cache index") {
+            entry = try cacheIndex.entry(for: key)
+        }
+        if let entry, entry.itemID != itemID {
+            logFailure(of: "removing the thumbnail of another photo") {
+                try cacheIndex.remove(keys: [key]) { try fileStore.removeThumbnail(for: $0) }
+            }
+            forgetAccess(to: key)
             return nil
         }
         logFailure(of: "updating the cache index") {
-            if try cacheIndex.entry(for: key) == nil {
+            if entry == nil {
                 // A disposable index can be cleared while files survive; rebuild
                 // the missing row so LRU accounting still sees this file.
                 let entry = try ThumbnailCacheEntry(
@@ -270,6 +346,11 @@ public actor ThumbnailService {
             }
         }
         return ThumbnailResult(data: data, key: key, cacheHit: true)
+    }
+
+    private func forgetAccess(to key: ThumbnailKey) {
+        pendingAccessKeys.removeAll { $0 == key }
+        pendingAccessSet.remove(key)
     }
 
     /// Runs cache upkeep that must not hide a thumbnail: a failure is logged,
@@ -499,10 +580,10 @@ public actor ThumbnailService {
     /// Removes batches down to the low-water mark. `Task.yield()` between them
     /// lets waiting thumbnail requests run first.
     ///
-    /// Only `updateBudget` cancels a run, and it replaces `cleanupTask` in the
-    /// same step. So a cancelled run must leave `cleanupTask` alone: it may
-    /// already belong to a newer run. Any other run clears it when it ends, with
-    /// no `await` since the check that it isn't cancelled.
+    /// Only `updateBudget` and `emptyCache` cancel a run, and they replace
+    /// `cleanupTask` in the same step. So a cancelled run must leave `cleanupTask`
+    /// alone: it may already belong to a newer run. Any other run clears it when it
+    /// ends, with no `await` since the check that it isn't cancelled.
     private func removeOldestBatches() async {
         while !Task.isCancelled {
             var needsMore = false
@@ -514,6 +595,26 @@ public actor ThumbnailService {
                 cleanupTask = nil
                 return
             }
+            await Task.yield()
+        }
+    }
+
+    /// Removes everything in the same small batches. Nothing cancels this run.
+    ///
+    /// A file that can't be deleted ends it, unlike in a cleanup. Otherwise a folder that
+    /// chidori may not write to would lose all its entries here, and its files would take up
+    /// space that nobody counts. The entries of the files deleted before it are gone.
+    private func removeAllBatches() async throws {
+        defer {
+            isEmptying = false
+            cleanupTask = nil
+        }
+        while true {
+            let batch = try cacheIndex.oldestEntries(limit: ThumbnailCacheEviction.batchSize)
+            guard !batch.isEmpty else {
+                return
+            }
+            try cacheIndex.remove(keys: batch.map(\.key)) { try fileStore.removeThumbnail(for: $0) }
             await Task.yield()
         }
     }

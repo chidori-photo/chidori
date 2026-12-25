@@ -107,6 +107,184 @@ Feature: Labels and keywords follow photos that I move soon
     And after the next check each photo has its own label in its new place
 
   @services
+  Scenario Outline: Labeled twins change places
+    Given photos with fingerprints that have the same size and the same modification time
+    And one or more of them have a label or keywords
+    When <change>, in one folder or across folders
+    And a scheduled rescan runs
+    Then each label and keyword is on its photo in the new place
+    And the other photos have none
+
+    Examples:
+      | change                                                             |
+      | two of them swap their places                                      |
+      | three of them take the place of the next one in a circle           |
+      | one moves to an empty folder, and each other one to the place left |
+      | one takes the place of another one that I deleted                  |
+
+  @services
+  Scenario: A twin is where a missing photo was
+    Given a labeled photo that I deleted, and a check has seen that
+    When a photo with the same size and modification time takes its place
+    And the folder is checked in any way
+    Then the label stays with the missing photo
+
+  @services
+  Scenario Outline: Twins that can't be read
+    Given a labeled photo that swapped its place with a twin
+    When <problem> while a scheduled rescan reads it
+    Then nothing changes
+    And the label follows its photo in the next check
+
+    Examples:
+      | problem                 |
+      | the photo is unreadable |
+      | the photo changes       |
+      | the NAS goes away       |
+
+  @services
+  Scenario: Only twins with a label or keywords are read again
+    Given labeled photos without a twin, twins without a label, and copies of a labeled photo
+    When scheduled rescans run
+    Then none of them is read again
+
+  @services
+  Scenario: More labeled twins than one check may read
+    Given more labeled twins than the hashing limit
+    When checks run one after the other, also after quitting
+    Then each check reads at most as many as the limit
+    And all twins are read in turn, those in the folder checked longest ago first
+
+  @services
+  Scenario: Twins of a photo that is gone
+    Given a labeled photo that is gone, and more twins of it than a check reads at once
+    When a scheduled rescan notices that
+    Then it reads some of the twins, and the next one reads the others
+    And after that, they aren't read again because of this photo
+
+  @services
+  Scenario: Every read of a file counts towards the limit
+    Given twins that changed places, some with a label
+    When a scheduled rescan runs
+    Then it counts each time that it read a file for its fingerprint
+
+  @services
+  Scenario Outline: Twins of a deleted photo are read by one check only
+    Given a labeled photo with unlabeled twins
+    When I delete it, and that is noticed <when>
+    And scheduled rescans run
+    Then only the first one that finishes reads the twins
+
+    Examples:
+      | when                    |
+      | when I open its folder  |
+      | by the scheduled rescan |
+
+  @services
+  Scenario: A photo that went missing before the update
+    Given a catalog of an earlier release with missing photos that have a label
+    When I update chidori
+    Then all labels, keywords and photos are as before
+    And the twins of those photos aren't read because of them
+
+  @services
+  Scenario: Another photo that chidori has never seen is in the old place
+    Given a labeled photo that I moved to another folder
+    When a photo with the same size and modification time takes its place
+    And a scheduled rescan runs
+    Then the photo has its label in the new folder
+    And the one in the old place has none
+
+  @services
+  Scenario: A moved photo changes its place again before chidori recognized it
+    Given a labeled photo that was found in a new folder, but not compared yet
+    When it swaps that place with a twin
+    And a scheduled rescan runs
+    Then the label is on the photo in its last place, and never on the twin
+
+  @services
+  Scenario Outline: I label a photo whose twin is in its place unnoticed
+    Given twins without a label or keywords that swapped their places
+    When I give the photo in one of the places <something>
+    And it is read right after that
+    Then the photo that is really in that place has it, also after more checks
+    And the other one has nothing
+
+    Examples:
+      | something |
+      | a label   |
+      | a keyword |
+
+  @services
+  Scenario: I give several labels and keywords quickly
+    Given twins without a label or keywords that swapped their places
+    When I give the photo in one of the places a label and a keyword before or while it is read
+    Then the photo that is really in that place has both
+
+  @services
+  Scenario Outline: The first label can't be read in time
+    Given twins without a label or keywords that swapped their places
+    When I label the photo in one of the places, and <what happens>
+    And a scheduled rescan runs
+    Then the photo that was in that place before has the label
+
+    Examples:
+      | what happens                                         |
+      | I quit chidori before it was read                    |
+      | it can't be read until the next check                |
+      | it is moved or deleted on the NAS before it was read |
+
+  @services
+  Scenario: I give more to a labeled photo whose twin is in its place unnoticed
+    Given a photo with a label that swapped its place with a twin
+    When I give another label or keyword to the photo that I see in its old place
+    And a scheduled rescan runs
+    Then the first photo has all of it, in its new place
+
+  @services
+  Scenario Outline: I label a photo with a twin, and it changes before it was read
+    Given twins that didn't change places
+    When I label one of them and <what happens> before it was read
+    And a scheduled rescan runs
+    Then it has its label
+
+    Examples:
+      | what happens                     |
+      | it is moved                      |
+      | only its date on the NAS changes |
+
+  @services
+  Scenario: Undo gives a label back to a photo and not to a place
+    Given a photo whose label I removed, and that swapped its place with a twin since
+    When I undo that and a scheduled rescan runs
+    Then the photo has its label in its new place
+
+  @services
+  Scenario: Only photos with twins are read once more
+    Given photos with fingerprints
+    When I give them labels or keywords
+    Then only those with a twin or a copy are read, once after the first label or keyword
+
+  @services
+  Scenario: I open a folder right after I labeled many photos
+    Given a large library in which I have just labeled many photos
+    When I open a folder while chidori looks for their twins
+    Then the folder is checked without waiting for all of them
+
+  @ui
+  Scenario: The grid shows the twin that I labeled
+    Given a photo whose thumbnail I have seen, and that swapped its place with a twin unnoticed
+    When I label the photo in its old place
+    Then its thumbnail shows the twin, which is really there
+    And it stays selected
+
+  @services @ui
+  Scenario: Thumbnails of twins that changed places
+    Given labeled twins whose thumbnails I have seen
+    When they change places and a scheduled rescan runs
+    Then the thumbnail in each place shows the photo that is there now, also in the open window
+
+  @services
   Scenario Outline: A photo in a taken place never gets a label that may be of another one
     Given a photo that was moved away, and a labeled photo in another folder
     And <problem>

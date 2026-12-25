@@ -37,7 +37,7 @@ Capture Date stays about capture dates only. Date Modified is added beside it, f
 
 ### 3. A folder index for Date Modified
 
-Sorting a single folder by the other stored orders reads only a covering folder index. Date Modified gets the same: migration `v11_sort_by_date_modified` adds
+Sorting a single folder by the other stored orders reads only a covering folder index. Date Modified gets the same: migration `v12_sort_by_date_modified` adds
 
 ```sql
 CREATE INDEX idx_media_items_folder_modified_at
@@ -45,7 +45,7 @@ ON media_items (folder_id, modified_at DESC, canonical_name)
 ```
 
 - The migration adds only an index; every row, label, keyword and other index stays as it is.
-- Measured on synthetic data in [date-modified-sort.md](../benchmarks/date-modified-sort.md): with 3,500,000 photos, sorting a 10,000-photo folder takes 1.3 ms with the index and 2.7 ms without it, where SQLite reads the folder's name index and sorts its rows. Building the index on 3,500,000 photos took 0.8 s and added 114 MB to the narrow synthetic table, the same order of magnitude as one of the indexes [decision 0022](0022-photos-in-subfolders.md) compared. The index avoids a temporary sort and keeps this folder at least as fast as the other stored orders.
+- Measured on synthetic data in [date-modified-sort.md](../benchmarks/date-modified-sort.md): with 3,500,000 photos, sorting a 10,000-photo folder takes 1.3 ms with the index and 2.7 ms without it, where SQLite reads the folder's name index and sorts its rows. Building the index on 3,500,000 photos took 4.4 s, of which 0.8 s was processor time, and added 114 MB to the narrow synthetic table, the same order of magnitude as one of the indexes [decision 0022](0022-photos-in-subfolders.md) compared. The index avoids a temporary sort and keeps this folder at least as fast as the other stored orders.
 
 ### 4. Shuffle and other date uses keep capture dates
 

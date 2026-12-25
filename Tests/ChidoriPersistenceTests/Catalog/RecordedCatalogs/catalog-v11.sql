@@ -5,7 +5,7 @@ CREATE TABLE volumes (
     identity_key TEXT NOT NULL COLLATE NOCASE UNIQUE
         CHECK (length(identity_key) > 0),
     kind TEXT NOT NULL CHECK (kind IN ('network', 'local')),
-    last_rescan_at INTEGER,
+    last_rescan_at INTEGER, last_full_rescan_at INTEGER,
     CHECK (
         (kind = 'network' AND instr(identity_key, '/') > 0)
         OR (kind = 'local' AND instr(identity_key, '/') = 0)
@@ -84,7 +84,8 @@ CREATE TABLE media_items (
     color_label TEXT CHECK (
     color_label IS NULL
     OR color_label IN ('red', 'yellow', 'green', 'blue', 'purple')
-),
+), missing_since INTEGER
+    CHECK (missing_since IS NULL OR is_missing = 1),
     CHECK (kind <> 'photo' OR (duration_ms IS NULL AND codec IS NULL)),
     CHECK (kind <> 'video' OR orientation IS NULL),
     CHECK (kind <> 'unsupported' OR (
@@ -324,9 +325,6 @@ BEGIN
     SELECT RAISE(ABORT, 'a collection folder here has this name');
 END;
 
-CREATE INDEX idx_media_items_folder_modified_at
-ON media_items (folder_id, modified_at DESC, canonical_name);
-
 INSERT INTO grdb_migrations (identifier) VALUES ('v1_chosen_folders');
 
 INSERT INTO grdb_migrations (identifier) VALUES ('v2_known_subfolders');
@@ -347,4 +345,4 @@ INSERT INTO grdb_migrations (identifier) VALUES ('v9_collection_folders');
 
 INSERT INTO grdb_migrations (identifier) VALUES ('v10_missing_folder_contents');
 
-INSERT INTO grdb_migrations (identifier) VALUES ('v11_sort_by_date_modified');
+INSERT INTO grdb_migrations (identifier) VALUES ('v11_twins');

@@ -55,6 +55,7 @@ extension CatalogDatabase {
                         arguments: [label?.rawValue, item.id]
                     )
                 }
+                if let label { noteGiven(to: changed, label: label) }
                 let photos = changed.map {
                     ColorLabelChange.Photo(
                         itemID: $0.id, fileSize: $0.fileSize, modifiedAt: $0.modifiedAt,

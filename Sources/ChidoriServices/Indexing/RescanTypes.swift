@@ -1,7 +1,8 @@
 /// How much lazy fingerprint work a folder rescan may perform.
 public enum RescanPolicy: Equatable, Sendable {
-    /// Folder-open rescan: never hashes files, so opening a folder never blocks
-    /// on sampled reads. New items are provisional until a scheduled rescan
+    /// Folder-open rescan: hashes no files, so opening a folder never blocks
+    /// on sampled reads, except for the few that may be another photo than one with a label
+    /// or keywords. New items are provisional until a scheduled rescan
     /// hashes them and can reconcile unambiguous rename/move matches.
     case folderOpen
     /// Scheduled rescan: may backfill missing fingerprints for existing items,
@@ -48,8 +49,25 @@ public struct ScheduledRescan: Sendable {
     /// The files that couldn't be hashed. They don't hold up matching, and aren't
     /// tried again unless they change.
     private(set) var failedPaths: Set<String> = []
+    /// What the check knows about twins, or nil if it hasn't looked for any.
+    struct Twins: Sendable {
+        /// The folders whose missing items it follows.
+        let folderIDs: [Int64]
+        /// The present items whose files it still has to read again.
+        fileprivate(set) var toRead: Set<Int64>
+        /// The missing items with a label or keywords whose twins are in `toRead`, or were.
+        var followedIDs: Set<Int64>
+    }
+
+    var twins: Twins?
+    /// The twins it has read again, also in vain. A check that continues this one reads the
+    /// others, or it would never get further than the limit.
+    private var readTwinIDs: Set<Int64> = []
+
     /// Whether it used up its limit, so that only matching is left to do.
     public internal(set) var hasReachedLimit = false
+    /// Whether matching found more twins of photos that went missing than it may read at once.
+    var hasLeftOutTwins = false
     /// Whether it has matched what earlier rescans left over.
     var hasMatchedLeftovers = false
     /// The missing folders it has looked for already.
@@ -82,6 +100,7 @@ public struct ScheduledRescan: Sendable {
         folderIDs = nil
         lastRescanAt = nil
         failedPaths = previous?.failedPaths ?? []
+        readTwinIDs = previous?.readTwinIDs ?? []
     }
 
     /// A rescan of the folders whose photos were indexed after `lastRescanAt`. It
@@ -111,9 +130,27 @@ public struct ScheduledRescan: Sendable {
         hashAttempts += 1
     }
 
+    /// Counts a read that the limit doesn't stop: the second one of a file that turned out to
+    /// be another photo, because what was begun is finished, and those of matching, which
+    /// couldn't decide anything without them.
+    mutating func countRead() {
+        hashAttempts += 1
+    }
+
     /// Remembers that the file at this canonical path couldn't be hashed.
     mutating func recordHashFailure(of pathKey: String) {
         failedPaths.insert(pathKey)
+    }
+
+    mutating func startReadingTwins(_ twins: Twins) {
+        self.twins = twins
+        self.twins?.toRead.subtract(readTwinIDs)
+    }
+
+    /// Remembers that a twin was read again, or can't be read.
+    mutating func recordRead(ofTwin itemID: Int64) {
+        twins?.toRead.remove(itemID)
+        readTwinIDs.insert(itemID)
     }
 
     /// Returns the changes that weren't shown yet, and forgets them.
