@@ -141,7 +141,9 @@ struct GridToolbar: View {
     @ViewBuilder
     private func loupeButton(_ item: MediaItem?) -> some View {
         if item?.kind == .video {
-            wideOrShort("Open in External Player", short: "Open", symbol: "play.rectangle") {
+            wideOrShort(
+                MediaItemBrowserAction.openVideoExternally.title, short: "Open", symbol: "play.rectangle"
+            ) {
                 Task { await model.performMediaItemAction(.openVideoExternally) }
             }
             .disabled(!model.canPerformMediaItemAction(.openVideoExternally))

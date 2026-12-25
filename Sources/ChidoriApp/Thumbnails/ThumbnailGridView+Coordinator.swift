@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
@@ -1130,49 +1131,7 @@ extension ThumbnailGridView {
             let itemID = itemIDs[indexPath.item]
             let item = loadedItems[itemID]
             click(itemID: itemID, modifiers: [])
-            let menu = NSMenu()
-            menu.autoenablesItems = false
-            let reveal = NSMenuItem(
-                title: "Reveal in Finder",
-                action: #selector(revealFromMenu(_:)),
-                keyEquivalent: ""
-            )
-            reveal.target = self
-            reveal.representedObject = NSNumber(value: itemID)
-            reveal.isEnabled = item.map { model.canPerformMediaItemAction(.revealInFinder, for: $0) } == true
-            menu.addItem(reveal)
-
-            let openVideo = NSMenuItem(
-                title: "Open in External Player",
-                action: #selector(openVideoFromMenu(_:)),
-                keyEquivalent: ""
-            )
-            openVideo.target = self
-            openVideo.representedObject = NSNumber(value: itemID)
-            openVideo.isEnabled = item.map { model.canPerformMediaItemAction(.openVideoExternally, for: $0) } == true
-            menu.addItem(openVideo)
-            return menu
-        }
-
-        @objc private func revealFromMenu(_ sender: NSMenuItem) {
-            performMenuAction(.revealInFinder, sender: sender)
-        }
-
-        @objc private func openVideoFromMenu(_ sender: NSMenuItem) {
-            performMenuAction(.openVideoExternally, sender: sender)
-        }
-
-        private func performMenuAction(
-            _ action: MediaItemBrowserAction,
-            sender: NSMenuItem
-        ) {
-            guard let itemID = (sender.representedObject as? NSNumber)?.int64Value else {
-                return
-            }
-            let model = self.model
-            Task { @MainActor in
-                await model.performMediaItemAction(action, forItemID: itemID)
-            }
+            return NSHostingMenu(rootView: MediaItemMenuItems(model: model, item: item))
         }
 
         /// The collection view may call these from inside a SwiftUI update or
