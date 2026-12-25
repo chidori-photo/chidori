@@ -1,4 +1,5 @@
 import AppKit
+import ChidoriDomain
 
 /// The symbols that stand in for a thumbnail, and the one below a video in the
 /// filmstrip. Each is drawn once, and all cells share the picture.
@@ -7,15 +8,49 @@ import AppKit
 /// for every image view and size. That took about half of the main thread's time
 /// while scrolling.
 @MainActor
-enum PlaceholderSymbol: String {
-    case photo
-    case document = "doc"
-    case warning = "exclamationmark.triangle"
-    case video = "video.fill"
+enum PlaceholderSymbol {
+    /// While the thumbnail is loading.
+    case photo, video
+    /// No thumbnail can be shown: it failed, or the details of the item couldn't be read. The
+    /// same for photos and videos.
+    case failed
+    case missing
+    case unsupported
+    /// The one below a video, in a line of text.
+    case videoInText
+
+    /// What stands in for the thumbnail of this item.
+    static func standIn(for item: MediaItem, hasFailed: Bool) -> PlaceholderSymbol {
+        guard !item.isMissing else { return .missing }
+        return switch item.kind {
+        case .unsupported: .unsupported
+        case .photo where hasFailed, .video where hasFailed: .failed
+        case .photo: .photo
+        case .video: .video
+        }
+    }
+
+    /// The name of an SF Symbol, one of the system's icons.
+    private var name: String {
+        switch self {
+        case .photo: "photo"
+        case .video, .videoInText: "video"
+        case .failed: "photo.badge.exclamationmark"
+        case .missing: "exclamationmark.triangle"
+        case .unsupported: "doc"
+        }
+    }
 
     /// Small, so that symbols stand back behind the photos. All thumbnail sizes
-    /// show the same picture without scaling it. The video's stands in a line of text.
-    private var pointSize: CGFloat { self == .video ? 9 : 20 }
+    /// show the same picture without scaling it.
+    private var pointSize: CGFloat {
+        switch self {
+        case .videoInText: 9
+        // The mark at its corner makes it wider than the others.
+        case .failed: 17
+        case .photo, .video, .missing, .unsupported: 20
+        }
+    }
 
     private static var drawn: [PlaceholderSymbol: NSImage] = [:]
 
@@ -34,7 +69,7 @@ enum PlaceholderSymbol: String {
 
     /// Draws the symbol for a Retina display, which has two pixels per point.
     private func draw() -> NSImage? {
-        guard let symbol = NSImage(systemSymbolName: rawValue, accessibilityDescription: nil)?
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: pointSize, weight: .regular)) else {
             return nil
         }
