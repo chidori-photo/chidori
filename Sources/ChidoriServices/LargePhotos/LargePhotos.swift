@@ -34,8 +34,10 @@ import ChidoriDomain
 /// must be able to replace it.
 public actor LargePhotos {
     /// Names a decoded photo by its file's path, size and modification time, so
-    /// a file that changed on the NAS is loaded again.
+    /// a file that changed on the NAS is loaded again. The item tells two photos apart that
+    /// have the same size and time and changed places.
     private struct Key: Hashable {
+        let itemID: Int64
         let volumeID: Int64
         let path: String
         let fileSize: Int64
@@ -43,7 +45,7 @@ public actor LargePhotos {
         let size: LargePhotoSize
 
         func isSameFile(as other: Key) -> Bool {
-            volumeID == other.volumeID && path == other.path
+            itemID == other.itemID && volumeID == other.volumeID && path == other.path
                 && fileSize == other.fileSize && modifiedAt == other.modifiedAt
         }
     }
@@ -55,6 +57,7 @@ public actor LargePhotos {
         init(_ item: MediaItem, _ size: LargePhotoSize) {
             self.item = item
             key = Key(
+                itemID: item.id,
                 volumeID: item.volumeID,
                 path: item.path.canonicalKey,
                 fileSize: item.fileSize,
@@ -172,6 +175,12 @@ public actor LargePhotos {
         // A photo smaller than the view was already decoded with all its pixels.
         let sufficient = cache.last { $0.key.isSameFile(as: full.key) && $0.photo.isFullSize }
         return try await photo(sufficient.map { Wanted(item, $0.key.size) } ?? full)
+    }
+
+    /// Forgets the decoded photos of an item that is about to stand for another photo with the
+    /// same path, size and time (`CatalogIndexer`, issue #513).
+    public func forget(_ item: MediaItem) {
+        cache.removeAll { $0.key.itemID == item.id }
     }
 
     /// Forgets all decoded photos, and stops loading ahead until the next call.

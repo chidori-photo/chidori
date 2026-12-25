@@ -89,8 +89,9 @@ extension ChidoriDomain.Label {
 }
 
 extension ChidoriDomain.Label {
-    /// A dot in the label's color. Menus draw symbols and shapes in their text
-    /// color or leave them out, but they keep the colors of an image like this.
+    /// A dot in the label's color. Menus draw a plain symbol in their text color and
+    /// leave shapes out, but they keep the colors of an image like this. Since macOS 27
+    /// they hide it too, unless the item asks for it, as those with a label do.
     /// VoiceOver reads it as the label and not as "Circle".
     var swatch: NSImage {
         let configuration = NSImage.SymbolConfiguration(paletteColors: [nsColor])
@@ -112,10 +113,14 @@ struct ColorLabelMenuItems: View {
         ForEach(ColorLabelText.choices, id: \.self) { choice in
             // In a menu, a `Toggle` is an item with a check mark.
             Toggle(isOn: Binding(get: { isChecked(choice) }, set: { _ in onSelect(choice) })) {
+                let name = Text(ColorLabelText.labelText(for: choice))
                 if let choice {
-                    Image(nsImage: choice.swatch)
+                    // With this style, the item asks macOS to show its image.
+                    SwiftUI.Label { name } icon: { Image(nsImage: choice.swatch) }
+                        .labelStyle(.titleAndIcon)
+                } else {
+                    name
                 }
-                Text(ColorLabelText.labelText(for: choice))
             }
         }
     }

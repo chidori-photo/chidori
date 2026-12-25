@@ -297,11 +297,25 @@ Feature: Folder rescan for external changes
 
   @services
   Scenario: A file date that differs by less than a second is no change
-    Given a labeled photo with a fingerprint
+    Given a photo without a label or keywords that has a fingerprint
     When its modification time on the NAS differs by less than a second
     And I open its folder, and it is rescanned for scheduled work twice
     Then nothing is read from the photo again
     And nothing about it changes
+
+  @services
+  Scenario Outline: The date of a labeled photo differs by less than a second
+    Given a labeled photo with a fingerprint
+    When its modification time on the NAS differs by less than a second
+    And its folder is checked
+    Then chidori reads the photo again
+    And <result>
+
+    Examples:
+      | result                                                                              |
+      | if it is the same photo, it has its label and isn't read again                      |
+      | if it is another photo, that has no label, and the label stays with the missing one |
+      | if it can't be read, nothing changes, and the next check tries it again             |
 
   @services
   Scenario: I open a folder while chidori looks for moved photos

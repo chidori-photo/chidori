@@ -2,13 +2,13 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// The row above the photos that says what is filtered, in the grid and in Loupe view.
+/// The row over the grid, or above the large photo, that says what is filtered.
 ///
 /// With the bar shown, it has the controls. With the bar hidden, the row is there only
 /// while a filter hides photos, and says so in words. Both have the same height, and the
 /// number of photos and the button that clears the filter stay in the same place.
 ///
-/// It is matte like the messages above it, because no photo scrolls under it.
+/// `LibraryMessages` shows it below the messages, with the same matte background.
 struct FilterBar: View {
     /// With the line below it. One point more, and the smallest window would have no room
     /// for the filmstrip.
@@ -135,6 +135,7 @@ struct FilterBar: View {
                 .help(chosen.map(\.name).joined(separator: ", "))
                 .accessibilityHint("Opens the list, where each can be removed.")
             }
+            .modifier(KeywordReading(model: model, isForPanel: false))
         }
     }
 
@@ -220,6 +221,7 @@ struct FilterKeywordButton: View {
         }
         .help("Remove \(name) from the filter")
         .accessibilityLabel("Remove \(name) from the filter")
+        .keywordContextMenu(model: model, keywordID: id)
     }
 }
 

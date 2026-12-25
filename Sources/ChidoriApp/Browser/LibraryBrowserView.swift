@@ -16,9 +16,19 @@ struct FolderContentsView: View {
     var body: some View {
         // Measures the height for the messages and the photos together.
         GeometryReader { space in
-            content(messagesHeight: LibraryMessages.maxHeight(
-                in: space.size.height - (model.showsFilterRow ? FilterBar.height : 0)
-            ))
+            // The messages are drawn over what follows, because the grid goes on under them.
+            VStack(spacing: 0) {
+                LibraryMessages(
+                    model: model, snapshot: snapshot,
+                    maxHeight: LibraryMessages.maxHeight(
+                        in: space.size.height - (model.showsFilterRow ? FilterBar.height : 0)),
+                    showsFilterRow: model.showsFilterRow,
+                    isAnimated: model.loupe == nil
+                )
+                .zIndex(1)
+                content(height: space.size.height)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .background(LibraryPanels(model: model))
         .announcesFilter(model: model)
@@ -29,14 +39,11 @@ struct FolderContentsView: View {
         }
     }
 
-    private func content(messagesHeight: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            LibraryMessages(model: model, snapshot: snapshot, maxHeight: messagesHeight)
-            if model.showsFilterRow {
-                FilterBar(model: model)
-            }
+    /// - Parameter height: With the messages and the filter row.
+    private func content(height: CGFloat) -> some View {
+        Group {
             if let contents = model.shownContents {
-                photos(contents)
+                photos(contents, height: height)
                     // Each folder gets views of its own, so none begins where the last
                     // one was scrolled to.
                     .id(contents.folder.id)
@@ -60,7 +67,6 @@ struct FolderContentsView: View {
                 Color.clear
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// A folder that was never indexed isn't shown as an empty one, and neither
@@ -80,21 +86,24 @@ struct FolderContentsView: View {
             && !contents.allItems.isEmpty
     }
 
-    private func photos(_ contents: OpenFolderContents) -> some View {
+    private func photos(_ contents: OpenFolderContents, height: CGFloat) -> some View {
         // Measures the height between the messages, or else the window's
         // toolbar, and the lower edge of the window.
         GeometryReader { space in
             VStack(spacing: 0) {
-                gridOrEmptyText(contents)
+                // The messages and the filter row have the rest of the height. This is known
+                // in the same pass of the layout, so a folder that opens with a message
+                // starts below it.
+                gridOrEmptyText(
+                    contents, coveredAtTop: height - space.size.height,
+                    gainedAtBottom: filmstripHeight(in: height) - filmstripHeight(in: space.size.height))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // Like a toolbar, it floats above what scrolls under it.
                     .safeAreaBar(edge: .bottom, spacing: 0) {
                         GridToolbar(model: model)
                     }
-                if model.showsFilmstrip, !contents.snapshot.isEmpty, Self.showsItems(of: contents),
-                   let largestSide = ThumbnailGridMetrics.largestFilmstripSide(
-                       inHeight: space.size.height, scrollerStyle: scrollerStyle
-                   ) {
+                if !contents.snapshot.isEmpty, Self.showsItems(of: contents),
+                   let largestSide = largestFilmstripSide(in: space.size.height) {
                     FilmstripPane(
                         model: model, contents: contents,
                         largestSide: largestSide, scrollerStyle: scrollerStyle
@@ -104,8 +113,23 @@ struct FolderContentsView: View {
         }
     }
 
+    /// The largest thumbnails that the filmstrip has room for, or nil if it isn't shown.
+    private func largestFilmstripSide(in height: CGFloat) -> Double? {
+        model.showsFilmstrip
+            ? ThumbnailGridMetrics.largestFilmstripSide(inHeight: height, scrollerStyle: scrollerStyle) : nil
+    }
+
+    /// How much of this height the filmstrip takes.
+    private func filmstripHeight(in height: CGFloat) -> Double {
+        largestFilmstripSide(in: height).map {
+            FilmstripPane.height(side: model.filmstripSize.drawn(upTo: $0), scrollerStyle: scrollerStyle)
+        } ?? 0
+    }
+
     @ViewBuilder
-    private func gridOrEmptyText(_ contents: OpenFolderContents) -> some View {
+    private func gridOrEmptyText(
+        _ contents: OpenFolderContents, coveredAtTop: CGFloat, gainedAtBottom: CGFloat
+    ) -> some View {
         if !Self.showsItems(of: contents) {
             // The message above says why there are no photos.
             Color.clear
@@ -117,14 +141,18 @@ struct FolderContentsView: View {
             // Between the toolbars, so that nothing covers the photo.
             LoupeView(model: model, contents: contents)
         } else {
-            grid(contents)
+            grid(contents, coveredAtTop: coveredAtTop, gainedAtBottom: gainedAtBottom)
+                // Under the messages and the filter row, so that no photo moves for them.
+                .padding(.top, -coveredAtTop)
                 // Photos scroll under the grid's own toolbar, but not under the window's:
                 // its title has no background and would be hard to read over them.
                 .ignoresSafeArea(edges: .bottom)
         }
     }
 
-    private func grid(_ contents: OpenFolderContents) -> some View {
+    private func grid(
+        _ contents: OpenFolderContents, coveredAtTop: CGFloat, gainedAtBottom: CGFloat
+    ) -> some View {
         ThumbnailGridView(
             model: model,
             folderID: contents.folder.id,
@@ -138,7 +166,9 @@ struct FolderContentsView: View {
             layout: .grid,
             thumbnailSize: model.thumbnailSize,
             scrollRestore: model.gridScrollRestore,
-            coveredHeight: ThumbnailGridMetrics.gridToolbarHeight
+            coveredAtTop: coveredAtTop,
+            gainedAtBottom: gainedAtBottom,
+            coveredAtBottom: ThumbnailGridMetrics.gridToolbarHeight
         )
     }
 }
