@@ -35,7 +35,7 @@ private func isCutOff(_ text: NSTextField) -> Bool {
 func theFilmstripHasNoNamesButVoiceOverReadsThem(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
-    let photo = ThumbnailState.loaded(try thumbnailData(.square))
+    let photo = try loadedThumbnail(.square)
     shown.show(try cellItem(), photo)
     #expect(shownTexts(shown).isEmpty)
 
@@ -81,7 +81,7 @@ func theFilmstripSaysWhatHasNoThumbnail(place: CellPlace) throws {
 func aVideoHasAMarkInTheFilmstrip(appearance: NSAppearance.Name, place: CellPlace) throws {
     let shown = CellOnScreen(place, appearance: appearance)
     defer { shown.close() }
-    let state = ThumbnailState.loaded(try thumbnailData(.square))
+    let state = try loadedThumbnail(.square)
     for selection in [ThumbnailCollectionItem.SelectionState.none, .active] {
         shown.cell.selectionState = selection
         shown.show(try cellItem(), state)
@@ -111,7 +111,7 @@ func aVideoHasAMarkInTheFilmstrip(appearance: NSAppearance.Name, place: CellPlac
 @Test func theActivePhotoStillShowsItsLabelInTheFilmstrip() throws {
     let shown = CellOnScreen(.filmstrip)
     defer { shown.close() }
-    let state = ThumbnailState.loaded(try thumbnailData(.square))
+    let state = try loadedThumbnail(.square)
     shown.cell.selectionState = .active
     shown.show(try cellItem(), state)
     let fill = try shown.picture()[shown.nameFrame.minX + 1, shown.nameFrame.minY + 1]

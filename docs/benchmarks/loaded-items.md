@@ -13,7 +13,7 @@ Measured on 2026-12-22 with `just bench-loaded-items` for [#137](https://github.
 | Window follows a refresh | 10 / 11 | 38 / 41 | 37 / 37 |
 
 - **Target met:** a page, a view update and a comparison each stay under 5 ms with 200,000 items loaded. Before, a review measured 796 ms for a page and 8.2 s for a comparison.
-- **What is left:** after a refresh, AppKit reloads the grid and lays it out again. Decoding thumbnails on the main thread is [#140](https://github.com/chidori-photo/chidori/issues/140).
+- **What is left:** after a refresh, AppKit reloads the grid and lays it out again. These times include decoding thumbnails on the main thread, which it no longer does ([below](#new-thumbnails)).
 - **Not measured:** a real display, trackpad scrolling, and thumbnails from the NAS.
 
 ## Random order
@@ -33,7 +33,7 @@ Measured on 2026-12-22 with `CHIDORI_RANDOM_ORDER_ONLY=1 CHIDORI_LOADED_ITEMS_CO
 | After a rescan, 200 new photos | 0.1 / 0.1 | 14 / 15 | 15 / 16 |
 
 - **Target met:** the model needs less than 1 ms, however long an order takes to work out. The rest is AppKit laying out the grid again.
-- **Thumbnails:** a new order brings new photos into view, whose thumbnails are decoded on the main thread ([#140](https://github.com/chidori-photo/chidori/issues/140)). Under heavier load, an earlier run had single blocks of up to 72 ms.
+- **Thumbnails:** a new order brings new photos into view, whose thumbnails were still decoded on the main thread ([below](#new-thumbnails)). Under heavier load, an earlier run had single blocks of up to 72 ms.
 - **Not measured:** the catalog, which the made-up photos bypass. `just bench-shuffle-sessions` measures that.
 
 ## Selecting
@@ -76,3 +76,13 @@ Measured on 2026-12-24 with `CHIDORI_FILMSTRIP_ONLY=1 just bench-loaded-items` f
 - **The number of photos makes no difference:** the runs differ more from each other than the folders do, because `FilmstripLayout` works out each place from its number.
 - **At 60 pictures a second there are 16.7 ms for each,** so no step was too long. At 120 there are 8.3, which some steps exceed.
 - **Not measured:** what the window server and the display need.
+
+## New thumbnails
+
+Before [#140](https://github.com/chidori-photo/chidori/issues/140), decoding and drawing one thumbnail of 512 pixels took 0.9 ms on the main thread, or about 90 ms for a screen of 100 new ones. Now they are decoded on other threads, and the main thread only shows them.
+
+`CHIDORI_THUMBNAILS_ONLY=1 just bench-loaded-items` scrolls through 100 screens of new photos. For each it measures how long the main thread is busy until the cells have drawn all thumbnails and Core Animation has committed them, altogether and at once. At the end it says how much memory the decoded pictures and the whole process take. The limit for the pictures is 512 MB (`AppModel.thumbnailMemoryByteLimit`).
+
+- **Drawing doesn't scale:** in a window off the screen, the layer of a cell held the decoded picture itself, not a copy that AppKit drew. Scaling it is then up to the window server.
+- **At once:** since this section, these times include what AppKit draws right before the main thread sleeps. In the tables above they could miss that part, so don't compare them.
+- **Not measured yet:** the times after the change.

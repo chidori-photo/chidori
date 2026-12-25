@@ -36,8 +36,26 @@ Feature: The Keywording panel
     @ui
     Scenario: The keywords of several photos
       Given three selected photos, all with Family and one with Rome
-      Then I read that Family is on all of them and Rome on 1 of 3
-      And VoiceOver says the same
+      Then one line says that these are the keywords of 3 photos and videos
+      And beside Rome I read "1 of 3", but beside Family nothing, because all have it
+      And VoiceOver says for each on how many it is
+      But with a single photo there is neither the line nor a number
+
+    @ui
+    Scenario: I can tell the three kinds of keywords apart without reading
+      Given two photos with some keywords, and some that I used last
+      When I type a part of a name
+      Then what I am offered lies on an area of its own below the field, in another tone
+      And only the keywords that the photos have are bold
+      And headings, texts and names begin at the same left edge
+      And no line of a long place begins with the ">" between two names
+      And nothing is blue, except the row that Return acts on
+
+    @ui
+    Scenario: The answers to a question look like something to click
+      Given I am asked which keyword I mean
+      Then each answer has a shape of its own, which the question doesn't have
+      And the shape changes while the pointer is on it
 
     @ui
     Scenario: Loupe view is about one photo
@@ -91,6 +109,38 @@ Feature: The Keywording panel
       And VoiceOver reads the one I go to with the arrow keys
       When I choose one with the arrow keys and press Return
       Then the photos get that one
+
+    @ui
+    Scenario: What all of the photos have isn't offered
+      Given two selected photos, both with Family and one with Rome in Italy
+      When I type "fam"
+      Then Family isn't offered
+      When I type "Family"
+      Then I read that all of them already have it, and VoiceOver says so
+      When I type "rom"
+      Then Rome is offered, because one of them lacks it
+      But when I choose the keyword for Shift-K, Family is offered too
+
+    @ui
+    Scenario: The suggestion I went to isn't offered for other photos
+      Given I typed "fam" and went to Family with the arrow keys
+      When I select photos that all have Family
+      Then I read that all of them already have it
+      And Return adds nothing, "fam" stays in the field, and VoiceOver says why
+      When I type on or use the arrow keys, Return is about the text or the new suggestion
+      But if Family is deleted or renamed meanwhile, Return adds nothing either, and I learn why
+
+    @ui
+    Scenario: The panel doesn't claim what it hasn't read again
+      Given all of my photos have Family, and I take it away
+      When I type "Family" before the panel has read the keywords again
+      Then I don't read that all of them already have it
+      And the marks in the Keyword List don't disappear meanwhile
+
+    @ui
+    Scenario: Rows that can't be used are pale
+      Given chidori is still changing photos, and the next change has to wait
+      Then the recent keywords, the keyword for Shift-K and the plus and minus buttons are pale
 
     @ui
     Scenario: Several keywords at once
@@ -182,6 +232,7 @@ Feature: The Keywording panel
       When I add another keyword and at once a second one
       Then the second one waits in the field until the filter has answered, and I read that
       And what I type next replaces it
+      And if I answer a question meanwhile, I read the same, and can answer it again
 
     @ui
     Scenario: Undoing a keyword
