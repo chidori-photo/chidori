@@ -1,3 +1,5 @@
+// Scenarios: features/browsing/media-item-actions.feature and
+// features/browsing/opening-folders.feature
 import Foundation
 import Testing
 import ChidoriDomain
@@ -80,4 +82,26 @@ private func contextMenuItem(
 
     #expect(coordinator.makeContextMenu(for: nil) == nil)
     #expect(coordinator.makeContextMenu(for: IndexPath(item: 9, section: 0)) == nil)
+}
+
+/// The photos in view are about to go, so the menu doesn't offer what would be ignored.
+@MainActor
+@Test func contextMenuOffersNothingWhileAnotherFolderOpens() throws {
+    let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
+    let coordinator = ThumbnailGridView.Coordinator(model: model, isHorizontal: false)
+    let video = try contextMenuItem(id: 2, name: "b.mkv", kind: .video)
+    let contents = OpenFolderContents(
+        folder: Folder(
+            id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed),
+        snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: [video.id]),
+        loadedItems: LoadedMediaItems([video]))
+    coordinator.update(
+        folderID: 1, snapshot: contents.snapshot, snapshotRevision: 1, loadedItems: contents.loadedItems,
+        selection: MediaSelection(), accessibilityLabel: "Items")
+    model.folderContents = contents
+    for (selected, isEnabled) in [(Int64(1), true), (2, false)] {
+        model.selectedFolderID = selected
+        let menu = try #require(coordinator.makeContextMenu(for: IndexPath(item: 0, section: 0)))
+        #expect(menu.items.map(\.isEnabled) == [isEnabled, isEnabled])
+    }
 }

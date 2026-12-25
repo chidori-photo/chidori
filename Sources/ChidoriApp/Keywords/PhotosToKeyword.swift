@@ -185,7 +185,7 @@ extension AppModel {
         unseenSelection.add(Set(details.keys).intersection(selection.itemIDs), read)
         if !gone.isDisjoint(with: selection.itemIDs) {
             // In one step: each change of the selection goes through all of it.
-            changeSelection { $0.remove(gone, in: $1) }
+            changeSelection(byUser: false) { $0.remove(gone, in: $1) }
         }
     }
 }

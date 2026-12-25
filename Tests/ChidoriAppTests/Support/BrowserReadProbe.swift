@@ -32,11 +32,13 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var listReads = 0
     private var folderListHook: Hook?
     private var itemIDsHook: Hook?
+    private var orderReads = 0
     private var folderHook: Hook?
     private var itemReads: [[Int64]] = []
     private var itemsHook: Hook?
     private var itemReadsFail = false
     private var orderReadsFail = false
+    private var nextOrderReadFails = false
     private var folderListReadsFail = false
     private var dueReads: [Bool] = []
     private var dueReadsFail = false
@@ -76,6 +78,9 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         lock.withLock { itemIDsHook = hook }
     }
 
+    /// How often all IDs of a folder were read.
+    var orderReadCount: Int { lock.withLock { orderReads } }
+
     var itemReadCount: Int { lock.withLock { itemReads.count } }
 
     var itemReadIDs: [[Int64]] { lock.withLock { itemReads } }
@@ -93,6 +98,10 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     /// Unlike the reads of items, an empty folder has these too.
     func setOrderReadsFail(_ fail: Bool) {
         lock.withLock { orderReadsFail = fail }
+    }
+
+    func failNextOrderRead() {
+        lock.withLock { nextOrderReadFails = true }
     }
 
     func afterNextItemsRead(_ hook: @escaping Hook) {
@@ -122,7 +131,12 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         inFolder folderID: Int64,
         sortedBy order: StoredSortOrder
     ) throws -> [Int64] {
-        if lock.withLock({ orderReadsFail }) {
+        let fails = lock.withLock {
+            orderReads += 1
+            defer { nextOrderReadFails = false }
+            return orderReadsFail || nextOrderReadFails
+        }
+        if fails {
             throw CatalogError.storageFailure
         }
         let result = try base.mediaItemIDs(inFolder: folderID, sortedBy: order)

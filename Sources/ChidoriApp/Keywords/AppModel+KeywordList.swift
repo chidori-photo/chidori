@@ -46,8 +46,8 @@ extension AppModel {
         changeSelectedKeyword(marks.mark(of: keywordID) == .onAll ? .remove(keywordID) : .add([.existing(keywordID)]))
     }
 
-    /// Whether a click on a mark can change anything now.
-    var canToggleKeywords: Bool { keywordList.marks != nil && canChangePhotos }
+    /// Whether the marks and their entry in the menu are enabled.
+    var enablesKeywordMarks: Bool { keywordList.marks != nil && enablesPhotoChanges }
 
     /// Shows only the photos with this keyword, or no longer. As in Lightroom Classic, it
     /// takes the place of the keywords that were chosen before. Chosen labels stay.

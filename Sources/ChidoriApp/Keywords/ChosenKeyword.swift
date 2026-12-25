@@ -182,7 +182,7 @@ struct ChosenKeywordRow: View {
                     .keywordRow(isHighlighted: false)
                 }
                 .buttonStyle(.plain)
-                .disabled(!model.canChangePhotos)
+                .disabled(!model.enablesPhotoChanges)
                 .accessibilityLabel("Add or Remove \(chosen.path)")
                 .help("Add \(chosen.path), or remove it if all have it (Shift-K)")
                 Button("Choose…") { model.startChoosingKeyword() }

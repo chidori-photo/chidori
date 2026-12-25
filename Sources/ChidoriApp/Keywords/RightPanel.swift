@@ -222,7 +222,7 @@ private struct KeywordingRows: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(!model.canChangePhotos)
+        .disabled(!model.enablesPhotoChanges)
         .help("\(name) (\(key))")
         .accessibilityLabel(name)
     }
