@@ -19,6 +19,14 @@ Measured on 2026-12-25, while no other build ran, for [decision 0021](../decisio
 
 Counting took 11 ms on 2026-12-23, before it also found out which files can't get keywords ([#512](https://github.com/chidori-photo/chidori/issues/512)). This catalog has no such files. With some, their keywords are counted once more.
 
+Since then, an undo reads all its photos with one query instead of one or two for each ([#486](https://github.com/chidori-photo/chidori/issues/486)). Both versions were measured on 2026-12-25 one after the other, twice, while other builds may have run, so compare them only with each other. The photos are from all over the library. Lower and higher median:
+
+| Undo | 10,000 before | 10,000 now | 100,000 before | 100,000 now |
+|---|---:|---:|---:|---:|
+| Adding a keyword | 82 to 104 ms | 63 to 68 ms | 334 to 347 ms | 185 to 187 ms |
+| Removing a keyword | 113 ms | 91 to 96 ms | 525 to 537 ms | 388 to 391 ms |
+| A color label | 341 to 361 ms | 309 to 322 ms | 624 to 642 ms | 452 to 456 ms |
+
 | The keyword with 1,000 nested ones and 333,333 photos, about 830,000 links | Median | Longest |
 |---|---:|---:|
 | Count what deleting it affects | 169 ms | 170 ms |

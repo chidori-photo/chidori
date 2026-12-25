@@ -3,24 +3,15 @@ import ChidoriServices
 
 extension FakeCatalog {
     func undo(_ change: AnnotationChange) throws -> UndoneChange {
-        // Photos with something that a match brought.
-        var foreign = 0
         switch change {
         case .colorLabels(let change):
-            let photos = change.photos.filter(hasSameFile)
-            let restored = photos.compactMap { photo -> ColorLabelChange.Photo? in
-                guard let item = storedMediaItems[photo.itemID], item.colorLabel != photo.before else { return nil }
-                guard item.colorLabel == photo.after,
-                      !matches.broughtLabel(toItem: item.id, after: change.matchCount) else {
-                    foreign += 1
-                    return nil
-                }
-                storedMediaItems[item.id] = item.withColorLabel(photo.before)
-                return .init(itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt,
-                             before: item.colorLabel, after: photo.before)
+            let answer = UndoRule(items: itemsNow(change.photos), matches: matches).undo(change)
+            for photo in answer.restored {
+                storedMediaItems[photo.itemID] = storedMediaItems[photo.itemID]?.withColorLabel(photo.after)
             }
-            return UndoneChange(change: .colorLabels(ColorLabelChange(photos: restored, matchCount: matches.count)),
-                                leftOutCount: change.photos.count - photos.count + foreign)
+            return UndoneChange(
+                change: .colorLabels(ColorLabelChange(photos: answer.restored, matchCount: matches.count)),
+                leftOutCount: answer.leftOut.count)
         case .rename(let rename):
             guard let keyword = storedKeywords[rename.keywordID] else {
                 return UndoneChange(change: .rename(KeywordRename(
@@ -39,8 +30,6 @@ extension FakeCatalog {
                 leftOutCount: 0, takenName: isTaken ? rename.before : nil
             )
         case .keywords(let change):
-            let photos = change.photos.filter(hasSameFile)
-            var leftOutOthers = countOthers(change.photos) - countOthers(photos)
             let back = try change.deletedKeywords.map { deleted in
                 let parentID = deleted.parentID.flatMap { storedKeywords[$0]?.id }
                 let name = try deleted.name.firstFree { keywordID(named: $0, inside: parentID) != nil }
@@ -48,23 +37,18 @@ extension FakeCatalog {
                 storedKeywords[keyword.id] = keyword
                 return keyword
             }
-            let restored = try photos.compactMap { photo -> KeywordChange.Photo? in
+            let answer = UndoRule(items: itemsNow(change.photos), matches: matches)
+                .undo(change, existing: Set(storedKeywords.keys))
+            let restored = try answer.restored.compactMap { photo -> KeywordChange.Photo? in
                 guard let item = storedMediaItems[photo.itemID] else { return nil }
                 var keywords = itemKeywords[item.id] ?? []
-                let own = photo.keywordIDs.filter { id in
-                    change.kind == .removed ? storedKeywords[id] != nil
-                        : !matches.broughtKeyword(id, toItem: item.id, after: change.matchCount)
-                }
-                if own.count < photo.keywordIDs.count {
-                    foreign += 1
-                    leftOutOthers += countOthers([photo])
-                }
-                let changed = own.filter { id in
+                let changed = photo.keywordIDs.filter { id in
                     change.kind == .added ? keywords.remove(id) != nil : keywords.insert(id).inserted
                 }
                 guard !changed.isEmpty else { return nil }
                 try setKeywords(keywords, of: item)
-                return .init(itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt, keywordIDs: changed)
+                return .init(itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt,
+                             keywordIDs: changed)
             }
             var moves: [KeywordChange.Move] = []
             var notMoved: [KeywordName] = []
@@ -93,8 +77,8 @@ extension FakeCatalog {
                     newKeywords: back, deletedKeywords: deleted, moves: moves, matchCount: matches.count,
                     otherCount: countOthers(restored)
                 )),
-                leftOutCount: change.photos.count - photos.count + foreign,
-                leftOutOtherCount: leftOutOthers,
+                leftOutCount: answer.leftOut.count,
+                leftOutOtherCount: answer.leftOutOtherCount,
                 newNames: zip(change.deletedKeywords, back).filter { $0.name != $1.name }.map {
                     KeywordRename(keywordID: $0.id, before: $0.name, after: $1.name)
                 },
@@ -108,9 +92,12 @@ extension FakeCatalog {
         photos.count { storedMediaItems[$0.itemID]?.canGetKeywords == false }
     }
 
-    private func hasSameFile(_ photo: some ChangedPhoto) -> Bool {
-        storedMediaItems[photo.itemID].map {
-            photo.hasSameFile(size: $0.fileSize, modifiedAt: $0.modifiedAt)
-        } ?? false
+    private func itemsNow(_ photos: [some ChangedPhoto]) -> [Int64: UndoRule.Item] {
+        photos.reduce(into: [:]) { items, photo in
+            guard let item = storedMediaItems[photo.itemID] else { return }
+            items[item.id] = UndoRule.Item(
+                fileSize: item.fileSize, modifiedAt: item.modifiedAt, colorLabel: item.colorLabel,
+                canGetKeywords: item.canGetKeywords)
+        }
     }
 }
