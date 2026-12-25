@@ -293,6 +293,7 @@ struct OutlineMenuItem {
     let title: String
     let isEnabled: Bool
     var isChecked = false
+    /// Always shown, so only for one that says something, such as the color of a label.
     var image: NSImage?
     /// The tooltip. An item that is off for a moment says there why.
     var help: String?
@@ -314,6 +315,11 @@ private final class ClosureMenuItem: NSMenuItem {
         isEnabled = item.isEnabled
         state = item.isChecked ? .on : .off
         image = item.image
+        // Since macOS 27, menus hide most images. macOS has some of its own for commands,
+        // and still decides about those.
+        if item.image != nil, #available(macOS 27, *) {
+            preferredImageVisibility = .visible
+        }
         toolTip = item.help
         if !item.submenu.isEmpty {
             let menu = NSMenu()

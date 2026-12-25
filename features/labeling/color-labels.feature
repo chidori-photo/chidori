@@ -47,6 +47,21 @@ Feature: Folder and media item color labels
     Then I see a dot in the label's color, next to the label's name
     And VoiceOver still reads the whole label, such as "Red label"
 
+  @ui
+  Scenario Outline: Finding a color label in a menu at a glance
+    Given an open folder with a selected photo
+    When I open <the menu>
+    Then I see a dot in the label's color before the name of each of the five labels
+    And "No label" has no dot
+
+    Examples:
+      | the menu                                                         |
+      | Color Label in the menu that a right-click on the folder opens   |
+      | Folder Color Label in the Library menu                           |
+      | Color Label in the Photo menu                                    |
+      | Filter by Color Label in the View menu                           |
+      | the label menu in the toolbar                                    |
+
   @services
   Scenario: The catalog labels only what the window shows
     Given a fake and a GRDB catalog with items that the window shows
