@@ -89,6 +89,8 @@ extension AppModel {
         guard let environment else {
             return
         }
+        // The user may mean the change that did nothing, so has to be told which one it was.
+        let isAfterEmptyChange = undoState.isAfterEmptyChange
         do {
             let result = try await changePhotos(using: environment, isNew: false) { changes in
                 switch direction {
@@ -111,7 +113,7 @@ extension AppModel {
                 || !result.undone.newNames.isEmpty || !result.undone.notMoved.isEmpty
             report(UndoReport(
                 text: UndoText.report(result, direction),
-                isShown: hasLeftOut || result.isAfterEmptyChange || visibleItemIDs.isDisjoint(with: itemIDs),
+                isShown: hasLeftOut || isAfterEmptyChange || visibleItemIDs.isDisjoint(with: itemIDs),
                 isProblem: hasLeftOut
             ))
         } catch {

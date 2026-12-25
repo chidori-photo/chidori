@@ -37,9 +37,6 @@ public struct UndoHistory: Sendable {
         /// What was undone or done again.
         public let action: Action
         public let undone: UndoneChange
-        /// Whether the user made a change after it that did nothing, and so may have meant
-        /// that one. The user has to be told which one it was.
-        public let isAfterEmptyChange: Bool
     }
 
     private struct Step {
@@ -84,12 +81,12 @@ public struct UndoHistory: Sendable {
     ///
     /// `restore` writes to the catalog. If it throws, the step stays where it is.
     public mutating func undo(_ restore: (AnnotationChange) throws -> UndoneChange) rethrows -> Result? {
-        try finish(Self.move(from: &undoSteps, to: &redoSteps, isAfterEmptyChange, restore))
+        try finish(Self.move(from: &undoSteps, to: &redoSteps, restore))
     }
 
     /// Takes back the last undo in the same way.
     public mutating func redo(_ restore: (AnnotationChange) throws -> UndoneChange) rethrows -> Result? {
-        try finish(Self.move(from: &redoSteps, to: &undoSteps, isAfterEmptyChange, restore))
+        try finish(Self.move(from: &redoSteps, to: &undoSteps, restore))
     }
 
     /// From now on, the undo or redo that is done is what the user did last.
@@ -101,8 +98,7 @@ public struct UndoHistory: Sendable {
     }
 
     private static func move(
-        from steps: inout [Step], to others: inout [Step], _ isAfterEmptyChange: Bool,
-        _ restore: (AnnotationChange) throws -> UndoneChange
+        from steps: inout [Step], to others: inout [Step], _ restore: (AnnotationChange) throws -> UndoneChange
     ) rethrows -> Result? {
         guard let step = steps.last else { return nil }
         let undone = try restore(step.change)
@@ -111,6 +107,6 @@ public struct UndoHistory: Sendable {
         if !undone.change.isEmpty {
             others.append(Step(action: step.action, change: undone.change))
         }
-        return Result(action: step.action, undone: undone, isAfterEmptyChange: isAfterEmptyChange)
+        return Result(action: step.action, undone: undone)
     }
 }

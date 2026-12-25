@@ -241,7 +241,7 @@ func aChangeThatChangedNothingLeavesNoStep(kind: CatalogKind, change: String) as
     #expect(try test.state() == before)
     #expect(await test.changes.state == .init(undo: .setLabel(.blue), isAfterEmptyChange: true))
     let undone = try #require(try await test.changes.undo())
-    #expect(undone.action == .setLabel(.blue) && undone.isAfterEmptyChange)
+    #expect(undone.action == .setLabel(.blue))
     #expect(try test.items(1, 2, 3, 4).map(\.colorLabel) == [.red, .red, nil, nil])
     #expect(await test.changes.state == .init(undo: .setLabel(.red), redo: .setLabel(.blue)))
 }
