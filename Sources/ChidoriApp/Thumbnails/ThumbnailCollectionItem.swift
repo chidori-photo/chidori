@@ -230,7 +230,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredState = nil
         use(layout)
         representedItemID = itemID
-        show(PlaceholderSymbol.warning)
+        show(PlaceholderSymbol.failed)
         nameLabel.stringValue = "Unavailable"
         setCaption(detail: showsName ? "" : "Unavailable", label: nil)
         view.setAccessibilityElement(true)
@@ -272,7 +272,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         updateSelectionAppearance()
 
         if item.isMissing {
-            show(PlaceholderSymbol.warning)
+            show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
             setCaption(detail: "Missing", label: item.colorLabel)
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
@@ -284,7 +284,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
         switch item.kind {
         case .unsupported:
-            show(PlaceholderSymbol.document)
+            show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
             setCaption(detail: "Unsupported", label: item.colorLabel)
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
@@ -299,10 +299,10 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
                 show(photo: thumbnail.image)
                 detail = ""
             case .unavailable:
-                show(PlaceholderSymbol.photo)
+                show(PlaceholderSymbol.standIn(for: item, hasFailed: true))
                 detail = "Unavailable"
             case .loading, .none:
-                show(PlaceholderSymbol.photo)
+                show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
                 detail = state == .loading ? "Loading" : ""
             }
             setCaption(detail: detail, label: item.colorLabel)
