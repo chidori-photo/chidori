@@ -396,24 +396,51 @@ extension ThumbnailGridView {
             return itemIDs[first...].first(where: new.contains) ?? itemIDs[..<first].last(where: new.contains)
         }
 
-        /// Where a photo is now that was at `oldIndex`.
+        /// Finds the first of these photos that is still there.
         ///
-        /// - Parameter searchingAll: Otherwise, one that is far from there now isn't found. A
-        ///   refresh comes several times per second while photos are being indexed, and
-        ///   mustn't look through millions of them on the main thread.
-        private func index(of itemID: Int64, from oldIndex: Int, searchingAll: Bool) -> Int? {
-            if oldIndex < itemIDs.count, itemIDs[oldIndex] == itemID {
-                return oldIndex
+        /// - Parameters:
+        ///   - photos: Each with its former index.
+        ///   - searchingAll: Otherwise, one that is far from there now isn't found. A
+        ///     refresh comes several times per second while photos are being indexed, and
+        ///     mustn't look through millions of them on the main thread.
+        /// - Returns: Its position in `photos`, and its index now.
+        private func firstLeft(
+            of photos: [(itemID: Int64, index: Int)], searchingAll: Bool
+        ) -> (position: Int, index: Int)? {
+            guard let first = photos.first else {
+                return nil
             }
-            if itemID == selection.activeID {
-                return selectedIndexPath?.item
+            if first.index < itemIDs.count, itemIDs[first.index] == first.itemID {
+                return (0, first.index)
             }
-            if searchingAll {
-                return itemIDs.firstIndex(of: itemID)
+            if first.itemID == selection.activeID, let selectedIndexPath {
+                return (0, selectedIndexPath.item)
             }
-            let near = (oldIndex - Self.searchDistance ..< oldIndex + Self.searchDistance + 1)
-                .clamped(to: itemIDs.indices)
-            return itemIDs[near].firstIndex(of: itemID)
+            func near(_ lowest: Int, _ highest: Int) -> Range<Int> {
+                searchingAll ? itemIDs.indices
+                    : (lowest - Self.searchDistance ..< highest + Self.searchDistance + 1).clamped(to: itemIDs.indices)
+            }
+            // Nearly always it is there, and comparing numbers takes far less time than
+            // looking each one up. The others share one pass, since there can be hundreds.
+            if let index = itemIDs[near(first.index, first.index)].firstIndex(of: first.itemID) {
+                return (0, index)
+            }
+            let others = photos.dropFirst()
+            guard let lowest = others.map(\.index).min(), let highest = others.map(\.index).max() else {
+                return nil
+            }
+            let positions = Dictionary(
+                zip(others.map(\.itemID), others.indices), uniquingKeysWith: { first, _ in first })
+            var found: (position: Int, index: Int)?
+            for index in near(lowest, highest) {
+                if let position = positions[itemIDs[index]], position < found?.position ?? .max {
+                    found = (position, index)
+                    if position == others.startIndex {
+                        break
+                    }
+                }
+            }
+            return found
         }
 
         /// Scrolls the grid so that the first of these photos that is still there is as high
@@ -422,13 +449,9 @@ extension ThumbnailGridView {
             guard let scrollView, let collectionView else {
                 return
             }
-            for place in places {
-                if let index = index(of: place.anchor.itemID, from: place.index, searchingAll: searchingAll) {
-                    scroll(to: place.anchor, inViewAt: index, in: collectionView, scrollView)
-                    return
-                }
-            }
-            if let nearest, let index = itemIDs.firstIndex(of: nearest),
+            if let left = firstLeft(of: places.map { ($0.anchor.itemID, $0.index) }, searchingAll: searchingAll) {
+                scroll(to: places[left.position].anchor, inViewAt: left.index, in: collectionView, scrollView)
+            } else if let nearest, let index = itemIDs.firstIndex(of: nearest),
                let topmost = places.min(by: { $0.index < $1.index }) {
                 scroll(to: topmost.anchor, inViewAt: index, in: collectionView, scrollView)
             }
@@ -451,25 +474,22 @@ extension ThumbnailGridView {
             }
             // After `reloadData` the layout knows no items until it is used.
             collectionView.layoutSubtreeIfNeeded()
-            for place in places {
-                guard let index = index(of: place.itemID, from: place.index, searchingAll: searchingAll),
-                      let cell = filmstrip.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else {
-                    continue
-                }
-                let clip = scrollView.contentView
-                Self.growToContent(collectionView, in: clip)
-                let x = cell.midX - place.distance
-                clip.scroll(to: Self.clampedScrollOrigin(
-                    NSPoint(
-                        x: showingWhole ? max(min(x, cell.minX), cell.maxX - clip.bounds.width) : x,
-                        y: clip.bounds.minY),
-                    clipSize: clip.bounds.size,
-                    documentSize: filmstrip.collectionViewContentSize,
-                    insets: NSEdgeInsets()
-                ))
-                scrollView.reflectScrolledClipView(clip)
+            guard let left = firstLeft(of: places.map { ($0.itemID, $0.index) }, searchingAll: searchingAll),
+                  let cell = filmstrip.layoutAttributesForItem(at: IndexPath(item: left.index, section: 0))?.frame else {
                 return
             }
+            let clip = scrollView.contentView
+            Self.growToContent(collectionView, in: clip)
+            let x = cell.midX - places[left.position].distance
+            clip.scroll(to: Self.clampedScrollOrigin(
+                NSPoint(
+                    x: showingWhole ? max(min(x, cell.minX), cell.maxX - clip.bounds.width) : x,
+                    y: clip.bounds.minY),
+                clipSize: clip.bounds.size,
+                documentSize: filmstrip.collectionViewContentSize,
+                insets: NSEdgeInsets()
+            ))
+            scrollView.reflectScrolledClipView(clip)
         }
 
         /// Tells the model how wide the rows are, which decides about the sizes to
