@@ -52,6 +52,7 @@ test-scripts:
     @bash scripts/tests/red-first.test.sh
     @bash scripts/tests/changed-paths.test.sh
     @bash scripts/tests/run-tests.test.sh
+    @bash scripts/tests/with-temporary-home.test.sh
     @bash scripts/tests/test-summary.test.sh
     @bash scripts/tests/local-check.test.sh
     @bash scripts/tests/release.test.sh

@@ -171,12 +171,15 @@ let package = Package(
             dependencies: ["ChidoriServices", "ChidoriImaging"],
             path: "Benchmarks/LargePhotoBench"
         ),
-        .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
+        // Keeps the tests away from the real home folder (docs/CI.md). Every test target
+        // needs it, because each one runs in a process of its own.
+        .target(name: "TestHome", path: "Tests/TestHome"),
+        .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain", "TestHome"]),
         .testTarget(
             name: "ChidoriServicesTests",
             dependencies: [
                 "ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriFileSystem",
-                "ChidoriImaging",
+                "ChidoriImaging", "TestHome",
             ]
         ),
         .testTarget(
@@ -185,21 +188,24 @@ let package = Package(
                 "ChidoriDomain",
                 "ChidoriServices",
                 "ChidoriPersistence",
+                "TestHome",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             resources: [.copy("Catalog/RecordedCatalogs")]
         ),
         .testTarget(
             name: "ChidoriFileSystemTests",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem"]
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "TestHome"]
         ),
         .testTarget(
             name: "ChidoriImagingTests",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging"]
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging", "TestHome"]
         ),
         .testTarget(
             name: "ChidoriAppTests",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriApp"]
+            dependencies: [
+                "ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriApp", "TestHome",
+            ]
         ),
     ],
     // Swift 6 strict concurrency from the start.
