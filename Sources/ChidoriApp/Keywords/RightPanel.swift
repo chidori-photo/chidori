@@ -203,7 +203,7 @@ private struct KeywordingRows: View {
     /// as nowhere else in the panel: these are the keywords that the photos have.
     private func path(_ names: [String]) -> Text {
         let parents = names.dropLast().map { "\($0) > " }.joined()
-        return Text("\(Text(verbatim: parents))\(Text(verbatim: names.last ?? "").fontWeight(.semibold))")
+        return Text("\(Text(verbatim: KeywordPlaceText.keepingSigns(parents)))\(Text(verbatim: names.last ?? "").fontWeight(.semibold))")
     }
 
     /// - Parameter key: What does the same in the empty field, once the arrow keys chose

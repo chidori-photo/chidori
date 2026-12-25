@@ -86,7 +86,7 @@ struct RecentKeywordRows: View {
                         model.addRecentKeyword(option)
                     } label: {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(option.path)
+                            KeywordPlaceText(option.path)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text("⌥\(index + 1)")
                                 .monospacedDigit()

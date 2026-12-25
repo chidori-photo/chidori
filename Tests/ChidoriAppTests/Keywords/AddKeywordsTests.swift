@@ -66,6 +66,8 @@ private extension LargeFolder {
     let (model, probe) = try makeKeywordModel()
     try model.select(["harbor.jpg"])
     await model.addKeywords("Romance")
+    // Another photo, because what this one has isn't offered.
+    try model.select(["missing.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     let reads = probe.treeReads
     #expect(!reads.contains(true), "never on the main thread")
@@ -199,6 +201,7 @@ private extension LargeFolder {
     let (model, _) = try makeKeywordModel()
     try model.select(["harbor.jpg"])
     await model.addKeywords((1...11).map { "Trip \($0)" }.joined(separator: ", "))
+    try model.select(["missing.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     model.keywordEntry.text = "trip"
     #expect(model.keywordSuggestions?.options.count == 8)

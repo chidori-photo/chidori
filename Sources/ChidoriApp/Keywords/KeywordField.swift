@@ -52,7 +52,7 @@ struct KeywordField: View {
                     }
                     if !suggestions.present.isEmpty {
                         // Otherwise the user would wonder why it isn't offered.
-                        Text(KeywordText.alreadyThere(
+                        KeywordPlaceText(KeywordText.alreadyThere(
                             suggestions.present.map(\.path), on: model.itemsForKeywords.count) + ".")
                             .font(.callout)
                     }
@@ -107,6 +107,26 @@ struct KeywordProblem: View {
     }
 }
 
+/// A text with places of keywords, such as `Italy > Rome`. If it needs several lines, none of
+/// them begins with the sign between two names.
+struct KeywordPlaceText: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    /// Puts a space before each sign at which macOS never breaks a line.
+    static func keepingSigns(_ text: String) -> String {
+        text.replacing(" > ", with: "\u{A0}> ")
+    }
+
+    var body: some View {
+        Text(Self.keepingSigns(text))
+            .accessibilityLabel(text)
+    }
+}
+
 /// Keywords to choose from, with the mouse or with the arrow keys of a field above.
 struct KeywordOptionList: View {
     let options: [KeywordOption]
@@ -134,7 +154,7 @@ struct KeywordOptionList: View {
             if option.isNew {
                 NewKeywordMark()
             }
-            Text(option.path)
+            KeywordPlaceText(option.path)
             Spacer(minLength: 0)
             if isHighlighted {
                 // Not only the color shows which one it is.
@@ -226,7 +246,7 @@ private struct NewKeywords: View {
             ForEach(options) { option in
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     NewKeywordMark()
-                    Text(option.path)
+                    KeywordPlaceText(option.path)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(KeywordText.spoken(option))
@@ -245,7 +265,7 @@ private struct KeywordQuestionList: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(questions.questions) { question in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(question.text)
+                    KeywordPlaceText(question.text)
                         .font(.callout)
                     if let picked = question.picked {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -301,7 +321,7 @@ private struct KeywordAnswerView: View {
     var body: some View {
         if let target = option.target {
             VStack(alignment: .leading, spacing: 1) {
-                Text("Move \(option.keyword.path) into \(KeywordText.newKeyword(target))\(target.path)")
+                KeywordPlaceText("Move \(option.keyword.path) into \(KeywordText.newKeyword(target))\(target.path)")
                 Text(KeywordText.comesAlong(option.size))
                     .font(.callout)
                     .monospacedDigit()
@@ -309,14 +329,14 @@ private struct KeywordAnswerView: View {
             // Wraps, so that long names can be read.
             .lineLimit(nil)
         } else if case .create = option.answer {
-            Text("\(KeywordText.createAnother(option)): \(option.keyword.path)")
+            KeywordPlaceText("\(KeywordText.createAnother(option)): \(option.keyword.path)")
                 .lineLimit(nil)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 if option.keyword.isNew {
                     NewKeywordMark()
                 }
-                Text(option.keyword.path)
+                KeywordPlaceText(option.keyword.path)
             }
         }
     }

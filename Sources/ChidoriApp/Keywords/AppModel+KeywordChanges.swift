@@ -233,7 +233,9 @@ extension AppModel {
                 changeSelectedKeyword(.add([.existing(entry.id)]))
             }
         } else {
-            addKeywordText(taking: keywordEntry.highlighted)
+            // Once other photos are selected, it may not be offered anymore, and no row is blue.
+            let offered = keywordSuggestions?.options ?? []
+            addKeywordText(taking: keywordEntry.highlighted.flatMap { offered.contains($0) ? $0 : nil })
         }
     }
 
