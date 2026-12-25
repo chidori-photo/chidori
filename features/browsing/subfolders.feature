@@ -12,7 +12,7 @@ Feature: Photos in subfolders
       Then I see all of them in one order by <order>, and not folder by folder
 
       Examples:
-        | order        |
+        | order         |
         | filename      |
         | capture date  |
         | date modified |
