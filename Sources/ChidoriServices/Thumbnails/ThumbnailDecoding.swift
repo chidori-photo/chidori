@@ -105,16 +105,12 @@ public actor ThumbnailDecoding {
         lastWaitingID += 1
         let id = lastWaitingID
         try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (turn: CheckedContinuation<Void, any Error>) in
-                // Then `leaveQueue` may have come already and found nothing.
-                guard !Task.isCancelled else {
-                    turn.resume(throwing: CancellationError())
-                    return
-                }
-                waiting.append(Waiting(id: id, priority: priority, turn: turn))
+            try await withCheckedThrowingContinuation {
+                waiting.append(Waiting(id: id, priority: priority, turn: $0))
             }
         } onCancel: {
-            // Runs on any thread, so it needs a task to get into the actor.
+            // Runs on any thread, so it needs a task to get into the actor. The actor lets that
+            // in only once the entry is in the queue, even if the cancellation came before.
             Task { await self.leaveQueue(id) }
         }
     }
