@@ -134,6 +134,25 @@ func itemsOfASizeAreReadInSteps(kind: CatalogKind) throws {
 }
 
 @Test(arguments: CatalogKind.allCases)
+func presentItemsWithSomeFingerprintsAreReadInSteps(kind: CatalogKind) throws {
+    let items = try ItemsToMatch(kind)
+    let test = items.test
+    // "d" is only on a missing item, and `larger` has "a" with another size.
+    let some = try ["a", "d"].map { try test.fingerprint($0, fileSize: 500) }
+    let ids = [items.ordinary, items.first, items.second].map(\.id)
+    func read(_ fingerprints: [ContentFingerprint], after id: Int64 = 0, limit: Int = 10) throws -> [Int64] {
+        try test.catalog.presentItems(fileSize: 500, fingerprints: fingerprints, afterID: id, limit: limit).map(\.id)
+    }
+
+    #expect(try read(some) == ids)
+    #expect(try read(some, limit: 2) == Array(ids[..<2]))
+    #expect(try read(some, after: ids[1], limit: 2) == [ids[2]])
+    #expect(try read(some + [test.fingerprint("c", fileSize: 500)]) == [items.late.id] + ids)
+    #expect(try read([test.fingerprint("a", fileSize: 700)]).isEmpty)
+    #expect(try read([]).isEmpty)
+}
+
+@Test(arguments: CatalogKind.allCases)
 func sizesWithItemsToMatchAreFoundOneAfterTheOther(kind: CatalogKind) throws {
     let catalog = try ItemsToMatch(kind).test.catalog
     #expect(try catalog.nextFileSizeToMatch(after: 0) == 500)

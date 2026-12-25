@@ -667,6 +667,14 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         recorded(try base.mediaItems(fileSize: fileSize, afterID: afterID, limit: limit))
     }
 
+    func presentItems(
+        fileSize: Int64, fingerprints: [ContentFingerprint], afterID: Int64, limit: Int
+    ) throws -> [MediaItem] {
+        recorded(try base.presentItems(
+            fileSize: fileSize, fingerprints: fingerprints, afterID: afterID, limit: limit
+        ))
+    }
+
     func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64? {
         let next = try base.nextFileSizeToMatch(after: fileSize)
         record(.nextSize(next))

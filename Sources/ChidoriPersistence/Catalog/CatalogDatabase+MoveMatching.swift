@@ -17,6 +17,24 @@ extension CatalogDatabase {
         )
     }
 
+    /// The index has no fingerprints, so SQLite goes through all items of this size. But it
+    /// leaves out the others before the app gets them, which is what takes time.
+    public func presentItems(
+        fileSize: Int64, fingerprints: [ContentFingerprint], afterID: Int64, limit: Int
+    ) throws -> [MediaItem] {
+        let hashes = fingerprints.filter { $0.fileSize == fileSize }.compactMap(Self.quickHash)
+        let marks = Array(repeating: "?", count: hashes.count).joined(separator: ", ")
+        return try readMatchingItems(
+            """
+            SELECT \(Self.mediaItemColumns)
+            FROM media_items INDEXED BY idx_media_items_file_size
+            WHERE file_size = ? AND id > ? AND is_missing = 0 AND quick_hash IN (\(marks))
+            ORDER BY id LIMIT ?
+            """,
+            [fileSize, afterID] + StatementArguments(hashes) + [limit]
+        )
+    }
+
     /// The rows of `idx_media_items_to_match`. SQLite uses a partial index only if the
     /// query repeats its condition. `INDEXED BY` makes a query fail instead of reading
     /// millions of rows if it doesn't.

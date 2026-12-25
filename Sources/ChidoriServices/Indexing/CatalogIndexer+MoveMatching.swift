@@ -261,18 +261,53 @@ extension CatalogIndexer {
             sizes.itemCounts[size] = try store.countOfItemsToMatch(fileSize: size)
             present += try await itemsToLookUp(ofSize: size, run: run, rescan: rescan, sizes: &sizes)
         }
-        while !present.isEmpty {
-            let found = try await lookUp(
-                present, connection: connection, run: run, rescan: &rescan, sizes: &sizes
+        var found = try await lookUp(present, connection: connection, run: run, rescan: &rescan, sizes: &sizes)
+        while !found.isEmpty {
+            found = try await lookUpItems(
+                like: found, connection: connection, run: run, rescan: &rescan, sizes: &sizes
             )
-            present = []
-            // This includes items that were looked up before. They may have moved since.
-            for size in Set(found.map(\.fileSize)).sorted() {
-                present += try await itemsToLookUp(ofSize: size, run: run, rescan: rescan, sizes: &sizes)
-                    .filter { $0.contentFingerprint.map(found.contains) ?? false }
-            }
         }
         return sizes
+    }
+
+    /// Looks up the present items with the fingerprints of photos that were just found, also
+    /// those that were looked up before, because they may have moved since. Returns the
+    /// fingerprints that this leads to.
+    ///
+    /// It reads nothing else of these sizes, since many photos can have the same one. So it
+    /// doesn't notice new items without a fingerprint. Matching does (`missingItems`), and if
+    /// one gets its fingerprint before that, the count of its size is wrong (`hasSameItems`).
+    private func lookUpItems(
+        like found: Set<ContentFingerprint>,
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan,
+        sizes: inout MatchingSizes
+    ) async throws -> Set<ContentFingerprint> {
+        var next: Set<ContentFingerprint> = []
+        for (size, fingerprints) in Dictionary(grouping: found, by: \.fileSize).sorted(by: { $0.key < $1.key }) {
+            for start in stride(from: 0, to: fingerprints.count, by: batchSize) {
+                let some = Array(fingerprints[start..<min(start + batchSize, fingerprints.count)])
+                var lastID: Int64? = 0
+                while let afterID = lastID {
+                    try await giveWay(run)
+                    let page = try store.presentItems(
+                        fileSize: size, fingerprints: some, afterID: afterID, limit: batchSize
+                    )
+                    lastID = page.count < batchSize ? nil : page.last?.id
+                    // Each page is looked up before the next one is read, so that a photo
+                    // with very many copies doesn't fill the memory.
+                    next.formUnion(try await lookUp(
+                        itemsLikeNewOnes(in: page),
+                        connection: connection,
+                        run: run,
+                        rescan: &rescan,
+                        sizes: &sizes
+                    ))
+                }
+            }
+        }
+        return next
     }
 
     /// Returns the items of a size that count as present and have the same fingerprint as
@@ -291,20 +326,26 @@ extension CatalogIndexer {
             if page.contains(where: { waitsForFingerprint($0, rescan) }) {
                 sizes.blocked.insert(size)
             }
-            let known = page.filter {
-                !$0.isMissing && $0.contentFingerprint != nil && (!$0.isProvisional || $0.isAnnotated)
-            }
-            guard !known.isEmpty else {
-                continue
-            }
-            let newItemCounts = try store.countsOfItemsToMatch(known.compactMap(\.contentFingerprint))
-            present += known.filter { item in
-                let count = item.contentFingerprint.flatMap { newItemCounts[$0] } ?? 0
-                // A provisional one is counted itself.
-                return count > (item.isProvisional ? 1 : 0)
-            }
+            present += try itemsLikeNewOnes(in: page)
         }
         return present
+    }
+
+    /// Returns those of `items` that count as present and have the same fingerprint as a
+    /// new one.
+    private func itemsLikeNewOnes(in items: [MediaItem]) throws -> [MediaItem] {
+        let known = items.filter {
+            !$0.isMissing && $0.contentFingerprint != nil && (!$0.isProvisional || $0.isAnnotated)
+        }
+        guard !known.isEmpty else {
+            return []
+        }
+        let newItemCounts = try store.countsOfItemsToMatch(known.compactMap(\.contentFingerprint))
+        return known.filter { item in
+            let count = item.contentFingerprint.flatMap { newItemCounts[$0] } ?? 0
+            // A provisional one is counted itself.
+            return count > (item.isProvisional ? 1 : 0)
+        }
     }
 
     /// Looks up these items on the NAS and saves what changed. Returns the fingerprints of

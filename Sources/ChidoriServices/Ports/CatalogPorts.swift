@@ -70,6 +70,11 @@ public protocol CatalogStore: Sendable {
     /// Returns up to `limit` media items of a file size across the whole library, in
     /// ID order, starting after the ID `afterID`. For move matching (#109, #128).
     func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem]
+    /// Returns up to `limit` items of a file size that aren't missing and have one of these
+    /// fingerprints, in ID order, starting after the ID `afterID`.
+    func presentItems(
+        fileSize: Int64, fingerprints: [ContentFingerprint], afterID: Int64, limit: Int
+    ) throws -> [MediaItem]
     /// Returns the next larger file size of which there is an item to match: one that
     /// is provisional, isn't missing and has a fingerprint. Nil if there is none.
     func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64?
@@ -145,13 +150,22 @@ public extension CatalogStore {
         return found.isEmpty ? [] : found.subtracting(try foldersWaitingForActiveJob())
     }
 
-    /// Default for lightweight fakes and test stores, like the next four. The real
+    /// Default for lightweight fakes and test stores, like the next five. The real
     /// catalog has indexes for them.
     func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem] {
         let found = try folders()
             .flatMap { try mediaItems(inFolder: $0.id) }
             .filter { $0.fileSize == fileSize && $0.id > afterID }
             .sorted { $0.id < $1.id }
+        return Array(found.prefix(limit))
+    }
+
+    func presentItems(
+        fileSize: Int64, fingerprints: [ContentFingerprint], afterID: Int64, limit: Int
+    ) throws -> [MediaItem] {
+        let found = try mediaItems(fileSize: fileSize, afterID: afterID, limit: .max).filter { item in
+            !item.isMissing && item.contentFingerprint.map(fingerprints.contains) ?? false
+        }
         return Array(found.prefix(limit))
     }
 
