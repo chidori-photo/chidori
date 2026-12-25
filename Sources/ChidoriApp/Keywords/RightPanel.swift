@@ -21,14 +21,19 @@ struct RightPanel: View {
                         KeywordField(model: model)
                             .id(Self.fieldID)
                         KeywordingRows(model: model)
-                        RecentKeywordRows(model: model)
-                            .lineLimit(nil)
                         ChosenKeywordRow(model: model)
                             .lineLimit(nil)
                     }
                     .panelText()
                 } header: {
                     heading("Keywording")
+                }
+                Section(isExpanded: $model.expandsRecentKeywords) {
+                    RecentKeywordRows(model: model)
+                        .lineLimit(nil)
+                        .panelText()
+                } header: {
+                    heading("Recent Keywords")
                 }
                 Section(isExpanded: $model.expandsKeywordList) {
                     KeywordListSection(model: model)
@@ -217,7 +222,7 @@ private struct KeywordingRows: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(!model.canChangePhotos)
+        .disabled(!model.enablesPhotoChanges)
         .help("\(name) (\(key))")
         .accessibilityLabel(name)
     }

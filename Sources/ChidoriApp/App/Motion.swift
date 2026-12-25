@@ -11,6 +11,8 @@ import SwiftUI
 enum Motion {
     /// Between the whole photo and 100% in Loupe view, in seconds.
     static let zoom: TimeInterval = 0.18
+    /// What appears by itself, such as the progress of a folder that takes a while to open.
+    static let appearance: TimeInterval = 0.15
 
     /// Fast at first and slower toward the end. Both points of the curve are at most 1 high,
     /// so nothing goes too far and bounces back.
@@ -21,6 +23,12 @@ enum Motion {
     )
     private static let start = UnitPoint(x: 0.33, y: 1)
     private static let end = UnitPoint(x: 0.68, y: 1)
+
+    /// The animation of what appears by itself, or nil with Reduce Motion: SwiftUI then
+    /// shows it at once.
+    static var fadeIn: Animation? {
+        isReduced() ? nil : .timingCurve(easing, duration: appearance)
+    }
 
     /// Whether the user turned on Reduce Motion. A function, so that a test can turn it on
     /// or off.

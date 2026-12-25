@@ -87,7 +87,8 @@ public final class AppModel {
     /// follows `folderList` and not `indexProgress`: a folder that is done would
     /// otherwise look as if it still waited, until the list is read again.
     var readingFolderIDs: [Int64] = []
-    /// The open folder, whose items the grid shows.
+    /// The folder that the user chose last. It is the open one once its photos are there
+    /// (`folderContents`, `openContents`).
     var selectedFolderID: Int64? {
         didSet {
             if let selectedFolderID, selectedFolderIDs.contains(selectedFolderID) {
@@ -102,15 +103,8 @@ public final class AppModel {
     /// Why the folder expanded last couldn't be listed. It stays until the user
     /// dismisses it or expands another one.
     var folderListingError: FolderListingError?
-    var folderContents: OpenFolderContents? {
-        didSet {
-            folderContentsVersion += 1
-        }
-    }
-    /// Counts every change to `folderContents` and its items, including a new color
-    /// label or another loaded page, so a slow read can tell that it is out of date.
-    /// `folderSnapshotRevision` counts only changes that reload the grid.
-    @ObservationIgnored var folderContentsVersion = 0
+    /// The folder whose photos are there. While another one opens, still the one from before.
+    var folderContents: OpenFolderContents?
     var browserError: BrowserError?
     /// The folder that `browserError` is about when it is `.loadFailed`. Another one
     /// may be shown, or none. Nil if chidori didn't know yet which one to open.
@@ -201,6 +195,8 @@ public final class AppModel {
     }
     /// As `indexingErrorSequence`.
     private(set) var sortErrorSequence = 0
+    /// While the user has chosen to sort a folder on its own and it is being read. That is
+    /// quick, so nothing else can be chosen meanwhile.
     var isUpdatingSort = false
     /// Whether every folder also shows the photos of the folders below it. Changes once
     /// they are shown.
@@ -211,7 +207,8 @@ public final class AppModel {
     /// Set while the shuffle settings are open. The grid's toolbar and the View
     /// menu open them.
     var shuffleSettingsSheet: ShuffleSettingsSheet?
-    /// Set while an order has been worked out for longer than a moment.
+    /// Set while a folder has been opening, or an order been worked out, for longer than a
+    /// moment.
     var orderProgress: OrderProgress?
     var mediaActionError: MediaItemActionError?
     /// The name of the photo or video that `mediaActionError` is about. Another
@@ -257,11 +254,17 @@ public final class AppModel {
     private static let showsRightPanelKey = "showsRightPanel"
     var expandsKeywording: Bool {
         didSet {
+            // A message about a keyword stays. Without it, the photos below it would move.
             loupeDefaults?.set(expandsKeywording, forKey: Self.expandsKeywordingKey)
-            keywordNotice = nil
         }
     }
     private static let expandsKeywordingKey = "expandsKeywording"
+    var expandsRecentKeywords: Bool {
+        didSet {
+            loupeDefaults?.set(expandsRecentKeywords, forKey: Self.expandsRecentKeywordsKey)
+        }
+    }
+    private static let expandsRecentKeywordsKey = "expandsRecentKeywords"
     var expandsKeywordList: Bool {
         didSet {
             loupeDefaults?.set(expandsKeywordList, forKey: Self.expandsKeywordListKey)
@@ -378,6 +381,8 @@ public final class AppModel {
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
     @ObservationIgnored var loadGeneration = 0
+    /// The newest load that has ended. Until it is `loadGeneration`, one is running.
+    @ObservationIgnored var endedLoadGeneration = 0
     /// What library loads were asked to refresh and haven't shown yet. If a newer
     /// load replaces one, it takes this over, so that no change is lost.
     @ObservationIgnored var pendingRefresh: BrowserRefresh = []
@@ -561,6 +566,7 @@ public final class AppModel {
         self.filmstripSize = FilmstripSize(defaults: loupeDefaults)
         self.showsRightPanel = loupeDefaults?.bool(forKey: Self.showsRightPanelKey) ?? false
         self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
+        self.expandsRecentKeywords = loupeDefaults?.object(forKey: Self.expandsRecentKeywordsKey) as? Bool ?? true
         self.expandsKeywordList = loupeDefaults?.object(forKey: Self.expandsKeywordListKey) as? Bool ?? true
         self.recentKeywordIDs = loupeDefaults?.array(forKey: Self.recentKeywordsKey) as? [Int64] ?? []
         self.chosenKeywordSetting = (loupeDefaults?.object(forKey: Self.chosenKeywordKey) as? Int64)

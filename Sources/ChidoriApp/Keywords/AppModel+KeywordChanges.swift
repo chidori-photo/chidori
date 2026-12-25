@@ -323,6 +323,10 @@ extension AppModel {
         guard !paths.isEmpty || option != nil else {
             return
         }
+        guard keywordEntry.isChoosing || !isLeavingFolder else {
+            // The text stays for the photos of the folder that is opening.
+            return
+        }
         guard keywordEntry.isChoosing || canChangePhotos else {
             // The selected photo may be about to disappear, and the user may mean the next
             // one. The text stays, but what is typed next replaces it.
@@ -342,11 +346,18 @@ extension AppModel {
         afterEarlierChanges { await $0.findAndAdd(text) }
     }
 
+    /// While another folder opens, no message is needed: the photos are about to go.
+    private func canChangePhotosOrSayWhy() -> Bool {
+        if !canChangePhotos, !isLeavingFolder {
+            setKeywordError(.stillChanging)
+        }
+        return canChangePhotos
+    }
+
     /// The photos that the user means now, or nil after saying why there are none, or that
     /// one change still locks the next. A key has no other sign that it did nothing.
     func takePhotosToKeyword() -> PhotosToKeyword? {
-        guard canChangePhotos else {
-            setKeywordError(.stillChanging)
+        guard canChangePhotosOrSayWhy() else {
             return nil
         }
         // About something the user did before. Not when a change succeeds, because that can
@@ -472,9 +483,8 @@ extension AppModel {
         guard let entry = highlightedKeyword, !keywordEntry.isChoosing else {
             return false
         }
-        guard canChangePhotos else {
+        guard canChangePhotosOrSayWhy() else {
             // It stays chosen, so that Delete can be pressed again.
-            setKeywordError(.stillChanging)
             return false
         }
         // Another press shouldn't remove the next one as well.

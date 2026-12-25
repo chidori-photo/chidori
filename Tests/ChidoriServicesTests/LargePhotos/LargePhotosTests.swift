@@ -277,6 +277,78 @@ struct LargePhotosTests {
         #expect(loader.reads == ["1.jpg"])
     }
 
+    // MARK: - Other neighbors
+
+    @Test func otherNeighborsWaitForThePhotoAskedFor() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(5)
+        blockReads(of: ["2.jpg"])
+        let photos = makePhotos()
+        let asked = Task {
+            try await photos.show(items[2], fitting: Self.box, next: items[3], previous: items[1])
+        }
+        try await stall.waitForBlocked(1)
+        await photos.loadAhead(next: items[4], previous: items[0], of: items[2], fitting: Self.box)
+        stall.open()
+        _ = try await asked.value
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["2.jpg", "4.jpg", "0.jpg"])
+    }
+
+    @Test func aNeighborThatIsNoLongerOneMakesWay() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(4)
+        blockReads(of: ["1.jpg"])
+        let photos = makePhotos()
+        _ = try await photos.show(items[0], fitting: Self.box, next: items[1], previous: items[2])
+        try await stall.waitForBlocked(1)
+        // It still is one, so its read goes on.
+        await photos.loadAhead(next: items[1], previous: items[3], of: items[0], fitting: Self.box)
+        #expect(loader.reads == ["0.jpg", "1.jpg"])
+        await photos.loadAhead(next: items[2], previous: items[3], of: items[0], fitting: Self.box)
+        try await waitUntilIdle(photos)
+        #expect(stall.blockedCount == 1)
+        #expect(loader.reads == ["0.jpg", "1.jpg", "2.jpg", "3.jpg"])
+    }
+
+    @Test func aNeighborThatFailedIsntTriedAgainForTheOther() async throws {
+        let items = try addPhotos(3)
+        loader.failReading(absolute("Library/1.jpg"), .unreadable)
+        let photos = makePhotos()
+        _ = try await photos.show(items[0], fitting: Self.box, next: items[1])
+        try await waitUntilIdle(photos)
+        await photos.loadAhead(next: items[1], previous: items[2], of: items[0], fitting: Self.box)
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["0.jpg", "1.jpg", "2.jpg"])
+    }
+
+    /// The view asks for both in tasks of their own, so either can arrive last.
+    @Test func neighborsOfAnotherPhotoAreIgnored() async throws {
+        let items = try addPhotos(4)
+        let photos = makePhotos()
+        _ = try await photos.show(items[0], fitting: Self.box, next: items[1])
+        try await waitUntilIdle(photos)
+        await photos.loadAhead(next: items[3], previous: nil, of: items[2], fitting: Self.box)
+        let canceled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await photos.loadAhead(next: items[3], previous: nil, of: items[0], fitting: Self.box)
+        }
+        await canceled.value
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["0.jpg", "1.jpg"])
+    }
+
+    @Test func otherNeighborsArentLoadedWhileMemoryIsShort() async throws {
+        let items = try addPhotos(3)
+        let photos = makePhotos()
+        _ = try await photos.show(items[0], fitting: Self.box, next: items[1])
+        try await waitUntilIdle(photos)
+        await photos.freeMemory()
+        await photos.loadAhead(next: items[2], previous: nil, of: items[0], fitting: Self.box)
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["0.jpg", "1.jpg"])
+    }
+
     // MARK: - Errors
 
     @Test(arguments: [LargePhotoError.missing, .unreadable], [true, false])

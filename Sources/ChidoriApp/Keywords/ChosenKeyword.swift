@@ -157,16 +157,17 @@ extension AppModel {
     }
 }
 
-/// The keyword for ⇧K, and a button to choose it.
+/// The keyword for ⇧K, and a button to choose another. Before one is chosen, only the menu
+/// offers it, so that this takes no room.
 struct ChosenKeywordRow: View {
     let model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(KeywordText.chooseFieldName)
-                .font(.callout)
-                .accessibilityAddTraits(.isHeader)
-            if let chosen = model.chosenKeyword {
+        if let chosen = model.chosenKeyword {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(KeywordText.chooseFieldName)
+                    .font(.callout)
+                    .accessibilityAddTraits(.isHeader)
                 Button {
                     model.toggleChosenKeyword()
                 } label: {
@@ -181,14 +182,14 @@ struct ChosenKeywordRow: View {
                     .keywordRow(isHighlighted: false)
                 }
                 .buttonStyle(.plain)
-                .disabled(!model.canChangePhotos)
+                .disabled(!model.enablesPhotoChanges)
                 .accessibilityLabel("Add or Remove \(chosen.path)")
                 .help("Add \(chosen.path), or remove it if all have it (Shift-K)")
+                Button("Choose…") { model.startChoosingKeyword() }
+                    .controlSize(.small)
+                    .accessibilityLabel("Choose Keyword for Shift-K")
+                    .help("Choose the keyword that Shift-K adds or removes (Option-Shift-Command-K)")
             }
-            Button("Choose…") { model.startChoosingKeyword() }
-                .controlSize(.small)
-                .accessibilityLabel("Choose Keyword for Shift-K")
-                .help("Choose the keyword that Shift-K adds or removes (Option-Shift-Command-K)")
         }
     }
 }

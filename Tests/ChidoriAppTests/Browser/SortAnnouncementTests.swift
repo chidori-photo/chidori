@@ -104,7 +104,7 @@ extension WindowTests {
     }
 
     /// The user only opened the folder, so its order isn't news, but the wait is over.
-    @Test func voiceOverSaysThatShufflingAnOpenedFolderHasEnded() async throws {
+    @Test func voiceOverSaysThatAShuffledFolderIsOpen() async throws {
         let browser = try await ShuffledBrowser(progressDelay: .milliseconds(1))
         defer { browser.remove() }
         let model = browser.model
@@ -120,7 +120,7 @@ extension WindowTests {
         #expect(await announcements.said(in: app) == [OrderProgress.shuffling.text])
         browser.catalog.release()
         await opening.value
-        #expect(await announcements.said(in: app) == ["Shuffling has ended."])
+        #expect(await announcements.said(in: app) == ["Other is open."])
     }
 }
 #endif

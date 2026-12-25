@@ -991,8 +991,7 @@ extension ThumbnailGridView {
             )
             reveal.target = self
             reveal.representedObject = NSNumber(value: itemID)
-            reveal.isEnabled = !model.isPerformingMediaItemAction
-                && item.map { !$0.isMissing } == true
+            reveal.isEnabled = item.map { model.canPerformMediaItemAction(.revealInFinder, for: $0) } == true
             menu.addItem(reveal)
 
             let openVideo = NSMenuItem(
@@ -1002,8 +1001,7 @@ extension ThumbnailGridView {
             )
             openVideo.target = self
             openVideo.representedObject = NSNumber(value: itemID)
-            openVideo.isEnabled = !model.isPerformingMediaItemAction
-                && item.map { !$0.isMissing && $0.kind == .video } == true
+            openVideo.isEnabled = item.map { model.canPerformMediaItemAction(.openVideoExternally, for: $0) } == true
             menu.addItem(openVideo)
             return menu
         }

@@ -1,4 +1,4 @@
-// Scenarios: features/browsing/loupe-view.feature
+// Scenarios: features/browsing/loupe-view.feature, features/browsing/large-photos.feature
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -301,6 +301,139 @@ extension WindowTests {
         let area = LoupeLayout.photoArea(in: CGSize(width: 600, height: 500))
         let box = try #require(PixelSize(width: Int(area.width * scale), height: Int(area.height * scale)))
         await waitUntil { loader.decodedSizes.contains(.fit(box)) }
+    }
+
+    /// What changes the photos before and after the one shown, but not that one.
+    enum NeighborChange: CaseIterable {
+        case theirDetailsArrive, othersAreSelected
+    }
+
+    @Test(arguments: NeighborChange.allCases, [false, true])
+    func onlyOtherNeighborsDoNotReadThePhotoAgain(change: NeighborChange, isZoomed: Bool) async throws {
+        func names(_ numbers: [Int]) -> [String] { numbers.map { "photo-\($0).jpg" } }
+        let loader = NumberedPhotoLoader()
+        let gate = AppTestGate()
+        defer { gate.open() }
+        // The whole photo has fewer pixels here than at 100%, at any resolution.
+        let app = try await openApp(loader, size: NSSize(width: 760, height: 700))
+        defer { app.close() }
+        let loadedItems = try #require(app.model.folderContents).loadedItems
+        let details = try [4, 6].map { try #require(loadedItems[Int64(10_000 + $0)]) }
+        if change == .theirDetailsArrive {
+            details.forEach { loadedItems.remove($0.id) }
+        }
+        var expected = [5]
+        if isZoomed {
+            try await app.openLoupe(at: 5)
+            expected += change == .theirDetailsArrive ? [] : [6, 4]
+            await waitUntil { app.sharpNumber == 5 && loader.reads == names(expected) }
+            loader.block(with: gate)
+            try await app.press(.space)
+            expected.append(5)
+        } else {
+            loader.block(with: gate)
+            try await app.openLoupe(at: 5)
+        }
+        await waitUntil { loader.reads == names(expected) }
+
+        switch change {
+        case .theirDetailsArrive: app.model.showReadItems(details)
+        case .othersAreSelected: [2, 9].forEach { app.model.toggleItem(Int64(10_000 + $0)) }
+        }
+        await app.settle()
+        // Answered only after what the view has asked for by now.
+        _ = await app.model.environment?.largePhotos.callCount
+        gate.open()
+        expected += change == .theirDetailsArrive ? [6, 4] : [9, 2]
+        await waitUntil {
+            app.sharpNumber == 5 && loader.reads.last == names(expected).last
+                && (app.drawnImage?.width == NumberedPhotoLoader.fullSize.width) == isZoomed
+        }
+        #expect(loader.reads == names(expected))
+    }
+
+    @Test func aNewThumbnailOrOtherDetailsDoNotSearchTheFolderAgain() async throws {
+        let loader = NumberedPhotoLoader()
+        let gate = AppTestGate()
+        defer { gate.open() }
+        loader.block(with: gate)
+        let model = try makeLoupeModel(loader)
+        let contents = try #require(model.folderContents)
+        let photo = try #require(contents.items.first { $0.displayName == "beach.jpg" })
+        model.selectItem(photo.id)
+        model.thumbnailStates = [:]
+        model.loupe = LoupeState()
+        let search = LoupeNeighborSearch()
+        let window = PretendWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 500),
+            styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(
+            rootView: LoupeView(model: model, contents: contents, neighborSearch: search))
+        func shown() -> LoupePhotoView? {
+            func find(_ view: NSView) -> LoupePhotoView? {
+                view as? LoupePhotoView ?? view.subviews.lazy.compactMap(find).first
+            }
+            window.layoutIfNeeded()
+            let shown = window.contentView.flatMap(find)
+            shown?.displayIfNeeded()
+            return shown
+        }
+        await waitUntil { shown()?.accessibilityLabel()?.hasPrefix("beach.jpg") == true }
+
+        // Each change is seen in the window, so the view was built again for it.
+        for seed in [1, 2, 3] as [Int64] {
+            let thumbnail = PreviewFixtures.loadedThumbnail(seed: seed)
+            guard case .loaded(let decoded) = thumbnail else {
+                Issue.record("not loaded")
+                return
+            }
+            model.thumbnailStates[photo.id] = thumbnail
+            await waitUntil { shown()?.drawnImage === decoded.cgImage }
+        }
+        await model.chooseSelectedItemLabel(.purple)
+        await waitUntil { shown()?.accessibilityLabel()?.hasSuffix("Purple label") == true }
+        #expect(search.count == 1)
+    }
+
+    @Test func theNeighborsFollowTheOrderAndTheSelection() async throws {
+        let loader = NumberedPhotoLoader()
+        let app = try await openApp(loader, photos: 9)
+        defer { app.close() }
+        func names(_ numbers: [Int]) -> [String] { numbers.map { "photo-\($0).jpg" } }
+        try await app.openLoupe(at: 5)
+        await waitUntil { loader.reads == names([5, 6, 4]) }
+
+        let contents = try #require(app.model.folderContents)
+        app.model.folderContents = OpenFolderContents(
+            folder: contents.folder,
+            snapshot: try MediaIDSnapshot(
+                folderID: contents.folder.id, itemIDs: [1, 2, 5, 9, 3, 4, 6, 7, 8].map { 10_000 + $0 }),
+            loadedItems: contents.loadedItems
+        )
+        app.model.folderSnapshotRevision += 1
+        await waitUntil { loader.reads == names([5, 6, 4, 9, 2]) }
+
+        app.model.toggleItem(10_008)
+        await waitUntil { loader.reads == names([5, 6, 4, 9, 2, 8]) }
+        #expect(app.activeNumber == 5)
+    }
+
+    @Test func goingToAnotherPhotoEndsTheReadAtOnce() async throws {
+        let loader = NumberedPhotoLoader()
+        let gate = AppTestGate()
+        defer { gate.open() }
+        loader.block(with: gate)
+        let app = try await openApp(loader)
+        defer { app.close() }
+        try await app.openLoupe(at: 5)
+        await waitUntil { loader.reads == ["photo-5.jpg"] }
+        try await app.press(.right)
+        // Only one photo is read at a time, and the gate is still closed.
+        await waitUntil { loader.reads == ["photo-5.jpg", "photo-6.jpg"] }
+        gate.open()
+        await waitUntil { app.sharpNumber == 6 }
     }
 
     @Test func zoomingShowsEveryPixelAndTheWholePhotoAgain() async throws {
