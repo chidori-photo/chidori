@@ -60,8 +60,9 @@ extension AppModel {
     ///
     /// Working out the order of the first folder can take long, and the window opens
     /// meanwhile. If the user then chooses another order, the first request ends without
-    /// photos. That isn't an error: the choice shows the folder, and calls this again. A
-    /// library load meanwhile leaves the folder to that choice.
+    /// photos. That isn't an error: the choice shows the folder, and calls this again. If the
+    /// choice comes to nothing as well, a library load shows the folder. So as long as either
+    /// is on its way, this waits: whichever ends last calls it.
     func finishLaunch(using environment: AppEnvironment) async {
         guard let launch = unfinishedLaunch else {
             return
@@ -71,7 +72,8 @@ extension AppModel {
             // The saved folder is gone by now, so a library load opened the root folder.
             openedAnotherFolder = true
         }
-        if !openedAnotherFolder, folderContents == nil, pendingOrder != nil {
+        let isOnItsWay = pendingOrder != nil || endedLoadGeneration != loadGeneration
+        if !openedAnotherFolder, folderContents == nil, isOnItsWay {
             return
         }
         // Before the first `await`, so that only one call goes on.

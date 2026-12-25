@@ -375,6 +375,8 @@ public final class AppModel {
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
     @ObservationIgnored var loadGeneration = 0
+    /// The newest load that has ended. Until it is `loadGeneration`, one is running.
+    @ObservationIgnored var endedLoadGeneration = 0
     /// What library loads were asked to refresh and haven't shown yet. If a newer
     /// load replaces one, it takes this over, so that no change is lost.
     @ObservationIgnored var pendingRefresh: BrowserRefresh = []

@@ -143,6 +143,27 @@ extension AppModel {
     ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
         let generation = loadGeneration
+        let savedFolder = await runLoad(
+            generation, using: environment, refreshing: refresh, clearBrowserError: clearBrowserError,
+            restoring: savedState, isProgressPoll: isProgressPoll, isVolumeCheck: isVolumeCheck)
+        if generation == loadGeneration {
+            endedLoadGeneration = generation
+            // At launch, this may be what the place from the last session waited for.
+            await finishLaunch(using: environment)
+        }
+        return savedFolder
+    }
+
+    /// The part of `loadLibrary` that reads and shows. A newer load has another `generation`.
+    private func runLoad(
+        _ generation: Int,
+        using environment: AppEnvironment,
+        refreshing refresh: BrowserRefresh,
+        clearBrowserError: Bool,
+        restoring savedState: PersistedBrowserState?,
+        isProgressPoll: Bool,
+        isVolumeCheck: Bool
+    ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         if refresh.contains(.contents) {
             // What changed is in the catalog by now. A request that is reading the folder may
             // have missed it. One that starts later finds it, however long this load takes.
