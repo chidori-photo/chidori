@@ -30,8 +30,8 @@ struct StoredThumbnailKeysTests {
 
     private func keys(in cache: URL, savedBefore date: Date) throws -> Set<ThumbnailKey> {
         var found: [ThumbnailKey] = []
-        try LocalThumbnailFileStore(rootURL: cache).forEachFolderOfKeys(savedBefore: date) {
-            found += $0
+        try LocalThumbnailFileStore(rootURL: cache).forEachFolderOfKeys(savedBefore: date) { keys, _ in
+            found += keys
         }
         #expect(Set(found).count == found.count)
         return Set(found)
@@ -100,6 +100,69 @@ struct StoredThumbnailKeysTests {
             // The link does lead to the thumbnail.
             #expect(files.fileExists(atPath: cache.appendingPathComponent(key.relativePath).path))
             #expect(try keys(in: cache, savedBefore: future).isEmpty)
+        }
+    }
+
+    @Test func onlyTheChosenThumbnailIsDeleted() throws {
+        try withCache { cache, _ in
+            let chosen = try key("ab12"), other = try key("ab1201")
+            for key in [chosen, other] {
+                try save(key.relativePath, in: cache)
+            }
+            try LocalThumbnailFileStore(rootURL: cache).forEachFolderOfKeys(savedBefore: future) { _, deleteFile in
+                try deleteFile(chosen)
+                // Somebody else may have been faster, which is just as good.
+                try deleteFile(chosen)
+            }
+            #expect(try keys(in: cache, savedBefore: future) == [other])
+        }
+    }
+
+    enum Replacement: CaseIterable {
+        case linkToAFolder, linkToAFile, folder, newerThumbnail
+    }
+
+    /// Something else can take a thumbnail's place after chidori found it.
+    @Test(arguments: Replacement.allCases)
+    func whatTakesThePlaceOfAThumbnailIsLeftAlone(_ replacement: Replacement) throws {
+        try withCache { cache, folder in
+            let key = try key("ab12")
+            let file = cache.appendingPathComponent(key.relativePath)
+            let outside = folder.appendingPathComponent("outside/\(key.hex).jpg")
+            try save(key.relativePath, in: cache)
+            try save("outside/\(key.hex).jpg", in: folder)
+            try files.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 1_000)], ofItemAtPath: file.path)
+
+            var calls = 0
+            try LocalThumbnailFileStore(rootURL: cache)
+                .forEachFolderOfKeys(savedBefore: Date(timeIntervalSince1970: 2_000)) { _, deleteFile in
+                    calls += 1
+                    switch replacement {
+                    case .linkToAFolder:
+                        let parent = file.deletingLastPathComponent()
+                        try files.moveItem(at: parent, to: folder.appendingPathComponent("moved"))
+                        try files.createSymbolicLink(
+                            at: parent, withDestinationURL: outside.deletingLastPathComponent())
+                    case .linkToAFile:
+                        try files.removeItem(at: file)
+                        try files.createSymbolicLink(at: file, withDestinationURL: outside)
+                    case .folder:
+                        try files.removeItem(at: file)
+                        try save("\(key.relativePath)/inside.txt", in: cache)
+                    case .newerThumbnail:
+                        try files.removeItem(at: file)
+                        try save(key.relativePath, in: cache)
+                    }
+                    try deleteFile(key)
+                }
+
+            #expect(calls == 1)
+            #expect(files.fileExists(atPath: outside.path))
+            #expect(files.fileExists(atPath: file.path))
+            if replacement == .folder {
+                #expect(files.fileExists(atPath: file.appendingPathComponent("inside.txt").path))
+            }
         }
     }
 

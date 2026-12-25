@@ -98,11 +98,11 @@ final class UncountedThumbnailCleanup: Sendable {
             return
         }
         // A thumbnail that is being saved right now has no entry yet, but is newer.
-        try fileStore.forEachFolderOfKeys(savedBefore: createdAt) { keys in
+        try fileStore.forEachFolderOfKeys(savedBefore: createdAt) { keys, deleteFile in
             try Task.checkCancellation()
             try index.deleteUncountedFiles(of: keys) { key in
                 do {
-                    try fileStore.removeThumbnail(for: key)
+                    try deleteFile(key)
                 } catch {
                     // One file that can't be deleted must not keep the others.
                     logger.error("Failed deleting uncounted thumbnail \(key.hex, privacy: .public)")

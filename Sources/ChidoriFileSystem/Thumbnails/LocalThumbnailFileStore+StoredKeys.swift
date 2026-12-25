@@ -12,10 +12,11 @@ extension LocalThumbnailFileStore {
     /// folder at a time, so that a huge cache doesn't fill the memory.
     ///
     /// Only regular files count that have the name and the place of a thumbnail. Everything
-    /// else is skipped, and no symbolic link is followed. `body` may delete the files.
+    /// else is skipped, and no symbolic link is followed. `body` may delete the files with
+    /// `deleteFile`, which leaves alone what has taken a thumbnail's place since.
     public func forEachFolderOfKeys(
         savedBefore date: Date,
-        _ body: ([ThumbnailKey]) throws -> Void
+        _ body: (_ keys: [ThumbnailKey], _ deleteFile: (ThumbnailKey) throws -> Void) throws -> Void
     ) throws {
         // Each folder is opened relative to the one above it, and `O_NOFOLLOW` refuses a
         // link. So this can't leave the cache, whatever is in there.
@@ -24,12 +25,14 @@ extension LocalThumbnailFileStore {
                 for first in 0..<256 {
                     try Self.withFolder(Self.hex(first), in: thumbs) { folder in
                         for second in 0..<256 {
-                            let keys = try Self.withFolder(Self.hex(second), in: folder) {
-                                try Self.keys(
-                                    in: $0, prefix: Self.hex(first) + Self.hex(second), savedBefore: date)
-                            }
-                            if let keys, !keys.isEmpty {
-                                try body(keys)
+                            try Self.withFolder(Self.hex(second), in: folder) { folder in
+                                let keys = try Self.keys(
+                                    in: folder, prefix: Self.hex(first) + Self.hex(second), savedBefore: date)
+                                if !keys.isEmpty {
+                                    try body(keys) { key in
+                                        try Self.delete(key, in: folder, savedBefore: date)
+                                    }
+                                }
                             }
                         }
                     }
@@ -94,16 +97,34 @@ extension LocalThumbnailFileStore {
                   let key = try? ThumbnailKey(hex: String(name.dropLast(4))) else {
                 continue
             }
-            var info = stat()
-            guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
-                  info.st_mode & S_IFMT == S_IFREG else {
-                continue
-            }
-            let saved = info.st_mtimespec
-            if Double(saved.tv_sec) + Double(saved.tv_nsec) / 1e9 < date.timeIntervalSince1970 {
+            if isFile(name, in: folder, savedBefore: date) {
                 keys.append(key)
             }
         }
         return keys
+    }
+
+    private static func isFile(_ name: String, in folder: Int32, savedBefore date: Date) -> Bool {
+        var info = stat()
+        guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+              info.st_mode & S_IFMT == S_IFREG else {
+            return false
+        }
+        let saved = info.st_mtimespec
+        return Double(saved.tv_sec) + Double(saved.tv_nsec) / 1e9 < date.timeIntervalSince1970
+    }
+
+    /// Deletes by name in the open folder. A path would be followed again from its start, and
+    /// could lead out of the cache by now.
+    private static func delete(_ key: ThumbnailKey, in folder: Int32, savedBefore date: Date) throws {
+        let name = key.hex + ".jpg"
+        guard isFile(name, in: folder, savedBefore: date) else {
+            return
+        }
+        // Even if something takes its place right now, `unlinkat` deletes neither a folder
+        // nor what a link leads to.
+        guard unlinkat(folder, name, 0) == 0 || errno == ENOENT else {
+            throw ThumbnailCacheError.storageFailure
+        }
     }
 }
