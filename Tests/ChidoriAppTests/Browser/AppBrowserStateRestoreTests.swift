@@ -463,7 +463,12 @@ private final class FailingRootStore: CatalogStore, @unchecked Sendable {
         self.base = base
     }
 
-    func rootFolder() throws -> RootFolder? { throw CatalogError.storageFailure }
+    var fails = true
+
+    func rootFolder() throws -> RootFolder? {
+        guard !fails else { throw CatalogError.storageFailure }
+        return try base.rootFolder()
+    }
     func volume(matching identity: VolumeIdentity) throws -> Volume? {
         try base.volume(matching: identity)
     }
@@ -519,6 +524,7 @@ private final class FailFirstMediaItemsStore: CatalogStore, @unchecked Sendable 
         try base.mediaItemIDs(inFolder: folderID)
     }
     var alwaysFail = false
+    var error = CatalogError.storageFailure
 
     func mediaItems(ids: [Int64]) throws -> [MediaItem] {
         lock.lock()
@@ -526,7 +532,7 @@ private final class FailFirstMediaItemsStore: CatalogStore, @unchecked Sendable 
         shouldFail = false
         lock.unlock()
         if fail {
-            throw CatalogError.storageFailure
+            throw error
         }
         return try base.mediaItems(ids: ids)
     }
@@ -743,26 +749,64 @@ private func copyStateEnvironment(
     await model.start()
     #expect(store.load() == saved)
     #expect(model.browserError == nil)
+
+    // The next load that works goes there.
+    failingRoot.fails = false
+    await model.refreshLibrary()
+    #expect(model.folderContents?.folder.id == library.photos.id)
+    #expect(model.selectedItemID == b.id)
 }
 
+/// Opens chidori in Photos, where b.jpg was selected. The first read of its photos fails.
 @MainActor
-@Test func savedFolderLoadFailureFallsBackToRootWithoutErrorBanner() async throws {
-    let library = try await makeBrowserStateLibrary()
-    defer { try? FileManager.default.removeItem(at: library.directory) }
+private func launchWithUnreadableFolder(
+    _ library: BrowserStateLibrary, _ error: CatalogError
+) async throws -> (model: AppModel, environment: AppEnvironment, store: BrowserStateStore, saved: PersistedBrowserState) {
     let b = try #require(library.itemsByName["b.jpg"])
-    let store = BrowserStateStore.ephemeral(initial: savedState(
+    let saved = savedState(
         library: library,
         folderID: library.photos.id,
         selectedItemID: b.id,
         selectedItemCanonicalKey: b.path.canonicalKey
-    ))
+    )
+    let store = BrowserStateStore.ephemeral(initial: saved)
     let failFirst = FailFirstMediaItemsStore(base: library.environment.catalogStore)
+    failFirst.error = error
     let environment = copyStateEnvironment(
         library.environment,
         getFolderContentsPage: GetFolderContentsPage(store: failFirst, pageSize: 512)
     )
     let model = makeBrowserStateModel(environment: environment, store: store)
     await model.start()
+    return (model, environment, store, saved)
+}
+
+@MainActor
+@Test func savedFolderThatCannotBeReadIsThereWhenITryAgain() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let (model, environment, store, saved) = try await launchWithUnreadableFolder(library, .storageFailure)
+    #expect(model.browserError == .loadFailed)
+    #expect(model.folderContents == nil)
+    // Neither quitting nor another look at the library forgets the place.
+    model.flushBrowserStateSave()
+    await model.loadLibrary(using: environment)
+    #expect(store.load() == saved)
+
+    // What the button Try Again does.
+    await model.loadFailedFolderAgain()
+    #expect(model.browserError == nil)
+    #expect(model.folderContents?.folder.id == library.photos.id)
+    #expect(model.selectedItemID == saved.selectedItemID)
+    #expect(store.load()?.folderID == library.photos.id)
+}
+
+@MainActor
+@Test func savedFolderThatIsGoneWhenItIsReadOpensTheRootFolder() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let (model, _, store, _) = try await launchWithUnreadableFolder(
+        library, .folderNotFound(library.photos.id))
     #expect(model.selectedFolderID == library.root.id)
     #expect(model.folderContents?.folder.id == library.root.id)
     #expect(model.browserError == nil)

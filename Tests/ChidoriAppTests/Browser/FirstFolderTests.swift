@@ -1,5 +1,6 @@
-// Scenarios: "Choosing another sort order before the folder is there" and "The remembered
-// folder disappears before it is there" in features/browsing/browser-state.feature.
+// Scenarios: "Choosing another sort order before the folder is there", "The remembered
+// folder disappears before it is there" and "The library can't be read for a moment when
+// chidori opens" in features/browsing/browser-state.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -101,6 +102,12 @@ enum ShownAloneReason: CaseIterable {
     case newerOrderFailed
 }
 
+/// What can't be read after the choice came to nothing.
+enum UnreadablePart: CaseIterable {
+    case openFolder
+    case wholeLibrary
+}
+
 /// One after another, because a test here can keep a thread of Swift's pool waiting for each
 /// read that it holds back. Too many at the same time would stop all tests.
 @MainActor
@@ -178,6 +185,70 @@ struct FirstFolderTests {
         #expect(!model.showsSubfolders)
         #expect(model.sortError == (fails ? .shownAlone(.sorting) : nil))
         expectPlace(photo, in: browser)
+    }
+
+    /// Reading the library then fails too, maybe only for a moment.
+    @Test(arguments: [false, true], UnreadablePart.allCases)
+    func thePlaceStaysSavedIfTheLibraryCannotBeReadEither(choiceFails: Bool, part: UnreadablePart) async throws {
+        let browser = try await ShuffledBrowser(showsSubfolders: true)
+        defer { browser.remove() }
+        let (photo, launch) = try await relaunchSlowly(browser)
+        let model = browser.model
+        let saved = try #require(browser.stateStore.load())
+        model.environment?.getLibraryFolders = GetLibraryFolders(store: browser.store)
+        if part == .openFolder {
+            browser.pages.setOrderReadsFail(true)
+        } else {
+            browser.store.setFolderListReadsFail(true)
+            // The folder list is only read again if something about the library changed.
+            browser.mount.setPath(nil)
+        }
+
+        let sorting = Task.immediate { await model.setFolderSortOrder(.captureDate) }
+        await waitUntilLaunchNoticed(in: browser)
+        if choiceFails {
+            browser.catalog.setOrderFailure(UnexpectedFailure())
+            browser.catalog.release()
+        } else {
+            await model.cancelOrder()
+        }
+        await sorting.value
+        await launch.value
+        #expect(model.folderContents == nil)
+        model.flushBrowserStateSave()
+        #expect(browser.stateStore.load() == saved)
+
+        browser.pages.setOrderReadsFail(false)
+        browser.store.setFolderListReadsFail(false)
+        browser.mount.setPath("/Volumes/Test")
+        if part == .openFolder {
+            #expect(model.browserError == .loadFailed)
+            // What the button Try Again does.
+            await model.loadFailedFolderAgain()
+        } else {
+            await model.refreshLibrary()
+        }
+        expectPlace(photo, in: browser)
+        #expect(model.isBrowserStateReady)
+    }
+
+    @Test func anotherFolderOpenedAfterTheFailureIsThePlaceToReturnTo() async throws {
+        let browser = try await ShuffledBrowser(showsSubfolders: true)
+        defer { browser.remove() }
+        let (_, launch) = try await relaunchSlowly(browser)
+        let model = browser.model
+        browser.pages.setOrderReadsFail(true)
+        await model.cancelOrder()
+        await launch.value
+        #expect(model.browserError == .loadFailed)
+
+        browser.pages.setOrderReadsFail(false)
+        await model.selectFolder(browser.other.id)
+        #expect(model.folderContents?.folder.id == browser.other.id)
+        #expect(model.selectedItemID == nil)
+        #expect(model.browserError == nil)
+        model.flushBrowserStateSave()
+        #expect(browser.stateStore.load()?.folderID == browser.other.id)
     }
 
     /// Nothing can interrupt the read of a sorted folder on its own. But the place doesn't

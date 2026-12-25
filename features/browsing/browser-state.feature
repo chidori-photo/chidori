@@ -27,6 +27,15 @@ Feature: Remember the last folder, selection and scroll position
     And chidori remembers my place there from then on
 
   @ui
+  Scenario: The library can't be read for a moment when chidori opens
+    Given I left the library in a folder with an item selected
+    When I open chidori again and the folder or the library can't be read
+    Then chidori still remembers my place, also if I quit now
+    When it can be read again and I choose Try Again
+    Then I see that folder with the same item selected
+    But if I open another folder instead, chidori remembers that one
+
+  @ui
   Scenario: The selected photo shows its details even when it is out of view
     Given I left the library with a photo selected far down in a large folder
     When I open chidori again
