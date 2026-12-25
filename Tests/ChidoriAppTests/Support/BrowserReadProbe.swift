@@ -41,7 +41,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var nextOrderReadFails = false
     private var folderListReadsFail = false
     private var dueReads: [Bool] = []
-    private var dueReadsFail = false
     private var unhashedReads = 0
 
     init(base: any CatalogStore) {
@@ -55,10 +54,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
 
     /// How often the catalog was asked for folders with new photos.
     var newPhotoReads: Int { lock.withLock { unhashedReads } }
-
-    func setDueReadsFail(_ fail: Bool) {
-        lock.withLock { dueReadsFail = fail }
-    }
 
     func resetFolderListReads() {
         lock.withLock { listReads = 0 }
@@ -188,13 +183,7 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     func activeIndexJob() throws -> IndexJob? { try base.activeIndexJob() }
 
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
-        let fails = lock.withLock {
-            dueReads.append(Thread.isMainThread)
-            return dueReadsFail
-        }
-        guard !fails else {
-            throw CatalogError.storageFailure
-        }
+        lock.withLock { dueReads.append(Thread.isMainThread) }
         return try base.lastScheduledRescanAt(volumeID: volumeID)
     }
 

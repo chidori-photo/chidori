@@ -16,7 +16,7 @@ extension AppModel {
     /// (`runCheck`). Returns false if it couldn't start or lost the volume.
     @discardableResult
     func rescanIndexedFolders() async -> Bool {
-        await checkFolders(with: ScheduledRescan(hashingLimit: rescanHashingLimit), isAutomatic: false)
+        await checkFolders(with: ScheduledRescan(), isAutomatic: false)
     }
 
     /// Does what `rescanIndexedFolders` describes, for all folders or only those with
@@ -73,8 +73,8 @@ extension AppModel {
         repeat {
             do {
                 try await runScheduledRescan(&rescan, using: environment)
-                recordEnd(of: rescan, isCutShort: rescan.hasReachedLimit)
                 forgetOutage()
+                await changeChecks?.recordEnd(.gotThrough(rescan))
                 break
             } catch is CancellationError {
                 // It made way or was stopped, which `waitToContinue` tells apart.
@@ -83,7 +83,7 @@ extension AppModel {
                 await loadLibrary(using: environment, refreshing: .everything)
                 guard mapped.isVolumeAvailabilityError else {
                     rescanError = mapped
-                    lastRescanEnd = .givenUp(at: environment.clock.nowMilliseconds())
+                    await changeChecks?.recordEnd(.givenUp)
                     return true
                 }
                 // Another message would be announced again, although one about this
@@ -91,21 +91,12 @@ extension AppModel {
                 if !hasDismissedOutage, rescanError?.isVolumeAvailabilityError != true {
                     rescanError = mapped
                 }
-                recordEnd(of: rescan, isCutShort: true)
+                await changeChecks?.recordEnd(.lostVolume(rescan))
                 return false
             }
         } while await waitToContinue(&rescan, using: environment)
         await showChanges(rescan.takeChanges(), using: environment)
         return true
-    }
-
-    /// Remembers what the catalog doesn't know about the end of a check. One for new
-    /// photos says nothing about when all folders are due.
-    private func recordEnd(of rescan: ScheduledRescan, isCutShort: Bool) {
-        unfinishedRescan = isCutShort ? rescan : nil
-        if !rescan.isOnlyForNewPhotos {
-            lastRescanEnd = isCutShort ? .cutShort : .finished
-        }
     }
 
     /// Removes the message about a check at the user's request. Checks that start by
@@ -220,12 +211,12 @@ extension AppModel {
     /// Stop Checking: ends the check of all folders, also while it waits to go on.
     /// The next one starts by itself after a day, or once chidori is reopened.
     func stopScheduledRescan() async {
-        guard let environment, let check = folderCheckTask else {
+        guard let check = folderCheckTask else {
             return
         }
         check.cancel()
         _ = await check.value
-        lastRescanEnd = .givenUp(at: environment.clock.nowMilliseconds())
+        await changeChecks?.recordEnd(.givenUp)
     }
 
     /// Rescans one indexed folder after it is opened, without hashing, and

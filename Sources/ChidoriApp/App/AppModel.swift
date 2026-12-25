@@ -350,8 +350,6 @@ public final class AppModel {
     /// runs. Reading all folders takes much longer than counting them.
     let folderListInterval: Duration
     let scheduledRescansEnabled: Bool
-    /// How many files one check of all folders may hash.
-    let rescanHashingLimit: Int
     let catalogBackupLaunchDelay: Duration
     let catalogBackupCheckInterval: Duration
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
@@ -376,8 +374,14 @@ public final class AppModel {
     @ObservationIgnored var browserScrollAnchors: [ThumbnailGridViewLayout: BrowserScrollAnchor] = [:]
     @ObservationIgnored var scrollRestoreToken = 0
     @ObservationIgnored var environment: AppEnvironment? {
-        didSet { freeThumbnailsWhenMemoryIsShort() }
+        didSet {
+            freeThumbnailsWhenMemoryIsShort()
+            changeChecks = environment.map { ChangeChecks(store: $0.catalogStore, clock: $0.clock) }
+        }
     }
+    /// Knows how the last check for changes ended and which one is due. There is one
+    /// as soon as there is an environment.
+    @ObservationIgnored private(set) var changeChecks: ChangeChecks?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
     @ObservationIgnored var loadGeneration = 0
@@ -408,11 +412,6 @@ public final class AppModel {
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
     /// Waits before it looks whether a check of all folders is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
-    /// What the catalog doesn't know about when the next check is due.
-    @ObservationIgnored var lastRescanEnd = RescanSchedule.LastEnd.finished
-    /// The last check, if it reached the hashing limit or lost the volume. The next
-    /// one goes on from there.
-    @ObservationIgnored var unfinishedRescan: ScheduledRescan?
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
@@ -514,7 +513,6 @@ public final class AppModel {
         pollInterval: Duration = .milliseconds(400),
         folderListInterval: Duration = .seconds(5),
         scheduledRescansEnabled: Bool = true,
-        rescanHashingLimit: Int = ScheduledRescan.defaultHashingLimit,
         pauseBeforeDueCheck: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
@@ -548,7 +546,6 @@ public final class AppModel {
         self.pollInterval = pollInterval
         self.folderListInterval = folderListInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled
-        self.rescanHashingLimit = rescanHashingLimit
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
