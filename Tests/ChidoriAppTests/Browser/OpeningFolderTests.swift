@@ -817,6 +817,57 @@ extension WindowTests {
         #expect(model.openContents?.folder.id == browser.trip.id)
     }
 
+    /// While the photos from before are still in view, the buttons don't turn gray: that would
+    /// only flicker if the folder is ready at once. What they do is refused all the same.
+    @Test(arguments: [false, true])
+    func buttonsAreDisabledOnceTheProgressIsThere(isSlow: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(
+            isShuffled: false, progressDelay: isSlow ? .milliseconds(1) : .seconds(3_600))
+        defer { browser.remove() }
+        let model = browser.model
+        model.showsRightPanel = true
+        model.startChoosingKeyword()
+        await model.addKeywords("Family")
+        model.selectItem(browser.shown[1])
+        await model.addKeywords("Boats")
+        _ = browser.selectPhoto()
+        await model.addKeywords("Rome")
+        await model.filter(labels: [nil])
+        model.filtering.showsBar = true
+        let app = await HostedApp(model, size: NSSize(width: 1_300, height: 1_000))
+        defer { app.close() }
+        let names = ["Add Boats", "Add or Remove Family", "Remove Rome", "Boats", "Filter by Boats", "Clear Filter"]
+        func enabled() throws -> [String: Bool] {
+            var found: [String: Bool] = [:]
+            let clear = try app.element("AXButton", "Clear Filter")
+            for button in try app.panelElements() + [clear].compactMap({ $0 }) {
+                if let name = button.value(forKey: "accessibilityLabel") as? String, names.contains(name),
+                   button.value(forKey: "accessibilityRole") as? String == "AXButton" {
+                    found[name] = button.value(forKey: "accessibilityEnabled") as? Bool
+                }
+            }
+            return found
+        }
+        func all(_ isEnabled: Bool) -> [String: Bool] {
+            Dictionary(uniqueKeysWithValues: names.map { ($0, isEnabled) })
+        }
+        let menu = OffscreenWindow(FilterMenuItems(model: model))
+        defer { menu.close() }
+        #expect(menu.isButtonEnabled("Clear Filter") == true)
+        await waitUntil { (try? enabled()) == all(true) }
+        #expect(try enabled() == all(true))
+
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        if isSlow { await waitUntil { model.orderProgress != nil } }
+        await app.settle()
+        #expect(!model.canChangePhotos)
+        #expect(try enabled() == all(!isSlow))
+        // A menu isn't in view, so it can't flicker.
+        #expect(menu.isButtonEnabled("Clear Filter") == false)
+        await opening.finish()
+    }
+
     /// Without photos from before, there may be the message about the first folder.
     @Test func progressTakesThePlaceOfAnOlderMessage() async throws {
         let browser = try await ShuffledBrowser.make(isShuffled: false)

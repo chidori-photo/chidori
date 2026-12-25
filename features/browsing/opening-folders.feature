@@ -52,6 +52,13 @@ Feature: Opening a folder
         | choose a filter or another thumbnail size           |
 
     @ui
+    Scenario: What can't be used while a folder opens
+      Given a photo is selected, and I opened another folder whose photos aren't there yet
+      Then the photos' context menu offers neither Reveal in Finder nor Open in External Player
+      And the buttons of the keywords and the filter stay as they are if the folder is there at once
+      But they are disabled once I read that it is opening
+
+    @ui
     Scenario: Choosing a sort order while a folder opens
       Given I opened another folder whose photos aren't there yet
       When I choose another sort order
