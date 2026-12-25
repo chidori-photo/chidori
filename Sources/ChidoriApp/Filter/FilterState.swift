@@ -32,8 +32,6 @@ final class FilterState {
     /// The sort change that the photos to look through include. Once a refresh has brought
     /// another one, the next refreshes don't restart the search for it.
     @ObservationIgnored var sortRevision = 0
-    /// Whether the photos in view are still in the order before that change.
-    @ObservationIgnored var showsOldOrder = false
     /// What refreshes took from `AppModel.selectionReplacements` for the next answer.
     @ObservationIgnored var replacements: [Int64: Int64] = [:]
     /// For tests: what the user does while the photos found are being placed.

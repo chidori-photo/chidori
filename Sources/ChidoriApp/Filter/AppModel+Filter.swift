@@ -198,7 +198,6 @@ extension AppModel {
         var isOutdated = false
         if filtering.sortRevision != sortRevision {
             filtering.sortRevision = sortRevision
-            filtering.showsOldOrder = true
             isOutdated = true
         }
         if !selectionReplacements.isEmpty {
@@ -207,9 +206,9 @@ extension AppModel {
             selectionReplacements.removeAll()
             isOutdated = true
         }
-        if !filtering.showsOldOrder {
-            // The grid scrolls to the selection when it gets the new order, so it mustn't
-            // reload before that.
+        if placeChanges.nextCause == .refresh {
+            // Another order waits for the search, because the views go to the active photo
+            // when they get it.
             folderSnapshotRevision += 1
         }
         isOutdated ? restartSearch() : filterAgain()
@@ -264,6 +263,10 @@ extension AppModel {
     private struct NewPlace: Sendable {
         let place: Place
         let isSameOrder: Bool
+        /// Set if the active photo, or one that tells where a view is, is still in the folder
+        /// but doesn't fit the filter. Only the user does that, with another label or
+        /// keyword. A refresh finds new photos, or doesn't find some anymore.
+        let returnCause: ReturnCause?
     }
 
     /// - Parameter all: What was searched. It can be older than `folderContents` by now.
@@ -284,20 +287,20 @@ extension AppModel {
             return
         }
 
-        let isAnotherFilter = contents.filter != filter
         let isAnotherPhoto = selection.activeID != new.place.selection.activeID
+        let returnCause = contents.filter == filter ? new.returnCause : .filter
         folderContents = OpenFolderContents(
             folder: contents.folder, snapshot: found, allItems: contents.allItems, filter: filter,
             loadedItems: contents.loadedItems
         )
+        let hasOldOrder = placeChanges.nextCause != .refresh
         // Loading the same photos again would only cost time.
-        if !new.isSameOrder || filtering.showsOldOrder {
-            // With a new sort order, the views go to the active photo by themselves.
-            // While the user scrolls, they stay where they are.
-            if !filtering.showsOldOrder, browserScrollAnchors == before.anchors {
-                restoreScroll(new.place.anchors, showsActiveItem: isAnotherFilter || isAnotherPhoto)
+        if !new.isSameOrder || hasOldOrder {
+            // Another order or a refresh needs no noted place. And while the user scrolls,
+            // the views stay where they are.
+            if !hasOldOrder, let returnCause, browserScrollAnchors == before.anchors {
+                restoreScroll(new.place.anchors, because: returnCause)
             }
-            filtering.showsOldOrder = false
             folderSnapshotRevision += 1
         }
         filtering.replacements.removeAll()
@@ -307,6 +310,7 @@ extension AppModel {
         if selection != new.place.selection {
             selection = new.place.selection
             if isAnotherPhoto {
+                placeChanges.noteActivePhoto(by: .app)
                 mediaActionRevision += 1
             }
             recordBrowserStateChange()
@@ -321,13 +325,13 @@ extension AppModel {
     }
 
     private func restoreScroll(
-        _ anchors: [ThumbnailGridViewLayout: BrowserScrollAnchor], showsActiveItem: Bool
+        _ anchors: [ThumbnailGridViewLayout: BrowserScrollAnchor], because cause: ReturnCause
     ) {
         browserScrollAnchors = anchors
         scrollRestoreToken += 1
         func restore(_ layout: ThumbnailGridViewLayout) -> BrowserScrollRestore? {
             anchors[layout].map {
-                BrowserScrollRestore(anchor: $0, token: scrollRestoreToken, showsActiveItem: showsActiveItem)
+                BrowserScrollRestore(anchor: $0, token: scrollRestoreToken, cause: cause)
             }
         }
         gridScrollRestore = restore(.grid)
@@ -349,19 +353,28 @@ extension AppModel {
         replacements: [Int64: Int64]
     ) async -> NewPlace {
         var new = old
+        var hidesPlace = false
         let shown = shown?.itemIDs ?? []
         new.selection.follow(from: shown, to: found.itemIDs, replacements: replacements)
-        if new.selection.isEmpty, let active = old.selection.activeID {
-            new.selection = MediaSelection(all.nearest(to: active, in: found))
+        if let active = old.selection.activeID, new.selection.activeID != active {
+            let nearest = all.nearest(to: active, in: found)
+            hidesPlace = nearest != nil
+            if new.selection.isEmpty {
+                new.selection = MediaSelection(nearest)
+            }
         }
         for (layout, anchor) in old.anchors {
             // Without any photo, it stays for when the filter is cleared.
             if let itemID = all.nearest(to: anchor.itemID, in: found), itemID != anchor.itemID {
                 new.anchors[layout] = BrowserScrollAnchor(
                     itemID: itemID, offsetX: anchor.offsetX, offsetY: anchor.offsetY)
+                hidesPlace = true
             }
         }
-        return NewPlace(place: new, isSameOrder: shown == found.itemIDs)
+        let isAnotherPhoto = new.selection.activeID != old.selection.activeID
+        return NewPlace(
+            place: new, isSameOrder: shown == found.itemIDs,
+            returnCause: !hidesPlace ? nil : isAnotherPhoto ? .activePhotoHidden : .notedPhotoHidden)
     }
 
     // MARK: - Keywords

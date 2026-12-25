@@ -60,6 +60,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var captionLabel: Label?
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
+    /// The item that the cell shows, or nil while AppKit keeps it to use it again.
     private(set) var representedItemID: Int64?
     /// Selects the item for VoiceOver, like a click with these keys held down.
     var onAccessibilityClick: ((Int64, NSEvent.ModifierFlags) -> Void)?
@@ -322,6 +323,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     /// Then it also asks for the cell's new content, before anything is drawn. So the cell
     /// forgets what it showed, or it would stay empty if it gets the same photo.
     func releasePicture() {
+        representedItemID = nil
         configuredItem = nil
         configuredState = nil
         configuredPlaceholderID = nil
