@@ -61,7 +61,7 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 
 - Recipes that build or test wait by themselves for one of three slots, and end with everything they started after a time limit ([docs/CI.md](docs/CI.md#build-slots)). Don't build outside them, check the load yourself or start several at once.
 - Run them in the foreground without a terminal (pty), where nothing waits or is limited, and give your tool a longer limit than the recipe has. A run that found no slot (status 75) or hit its limit (124) is not a result: try again later, or report it. If your tool stopped a recipe, end what it left behind by PID: `pgrep -fl <your worktree's path>`.
-- At most 6 subagents per session, better 4, their own included; on battery 2 and no benchmarks. Keep 50 GB of disk free.
+- At most 6 subagents per session, better 4; on battery 2 and no benchmarks. Keep 50 GB of disk free.
 
 ## How to work
 
@@ -115,6 +115,8 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 Get an independent adversarial review from a fresh subagent or session for product code, invariants, the catalog's schema, file operations, concurrency, backups (including `scripts/release.sh`), checks that guard merging, and design decisions. Not for renames, formatting or wording. Give it the diff, the documents it touches and the acceptance criteria, and ask for evidence: file and line, failing input, counterexample. Fix every real finding, and note rejected ones with the reason.
 
 ## Subagents
+
+Subagents don't start subagents: one that needs help or a review says so in its report.
 
 Each one that edits code gets its own worktree, the files it owns and these rules in its task. Give work on the same files to one agent, or in sequence. Whoever starts them merges their branches, one pull request per behavior, and runs the checks that prove it.
 

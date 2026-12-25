@@ -377,6 +377,9 @@ extension AppModel {
                 if isOrderShown, wasRandom, shownSeed != seed {
                     say(FolderSortText.changed(from: orderChoice, to: orderChoice, isReshuffled: true))
                 }
+                if let environment {
+                    await finishLaunch(using: environment)
+                }
             }
             return
         }

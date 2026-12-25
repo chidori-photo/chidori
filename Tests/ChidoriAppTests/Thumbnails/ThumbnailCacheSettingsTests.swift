@@ -349,6 +349,7 @@ private func withThumbnailService(
         indexer: environment.indexer,
         thumbnailService: service,
         thumbnailRequestBuilder: environment.thumbnailRequestBuilder,
+        thumbnailDecoding: environment.thumbnailDecoding,
         largePhotos: environment.largePhotos
     )
 }

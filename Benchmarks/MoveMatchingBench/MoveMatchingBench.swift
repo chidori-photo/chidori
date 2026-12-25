@@ -1,0 +1,197 @@
+import Darwin
+import Foundation
+import GRDB
+import ChidoriDomain
+import ChidoriServices
+import ChidoriPersistence
+
+// Benchmark of matching moved files (#455) right after a first index, when nearly every
+// photo is provisional and 50,000 have a fingerprint. How long can another call, such as
+// opening a folder, wait for the indexer? And how much memory does matching need?
+//
+// The goals are less than 100 ms for the longest step, less than 200 ms until an opened
+// folder is checked, and the same memory whatever the size of the library.
+//
+// It makes catalogs of its own in a temporary folder and removes them again. It never
+// opens the real one and never reads the NAS.
+
+private let hashedCount = 50_000
+private let folderCount = 3_900
+/// Every seventh photo has this size, as with a camera that writes files of the same size.
+/// Most of them have no fingerprint, so this size has to wait.
+private let sharedSize = 25_000_000
+/// So many of the new photos were moved: a missing one has the same fingerprint.
+private let movedCount = 1_000
+
+private struct WrongResult: Error {
+    let reason: String
+}
+
+/// A NAS on which every folder is empty. Matching reads no file here, because no photo that
+/// still counts as present has the fingerprint of a new one.
+private struct EmptyNAS: FileSystem, ImageDecoder, VolumeConnection, ContentHasher {
+    func listDirectory(atPath path: String) throws -> [FileEntry] { [] }
+    func entryKind(atPath path: String) throws -> FileEntryKind? { .directory }
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata { throw ImageDecodingError.unreadable }
+    func videoMetadata(atPath path: String) throws -> VideoMetadata { throw ImageDecodingError.unreadable }
+    func currentMount(of volume: Volume) -> VolumeMount? { VolumeMount(path: "/Volumes/Bench", sessionID: 1) }
+    func readFirstBytes(atPath path: String) -> UncachedReadResult { .succeeded }
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
+        throw ContentHashingError.notFound
+    }
+}
+
+/// Writes the rows with SQL, because indexing so many files would take too long. The
+/// production code makes the schema. Returns the ID of an empty folder.
+private func fill(_ path: String, photoCount: Int) throws -> Int64 {
+    let catalog = try CatalogDatabase(path: path)
+    guard let identity = VolumeIdentity(networkServer: "server", share: "share") else {
+        throw WrongResult(reason: "The volume has no identity.")
+    }
+    let root = try catalog.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: RelativePath("library"))
+    )
+    let hashedEvery = photoCount / hashedCount
+    let queue = try DatabaseQueue(path: path)
+    try queue.write { db in
+        // The root folder has the ID 1, and the last folder stays empty.
+        try db.execute(sql: """
+            WITH RECURSIVE numbers(n) AS (SELECT 2 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(folderCount))
+            INSERT INTO folders (id, volume_id, parent_id, display_name, display_path, canonical_key,
+                index_state, last_checked_at)
+            SELECT n, \(root.volumeID), \(root.id), 'album ' || n, 'library/album ' || n, 'library/album ' || n,
+                'indexed', 1
+            FROM numbers;
+
+            WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(photoCount))
+            INSERT INTO media_items (id, folder_id, kind, display_name, canonical_name, capture_date, width, height,
+                file_size, modified_at, date_added, quick_hash, is_provisional)
+            SELECT n, 2 + n % (\(folderCount) - 2), 'photo',
+                'img_20190304_' || n || '.jpg', 'img_20190304_' || n || '.jpg', 1100000000000 + n * 1000, 4032, 3024,
+                CASE WHEN n / \(hashedEvery) % 7 = 0 THEN \(sharedSize) ELSE \(sharedSize) + n END,
+                1100000000000 + n * 1000, 1, CASE WHEN n % \(hashedEvery) = 0 THEN randomblob(32) END, 1
+            FROM numbers;
+
+            INSERT INTO media_items (folder_id, kind, display_name, canonical_name, file_size, modified_at,
+                date_added, quick_hash, is_missing)
+            SELECT folder_id, 'photo', 'old_' || display_name, 'old_' || canonical_name, file_size, modified_at,
+                date_added, quick_hash, 1
+            FROM media_items WHERE quick_hash IS NOT NULL AND file_size <> \(sharedSize) ORDER BY id LIMIT \(movedCount);
+            """)
+    }
+    try queue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+    try queue.close()
+    return Int64(folderCount)
+}
+
+/// The memory this process uses now, in MB, as Activity Monitor shows it.
+private func usedMemory() -> Double {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    // The C function fills in a list of numbers. This lets it write into the struct instead.
+    let result = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : .nan
+}
+
+private struct Measurement {
+    var total = 0.0
+    var longestStep = 0.0
+    var peakMemory = 0.0
+}
+
+/// Runs `body` and asks the indexer for nothing again and again meanwhile. An actor answers
+/// only between two steps of its work, so the longest answer is the longest step.
+private func measureSteps(
+    of indexer: CatalogIndexer, while body: @escaping @Sendable () async throws -> Void
+) async throws -> Measurement {
+    let clock = ContinuousClock()
+    let watch = Task {
+        var measurement = Measurement()
+        while !Task.isCancelled {
+            let start = clock.now
+            await indexer.readFingerprints(ofItems: [])
+            measurement.longestStep = max(measurement.longestStep, (clock.now - start) / .milliseconds(1))
+            measurement.peakMemory = max(measurement.peakMemory, usedMemory())
+        }
+        return measurement
+    }
+    let start = clock.now
+    let result = await Task { try await body() }.result
+    let total = (clock.now - start) / .seconds(1)
+    watch.cancel()
+    var measurement = await watch.value
+    measurement.total = total
+    try result.get()
+    return measurement
+}
+
+/// Opens a folder at different moments of matching, and returns how long its check took
+/// each time, in ms.
+private func measureOpening(_ folderID: Int64, _ indexer: CatalogIndexer) async throws -> [Double] {
+    let clock = ContinuousClock()
+    var times: [Double] = []
+    for delay in [0, 5, 20, 50, 100, 200, 500, 1_000, 1_500, 2_000] {
+        let matching = Task {
+            var rescan = ScheduledRescan()
+            try await indexer.matchLeftovers(&rescan)
+        }
+        try await Task.sleep(for: .milliseconds(delay))
+        let start = clock.now
+        _ = try await indexer.rescanFolder(folderID, policy: .folderOpen)
+        times.append((clock.now - start) / .milliseconds(1))
+        // It ended because the folder was opened, or was done already.
+        _ = await matching.result
+    }
+    return times.sorted()
+}
+
+private func text(_ value: Double) -> String { String(format: "%.1f", value) }
+
+@main
+struct MoveMatchingBench {
+    static func main() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chidori-move-matching-bench-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // The smaller library has as many fingerprints, so it should need as much memory.
+        for photoCount in [350_000, 3_500_000] {
+            try await measure(directory.appendingPathComponent("\(photoCount).sqlite").path, photoCount)
+        }
+    }
+
+    private static func measure(_ path: String, _ photoCount: Int) async throws {
+        let emptyFolderID = try fill(path, photoCount: photoCount)
+        let catalog = try CatalogDatabase(path: path)
+        let nas = EmptyNAS()
+        let indexer = CatalogIndexer(
+            store: catalog, writer: catalog, fileSystem: nas, decoder: nas, connection: nas,
+            contentHasher: nas, clock: SystemCatalogClock(), randomSeed: 7
+        )
+        print("\n\(photoCount) provisional photos, \(hashedCount) with a fingerprint\n")
+        print("| Matching | Time | Longest step | Memory before | Most memory |\n|---|---:|---:|---:|---:|")
+        // The first run compares all photos that it can. The second finds only those left that
+        // have to wait.
+        for name in ["Compare all", "Again"] {
+            let before = usedMemory()
+            let measurement = try await measureSteps(of: indexer) {
+                var rescan = ScheduledRescan()
+                try await indexer.matchLeftovers(&rescan)
+            }
+            print("| \(name) | \(text(measurement.total)) s | \(text(measurement.longestStep)) ms |",
+                  "\(text(before)) MB | \(text(measurement.peakMemory)) MB |")
+        }
+        // Only the size that many photos share still waits.
+        guard try catalog.nextFileSizeToMatch(after: 0) == Int64(sharedSize),
+              try catalog.nextFileSizeToMatch(after: Int64(sharedSize)) == nil else {
+            throw WrongResult(reason: "Matching didn't compare the photos it should.")
+        }
+        let times = try await measureOpening(emptyFolderID, indexer)
+        print("\n| Opening a folder meanwhile | Median | Longest |\n|---|---:|---:|")
+        print("| Until it is checked | \(text(times[times.count / 2])) ms | \(text(times[times.count - 1])) ms |")
+    }
+}

@@ -22,7 +22,6 @@ struct LoupeView: View {
     /// Dragging the filmstrip's edge gives the photo other sizes just as quickly.
     private var isResizing: Bool { isResizingWindow || model.filmstripSize.isDragging }
     @State private var attempt = 0
-    @State private var thumbnails = DecodedThumbnail()
     /// Names this view among those that ask for thumbnails.
     @State private var ownerID = UUID()
 
@@ -161,8 +160,8 @@ struct LoupeView: View {
         }
         let loaded = loadedPhoto(of: item)
         var thumbnail: CGImage?
-        if loaded == nil, case .loaded(let data)? = model.thumbnailStates[item.id] {
-            thumbnail = thumbnails.image(from: data)
+        if loaded == nil, case .loaded(let decoded)? = model.thumbnailStates[item.id] {
+            thumbnail = decoded.cgImage
         }
         let isZoomed = model.isLoupeZoomed
         let size: CGSize
@@ -293,22 +292,6 @@ struct LoupeView: View {
         if model.loupe?.failedItem != nil {
             model.loupe?.failedItem = nil
         }
-    }
-}
-
-/// Keeps the thumbnail that was decoded last, because SwiftUI asks for it with every
-/// update. A class, so that it can be changed during one.
-@MainActor
-private final class DecodedThumbnail {
-    private var data: Data?
-    private var image: CGImage?
-
-    func image(from data: Data) -> CGImage? {
-        if self.data != data {
-            self.data = data
-            image = NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        }
-        return image
     }
 }
 

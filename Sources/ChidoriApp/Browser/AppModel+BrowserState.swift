@@ -3,8 +3,20 @@ import Observation
 import ChidoriDomain
 import ChidoriServices
 
+/// What is left to do of the launch while the order of the first folder is worked out.
+struct UnfinishedLaunch {
+    /// Nil if there was none that can be used.
+    let savedState: PersistedBrowserState?
+    let savedFolder: LibraryWorkspaceLoader.SavedFolderMatch
+    /// Another one by now means that the user opened another folder.
+    let selectionGeneration: Int
+}
+
 /// Persisted browser folder, selection and scroll state.
 extension AppModel {
+    /// Whether the place from the last session is still to be restored.
+    var isRestoringBrowserState: Bool { unfinishedLaunch != nil }
+
     /// Records the visible scroll anchor reported by a grid or filmstrip.
     ///
     /// The item's canonical key is filled from loaded metadata when available
@@ -60,16 +72,15 @@ extension AppModel {
         browserStateWriter.flush(state, generation: generation)
     }
 
-    /// Applies saved folder contents after the initial library load, before
-    /// the workspace becomes interactive.
+    /// Applies the saved selection and scroll positions once the saved folder is shown
+    /// after launch. The window can be open by then, and the user may have chosen another
+    /// sort order (`finishLaunch`).
     ///
     /// The saved folder is matched by canonical path, and selected items and
     /// scroll anchors are validated against both snapshot membership and
     /// canonical path when their stored key is available. Invalid pieces are
     /// dropped silently; a normalized state is saved if anything was stale.
     /// The same goes for everything if the user opened another folder meanwhile.
-    /// That is possible if shuffling the first folder took long, because the window
-    /// opens before.
     func applyRestoredBrowserState(
         _ saved: PersistedBrowserState,
         folderID: Int64,
@@ -159,8 +170,7 @@ extension AppModel {
 
     /// Schedules a debounced save of the current folder, selection and anchors.
     func recordBrowserStateChange() {
-        guard isBrowserStateReady,
-              !isRestoringBrowserState else {
+        guard isBrowserStateReady else {
             return
         }
         fetchBrowserStateItemKeys(for: savedSelectionIDs.filter {

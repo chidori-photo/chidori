@@ -38,6 +38,26 @@ Feature: Scroll through a very large folder
     And those I haven't looked at for longest load theirs again
 
   @ui
+  Scenario: Thumbnails use limited memory
+    Given I look at more photos than chidori keeps thumbnails of
+    When it counts their memory
+    Then it counts what the pictures need, not the much smaller files they come from
+    And the grid, the filmstrip and Loupe view share the pictures
+
+  @ui
+  Scenario: Thumbnails I don't see make room when memory is short
+    Given I scrolled through a large folder
+    When the Mac runs short of memory
+    Then the thumbnails out of view are freed, and nothing in view changes
+    And they load again when I scroll back to them
+
+  @ui
+  Scenario: Scrolling back shows thumbnails at once
+    Given chidori still has the thumbnails of photos I scrolled away from
+    When I scroll back to them
+    Then they are there with their cells, without a placeholder first
+
+  @ui
   Scenario: A photo changes while its thumbnail is about to load
     Given a photo comes into view
     When its file turns out to have changed on the NAS

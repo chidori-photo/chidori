@@ -40,7 +40,7 @@ private final class ZoomingApp {
         app.window.isInFront = true
         try await app.showNumberedPhotos(20, size: loader.photoSize)
         for number in 1...3 {
-            app.model.thumbnailStates[Int64(10_000 + number)] = .loaded(PreviewFixtures.thumbnailData(seed: 1))
+            app.model.thumbnailStates[Int64(10_000 + number)] = PreviewFixtures.loadedThumbnail(seed: 1)
         }
         app.model.selectItem(10_001)
         app.model.openLoupe()

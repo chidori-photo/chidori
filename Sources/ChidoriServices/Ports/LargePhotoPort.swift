@@ -72,6 +72,8 @@ public enum LargePhotoError: Error, Equatable, Sendable {
     case unsupported
     /// The file, or the photo in it, is larger than chidori accepts.
     case tooLarge
+    /// There was no memory for the pixels, which says nothing about the file.
+    case noMemory
     /// This is a video, which has no large picture: show its thumbnail.
     case showThumbnail
 }
