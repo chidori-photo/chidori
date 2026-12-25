@@ -50,6 +50,50 @@ Feature: Labels and keywords follow photos that I move soon
     And a scheduled rescan runs
     Then it is the same item as before the move, with the label
 
+  @services
+  Scenario: A labeled photo takes the place of another moved photo
+    Given a photo without a label and a labeled one in another folder, both with fingerprints
+    When I move the first one to a new folder, and the labeled one to its old place
+    And only the new folder is checked for new photos
+    Then the labeled photo has its label in its new place
+    And the other photo has none
+
+  @services
+  Scenario Outline: Labeled photos change places
+    Given labeled photos with fingerprints in several folders
+    When <change>
+    And any one of the folders is checked first
+    And a scheduled rescan runs
+    Then each photo has its own label in its new place
+
+    Examples:
+      | change                                                             |
+      | two of them swap their places                                      |
+      | three of them take the place of the next one in a circle           |
+      | one moves to an empty folder, and each other one to the place left |
+
+  @services
+  Scenario: Every photo of a folder takes the place of the one before it
+    Given a folder of labeled photos with fingerprints
+    When the first one moves to a new folder, and each other one takes the name of the one before it
+    And only the new folder is checked for new photos
+    Then each photo has its own label in its new place
+
+  @services
+  Scenario Outline: A photo in a taken place never gets a label that may be of another one
+    Given a photo that was moved away, and a labeled photo in another folder
+    And <problem>
+    When a photo with the same content as the labeled one is in the old place of the first
+    And the folders are checked
+    Then it has no label
+    And the labels stay with the photos I gave them to
+
+    Examples:
+      | problem                                                                       |
+      | the labeled photo was moved, and a missing photo with another label is a copy |
+      | the labeled photo is still in its place                                       |
+      | the old place of the labeled photo can't be looked up yet                     |
+
   @ui
   Scenario: Labeling never waits for the NAS
     Given a slow NAS
