@@ -302,6 +302,15 @@ extension CatalogDatabase {
                 WHERE is_missing = 0 AND folder_id IN (SELECT id FROM folders WHERE is_missing = 1);
                 """)
         }
+        migrator.registerMigration("v11_sort_by_date_modified") { db in
+            // Date modified is a sort order of its own (#437, decision 0024). The
+            // catalog already stores modified_at. This index lets a single folder
+            // sort by it without a temporary sort, like every other stored order.
+            try db.execute(sql: """
+                CREATE INDEX idx_media_items_folder_modified_at
+                ON media_items (folder_id, modified_at DESC, canonical_name)
+                """)
+        }
         return migrator
     }
 

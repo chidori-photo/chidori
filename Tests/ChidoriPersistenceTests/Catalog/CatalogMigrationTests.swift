@@ -496,6 +496,42 @@ private let addedToCollections: Set = ["folder_id", "canonical_name"]
     try catalog.read(expectNewestAndSound)
 }
 
+/// Catalog number 10 is the release before Date Modified. It has labels, a missing photo,
+/// an unfinished index job and no folder index for the new order yet.
+private let contentOfCatalog10 = """
+    INSERT INTO folders
+        (id, volume_id, parent_id, display_name, display_path, canonical_key, other_name,
+         index_state, last_checked_at, failure, is_missing, subfolders_known, is_chosen, color_label)
+    VALUES
+        (2, 1, 1, 'Trips', 'Library/Trips', 'library/trips', 'TRIPS', 'indexed', 5, NULL, 0, 1, 1, 'red'),
+        (3, 1, 1, 'Gone', 'Library/Gone', 'library/gone', NULL, 'stale', 5, NULL, 1, 0, 1, 'green'),
+        (4, 1, 1, 'Next', 'Library/Next', 'library/next', NULL, 'indexing', NULL, NULL, 0, 0, 1, NULL);
+    INSERT INTO media_items
+        (id, folder_id, kind, display_name, canonical_name, other_name, capture_date,
+         width, height, orientation, duration_ms, codec, file_size, modified_at, date_added,
+         quick_hash, is_missing, is_provisional, color_label)
+    VALUES
+        (1, 2, 'photo', 'A.jpg', 'a.jpg', 'a.JPG', 100, 40, 30, 6, NULL, NULL, 10, 1, 2, zeroblob(32), 0, 0, 'red'),
+        (2, 2, 'video', 'b.mov', 'b.mov', NULL, 200, 40, 30, NULL, 5000, 'hvc1', 11, 1, 3, NULL, 0, 1, NULL),
+        (3, 2, 'photo', 'a.jpg', 'a.jpg', NULL, 100, 40, 30, 1, NULL, NULL, 13, 1, 5, zeroblob(32), 1, 0, 'yellow');
+    INSERT INTO index_jobs (id, scope_kind, status, is_automatic)
+    VALUES (1, 'everything', 'completed', 0), (2, 'folders', 'interrupted', 1);
+    INSERT INTO index_job_folders (job_id, folder_id) VALUES (2, 2), (2, 4);
+    """
+
+@Test func aCatalogWithNumber10KeepsEverything() throws {
+    let old = try OldCatalog(catalogNumber: 10, content: contentOfCatalog10)
+    defer { old.remove() }
+    let before = try old.read { try contents($0) }
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(try catalog.read { try contents($0) } == before)
+    try catalog.read(expectNewestAndSound)
+    #expect(try catalog.mediaItems(ids: [1, 2, 3]).map(\.colorLabel) == [.red, nil, .yellow])
+    #expect(try catalog.activeIndexJob()?.status == .interrupted)
+    #expect(try catalog.mediaItemIDs(inFolder: 2, sortedBy: .dateModified).count == 3)
+}
+
 /// Before catalog number 10, something could be present inside a missing folder.
 @Test func everythingInsideAMissingFolderIsMissingAfterTheUpgrade() throws {
     let old = try OldCatalog(catalogNumber: 8, content: presentInsideMissingFolders)
@@ -585,8 +621,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 8)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9]) {
+    #expect(crash.copies.count == 9)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))

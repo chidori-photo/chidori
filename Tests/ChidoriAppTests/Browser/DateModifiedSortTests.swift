@@ -51,3 +51,23 @@ private func indexedDateModifiedLibrary(
     #expect(model.folderSortOrder.rawValue == "dateModified")
     #expect(model.folderContents?.items.map(\.displayName) == ["new.jpg", "middle.jpg", "old.jpg"])
 }
+
+@MainActor
+@Test func appModelChoosesDateModifiedAndKeepsIt() async throws {
+    let (store, defaults, suite) = try makeDateModifiedStore()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let (environment, model, directory) = try await indexedDateModifiedLibrary(sortStore: store)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    #expect(model.folderSortOrder == .filename)
+
+    await model.setFolderSortOrder(.dateModified)
+    #expect(model.sortError == nil)
+    #expect(model.folderSortOrder == .dateModified)
+    #expect(store.load() == .dateModified)
+    #expect(model.folderContents?.items.map(\.displayName) == ["new.jpg", "middle.jpg", "old.jpg"])
+
+    let reopened = AppModel(openEnvironment: { environment }, sortPreferenceStore: store)
+    await reopened.start()
+    #expect(reopened.folderSortOrder == .dateModified)
+    #expect(reopened.folderContents?.items.map(\.displayName) == ["new.jpg", "middle.jpg", "old.jpg"])
+}

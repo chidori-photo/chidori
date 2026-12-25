@@ -49,6 +49,7 @@ extension CatalogDatabase {
         let columns = switch order {
         case .filename: "canonical_name, id"
         case .captureDate: "capture_date DESC, canonical_name, id"
+        case .dateModified: "modified_at DESC, canonical_name, id"
         case .dateAdded: "date_added DESC, canonical_name, id"
         }
         return "SELECT id FROM media_items WHERE folder_id = ? ORDER BY \(columns)"

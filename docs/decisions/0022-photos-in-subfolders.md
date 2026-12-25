@@ -33,6 +33,8 @@ It is stored apart from the shuffle settings, which lose their own choice.
 | Capture date | Newest first and no date last, then as for filename |
 | Date added | Newest first, then as for filename |
 
+**Amended 2026-12-25:** Date Modified is a fourth stored sort order, compared newest file first with the same tie-breakers and its own folder index ([decision 0024](0024-date-modified-sort.md)). The rest of this table stands.
+
 - **In a single folder this is the order from before,** because all its photos have the same folder path.
 - **The folder's path is compared on its own,** not as part of the photo's path. A space, `!` and `-` come before `/`, so whole paths would put "Trip 2" before "Trip".
 - **Missing photos stay in their places,** as in a sorted folder before. Only a shuffle puts them at the end.

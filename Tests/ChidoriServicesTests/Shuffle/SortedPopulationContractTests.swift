@@ -56,7 +56,7 @@ private struct MadeUpLibrary {
                 try MediaItemDraft(
                     volumeID: folder.volumeID, folderID: folder.id, kind: .photo, path: path,
                     metadata: .photo(try PhotoMetadata(captureDate: pick([nil, 0, 100, 200]))),
-                    fileSize: Int64(size), modifiedAt: 1, dateAdded: pick([10, 20, 30])),
+                    fileSize: Int64(size), modifiedAt: pick([100, 200, 300]), dateAdded: pick([10, 20, 30])),
             ])
         }
         // Everything in a missing folder is missing too.

@@ -6,6 +6,7 @@ import Foundation
 public enum FolderSortOrder: String, CaseIterable, Hashable, Sendable {
     case filename
     case captureDate
+    case dateModified
     case dateAdded
     case random
 
@@ -15,6 +16,7 @@ public enum FolderSortOrder: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .filename: .filename
         case .captureDate: .captureDate
+        case .dateModified: .dateModified
         case .dateAdded: .dateAdded
         case .random: nil
         }
@@ -28,6 +30,7 @@ public enum FolderSortOrder: String, CaseIterable, Hashable, Sendable {
 public enum StoredSortOrder: CaseIterable, Hashable, Sendable {
     case filename
     case captureDate
+    case dateModified
     case dateAdded
 }
 
@@ -38,8 +41,11 @@ public enum FolderSort {
     ///
     /// Filename orders by canonical name, then the folder's canonical path, then
     /// ID. Capture date and date added are newest first, with items missing that
-    /// date placed last. So the photos of all folders are mixed, and those with the
-    /// same name are next to each other.
+    /// date placed last. Date modified is newest file first for every item, with
+    /// no fallback to a capture date and no missing dates: it sorts by the file's
+    /// modification time, including for photos that have a capture date. So the
+    /// photos of all folders are mixed, and those with the same name are next to
+    /// each other.
     public static func sorted(
         _ items: [MediaItem],
         by order: StoredSortOrder
@@ -63,6 +69,7 @@ public enum FolderSort {
             date = switch order {
             case .filename: nil
             case .captureDate: item.captureDate
+            case .dateModified: item.modifiedAt
             case .dateAdded: item.dateAdded
             }
             name = item.path.canonicalName
