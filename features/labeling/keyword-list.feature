@@ -26,6 +26,7 @@ Feature: The Keyword List
       When I empty the field
       Then I see all keywords again, and Italy is closed as before
       But if no keyword has the whole text in its name, I read that
+      And this field has a magnifying glass, and the one for adding keywords has none
 
     @ui
     Scenario: Keywords that were added or are gone
@@ -121,6 +122,58 @@ Feature: The Keyword List
       And it takes the place of the keywords that I filtered by before, but not of the labels
       When I click on it again
       Then I see all photos
+
+  Rule: A click on a name highlights the keyword
+
+    @ui
+    Scenario: Clicking on a name
+      Given a selected photo, and the keyboard is with the photos
+      When I click on the name of Rome, or on the empty space of its row
+      Then Rome is highlighted, and VoiceOver reads it with its mark
+      And the field above the list has the keyboard
+      And no photo has changed, and the same photos are selected
+      And Return, renaming, deleting and the arrow keys are about Rome
+      When I press Escape
+      Then the keyboard is back with the photos
+
+    @ui
+    Scenario: Clicking on a name while the list is narrowed
+      Given I typed "rom" in the field above the list
+      When I click on the name of Rome
+      Then the text stays, and Return is about Rome
+      And Escape empties the field first
+
+    @ui
+    Scenario: Clicking twice
+      When I double-click on a name
+      Then the keyword is highlighted, and no photo changes
+      And the list doesn't scroll, also far down in it
+      And the box, the triangle and the arrow do what they did before, and highlight nothing
+      And a click on a box that is off does nothing
+
+    @ui
+    Scenario: Clicking beside the name that I am changing
+      Given I am typing another name for Rome in its row
+      When I click beside the field, or on what is wrong with the name
+      Then the keyboard stays in the field with the name
+      But a click on another name highlights that keyword
+
+  Rule: The context menu has everything that a row can do
+
+    @ui
+    Scenario: The context menu of a keyword
+      When I right-click on Rome
+      Then I can show only photos with "Rome", add it to my photos, rename it and delete it
+      And each does what the arrow, the box or the key does
+      And it is about Rome, also while another keyword is highlighted
+      But if all of my photos have Rome, I can remove it instead
+      And if I filter by Rome alone, I can remove it from the filter instead
+
+    @ui
+    Scenario: What the context menu can't do now
+      Given a click on the box of Rome does nothing now, such as without a selected photo
+      Then adding and removing it is off in the context menu too
+      And everything else in it still works
 
   Rule: Everything works without the mouse
 

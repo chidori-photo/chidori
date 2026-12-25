@@ -876,7 +876,12 @@ extension WindowTests {
         let menu = OffscreenWindow(FilterMenuItems(model: model))
         defer { menu.close() }
         #expect(menu.isButtonEnabled("Clear Filter") == true)
+        let boats = try #require(model.keywordTree?.keywords(named: KeywordName("Boats")).first)
+        let rowMenu = OffscreenWindow(KeywordRowMenuItems(model: model, keywordID: boats.id))
+        defer { rowMenu.close() }
+        let rowActions = ["Show Only Photos with “Boats”", "Add “Boats”"]
         await waitUntil { (try? enabled()) == all(true) }
+        #expect(rowActions.map(rowMenu.isButtonEnabled) == [true, true])
         #expect(try enabled() == all(true))
 
         let opening = try await browser.startOpening(browser.other)
@@ -885,6 +890,7 @@ extension WindowTests {
         await app.settle()
         #expect(!model.canChangePhotos)
         #expect(try enabled() == all(!isSlow))
+        #expect(rowActions.map(rowMenu.isButtonEnabled) == [!isSlow, !isSlow])
         // A menu isn't in view, so it can't flicker.
         #expect(menu.isButtonEnabled("Clear Filter") == false)
         await opening.finish()
