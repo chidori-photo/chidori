@@ -104,6 +104,38 @@ extension WindowTests {
         }
     }
 
+    /// New photos between the topmost one and mine can't leave both in place.
+    @Test func myActivePhotoKeepsItsPlaceBeforeOthers() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        await app.resize(to: NSSize(width: 960, height: 900))
+        try app.scrollGrid(to: 5_000)
+        await app.settle()
+        let inView = try app.photosInView().range
+        let photo = app.itemIDs[inView.upperBound]
+        app.model.selectItem(photo)
+        await app.settle()
+        try app.scrollGrid(to: 5_000)
+        await app.settle()
+        let height = try app.height(of: photo)
+        try await app.refresh { $0.insert(contentsOf: 20_000..<20_020, at: inView.lowerBound + 1) }
+        #expect(abs(try app.height(of: photo) - height) < 1)
+    }
+
+    /// Another size of the filmstrip would show all of it.
+    @Test func aPhotoThatIsCutOffStaysSo() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let photo = app.itemIDs[200]
+        app.model.selectItem(photo)
+        await app.settle()
+        let cell = try #require(app.strip().layoutAttributesForItem(at: IndexPath(item: 200, section: 0))).frame
+        try await app.scrollStrip(to: cell.minX + 30)
+        let place = try app.stripPlace(of: photo)
+        try await app.refresh { $0.insert(contentsOf: 20_000..<20_005, at: 0) }
+        #expect(abs(try app.stripPlace(of: photo) - place) < 1)
+    }
+
     /// The first photo in view is gone, so the next one that is left keeps its height.
     @Test func thePhotosThatAreLeftKeepTheirPlace() async throws {
         let app = try await openApp()

@@ -170,6 +170,83 @@ func aRefreshDoesNotStartThumbnailsInViewAgain(layout: ThumbnailGridViewLayout, 
     #expect(Set(slow.requests.keys) == Set(grid.shownItemIDs))
 }
 
+/// AppKit keeps the cells that it doesn't need anymore, to use them again.
+@MainActor
+@Test func thumbnailsWithoutRoomInASmallerWindowStop() async throws {
+    let slow = try await SlowFolder()
+    defer { slow.remove() }
+    let grid = SmallGrid(model: slow.model)
+    defer { grid.coordinator.tearDown() }
+    grid.window.setContentSize(NSSize(width: 700, height: 300))
+    grid.update()
+    await slow.waitUntilLoading(in: grid)
+    let before = grid.shownItemIDs.count
+    grid.window.setContentSize(NSSize(width: 200, height: 300))
+    grid.collectionView.layoutSubtreeIfNeeded()
+    await slow.settle([grid])
+    try #require(grid.shownItemIDs.count < before)
+    #expect(Set(slow.requests.keys) == Set(grid.shownItemIDs))
+}
+
+/// AppKit asks to load a photo ahead right before it shows it.
+@MainActor
+@Test func aPhotoThatComesIntoViewIsMoreUrgentAndStopsWhenItLeaves() async throws {
+    let slow = try await SlowFolder()
+    defer { slow.remove() }
+    let grid = SmallGrid(model: slow.model)
+    defer { grid.coordinator.tearDown() }
+    grid.update()
+    await slow.waitUntilLoading(in: grid)
+    let ids = try #require(slow.model.folderContents?.snapshot.itemIDs)
+    let last = ids.count - 1
+    slow.model.loadItemsIfNeeded(ids: [ids[last]])
+    await waitUntil { slow.folder.item(ids[last]) != nil }
+    func prefetchLast() {
+        grid.coordinator.collectionView(
+            grid.collectionView, prefetchItemsAt: [IndexPath(item: last, section: 0)])
+    }
+    prefetchLast()
+    await waitUntil { slow.model.thumbnailPriorities[ids[last]] == .prefetch }
+    grid.scrollToEnd()
+    await slow.settle([grid])
+    try #require(grid.shownItemIDs.contains(ids[last]))
+    #expect(slow.model.thumbnailPriorities[ids[last]] == .visible)
+
+    grid.scrollToStart()
+    await slow.settle([grid])
+    #expect(slow.requests[ids[last]] == nil)
+    // It comes and goes before the view has asked for it.
+    prefetchLast()
+    grid.scrollToEnd()
+    grid.scrollToStart()
+    await slow.settle([grid])
+    #expect(slow.requests[ids[last]] == nil)
+}
+
+/// The user chose this order, so there is no place to keep. But all photos are still in view.
+@MainActor
+@Test func anotherOrderDoesNotStartThumbnailsInViewAgain() async throws {
+    let generator = GatedThumbnailGenerator()
+    let folder = try await LargeFolder(names: ["a.jpg", "b.jpg"], thumbnailGenerator: generator)
+    defer { folder.remove() }
+    defer { generator.gate.open() }
+    let grid = SmallGrid(model: folder.model)
+    defer { grid.coordinator.tearDown() }
+    grid.update()
+    await waitUntil { folder.model.thumbnailGenerations.count == 2 }
+    let before = folder.model.thumbnailGenerations
+    await folder.model.setFolderSortOrder(.random)
+    // Outside a window, AppKit doesn't lay out the cells by itself. In one, it does so
+    // whenever it likes, which is usually early enough.
+    grid.window.contentView = nil
+    grid.update(layingOut: false)
+    try #require(grid.shownItemIDs.isEmpty)
+    await waitUntilMainThreadIsIdle()
+    grid.update()
+    await waitUntilMainThreadIsIdle()
+    #expect(folder.model.thumbnailGenerations == before)
+}
+
 /// The view asks a moment after AppKit does. Until then it can be gone.
 @MainActor
 @Test func aViewThatIsGoneLoadsNothing() async throws {
@@ -182,6 +259,10 @@ func aRefreshDoesNotStartThumbnailsInViewAgain(layout: ThumbnailGridViewLayout, 
     let starting = SmallGrid(model: slow.model)
     starting.update()
     starting.coordinator.tearDown()
+    // AppKit can still lay out a view that SwiftUI is removing.
+    await waitUntilMainThreadIsIdle()
+    starting.scrollToEnd()
+    starting.scrollToStart()
     await waitUntilMainThreadIsIdle()
     #expect(slow.requests.isEmpty)
 }
