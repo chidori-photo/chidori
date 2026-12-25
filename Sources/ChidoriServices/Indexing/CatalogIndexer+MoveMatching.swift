@@ -158,23 +158,13 @@ extension CatalogIndexer {
         summary: inout MoveMatchSummary,
         rescan: inout ScheduledRescan
     ) throws -> Bool {
+        // The labels read before may have changed since, so the missing item's is left out
+        // here: that way they never prevent a match that the catalog would allow.
         guard group.count == 1, candidates.count == 1,
-              let provisional = group.first, let missing = candidates.first else {
+              let provisional = group.first, let missing = candidates.first,
+              let candidate = missing.withAnnotations(of: nil).takingOver(provisional) else {
             return false
         }
-        let candidate = try MediaItem(
-            id: missing.id,
-            volumeID: missing.volumeID,
-            folderID: provisional.folderID,
-            kind: provisional.kind,
-            path: provisional.path,
-            metadata: provisional.metadata,
-            fileSize: provisional.fileSize,
-            modifiedAt: provisional.modifiedAt,
-            dateAdded: missing.dateAdded,
-            contentFingerprint: provisional.contentFingerprint,
-            otherName: provisional.otherName
-        )
         let adopted = try currentWriter(for: run).applyRenameMoveAdoptions(
             markingMissingIDs: [],
             adoptions: [RenameMoveAdoption(item: candidate, removeProvisionalID: provisional.id)]
