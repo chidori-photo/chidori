@@ -175,6 +175,8 @@ Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidd
 
 #109 added the replaced-fingerprint columns and the indexes for replaced fingerprints and provisional items in migration `v4_move_matching`. Both indexes are gone again, since `v5_one_photo_per_item` and `v8_items_to_match`. #170 added its own columns with an index on chosen folders, and renamed the migration to `v1_chosen_folders`. Version 0.0.1 was released with it, so it stays as it is, and later changes are migrations of their own ([decision 0018](0018-versions-and-releases.md)).
 
+Migration `v10_missing_folder_contents` changes no table. Up to catalog 9, something could be saved as present inside a missing folder, for example a subfolder from a late listing. The migration marks everything inside missing folders as missing, at any depth, just as if the folder had gone missing now ([#509](https://github.com/chidori-photo/chidori/issues/509)). Labels, keywords, fingerprints and dates stay, so these photos come back with their folder like any others. Without it, every scheduled rescan of such a catalog could fail, because the catalog refuses to save a photo in a missing folder.
+
 ### 8. An item stands for one photo
 
 Decided and built on 2026-12-23 ([#261](https://github.com/chidori-photo/chidori/issues/261)). It holds for color labels and for keywords ([decision 0021](0021-keywords-in-the-catalog.md)).
