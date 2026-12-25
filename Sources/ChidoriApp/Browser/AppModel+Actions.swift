@@ -18,6 +18,8 @@ extension AppModel {
             return "The volume isn't mounted. Mount it in Finder, then try again."
         case .fileNotFound:
             return "This file isn't available at its cataloged location. Refresh the folder or check that the volume is mounted."
+        case .folderNotFound:
+            return ""
         case .playerUnavailable:
             return "No video player is available. Install a video player or choose a default app for this file, then try again."
         case .timedOut:
@@ -102,6 +104,14 @@ extension AppModel {
             setMediaActionError(.actionFailed, itemID: itemID)
         }
     }
+
+    /// Whether Reveal in Finder can be chosen now for these folders of the tree.
+    func canRevealFolder(_ folderIDs: [Int64]) -> Bool {
+        false
+    }
+
+    /// Shows a folder in Finder.
+    func revealFolder(_ folderID: Int64) async {}
 
     /// The message about a failed action, with the name of the photo or video.
     var mediaActionMessage: String? {

@@ -77,4 +77,9 @@ struct SystemMediaItemActionPerformer: MediaItemActionPerforming {
             }
         }
     }
+
+    @MainActor
+    func revealFolder(atPath path: String) async throws {
+        throw MediaItemActionError.actionFailed
+    }
 }

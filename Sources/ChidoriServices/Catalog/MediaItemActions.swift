@@ -133,4 +133,9 @@ public struct ResolveMediaItemAction: Sendable {
             absolutePath: absolutePath
         )
     }
+
+    /// Finds a folder on the NAS and returns its absolute path.
+    public func findFolder(id: Int64) async throws -> String {
+        throw MediaItemActionError.actionFailed
+    }
 }

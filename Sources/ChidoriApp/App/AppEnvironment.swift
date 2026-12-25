@@ -118,7 +118,7 @@ struct AppEnvironment: Sendable {
     var filterMediaItems: FilterMediaItems
     /// This and the other `var`s can be replaced in a copy, for tests.
     var shuffle: ShuffleServices
-    let resolveMediaItemAction: ResolveMediaItemAction
+    var resolveMediaItemAction: ResolveMediaItemAction
     var mediaItemActionPerformer: any MediaItemActionPerforming
     let indexer: CatalogIndexer
     /// The clock the indexer saves times with.

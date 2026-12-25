@@ -235,6 +235,11 @@ struct FolderLabelMenu: Equatable {
         folderIDs.count > 1 ? "Color Label for \(folderIDs.count) Folders" : "Folder Color Label"
     }
 
+    /// The title in the Library menu.
+    var menuBarTitle: String {
+        ""
+    }
+
     /// Whether all the folders have this label.
     func isChecked(_ label: ChidoriDomain.Label?) -> Bool {
         labels == [label]

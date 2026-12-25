@@ -147,6 +147,17 @@ Feature: The library window
       And if I selected several folders, all of them have it
 
     @ui
+    Scenario Outline: The name of a folder's label menu
+      Given I selected <folders>
+      Then its menu is called <in the context menu> in the context menu
+      And <in the Library menu> in the Library menu, where it could also be about photos
+
+      Examples:
+        | folders       | in the context menu         | in the Library menu         |
+        | one folder    | Color Label                 | Folder Color Label          |
+        | three folders | Color Label for 3 Folders   | Color Label for 3 Folders   |
+
+    @ui
     Scenario: Labeling several folders of which one is gone
       Given several selected folders, one of which is no longer in the catalog
       When I choose a color label

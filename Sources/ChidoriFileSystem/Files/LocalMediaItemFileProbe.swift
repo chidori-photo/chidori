@@ -22,4 +22,8 @@ public struct LocalMediaItemFileProbe: MediaItemFileProbing, Sendable {
             return false
         }
     }
+
+    public func isFolderPresent(atPath path: String) throws -> Bool {
+        false
+    }
 }
