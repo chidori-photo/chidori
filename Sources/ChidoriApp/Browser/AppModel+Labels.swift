@@ -44,6 +44,9 @@ extension AppModel {
         }
         isUpdatingLabel = true
         defer { isUpdatingLabel = false }
+        // As before a change to photos (`changePhotos`), which this isn't.
+        undoReport = nil
+        keywordNotice = nil
         let service = environment.setFolderColorLabel
         // Returns the error instead of throwing it, because the folders saved before
         // count too.
@@ -153,7 +156,11 @@ extension AppModel {
             labelError = nil
             await filterAfterChange(.labels)
             // Only now, so that it is said together with what the filter selects.
-            say(ColorLabelText.changed(label, KeywordText.photos(count)))
+            if undoState.isAfterEmptyChange {
+                reportEmptyChange(UndoText.alreadyLabeled(label, count))
+            } else {
+                say(ColorLabelText.changed(label, KeywordText.photos(count)))
+            }
         } catch let error as CatalogError {
             switch error {
             case .mediaItemMoved, .mediaItemNotFound:
@@ -257,10 +264,12 @@ extension AppModel {
         return folder
     }
 
-    /// Records a failure and advances the announcement token so repeating the
-    /// same failure is announced again.
+    /// Records a failure, instead of what an earlier change did, and advances the
+    /// announcement token so repeating the same failure is announced again.
     private func setLabelError(_ error: LabelActionError) {
         labelError = error
+        undoReport = nil
+        keywordNotice = nil
         labelErrorSequence += 1
     }
 }

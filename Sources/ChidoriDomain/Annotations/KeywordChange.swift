@@ -97,6 +97,11 @@ public struct KeywordChange: Equatable, Sendable {
     /// can call them files. Not counted when a keyword is deleted, because no message needs it.
     public let otherCount: Int
 
+    /// Whether nothing was changed, neither photos nor the keywords themselves.
+    public var isEmpty: Bool {
+        photos.isEmpty && newKeywords.isEmpty && deletedKeywords.isEmpty && moves.isEmpty
+    }
+
     public init(
         _ kind: Kind, photos: [Photo] = [], newKeywords: [Keyword] = [], deletedKeywords: [Keyword] = [],
         moves: [Move] = [], matchCount: Int = 0, leftOutCount: Int = 0, otherCount: Int = 0

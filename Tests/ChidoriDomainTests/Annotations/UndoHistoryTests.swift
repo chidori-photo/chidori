@@ -41,9 +41,31 @@ private let nothing = AnnotationChange.colorLabels(ColorLabelChange(photos: []))
     history.record(.removeLabel, change(1...1))
     _ = history.undo { _ in inverse(1...1) }
     history.record(.setLabel(.blue), nothing)
-    #expect(history.state == .init(redo: .removeLabel))
+    #expect(history.state == .init(redo: .removeLabel, isAfterEmptyChange: true))
     history.record(.removeKeyword, change(2...2))
     #expect(history.state == .init(undo: .removeKeyword))
+}
+
+/// The user can take it for the last change, so whoever undoes has to say which one it was.
+@Test func theHistoryKnowsThatAnEmptyChangeCameLast() throws {
+    var history = UndoHistory()
+    history.record(.setLabel(.red), change(1...1))
+    history.record(.setLabel(.blue), change(2...2))
+    history.record(.setLabel(.green), nothing)
+    #expect(history.state == .init(undo: .setLabel(.blue), isAfterEmptyChange: true))
+    #expect(throws: CatalogError.storageFailure) { try history.undo { _ in throw CatalogError.storageFailure } }
+    #expect(history.state.isAfterEmptyChange)
+    #expect(history.undo { _ in inverse(2...2) }?.action == .setLabel(.blue))
+    // Now the undo is what the user did last.
+    #expect(!history.state.isAfterEmptyChange)
+
+    history.record(.removeKeyword, nothing)
+    #expect(history.state.isAfterEmptyChange)
+    #expect(history.redo { UndoneChange(change: $0, leftOutCount: 0) }?.action == .setLabel(.blue))
+    #expect(!history.state.isAfterEmptyChange)
+    history.record(.removeKeyword, nothing)
+    history.record(.removeLabel, change(3...3))
+    #expect(history.state == .init(undo: .removeLabel))
 }
 
 @Test func aFailedUndoOrRedoKeepsItsStep() {

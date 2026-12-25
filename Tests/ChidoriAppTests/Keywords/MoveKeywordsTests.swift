@@ -89,6 +89,21 @@ private let photos = ["harbor.jpg", "beach.jpg"]
     #expect(try model.savedKeywords(of: photos) == [["Travel > Rome"], ["Family", "Travel > Rome"]])
 }
 
+/// No photo gets anything, but the keyword is in another place, which can be undone.
+@MainActor
+@Test func movingAKeywordThatThePhotoHasAlreadyIsAChange() async throws {
+    let (model, _) = try await makeModel()
+    try model.select(["beach.jpg"])
+    await model.addKeywords("Travel > Rome")
+    try await model.answer(0)
+    #expect(try model.savedKeywords(of: ["beach.jpg"]) == [["Family", "Travel > Rome"]])
+    #expect(model.spokenText?.text == "Moved “Rome” into “Travel”. Already has “Rome”")
+    #expect(model.undoReport == nil)
+    #expect(model.undoMenu.undo == "Move Keyword")
+    await model.takeBack(.undo).value
+    #expect(try model.savedKeywords(of: ["beach.jpg"]) == [["Family", "Italy > Rome"]])
+}
+
 @MainActor
 @Test func iCreateASecondKeywordInstead() async throws {
     let (model, _) = try await makeModel()
