@@ -271,6 +271,26 @@ func aFileThatTheWindowStillTakesForUnsupportedGetsTheKeyword(showsPanel: Bool) 
     #expect(model.keywordError?.userMessage == "“Boats” wasn't added. \(cantGetKeywords)")
 }
 
+/// That another file can't get keywords says nothing about the photos the change is for. They
+/// are too many to change without the question, which would now be about other files.
+@MainActor
+@Test func selectingAnUnsupportedFileDoesNotSkipTheQuestionAboutThePhotosBefore() async throws {
+    let folder = try await LargeFolder(names: ["0.nef"] + (1...6).map { "\($0).jpg" })
+    defer { folder.remove() }
+    let model = folder.model
+    let other = try #require(folder.item(named: "0.nef")).id
+    model.selectAllItems(activating: nil)
+    model.toggleItem(other)
+    try #require(model.selection.count == 6)
+    model.keywordEntry.text = "Boats"
+    model.takeKeywordText()
+    model.selectItem(other)
+    try #require(model.cannotGetKeywords)
+    await model.newestChange?.value
+    #expect(model.keywordError == .notAdded(["Boats"], .selectionChanged))
+    #expect(try folder.environment.photoKeywords.all().keywords.isEmpty)
+}
+
 /// Without a question, too, and whatever adds the keyword.
 @MainActor
 @Test(arguments: [false, true])
