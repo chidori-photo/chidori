@@ -40,6 +40,13 @@ Feature: Explore folders before they are indexed
     Then the root folder opens by itself and I see them
 
   @ui
+  Scenario: Any other folder stays closed after it couldn't be listed
+    Given I expanded a folder inside the root folder, but it couldn't be listed
+    And the folder tree changed while the NAS was slow
+    When indexing finds its first subfolders
+    Then it stays closed
+
+  @ui
   Scenario: Known folders are there at once
     Given I expanded a folder earlier
     When I open chidori again and expand the folder

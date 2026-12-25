@@ -148,6 +148,63 @@ private struct Tree {
     #expect(!tree.controller.isExpanded(2))
 }
 
+/// What happens to the tree while the NAS is still listing folder 2.
+private enum ChangeWhileListing: CaseIterable {
+    /// Its siblings change order, which reloads the whole tree.
+    case reload
+    /// They change back once its subfolders are found, which reloads the tree again.
+    case reloadTwice
+    /// The folder looks empty for a while.
+    case noTriangle
+    /// The folder it is in is closed, and opened again before its subfolders are found.
+    case parentClosed
+    /// The folder it is in is closed, and opened again after its subfolders are found.
+    case parentClosedForLonger
+    /// The folder it is in is closed, and then its siblings change order.
+    case parentClosedAndReload
+}
+
+/// AppKit doesn't show the folder as open when its listing fails.
+@MainActor
+@Test(arguments: ChangeWhileListing.allCases)
+private func subfolderThatCouldNotBeListedStaysClosedAfterTheTreeChanged(_ change: ChangeWhileListing) async {
+    let (second, third) = (node(2, unlisted: true), node(3, unlisted: true))
+    let found = node(2, unlisted: true, [node(4)])
+    let tree = Tree([node(1, [second, third])])
+    tree.click(2)
+    await tree.waitForListings([2])
+    var nodesAfterwards = [found, third]
+    switch change {
+    case .reload:
+        tree.controller.setNodes([node(1, [third, second])])
+        nodesAfterwards = [third, found]
+    case .reloadTwice:
+        tree.controller.setNodes([node(1, [third, second])])
+    case .noTriangle:
+        tree.controller.setNodes([node(1, [node(2), third])])
+    case .parentClosed, .parentClosedForLonger:
+        tree.controller.setExpanded(false, for: 1)
+    case .parentClosedAndReload:
+        tree.controller.setExpanded(false, for: 1)
+        tree.controller.setNodes([node(1, [third, second])])
+        nodesAfterwards = [third, found]
+    }
+    tree.listings.finish(2, found: false)
+    // Without a row, nothing shows that the listing ended.
+    await tree.settle()
+    await waitUntil { !tree.isLoading(2) }
+
+    if change != .parentClosedForLonger {
+        tree.controller.setExpanded(true, for: 1)
+        #expect(!tree.controller.isExpanded(2))
+    }
+    tree.controller.setNodes([node(1, nodesAfterwards)])
+    tree.controller.setExpanded(true, for: 1)
+    #expect(!tree.controller.isExpanded(2))
+    #expect(tree.controller.row(for: 2) != nil)
+    #expect(tree.controller.row(for: 4) == nil)
+}
+
 @MainActor
 @Test func failedListingKeepsKnownSubfoldersInView() async {
     let tree = Tree([node(1, [node(2, unlisted: true, [node(3)])])])
