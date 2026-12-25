@@ -468,9 +468,58 @@ private func aLabeledPhotoWithNearlyTheSameTimeIsReadOnce(check: ReplacementChec
     // Those that the photo's own folder leads to, after the check of all folders.
     try await library.rescanAll()
     #expect(twins.reads.takeAll().count == 1_000)
-    // The next check reads them with their folder, and counts them.
+    // The next check reads them with their folder, and counts them. Then all were read.
     try await library.rescanAll()
     #expect(Set(twins.reads.takeAll()).count == count)
+    try await library.rescanAll()
+    #expect(twins.reads.takeAll().isEmpty)
+}
+
+/// Missing photos stay in the catalog, so nobody may read their twins for them every day.
+@Test(arguments: [true, false])
+func theTwinsOfADeletedPhotoAreReadByOneCheckOnly(isNoticedBefore: Bool) async throws {
+    let twins = try await TwinLibrary(labels: ["a": .red])
+    let library = twins.library
+    let place = twins.path("a")
+    for _ in 1...2 {
+        library.nas.move(place, to: "Elsewhere/a.jpg")
+        if isNoticedBefore { _ = try await library.rescan("Library/a", policy: .folderOpen) }
+        twins.recordReads()
+        var reads: [[String]] = []
+        for _ in 1...4 {
+            library.clock.advance(by: 1_000)
+            try await library.rescanAll()
+            reads.append(twins.reads.takeAll().sorted())
+        }
+        #expect(reads == [[twins.path("b"), twins.path("c")], [], [], []])
+        // Once it is back and gone again, that starts anew.
+        library.nas.move("Elsewhere/a.jpg", to: place)
+        try await library.rescanAll()
+        #expect(try twins.presentLabels("a") == [.red])
+        _ = twins.reads.takeAll()
+    }
+}
+
+/// The first part of the check ends at its limit, before it reaches the twin. After quitting,
+/// chidori has to know that it isn't done.
+@Test func aCheckThatEndsAtItsLimitStillLeavesTheTwinsToTheNextOne() async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    let library = twins.library
+    twins.rearrange("ab")
+    _ = try await library.rescan("Library/a", policy: .folderOpen)
+    var check = ScheduledRescan(hashingLimit: 0)
+    library.nas.addFile("Library/One/new.jpg", size: 300, modified: 5_000, content: "d")
+    // Not even matching gets to read the twin.
+    library.nas.setBeforeHash { _ in throw ContentHashingError.fileChanged }
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(check.hasReachedLimit)
+    #expect(try library.missingPaths() == [twins.path("a")])
+
+    library.nas.setBeforeHash(nil)
+    library.clock.advance(by: 1_000)
+    try await library.rescanAll()
+    try twins.expectLabelsOnTheirPhotos("")
+    #expect(try twins.presentLabels("b") == [.red])
 }
 
 /// The photo itself was found, so nobody has to know what is in the place of its twin.

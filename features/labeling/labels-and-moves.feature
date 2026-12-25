@@ -160,6 +160,26 @@ Feature: Labels and keywords follow photos that I move soon
     Given a labeled photo that is gone, and more twins of it than a check reads at once
     When a scheduled rescan notices that
     Then it reads some of the twins, and the next one reads the others
+    And after that, they aren't read again because of this photo
+
+  @services
+  Scenario Outline: Twins of a deleted photo are read by one check only
+    Given a labeled photo with unlabeled twins
+    When I delete it, and that is noticed <when>
+    And scheduled rescans run
+    Then only the first one that finishes reads the twins
+
+    Examples:
+      | when                    |
+      | when I open its folder  |
+      | by the scheduled rescan |
+
+  @services
+  Scenario: A photo that went missing before the update
+    Given a catalog of an earlier release with missing photos that have a label
+    When I update chidori
+    Then all labels, keywords and photos are as before
+    And the twins of those photos aren't read because of them
 
   @services
   Scenario: Another photo that chidori has never seen is in the old place
