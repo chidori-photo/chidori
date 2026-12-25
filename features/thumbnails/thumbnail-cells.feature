@@ -42,6 +42,16 @@ Feature: Thumbnail cells
     And I can still make out the symbol
 
   @ui
+  Scenario: I can tell a thumbnail that failed from one that is loading
+    Given a photo and a video whose thumbnails are loading
+    When I look at them in the grid or in the filmstrip
+    Then each has the symbol of its kind
+    When their thumbnails turn out to be unavailable
+    Then both have the same symbol, which is neither of those
+    And a photo whose details can't be read has it too
+    And a missing photo has another one, which nothing else has
+
+  @ui
   Scenario: Cells follow a change between light and dark
     Given the grid shows photos and symbols
     When macOS changes between light and dark
