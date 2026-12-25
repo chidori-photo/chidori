@@ -19,6 +19,9 @@ public struct KeywordCounts: Equatable, Sendable {
         self.onOthers = onOthers
     }
 
+    /// Whether there are only items that can't get any. Not so without any items.
+    public var noneCanGetKeywords: Bool { photoCount == 0 && otherCount > 0 }
+
     /// On how many of all items each keyword is.
     public var onAll: [Int64: Int] { onPhotos.merging(onOthers, uniquingKeysWith: +) }
 }

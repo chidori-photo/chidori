@@ -28,6 +28,8 @@ final class KeywordFieldFocus {
         whenInWindow = nil
         // Not again while it is edited, because that would select the text.
         if field.currentEditor() == nil {
+            // At once. SwiftUI turns it on a moment later, and until then it would refuse.
+            field.isEnabled = true
             window.makeFirstResponder(field)
         }
         action()
@@ -99,6 +101,7 @@ struct KeywordTextField: NSViewRepresentable {
     let focus: KeywordFieldFocus
     /// Whether it has the magnifying glass of a field for searching.
     var isSearch = false
+    var isEnabled = true
     let onChange: (String) -> Void
     /// Whether there was something to move in. Otherwise the key moves in the text.
     let onMove: (_ forward: Bool) -> Bool
@@ -114,6 +117,8 @@ struct KeywordTextField: NSViewRepresentable {
     let onEscape: () -> Void
     /// Something else has the keyboard now.
     let onLeave: () -> Void
+    /// It isn't enabled anymore and had the keyboard, which has to go somewhere.
+    var onTurnedOff: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -141,7 +146,7 @@ struct KeywordTextField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.view = self
-        if field.placeholderString != label {
+        if field.placeholderString != label || field.toolTip != help {
             field.placeholderString = label
             field.setAccessibilityLabel(label)
             field.toolTip = help
@@ -149,6 +154,14 @@ struct KeywordTextField: NSViewRepresentable {
         }
         if field.stringValue != text {
             field.stringValue = text
+        }
+        if field.isEnabled != isEnabled {
+            let hadKeyboard = field.currentEditor() != nil
+            field.isEnabled = isEnabled
+            if hadKeyboard {
+                // A moment later, because nothing that views read may change during an update.
+                Task { onTurnedOff() }
+            }
         }
     }
 

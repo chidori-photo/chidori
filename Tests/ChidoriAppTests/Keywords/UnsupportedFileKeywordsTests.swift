@@ -179,9 +179,78 @@ func noKeyAddsAKeywordToAnUnsupportedFile(showsPanel: Bool) async throws {
     let entry = try #require(model.shownKeywords?.entries?.first)
     #expect(entry.count == 0)
     #expect(try model.mark(of: "Family") == .onNone)
+    #expect(try model.mark(of: "Italy") == .onNone)
     model.changeSelectedKeyword(.remove(entry.id))
     await model.newestChange?.value
     #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])
+}
+
+/// A keyword inside another one, which only the unsupported file has.
+@MainActor
+@Test func theMarksOfPhotosIgnoreWhatIsInsideAKeywordOfOtherFiles() async throws {
+    let (model, _) = try makeKeywordModel()
+    await model.readKeywordTree()
+    try model.giveUnsupportedFile("Italy > Rome")
+    try model.select(["harbor.jpg", unsupportedFile])
+    await model.readMarks()
+    #expect(try model.mark(of: "Italy") == .onNone)
+    try model.select([unsupportedFile])
+    await model.readMarks()
+    #expect(try model.mark(of: "Italy") == .onlyInside)
+}
+
+/// Several such files, of which nobody saw any. Without the panel, only their details, which
+/// are read when they are selected, tell what they are.
+@MainActor
+@Test(arguments: [false, true])
+func unsupportedFilesThatINeverScrolledToGetNoKeyword(showsPanel: Bool) async throws {
+    let folder = try await LargeFolder(names: (1...6).map { "\($0).nef" })
+    defer { folder.remove() }
+    let model = folder.model
+    model.showsRightPanel = showsPanel
+    model.selectAllItems(activating: nil)
+    if showsPanel { await model.readMarks() }
+    #expect(model.cannotGetKeywords == showsPanel, "the window has loaded only two of them")
+    await model.addKeywords("Boats")
+    #expect(model.keywordsToConfirm == nil, "there is nothing to ask")
+    #expect(model.keywordError?.userMessage.hasSuffix(cantGetKeywords) == true)
+    #expect(model.keywordEntry.text == "Boats")
+    #expect(try folder.environment.photoKeywords.all().keywords.isEmpty)
+}
+
+/// Only the panel reads again what the selected files are.
+@MainActor
+@Test func whatThePanelReadDoesNotCountOnceItIsHidden() async throws {
+    let (model, _) = try makeKeywordModel()
+    model.showsRightPanel = true
+    try model.select([unsupportedFile])
+    await model.readMarks()
+    try #require(model.cannotGetKeywords)
+    model.toggleRightPanel()
+    try model.save(unsupportedFile, as: .photo)
+    await model.refreshLibrary()
+    await model.addKeywords("Boats")
+    #expect(try model.savedKeywords(of: [unsupportedFile]) == [["Boats"]])
+}
+
+/// "Photos and videos" would be wrong for them.
+@Test func theTextsAboutKeywordsOfOnlyUnsupportedFilesCallThemFiles() throws {
+    let rome = Keyword(id: 1, parentID: nil, name: try KeywordName("Rome"))
+    let tree = try KeywordTree([rome])
+    let two = SelectionKeywords(itemIDs: [1, 2], counts: .init(otherCount: 2, onOthers: [1: 1]), tree: tree)
+    #expect(KeywordText.keywords(of: two) == "Keywords of 2 files")
+    #expect(two.entries?.map { KeywordText.spoken($0, in: two) } == ["Rome, on 1 of 2 files"])
+    let marks = KeywordMarks(photoCount: 2, canAdd: false, counts: [1: 1], tree: tree)
+    #expect(marks.text(of: 1) == "On 1 of 2 files")
+    #expect(!marks.canChange(1), "a dash adds")
+    #expect(KeywordMarks(photoCount: 1, canAdd: false, counts: [1: 1], tree: tree).canChange(1))
+
+    let mixed = SelectionKeywords(
+        itemIDs: [1, 2, 3], counts: .init(photoCount: 1, otherCount: 2, onOthers: [1: 2]), tree: tree)
+    #expect(KeywordText.keywords(of: mixed) == "Keywords of 1 photo or video. 2 other files can't get any.")
+    let entry = try #require(mixed.entries?.first)
+    #expect(KeywordText.complete(entry, mixed.total) == "Add Rome")
+    #expect(KeywordText.share(entry.count, of: mixed.total) == "0 of 1")
 }
 
 /// The window still shows it as a photo.
@@ -241,6 +310,7 @@ extension WindowTests {
         try await app.select(unsupportedFile)
         await showKeywords(of: model, in: app)
         try #require(app.keywordField?.isEnabled == false)
+        #expect(app.keywordField?.toolTip == cantGetKeywords)
         #expect(try app.panelTexts().contains(cantGetKeywords))
         for name in addingButtons {
             let button = try app.panelButton(name)
@@ -284,7 +354,7 @@ extension WindowTests {
         await model.newestChange?.value
         await waitUntil { (try? app.panelTexts().contains("Family, on all 2 photos and videos")) == true }
         #expect(try app.panelTexts().contains("Family, on all 2 photos and videos"))
-        #expect(throws: (any Error).self) { try app.panelButton("Add Family to All 2") }
+        #expect(try !app.panelTexts().contains("Add Family to All 2"))
         #expect(try app.buttons().keys.contains("Dismiss Keyword Change Message"))
     }
 

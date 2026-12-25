@@ -94,6 +94,8 @@ struct KeywordsToConfirm {
     /// Without the keywords they are in.
     let names: [String]
     let photos: PhotosToKeyword
+    /// How many of them can't get a keyword that is added.
+    var leftOutCount = 0
     /// What the user typed for them.
     let text: KeywordEntry.Typed
     /// What the keywords were when the user typed them, and answered questions about them.
@@ -122,7 +124,7 @@ struct KeywordsToConfirm {
 
     var title: String {
         switch edit {
-        case .add: "Add \(KeywordText.list(names)) to \(KeywordText.photos(photos.count))?"
+        case .add: "Add \(KeywordText.list(names)) to \(KeywordText.photos(photos.count - leftOutCount))?"
         case .remove: "Remove \(KeywordText.list(names)) from \(KeywordText.photos(photos.count))?"
         }
     }
@@ -139,6 +141,7 @@ struct KeywordsToConfirm {
         case .add:
             moves.map { "This also moves \(KeywordText.move($0)). \(KeywordText.comesAlong($0.size)). " }.joined()
                 + "\(moves.isEmpty ? "They" : "The selected ones") keep the keywords they have now."
+                + (leftOutCount == 0 ? "" : " \(KeywordText.leftOut(leftOutCount, isDone: false)).")
         case .remove: "Their other keywords stay, and so does the keyword itself."
         }
     }
@@ -177,7 +180,7 @@ extension AppModel {
         if case .existing(let id) = gone.choice {
             if marksForSuggestions?.mark(of: id) == .onAll {
                 return hasOutdatedKeywords
-                    ? nil : KeywordText.alreadyThere([gone.path], on: itemsForKeywords.count) + "."
+                    ? nil : KeywordText.alreadyThere([gone.path], on: keywordPhotoCount) + "."
             }
             if keywordTree?.keyword(id: id) == nil {
                 return KeywordActionError.keywordNotFound.userMessage
@@ -189,7 +192,7 @@ extension AppModel {
     /// Takes over what the user typed. VoiceOver says how many suggestions there are and what
     /// the photos have already, but not after each letter.
     func typeKeywords(_ text: String) {
-        let photoCount = itemsForKeywords.count
+        let photoCount = keywordPhotoCount
         let before = keywordSuggestions.map { KeywordText.spoken($0, for: photoCount) }
         keywordEntry.text = text
         if let spoken = keywordSuggestions.map({ KeywordText.spoken($0, for: photoCount) }), spoken != before {
@@ -263,7 +266,7 @@ extension AppModel {
         } else if let entry = highlightedKeyword {
             if keywordEntry.isChoosing {
                 chooseKeyword(.existing(entry.id))
-            } else if entry.count < itemsForKeywords.count {
+            } else if entry.count < keywordPhotoCount {
                 changeSelectedKeyword(.add([.existing(entry.id)]))
             }
         } else if goneSuggestion != nil {
@@ -338,7 +341,7 @@ extension AppModel {
             keywordField.selectText()
             return
         }
-        let photos = keywordEntry.isChoosing ? nil : takePhotosToKeyword()
+        let photos = keywordEntry.isChoosing ? nil : takePhotosToKeyword(toAdd: true)
         guard photos != nil || keywordEntry.isChoosing else {
             return
         }
@@ -360,7 +363,9 @@ extension AppModel {
 
     /// The photos that the user means now, or nil after saying why there are none, or that
     /// one change still locks the next. A key has no other sign that it did nothing.
-    func takePhotosToKeyword() -> PhotosToKeyword? {
+    ///
+    /// - Parameter isAdding: Whether they are to get a keyword, which not every file can.
+    func takePhotosToKeyword(toAdd isAdding: Bool) -> PhotosToKeyword? {
         guard canChangePhotosOrSayWhy() else {
             return nil
         }
@@ -379,6 +384,10 @@ extension AppModel {
         }
         guard count <= Self.labelLimit else {
             setKeywordError(.tooManyItems(count))
+            return nil
+        }
+        guard !isAdding || !cannotGetKeywords else {
+            setKeywordError(.cantGetKeywords)
             return nil
         }
         return photosToKeyword
@@ -452,7 +461,8 @@ extension AppModel {
     /// Takes a keyword away from the photos that are selected now, or gives it to all of
     /// them if only some have it.
     func changeSelectedKeyword(_ edit: KeywordEdit) {
-        if let photos = takePhotosToKeyword() {
+        let isAdding = if case .add = edit { true } else { false }
+        if let photos = takePhotosToKeyword(toAdd: isAdding) {
             afterEarlierChanges { await $0.confirmOrChange(edit, of: photos) }
         }
     }
@@ -465,7 +475,7 @@ extension AppModel {
 
     /// With an empty field, the arrow keys go through the keywords of the selection.
     private func moveInSelectedKeywords(forward: Bool) -> Bool {
-        guard keywordEntry.text.isEmpty, let entries = shownKeywords?.entries, !entries.isEmpty else {
+        guard keywordEntry.text.isEmpty, let shown = shownKeywords, let entries = shown.entries, !entries.isEmpty else {
             return false
         }
         let id = highlightedKeyword?.id
@@ -476,7 +486,7 @@ extension AppModel {
         }
         let entry = entries[min(index, entries.count - 1)]
         keywordEntry.highlightedKeyword = (entry.id, itemsForKeywords)
-        announceKeywords(KeywordText.spoken(entry, of: itemsForKeywords.count))
+        announceKeywords(KeywordText.spoken(entry, in: shown))
         return true
     }
 
@@ -505,9 +515,17 @@ extension AppModel {
         questions: KeywordQuestions? = nil, chosen: ChosenKeyword? = nil
     ) async {
         let names = keywordNames(of: edit)
-        let change = KeywordsToConfirm(
+        var change = KeywordsToConfirm(
             edit: edit, names: names, photos: photos, text: text, questions: questions, chosen: chosen)
         if asksBeforeChanging(photos.count, hasUnseen: photos.hasUnseen) {
+            if case .add = edit {
+                // Before the comparison below: other photos can be selected meanwhile.
+                change.leftOutCount = await photos.countOfThoseWithoutKeywords()
+                guard change.leftOutCount < photos.count else {
+                    failToMake(change, .cantGetKeywords)
+                    return
+                }
+            }
             guard photos.itemIDs == selection.itemIDs else {
                 failToMake(change, .selectionChanged)
                 return
@@ -576,7 +594,8 @@ extension AppModel {
         let text = confirmed.moved
             + KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count)
         announceKeywords(text)
-        if !showsKeywording {
+        // The panel shows what the photos have, but not that some files were left out.
+        if !showsKeywording || change.leftOutCount > 0 {
             keywordNotice = "\(text)."
         }
         await filterAfterChange(.keywords)
@@ -623,6 +642,11 @@ extension AppModel {
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             await readRefusedItems(photos, known: items, using: environment)
             return .failure(photos.count == 1 ? .itemMoved : .itemsMoved)
+        } catch CatalogError.noItemCanGetKeywords {
+            // The window took one of them for a photo. Now it shows what they are.
+            await readRefusedItems(photos, known: items, using: environment)
+            keywordRevision += 1
+            return .failure(.cantGetKeywords)
         } catch is KeywordsChanged {
             keywordRevision += 1
             return .failure(.keywordsChanged)

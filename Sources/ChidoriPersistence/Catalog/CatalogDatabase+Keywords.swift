@@ -25,12 +25,20 @@ extension CatalogDatabase: KeywordCatalog {
         do {
             let ids = try Self.json(Array(itemIDs))
             return try dbQueue.read { db in
-                var counts: [Int64: Int] = [:]
+                // By whether they can get keywords.
+                var itemCounts: [Bool: Int] = [:]
+                let kinds = try Row.fetchCursor(db, sql: Self.itemCountsSQL, arguments: [ids])
+                while let row = try kinds.next() {
+                    itemCounts[row[0]] = row[1]
+                }
+                var counts: [Bool: [Int64: Int]] = [:]
                 let rows = try Row.fetchCursor(db, sql: Self.keywordCountsSQL, arguments: [ids])
                 while let row = try rows.next() {
-                    counts[row[0]] = row[1]
+                    counts[row[0], default: [:]][row[1]] = row[2]
                 }
-                return KeywordCounts(photoCount: itemIDs.count, onPhotos: counts)
+                return KeywordCounts(
+                    photoCount: itemCounts[true] ?? 0, otherCount: itemCounts[false] ?? 0,
+                    onPhotos: counts[true] ?? [:], onOthers: counts[false] ?? [:])
             }
         } catch {
             throw CatalogError.storageFailure
@@ -80,11 +88,23 @@ extension CatalogDatabase: KeywordCatalog {
     /// Goes through the item IDs in a JSON array and finds the keywords of each in the
     /// primary key. Without `CROSS JOIN`, SQLite could read all links instead.
     static let keywordCountsSQL = """
-        SELECT links.keyword_id, COUNT(*)
+        SELECT \(canGetKeywordsSQL) AS can_get, links.keyword_id, COUNT(*)
         FROM json_each(?) AS selected
         CROSS JOIN media_item_keywords AS links ON links.item_id = selected.value
-        GROUP BY links.keyword_id
+        CROSS JOIN media_items AS items ON items.id = links.item_id
+        GROUP BY can_get, links.keyword_id
         """
+
+    /// How many of these items can get keywords, and how many can't.
+    static let itemCountsSQL = """
+        SELECT \(canGetKeywordsSQL) AS can_get, COUNT(*)
+        FROM json_each(?) AS selected
+        CROSS JOIN media_items AS items ON items.id = selected.value
+        GROUP BY can_get
+        """
+
+    /// The rule of `MediaKind.canGetKeywords`, written out from there.
+    private static let canGetKeywordsSQL = "items.kind IN (\(MediaKind.allCases.filter(\.canGetKeywords).map { "'\($0.rawValue)'" }.joined(separator: ", ")))"
 
     public func addKeywords(
         _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
@@ -95,7 +115,9 @@ extension CatalogDatabase: KeywordCatalog {
         }
         guard Set(moves.map(\.keywordID)).count == moves.count else { throw CatalogError.invalidKeywordMoves }
         return try writeKeywords { db in
-            let items = try Self.fetchItemsStillInPlace(db, shown)
+            // As they are now, because the window can be behind.
+            let items = try Self.fetchItemsStillInPlace(db, shown).filter(\.canGetKeywords)
+            guard !items.isEmpty else { throw CatalogError.noItemCanGetKeywords }
             var newKeywords: [Keyword] = []
             var moved: [KeywordChange.Move] = []
             var leftPlaces: [Keyword] = []
@@ -119,7 +141,8 @@ extension CatalogDatabase: KeywordCatalog {
             }
             let photos = try Self.changeLinks(db, .added, items.map { .init($0, keywordIDs: keywordIDs) })
             return KeywordChange(
-                .added, photos: photos, newKeywords: newKeywords, moves: moved, matchCount: matchCount)
+                .added, photos: photos, newKeywords: newKeywords, moves: moved, matchCount: matchCount,
+                leftOutCount: shown.count - items.count)
         }
     }
 

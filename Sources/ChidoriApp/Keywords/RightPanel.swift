@@ -150,7 +150,7 @@ private struct KeywordingRows: View {
             Text(KeywordText.tooMany)
         } else if let keywords = model.shownKeywords {
             if let entries = keywords.entries {
-                rows(entries, total: total)
+                rows(entries, of: keywords)
             } else {
                 Text(KeywordText.notRead)
                 Button("Try Again") {
@@ -161,11 +161,12 @@ private struct KeywordingRows: View {
         }
     }
 
-    private func rows(_ entries: [SelectionKeywords.Entry], total: Int) -> some View {
+    private func rows(_ entries: [SelectionKeywords.Entry], of shown: SelectionKeywords) -> some View {
+        let total = shown.total
         // One row of the list, whose rows would be twice as far apart.
-        VStack(alignment: .leading, spacing: 0) {
-            if total > 1 {
-                Text(KeywordText.keywords(of: total))
+        return VStack(alignment: .leading, spacing: 0) {
+            if shown.itemIDs.count > 1 {
+                Text(KeywordText.keywords(of: shown))
                     .font(.callout)
                     .monospacedDigit()
                     .padding(.bottom, 3)
@@ -188,10 +189,10 @@ private struct KeywordingRows: View {
                         }
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(KeywordText.spoken(entry, of: total))
+                    .accessibilityLabel(KeywordText.spoken(entry, in: shown))
                     .accessibilityAddTraits(isHighlighted ? .isSelected : [])
                     if entry.count < total {
-                        button("plus.circle", KeywordText.complete(entry, total), key: "Return") {
+                        button("plus.circle", KeywordText.complete(entry, total), key: "Return", isAdding: true) {
                             model.changeSelectedKeyword(.add([.existing(entry.id)]))
                         }
                     }
@@ -214,16 +215,17 @@ private struct KeywordingRows: View {
     /// - Parameter key: What does the same in the empty field, once the arrow keys chose
     ///   the keyword.
     private func button(
-        _ symbol: String, _ name: String, key: String, action: @escaping () -> Void
+        _ symbol: String, _ name: String, key: String, isAdding: Bool = false, action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let isRefused = isAdding && model.cannotGetKeywords
+        return Button(action: action) {
             Image(systemName: symbol)
                 .frame(minWidth: 20, minHeight: 20)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(!model.enablesPhotoChanges)
-        .help("\(name) (\(key))")
+        .disabled(!model.enablesPhotoChanges || isRefused)
+        .help(isRefused ? KeywordText.cantGetKeywords : "\(name) (\(key))")
         .accessibilityLabel(name)
     }
 }
@@ -237,6 +239,15 @@ private struct KeywordingRows: View {
 #Preview("Several photos") {
     let model = PreviewFixtures.makeModel()
     model.selectAllItems(activating: nil)
+    return RightPanel(model: model)
+        .frame(width: 240, height: 400)
+}
+
+#Preview("A file that can't get keywords") {
+    let model = PreviewFixtures.makeModel()
+    model.showsRightPanel = true
+    let contents = model.folderContents
+    model.selectItem(contents?.snapshot.itemIDs.first { contents?.loadedItems[$0]?.canGetKeywords == false })
     return RightPanel(model: model)
         .frame(width: 240, height: 400)
 }

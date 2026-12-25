@@ -25,7 +25,8 @@ public struct PhotoKeywords: Sendable {
         try catalog.keywordCounts(ofItems: itemIDs)
     }
 
-    /// Gives the photos keywords: all of them to all photos, or nothing at all. Before that,
+    /// Gives the photos keywords: all of them to all photos, or nothing at all. Unsupported
+    /// files among them are left out, and refused if there is nothing else. Before that,
     /// it moves keywords that exist to where the user wants them. They keep their photos.
     ///
     /// The window calls `UndoableChanges.addKeywords` instead, which also has the photos read,
