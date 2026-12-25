@@ -87,16 +87,16 @@ finish() {
 }
 
 # judge STATUS PART — goes on if the part passed. A part that got no build slot or
-# was stopped, by its time limit (scripts/slot.sh) or by a signal, says nothing
-# about the commit. A test process that crashes is still a failure: `swift test`
-# itself then ends with 1, not with the signal's status.
+# was stopped, by its time limit or by hand, says nothing about the commit: `just`
+# ends with 130 after Ctrl-C, and slot.sh with 143. The statuses of other signals
+# mean that something crashed, which running it again wouldn't change.
 judge() {
   local reason
   case $1 in
     0) return ;;
     75) reason="$2 got no build slot; run it again" ;;
     124) reason="$2 took too long; run it again" ;;
-    129 | 13[0-9] | 14[0-3]) reason="$2 was interrupted; run it again" ;;
+    130 | 143) reason="$2 was interrupted; run it again" ;;
     *) finish failure "$2 failed" ;;
   esac
   post error "$reason"
@@ -109,10 +109,11 @@ docs_only() {
   [[ "$(bash "$tmp/changed-paths.sh" "$1" "$sha")" == true ]]
 }
 
-# True when the commit changes the scripts or the Justfile, compared with main,
-# and also when git can't tell.
+# True when the commit changes the scripts, the Justfile or what else their tests
+# and ShellCheck read, compared with main, and also when git can't tell.
 scripts_changed() {
-  ! git diff --quiet "$refs/main...$sha" -- :/scripts :/Justfile
+  ! git diff --quiet "$refs/main...$sha" -- :/scripts :/Justfile :/.shellcheckrc \
+    :/Sources/ChidoriApp/App/AppBuild.swift :/Assets/AppIcon/Chidori.icns
 }
 
 # In a stack, the base is another pull request's branch. Compare with main too:

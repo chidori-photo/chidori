@@ -142,13 +142,14 @@ expect 75 "state=error -f context=Local check -f description=just check got no b
 commit main slow
 pulls main '[]' > "$work/pulls.json"
 expect 124 "state=error -f context=Local check -f description=just check took too long; run it again" "$check" "the time limit isn't a failure"
-# The first and last status of a command that a signal ended, and their neighbors.
-for status in 129 143; do
+# Ctrl-C, and slot.sh when it is stopped.
+for status in 130 143; do
   commit main "status=$status"
   pulls main '[]' > "$work/pulls.json"
   expect "$status" "state=error -f context=Local check -f description=just check was interrupted; run it again" "$check" "an interrupted check isn't a failure ($status)"
 done
-for status in 128 144; do
+# 134 and 141: a crash and a broken pipe, which come back every time.
+for status in 128 134 141; do
   commit main "status=$status"
   pulls main '[]' > "$work/pulls.json"
   expect 1 "state=failure -f context=Local check -f description=just check failed" "$check" "another status is a failure ($status)"
@@ -177,6 +178,12 @@ cd ..
 commit main Justfile
 pulls main '[]' > "$work/pulls.json"
 expect 0 "scripts tested and linted" "$check;$tests;$lint" "a changed Justfile"
+# The release scripts read these two, and the script tests use the real ones.
+for file in Sources/ChidoriApp/App/AppBuild.swift Assets/AppIcon/Chidori.icns .shellcheckrc; do
+  commit main "$file"
+  pulls main '[]' > "$work/pulls.json"
+  expect 0 "scripts tested and linted" "$check;$tests;$lint" "a changed $file"
+done
 commit main scripts/new.sh broken-test-scripts
 pulls main '[]' > "$work/pulls.json"
 expect 1 "state=failure -f context=Local check -f description=just test-scripts failed" "$check;$tests" "failing script tests"
