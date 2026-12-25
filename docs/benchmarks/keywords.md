@@ -1,53 +1,55 @@
 # Keywords
 
-Measured on 2026-12-23, undo later that day, for [decision 0021](../decisions/0021-keywords-in-the-catalog.md) with `just bench-keywords`: release build, the production catalog and `PhotoKeywords`, `synchronous = FULL`. The made-up catalog has 1,000,000 photos in 1,000 folders, 2,000 keywords and about 1,670,000 links, in a temporary folder on the Mac's SSD. It had just been written, so most of it was in memory. Five runs each.
+Measured on 2026-12-25, while no other build ran, for [decision 0021](../decisions/0021-keywords-in-the-catalog.md) with `just bench-keywords`: release build, the production catalog and `PhotoKeywords`, `synchronous = FULL`. The made-up catalog has 1,000,000 photos in 1,000 folders, 2,000 keywords and about 1,670,000 links, in a temporary folder on the Mac's SSD. It had just been written, so most of it was in memory. Five runs each.
 
 | 10,000 selected photos | Median | Longest |
 |---|---:|---:|
-| Add a new keyword, one folder | 141 ms | 142 ms |
-| … all over the library | 151 ms | 152 ms |
-| Remove it, one folder | 115 ms | 116 ms |
-| … all over the library | 127 ms | 128 ms |
-| Undo adding a keyword, one folder | 71 ms | 74 ms |
-| … all over the library | 72 ms | 73 ms |
-| Undo removing a keyword, one folder | 97 ms | 97 ms |
-| … all over the library | 98 ms | 99 ms |
-| Undo a color label, one folder | 262 ms | 294 ms |
-| … all over the library | 283 ms | 288 ms |
-| Count the keywords of the selection, one folder | 11 ms | 11 ms |
-| … all over the library | 11 ms | 11 ms |
+| Add a new keyword, one folder | 145 ms | 154 ms |
+| … all over the library | 160 ms | 166 ms |
+| Remove it, one folder | 118 ms | 119 ms |
+| … all over the library | 131 ms | 135 ms |
+| Undo adding a keyword, one folder | 74 ms | 75 ms |
+| … all over the library | 74 ms | 76 ms |
+| Undo removing a keyword, one folder | 99 ms | 101 ms |
+| … all over the library | 102 ms | 104 ms |
+| Undo a color label, one folder | 270 ms | 279 ms |
+| … all over the library | 298 ms | 305 ms |
+| Count the keywords of the selection, one folder | 26 ms | 28 ms |
+| … all over the library | 26 ms | 28 ms |
+
+Counting took 11 ms on 2026-12-23, before it also found out which files can't get keywords ([#512](https://github.com/chidori-photo/chidori/issues/512)). This catalog has no such files. With some, their keywords are counted once more.
 
 | The keyword with 1,000 nested ones and 333,333 photos, about 830,000 links | Median | Longest |
 |---|---:|---:|
-| Count what deleting it affects | 166 ms | 167 ms |
-| Rename it | 0.1 ms | 0.2 ms |
-| Delete it with all that is nested | 1.8 s | 1.8 s |
-| Undo that | 1.7 s | 1.7 s |
+| Count what deleting it affects | 169 ms | 170 ms |
+| Rename it | 0.2 ms | 0.3 ms |
+| Delete it with all that is nested | 1.9 s | 1.9 s |
+| Undo that | 1.9 s | 1.9 s |
 
 | Other | Median |
 |---|---:|
 | Load all 2,000 keywords | 6 ms |
 | Suggest keywords for one letter | 0.2 ms |
-| Read a folder of 10,000 photos, with whether each has keywords | 83 ms |
+| Read a folder of 10,000 photos, with whether each has keywords | 84 ms |
 
 | One step of the undo history, 100,000 photos | Memory |
 |---|---:|
-| Three keywords added | 6 MB |
-| Color label set | 6 MB |
+| Three keywords added | 8 MB |
+| Color label set | 4 MB |
 
-A photo takes 32 bytes, so the arrays have room for up to twice as many as they hold.
+A photo takes 32 bytes. The arrays can have room for more than twice as many as they hold, so this differs between runs: on 2026-12-23, both took 6 MB.
 
 ## Filtering
 
-From the question to the matching photos in their random order ([decision 0021](../decisions/0021-keywords-in-the-catalog.md#9-filtering-the-open-view)), with `FilterMediaItems` in the same catalog. The first keyword has 1,000 others nested in it, half of all. Every third photo has 5 keywords, and every 21st a label. Medians; the longest run took at most 0.8 ms more, or 1.3 ms with the whole library.
+From the question to the matching photos in their random order ([decision 0021](../decisions/0021-keywords-in-the-catalog.md#9-filtering-the-open-view)), with `FilterMediaItems` in the same catalog. The first keyword has 1,000 others nested in it, half of all. Every third photo has 5 keywords, and every 21st a label. Medians; the longest run took at most 1 ms more, or 9 ms with the whole library.
 
 | Filter | Folder of 10,000 | With subfolders, 99,100 | Whole library, 1,000,000 |
 |---|---:|---:|---:|
-| A keyword with 1,000 nested ones | 7 ms | 35 ms | 368 ms |
-| Two keywords | 7 ms | 42 ms | 431 ms |
-| Two keywords, and red or no label | 7 ms | 40 ms | 418 ms |
-| No label | 1 ms | 13 ms | 154 ms |
-| A keyword that was deleted | 5 ms | 29 ms | 300 ms |
+| A keyword with 1,000 nested ones | 7 ms | 37 ms | 385 ms |
+| Two keywords | 8 ms | 44 ms | 449 ms |
+| Two keywords, and red or no label | 8 ms | 43 ms | 433 ms |
+| No label | 1 ms | 13 ms | 171 ms |
+| A keyword that was deleted | 6 ms | 30 ms | 313 ms |
 
 The time grows with the photos in view, not with those found. `filteringOnlyReadsThePhotosOfTheViewAndTheirOwnKeywords` checks the plan.
 
@@ -79,16 +81,21 @@ Neither typing nor going to another photo reads all keywords from the catalog.
 |---|---:|---:|---:|
 | No keywords | 200 | 0.26 s | 14 ms |
 | | 50 | 0.26 s | 4 ms |
-| 206,000 photos with keywords, half of them without a fingerprint | 200 | 1.3 s | 75 ms |
-| | 50 | 1.3 s | 23 ms |
+| 206,000 photos with keywords, half of them without a fingerprint | 200 | 1.4 s | 100 ms |
+| | 50 | 1.4 s | 29 ms |
 
 So a step has 50 folders. The search doesn't take longer that way.
 
 - Adding and removing include comparing each photo with what the window shows. Most of the time goes into reading the photos for that. The links alone are much faster, as the decision measured.
-- SQLite goes through the selected IDs and finds the keywords of each in the primary key. `theKeywordsOfASelectionAreFoundThroughAnIndex` checks this plan:
+- To count, SQLite goes through the selected IDs and finds the keywords of each in the primary key. Before that, it goes through them once to find the unsupported files. `theKeywordsOfASelectionAreFoundThroughAnIndex` checks both plans:
 
 ```
 SCAN selected VIRTUAL TABLE INDEX 1:
 SEARCH links USING PRIMARY KEY (item_id=?)
 USE TEMP B-TREE FOR GROUP BY
+```
+
+```
+SCAN selected VIRTUAL TABLE INDEX 1:
+SEARCH items USING INTEGER PRIMARY KEY (rowid=?)
 ```
