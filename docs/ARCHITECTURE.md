@@ -282,6 +282,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree with a name. Which items are in it is worked out when it is opened (decision [0023](decisions/0023-smart-collections.md)). |
 | Rule | (v0.2) One condition of a smart collection, such as a keyword or a color label, or a group of rules: all of them, any of them, or not. For each item it is either true or false. |
+| Path text | (v0.2) What a rule looks for in the path of an item, such as `Winter`, or `/Winter/` for a whole folder name. That path starts with a slash and has the folders below the root folder and the filename. Case and how accents are stored don't matter, but accents do (decision [0023](decisions/0023-smart-collections.md#text-in-the-path)). |
 | Rule tree | (v0.2) All rules of a smart collection, inside each other. |
 | Use | (v0.2) Said of a smart collection whose rules name another one, as "is in" or "is not in". |
 | Loop | (v0.2) Smart collections of which each uses the next, and the last one the first. chidori refuses it. |

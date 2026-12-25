@@ -71,6 +71,11 @@ struct StoredRule: Codable {
             rule = .folder(
                 try values.decode(Int64.self, forKey: "folder"),
                 includesSubfolders: try values.decode(Bool.self, forKey: "subfolders"))
+        case ["pathContains"]:
+            guard let text = PathText(try values.decode(String.self, forKey: "pathContains")) else {
+                throw CatalogError.invalidRuleTree
+            }
+            rule = .pathContains(text)
         case ["collection"]: rule = .collection(try values.decode(Int64.self, forKey: "collection"))
         default: throw CatalogError.invalidRuleTree
         }
@@ -95,6 +100,7 @@ struct StoredRule: Codable {
         case .folder(let id, let includesSubfolders):
             try values.encode(id, forKey: "folder")
             try values.encode(includesSubfolders, forKey: "subfolders")
+        case .pathContains(let text): try values.encode(text.text, forKey: "pathContains")
         case .collection(let id): try values.encode(id, forKey: "collection")
         }
     }
@@ -102,7 +108,8 @@ struct StoredRule: Codable {
     /// The text for the catalog. The same rules always give the same text.
     static func text(of rules: RuleTree) throws -> String {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
+        // Without the second option, a slash would become `\/`.
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return String(decoding: try encoder.encode(StoredRule(rules.root)), as: UTF8.self)
     }
 

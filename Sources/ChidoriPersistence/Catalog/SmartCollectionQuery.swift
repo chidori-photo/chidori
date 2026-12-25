@@ -31,7 +31,7 @@ struct SmartCollectionQuery {
     private static let maxInlinedDepth = 400
 
     private var arguments: [(any DatabaseValueConvertible)?] = []
-    /// Lists of nested keywords and subfolders, each worked out once.
+    /// Lists of nested keywords and of folders, each worked out once.
     private var lists: [String] = []
     /// Each layer adds the answers of some collections as columns to the items.
     private var layers: [[Column]] = []
@@ -115,7 +115,7 @@ struct SmartCollectionQuery {
         case .all(let rules), .any(let rules): for rule in rules { countUses(rule, in: &counts) }
         case .not(let rule): countUses(rule, in: &counts)
         case .collection(let id): counts[id, default: 0] += 1
-        case .label, .keyword, .noKeyword, .captured, .kind, .folder: break
+        case .label, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: break
         }
     }
 
@@ -184,7 +184,7 @@ struct SmartCollectionQuery {
         if nested.isEmpty, single.count == 1 {
             return Condition(sql: """
                 (items.id IN (SELECT item_id FROM media_item_keywords WHERE keyword_id = \(argument(single[0]))))
-                """, cost: 2)
+                """, cost: 3)
         }
         // The single ones come into a list of their own, where nothing nested is added to them.
         var all = nested.isEmpty ? "" : list(from: nested) { list in
@@ -202,12 +202,53 @@ struct SmartCollectionQuery {
                 FROM \(all) CROSS JOIN media_item_keywords AS links ON links.keyword_id = \(all).id
                 GROUP BY links.item_id
             ))
-            """, cost: 2)
+            """, cost: 3)
+    }
+
+    /// Items with this text in their path, which is `/`, the folders below the root folder,
+    /// and the filename.
+    ///
+    /// Many items share a folder. So this looks for the text once in the path of each
+    /// folder, with the slash after it, and tests the filename only in the other folders.
+    private mutating func path(contains text: String) -> Condition {
+        let whole = "items.folder_id IN (SELECT id FROM \(folders { "instr(\($0), \(argument(text))) > 0" }))"
+        // Only a slash as a byte separates names, also if an accent follows it.
+        let scalars = text.unicodeScalars
+        guard let slash = scalars.lastIndex(of: "/") else {
+            // Without a slash, the text is in one name.
+            return Condition(
+                sql: "(\(whole) OR instr(items.canonical_name, \(argument(text))) > 0)", cost: 2, depth: 3,
+                columns: ["folder_id", "canonical_name"])
+        }
+        // No slash comes after the filename.
+        let start = String(scalars[scalars.index(after: slash)...])
+        guard !start.isEmpty else { return Condition(sql: "(\(whole))", cost: 1, columns: ["folder_id"]) }
+        // If the text reaches into the filename, its last slash is the one before the filename.
+        let end = String(scalars[...slash])
+        let border = folders { "substr(\($0), -\(end.unicodeScalars.count)) = \(argument(end))" }
+        return Condition(sql: """
+            (\(whole) OR (items.folder_id IN (SELECT id FROM \(border))
+                AND substr(items.canonical_name, 1, \(start.unicodeScalars.count)) = \(argument(start))))
+            """, cost: 2, depth: 4, columns: ["folder_id", "canonical_name"])
+    }
+
+    /// Adds a list of the folders for which `condition` is true, and returns its name.
+    /// `condition` gets the SQL of the folder's path, such as `/winter/day/`. For the root
+    /// folder, that is only a slash.
+    private mutating func folders(where condition: (_ path: String) -> String) -> String {
+        let name = "list\(lists.count)"
+        // `substr` counts from 1, so this starts right after the path of the root folder.
+        let path = """
+            (substr(folders.canonical_key,
+                (SELECT length(root.canonical_key) + 1 FROM folders AS root WHERE root.parent_id IS NULL)) || '/')
+            """
+        lists.append("\(name)(id) AS (SELECT folders.id FROM folders WHERE \(condition(path)))")
+        return name
     }
 
     /// The costs: 0 compares a column of the item, 1 looks into a list that is mostly
-    /// short, 2 into one with maybe millions of items, and 3 into the keywords' table for
-    /// every item. A group costs as much as its dearest rule.
+    /// short, 2 searches the filename too, 3 looks into a list with maybe millions of items,
+    /// and 4 into the keywords' table for every item. A group costs as much as its dearest rule.
     private mutating func condition(_ rule: CollectionRule) -> Condition {
         switch rule {
         case .all(let rules): return group(rules, " AND ")
@@ -235,12 +276,13 @@ struct SmartCollectionQuery {
                 "SELECT folders.id FROM \(list) CROSS JOIN folders ON folders.parent_id = \(list).id"
             }
             return Condition(sql: "(items.folder_id IN (SELECT id FROM \(folders)))", cost: 1, columns: ["folder_id"])
+        case .pathContains(let text): return path(contains: text.canonicalText)
         case .keyword(let id, let includesNested):
             return includesNested ? keywords(nested: [id], single: []) : keywords(nested: [], single: [id])
         case .noKeyword:
             return Condition(sql: """
                 (NOT EXISTS (SELECT 1 FROM media_item_keywords AS links WHERE links.item_id = items.id))
-                """, cost: 3)
+                """, cost: 4)
         case .collection(let id):
             // "Not in" a missing one would find everything, so ending the app is better.
             guard let used = collections[id] else {
