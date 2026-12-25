@@ -50,6 +50,7 @@ private struct KeywordListField: View {
             label: KeywordText.listFieldName,
             help: KeywordText.listFieldHelp,
             focus: list.field,
+            isSearch: true,
             onChange: { list.text = $0 },
             onMove: { model.moveInKeywordList(forward: $0) },
             onStep: { model.stepInKeywordList(into: $0) },
@@ -107,6 +108,10 @@ private struct KeywordListRowView: View {
         }
         .padding(.leading, CGFloat(row.depth) * OutlinePresentationMetrics.indentationPerLevel)
         .keywordRow(isHighlighted: isHighlighted, verticalPadding: 0)
+        // The list's rows are 4 points higher than this, and none of them is without effect.
+        .contentShape(.rect.inset(by: -2))
+        // The buttons take their own clicks. Without the mouse, the arrow keys do the same.
+        .onTapGesture { model.clickOnKeyword(row.keywordID) }
         .listRowInsets(EdgeInsets())
         .contextMenu {
             KeywordRowMenuItems(model: model, keywordID: row.keywordID)
@@ -134,6 +139,19 @@ struct KeywordRowMenuItems: View {
     let keywordID: Int64
 
     var body: some View {
+        let name = model.keywordTree?.keyword(id: keywordID)?.name.text ?? ""
+        let marks = model.keywordList.marks
+        // Among several keywords, the arrow is filled, but a click on it leaves only this one.
+        Button(model.filtering.chosen.keywordIDs == [keywordID]
+            ? "Remove “\(name)” from the Filter" : "Show Only Photos with “\(name)”") {
+            model.filterByKeyword(keywordID)
+        }
+        .disabled(model.hasLeftFolder)
+        Button("\(marks?.mark(of: keywordID) == .onAll ? "Remove" : "Add") “\(name)”") {
+            model.toggleKeyword(keywordID)
+        }
+        .disabled(!model.enablesKeywordMarks)
+        Divider()
         Button("Rename Keyword…") { model.startRenamingKeyword(keywordID) }
         Button("Delete Keyword…", role: .destructive) { model.askToDeleteKeyword(keywordID) }
     }
@@ -175,7 +193,9 @@ private struct KeywordMarkButton: View {
         KeywordRowButton(symbol: marks?.mark(of: row.keywordID).symbol) {
             model.toggleKeyword(row.keywordID)
         }
-        .disabled(marks == nil || !model.enablesPhotoChanges)
+        .disabled(!model.enablesKeywordMarks)
+        // Takes the click while the button is off, as below. Otherwise it would be one on the row.
+        .onTapGesture {}
         .help(marks?.help(for: row) ?? KeywordMarks.help(for: row))
         // SwiftUI tells VoiceOver neither the level of a row nor that it is open. The path
         // stands for the first, and the value says the second.
@@ -194,6 +214,7 @@ private struct KeywordFilterButton: View {
             model.filterByKeyword(row.keywordID)
         }
         .disabled(model.hasLeftFolder)
+        .onTapGesture {}
         .imageScale(isOn ? .medium : .small)
         .help("Show only photos with \(row.path) (Option-Return)")
         .accessibilityLabel("Filter by \(row.path)")
