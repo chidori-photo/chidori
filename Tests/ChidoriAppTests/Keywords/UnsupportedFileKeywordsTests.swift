@@ -23,8 +23,11 @@ private extension AppModel {
     /// Saves the same file as another kind, as a check of the folder does. The window doesn't
     /// know it yet.
     func save(_ name: String, as kind: MediaKind) throws {
-        let item = try #require(folderContents?.items.first { $0.displayName == name })
-        let writer = try #require(environment?.catalogStore as? any CatalogWriter)
+        let store = try #require(environment?.catalogStore)
+        // Also those that the window hasn't loaded.
+        let ids = try #require(folderContents?.snapshot.itemIDs)
+        let item = try #require(try store.mediaItems(ids: ids).first { $0.displayName == name })
+        let writer = try #require(store as? any CatalogWriter)
         try writer.upsertMediaItems([MediaItemDraft(
             volumeID: item.volumeID, folderID: item.folderID, kind: kind, path: item.path,
             metadata: kind == .photo ? .photo(PhotoMetadata(width: 10, height: 20)) : .unsupported,
@@ -148,8 +151,8 @@ func noKeyAddsAKeywordToAnUnsupportedFile(showsPanel: Bool) async throws {
         model.keywordError = nil
         change()
         await model.newestChange?.value
-        #expect(model.keywordError?.userMessage == cantGetKeywords)
-        #expect(model.spokenText?.text == cantGetKeywords)
+        #expect(model.keywordError?.userMessage.hasSuffix(" wasn't added. \(cantGetKeywords)") == true)
+        #expect(model.spokenText?.text == model.keywordError?.userMessage)
     }
     #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])
     #expect(try model.environment?.photoKeywords.all() == before)
@@ -237,6 +240,23 @@ func aFileThatTheWindowStillTakesForUnsupportedGetsTheKeyword(showsPanel: Bool) 
     #expect(try ids.map(model.savedKeywords) == [["Boats"], [], [], [], [], []])
     #expect(model.keywordNotice
         == "Added “Boats” to 1 photo or video. 5 files were left out, because chidori can't show them.")
+}
+
+/// The panel has read what they are by now, but the window still has the details of photos.
+@MainActor
+@Test func nothingIsAskedOnceThePanelKnowsThatNoFileCanGetAKeyword() async throws {
+    let names = (1...6).map { "\($0).jpg" }
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    model.showsRightPanel = true
+    model.selectAllItems(activating: nil)
+    for name in names { try model.save(name, as: .unsupported) }
+    await model.readMarks()
+    try #require(model.cannotGetKeywords)
+    await model.addKeywords("Boats")
+    #expect(model.keywordsToConfirm == nil)
+    #expect(model.keywordError?.userMessage == "“Boats” wasn't added. \(cantGetKeywords)")
 }
 
 /// Without a question, too, and whatever adds the keyword.

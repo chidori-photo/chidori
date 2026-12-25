@@ -341,7 +341,7 @@ extension AppModel {
             keywordField.selectText()
             return
         }
-        let photos = keywordEntry.isChoosing ? nil : takePhotosToKeyword(toAdd: true)
+        let photos = keywordEntry.isChoosing ? nil : takePhotosToKeyword()
         guard photos != nil || keywordEntry.isChoosing else {
             return
         }
@@ -363,9 +363,9 @@ extension AppModel {
 
     /// The photos that the user means now, or nil after saying why there are none, or that
     /// one change still locks the next. A key has no other sign that it did nothing.
-    ///
-    /// - Parameter isAdding: Whether they are to get a keyword, which not every file can.
-    func takePhotosToKeyword(toAdd isAdding: Bool) -> PhotosToKeyword? {
+    /// Whether they can get a keyword isn't asked here, because the window can be behind. The
+    /// catalog decides that when it saves the change.
+    func takePhotosToKeyword() -> PhotosToKeyword? {
         guard canChangePhotosOrSayWhy() else {
             return nil
         }
@@ -384,10 +384,6 @@ extension AppModel {
         }
         guard count <= Self.labelLimit else {
             setKeywordError(.tooManyItems(count))
-            return nil
-        }
-        guard !isAdding || !cannotGetKeywords else {
-            setKeywordError(.cantGetKeywords)
             return nil
         }
         return photosToKeyword
@@ -461,8 +457,7 @@ extension AppModel {
     /// Takes a keyword away from the photos that are selected now, or gives it to all of
     /// them if only some have it.
     func changeSelectedKeyword(_ edit: KeywordEdit) {
-        let isAdding = if case .add = edit { true } else { false }
-        if let photos = takePhotosToKeyword(toAdd: isAdding) {
+        if let photos = takePhotosToKeyword() {
             afterEarlierChanges { await $0.confirmOrChange(edit, of: photos) }
         }
     }
@@ -521,8 +516,11 @@ extension AppModel {
             if case .add = edit {
                 // Before the comparison below: other photos can be selected meanwhile.
                 change.leftOutCount = await photos.countOfThoseWithoutKeywords()
-                guard change.leftOutCount < photos.count else {
-                    failToMake(change, .cantGetKeywords)
+                // As far as the window knows, there is nothing to ask. It can be behind, so the
+                // catalog decides, and after a refusal the window reads the files again.
+                guard change.leftOutCount < photos.count,
+                      !cannotGetKeywords || photos.itemIDs != itemsForKeywords else {
+                    await make(change)
                     return
                 }
             }

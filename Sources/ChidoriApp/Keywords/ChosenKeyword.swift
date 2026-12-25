@@ -102,7 +102,7 @@ extension AppModel {
             setKeywordError(.noChosenKeyword)
             return
         }
-        guard let photos = takePhotosToKeyword(toAdd: true) else {
+        guard let photos = takePhotosToKeyword() else {
             return
         }
         // Whether it exists and all have it depends on the changes before.

@@ -331,8 +331,8 @@ extension AppModel {
     /// How many photos "all" means for the keywords, as far as it is known.
     var keywordPhotoCount: Int { shownKeywords?.total ?? itemsForKeywords.count }
 
-    /// Whether nothing that is selected can get keywords, as far as the window knows. The
-    /// catalog decides it again when it saves a change.
+    /// Whether nothing that is selected can get keywords, as far as the window knows. That only
+    /// turns buttons and the field off. A key asks the catalog, which can know better by then.
     var cannotGetKeywords: Bool {
         // Only the panel reads the keywords again after a refresh, so they count while it is there.
         if showsRightPanel, let shownKeywords, shownKeywords.entries != nil {
@@ -417,11 +417,13 @@ extension AppModel {
 
     /// Gives the keyboard to the field for adding keywords, and shows it if it is hidden.
     ///
-    /// If it is off, the keyboard stays where it is, because no key would do anything there.
+    /// If it is off, the keyboard stays where it is, because no key would do anything there. The
+    /// panel then reads the files again, and turns the field on if one can get keywords by now.
     func goToKeywordField() {
         keywordEntry.stopChoosing()
         guard !cannotGetKeywords else {
             openKeywording()
+            keywordRetries += 1
             announceKeywords(KeywordText.cantGetKeywords)
             return
         }
