@@ -3,7 +3,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
-import ChidoriServices
+@testable import ChidoriServices
 import ChidoriPersistence
 
 /// The most thumbnails one request may delete.
@@ -21,7 +21,8 @@ private struct CacheFixture {
     let cached: [ThumbnailRequest]
 
     /// Item 1 is the least recently used cached thumbnail.
-    init(cached count: Int, budget: ThumbnailCacheBudget, accessBatchSize: Int = 32) throws {
+    init(cached count: Int, budget: ThumbnailCacheBudget, accessBatchSize: Int = 32,
+         generator: TestGenerator = TestGenerator()) throws {
         let database = try ThumbnailCacheDatabase(path: ":memory:")
         var cached: [ThumbnailRequest] = []
         for itemID in 0..<count {
@@ -43,7 +44,7 @@ private struct CacheFixture {
         self.cached = cached
         index = ObservedCacheIndex(database)
         service = ThumbnailService(
-            generator: TestGenerator(),
+            generator: generator,
             fileStore: store,
             cacheIndex: index,
             clock: clock,
@@ -256,6 +257,165 @@ func newThumbnailLeavesRemovalsToTheRunningCleanup(limitChanges: Int) async thro
     #expect(await fixture.shownThumbnails([try fixture.newItem(0)]) == 1)
     #expect(store.removals == removedWhenRaised)
     #expect(await fixture.service.currentBudget == original)
+}
+
+// MARK: - Emptying the cache (#595)
+
+/// Whether every file has an entry and every entry a file.
+private func hasOnlyCountedFiles(_ fixture: CacheFixture) throws -> Bool {
+    Set(fixture.store.keys()) == Set(try fixture.index.oldestEntries(limit: .max).map(\.key))
+}
+
+@Test func emptyingTheCacheRemovesAllThumbnailsInSmallBatches() async throws {
+    let count = 3 * batchSize + 5
+    let fixture = try CacheFixture(cached: count, budget: try budget(high: 1_000_000, low: 750_000))
+    #expect(try await fixture.service.usedBytes() == Int64(count) * thumbnailBytes)
+
+    try await fixture.service.emptyCache()
+
+    #expect(fixture.store.keys().isEmpty)
+    #expect(try fixture.index.oldestEntries(limit: .max).isEmpty)
+    #expect(try await fixture.service.usedBytes() == 0)
+    #expect(fixture.index.batches.allSatisfy { $0 <= batchSize })
+    #expect(await !fixture.service.isRemovingThumbnails)
+    // They are made again when they are needed.
+    #expect(await fixture.shownThumbnails([fixture.cached[0]]) == 1)
+    #expect(fixture.store.keys().count == 1)
+}
+
+@Test func thumbnailsAreShownWhileTheCacheIsEmptied() async throws {
+    let fixture = try CacheFixture(
+        cached: 10 * batchSize, budget: try budget(high: 1_000_000, low: 750_000))
+    let newest = try #require(fixture.cached.last)
+    let store = fixture.store
+    let shown = fixture.duringCleanup { service in
+        let result = try? await service.requestThumbnail(for: newest)
+        return (cacheHit: result?.cacheHit == true, removals: store.removals,
+                isRemoving: service.isRemovingThumbnails)
+    }
+
+    try await fixture.service.emptyCache()
+
+    // Without batches, there was nothing to do in between.
+    try #require(store.removals > batchSize)
+    let first = try #require(await shown.first { _ in true })
+    #expect(first.cacheHit)
+    // Only the batch that was already running came first.
+    #expect(first.removals == 2 * batchSize)
+    #expect(first.isRemoving)
+    #expect(store.keys().isEmpty)
+}
+
+/// One thumbnail is saved between two batches, the other one after the last.
+@Test func aThumbnailMadeWhileTheCacheIsEmptiedIsCountedOrGone() async throws {
+    let gate = TestGate()
+    let fixture = try CacheFixture(
+        cached: 5 * batchSize, budget: try budget(high: 1_000_000, low: 750_000),
+        generator: TestGenerator { path, _ in
+            if path.hasSuffix("new-2.jpg") { gate.wait() }
+            return jpeg(tag: 1)
+        })
+    defer { gate.open() }
+    let (early, late) = (try fixture.newItem(1), try fixture.newItem(2))
+    let service = fixture.service
+    let lateRequest = Task { try await service.requestThumbnail(for: late) }
+    try await waitUntil { await service.waitingRequestCount == 1 }
+    let index = fixture.index
+    let earlyKey = try key(for: early)
+    let store = fixture.store
+    let made = fixture.duringCleanup { service in
+        _ = try? await service.requestThumbnail(for: early)
+        return store.contains(earlyKey)
+            == ((try? index.oldestEntries(limit: .max).contains { $0.key == earlyKey }) ?? false)
+    }
+
+    try await service.emptyCache()
+
+    try #require(store.removals > batchSize)
+    #expect(await made.first { _ in true } == true)
+    #expect(try hasOnlyCountedFiles(fixture))
+    gate.open()
+    _ = try await lateRequest.value
+    #expect(try hasOnlyCountedFiles(fixture))
+    #expect(store.contains(try key(for: late)))
+}
+
+@Test func anotherLimitDoesNotStopTheEmptying() async throws {
+    let original = try budget(high: 1_000_000, low: 750_000)
+    let higher = try budget(high: 2_000_000, low: 1_500_000)
+    let fixture = try CacheFixture(cached: 10 * batchSize, budget: original)
+    let changed = fixture.duringCleanup { service in
+        (try? service.updateBudget(higher)) != nil
+    }
+
+    try await fixture.service.emptyCache()
+
+    try #require(fixture.store.removals > batchSize)
+    #expect(await changed.first { _ in true } == true)
+    #expect(fixture.store.keys().isEmpty)
+    #expect(await fixture.service.currentBudget == higher)
+}
+
+@Test func aSecondCallWaitsForTheSameEmptying() async throws {
+    let fixture = try CacheFixture(
+        cached: 10 * batchSize, budget: try budget(high: 1_000_000, low: 750_000))
+    let store = fixture.store
+    let again = fixture.duringCleanup { service in
+        try? await service.emptyCache()
+        return store.keys().count
+    }
+    try await fixture.service.emptyCache()
+    try #require(store.removals > batchSize)
+    #expect(await again.first { _ in true } == 0)
+}
+
+@Test func emptyingThatIsCutShortLeavesACacheThatWorks() async throws {
+    let original = try budget(high: 1_000_000, low: 750_000)
+    let fixture = try CacheFixture(cached: 4 * batchSize, budget: original)
+    let index = fixture.index
+    fixture.store.onRemoval { removals in
+        if removals == batchSize { index.fail(.remove) }
+    }
+
+    await #expect(throws: ThumbnailCacheError.storageFailure) {
+        try await fixture.service.emptyCache()
+    }
+
+    index.fail()
+    #expect(await !fixture.service.isRemovingThumbnails)
+    #expect(try hasOnlyCountedFiles(fixture))
+    // As after a restart: another service on the same cache.
+    let reopened = ThumbnailService(
+        generator: TestGenerator(), fileStore: fixture.store, cacheIndex: index,
+        clock: fixture.clock, budget: original)
+    #expect(try await reopened.usedBytes() == Int64(3 * batchSize) * thumbnailBytes)
+    let left = try #require(fixture.cached.last)
+    #expect(try await reopened.requestThumbnail(for: left).cacheHit)
+    #expect(try await !reopened.requestThumbnail(for: fixture.cached[0]).cacheHit)
+    try await reopened.emptyCache()
+    #expect(fixture.store.keys().isEmpty)
+}
+
+/// Otherwise it would take up space that nobody knows of.
+@Test func aThumbnailThatCannotBeDeletedStaysCountedWhenTheCacheIsEmptied() async throws {
+    let fixture = try CacheFixture(cached: 3, budget: try budget(high: 1_000, low: 750))
+    let stuck = try key(for: fixture.cached[1])
+    fixture.store.makeUndeletable(stuck)
+    await #expect(throws: ThumbnailCacheError.storageFailure) {
+        try await fixture.service.emptyCache()
+    }
+    #expect(try fixture.index.entry(for: stuck) != nil)
+    #expect(try await fixture.service.usedBytes() >= thumbnailBytes)
+}
+
+@Test func theServiceTellsWhenALowerLimitIsReached() async throws {
+    let fixture = try CacheFixture(
+        cached: 10 * batchSize, budget: try budget(high: 1_000_000, low: 750_000))
+    let lower = try budget(high: 200 * thumbnailBytes, low: 80 * thumbnailBytes)
+    try await fixture.service.updateBudget(lower)
+    await fixture.service.waitUntilThumbnailsAreRemoved()
+    #expect(await !fixture.service.isRemovingThumbnails)
+    #expect(try await fixture.service.usedBytes() == lower.lowWaterBytes)
 }
 
 // MARK: - Failed cache updates (#134)

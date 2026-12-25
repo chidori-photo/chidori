@@ -38,7 +38,10 @@ struct ThumbnailCacheSettingsView: View {
                     .accessibilityLabel(error.userMessage)
             }
         }
+        .task(id: model.isCatalogOpen) { await model.refreshThumbnailSpace() }
     }
+
+    static func spaceText(used: Int64, limit: Int64, locale: Locale = .current) -> String { "" }
 
     static func label(for bytes: Int64) -> String {
         if bytes % ThumbnailCacheSettings.gigabyte == 0 {

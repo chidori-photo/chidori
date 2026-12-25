@@ -5,6 +5,7 @@ import ChidoriDomain
 enum ThumbnailCacheSettingsError: Error, Equatable, Sendable {
     case invalidCap(Int64)
     case updateFailed
+    case emptyingFailed
 
     var userMessage: String {
         switch self {
@@ -12,6 +13,8 @@ enum ThumbnailCacheSettingsError: Error, Equatable, Sendable {
             return "Choose a cache limit between 256 MB and 64 GB."
         case .updateFailed:
             return "Couldn't update the thumbnail cache limit. Check the local cache folder, then try again."
+        case .emptyingFailed:
+            return ""
         }
     }
 }
@@ -64,6 +67,8 @@ struct ThumbnailCacheSettings: Equatable, Sendable {
         } ?? defaultCapBytes
         return ThumbnailCacheSettings(validatedCapBytes: nearest)
     }
+
+    static func choices(with current: Int64) -> [Int64] { [] }
 
     func makeBudget() throws -> ThumbnailCacheBudget {
         try ThumbnailCacheBudget(
@@ -182,4 +187,19 @@ extension AppModel {
             }
         }
     }
+}
+
+/// How much space the thumbnails use, as far as the settings know.
+enum ThumbnailSpace: Equatable, Sendable {
+    case notRead
+    case used(Int64)
+    case removing
+    case unreadable
+}
+
+extension AppModel {
+    func refreshThumbnailSpace() async { thumbnailSpace = .unreadable }
+
+    @discardableResult
+    func emptyThumbnailCache() -> Task<Void, Never>? { nil }
 }

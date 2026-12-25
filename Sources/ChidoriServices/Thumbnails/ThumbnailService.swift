@@ -105,6 +105,14 @@ public actor ThumbnailService {
             : nil
     }
 
+    public func usedBytes() throws -> Int64 { -1 }
+
+    public var isRemovingThumbnails: Bool { false }
+
+    public func waitUntilThumbnailsAreRemoved() async {}
+
+    public func emptyCache() async throws {}
+
     /// Returns the thumbnail from the cache, or nil if it has to be made with
     /// `requestThumbnail`. Never waits for the NAS or for other thumbnails.
     public func cachedThumbnail(for item: MediaItem) throws -> ThumbnailResult? {

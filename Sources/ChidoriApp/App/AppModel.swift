@@ -162,6 +162,7 @@ public final class AppModel {
         didSet { placeChanges.notePhotos() }
     }
     var thumbnailCacheSettings: ThumbnailCacheSettings
+    var thumbnailSpace = ThumbnailSpace.notRead
     var thumbnailCacheSettingsError: ThumbnailCacheSettingsError? {
         didSet {
             if thumbnailCacheSettingsError != nil {

@@ -24,6 +24,7 @@ Feature: Recovering the thumbnail cache
     Then their thumbnails appear and are cached in a new index
     But if the new index gets damaged too, chidori doesn't replace it again until I reopen it
     And thumbnails still appear
+    And the settings say that the cache can't be used
 
   @filesystem @persistence @ui
   Scenario: The cache folder is deleted while chidori runs
@@ -52,7 +53,8 @@ Feature: Recovering the thumbnail cache
     When I open chidori
     Then my library opens and thumbnails appear, without a cache
     And nothing in the cache folder is deleted
-    And the settings say that thumbnails aren't kept, and what I can check
+    And the settings say so where the space for thumbnails is, and what I can check
+    And they offer neither the space used nor Empty Cache…
 
     Examples:
       | problem                                       |
