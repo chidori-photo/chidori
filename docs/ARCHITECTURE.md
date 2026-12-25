@@ -40,7 +40,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `CatalogWriter` | The single SQL writer; serializes catalog mutations | M1 |
 | `FileOperations` | Plan, journal, execute, commit moves and renames; undo is planning the inverse | v0.3 |
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
-| `ChangeChecks` | Remembers how the last check for changes ended and what an unfinished one has left, and decides which check is due (decision [0017](decisions/0017-folder-states-and-missing-files.md#when-checks-start-by-themselves)) | M1 |
+| `ChangeChecks` | Runs one check for changes at a time, which makes way for opened folders and index jobs and goes on afterwards. Remembers how the last one ended and what it has left, and decides which check is due (decision [0017](decisions/0017-folder-states-and-missing-files.md#when-checks-start-by-themselves)) | M1 |
 | `OrderingSessions` | The order of the open view if it is shuffled (decision [0019](decisions/0019-shuffle-strategies.md)) or sorted together with subfolders (decision [0022](decisions/0022-photos-in-subfolders.md)): starting, reshuffling, refreshing and canceling | M3 |
 | `UndoableChanges` | Changes the labels and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |

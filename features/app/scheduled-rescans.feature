@@ -95,7 +95,7 @@ Feature: Scheduled rescans
       | a new photo that can't be read                   |
       | a new folder that can't be read anymore          |
 
-  @services @ui
+  @services
   Scenario Outline: A check of new photos makes way like any other
     Given a check of new photos
     When <interruption>
@@ -120,7 +120,7 @@ Feature: Scheduled rescans
     Then one check starts
     And the next one starts a day later
 
-  @services @ui
+  @services
   Scenario: After Stop Checking, chidori leaves me alone for a day
     Given a check that started by itself
     When I choose Stop Checking
@@ -151,7 +151,7 @@ Feature: Scheduled rescans
     And the remaining files still have no fingerprint
     And the time of the scheduled rescan is saved for the volume
 
-  @ui
+  @services @ui
   Scenario: I can stop a scheduled rescan without marking folders stale
     Given two indexed folders with files lacking fingerprints
     When a scheduled rescan hashes the first folder and I stop it while it is hashing the second
@@ -179,20 +179,20 @@ Feature: Scheduled rescans
     Then the folder stays indexed
     And no time is saved for the scheduled rescan
 
-  @ui
+  @services @ui
   Scenario: Starting an index job during a scheduled rescan takes effect within one folder
     Given indexed folders with files lacking fingerprints and a folder that is not indexed
     When a scheduled rescan is hashing and I start indexing the unindexed folder
     Then the folder is indexed without waiting for the scheduled rescan to finish
 
-  @ui
+  @services @ui
   Scenario: Opening a folder during a scheduled rescan shows its changes within one folder
     Given indexed folders with files lacking fingerprints
     And another indexed folder got a new file outside chidori
     When a scheduled rescan is hashing and I open that folder
     Then the folder shows the new file without waiting for the scheduled rescan to finish
 
-  @ui
+  @services @ui
   Scenario Outline: A check that I interrupted goes on by itself
     Given indexed folders that are being checked for changes
     When I <interruption>
@@ -205,14 +205,14 @@ Feature: Scheduled rescans
       | open a folder        |
       | start an index job   |
 
-  @ui
+  @services
   Scenario: Clicking through folders neither restarts the check each time nor holds it up forever
     Given a check that waits because I opened a folder
     When I keep opening folders
     Then the check goes on once I pause
     And if I don't pause, it goes on after a while anyway
 
-  @ui
+  @services @ui
   Scenario: I can stop a check that waits to go on
     Given a check that waits because I opened a folder or an index job runs
     Then the status says that folders are being checked, or that this continues after indexing
@@ -220,13 +220,13 @@ Feature: Scheduled rescans
     Then the check doesn't go on
     And no time is saved for the scheduled rescan
 
-  @ui
+  @services @ui
   Scenario: A check that lost the volume while it waited ends
     Given a check that waits because I opened a folder
     When the volume becomes unavailable and the check goes on
     Then the check ends and says that the volume is unavailable
 
-  @ui
+  @services @ui
   Scenario: Moved photos that a check recognizes at its start are shown at once
     Given a moved photo that an earlier check didn't get to compare
     And I selected the photo in its new folder
@@ -234,7 +234,7 @@ Feature: Scheduled rescans
     Then the photo is still selected and has its earlier color label
     And I can label it while the check goes on
 
-  @ui
+  @services @ui
   Scenario: What a check found doesn't hold up the folder I open
     Given a check that has already found changes
     When I open a folder
@@ -260,13 +260,13 @@ Feature: Scheduled rescans
     When I start indexing, but something else starts first
     Then a message says that chidori is busy
 
-  @ui
+  @services @ui
   Scenario: Choosing folders to index doesn't interrupt the check
     Given indexed folders that are being checked for changes
     When I open the folder picker and cancel it
     Then the check was not interrupted
 
-  @ui
+  @services
   Scenario: Scheduled rescan checks folders that were checked longest ago first
     Given two indexed folders, one checked before the other
     When a scheduled rescan runs

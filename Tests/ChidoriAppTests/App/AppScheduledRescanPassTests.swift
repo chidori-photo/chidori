@@ -1,4 +1,5 @@
-// Covers scheduled rescan passes in features/app/scheduled-rescans.feature.
+// Covers what the window does with checks in features/app/scheduled-rescans.feature.
+// `RunningChangeChecksTests` has the rules for running one.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -187,78 +188,6 @@ private struct RescanLibrary {
 
 @MainActor
 @Test(.timeLimit(.minutes(5)))
-func stoppingScheduledRescanKeepsFoldersIndexedAndKeepsWhatWasHashed() async throws {
-    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [2])
-    let library = try await RescanLibrary(
-        listing: [
-            "Library/A": [rescanEntry("a.jpg")],
-            "Library/B": [rescanEntry("b1.jpg"), rescanEntry("b2.jpg")],
-        ],
-        indexed: ["Library/A", "Library/B"],
-        hasher: hasher
-    )
-    defer {
-        hasher.openAll()
-        library.remove()
-    }
-    let folderA = try library.folder("Library/A")
-    let folderB = try library.folder("Library/B")
-    try library.setChecked(folderA, at: 100)
-    try library.setChecked(folderB, at: 200)
-
-    let rescan = Task { await library.model.rescanIndexedFolders() }
-    await waitUntil { hasher.isBlocked(on: 2) }
-    #expect(hasher.isBlocked(on: 2))
-    rescan.cancel()
-    hasher.openAll()
-    _ = await rescan.value
-
-    // The photo being read is the last one, and the check doesn't count as done.
-    #expect(hasher.calledPaths == [library.absolute("Library/A/a.jpg"), library.absolute("Library/B/b1.jpg")])
-    #expect(try library.savedTime == nil)
-    #expect(try library.folder("Library/B").lastCheckedAt == 200)
-    #expect(try library.environment.catalogStore.folder(id: folderA.id)?.indexState == .indexed)
-    #expect(try library.environment.catalogStore.folder(id: folderB.id)?.indexState == .indexed)
-    let itemsA = try library.environment.catalogStore.mediaItems(inFolder: folderA.id)
-    #expect(itemsA.allSatisfy { $0.contentFingerprint != nil })
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func startingIndexJobDuringScheduledRescanIndexesFolderWithinOneFolder() async throws {
-    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1])
-    let library = try await RescanLibrary(
-        listing: [
-            "Library/A": [rescanEntry("a.jpg")],
-            "Library/C": [rescanEntry("c.jpg")],
-        ],
-        indexed: ["Library/A"],
-        hasher: hasher
-    )
-    defer {
-        hasher.openAll()
-        library.remove()
-    }
-    let folderA = try library.folder("Library/A")
-    try library.setChecked(folderA, at: 100)
-    let folderC = try library.addUnindexedFolder("Library/C")
-
-    let rescan = Task { await library.model.rescanIndexedFolders() }
-    await waitUntil { hasher.isBlocked(on: 1) }
-    #expect(hasher.isBlocked(on: 1))
-    await library.model.indexFolders([folderC.id])
-    await waitUntil {
-        (try? library.environment.catalogStore.folder(id: folderC.id)?.indexState) == .indexed
-    }
-    let stateC = try library.environment.catalogStore.folder(id: folderC.id)?.indexState
-    hasher.openAll()
-    rescan.cancel()
-    _ = await rescan.value
-    #expect(stateC == .indexed)
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)))
 func openingFolderDuringScheduledRescanShowsChangesWithinOneFolder() async throws {
     let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1, 3])
     let library = try await RescanLibrary(
@@ -295,33 +224,6 @@ func openingFolderDuringScheduledRescanShowsChangesWithinOneFolder() async throw
 
 @MainActor
 @Test(.timeLimit(.minutes(5)))
-func scheduledRescanChecksFoldersCheckedLongestAgoFirst() async throws {
-    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
-    let library = try await RescanLibrary(
-        listing: [
-            "Library/A": [rescanEntry("a.jpg")],
-            "Library/Z": [rescanEntry("z.jpg")],
-        ],
-        indexed: ["Library/A", "Library/Z"],
-        hasher: hasher
-    )
-    defer { library.remove() }
-    let folderA = try library.folder("Library/A")
-    let folderZ = try library.folder("Library/Z")
-    try library.setChecked(folderZ, at: 100)
-    try library.setChecked(folderA, at: 200)
-
-    #expect(await library.model.rescanIndexedFolders())
-    #expect(hasher.calledPaths == [
-        library.absolute("Library/Z/z.jpg"),
-        library.absolute("Library/A/a.jpg"),
-    ])
-    #expect(try library.folder("Library/Z").lastCheckedAt == 1_234)
-    #expect(try library.folder("Library/A").lastCheckedAt == 1_234)
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)))
 func userStopsScheduledRescanFromTheStatusBar() async throws {
     let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [2])
     let library = try await RescanLibrary(
@@ -347,6 +249,7 @@ func userStopsScheduledRescanFromTheStatusBar() async throws {
     let status = try #require(library.model.libraryStatus)
     #expect(status.controls.contains(.stopRescan))
     #expect(library.model.canPerform(.stopRescan))
+    #expect(library.model.isWorking)
     #expect(library.model.libraryMenu.joined().contains { $0.control == .stopRescan })
 
     library.model.perform(.stopRescan)
@@ -463,39 +366,6 @@ func aCheckGoesOnAfterAnIndexJob() async throws {
     #expect(try library.hashedFolders() == ["A", "B", "C"])
 }
 
-/// Every pause has a click in it. The check waits for the clicks to stop, but not
-/// forever.
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func aCheckWaitsForABurstOfClicksButNotForever() async throws {
-    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1])
-    let library = try await makeThreeFolders(hasher)
-    defer {
-        hasher.openAll()
-        library.remove()
-    }
-    let folders = try ["A", "B", "C"].map { try library.folder("Library/" + $0).id }
-    let check = Task { await library.model.rescanIndexedFolders() }
-    await waitUntil { hasher.isBlocked(on: 1) }
-    await library.model.selectFolder(folders[2])
-    hasher.openAll()
-
-    for number in 1...10 {
-        // The next pause starts only if the check didn't go on.
-        await waitUntil { library.pauses.startedCount == number || !library.model.isCheckingFolders }
-        #expect(hasher.calledPaths.count == 1)
-        await library.model.selectFolder(folders[number % 3])
-        library.pauses.endNext()
-    }
-    await waitUntil {
-        !library.model.isCheckingFolders || library.pauses.startedCount > 10
-    }
-    #expect(library.pauses.startedCount == 10)
-    #expect(try library.hashedFolders() == ["A", "B", "C"])
-    check.cancel()
-    _ = await check.value
-}
-
 @MainActor
 @Test(.timeLimit(.minutes(5)))
 func iCanStopACheckThatWaitsToGoOn() async throws {
@@ -518,6 +388,7 @@ func iCanStopACheckThatWaitsToGoOn() async throws {
     await waitUntil { library.pauses.startedCount == 1 }
 
     #expect(!model.isRescanning)
+    #expect(!model.isWorking)
     let status = try #require(model.libraryStatus)
     #expect(status.text.hasSuffix(", checking for changes"))
     #expect(status.controls.contains(.stopRescan))
@@ -599,44 +470,10 @@ func whatACheckFoundIsShownAfterTheOpenedFolder() async throws {
     #expect(!isShown("SUB"))
 
     // Stopping ends the check, but what it found is still shown.
-    await model.stopScheduledRescan()
+    await model.changeChecks?.stop()
     await waitUntil { !model.isCheckingFolders }
     #expect(await check.value)
     #expect(isShown("SUB"))
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func whatACheckFoundInTheOpenFolderIsShownWhileAnIndexJobRuns() async throws {
-    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [3])
-    let library = try await makeThreeFolders(hasher)
-    let gate = AppTestGate()
-    defer {
-        gate.open()
-        hasher.openAll()
-        library.remove()
-    }
-    let model = library.model
-    await model.selectFolder(try library.folder("Library/A").id)
-    library.setFiles(["a.jpg", "a2.jpg"], in: "Library/A")
-    let new = try library.addUnindexedFolder("Library/New")
-    let newPath = library.absolute("Library/New")
-    library.fileSystem.setBeforeListing { if $0 == newPath { gate.blockUntilOpen() } }
-    let check = Task { await model.rescanIndexedFolders() }
-    await waitUntil { hasher.isBlocked(on: 3) }
-
-    let indexing = Task { await model.indexFolders([new.id]) }
-    await waitUntil { library.pauses.startedCount == 1 && model.isIndexing }
-    #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg"])
-    library.pauses.endNext()
-    await waitUntil { library.pauses.startedCount == 2 }
-    await waitUntil { model.folderContents?.items.map(\.displayName) == ["a.jpg", "a2.jpg"] }
-    #expect(model.isIndexing)
-
-    gate.open()
-    await indexing.value
-    check.cancel()
-    _ = await check.value
 }
 
 @MainActor
@@ -658,22 +495,8 @@ func aCheckThatFindsNothingReloadsNeitherTheGridNorTheFolderList() async throws 
 
 // MARK: - Looking again after the check made way
 
-/// Lets the model believe that a check is running, which ends when the test opens
-/// the returned gate. So the test can change things while the user's action waits.
-@MainActor
-private func startSlowRescan(in model: AppModel) -> AppTestGate {
-    let gate = AppTestGate()
-    model.isRescanning = true
-    model.isScheduledRescanning = true
-    model.scheduledRescanTask = Task {
-        await gate.wait()
-        model.isRescanning = false
-        model.isScheduledRescanning = false
-        model.scheduledRescanTask = nil
-        return (ScheduledRescan(), nil)
-    }
-    return gate
-}
+// Making way always takes a moment, also without a check. `Task.immediate` runs an
+// action up to there and returns, so the test can change things while it waits.
 
 @MainActor
 @Test(.timeLimit(.minutes(5)))
@@ -682,15 +505,15 @@ func onlyTheFolderOpenedLastIsRescannedAfterTheCheckMadeWay() async throws {
     let library = try await makeThreeFolders(hasher)
     defer { library.remove() }
     let model = library.model
-    let gate = startSlowRescan(in: model)
     let first = try library.folder("Library/A").id
     let last = try library.folder("Library/B").id
+    await model.selectFolder(first)
+    library.fileSystem.resetCalls()
 
-    let openingFirst = Task { await model.selectFolder(first) }
-    await waitUntil { model.makeWayRequests == 1 }
-    let openingLast = Task { await model.selectFolder(last) }
-    await waitUntil { model.makeWayRequests == 2 }
-    gate.open()
+    let openingFirst = Task.immediate {
+        await model.rescanFolderOnOpen(first, using: library.environment)
+    }
+    let openingLast = Task.immediate { await model.selectFolder(last) }
     await openingFirst.value
     await openingLast.value
 
@@ -703,13 +526,15 @@ func openedFolderIsNotRescannedIfIndexingStartedMeanwhile() async throws {
     let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
     let library = try await makeThreeFolders(hasher)
     defer { library.remove() }
-    let gate = startSlowRescan(in: library.model)
+    let model = library.model
     let folder = try library.folder("Library/A").id
+    await model.selectFolder(folder)
+    library.fileSystem.resetCalls()
 
-    let opening = Task { await library.model.selectFolder(folder) }
-    await waitUntil { library.model.makeWayRequests == 1 }
-    library.model.isIndexing = true
-    gate.open()
+    let opening = Task.immediate {
+        await model.rescanFolderOnOpen(folder, using: library.environment)
+    }
+    model.isIndexing = true
     await opening.value
 
     #expect(library.fileSystem.listedPaths.isEmpty)
@@ -726,24 +551,45 @@ func indexActionThatCameTooLateSaysWhy(isAbandoning: Bool) async throws {
     if isAbandoning {
         _ = try library.environment.chooseIndexScope.execute(.folders([folder]))
     }
-    let gate = startSlowRescan(in: model)
 
-    let action = Task {
+    let action = Task.immediate {
         if isAbandoning {
             await model.abandonIndexing()
         } else {
             await model.indexFolders([folder], again: true)
         }
     }
-    await waitUntil { model.makeWayRequests == 1 }
     // Something else started first.
     model.isAddingRootFolder = true
-    gate.open()
     await action.value
 
     #expect(model.indexingError == .busy)
     #expect(try library.environment.catalogStore.activeIndexJob() == nil || isAbandoning)
     #expect(try library.environment.catalogStore.activeIndexJob() != nil || !isAbandoning)
+}
+
+/// Otherwise it could read the catalog while the job is deleted.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func aCheckMakesWayWhenIAbandonAJob() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1])
+    let library = try await makeThreeFolders(hasher)
+    defer {
+        hasher.openAll()
+        library.remove()
+    }
+    let folder = try library.folder("Library/C").id
+    _ = try library.environment.chooseIndexScope.execute(.folders([folder]))
+    let check = Task { await library.model.rescanIndexedFolders() }
+    await waitUntil { hasher.isBlocked(on: 1) }
+
+    await library.model.abandonIndexing()
+    await waitUntil { library.pauses.startedCount == 1 || !library.model.isCheckingFolders }
+    #expect(library.pauses.startedCount == 1)
+    #expect(try library.environment.catalogStore.activeIndexJob() == nil)
+    hasher.openAll()
+    library.pauses.endNext()
+    #expect(await check.value)
 }
 
 @MainActor
@@ -766,45 +612,75 @@ func aCheckGoesOnWhileIChooseFolders() async throws {
     #expect(library.pauses.startedCount == 0)
 }
 
-/// Otherwise an index job or a folder that is opened could start in between, and
-/// the check would take over from it.
+/// While chidori looks for the root folder, before the picker opens.
 @MainActor
 @Test(.timeLimit(.minutes(5)))
-func aCheckStartsAtOnce() async throws {
-    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
+func aCheckThatWaitsDoesNotGoOnWhileIChooseFolders() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1])
     let library = try await makeThreeFolders(hasher)
-    defer { library.remove() }
+    let gate = AppTestGate()
+    defer {
+        gate.open()
+        hasher.openAll()
+        library.remove()
+    }
+    let model = library.model
+    let check = Task { await model.rescanIndexedFolders() }
+    await waitUntil { hasher.isBlocked(on: 1) }
+    await model.selectFolder(try library.folder("Library/C").id)
+    hasher.openAll()
+    await waitUntil { library.pauses.startedCount == 1 }
 
-    let check = Task.immediate { await library.model.rescanIndexedFolders() }
-    #expect(library.model.isScheduledRescanning)
+    library.mountResolver.setBeforeLookup { gate.blockUntilOpen() }
+    let choosing = Task.immediate { await model.chooseFoldersToIndex() }
+    #expect(model.isChoosingIndexFolders)
+    for number in 1...3 {
+        await waitUntil { library.pauses.startedCount == number || model.isScheduledRescanning }
+        library.pauses.endNext()
+    }
+    await waitUntil { library.pauses.startedCount == 4 || model.isScheduledRescanning }
+    #expect(!model.isScheduledRescanning)
+
+    library.mountResolver.setBeforeLookup(nil)
+    gate.open()
+    await choosing.value
+    library.pauses.endNext()
     #expect(await check.value)
 }
 
-/// Both would use the catalog at once, and the check would cut the other off.
+/// chidori found a new folder inside a chosen one. The check looks for those itself
+/// once it is done.
 @MainActor
 @Test(.timeLimit(.minutes(5)))
-func aCheckDoesNotStartWhileAnOpenedFolderIsBeingChecked() async throws {
-    let library = try await makeThreeFolders(
-        BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
-    )
-    defer { library.remove() }
+func anIndexJobThatStartsByItselfWaitsForTheCheck() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1])
+    let library = try await makeThreeFolders(hasher)
+    defer {
+        hasher.openAll()
+        library.remove()
+    }
     let model = library.model
-    let gate = AppTestGate()
-    defer { gate.open() }
-    let folderPath = library.absolute("Library/C")
-    library.fileSystem.setListing([rescanEntry("c.jpg"), rescanEntry("new.jpg")], at: folderPath)
-    library.fileSystem.setBeforeListing { if $0 == folderPath { gate.blockUntilOpen() } }
-    let folder = try library.folder("Library/C").id
-    let opening = Task { await model.selectFolder(folder) }
-    await waitUntil { model.isRescanning }
+    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
+    let parent = try library.folder("Library/A")
+    _ = try writer.upsertFolder(
+        volumeID: parent.volumeID, parentID: parent.id,
+        path: try RelativePath("Library/A/New"), indexState: .notIndexed
+    )
+    library.fileSystem.setListing(
+        [rescanEntry("a.jpg"), FileEntry(name: "New", kind: .directory)], at: library.absolute("Library/A")
+    )
+    library.setFiles([], in: "Library/A/New")
+    let check = Task { await model.rescanIndexedFolders() }
+    await waitUntil { hasher.isBlocked(on: 1) }
 
-    #expect(await !model.rescanIndexedFolders())
-    #expect(!model.isCheckingFolders)
-    #expect(model.isRescanning)
-
-    gate.open()
-    await opening.value
-    #expect(model.folderContents?.items.map(\.displayName).contains("new.jpg") == true)
+    await model.indexNewChosenFolders(using: library.environment)
+    // The job asks before this does.
+    await model.changeChecks?.during(.choosingFolders) {}
+    #expect(!model.isIndexing)
+    hasher.openAll()
+    #expect(await check.value)
+    #expect(library.pauses.startedCount == 0)
+    await waitUntil { (try? library.folder("Library/A/New").indexState) == .indexed }
 }
 
 /// The new item is selected while the check finds out that it is a moved photo.

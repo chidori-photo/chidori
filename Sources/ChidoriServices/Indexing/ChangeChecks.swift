@@ -1,31 +1,83 @@
 import ChidoriDomain
+import Synchronization
 
-/// Knows how the last check for changes ended, and which one is due (decision 0017).
+/// Runs the checks for changes and knows which one is due (decision 0017).
 ///
 /// The rules about this are here, in an actor, and not in the app model. So nobody
 /// else has to remember how a check ended, reading the catalog never blocks the
 /// window, and tests can check the rules without one.
 ///
+/// There is never more than one check, and never one next to an index job or the
+/// rescan of a folder that the user opened. So whoever does such work says so with
+/// `during`. A check that is running then makes way: its rescan ends early, and what
+/// is left of it goes on once the work is done.
+///
+/// An actor runs one piece of code at a time, but only between `await`s. Whatever
+/// must not come in between, such as looking for other work and starting a rescan,
+/// has none inside.
+///
 /// It lives as long as chidori is open. What it remembers isn't saved, because the
 /// catalog has the time of the last scheduled rescan. After a restart, a check that
 /// was cut short or given up is due again if that time says so.
 ///
-/// `AppModel` still runs the checks, and tells how each one ended (#490).
+/// `AppModel` still asks from time to time whether a check is due (#490).
 public actor ChangeChecks {
+    /// What a check never runs next to.
+    public enum Work: Sendable {
+        /// The rescan of a folder that the user opened. What a check has found is shown
+        /// only after it, because it is what the user waits for.
+        case openedFolder
+        /// Index work that the user asked for.
+        case usersIndexJob
+        /// An index job that starts by itself. It isn't worth interrupting a check.
+        case automaticIndexJob
+        /// The user chooses folders to index. A check that is running goes on, because
+        /// they may cancel.
+        case choosingFolders
+    }
+
+    public enum Status: Sendable {
+        case idle
+        /// A check has made way, starts or ends, but doesn't rescan anything now.
+        case waiting
+        case running
+    }
+
     /// How a check ended.
     public enum End: Sendable {
         /// It checked all of its folders, or reached the hashing limit.
-        case gotThrough(ScheduledRescan)
-        /// The NAS went away before that.
-        case lostVolume(ScheduledRescan)
-        /// The user stopped it, or it failed in a way that trying again soon
-        /// wouldn't help.
-        case givenUp
+        case gotThrough
+        /// The user stopped it, or its caller was canceled, for example by quitting.
+        case stopped
+        /// The NAS went away.
+        case lostVolume(any Error)
+        /// It failed in a way that trying again soon wouldn't help.
+        case failed(any Error)
     }
 
+    /// What a check tells while it runs. The check waits until each one was handled.
+    public enum Event: Sendable {
+        /// Comes before all others.
+        case started(isAutomatic: Bool)
+        /// `status` may have changed. That can also come with any other event.
+        case statusChanged
+        /// Something to show. It can come several times. After a failure, what wasn't
+        /// told yet is left out, because everything has to be read again then.
+        case found(ScheduledRescan.Changes)
+        case ended(End)
+    }
+
+    /// How long a check that made way waits at least.
+    public static let pauseLength = Duration.seconds(2)
+    /// How many pauses it waits for the user to stop opening folders.
+    static let maxPausesForClicks = 10
+
     private let store: any CatalogStore
+    private let indexer: CatalogIndexer
     private let clock: any CatalogClock
     private let hashingLimit: Int
+    private let pauseBeforeContinuing: @Sendable () async throws -> Void
+    private let report: @Sendable (Event) async -> Void
 
     /// How the last check of all folders ended. One for new photos counts only if it
     /// was given up.
@@ -34,28 +86,258 @@ public actor ChangeChecks {
     /// The next one goes on from there, unless everything is tried again anyway.
     private var unfinished: ScheduledRescan?
 
-    /// `hashingLimit` is how many files one check may hash.
-    public init(
-        store: any CatalogStore,
-        clock: any CatalogClock,
-        hashingLimit: Int = ScheduledRescan.defaultHashingLimit
-    ) {
-        self.store = store
-        self.clock = clock
-        self.hashingLimit = hashingLimit
+    /// The whole check, from its start until it has ended for good. Canceling it ends it.
+    ///
+    /// `didSet` runs after every change.
+    private var check: Task<End, Never>? {
+        didSet { updateStatus() }
+    }
+    /// The rescan that is running for it now. Canceling only this one makes way.
+    private var part: Task<(ScheduledRescan, (any Error)?), Never>? {
+        didSet { updateStatus() }
+    }
+    /// Whether the user stopped the check that is still ending.
+    private var isStopped = false
+    /// The work that is going on, or that a check is making way for.
+    private var ongoingWork: [Work] = []
+    /// How often a check had to make way, or would have had to.
+    private var makeWayRequests = 0
+
+    /// Behind a lock, so that `status` can be read at once.
+    private nonisolated let storedStatus = Mutex(Status.idle)
+
+    /// What the check is doing now.
+    ///
+    /// Events don't have it as a value. The last event of one check and the first of the
+    /// next can arrive in any order, and an old value would then replace a newer one.
+    public nonisolated var status: Status {
+        storedStatus.withLock { $0 }
     }
 
-    /// Remembers what the catalog doesn't know about the end of a check.
-    public func recordEnd(_ end: End) {
-        switch end {
-        case .gotThrough(let rescan):
-            recordEnd(of: rescan, isCutShort: rescan.hasReachedLimit)
-        case .lostVolume(let rescan):
-            recordEnd(of: rescan, isCutShort: true)
-        case .givenUp:
-            lastEnd = .givenUp(at: clock.nowMilliseconds())
+    /// `hashingLimit` is how many files one check may hash. `pauseBeforeContinuing`
+    /// waits for `pauseLength`, and throws if its task is canceled.
+    public init(
+        store: any CatalogStore,
+        indexer: CatalogIndexer,
+        clock: any CatalogClock,
+        hashingLimit: Int = ScheduledRescan.defaultHashingLimit,
+        pauseBeforeContinuing: @escaping @Sendable () async throws -> Void,
+        report: @escaping @Sendable (Event) async -> Void
+    ) {
+        self.store = store
+        self.indexer = indexer
+        self.clock = clock
+        self.hashingLimit = hashingLimit
+        self.pauseBeforeContinuing = pauseBeforeContinuing
+        self.report = report
+    }
+
+    private func updateStatus() {
+        let status: Status = part != nil ? .running : check != nil ? .waiting : .idle
+        storedStatus.withLock { $0 = status }
+    }
+
+    // MARK: - Running a check
+
+    /// Runs one check to its end, however often it has to make way. Canceling the
+    /// caller ends it too.
+    ///
+    /// Returns nil without doing anything if there is a check already, or other work.
+    /// `isAutomatic` says whether it starts by itself, and is only passed on.
+    public func run(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End? {
+        guard check == nil, ongoingWork.isEmpty else {
+            return nil
+        }
+        // A task of its own, so that `stop` can cancel it whoever started it.
+        let task = Task { await runToEnd(rescan, isAutomatic: isAutomatic) }
+        check = task
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
         }
     }
+
+    /// Stop Checking: ends the check, also while it waits to go on, and returns then.
+    /// The next one is due after a day, or once chidori is reopened.
+    public func stop() async {
+        guard let check else {
+            return
+        }
+        isStopped = true
+        check.cancel()
+        _ = await check.value
+    }
+
+    private func runToEnd(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End {
+        var rescan = rescan
+        var end = End.stopped
+        await report(.started(isAutomatic: isAutomatic))
+        // Other work may have started while the event was handled.
+        var canRun = ongoingWork.isEmpty
+        if !canRun {
+            canRun = await waitToContinue(&rescan)
+        }
+        parts: while canRun {
+            do {
+                try await runPart(of: &rescan)
+                recordEnd(of: rescan, isCutShort: rescan.hasReachedLimit)
+                end = .gotThrough
+                break parts
+            } catch is CancellationError {
+                // It made way or was stopped, which `waitToContinue` tells apart.
+                canRun = await waitToContinue(&rescan)
+            } catch {
+                switch error {
+                case IndexingError.volumeUnavailable, IndexingError.volumeDisconnected:
+                    recordEnd(of: rescan, isCutShort: true)
+                    end = .lostVolume(error)
+                default:
+                    giveUp()
+                    end = .failed(error)
+                }
+                break parts
+            }
+        }
+        await report(.ended(end))
+        switch end {
+        case .gotThrough, .stopped: await report(.found(rescan.takeChanges()))
+        case .lostVolume, .failed: break
+        }
+        // The user may have stopped it when it was nearly over.
+        if isStopped {
+            isStopped = false
+            giveUp()
+            end = .stopped
+        }
+        check = nil
+        await report(.statusChanged)
+        return end
+    }
+
+    /// Runs `rescan`, or what is left of it, in a task that `begin` can cancel.
+    ///
+    /// What matching finds at its start is told at once: until it is shown, a label for
+    /// a moved photo is refused, and the rest can take hours.
+    private func runPart(of rescan: inout ScheduledRescan) async throws {
+        // A task can't change a local variable of its creator, so it works on a
+        // copy and returns it.
+        let task = Task { [rescan] in
+            var rescan = rescan
+            var failure: (any Error)?
+            await report(.statusChanged)
+            do {
+                try await indexer.matchLeftovers(&rescan)
+                let matched = rescan.takeChanges()
+                if !matched.isEmpty {
+                    // Neither the check nor a folder the user opens waits until it is shown.
+                    Task { await report(.found(matched)) }
+                }
+                try await indexer.rescanScheduledFolders(&rescan)
+            } catch {
+                failure = error
+            }
+            // Here and not below, because `begin` may continue first.
+            part = nil
+            return (rescan, failure)
+        }
+        part = task
+        let (result, failure) = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        rescan = result
+        if let failure {
+            throw failure
+        }
+    }
+
+    /// Waits until a check that made way may go on, and meanwhile tells what it has
+    /// found. Returns false if the check was stopped.
+    ///
+    /// It waits until no other work goes on. While the user opens one folder after the
+    /// other, it also waits for a pause between them, so that not every click has to
+    /// interrupt it again. After `maxPausesForClicks` it goes on anyway, so clicking
+    /// can't hold it up forever.
+    ///
+    /// Nothing comes between its last look at other work and the caller, which starts
+    /// the rescan without another `await`.
+    private func waitToContinue(_ rescan: inout ScheduledRescan) async -> Bool {
+        await report(.statusChanged)
+        var pauses = 0
+        var requests: Int
+        repeat {
+            requests = makeWayRequests
+            do {
+                try await pauseBeforeContinuing()
+            } catch {
+                return false
+            }
+            pauses += 1
+            if !ongoingWork.contains(.openedFolder), !rescan.changes.isEmpty {
+                await report(.found(rescan.takeChanges()))
+            }
+        } while !ongoingWork.isEmpty
+            || (requests != makeWayRequests && pauses < Self.maxPausesForClicks)
+        return !Task.isCancelled
+    }
+
+    // MARK: - Making way
+
+    /// Does `work` while no check runs, and returns what it returned. A check that
+    /// exists goes on later by itself. Hashes that were already made are kept, and no
+    /// folder changes its state.
+    ///
+    /// `work` starts once a running check has made way. Everything may have changed
+    /// meanwhile, so it must look again at what the caller checked before.
+    ///
+    /// Only an automatic index job is refused while a check is running: then `work`
+    /// doesn't start, and this returns nil.
+    ///
+    /// `isolation` is filled in by the compiler. It lets `work` run where the caller
+    /// does, such as on the main actor, and not in this actor.
+    @discardableResult
+    public func during<Value>(
+        _ kind: Work,
+        isolation: isolated (any Actor)? = #isolation,
+        _ work: () async -> Value
+    ) async -> Value? {
+        guard await begin(kind) else {
+            return nil
+        }
+        let value = await work()
+        await end(kind)
+        return value
+    }
+
+    /// Returns false if the work must not start. Otherwise no check starts or goes on
+    /// until `end` is called, already while a running one still makes way.
+    private func begin(_ work: Work) async -> Bool {
+        if work == .automaticIndexJob, part != nil {
+            return false
+        }
+        ongoingWork.append(work)
+        switch work {
+        case .openedFolder, .usersIndexJob:
+            makeWayRequests += 1
+            if let part {
+                part.cancel()
+                _ = await part.value
+            }
+        case .automaticIndexJob, .choosingFolders:
+            break
+        }
+        return true
+    }
+
+    private func end(_ work: Work) {
+        if let index = ongoingWork.firstIndex(of: work) {
+            ongoingWork.remove(at: index)
+        }
+    }
+
+    // MARK: - Which check is due
 
     /// A check for new photos says nothing about when all folders are due.
     private func recordEnd(of rescan: ScheduledRescan, isCutShort: Bool) {
@@ -63,6 +345,10 @@ public actor ChangeChecks {
         if !rescan.isOnlyForNewPhotos {
             lastEnd = isCutShort ? .cutShort : .finished
         }
+    }
+
+    private func giveUp() {
+        lastEnd = .givenUp(at: clock.nowMilliseconds())
     }
 
     /// The check that is due now, or nil if none is: one of all folders, or only of
