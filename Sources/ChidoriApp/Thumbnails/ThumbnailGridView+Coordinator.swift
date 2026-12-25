@@ -139,7 +139,12 @@ extension ThumbnailGridView {
                 self.selection = selection
                 collectionView.reloadData()
                 resolveSelectionIndex()
-                go(to: PlaceAfterChange.place(after: change, from: before, to: placeNow), showingWhole: sideChanged)
+                let place = PlaceAfterChange.place(after: change, from: before, to: placeNow)
+                if place == .stay {
+                    stayAsFarAsPossible()
+                } else {
+                    go(to: place, showingWhole: sideChanged)
+                }
                 attemptPendingScrollRestore()
                 // The photos on screen can be others now, without any scrolling.
                 noteScrollAnchor(isScrolled: false)
@@ -181,7 +186,7 @@ extension ThumbnailGridView {
         /// the visible anchor and scroll restores retry once geometry exists.
         func observeScroll(in scrollView: NSScrollView) {
             self.scrollView = scrollView
-            (scrollView.contentView as? ThumbnailClipView)?.limits = { [weak self] in self?.gridLimits }
+            (scrollView.contentView as? ThumbnailClipView)?.limits = { [weak self] in self?.gridLimits(height: $0) }
             scrollView.contentView.postsBoundsChangedNotifications = true
             scrollView.postsFrameChangedNotifications = true
             NotificationCenter.default.addObserver(
@@ -270,11 +275,16 @@ extension ThumbnailGridView {
 
         /// How far the grid may be scrolled now.
         private var gridLimits: ScrollLimits? {
+            scrollView.flatMap { gridLimits(height: $0.contentView.bounds.height) }
+        }
+
+        /// The same if the grid has another height, with what is covered.
+        private func gridLimits(height: CGFloat) -> ScrollLimits? {
             guard layout == .grid, let scrollView, let collectionView else {
                 return nil
             }
             let insets = scrollView.contentInsets
-            let now = ScrollLimits.Room(covered: insets.top, length: scrollView.contentView.bounds.height)
+            let now = ScrollLimits.Room(covered: insets.top, length: height)
             let before = barsAtOtherPlace ?? barsAtPlace
             return ScrollLimits(
                 contentLength: Self.contentSize(of: collectionView).height,
@@ -402,6 +412,9 @@ extension ThumbnailGridView {
             switch place {
             case .stay:
                 break
+            case .start:
+                collectionView.layoutSubtreeIfNeeded()
+                goToStart(scrollView)
             case let .keep(index, distance) where isHorizontal:
                 collectionView.layoutSubtreeIfNeeded()
                 keepInFilmstrip(index, at: distance, showingWhole: showingWhole, collectionView, scrollView)
@@ -417,6 +430,44 @@ extension ThumbnailGridView {
                 // Always the active photo. A view without a size remembers to show it.
                 revealSelection(in: collectionView)
             }
+        }
+
+        /// Leaves the grid where it is after its photos changed, or brings it to its start or
+        /// end if too few are left. AppKit alone would take that for photos that bounce, and
+        /// leave a space there that belonged to others.
+        private func stayAsFarAsPossible() {
+            guard layout == .grid, !hasPendingScrollRestore, let scrollView, let collectionView,
+                  scrollView.contentView.bounds.height > 0 else {
+                return
+            }
+            let clip = scrollView.contentView
+            let origin = clip.bounds.origin
+            // What AppKit scrolls on the way isn't the user's doing.
+            isApplyingScrollRestore = true
+            defer { isApplyingScrollRestore = false }
+            collectionView.layoutSubtreeIfNeeded()
+            let y = gridLimits?.nearest(to: origin.y) ?? origin.y
+            if clip.bounds.minY != y {
+                clip.scroll(to: NSPoint(x: origin.x, y: y))
+                scrollView.reflectScrolledClipView(clip)
+            }
+        }
+
+        /// Shows the first photo directly below the bars, or at the left edge of the filmstrip.
+        /// That is the user's place then, although they didn't scroll.
+        private func goToStart(_ scrollView: NSScrollView) {
+            // What AppKit scrolls on the way isn't the user's doing.
+            isApplyingScrollRestore = true
+            defer { isApplyingScrollRestore = false }
+            if layout == .grid {
+                model.barsAtGridAnchor = bars
+                barsAtOtherPlace = nil
+            }
+            let clip = scrollView.contentView
+            let insets = scrollView.contentInsets
+            clip.scroll(to: isHorizontal
+                ? NSPoint(x: -insets.left, y: clip.bounds.minY) : NSPoint(x: clip.bounds.minX, y: -insets.top))
+            scrollView.reflectScrolledClipView(clip)
         }
 
         /// Puts a photo where it was, this far below the bars when they covered so much. It was
@@ -464,15 +515,14 @@ extension ThumbnailGridView {
             scrollView.reflectScrolledClipView(clip)
         }
 
-        /// Whether nothing comes before what is in view. The start isn't at zero where a
-        /// toolbar covers the photos. Scrolling can end a fraction of a point beside it.
+        /// Whether the user is at the start. That isn't at zero where a toolbar covers the
+        /// photos. Scrolling can end a fraction of a point beside it.
         private var isAtStart: Bool {
             guard let scrollView else {
                 return false
             }
             let origin = scrollView.contentView.bounds.origin
-            let insets = scrollView.contentInsets
-            return isHorizontal ? origin.x <= 0.5 - insets.left : origin.y <= 0.5 - insets.top
+            return gridLimits?.isAtStart(origin.y) ?? (origin.x <= 0.5 - scrollView.contentInsets.left)
         }
 
         private func filmstripPhotosInView() -> [PlaceAfterChange.Before.Photo] {

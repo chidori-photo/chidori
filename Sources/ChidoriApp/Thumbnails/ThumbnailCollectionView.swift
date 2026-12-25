@@ -102,16 +102,36 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
 /// bars that are left allow: at the start, once a message is gone, and in a folder with few
 /// photos also when one comes.
 final class ThumbnailClipView: NSClipView {
-    /// How far the grid may be scrolled now. Nil in the filmstrip, which nothing covers.
-    var limits: (() -> ScrollLimits?)?
+    /// How far the grid may be scrolled if this view has the given height. Nil in the
+    /// filmstrip, which nothing covers.
+    var limits: ((_ height: CGFloat) -> ScrollLimits?)?
 
+    /// The limits while the photos are where a bar has left a space, or beyond it. Everywhere
+    /// else, macOS comes to the same result by itself.
+    private func limitsInSpace(height: CGFloat) -> ScrollLimits? {
+        limits?(height).flatMap { $0.range(from: bounds.minY) == $0.normal ? nil : $0 }
+    }
+
+    /// - Parameter proposedBounds: Also with another size, which the view is about to have.
     override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
         var allowed = super.constrainBoundsRect(proposedBounds)
-        // Within the normal limits, macOS comes to the same result by itself.
-        if let limits = limits?(), limits.isHeld(at: bounds.minY) {
+        if let limits = limitsInSpace(height: proposedBounds.height) {
             allowed.origin.y = limits.nearest(to: proposedBounds.minY, from: bounds.minY)
         }
         return allowed
+    }
+
+    /// Where the content is. With a trackpad, macOS lets the photos bounce back to its edges
+    /// and doesn't ask `constrainBoundsRect` about them, so the space belongs to it.
+    override var documentRect: NSRect {
+        var content = super.documentRect
+        if let limits = limitsInSpace(height: bounds.height) {
+            let range = limits.range(from: bounds.minY)
+            let end = max(content.maxY, range.upperBound + bounds.height - contentInsets.bottom)
+            content.origin.y = min(content.minY, range.lowerBound + contentInsets.top)
+            content.size.height = end - content.minY
+        }
+        return content
     }
 }
 

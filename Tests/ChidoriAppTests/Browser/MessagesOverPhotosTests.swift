@@ -536,6 +536,11 @@ extension WindowTests {
         BarChange.filterRow.apply(to: app.model)
         await app.settle()
         let last = try app.cellFrame(ofItem: 199)
+        // What macOS asks before the grid gets its new height.
+        let clip = try app.gridClip()
+        var taller = clip.bounds
+        taller.size.height += 5
+        #expect(clip.constrainBoundsRect(taller).minY == clip.bounds.minY - 5)
         var size = HostedApp.smallest
         for _ in 1...4 {
             size.height += 5

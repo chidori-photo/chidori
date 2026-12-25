@@ -25,7 +25,7 @@ chidori's visual world is the category standard chosen through the standing exit
 - Keyboard-first labeling with visible focus and honest NAS and coverage status
 
 ### Named Rules
-**The Still Photos Rule.** Photos move only when the user moves them. A message or the filter row that comes, goes or changes its height covers photos in the grid instead of pushing them away. What it leaves behind stays empty until the user scrolls, also after a refresh or Loupe view. Only if too few photos are left to stay in their place do they move, to the start or the end of the grid.
+**The Still Photos Rule.** Photos move only when the user moves them. A message or the filter row that comes, goes or changes its height covers photos in the grid instead of pushing them away. What it leaves behind stays empty until the user scrolls, also after a refresh or Loupe view. Only if too few photos are left to stay in their place do they move, to the start or the end of the grid. At the start of a folder, new photos that come first are shown, directly below the messages and the filter row.
 
 **The Short Motion Rule.** Motion takes at most 200 ms and slows toward its end; only a fading highlight may take longer. Leaving is faster than arriving. It never delays input: the next key or click ends it.
 
