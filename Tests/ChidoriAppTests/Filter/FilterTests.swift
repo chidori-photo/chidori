@@ -295,6 +295,29 @@ func theGridNeverJumpsBackWhileIScroll(scrolls: Bool) async throws {
     #expect((model.gridScrollRestore == nil) == scrolls)
 }
 
+/// The views go to the active photo by themselves then, and not to a noted place.
+@MainActor
+@Test func anotherOrderCountsMoreThanAnotherFilter() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    try await browser.label([2, 5, 8])
+    model.browserScrollAnchors[.grid] = BrowserScrollAnchor(itemID: browser.shown[3], offsetX: 0, offsetY: 0)
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    model.setFilter(MediaFilter(labels: [.red]))
+    await waitUntil { probe.searches.count == 1 }
+    let changes = model.placeChanges.count
+    await model.setFolderSortOrder(.dateAdded)
+    gate.open()
+    await model.waitForFilter()
+    #expect(browser.shown.count == 3)
+    #expect(model.placeChanges.photosCause(since: changes) == .order)
+    #expect(model.gridScrollRestore == nil)
+}
+
 @MainActor
 @Test func theKeysAndSelectAllKnowOnlyThePhotosFound() async throws {
     let browser = try await ShuffledBrowser(order: .filename)

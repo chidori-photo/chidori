@@ -114,7 +114,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         context.coordinator.collectionView = collectionView
         context.coordinator.observeScroll(in: scrollView)
         collectionView.coordinator = context.coordinator
-        collectionView.takesKeyboard = layout == .grid && scrollRestore?.showsActiveItem == true
+        collectionView.takesKeyboard = layout == .grid && scrollRestore?.cause.showsActivePhoto == true
         context.coordinator.update(
             folderID: folderID,
             snapshot: snapshot,
