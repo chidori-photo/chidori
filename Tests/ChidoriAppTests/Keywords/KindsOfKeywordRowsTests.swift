@@ -162,17 +162,24 @@ extension WindowTests {
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
     func aRecentKeywordThatAllPhotosHaveHasACheckMark(appearance: NSAppearance.Name) async throws {
         let model = try await makeModel()
+        // It needs a second line only because the mark always has its room.
+        let place = "Places > Coast > Lighthouse"
+        try model.select(["beach.jpg"])
+        await model.addKeywords(place)
+        try model.select(["beach.jpg", "sunset.jpg"])
+        await model.readKeywords(of: model.itemsForKeywords)
         /// Between the names and the keys.
         func look() async throws -> (row: NSRect, mark: Double, contrast: Double) {
             let drawn = try await draw(model, appearance)
             defer { drawn.close() }
-            let row = try drawn.frameInPanel("Add Boats")
-            let middle = NSRect(x: row.midX, y: row.minY, width: row.maxX - 34 - row.midX, height: row.height)
+            let row = try drawn.frameInPanel("Add \(place)")
+            let middle = NSRect(x: row.maxX - 74, y: row.minY, width: 40, height: row.height)
             return (row, Double(drawn.text(in: middle).pixels), drawn.contrast(in: row))
         }
         let before = try await look()
         #expect(before.mark == 0)
         #expect(before.contrast >= 4.5)
+        try #require(before.row.height > 30)
         try model.select(["beach.jpg"])
         await model.readKeywords(of: model.itemsForKeywords)
         let after = try await look()

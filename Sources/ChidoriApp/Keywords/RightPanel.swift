@@ -21,14 +21,19 @@ struct RightPanel: View {
                         KeywordField(model: model)
                             .id(Self.fieldID)
                         KeywordingRows(model: model)
-                        RecentKeywordRows(model: model)
-                            .lineLimit(nil)
                         ChosenKeywordRow(model: model)
                             .lineLimit(nil)
                     }
                     .panelText()
                 } header: {
                     heading("Keywording")
+                }
+                Section(isExpanded: $model.expandsRecentKeywords) {
+                    RecentKeywordRows(model: model)
+                        .lineLimit(nil)
+                        .panelText()
+                } header: {
+                    heading("Recent Keywords")
                 }
                 Section(isExpanded: $model.expandsKeywordList) {
                     KeywordListSection(model: model)
@@ -54,6 +59,38 @@ struct RightPanel: View {
             .foregroundStyle(Color.primary)
             // To the left edge of the rows, which the list puts a little further to the right.
             .padding(.leading, 2)
+            .background(SectionsWithoutSlide())
+    }
+}
+
+/// Opens and closes the section of a heading at once, as everything else in the panel appears.
+///
+/// SwiftUI's list is an `NSOutlineView` underneath. When the user presses a triangle, that slides
+/// the rows for a quarter of a second, also with Reduce Motion, and SwiftUI has no setting for it.
+private struct SectionsWithoutSlide: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { HeadingView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    /// An empty view behind the heading. It knows the list, because it is in it.
+    private final class HeadingView: NSView {
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            // AppKit tells about it right before it slides the rows, in the group of animations
+            // that they belong to. It forgets the observer when this view is gone.
+            for name in [NSOutlineView.itemWillExpandNotification, NSOutlineView.itemWillCollapseNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(sectionWillChange), name: name, object: nil)
+            }
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+        @objc private func sectionWillChange(_ notification: Notification) {
+            // The folder tree says the same about its folders.
+            if let list = notification.object as? NSOutlineView, isDescendant(of: list) {
+                NSAnimationContext.current.duration = 0
+            }
+        }
     }
 }
 

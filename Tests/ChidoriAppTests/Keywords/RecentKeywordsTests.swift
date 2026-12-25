@@ -222,7 +222,7 @@ extension WindowTests {
         let before = try app.panelHeadings()
         try #require(before.map(\.name) == sections)
         try #require(app.panelTriangles().count == 3)
-        try app.panelTriangles()[1].performClick(nil)
+        try app.pressPanelTriangle(1)
         await app.settle()
         #expect(!model.expandsRecentKeywords && model.expandsKeywording && model.expandsKeywordList)
         let after = try app.panelHeadings()

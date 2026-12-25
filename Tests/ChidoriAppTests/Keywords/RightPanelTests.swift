@@ -208,11 +208,17 @@ extension WindowTests {
             (0..<list.numberOfRows).compactMap { list.rowView(atRow: $0, makeIfNecessary: false) }
         }
         try #require(rows().contains { $0.layer != nil })
+        // The folder tree opens its folders as before.
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0.25
+        NotificationCenter.default.post(name: NSOutlineView.itemWillExpandNotification, object: try app.folderTree())
+        #expect(NSAnimationContext.current.duration == 0.25)
+        NSAnimationContext.endGrouping()
         for number in 0..<3 {
             for time in 1...2 {
                 let count = list.numberOfRows
                 try #require(app.panelTriangles().count == 3)
-                try app.panelTriangles()[number].performClick(nil)
+                try app.pressPanelTriangle(number)
                 #expect(rows().allSatisfy { $0.layer?.animationKeys()?.isEmpty != false }, "section \(number), \(time)")
                 await app.settle()
                 #expect(list.numberOfRows != count, "section \(number), \(time)")

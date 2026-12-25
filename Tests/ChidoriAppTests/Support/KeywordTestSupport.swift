@@ -226,6 +226,15 @@ extension HostedApp {
         }
     }
 
+    /// Does what a click on one of them does. Not with `performClick`: if the window is on the
+    /// screen, the run loop of the main thread stops once it is closed, which ends the test
+    /// process. The app has a run loop of its own and never calls it.
+    func pressPanelTriangle(_ number: Int) throws {
+        let triangles = try panelTriangles()
+        try #require(triangles.indices.contains(number))
+        try #require(triangles[number].sendAction(triangles[number].action, to: triangles[number].target))
+    }
+
     func panelTexts() throws -> Set<String> {
         Set(try panelElements().flatMap { element in
             ["accessibilityLabel", "accessibilityValue"].compactMap { element.value(forKey: $0) as? String }
