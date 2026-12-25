@@ -5,10 +5,11 @@ import ChidoriServices
 
 /// Reads whitelisted technical metadata from video containers with ffprobe.
 ///
-/// The probe runs as an external process and is ended after the timeout, which
-/// is as long as any other NAS read may take (decision 0016). Only width,
-/// height, codec name, duration and the two date tags are requested; container
-/// tags for user metadata are never copied (system invariant S2).
+/// The probe runs as an external process. It is ended when the read is canceled,
+/// or after the timeout, which is as long as any other NAS read may take
+/// (decision 0016). Only width, height, codec name, duration and the two date
+/// tags are requested; container tags for user metadata are never copied
+/// (system invariant S2).
 struct FFprobeVideoMetadataReader: Sendable {
     /// Apple's tag for the local time at capture, with its offset from UTC.
     private static let localCreationTag = "com.apple.quicktime.creationdate"
@@ -38,12 +39,15 @@ struct FFprobeVideoMetadataReader: Sendable {
             "-of", "json",
             path,
         ]
+        let processCancellation = ProcessCancellation()
+        cancellation.onCancel { processCancellation.cancel() }
         let output: ProcessOutput
         do {
             output = try ProcessRunner.runBlocking(
                 executablePath: executablePath,
                 arguments: arguments,
-                timeoutSeconds: timeoutSeconds
+                timeoutSeconds: timeoutSeconds,
+                cancellation: processCancellation
             )
         } catch let error as ProcessRunnerError {
             switch error {

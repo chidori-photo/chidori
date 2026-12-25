@@ -55,8 +55,12 @@ extension CatalogIndexer {
                         try decoder.photoMetadata(atPath: absolutePath)
                     }))
                 case .video:
+                    // `reader` stops waiting for a read, but can't end it. This ends
+                    // the video's process, however the wait ended.
+                    let cancellation = ReadCancellation()
+                    defer { cancellation.cancel() }
                     reading.media = ResolvedMedia(kind: .video, metadata: .video(try await reader.read {
-                        try decoder.videoMetadata(atPath: absolutePath, cancellation: ReadCancellation())
+                        try decoder.videoMetadata(atPath: absolutePath, cancellation: cancellation)
                     }))
                 case .unsupported:
                     reading.media = .unsupported
