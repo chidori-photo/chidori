@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The Library menu: every indexing action, with keyboard shortcuts (#121), the
-/// color label of the selected folders, and the details.
+/// color label of the selected folders, Reveal in Finder for one, and the details.
 ///
 /// An item is enabled exactly when its button is, because both ask
 /// `AppModel.canPerform`. The buttons have no shortcuts of their own, or a key
@@ -45,12 +45,19 @@ struct LibraryMenuItems: View {
         }
         Divider()
         let labels = model.selectionLabelMenu
-        Menu(labels.title) {
+        Menu(labels.menuBarTitle) {
             ColorLabelMenuItems(isChecked: labels.isChecked) { label in
                 Task { await model.setFolderLabel(label, for: labels) }
             }
         }
         .disabled(!model.canLabelFolders(labels))
+        // Without a key: ⌘R is about the active photo everywhere (DESIGN.md, "Keyboard").
+        Button("Reveal Folder in Finder") {
+            if let folder = model.folderToReveal(among: model.selectedFolderIDs) {
+                Task { await model.revealFolder(folder.id) }
+            }
+        }
+        .disabled(!model.canRevealFolder(model.selectedFolderIDs))
         Button("Index Details") {
             model.showDetails()
         }

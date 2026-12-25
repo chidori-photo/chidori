@@ -314,6 +314,7 @@ private final class ClosureMenuItem: NSMenuItem {
         isEnabled = item.isEnabled
         state = item.isChecked ? .on : .off
         image = item.image
+        toolTip = item.help
         if !item.submenu.isEmpty {
             let menu = NSMenu()
             // Otherwise AppKit decides by itself which items are enabled.

@@ -256,5 +256,9 @@ private func revealEndsWhenIGoOn(how: GoingOn) async throws {
         model.selectedFolderIDs = ids
         #expect(try model.libraryItem(inLibraryMenu).submenu != nil)
     }
+    model.isUpdatingLabel = true
+    let saving = try #require(model.folderMenu(for: one).first { $0.title == "Color Label" })
+    #expect(!saving.isEnabled)
+    #expect(saving.help == "Another color label is still being saved.")
 }
 #endif

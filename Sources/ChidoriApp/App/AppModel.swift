@@ -217,7 +217,7 @@ public final class AppModel {
     /// moment.
     var orderProgress: OrderProgress?
     var mediaActionError: MediaItemActionError?
-    /// The name of the photo or video that `mediaActionError` is about. Another
+    /// The name of the photo, video or folder that `mediaActionError` is about. Another
     /// one can be selected by now.
     var mediaActionErrorItemName: String?
     var mediaActionErrorSequence = 0
@@ -474,7 +474,7 @@ public final class AppModel {
     @ObservationIgnored var visibleItemIDsByView: [UUID: @MainActor () -> [Int64]] = [:]
     /// Changes when another photo becomes active, a folder is opened, or the library is
     /// refreshed or cleared, but not when only the other selected photos change. That ends a Reveal in Finder or Open
-    /// in External Player that still waits for the NAS, so that the next photo can have
+    /// in External Player that still waits for the NAS, so that the next photo or folder can have
     /// one at once.
     @ObservationIgnored var mediaActionRevision = 0 {
         didSet {
@@ -482,8 +482,8 @@ public final class AppModel {
             isPerformingMediaItemAction = false
         }
     }
-    /// Finds the file for the newest of these commands.
-    @ObservationIgnored var mediaActionLookup: Task<ResolvedMediaItemAction, any Error>?
+    /// Finds the file or folder for the newest of these commands.
+    @ObservationIgnored var mediaActionLookup: Task<MediaActionTarget, any Error>?
     var hasStarted = false
     /// How many bytes of decoded thumbnails to keep, for the grid, the filmstrip and Loupe
     /// view together.
