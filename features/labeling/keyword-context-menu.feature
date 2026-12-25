@@ -1,0 +1,88 @@
+Feature: The context menu of a keyword
+  Wherever I see one of my keywords, a right-click on it opens the same menu, and says how
+  many photos it is about.
+
+  Rule: The menu is the same in all places
+
+    @ui
+    Scenario Outline: A right-click on a keyword
+      Given 2 selected photos that both have Rome, and I filter by Rome and Family
+      When I right-click on Rome <place>
+      Then the menu has these items, in three groups:
+        | Show Only Photos with “Rome” |
+        | Remove “Rome” from 2 Photos  |
+        | Rename “Rome”…               |
+        | Delete “Rome”…               |
+      And neither the highlighted keyword nor a photo has changed, and the same photos are selected
+
+      Examples:
+        | place                           |
+        | in the Keyword List             |
+        | among the keywords of my photos |
+        | in Recent Keywords              |
+        | in the filter bar               |
+
+    @ui
+    Scenario: The items do what the arrow, the box and the keys do
+      When I open the context menu of Rome
+      Then I can show only photos with it, add it to my photos, rename it and delete it
+      And it is about Rome, also while another keyword is highlighted
+      And if only some of my photos have Rome, it goes to all of them
+      But if all of them have it, I can remove it instead
+      And if I filter by Rome alone, I can remove it from the filter instead
+      And while a single photo is selected, no number is there
+
+    @ui
+    Scenario: The menu without the mouse
+      Then VoiceOver can open the menu at each keyword
+
+  Rule: What is off for a moment is gray and says why
+
+    @ui
+    Scenario Outline: What the context menu can't do now
+      Given <reason>
+      Then adding and removing Rome is gray in the context menu, and its tooltip says why
+      And everything else in it still works
+
+      Examples:
+        | reason                                                         |
+        | no photo is selected                                           |
+        | chidori is still reading the keywords of my photos             |
+        | the keywords of my photos couldn't be read                     |
+        | more photos are selected than can get a keyword at once        |
+        | only files that can't get keywords are selected                |
+        | the filter still looks for the photos that fit after a change  |
+
+    @ui
+    Scenario: The right panel is hidden
+      Given I filter by Rome, and the right panel is hidden
+      When I select 2 photos that have Rome
+      Then the menu of Rome in the filter bar offers Remove “Rome” from 2 Photos
+
+  Rule: Renaming always happens in the Keyword List
+
+    @ui
+    Scenario Outline: The keyword isn't in view there
+      Given <hidden>
+      When I choose Rename “Rome”… in another place than the Keyword List
+      Then I can type in a field with its name in the list
+      And after Return the keyboard is back with the photos
+
+      Examples:
+        | hidden                                              |
+        | the right panel is hidden                           |
+        | the section Keyword List is closed                  |
+        | Italy, which Rome is in, is closed                  |
+        | the list shows only keywords with "fam" in the name |
+        | I choose it in the list for filtering by keywords   |
+
+    @ui
+    Scenario: The keyword is far down the list
+      Given 300 keywords, and the right panel is hidden
+      When I rename one of the last ones from the filter bar
+      Then the field with its name is in view
+
+    @ui
+    Scenario: Deleting a keyword from the list for filtering by keywords
+      When I choose Delete “Rome”… there
+      Then I am asked first, as everywhere

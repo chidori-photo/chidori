@@ -292,7 +292,7 @@ extension WindowTests {
         let menu = NSHostingMenu(rootView: KeywordRowMenuItems(
             model: model, keywordID: try model.keywordID("Italy > Rome")))
         menu.update()
-        let index = menu.indexOfItem(withTitle: "Rename Keyword…")
+        let index = menu.indexOfItem(withTitle: "Rename “Rome”…")
         try #require(index >= 0)
         menu.performActionForItem(at: index)
         try #require(model.keywordList.renamedID != nil)

@@ -2,6 +2,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -891,6 +892,9 @@ extension WindowTests {
         #expect(!model.canChangePhotos)
         #expect(try enabled() == all(!isSlow))
         #expect(rowActions.map(rowMenu.isButtonEnabled) == [!isSlow, !isSlow])
+        let hosted = NSHostingMenu(rootView: KeywordRowMenuItems(model: model, keywordID: boats.id))
+        hosted.update()
+        #expect(hosted.items.prefix(2).map { $0.toolTip ?? "" } == Array(repeating: isSlow ? "A folder is still opening." : "", count: 2))
         // A menu isn't in view, so it can't flicker.
         #expect(menu.isButtonEnabled("Clear Filter") == false)
         await opening.finish()

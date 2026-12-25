@@ -1,4 +1,4 @@
-// Scenarios: features/labeling/keyword-list.feature
+// Scenarios: features/labeling/keyword-list.feature, features/labeling/keyword-context-menu.feature
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -318,14 +318,14 @@ extension WindowTests {
         // It is about the row that I click on, not about the highlighted one.
         try await app.click(at: app.point(.name, of: "Family"))
         #expect(try app.contextMenu(of: "Italy > Rome").choices == [
-            "Show Only Photos with “Rome”", "Add “Rome”", "Rename Keyword…", "Delete Keyword…",
+            "Show Only Photos with “Rome”", "Add “Rome” to 2 Photos", "Rename “Rome”…", "Delete “Rome”…",
         ])
-        #expect(try app.contextMenu(of: "Family").choices[1] == "Remove “Family”", "both have it")
+        #expect(try app.contextMenu(of: "Family").choices[1] == "Remove “Family” from 2 Photos", "both have it")
 
-        try await app.choose("Add “Rome”", inMenuOf: "Italy > Rome")
+        try await app.choose("Add “Rome” to 2 Photos", inMenuOf: "Italy > Rome")
         #expect(try model.savedKeywords(of: twoPhotos) == Array(repeating: ["Family", "Italy > Rome"], count: 2))
-        await waitUntil { (try? app.contextMenu(of: "Italy > Rome").choices[1]) == "Remove “Rome”" }
-        try await app.choose("Remove “Rome”", inMenuOf: "Italy > Rome")
+        await waitUntil { (try? app.contextMenu(of: "Italy > Rome").choices[1]) == "Remove “Rome” from 2 Photos" }
+        try await app.choose("Remove “Rome” from 2 Photos", inMenuOf: "Italy > Rome")
         #expect(try model.savedKeywords(of: twoPhotos) == [["Family"], ["Family"]])
         await model.takeBack(.undo).value
         await app.settle()
@@ -348,7 +348,7 @@ extension WindowTests {
         let app = try await openList(selecting: [])
         defer { app.close() }
         let model = app.model
-        let off = ["Show Only Photos with “Rome”", "Add “Rome” (off)", "Rename Keyword…", "Delete Keyword…"]
+        let off = ["Show Only Photos with “Rome”", "Add “Rome” (off)", "Rename “Rome”…", "Delete “Rome”…"]
         // Without these, the waits below would never end.
         try #require(try app.contextMenu(of: "Italy > Rome").choices == off)
 

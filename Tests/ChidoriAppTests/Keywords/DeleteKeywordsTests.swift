@@ -407,7 +407,7 @@ extension WindowTests {
         let menu = NSHostingMenu(rootView: KeywordRowMenuItems(
             model: model, keywordID: try model.keywordID("Italy > Rome")))
         menu.update()
-        let index = menu.indexOfItem(withTitle: "Delete Keyword…")
+        let index = menu.indexOfItem(withTitle: "Delete “Rome”…")
         try #require(index >= 0)
         menu.performActionForItem(at: index)
         await model.newestChange?.value
