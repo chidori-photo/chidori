@@ -107,6 +107,61 @@ Feature: Labels and keywords follow photos that I move soon
     And after the next check each photo has its own label in its new place
 
   @services
+  Scenario Outline: Labeled twins change places
+    Given photos with fingerprints that have the same size and the same modification time
+    And one or more of them have a label or keywords
+    When <change>, in one folder or across folders
+    And a scheduled rescan runs
+    Then each label and keyword is on its photo in the new place
+    And the other photos have none
+
+    Examples:
+      | change                                                             |
+      | two of them swap their places                                      |
+      | three of them take the place of the next one in a circle           |
+      | one moves to an empty folder, and each other one to the place left |
+      | one takes the place of another one that I deleted                  |
+
+  @services
+  Scenario: A twin is where a missing photo was
+    Given a labeled photo that I deleted, and a check has seen that
+    When a photo with the same size and modification time takes its place
+    And the folder is checked in any way
+    Then the label stays with the missing photo
+
+  @services
+  Scenario Outline: Twins that can't be read
+    Given a labeled photo that swapped its place with a twin
+    When <problem> while a scheduled rescan reads it
+    Then nothing changes
+    And the label follows its photo in the next check
+
+    Examples:
+      | problem                 |
+      | the photo is unreadable |
+      | the photo changes       |
+      | the NAS goes away       |
+
+  @services
+  Scenario: Only twins with a label or keywords are read again
+    Given labeled photos without a twin, twins without a label, and copies of a labeled photo
+    When scheduled rescans run
+    Then none of them is read again
+
+  @services
+  Scenario: More labeled twins than one check may read
+    Given more labeled twins than the hashing limit
+    When checks run one after the other, also after quitting
+    Then each check reads at most as many as the limit
+    And all twins are read in turn, those in the folder checked longest ago first
+
+  @services
+  Scenario: Thumbnails of twins that changed places
+    Given labeled twins whose thumbnails I have seen
+    When they change places and a scheduled rescan runs
+    Then the thumbnail in each place shows the photo that is there now
+
+  @services
   Scenario Outline: A photo in a taken place never gets a label that may be of another one
     Given a photo that was moved away, and a labeled photo in another folder
     And <problem>

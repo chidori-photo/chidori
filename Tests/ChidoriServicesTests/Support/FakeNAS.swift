@@ -46,6 +46,16 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     /// Every folder listed so far, also if that failed.
     var listings: [String] { lock.withLock { listed } }
 
+    /// What stands for the bytes of a file, or nil if there is none at this path.
+    func content(_ path: String) -> Character? {
+        lock.withLock {
+            guard case .file(_, _, let content)? = nodes[path] else {
+                return nil
+            }
+            return content
+        }
+    }
+
     // MARK: - Changing files
 
     func addFolders(_ paths: String...) {
