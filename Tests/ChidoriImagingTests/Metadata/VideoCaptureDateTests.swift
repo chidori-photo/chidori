@@ -149,7 +149,7 @@ private let doubledCreationTime = "2024-07-01T10:00:00.000000Z;2024-07-01T10:00:
     try Data("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.arguments\"\necho '{}'\n".utf8).write(to: probe)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: probe.path)
 
-    _ = try ChidoriImageDecoder(videoExecutablePath: probe.path).videoMetadata(atPath: "video.mov")
+    _ = try ChidoriImageDecoder(videoExecutablePath: probe.path).videoMetadata(atPath: "video.mov", cancellation: ReadCancellation())
 
     let arguments = try String(contentsOf: probe.appendingPathExtension("arguments"), encoding: .utf8)
         .split(separator: "\n")

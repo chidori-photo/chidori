@@ -13,7 +13,7 @@ private struct NoVideoToolDecoder: ImageDecoder {
         try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         throw ImageDecodingError.toolUnavailable
     }
 }

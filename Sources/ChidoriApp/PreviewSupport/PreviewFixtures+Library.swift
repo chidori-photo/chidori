@@ -459,7 +459,7 @@ private struct PreviewImageDecoder: ImageDecoder, ThumbnailGenerator {
         )
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         try VideoMetadata(
             captureDate: 1_700_100_000_000,
             width: 1920,

@@ -33,7 +33,7 @@ private struct EmptyNAS: FileSystem, ImageDecoder, VolumeConnection, ContentHash
     func listDirectory(atPath path: String) throws -> [FileEntry] { [] }
     func entryKind(atPath path: String) throws -> FileEntryKind? { .directory }
     func photoMetadata(atPath path: String) throws -> PhotoMetadata { throw ImageDecodingError.unreadable }
-    func videoMetadata(atPath path: String) throws -> VideoMetadata { throw ImageDecodingError.unreadable }
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata { throw ImageDecodingError.unreadable }
     func currentMount(of volume: Volume) -> VolumeMount? { VolumeMount(path: "/Volumes/Bench", sessionID: 1) }
     func readFirstBytes(atPath path: String) -> UncachedReadResult { .succeeded }
     func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {

@@ -224,14 +224,14 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
 @Test func ffprobeNonzeroExitMapsToUnreadable() {
     let decoder = ChidoriImageDecoder(videoExecutablePath: "/bin/sh", videoTimeoutSeconds: 2)
     expectDecodingError(.unreadable) {
-        try decoder.videoMetadata(atPath: "/tmp/not-needed.mkv")
+        try decoder.videoMetadata(atPath: "/tmp/not-needed.mkv", cancellation: ReadCancellation())
     }
 }
 
 @Test func missingFFprobeReportsToolUnavailable() {
     let decoder = ChidoriImageDecoder(videoExecutablePath: "/nonexistent/ffprobe", videoTimeoutSeconds: 1)
     expectDecodingError(.toolUnavailable) {
-        try decoder.videoMetadata(atPath: "/tmp/not-needed.mkv")
+        try decoder.videoMetadata(atPath: "/tmp/not-needed.mkv", cancellation: ReadCancellation())
     }
 }
 
@@ -246,13 +246,76 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
     try Data("#!/bin/sh\necho '{}'\nexec sleep 60\n".utf8).write(to: probe)
 
     expectDecodingError(.toolUnavailable) {
-        try ChidoriImageDecoder(videoExecutablePath: probe.path).videoMetadata(atPath: "video.mov")
+        try ChidoriImageDecoder(videoExecutablePath: probe.path)
+            .videoMetadata(atPath: "video.mov", cancellation: ReadCancellation())
     }
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: probe.path)
     expectDecodingError(.timedOut) {
         try ChidoriImageDecoder(videoExecutablePath: probe.path, videoTimeoutSeconds: 0.5)
-            .videoMetadata(atPath: "video.mov")
+            .videoMetadata(atPath: "video.mov", cancellation: ReadCancellation())
     }
+}
+
+/// The probe is a script that stands for ffprobe while it waits for a slow NAS.
+/// It never ends by itself.
+@Test func cancelingAVideoReadEndsItsProcess() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-probe-cancel-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let started = directory.appendingPathComponent("started")
+    let probe = directory.appendingPathComponent("probe")
+    // Renaming makes the process ID appear all at once.
+    let script = """
+        #!/bin/sh
+        echo $$ > '\(started.path).new'
+        mv '\(started.path).new' '\(started.path)'
+        exec tail -f /dev/null
+        """
+    try Data(script.utf8).write(to: probe)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: probe.path)
+    // The limits only end a failing test.
+    let decoder = ChidoriImageDecoder(videoExecutablePath: probe.path, videoTimeoutSeconds: 40)
+    let cancellation = ReadCancellation()
+
+    // The call blocks its thread, so another task cancels it.
+    let canceling = Task {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !FileManager.default.fileExists(atPath: started.path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        cancellation.cancel()
+    }
+    // Without the cancellation it would fail with `timedOut`.
+    #expect(throws: CancellationError.self) {
+        try decoder.videoMetadata(atPath: "video.mov", cancellation: cancellation)
+    }
+    try await canceling.value
+
+    let text = try String(contentsOf: started, encoding: .utf8)
+    let process = try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+    // Signal 0 only asks whether the process is there.
+    #expect(kill(process, 0) == -1)
+    #expect(errno == ESRCH)
+}
+
+@Test func videoReadCanceledBeforeItsStartStartsNoProcess() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-probe-canceled-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let started = directory.appendingPathComponent("started")
+    let probe = directory.appendingPathComponent("probe")
+    try Data("#!/bin/sh\ntouch '\(started.path)'\necho '{}'\n".utf8).write(to: probe)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: probe.path)
+    let cancellation = ReadCancellation()
+    cancellation.cancel()
+
+    #expect(throws: CancellationError.self) {
+        try ChidoriImageDecoder(videoExecutablePath: probe.path)
+            .videoMetadata(atPath: "video.mov", cancellation: cancellation)
+    }
+    #expect(!FileManager.default.fileExists(atPath: started.path))
 }
 
 @Test(.enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"))
@@ -271,7 +334,7 @@ func ffprobeReadsGeneratedVideoMetadata() throws {
     #expect(status == 0)
 
     let decoder = ChidoriImageDecoder(videoExecutablePath: VideoTools.ffprobe, videoTimeoutSeconds: 5)
-    let metadata = try decoder.videoMetadata(atPath: url.path)
+    let metadata = try decoder.videoMetadata(atPath: url.path, cancellation: ReadCancellation())
     #expect(metadata.width == 64)
     #expect(metadata.height == 48)
     #expect(metadata.codec == "mpeg4")
@@ -323,6 +386,6 @@ func photoAndVideoFilesOfTheSameMomentGetTheSameCaptureDate(container: String) a
     }
     let expected = try #require(try decoder(in: "Asia/Tokyo").photoMetadata(atPath: photo.path).captureDate)
     // The Mac's time zone must not matter when the video has its own local time.
-    #expect(try decoder(in: "America/New_York").videoMetadata(atPath: local).captureDate == expected)
-    #expect(try decoder(in: "Asia/Tokyo").videoMetadata(atPath: utc).captureDate == expected)
+    #expect(try decoder(in: "America/New_York").videoMetadata(atPath: local, cancellation: ReadCancellation()).captureDate == expected)
+    #expect(try decoder(in: "Asia/Tokyo").videoMetadata(atPath: utc, cancellation: ReadCancellation()).captureDate == expected)
 }

@@ -55,7 +55,7 @@ final class RescanDecoder: ImageDecoder, @unchecked Sendable {
         return try PhotoMetadata(captureDate: 100, width: 200, height: 100, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         beginVideo(path)
         return try VideoMetadata(
             captureDate: 200,

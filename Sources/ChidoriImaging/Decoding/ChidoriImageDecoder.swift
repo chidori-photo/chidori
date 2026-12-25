@@ -34,8 +34,8 @@ public struct ChidoriImageDecoder: ImageDecoder, ThumbnailGenerator, Sendable {
         try photoReader.photoMetadata(atPath: path)
     }
 
-    public func videoMetadata(atPath path: String) throws -> VideoMetadata {
-        try videoReader.videoMetadata(atPath: path)
+    public func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
+        try videoReader.videoMetadata(atPath: path, cancellation: cancellation)
     }
 
     public func thumbnailJPEG(

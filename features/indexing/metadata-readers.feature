@@ -60,6 +60,13 @@ Feature: Technical metadata readers
     And output beyond the bounded cap fails with a typed error instead of growing without limit
 
   @imaging
+  Scenario: Nothing goes on reading a video that nobody waits for anymore
+    Given chidori is reading a video, and that takes long
+    When I pause indexing, stop the check for changes or quit chidori
+    Then reading the video ends at once
+    And the video isn't taken for a damaged one
+
+  @imaging
   Scenario: A healthy video is never taken for a damaged one because the Mac is busy
     Given the Mac is busy with other work
     When I read the metadata of a healthy video
