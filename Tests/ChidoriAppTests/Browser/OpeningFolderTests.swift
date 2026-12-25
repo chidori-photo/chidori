@@ -65,6 +65,15 @@ private extension ShuffledBrowser {
     }
 }
 
+private extension HostedApp {
+    /// What VoiceOver reads in the toolbar below the photos.
+    func photoToolbarNames() throws -> Set<String> {
+        try Set(controls(
+            Self.buttonRoles.union(["AXSlider", "AXStaticText", "AXImage", "AXGroup", "AXUnknown"]),
+            inside: "Photo toolbar").keys)
+    }
+}
+
 /// Each folder that is held back blocks one of Swift's shared threads, and too many at once
 /// would leave none for the other tests. Here they run one after another, together with
 /// those that show a whole window.
@@ -137,6 +146,23 @@ extension WindowTests {
         defer { opening.release() }
         browser.model.deselectItem(photo)
         #expect(browser.model.selection.isEmpty)
+        await opening.finish()
+    }
+
+    /// The same if a change of keywords from before is refused, and nobody knows what the
+    /// photo was. If I cancel, the next change would go to another photo otherwise.
+    @Test func aRefusedPhotoIsDeselectedAlsoMeanwhile() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        _ = browser.selectPhoto()
+        let refused = model.photosToKeyword
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        await model.readRefusedItems(refused, known: [], using: browser.environment)
+        await model.cancelOrder()
+        #expect(model.openContents?.folder.id == browser.trip.id)
+        #expect(model.selection.isEmpty)
         await opening.finish()
     }
 
@@ -253,7 +279,12 @@ extension WindowTests {
         browser.pages.afterNextItemIDsRead { gate.pass() }
         let sorting = Task { await model.setFolderSortOrder(.captureDate) }
         await waitUntil { gate.didEnter }
+        // Until it is done, the controls for the order can't be used.
+        #expect(model.isUpdatingSort)
+        await model.setFolderSortOrder(.random)
+        #expect(model.pendingOrder?.choice.sortOrder == .captureDate)
         await model.cancelOrder()
+        #expect(!model.isUpdatingSort)
         #expect(model.folderSortOrder == .filename)
         await model.setFolderSortOrder(.dateAdded)
         #expect(model.folderSortOrder == .dateAdded)
@@ -277,6 +308,49 @@ extension WindowTests {
         await model.loadFailedFolderAgain()
         #expect(model.openContents?.folder.id == browser.other.id)
         #expect(model.browserError == nil)
+    }
+
+    /// The message is about a folder that I no longer want.
+    @Test func aFailureIsNotReportedOnceAThirdFolderIsOpen() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        // Fails to read Other, and holds the read of Trip that follows.
+        browser.pages.failNextOrderRead()
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.pages.afterNextItemIDsRead { gate.pass() }
+        let failing = Task { await model.selectFolder(browser.other.id) }
+        await waitUntil { gate.didEnter }
+        #expect(model.selectedFolderID == browser.trip.id)
+        await model.selectFolder(browser.day.id)
+        gate.release()
+        await failing.value
+        #expect(model.openContents?.folder.id == browser.day.id)
+        #expect(model.browserError == nil)
+    }
+
+    /// I went back to the folder in view, so only its photos would have been read again.
+    @Test(arguments: [false, true])
+    func theFolderInViewStaysIfItIsNotReadAgain(isCanceled: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let photo = browser.selectPhoto()
+        let before = browser.shown
+        if isCanceled {
+            let again = try await browser.startOpening(browser.trip)
+            defer { again.release() }
+            await model.cancelOrder()
+            await again.finish()
+        } else {
+            browser.pages.failNextOrderRead()
+            await model.selectFolder(browser.trip.id)
+        }
+        browser.expectTrip(selecting: photo)
+        #expect(browser.shown == before)
+        #expect(model.browserError == (isCanceled ? nil : .loadFailed))
+        #expect(model.sortError == nil)
     }
 
     /// Then the folder from before can't be read again either. Its photos stay, and Try
@@ -502,6 +576,7 @@ extension WindowTests {
         _ = try writer.addSubfolders(
             [ListedSubfolder(path: browser.day.path), ListedSubfolder(path: try RelativePath("Library/Trip/New"))],
             to: browser.trip.id)
+        _ = try writer.markFolderStale(folderID: browser.trip.id)
         await model.refreshLibrary()
         model.selectItem(try #require(browser.ids(in: browser.day).first))
         await model.setSelectedItemLabel(.red)
@@ -515,9 +590,21 @@ extension WindowTests {
         defer { app.close() }
         await waitUntil { model.selectedItem != nil }
         await app.settle()
+        // The details are in a popover, so they get a window of their own here.
+        func details() throws -> [String] {
+            let snapshot = try #require(model.currentSnapshot)
+            let window = OffscreenWindow(LibraryDetails(model: model, snapshot: snapshot) { _ in })
+            defer { window.close() }
+            return window.spokenNames(.staticText)
+        }
+        let toolbar = try app.photoToolbarNames()
+        let folderDetails = try details()
+        #expect(toolbar.contains { $0.hasSuffix(" is in subfolder Day") })
+        #expect(folderDetails.contains("Library/Trip"))
         let texts = try app.textFrames()
         let subtitle = app.window.subtitle
         #expect(texts.keys.contains(FilterText.notUpdated))
+        #expect(texts.keys.contains(LibrarySummaryText.staleText(wasFinished: true, canIndex: true)))
         #expect(texts.keys.contains(FilterText.mayLackPhotos) == !isClearing)
         #expect(texts.keys.contains(FilterText.looking) == isClearing)
         #expect(texts.keys.contains { $0.hasPrefix("Filter: Red") } == !showsBar)
@@ -527,6 +614,8 @@ extension WindowTests {
         await app.settle()
         #expect(model.isLeavingFolder)
         #expect(try app.textFrames() == texts)
+        #expect(try app.photoToolbarNames() == toolbar)
+        #expect(try details() == folderDetails)
         #expect(app.window.subtitle == subtitle)
         #expect(model.canChooseThumbnailSize)
         if showsBar {
@@ -577,6 +666,30 @@ extension WindowTests {
         await opening.finish()
         await third.finish()
         #expect(model.openContents?.folder.id == browser.trip.id)
+    }
+
+    /// Without photos from before, there may be the message about the first folder.
+    @Test func progressTakesThePlaceOfAnOlderMessage() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        try browser.quit(progressDelay: .milliseconds(1))
+        let model = browser.model
+        browser.pages.setOrderReadsFail(true)
+        await model.start()
+        let app = await HostedApp(model)
+        defer { app.close() }
+        let failed = AppModel.BrowserError.loadFailed.userMessage
+        #expect(try app.texts().contains(failed))
+
+        browser.pages.setOrderReadsFail(false)
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        await waitUntil { model.orderProgress != nil }
+        await app.settle()
+        #expect(try app.texts().contains("Opening folder…"))
+        #expect(try !app.texts().contains(failed))
+        await opening.finish()
+        #expect(model.openContents?.folder.id == browser.other.id)
     }
 
     @Test func voiceOverSaysThatASlowFolderIsOpen() async throws {
