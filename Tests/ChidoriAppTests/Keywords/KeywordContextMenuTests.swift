@@ -85,7 +85,11 @@ private extension HostedApp {
     }
 
     func choose(_ title: String, at name: String) throws {
-        let menu = try #require(try contextMenu(at: name), "\(name)")
+        try choose(title, in: try #require(try contextMenu(at: name), "\(name)"))
+    }
+
+    /// Also of a menu that has been open for a while.
+    func choose(_ title: String, in menu: NSMenu) throws {
         let index = menu.indexOfItem(withTitle: title)
         try #require(index >= 0, "\(title) in \(menu.items.map(\.title))")
         menu.performActionForItem(at: index)
@@ -94,8 +98,9 @@ private extension HostedApp {
 
 /// Both photos have Family and Rome, and are the only ones that the filter by both shows.
 @MainActor
-private func openApp(showsPanel: Bool = true) async throws -> HostedApp {
+private func openApp(showsPanel: Bool = true, adding keywords: String? = nil) async throws -> HostedApp {
     let (model, _) = try makeKeywordModel()
+    if let keywords { try model.createKeywords(keywords) }
     await model.readKeywordTree()
     try model.select(twoPhotos)
     let ids = [try model.keywordID("Family"), try model.keywordID(rome)]
@@ -154,6 +159,90 @@ extension WindowTests {
         await waitUntil { (try? app.menuTitles(at: "Remove \(rome)").contains("Remove “Rome”")) == true }
         try model.select(["missing.jpg"])
         await waitUntil { (try? app.menuTitles(at: "Filter by \(rome)").contains("Add “Rome”")) == true }
+    }
+
+    /// The user can't do that while the menu is open, but a refresh of the folder can.
+    /// All of the last ones have Rome too, so the title would only have another number.
+    @Test(arguments: [["harbor.jpg", "forest.jpg", "beach.jpg"], ["beach.jpg"]])
+    func anOpenMenuNeverChangesOtherPhotosThanItNames(others: [String]) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let model = app.model
+        let menu = try #require(try app.contextMenu(at: KeywordPlace.recent.button))
+        let photos = twoPhotos + ["harbor.jpg", "forest.jpg"]
+        await model.filter()
+        let keywords = try model.savedKeywords(of: photos)
+        try model.select(others)
+        await waitUntil { model.keywordList.marks?.photoCount == others.count }
+        await app.settle()
+        try app.choose("Remove “Rome” from 2 Photos", in: menu)
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: photos) == keywords)
+        #expect(model.keywordError == .notRemoved(["Rome"], .selectionChanged))
+    }
+
+    @Test(arguments: [true, false])
+    func anOpenMenuNeverDoesTheOppositeForTheSamePhotos(isRemoving: Bool) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let model = app.model
+        // Otherwise a photo without Rome would no longer be there.
+        await model.filter()
+        let id = try model.keywordID(rome)
+        let keywords = try #require(model.environment).photoKeywords
+        let beach = try #require(model.folderContents?.items.first { $0.displayName == "beach.jpg" })
+        /// As if something else than the menu had changed it.
+        func changeElsewhere(adding: Bool) async throws {
+            _ = adding ? try keywords.add([.existing(id)], to: [beach]) : try keywords.remove(id, from: [beach])
+            model.keywordRevision += 1
+            await waitUntil { model.keywordList.marks?.mark(of: id) == (adding ? .onAll : .onSome) }
+            await app.settle()
+        }
+        if !isRemoving { try await changeElsewhere(adding: false) }
+        let menu = try #require(try app.contextMenu(at: KeywordPlace.recent.button))
+        try await changeElsewhere(adding: !isRemoving)
+        let before = try model.savedKeywords(of: twoPhotos)
+        try app.choose(isRemoving ? "Remove “Rome” from 2 Photos" : "Add “Rome” to 2 Photos", in: menu)
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: twoPhotos) == before)
+        #expect(model.keywordError == (isRemoving
+            ? .notRemoved(["Rome"], .keywordsChanged) : .notAdded(["Rome"], .keywordsChanged)))
+    }
+
+    /// If the filter changes meanwhile, such as with an undo.
+    @Test func anOpenMenuFiltersAsItSays() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let model = app.model
+        let (family, id) = (try model.keywordID("Family"), try model.keywordID(rome))
+        let shows = try #require(try app.contextMenu(at: KeywordPlace.recent.button))
+        await model.filter(keywords: [id])
+        await app.settle()
+        try app.choose("Show Only Photos with “Rome”", in: shows)
+        #expect(model.filtering.chosen.keywordIDs == [id])
+
+        let removes = try #require(try app.contextMenu(at: KeywordPlace.recent.button))
+        await model.filter(keywords: [family, id])
+        await app.settle()
+        try app.choose("Remove “Rome” from the Filter", in: removes)
+        #expect(model.filtering.chosen.keywordIDs == [family])
+    }
+
+    @Test func theTitlesTellKeywordsWithTheSameNameApart() async throws {
+        let app = try await openApp(adding: "Georgia > Rome")
+        defer { app.close() }
+        let model = app.model
+        for place in KeywordPlace.allCases {
+            #expect(try app.menuTitles(at: place.button) == [
+                "Show Only Photos with “\(rome)”", "Remove “\(rome)” from 2 Photos", "-",
+                "Rename “\(rome)”…", "-", "Delete “\(rome)”…",
+            ], "\(place)")
+        }
+        #expect(try app.menuTitles(at: "Filter by Family").contains("Rename “Family”…"))
+        // The menu bar has the same titles.
+        model.keywordList.highlighted = try model.keywordID(rome)
+        let menuBar = menuTitles(KeywordMenuItems(model: model))
+        #expect(menuBar.contains("Rename “\(rome)”…") && menuBar.contains("Delete “\(rome)”…"))
     }
 
     enum WhyOff: CaseIterable {

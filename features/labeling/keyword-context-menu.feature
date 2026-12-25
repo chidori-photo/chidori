@@ -36,6 +36,38 @@ Feature: The context menu of a keyword
     Scenario: The menu without the mouse
       Then VoiceOver can open the menu at each keyword
 
+    @ui
+    Scenario: Another keyword has the same name
+      Given the keywords Italy > Rome and Georgia > Rome
+      When I open the context menu of the one in Italy
+      Then its items name “Italy > Rome”, and so does the Keywords menu
+      But the items of Family, whose name no other keyword has, name only “Family”
+
+  Rule: An item only does what its title says
+
+    @ui
+    Scenario: Other photos are selected while the menu is open
+      Given the open menu offers Remove “Rome” from 2 Photos
+      When a refresh changes which photos are selected, and I choose the item
+      Then no photo gets or loses a keyword, and chidori says that the selection changed
+
+    @ui
+    Scenario Outline: Other keywords are on the same photos while the menu is open
+      Given the open menu offers <item>
+      When it would offer the opposite by now, and I choose the item
+      Then no photo gets or loses a keyword, and chidori says that the keywords changed
+
+      Examples:
+        | item                        |
+        | Remove “Rome” from 2 Photos |
+        | Add “Rome” to 2 Photos      |
+
+    @ui
+    Scenario: The filter changes while the menu is open
+      When I choose Show Only Photos with “Rome”, and the filter has only Rome by now
+      Then it stays that way
+      And when I choose Remove “Rome” from the Filter, and Family is in it too by now, Family stays
+
   Rule: What is off for a moment is gray and says why
 
     @ui
