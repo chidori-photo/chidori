@@ -1,10 +1,16 @@
 import Foundation
+import os
 import ChidoriDomain
+import ChidoriServices
 
-/// Typed failures for the user-set thumbnail cache limit.
+/// Never log paths here.
+private let logger = Logger(subsystem: "photo.chidori", category: "thumbnails")
+
+/// Typed failures of what the settings do with the thumbnail cache.
 enum ThumbnailCacheSettingsError: Error, Equatable, Sendable {
     case invalidCap(Int64)
     case updateFailed
+    case emptyingFailed
 
     var userMessage: String {
         switch self {
@@ -12,6 +18,8 @@ enum ThumbnailCacheSettingsError: Error, Equatable, Sendable {
             return "Choose a cache limit between 256 MB and 64 GB."
         case .updateFailed:
             return "Couldn't update the thumbnail cache limit. Check the local cache folder, then try again."
+        case .emptyingFailed:
+            return "Couldn't remove all thumbnails. Check the permissions of ~/Library/Caches, then try again."
         }
     }
 }
@@ -23,17 +31,7 @@ struct ThumbnailCacheSettings: Equatable, Sendable {
     static let defaultCapBytes: Int64 = 2 * gigabyte
     static let minimumCapBytes: Int64 = 256 * megabyte
     static let maximumCapBytes: Int64 = 64 * gigabyte
-    static let presets: [Int64] = [
-        256 * megabyte,
-        512 * megabyte,
-        1 * gigabyte,
-        2 * gigabyte,
-        4 * gigabyte,
-        8 * gigabyte,
-        16 * gigabyte,
-        32 * gigabyte,
-        64 * gigabyte,
-    ]
+    static let presets: [Int64] = [1, 2, 4, 16, 64].map { $0 * gigabyte }
     static let `default` = ThumbnailCacheSettings(validatedCapBytes: defaultCapBytes)
 
     let capBytes: Int64
@@ -53,16 +51,12 @@ struct ThumbnailCacheSettings: Equatable, Sendable {
     var lowWaterBytes: Int64 { capBytes - capBytes / 4 }
 
     static func clamped(_ bytes: Int64) -> ThumbnailCacheSettings {
-        let bounded = min(max(bytes, minimumCapBytes), maximumCapBytes)
-        let nearest = presets.min { lhs, rhs in
-            let left = abs(lhs - bounded)
-            let right = abs(rhs - bounded)
-            if left != right {
-                return left < right
-            }
-            return lhs < rhs
-        } ?? defaultCapBytes
-        return ThumbnailCacheSettings(validatedCapBytes: nearest)
+        ThumbnailCacheSettings(validatedCapBytes: min(max(bytes, minimumCapBytes), maximumCapBytes))
+    }
+
+    /// The limits to choose from. There used to be more, so the current one may be another.
+    static func choices(with current: Int64) -> [Int64] {
+        presets.contains(current) ? presets : (presets + [current]).sorted()
     }
 
     func makeBudget() throws -> ThumbnailCacheBudget {
@@ -95,7 +89,7 @@ struct ThumbnailCacheSettingsStore: @unchecked Sendable {
         loadValue = {
             if let stored = box.defaults.object(forKey: Self.defaultsKey) as? NSNumber,
                let settings = try? ThumbnailCacheSettings(capBytes: stored.int64Value) {
-                return ThumbnailCacheSettings.clamped(settings.capBytes)
+                return settings
             }
             return .default
         }
@@ -153,11 +147,17 @@ struct ThumbnailCacheSettingsStore: @unchecked Sendable {
 /// Updates the live thumbnail cache limit and persists the choice.
 extension AppModel {
     func updateThumbnailCacheCap(_ capBytes: Int64) async {
-        let requested = ThumbnailCacheSettings.clamped(capBytes)
-        pendingThumbnailCacheCapBytes = requested.capBytes
+        pendingThumbnailCacheCapBytes = ThumbnailCacheSettings.clamped(capBytes).capBytes
+        // Whoever is applying a limit already takes this one next.
         guard !isDrainingThumbnailCacheCapUpdates else {
             return
         }
+        await applyPendingThumbnailCacheCaps()
+        // Not above, where it would keep a higher limit from stopping the removal.
+        await refreshThumbnailSpace()
+    }
+
+    private func applyPendingThumbnailCacheCaps() async {
         isDrainingThumbnailCacheCapUpdates = true
         defer { isDrainingThumbnailCacheCapUpdates = false }
         while let desiredBytes = pendingThumbnailCacheCapBytes {
@@ -180,6 +180,64 @@ extension AppModel {
             } catch {
                 thumbnailCacheSettingsError = .updateFailed
             }
+        }
+    }
+}
+
+/// How much space the thumbnails use, as far as the settings know.
+enum ThumbnailSpace: Equatable, Sendable {
+    case notRead
+    case used(Int64)
+    /// Thumbnails are being removed, so any number would be out of date at once.
+    case removing
+    /// The index of the cache is damaged, so the cache doesn't work.
+    case unreadable
+}
+
+/// The space that thumbnails use, and emptying their cache.
+extension AppModel {
+    /// Reads the space used. If thumbnails are being removed, waits for the end of that.
+    func refreshThumbnailSpace() async {
+        guard let environment, environment.keepsThumbnails else {
+            return
+        }
+        let service = environment.thumbnailService
+        if await service.isRemovingThumbnails {
+            thumbnailSpace = .removing
+            await service.waitUntilThumbnailsAreRemoved()
+        }
+        do {
+            lastReadThumbnailSpace = .used(try await service.usedBytes())
+        } catch ThumbnailCacheError.damaged {
+            lastReadThumbnailSpace = .unreadable
+        } catch {
+            // Another copy of chidori may be using the index. That passes, so the last number
+            // stays until the next reading.
+            logger.error("Failed reading the space of thumbnails: \(error)")
+        }
+        thumbnailSpace = lastReadThumbnailSpace
+    }
+
+    /// Removes all cached thumbnails in the background, even if the settings are closed
+    /// meanwhile. Those that the window shows are in memory, so they stay.
+    @discardableResult
+    func emptyThumbnailCache() -> Task<Void, Never>? {
+        guard let service = environment?.thumbnailService, !isEmptyingThumbnailCache else {
+            return nil
+        }
+        isEmptyingThumbnailCache = true
+        thumbnailSpace = .removing
+        thumbnailCacheSettingsError = nil
+        // Low, so that the photos the user looks at meanwhile come first.
+        return Task(priority: .utility) {
+            do {
+                try await service.emptyCache()
+                Announcement.post("Removed all thumbnails")
+            } catch {
+                thumbnailCacheSettingsError = .emptyingFailed
+            }
+            isEmptyingThumbnailCache = false
+            await refreshThumbnailSpace()
         }
     }
 }

@@ -79,13 +79,27 @@ extension CatalogDatabase {
     }
 
     /// Saves when the last scheduled rescan finished or reached its hashing limit.
-    public func recordScheduledRescan(volumeID: Int64, at time: Int64) throws {
+    ///
+    /// The end of a complete one is saved by this catalog's own clock, like the times at which
+    /// items go missing (`markMediaItemsMissing`), because the two are compared. It is later
+    /// than the one before, so that items which went missing after that count as followed,
+    /// also if the clock was set back.
+    public func recordScheduledRescan(volumeID: Int64, at time: Int64, isComplete: Bool) throws {
         do {
             try dbQueue.write { db in
                 try db.execute(
                     sql: "UPDATE volumes SET last_rescan_at = ? WHERE id = ?",
                     arguments: [time, volumeID]
                 )
+                if isComplete {
+                    try db.execute(
+                        sql: """
+                            UPDATE volumes SET last_full_rescan_at = max(?, ifnull(last_full_rescan_at + 1, 0))
+                            WHERE id = ?
+                            """,
+                        arguments: [clock.nowMilliseconds(), volumeID]
+                    )
+                }
             }
         } catch {
             throw CatalogError.storageFailure

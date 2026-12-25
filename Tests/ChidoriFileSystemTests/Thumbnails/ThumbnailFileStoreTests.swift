@@ -1,3 +1,4 @@
+// Covers features/thumbnails/thumbnail-cache-recovery.feature.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -234,4 +235,66 @@ private func structurallyValidJPEG(size: Int) -> Data {
         atPath: expected.deletingLastPathComponent().path
     )
     #expect(siblings == ["\(key.hex).jpg"])
+}
+
+// MARK: - Nothing but thumbnails is deleted (#595)
+
+/// Each part of the path can be a link: `thumbs`, the two folders in it, and the file.
+@Test(arguments: 1...4)
+func removingAThumbnailFollowsNoLink(linkedPart: Int) throws {
+    let fixture = try LocalFileStoreFixture()
+    let outside = try LocalFileStoreFixture()
+    defer {
+        fixture.tearDown()
+        outside.tearDown()
+    }
+    let key = try fileStoreKey("linked")
+    // `readThumbnail` removes a damaged file by itself.
+    outside.overwriteRaw(Data([0x01, 0x02, 0x03]), for: key)
+    let path = key.relativePath.split(separator: "/").prefix(linkedPart).joined(separator: "/")
+    let link = fixture.rootURL.appendingPathComponent(path)
+    try FileManager.default.createDirectory(
+        at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+        at: link, withDestinationURL: outside.rootURL.appendingPathComponent(path))
+    // The link does lead to the file.
+    #expect(fixture.rawExists(for: key))
+
+    try fixture.store.removeThumbnail(for: key)
+    #expect(outside.rawExists(for: key))
+    // A link in the place of the file itself is deleted.
+    #expect(fixture.rawExists(for: key) == (linkedPart < 4))
+    #expect(try fixture.store.readThumbnail(for: key) == nil)
+    #expect(outside.rawExists(for: key))
+}
+
+@Test func aFolderInThePlaceOfAThumbnailStays() throws {
+    let fixture = try LocalFileStoreFixture()
+    defer { fixture.tearDown() }
+    let key = try fileStoreKey("folder")
+    let folder = fixture.rootURL.appendingPathComponent(key.relativePath, isDirectory: true)
+    let inside = folder.appendingPathComponent("inside.txt")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: inside)
+
+    // It counts as gone, so that nobody tries again and again.
+    try fixture.store.removeThumbnail(for: key)
+    #expect(FileManager.default.fileExists(atPath: inside.path))
+    #expect(try fixture.store.readThumbnail(for: key) == nil)
+    #expect(FileManager.default.fileExists(atPath: inside.path))
+}
+
+@Test func aThumbnailThatCannotBeRemovedIsAnError() throws {
+    let fixture = try LocalFileStoreFixture()
+    defer { fixture.tearDown() }
+    let key = try fileStoreKey("stuck")
+    // Without any of its folders, it is just gone.
+    try fixture.store.removeThumbnail(for: key)
+
+    try fixture.store.writeThumbnail(try validJPEG(), for: key)
+    let folder = fixture.rootURL.appendingPathComponent(key.relativePath).deletingLastPathComponent().path
+    chmod(folder, 0o500)
+    defer { chmod(folder, 0o700) }
+    #expect(throws: ThumbnailCacheError.storageFailure) { try fixture.store.removeThumbnail(for: key) }
+    #expect(fixture.rawExists(for: key))
 }
