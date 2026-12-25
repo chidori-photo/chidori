@@ -41,7 +41,7 @@ extension FakeCatalog: KeywordCatalog {
                     throw CatalogError.keywordNotFound(move.keywordID)
                 }
                 guard keyword.parentID != parentID else { continue }
-                try self.move(keyword, into: parentID)
+                if let refusal = self.move(keyword, into: parentID) { throw refusal }
                 moved.append(.init(keywordID: keyword.id, before: keyword.parentID, after: parentID))
                 leftPlaces.append(keyword)
             }
@@ -82,15 +82,18 @@ extension FakeCatalog: KeywordCatalog {
         }
     }
 
-    /// Puts a keyword into another one, or at the top, as the catalog does.
-    func move(_ keyword: Keyword, into parentID: Int64?) throws {
-        guard try !branch(keyword.id).contains(where: { $0.id == parentID }) else {
-            throw CatalogError.invalidKeywordTree
-        }
-        if let other = keywordID(named: keyword.name, inside: parentID), other != keyword.id {
-            throw CatalogError.keywordNameTaken(by: other)
+    private var keywordPlaces: [KeywordTree.Place] { storedKeywords.values.map(KeywordTree.Place.init) }
+
+    /// Puts a keyword into another one, or at the top. Returns why it can't be there, as the
+    /// catalog does.
+    func move(_ keyword: Keyword, into parentID: Int64?) -> CatalogError? {
+        do throws(CatalogError) {
+            try KeywordTree.checkMove(of: keyword, into: parentID, among: keywordPlaces)
+        } catch {
+            return error
         }
         storedKeywords[keyword.id] = Keyword(id: keyword.id, parentID: parentID, name: keyword.name)
+        return nil
     }
 
     func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
@@ -110,9 +113,7 @@ extension FakeCatalog: KeywordCatalog {
 
     func renameKeyword(_ keywordID: Int64, to name: KeywordName) throws -> KeywordRename {
         guard let keyword = storedKeywords[keywordID] else { throw CatalogError.keywordNotFound(keywordID) }
-        if let other = self.keywordID(named: name, inside: keyword.parentID), other != keywordID {
-            throw CatalogError.keywordNameTaken(by: other)
-        }
+        try KeywordTree.checkRename(of: keyword, to: name, among: keywordPlaces)
         storedKeywords[keywordID] = Keyword(id: keywordID, parentID: keyword.parentID, name: name)
         return KeywordRename(keywordID: keywordID, before: keyword.name, after: name)
     }

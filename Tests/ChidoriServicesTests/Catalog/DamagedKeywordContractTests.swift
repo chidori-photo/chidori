@@ -77,6 +77,9 @@ func aLoopLeavesTheOtherKeywordsAsTheyWere(kind: CatalogKind) async throws {
     }
     #expect(try test.keyword(pisa)?.name.text == "Pisa" && test.keyword(loop)?.name.text == "Loop")
     #expect(try test.keyword(italy)?.parentID == nil && test.keyword(travel)?.parentID == nil)
+    // Taking one of the two out ends the loop.
+    try await test.move(loop, into: travel)
+    #expect(try test.keywords.all().path(of: knot).map(\.name.text) == ["Travel", "Loop", "Knot"])
 }
 
 /// Only in SQLite, because a `KeywordName` can't be damaged. The keyword still has its place, and
