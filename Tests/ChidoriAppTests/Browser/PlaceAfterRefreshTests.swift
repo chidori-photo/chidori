@@ -182,6 +182,35 @@ extension WindowTests {
         #expect(abs(try app.stripPlace(of: beside) - place) <= pitch + 1)
     }
 
+    /// New photos between those that are left can't leave all of them in place.
+    @Test func theFirstPhotoThatIsLeftKeepsItsPlaceBeforeOthers() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try app.scrollGrid(to: 5_000)
+        await app.settle()
+        let first = try app.photosInView().range.lowerBound
+        let (gone, left) = (app.itemIDs[first...first + 1], app.itemIDs[first + 2])
+        let height = try app.height(of: left)
+        try await app.refresh { itemIDs in
+            itemIDs.insert(contentsOf: 20_000..<20_020, at: first + 3)
+            itemIDs.removeAll(where: gone.contains)
+        }
+        #expect(abs(try app.height(of: left) - height) < 1)
+    }
+
+    /// The user has asked for the photos of subfolders and waits for them.
+    @Test func veryManyPhotosOfSubfoldersDoNotMoveMine() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try app.scrollGrid(to: 5_000)
+        await app.settle()
+        let photo = app.itemIDs[try app.photosInView().range.lowerBound]
+        let height = try app.height(of: photo)
+        app.model.sortRevision += 1
+        try await app.refresh { $0.insert(contentsOf: 20_000..<120_401, at: 0) }
+        #expect(abs(try app.height(of: photo) - height) < 1)
+    }
+
     /// Looking for a photo any farther would keep the main thread busy.
     @Test(arguments: ActivePhoto.allCases)
     func veryManyNewPhotosAtOnceCanMoveMine(active: ActivePhoto) async throws {
@@ -288,6 +317,41 @@ extension WindowTests {
         try #require(app.model.selectedItemID == other)
         #expect(abs(try app.height(of: left) - height) < 1)
         #expect(abs(try app.stripPlace(of: left) - place) <= 93)
+    }
+
+    /// Such as after undoing a label: all photos in view disappear, and others before them.
+    @Test func theNextPhotosTakeThePlaceOfThoseThatDisappear() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.hideEveryThird()
+        try app.scrollGrid(to: 5_000)
+        await app.settle()
+        let inView = try app.photosInView().range
+        let height = try app.height(of: app.itemIDs[inView.lowerBound])
+        let next = app.itemIDs[inView.upperBound + 10]
+        try await app.hideEveryThird(besides: Set(app.itemIDs[20..<inView.upperBound + 10]))
+        await app.model.filterAfterChange(.labels)
+        await app.settle()
+        try #require(app.itemIDs[20] == next)
+        #expect(abs(try app.height(of: next) - height) < 1)
+    }
+
+    /// The user gives the active photo a label, but has scrolled away from it.
+    @Test func thePhotoAfterOneThatDisappearsComesIntoView() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.hideEveryThird()
+        let (photo, next) = (app.itemIDs[20], app.itemIDs[21])
+        app.model.selectItem(photo)
+        await app.settle()
+        try app.scrollGrid(to: 5_000)
+        await app.settle()
+        try #require(try !app.showsWholeCell(ofItem: 20))
+        try await app.hideEveryThird(besides: [photo])
+        await app.model.filterAfterChange(.labels)
+        await app.settle()
+        try #require(app.itemIDs[20] == next && app.model.selectedItemID == next)
+        #expect(try app.showsWholeCell(ofItem: 20))
     }
 
     /// The active photo disappears, and the next one becomes active. The user is elsewhere.
