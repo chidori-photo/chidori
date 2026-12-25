@@ -135,6 +135,7 @@ struct FilterBar: View {
                 .help(chosen.map(\.name).joined(separator: ", "))
                 .accessibilityHint("Opens the list, where each can be removed.")
             }
+            .modifier(KeywordReading(model: model, isForPanel: false))
         }
     }
 
@@ -220,6 +221,7 @@ struct FilterKeywordButton: View {
         }
         .help("Remove \(name) from the filter")
         .accessibilityLabel("Remove \(name) from the filter")
+        .keywordContextMenu(model: model, keywordID: id)
     }
 }
 

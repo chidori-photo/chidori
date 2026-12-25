@@ -2,6 +2,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -877,7 +878,7 @@ extension WindowTests {
         defer { menu.close() }
         #expect(menu.isButtonEnabled("Clear Filter") == true)
         let boats = try #require(model.keywordTree?.keywords(named: KeywordName("Boats")).first)
-        let rowMenu = OffscreenWindow(KeywordRowMenuItems(model: model, keywordID: boats.id))
+        let rowMenu = OffscreenWindow(KeywordContextMenu(model: model, keywordID: boats.id))
         defer { rowMenu.close() }
         let rowActions = ["Show Only Photos with “Boats”", "Add “Boats”"]
         await waitUntil { (try? enabled()) == all(true) }
@@ -891,6 +892,9 @@ extension WindowTests {
         #expect(!model.canChangePhotos)
         #expect(try enabled() == all(!isSlow))
         #expect(rowActions.map(rowMenu.isButtonEnabled) == [!isSlow, !isSlow])
+        let hosted = NSHostingMenu(rootView: KeywordContextMenu(model: model, keywordID: boats.id))
+        hosted.update()
+        #expect(hosted.items.prefix(2).map { $0.toolTip ?? "" } == Array(repeating: isSlow ? "A folder is still opening." : "", count: 2))
         // A menu isn't in view, so it can't flicker.
         #expect(menu.isButtonEnabled("Clear Filter") == false)
         await opening.finish()
