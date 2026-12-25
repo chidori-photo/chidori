@@ -11,7 +11,7 @@ struct SubfolderSwitch: View {
             get: { model.showsSubfolders },
             set: { shows in Task { await model.setShowsSubfolders(shows) } }
         )) {
-            Label(FolderSortText.showsSubfolders, systemImage: "square.stack.3d.up")
+            Label(FolderSortText.showsSubfolders, systemImage: "folder")
         }
         .toggleStyle(FramedToggleStyle())
         .disabled(model.isUpdatingSort)
