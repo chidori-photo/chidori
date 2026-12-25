@@ -20,10 +20,10 @@ extension FakeCatalog {
             guard existing.parentID == parentID else {
                 throw CatalogError.invalidFolder
             }
+            if parentID != nil || !existing.path.hasSameDisplaySpelling(as: path) {
+                try requireParent(id: parentID, of: path, volumeID: volumeID)
+            }
             if !existing.isListed(as: path, otherName: otherName) {
-                if !existing.path.hasSameDisplaySpelling(as: path) {
-                    try requireParent(id: parentID, of: path, volumeID: volumeID)
-                }
                 try existing.updateNames(path: path, otherName: otherName)
                 storedFolders[existing.id] = existing
                 try respellEverything(below: existing)
@@ -106,6 +106,7 @@ extension FakeCatalog {
               path.isDirectChild(of: parent.path) else {
             throw CatalogError.invalidFolder
         }
+        try parent.checkContentsCanBePresent()
         return parent
     }
 
