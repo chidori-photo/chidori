@@ -107,6 +107,45 @@ private func selection(_ ids: Set<Int64>, active: Int64) -> MediaSelection {
     #expect(replaced == MediaSelection(3), "71 isn't in this view")
 }
 
+/// Few selected items are searched for in another way than many. Each is compared here
+/// with the plain rules, for sizes on both sides of the limit between the two (32).
+@Test func followingAnOrderGivesTheSameForFewAndManySelectedItems() throws {
+    var random = SplitMix64(seed: 515)
+    for round in 0..<3_000 {
+        let all = Array(Int64(0)..<120).shuffled(using: &random)
+        let old = Array(all.prefix(Int.random(in: 60...120, using: &random)))
+        let new = Array(all.shuffled(using: &random).prefix(Int.random(in: 0...120, using: &random)))
+        let size = Int.random(in: 1...(round.isMultiple(of: 2) ? 4 : 70), using: &random)
+        // Some aren't in the old order either.
+        let ids = Set(all.shuffled(using: &random).prefix(size))
+        let active = try #require(ids.randomElement(using: &random))
+        let replacements = Dictionary(uniqueKeysWithValues: zip(
+            all.shuffled(using: &random).prefix(Int.random(in: 0...50, using: &random)),
+            all.shuffled(using: &random)
+        ))
+
+        let gone = ids.filter { !new.contains($0) }
+        func replacement(of id: Int64) -> Int64? {
+            replacements[id].flatMap { new.contains($0) ? $0 : nil }
+        }
+        let expected = ids.subtracting(gone).union(gone.compactMap(replacement))
+        var expectedActive: Int64? = active
+        if gone.contains(active) {
+            let index = old.firstIndex(of: active)
+            expectedActive = replacement(of: active)
+                ?? index.flatMap { old[$0...].first(where: expected.contains) }
+                ?? index.flatMap { old[..<$0].last(where: expected.contains) }
+                ?? new.first(where: expected.contains)
+        }
+
+        var followed = selection(ids, active: active)
+        let returned = followed.follow(from: old, to: new, replacements: replacements)
+        try #require(returned == gone, "round \(round)")
+        try #require(followed.itemIDs == expected, "round \(round)")
+        try #require(followed.activeID == expectedActive, "round \(round)")
+    }
+}
+
 @Test func neighborsFollowTheOrderAndCanStayWithinTheSelection() {
     let several = selection([10, 7, 9], active: 7)
     let all = several.neighbors(in: order, withinSelection: false)
