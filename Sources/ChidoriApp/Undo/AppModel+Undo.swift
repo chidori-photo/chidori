@@ -106,11 +106,6 @@ extension AppModel {
                 isShown: hasLeftOut || visibleItemIDs.isDisjoint(with: itemIDs),
                 isProblem: hasLeftOut
             ))
-            let newlyAnnotated = change.itemIDsWithNewAnnotation
-            if !newlyAnnotated.isEmpty {
-                // A task of its own, so that the next change doesn't wait for the indexer.
-                Task { await environment.indexer.readFingerprints(ofItems: newlyAnnotated) }
-            }
         } catch {
             let action = direction == .undo ? undoState.undo : undoState.redo
             report(UndoReport(text: UndoText.failure(action, direction), isShown: true, isProblem: true))

@@ -272,7 +272,14 @@ struct AppEnvironment: Sendable {
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: folderPageSize),
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
-            undoableChanges: UndoableChanges(store: database, keywords: database, writer: database),
+            undoableChanges: UndoableChanges(
+                store: database, keywords: database, writer: database,
+                // Only with a fingerprint do labels and keywords follow a photo that moves. A
+                // task of its own, so that no change waits for the indexer.
+                newlyAnnotated: { itemIDs in
+                    Task { await indexer.readFingerprints(ofItems: itemIDs) }
+                }
+            ),
             photoKeywords: PhotoKeywords(catalog: database, writer: database),
             filterMediaItems: FilterMediaItems(catalog: database),
             shuffle: ShuffleServices(catalog: database, settings: shuffleSettingsStore),

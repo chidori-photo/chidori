@@ -1,8 +1,24 @@
 // Covers features/labeling/undo.feature.
+import Synchronization
 import Testing
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
+
+/// Remembers which photos `UndoableChanges` called newly annotated, one list for each call.
+final class NewlyAnnotated: Sendable {
+    private let calls = Mutex<[[Int64]]>([])
+
+    func add(_ itemIDs: [Int64]) { calls.withLock { $0.append(itemIDs) } }
+
+    /// The calls since the last time this was asked.
+    func take() -> [[Int64]] {
+        calls.withLock { calls in
+            defer { calls = [] }
+            return calls
+        }
+    }
+}
 
 /// Four photos in the root folder, `a.jpg` to `d.jpg`, with the IDs 1 to 4.
 struct UndoTest {
@@ -10,11 +26,13 @@ struct UndoTest {
     let root: RootFolder
     let keywords: PhotoKeywords
     let changes: UndoableChanges
+    let newlyAnnotated = NewlyAnnotated()
 
     init(_ kind: CatalogKind) throws {
         catalog = try #require(try kind.make() as? any CatalogStore & CatalogWriter & KeywordCatalog)
         keywords = PhotoKeywords(catalog: catalog, writer: catalog)
-        changes = UndoableChanges(store: catalog, keywords: catalog, writer: catalog)
+        changes = UndoableChanges(
+            store: catalog, keywords: catalog, writer: catalog, newlyAnnotated: newlyAnnotated.add)
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")
@@ -271,8 +289,10 @@ func missingAndMovedPhotosGetBackWhatTheyHad(kind: CatalogKind) async throws {
                 """ : "DROP TRIGGER broken_keywords; DROP TRIGGER broken_labels;")
         }
     }
+    #expect(test.newlyAnnotated.take() == [[1, 2], [1, 2]])
     try breakWrites(true)
     await #expect(throws: CatalogError.storageFailure) { try await test.changes.undo() }
+    #expect(test.newlyAnnotated.take().isEmpty)
     #expect(try test.state() == after)
     #expect(await test.changes.state == .init(undo: .addKeywords(count: 1)))
     try breakWrites(false)

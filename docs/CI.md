@@ -40,6 +40,10 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 
 `swift test` reports success when a test process ends with status 0 partway through, for example because the code under test calls `exit(0)`. So `just test` runs it through `scripts/run-tests.sh`, which fails unless every test run that started also printed its last line, and names the tests that were still running. `just check`, the local check, releases and `CI` all use `just test`. It relies on the wording of Swift Testing's output: without any known line it fails too. The script also makes `swift test` print each line at once, so the log of a stopped run shows which test was running.
 
+## Few tests at once
+
+`just test` and `just red-first` run at most four tests at once. Some tests hold up a read by blocking its thread, at most three each so far, and Swift's shared pool has only one thread per CPU core (18 on the maintainer's Mac). When all of them were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the run with a message before the last one is taken. Hosted CI runs one test at a time (`--no-parallel`).
+
 ## Dependencies
 
 `just build` and `just test` pass `--force-resolved-versions`, so a `Package.swift` change without a matching `Package.resolved` fails locally and in CI. After changing dependencies, run `swift package resolve` and commit both files.

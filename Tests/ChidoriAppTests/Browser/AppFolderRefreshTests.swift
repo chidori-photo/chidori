@@ -386,19 +386,14 @@ extension WindowTests {
     let selected = try await folder.scrollAndSelect("e.jpg")
     let thumbnails = folder.model.thumbnailStates
     folder.fileSystem.setListing((names + ["g.jpg"]).map { file($0) }, at: photosPath)
-    let readFinished = DispatchSemaphore(value: 0)
-    let entered = OpenCounter()
-    folder.probe.afterNextItemsRead {
-        entered.increment()
-        readFinished.wait()
-    }
+    let gate = ReadGate()
+    folder.probe.afterNextItemsRead { gate.pass() }
     try await folder.refresh(.scheduled)
-    await waitUntil { entered.value == 1 }
-    #expect(entered.value == 1)
+    await waitUntil { gate.didEnter }
 
     // The read that is still on its way has the photo without the label.
     await folder.model.setSelectedItemLabel(.red)
-    readFinished.signal()
+    gate.release()
     await waitUntil { folder.model.pendingItemLoads.isEmpty }
 
     #expect(folder.model.selectedItemID == selected.id)

@@ -90,6 +90,7 @@ LOG
 run test --filter 'one|two words'
 check "a complete run passes, also when a target has no selected test" test "$status" -eq 0
 check "arguments reach swift test" grep -Fq -- "--filter one|two words" "$work/arguments"
+check "only a few tests run at once" grep -Fq -- "--experimental-maximum-parallelization-width 4 " "$work/arguments"
 check "a complete run shows its output" diff "$work/log" "$work/output"
 run check
 check "just check passes after a complete run" test "$status" -eq 0

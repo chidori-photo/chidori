@@ -4,8 +4,8 @@ import ChidoriDomain
 import ChidoriPersistence
 
 // Benchmark of smart collections (decision 0023): how long does it take to find the
-// photos of a collection in the largest library, by label, keyword, capture date and
-// folder, and with other collections that it uses or leaves out?
+// photos of a collection in the largest library, by label, keyword, capture date, folder
+// and path, and with other collections that it uses or leaves out?
 //
 // It makes a catalog of its own in a temporary folder and removes it again, and
 // also what an interrupted run left there. It never opens the real one and never reads the
@@ -108,7 +108,25 @@ private struct Bench {
             try await measure("Any of \(count) keywords", .any(keywords))
         }
 
+        // Texts that only folders have, only filenames, a folder and the start of a filename
+        // together, and nothing: the last one has to search every filename to its end.
+        func path(_ text: String) throws -> CollectionRule {
+            guard let text = PathText(text) else { throw CatalogError.invalidRuleTree }
+            return .pathContains(text)
+        }
+        let inFolders = try path("/Album 12/"), inFilenames = try path("_1234"), inNone = try path("Winter")
+        try await measure("Path contains a whole folder name", inFolders)
+        try await measure("Path contains a part of folder names", path("album 1"))
+        try await measure("Path contains a part of filenames", inFilenames)
+        try await measure("Path contains a folder name and the start of a filename", path("Album 12/IMG"))
+        try await measure("Path contains a text that no path has", inNone)
+        try await measure("Path doesn't contain that text", .not(inNone))
+        try await measure("Path doesn't contain a part of filenames", .not(inFilenames))
+        try await measure("Path contains any of 10 texts that no path has", .any((0..<10).map { try path("Winter \($0)") }))
+
         let base = try save(.all([many, .not(red)]))
+        try await measure("In another collection, and a part of filenames in the path", .all([inFilenames, base]))
+        try await measure("A part of filenames in the path, but not in another collection", .all([inFilenames, .not(base)]))
         try await measure("In another collection, and one year", .all([base, .captured(year)]))
         try await measure("One year, but not in another collection", .all([.captured(year), .not(base)]))
         let left = try save(.any([base, .kind(.video)]))

@@ -493,8 +493,7 @@ public protocol CatalogWriter: Sendable {
     /// take the place that a moved one has just left. `moves` can't name a keyword twice
     /// (`invalidKeywordMoves`), because undo couldn't tell where it was before.
     ///
-    /// The items it returns need a fingerprint now, so pass their IDs to
-    /// `CatalogIndexer.readFingerprints(ofItems:)`.
+    /// The items it returns need a fingerprint now. `UndoableChanges` sees to that.
     func addKeywords(
         _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
     ) throws -> KeywordChange
