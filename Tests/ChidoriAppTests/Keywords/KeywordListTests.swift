@@ -522,10 +522,17 @@ extension WindowTests {
         try app.pressAnywhere("k", [.shift, .command])
         await waitUntil { app.isInKeywordList }
         try app.pressAnywhere("K")
+        await app.settle()
+        let list = try app.panelList()
+        // AppKit guesses how high a row is until it was in view, and corrects the place of the
+        // list by a part of a pixel once it knows. Here it knows all of them before.
+        for row in stride(from: 0, to: list.numberOfRows, by: 20) {
+            list.scrollRowToVisible(row)
+            await app.settle()
+        }
         let id = try model.keywordID("K250")
         while model.keywordList.highlighted != id { try #require(model.moveInKeywordList(forward: true)) }
         await app.settle()
-        let list = try app.panelList()
         let place = list.visibleRect
         try #require(place.minY > 1_000)
 

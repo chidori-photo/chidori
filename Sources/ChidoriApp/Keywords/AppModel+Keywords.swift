@@ -299,6 +299,22 @@ enum KeywordText {
 
     static func remove(_ entry: SelectionKeywords.Entry) -> String { "Remove \(entry.path)" }
 
+    // The menu bar and the context menu have the same titles.
+    static func rename(_ name: String) -> String { "Rename “\(name)”…" }
+    static func delete(_ name: String) -> String { "Delete “\(name)”…" }
+
+    /// The title of the item that adds a keyword or takes it away.
+    ///
+    /// - Parameter count: How many photos it is about. A single one goes without saying.
+    static func change(_ name: String, isRemoving: Bool, of count: Int) -> String {
+        let photos = count > 1 ? " \(isRemoving ? "from" : "to") \(count.formatted()) Photos" : ""
+        return "\(isRemoving ? "Remove" : "Add") “\(name)”\(photos)"
+    }
+
+    // Why an item of a keyword's context menu is off for the moment.
+    static let stillReading = "chidori is still reading the keywords of the selected photos."
+    static let stillChanging = "An earlier change to the photos isn't finished yet."
+
     static func complete(_ entry: SelectionKeywords.Entry, _ total: Int) -> String {
         total == 1 ? "Add \(entry.path)" : "Add \(entry.path) to All \(total.formatted())"
     }

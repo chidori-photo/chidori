@@ -76,10 +76,9 @@ struct RecentKeywordRows: View {
     var body: some View {
         let recent = model.recentKeywords
         if !recent.isEmpty {
-            // One row of the list, whose rows would be further apart.
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(recent.enumerated()), id: \.element.id) { index, option in
-                    RecentKeywordRow(model: model, option: option, number: index + 1)
+            ForEach(Array(recent.enumerated()), id: \.element.id) { index, option in
+                if case .existing(let id) = option.choice {
+                    RecentKeywordRow(model: model, option: option, id: id, number: index + 1)
                 }
             }
         } else if model.keywordTree != nil {
@@ -93,13 +92,13 @@ struct RecentKeywordRows: View {
 private struct RecentKeywordRow: View {
     let model: AppModel
     let option: KeywordOption
+    let id: Int64
     let number: Int
 
     var body: some View {
         // As in the Keyword List, nil until it is known what the photos have.
         let marks = model.keywordList.marks
-        let id: Int64? = if case .existing(let id) = option.choice { id } else { nil }
-        let isOnAll = id.map { marks?.mark(of: $0) == .onAll } ?? false
+        let isOnAll = marks?.mark(of: id) == .onAll
         let help = isOnAll
             ? KeywordText.alreadyThere([option.path], on: marks?.photoCount ?? 0) : "Add \(option.path)"
         Button {
@@ -117,13 +116,15 @@ private struct RecentKeywordRow: View {
                 Text("⌥\(number)")
                     .monospacedDigit()
             }
-            .keywordRow(isHighlighted: false)
+            // As high as the list's rows, so that no click falls between two of them.
+            .keywordRow(isHighlighted: false, verticalPadding: 4)
         }
         .buttonStyle(.plain)
         .disabled(!model.enablesAddingKeywords)
         .accessibilityLabel("Add \(option.path)")
-        .accessibilityValue(isOnAll ? id.flatMap { marks?.text(of: $0) } ?? "" : "")
+        .accessibilityValue(isOnAll ? marks?.text(of: id) ?? "" : "")
         .help(model.cannotGetKeywords ? KeywordText.cantGetKeywords : "\(help) (Option-\(number))")
+        .keywordListRow(model: model, keywordID: id)
     }
 }
 

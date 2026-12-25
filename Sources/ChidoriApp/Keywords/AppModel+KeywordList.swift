@@ -52,6 +52,27 @@ extension AppModel {
         keywordList.marks?.canChange(keywordID) == true && enablesPhotoChanges
     }
 
+    /// Why that is off, or nil if it isn't. Apart from it, because this reads the selection: all
+    /// marks in view would be drawn again for each photo that is selected.
+    func whyKeywordMarkIsOff(_ keywordID: Int64) -> String? {
+        guard !enablesKeywordMark(keywordID) else {
+            return nil
+        }
+        if hasLeftFolder {
+            return Self.folderIsOpening
+        }
+        if itemsForKeywords.isEmpty {
+            return KeywordText.selectFirst
+        }
+        if itemsForKeywords.count > Self.labelLimit {
+            return KeywordText.tooMany
+        }
+        guard let marks = keywordList.marks else {
+            return shownKeywords == nil ? KeywordText.stillReading : KeywordText.notRead
+        }
+        return marks.canChange(keywordID) ? KeywordText.stillChanging : KeywordText.cantGetKeywords
+    }
+
     /// Shows only the photos with this keyword, or no longer. As in Lightroom Classic, it
     /// takes the place of the keywords that were chosen before. Chosen labels stay.
     func filterByKeyword(_ keywordID: Int64) {
@@ -115,7 +136,7 @@ extension AppModel {
             if keywordList.renamedID == keywordID {
                 // Beside the field with its name. Otherwise Return would no longer be about that.
                 keywordList.nameField.takeKeyboard()
-            } else if keywordList.field.takeKeyboard(rowsBelow: keywordList.rows.count) {
+            } else if keywordList.field.takeKeyboard(rowsBelow: keywordList.rows.count, inListOf: keywordField) {
                 // By now, its row can be gone, for example because its parent was closed. Then
                 // Return must not be about it.
                 let hasRow = keywordList.rows.contains { $0.keywordID == keywordID }
@@ -181,7 +202,8 @@ extension AppModel {
 
     // MARK: - Renaming
 
-    /// Puts a field with its name in place of a keyword in the list.
+    /// Puts a field with its name in place of a keyword in the list, and shows that place: the
+    /// panel can be hidden, or the keyword in one that is closed.
     func startRenamingKeyword(_ keywordID: Int64) {
         guard let keyword = keywordTree?.keyword(id: keywordID) else {
             return
@@ -190,7 +212,19 @@ extension AppModel {
         keywordList.newName = keyword.name.text
         keywordList.renameProblem = nil
         keywordList.renamedID = keywordID
-        keywordList.nameField.takeKeyboard()
+        // The menu can be that of a keyword in the filter's popover, which is a window of its own.
+        filtering.isChoosingKeywords = false
+        if !showsRightPanel {
+            toggleRightPanel()
+        }
+        expandsKeywordList = true
+        keywordList.showRow(of: keywordID)
+        keywordList.nameField.takeKeyboard { [nameField = keywordList.nameField] in
+            // The list scrolled to a row that it hadn't measured yet, and can be a little off.
+            if let field = nameField.field {
+                field.scrollToVisible(field.bounds)
+            }
+        }
     }
 
     /// Gives the keyword the name that the user typed. If it can't have that name, the text

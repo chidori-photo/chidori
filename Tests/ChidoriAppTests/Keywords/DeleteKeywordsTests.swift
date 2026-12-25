@@ -404,7 +404,7 @@ extension WindowTests {
 
     @Test func theContextMenuDeletesAKeyword() async throws {
         let (model, _) = try await makeModel()
-        let menu = NSHostingMenu(rootView: KeywordRowMenuItems(
+        let menu = NSHostingMenu(rootView: KeywordContextMenu(
             model: model, keywordID: try model.keywordID("Italy > Rome")))
         menu.update()
         let index = menu.indexOfItem(withTitle: "Delete “Rome”…")
