@@ -11,6 +11,8 @@
 # use main's copy of the scripts, never the pull request's. One that changes the
 # scripts or the Justfile also tests and lints them: they guard merges and releases.
 set -euo pipefail
+# shellcheck source=scripts/checks.sh
+. "$(dirname "$0")/checks.sh"
 
 if (($# > 1)); then
   echo "usage: $0 [REV]" >&2
@@ -36,12 +38,6 @@ read_pull() {
      | [.base.ref, \",\" + ([.labels[].name] | join(\",\")) + \",\"] | @tsv"
 }
 
-# post STATE DESCRIPTION
-post() {
-  gh api --silent --method POST "repos/$repo/statuses/$sha" \
-    -f "state=$1" -f "context=Local check" -f "description=$2"
-}
-
 if ! pull=$(read_pull); then
   echo "Could not look up $sha on GitHub; if it is not pushed yet, push it first." >&2
   exit 1
@@ -55,10 +51,8 @@ labels=${pull#*$'\t'}
 
 # Replaces the result of an earlier run, so a run that dies never leaves a stale
 # success behind.
-post pending "running on the maintainer's Mac"
+post "$sha" pending "running on the maintainer's Mac"
 
-# Like the Justfile, it comes from this checkout.
-slot="$(cd "$(dirname "$0")" && pwd)/slot.sh"
 tmp=$(mktemp -d)
 tree="$tmp/tree"
 # Refs of this run only: worktrees share origin/*, so parallel runs would fight
@@ -74,78 +68,36 @@ trap cleanup EXIT
 
 git fetch --quiet --refmap= origin "+refs/heads/main:$refs/main"
 git fetch --quiet --refmap= origin "+refs/heads/$base:$refs/base"
-git show "$refs/main:scripts/changed-paths.sh" > "$tmp/changed-paths.sh"
-git show "$refs/main:scripts/red-first.sh" > "$tmp/red-first.sh"
+copy_from "$refs/main" changed-paths.sh red-first.sh
 git worktree add --quiet --detach "$tree" "$sha"
 
-# finish success|failure DESCRIPTION — posts the result and exits.
-finish() {
-  post "$1" "$2" || exit 1
-  echo "Local check for $sha: $1 ($2)"
-  [[ $1 == success ]] || exit 1
-  exit 0
-}
+run_in() { (cd "$1" && "${@:2}"); }
 
-# judge STATUS PART — goes on if the part passed. A part that got no build slot or
-# was stopped, by its time limit or by hand, says nothing about the commit: `just`
-# ends with 130 after Ctrl-C, and slot.sh with 143. The statuses of other signals
-# mean that something crashed, which running it again wouldn't change.
-judge() {
-  local reason
-  case $1 in
-    0) return ;;
-    75) reason="$2 got no build slot; run it again" ;;
-    124) reason="$2 took too long; run it again" ;;
-    130 | 143) reason="$2 was interrupted; run it again" ;;
-    *) finish failure "$2 failed" ;;
-  esac
-  post error "$reason"
-  echo "Local check for $sha: no result ($reason)" >&2
+# stop STATUS — posts why the last part didn't pass, and ends with its status.
+stop() {
+  post "$sha" "$state" "$result" || exit 1
+  if [[ $state == error ]]; then
+    echo "Local check for $sha: no result ($result)" >&2
+  else
+    echo "Local check for $sha: $state ($result)"
+  fi
   exit "$1"
-}
-
-# True when the commit changes only docs, compared with the ref $1.
-docs_only() {
-  [[ "$(bash "$tmp/changed-paths.sh" "$1" "$sha")" == true ]]
-}
-
-# True when the commit changes the scripts, the Justfile or what else their tests
-# and ShellCheck read, compared with main, and also when git can't tell.
-scripts_changed() {
-  ! git diff --quiet "$refs/main...$sha" -- :/scripts :/Justfile :/.shellcheckrc \
-    :/Sources/ChidoriApp/App/AppBuild.swift :/Assets/AppIcon/Chidori.icns
 }
 
 # In a stack, the base is another pull request's branch. Compare with main too:
 # docs on top of unmerged code are not docs-only once retargeted to main.
-if docs_only "$refs/base" && docs_only "$refs/main"; then
-  result="docs only, no build"
-else
-  # A missing ffmpeg must fail the video tests, never skip them.
-  status=0
-  (cd "$tree" && CHIDORI_REQUIRE_FFMPEG=1 just check) || status=$?
-  judge "$status" "just check"
-  result="just check passed with Xcode $(xcodebuild -version | awk '/^Build version/ { print $3 }')"
-fi
-
-if scripts_changed; then
-  for recipe in test-scripts lint-scripts; do
-    status=0
-    (cd "$tree" && just "$recipe") || status=$?
-    judge "$status" "just $recipe"
-  done
-  result="$result; scripts tested and linted"
-fi
+check_commit "$tree" "$sha" "$refs/main" "$refs/base" || stop $?
+passed=$result
 
 if [[ "$labels" == *,behavior,* ]]; then
-  status=0
-  (cd "$tree" && bash "$slot" 900 bash "$tmp/red-first.sh" "$refs/base") || status=$?
-  judge "$status" "red-first"
-  result="$result; red-first passed"
+  red_first "$tree" "$refs/base" || stop $?
+  passed="$passed; red-first passed"
 fi
 
 # The label or base may have changed during the run.
 if [[ "$(read_pull)" != "$pull" ]]; then
-  finish failure "the pull request changed during the check; run it again"
+  state=failure result="the pull request changed during the check; run it again"
+  stop 1
 fi
-finish success "$result"
+post "$sha" success "$passed" || exit 1
+echo "Local check for $sha: success ($passed)"
