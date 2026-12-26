@@ -23,6 +23,13 @@ enum CollectionText {
     static func question(_ name: String) -> String { "Delete the smart collection “\(name)”?" }
     static let questionDetails = "This deletes only its rules, and no photo. You can't undo it."
 
+    static func nameTaken(by other: CollectionEntry) -> String {
+        switch other {
+        case .folder(let folder): "There is already a collection folder named “\(name(folder.name))”."
+        case .collection(let collection): "There is already a smart collection named “\(name(collection.name))”."
+        }
+    }
+
     /// Why a new smart collection can't have this name at the top level, or nil if it can.
     ///
     /// - Parameter tree: Nil if it couldn't be read. Then the catalog decides when saving.
@@ -31,10 +38,8 @@ enum CollectionText {
             let name = try CollectionName(typed)
             try tree?.checkNew(name, inFolder: nil)
             return nil
-        } catch CatalogError.collectionNameTaken(by: .folder(let folder)) {
-            return "There is already a collection folder named “\(name(folder.name))”."
-        } catch CatalogError.collectionNameTaken(by: .collection(let collection)) {
-            return "There is already a smart collection named “\(name(collection.name))”."
+        } catch CatalogError.collectionNameTaken(let other) {
+            return nameTaken(by: other)
         } catch {
             return "Enter a name."
         }
@@ -50,6 +55,8 @@ extension CollectionActionError {
             "The smart collection “\(name)” wasn't saved, because a keyword or the folder of the filter is gone."
         case .notSaved(let name, isSomethingGone: false):
             "Couldn't save the smart collection “\(name)”. Try again."
+        case .nameTaken(let other):
+            "The filter wasn't saved. \(CollectionText.nameTaken(by: other))"
         case .notDeleted(let name):
             "Couldn't delete the smart collection “\(name)”. Try again."
         case .inUse(let name, let users):

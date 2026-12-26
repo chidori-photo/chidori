@@ -9,7 +9,13 @@ extension AppModel {
         guard let service = environment?.smartCollections else {
             return
         }
+        collections.lastRead += 1
+        let number = collections.lastRead
         let read = try? await Task.detached(priority: .userInitiated) { try service.tree() }.value
+        // A read that began later knows more.
+        guard number == collections.lastRead else {
+            return
+        }
         collections.couldNotRead = read == nil
         if let read {
             collections.tree = read
@@ -56,6 +62,8 @@ extension AppModel {
                 model.say(CollectionText.saved(name.text))
             } catch CatalogError.keywordNotFound, CatalogError.folderNotFound {
                 model.fail(.notSaved(name: name.text, isSomethingGone: true))
+            } catch CatalogError.collectionNameTaken(let other) {
+                model.fail(.nameTaken(by: other))
             } catch {
                 model.fail(.notSaved(name: name.text, isSomethingGone: false))
             }

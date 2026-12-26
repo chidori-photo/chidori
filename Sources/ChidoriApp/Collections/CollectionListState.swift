@@ -29,6 +29,8 @@ final class CollectionListState {
     /// The same as rows, kept as built.
     private(set) var nodes: [OutlineNodeSnapshot<CollectionRowID>] = []
     var couldNotRead = false
+    /// The number of the newest read, so that an older one that ends later changes nothing.
+    @ObservationIgnored var lastRead = 0
     /// The row that the user clicked or went to with the arrow keys. It opens nothing yet.
     var highlighted: CollectionRowID?
     /// The filter whose name is being asked for.
@@ -87,6 +89,8 @@ struct FilterToSave: Identifiable {
 enum CollectionActionError: Error, Equatable {
     case tooManyRules
     case notSaved(name: String, isSomethingGone: Bool)
+    /// The window didn't know this one yet, or couldn't read the list.
+    case nameTaken(by: CollectionEntry)
     case notDeleted(name: String)
     /// Others use it, whose names these are.
     case inUse(name: String, by: [String])
