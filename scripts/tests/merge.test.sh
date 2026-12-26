@@ -72,7 +72,7 @@ case "$command" in
   "api --silent")
     event post
     # GitHub accepts at most 140 characters.
-    if ((${#description} > 140)) || [[ "$all" != *"context=Local check"* ]]; then echo "HTTP 422" >&2; exit 1; fi
+    if ((${#description} > 140)) || [[ "$all" != *"context=Merge check"* ]]; then echo "HTTP 422" >&2; exit 1; fi
     echo "$sha $posted $description" >> "$WORK/statuses"
     event posted ;;
   "pr view")
@@ -91,7 +91,7 @@ case "$command" in
       status=$(grep "^$(head) " "$WORK/statuses" | tail -n 1 | cut -d ' ' -f 2 | tr '[:lower:]' '[:upper:]')
       jq -n --arg head "$(head)" --arg status "$status" '{headRefOid: $head, statusCheckRollup:
         (if $status == "" then [] else [{__typename: "CheckRun", name: "Lint", conclusion: "SUCCESS"},
-          {__typename: "StatusContext", context: "Local check", state: $status}] end)}'
+          {__typename: "StatusContext", context: "Merge check", state: $status}] end)}'
     done | jq -s . | jq -r "$filter" ;;
   "pr checks")
     event checks
@@ -182,7 +182,7 @@ pull() {
   echo '[{"name":"ci"}]' > labels
   echo "feat: add \"$number\" & more" > title
   printf '## What changes\r\n\r\nThing %s.\r\n\r\nFixes #9\r\n\r\n## Checks\r\n\r\n- [x] secret\r\n' "$number" > body
-  echo '[{"name":"Pull request title","bucket":"pass"},{"name":"Lint","bucket":"skipping"},{"name":"Local check","bucket":"fail"}]' > checks
+  echo '[{"name":"Pull request title","bucket":"pass"},{"name":"Lint","bucket":"skipping"},{"name":"Merge check","bucket":"fail"},{"name":"Local check","bucket":"fail"}]' > checks
   : > merged
   cd "$WORK/repo"
 }
@@ -646,7 +646,7 @@ unanswered() {
   at merged-2 'touch "$WORK/offline"; exit 1'
   run 1 2
   problems=""
-  if ! grep -q "^#1 merged as" "$WORK/output" || ! grep -q "^#2 nobody knows" "$WORK/output"; then
+  if ! grep -q "^#1 merged as" "$WORK/output" || ! grep -q "^#2 nobody knows.*main holds #1 alone. In either case, run just check" "$WORK/output"; then
     problem "it reports something else"
   fi
   if grep -q "main now holds" "$WORK/output"; then problem "it claims to know what main holds"; fi

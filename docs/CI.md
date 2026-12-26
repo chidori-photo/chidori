@@ -6,14 +6,14 @@ GitHub (`chidori-photo/chidori`) is primary. Every change lands through a pull r
 
 The `Protect main` ruleset requires:
 
-- **`Local check`** — posted by `just merge`, run on the maintainer's Mac, and by nothing else. See below.
+- **`Merge check`** — posted by `just merge`, run on the maintainer's Mac, and by nothing else. See below.
 - **`Pull request title`** — `.github/workflows/pr-title.yml`. The title must be a Conventional Commit; run `just check-pr-title "<title>"` locally.
 
 Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked. `just merge` makes sure that what it merges was tested on the current `main`, so the ruleset's own rule for this, "Require branches to be up to date before merging", isn't needed ([#662](https://github.com/chidori-photo/chidori/issues/662)). While it is on, only one pull request can be merged per check. The maintainer, as the owner of the organization, can bypass all of this, for a day when a check itself is broken. Agents never do.
 
-## Local check
+## Merge check
 
-Hosted Macs can take many minutes to start and the free plan runs only a few at once, so merging does not wait for them. Instead, `just merge` runs this check on the maintainer's Mac and posts the result as the `Local check` commit status. `just local-check` runs the same check on one commit, by default the current one, to try it before asking for a merge. It judges the commit as it is, not on top of the current `main`, prints the result and changes nothing on GitHub. The rules are in `scripts/checks.sh`, which both use. The check:
+Hosted Macs can take many minutes to start and the free plan runs only a few at once, so merging does not wait for them. Instead, `just merge` runs this check on the maintainer's Mac and posts the result as the `Merge check` commit status. `just local-check` runs the same check on one commit, by default the current one, to try it before asking for a merge. It judges the commit as it is, not on top of the current `main`, prints the result and changes nothing on GitHub. The rules are in `scripts/checks.sh`, which both use. The check:
 
 1. checks out the commit in a temporary worktree with no build products (uncommitted changes are not checked);
 2. runs `just check` with `CHIDORI_REQUIRE_FFMPEG=1`, so the tests of the real ffmpeg and ffprobe adapters fail instead of being skipped when a tool is missing. Docs-only changes skip this step;
@@ -36,9 +36,9 @@ The status is only as honest as whoever posts it, because anyone with write acce
 If `main` moves meanwhile, it starts again once, and then stops. The last lines name each pull request with its commit or the reason why it wasn't merged. The status is 0 only if all are merged, 75 if another `just merge` runs or no build slot was free, 124 after a time limit, and 69 if a tool doesn't work on this Mac.
 
 - **Only one runs at a time.** A second call refuses and says who runs, because the first may need an hour, longer than an agent's tool waits.
-- **No answer to a merge:** if the connection is lost while GitHub merges, it looks for the merge for about two minutes. If that doesn't settle it, it says that nobody knows whether the pull request was merged, and stops. Look at the pull request on GitHub; if it was merged, run `just check` on that `main` before calling again.
-- **Stopped or killed:** call it again with the same numbers; what is merged already is skipped. When it is stopped, it replaces every `pending` and `success` first; a second Ctrl-C or SIGTERM ends it without that, after 20 seconds at most if GitHub hangs.
-- **What can stay behind:** after `kill -9`, a second signal or without a network, a `pending` can stay on a head, and also a `success`, if that happens in the moment between posting it and merging. With that `success` GitHub would merge the pull request from its web page, even if `main` has changed since the check. The next `just merge` takes it back, whichever pull requests it names, so call it again soon.
+- **No answer to a merge:** if the connection is lost while GitHub merges, it looks for the merge for about two minutes. If that doesn't settle it, it says that nobody knows whether the pull request was merged, and stops. Look at the pull request on GitHub; then run `just check` on `main` in either case: it may hold one of them without the others it was tested with.
+- **Stopped or killed:** call it again with the same numbers; what is merged already is skipped. When it is stopped, it replaces every `pending` and `success` first; a second Ctrl-C or SIGTERM ends it without that, after 20 seconds at most if GitHub hangs, or 2 minutes during a fetch.
+- **What can stay behind:** after `kill -9`, a second signal or without a network, a `pending` can stay on a head, and also a `success`, if that happens between posting it and merging, which can take five minutes while GitHub finishes other checks. With that `success` GitHub would merge the pull request from its web page, even if `main` has changed since the check. The next `just merge` takes it back, whichever pull requests it names, so call it again soon.
 - **Between two merges** `main` holds a state that was only tested together with the next one. If the next one can't be merged after all, the script says so: run `just check` on that `main`.
 - **Logs** of the last run are in `/tmp/chidori-merge-<user id>`.
 

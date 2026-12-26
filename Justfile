@@ -70,7 +70,7 @@ test-scripts:
 local-check rev="HEAD":
     @bash scripts/local-check.sh {{quote(rev)}}
 
-# It runs the check itself and posts the required `Local check` status, so `just local-check` isn't needed before.
+# It runs the check itself and posts the required `Merge check` status, so `just local-check` isn't needed before.
 # Test up to three finished pull requests together on top of main, once, and merge them in this order.
 [group('Pull requests')]
 [positional-arguments]

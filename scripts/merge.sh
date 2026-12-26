@@ -107,15 +107,18 @@ clean() {
   for ref in $(git for-each-ref --format='%(refname)' refs/just-merge); do git update-ref -d "$ref" || true; done
 }
 finish() {
-  local code=$? pr
+  local code=$? pr unsure
   set +e
   trap 'hurry=yes' TERM INT HUP
+  # With one merged before it, main was never tested as it is, whatever happened to this.
+  unsure="If it was"
+  if [[ -n $untested ]]; then unsure="If it wasn't, main holds$untested alone. In either case"; fi
   for pr in $todo; do
     if look "$pr" && [[ $state == MERGED ]]; then
       leave_out "$pr" error "merged as ${merged:0:7}, but nobody compared main with what was tested: $recheck"
     elif [[ $pr == "$asked" ]]; then
       mark "$pr" error "nobody knows whether it was merged"
-      settle "$pr" "nobody knows whether it was merged: look at https://github.com/$repo/pull/$pr. If it was, $recheck"
+      settle "$pr" "nobody knows whether it was merged: look at https://github.com/$repo/pull/$pr. $unsure, $recheck"
     else
       leave_out "$pr" error "$ending"
     fi
@@ -132,7 +135,7 @@ finish() {
 
 # post COMMIT STATE DESCRIPTION — sets the commit's required status.
 post() {
-  gh api --silent --method POST "repos/$repo/statuses/$1" -f "state=$2" -f "context=Local check" -f "description=$3"
+  gh api --silent --method POST "repos/$repo/statuses/$1" -f "state=$2" -f "context=Merge check" -f "description=$3"
 }
 # mark PR STATE DESCRIPTION — GitHub refuses descriptions over 140 characters.
 mark() {
@@ -158,7 +161,7 @@ start_from_main() {
   main=$now
   for script in merge.sh checks.sh slot.sh; do
     git show "$main:scripts/$script" | cmp -s - "${slot%/*}/$script" ||
-      die 1 "scripts/$script here isn't main's. In the main checkout: git fetch origin && git worktree add --detach worktrees/main origin/main; call it again in that worktree"
+      die 1 "scripts/$script here isn't main's. In the main checkout: git fetch origin && git worktree add --detach worktrees/main origin/main, or, if that worktree exists, git -C worktrees/main switch --detach origin/main; call it again there"
   done
   copy_from "$main" changed-paths.sh red-first.sh check-pr-title.sh || die 1 "can't read main's scripts"
 }
@@ -167,7 +170,7 @@ start_from_main() {
 take_back() {
   local left sha
   left=$(gh pr list --repo "$repo" --limit 300 --json headRefOid,statusCheckRollup --jq '
-    .[] | select(any(.statusCheckRollup[]?; .context == "Local check" and .state == "SUCCESS")).headRefOid') || return 1
+    .[] | select(any(.statusCheckRollup[]?; .context == "Merge check" and .state == "SUCCESS")).headRefOid') || return 1
   for sha in $left; do
     attempt 3 post "$sha" error "left by an earlier run; only just merge may merge it" || return 1
   done
@@ -196,8 +199,9 @@ take() {
 # is judged here too, because its check may not have seen the last change yet.
 ready() {
   if ! attempt 3 look "$1"; then why="GitHub doesn't answer"; return 1; fi
+  # "Local check" is what the required status was called before (#662).
   others=$(gh pr checks "$1" --repo "$repo" --json name,bucket --jq '
-    map(select(.name != "Local check"))
+    map(select(.name != "Merge check" and .name != "Local check"))
     | (map(select(.bucket == "fail" or .bucket == "cancel").name) | join(", ")) as $red
     | if $red != "" then $red
       elif all(.[]; .bucket == "pass" or .bucket == "skipping")
