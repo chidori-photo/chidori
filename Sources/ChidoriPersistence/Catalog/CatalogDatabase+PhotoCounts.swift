@@ -18,7 +18,7 @@ extension CatalogDatabase: PhotoCountCatalog {
                     }
                     counts.append(PhotoCount(
                         folderID: row["id"], parentID: row["parent_id"], indexState: state,
-                        wasChecked: row["was_checked"], isMissing: row["is_missing"], itemCount: row["item_count"]
+                        itemCount: row["item_count"]
                     ))
                 }
                 return counts
@@ -35,7 +35,7 @@ extension CatalogDatabase: PhotoCountCatalog {
     /// A folder gets its ID after the one it is in and never moves to another, so this order
     /// has every folder after its parent.
     static let photoCountsSQL = """
-        SELECT id, parent_id, index_state, last_checked_at IS NOT NULL AS was_checked, is_missing,
+        SELECT id, parent_id, index_state,
             (SELECT COUNT(*) FROM media_items
              WHERE folder_id = folders.id AND is_missing = 0 AND kind <> 'unsupported') AS item_count
         FROM folders ORDER BY id

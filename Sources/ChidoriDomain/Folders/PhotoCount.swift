@@ -4,21 +4,18 @@
 public struct PhotoCount: Equatable, Sendable {
     public let folderID: Int64
     public let parentID: Int64?
-    /// Nil if nothing in the folder was indexed, so that nobody takes it for an empty one.
+    /// Nil if the folder may have some that chidori hasn't found (again), so that nobody takes
+    /// it for an empty one.
     public let count: Int?
 
-    /// - Parameters:
-    ///   - wasChecked: Whether the folder was completely indexed at least once.
-    ///   - itemCount: The photos and videos that the catalog has in it.
-    public init(
-        folderID: Int64, parentID: Int64?, indexState: IndexState, wasChecked: Bool, isMissing: Bool, itemCount: Int
-    ) {
+    /// - Parameter itemCount: The photos and videos that the catalog has in it.
+    public init(folderID: Int64, parentID: Int64?, indexState: IndexState, itemCount: Int) {
         self.folderID = folderID
         self.parentID = parentID
-        // All folders of a job are `indexing` from the start, long before it reads them. Its
-        // first photos tell that it has begun with one.
-        let isKnown = wasChecked || indexState == .indexed || indexState == .stale || itemCount > 0
-        count = isKnown && !isMissing ? itemCount : nil
+        // Only an indexed folder is known to be empty. All folders of a job are `indexing` from
+        // the start, long before it reads them. One that is missing or has come back is `stale`,
+        // and its photos are missing until they are found again.
+        count = indexState == .indexed || itemCount > 0 ? itemCount : nil
     }
 
     /// The photos and videos of each folder and everything inside it, by the ID of the folder.

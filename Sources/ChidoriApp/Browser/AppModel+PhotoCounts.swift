@@ -5,31 +5,36 @@ extension AppModel {
     /// Counts again, because the catalog may have changed. The numbers from before stay until
     /// the new ones are there.
     ///
-    /// While indexing runs, it does nothing if it counted less than `folderListInterval` ago:
-    /// the next progress poll asks again, and so does the end of the job.
+    /// The first count starts at once. While one runs, and in the pause after it, this only
+    /// notes that another one has to follow. So however much changes, there is never more than
+    /// one count at a time, and the last one begins after the last change.
     func updatePhotoCounts() {
-        guard let countPhotosInFolders = environment?.countPhotosInFolders else {
+        needsPhotoCount = true
+        guard photoCountTask == nil else {
             return
         }
-        if isIndexing, let photoCountsReadAt,
-           photoCountTask != nil || ContinuousClock.now - photoCountsReadAt < folderListInterval {
-            return
-        }
-        // What it read may be out of date by now.
-        photoCountTask?.cancel()
-        photoCountsReadAt = .now
-        photoCountTask = Task(priority: .utility) { [weak self] in
-            let counts = try? await countPhotosInFolders.execute()
-            // Checked right before they are shown. A canceled one has a newer one after it.
-            guard let self, !Task.isCancelled else {
-                return
+        // Holds the model only while it counts, not in the pause.
+        photoCountTask = Task(priority: .utility) { [weak self, pauseBetweenPhotoCounts] in
+            while await self?.countPhotosIfNeeded() == true {
+                try? await pauseBetweenPhotoCounts()
             }
+        }
+    }
+
+    /// Returns false if nothing has changed since the last count. The task ends then, and the
+    /// next change starts another one.
+    private func countPhotosIfNeeded() async -> Bool {
+        guard needsPhotoCount, let countPhotosInFolders = environment?.countPhotosInFolders else {
             photoCountTask = nil
-            // After an error nothing is known anymore. Setting equal ones would still update
-            // the sidebar.
-            if photoCounts != counts ?? [:] {
-                photoCounts = counts ?? [:]
-            }
+            return false
         }
+        needsPhotoCount = false
+        // After an error nothing is known anymore.
+        let counts = (try? await countPhotosInFolders.execute()) ?? [:]
+        // Setting equal ones would still update the sidebar.
+        if photoCounts != counts {
+            photoCounts = counts
+        }
+        return true
     }
 }

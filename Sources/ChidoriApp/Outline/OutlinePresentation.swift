@@ -302,8 +302,8 @@ final class OutlineRowCellView: NSTableCellView {
         didSet { updateColors() }
     }
 
-    /// Gray, but dark enough for small text, unlike the secondary color. macOS asks for it again
-    /// when the appearance changes.
+    /// Gray, but dark enough for small text, unlike the secondary color, which has a contrast of
+    /// only 3.9:1. macOS asks for it again when the appearance changes.
     private static let countColor = NSColor(name: nil) { appearance in
         var color = NSColor.labelColor
         appearance.performAsCurrentDrawingAppearance {
@@ -318,9 +318,19 @@ final class OutlineRowCellView: NSTableCellView {
         NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     }
 
+    /// AppKit calls it when the user turns that on or off, too.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
     private func updateColors() {
-        // Gray would be hard to read on the strong color of a selected row.
-        countField.textColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : Self.countColor
+        countField.textColor = if backgroundStyle == .emphasized {
+            // Gray would be hard to read on the strong color of a selected row.
+            .alternateSelectedControlTextColor
+        } else {
+            Self.increasesContrast() ? titleField.textColor : Self.countColor
+        }
         // Without a color, macOS draws a symbol in gray.
         markView.contentTintColor = if content?.mark?.isProblem == true {
             backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .labelColor
