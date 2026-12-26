@@ -93,6 +93,15 @@ final class LoadedMediaItems {
         return old
     }
 
+    /// Adds older details of an item, which stay only until it is read. Does nothing if it is
+    /// loaded.
+    func insertUntilRead(_ item: MediaItem) {
+        if entries[item.id] == nil {
+            insert(item)
+            entries[item.id]?.refresh = refresh - 1
+        }
+    }
+
     func remove(_ id: Int64) {
         recency.remove(id)
         setAside.remove(id)

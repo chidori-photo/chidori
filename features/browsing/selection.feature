@@ -22,6 +22,13 @@ Feature: Select several photos
       When I click one of them, or open its context menu
       Then it becomes the active one, and all of them stay selected
 
+    @ui
+    Scenario: The context menu of a photo that isn't selected
+      Given several photos are selected
+      When I open the context menu of another photo in the grid or the filmstrip
+      Then the menu is only about that one
+      And the same photos stay selected, and the same one is active
+
     @domain @ui
     Scenario: The active photo leaves the selection
       Given several photos are selected

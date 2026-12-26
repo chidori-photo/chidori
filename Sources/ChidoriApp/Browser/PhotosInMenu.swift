@@ -9,7 +9,11 @@ import ChidoriDomain
 @MainActor
 @Observable
 final class PhotosInMenu {
+    /// All that the menu is about: what was selected, or only the photo that was clicked.
     let selection: MediaSelection
+    /// Whether these were selected when the menu opened. If not, the menu leaves the selection
+    /// alone, and an outline shows which photo it is about.
+    let areSelected: Bool
     /// The photo that was clicked, whatever is active by the time of the choice. Nil while its
     /// details are loading.
     let clicked: MediaItem?
@@ -25,8 +29,14 @@ final class PhotosInMenu {
     /// Whether all of them have this label.
     func isChecked(_ label: Label?) -> Bool { labels == [label] }
 
-    init(_ selection: MediaSelection, clicked: MediaItem?, in model: AppModel) {
+    /// What VoiceOver says if the photo isn't selected.
+    var announcement: String {
+        clicked.map { "Menu for \($0.displayName), which isn't selected" } ?? "Menu for a photo that isn't selected"
+    }
+
+    init(_ selection: MediaSelection, areSelected: Bool, clicked: MediaItem?, in model: AppModel) {
         self.selection = selection
+        self.areSelected = areSelected
         self.clicked = clicked
         // More can get neither a label nor keywords. Choosing one says so.
         guard selection.count <= AppModel.labelLimit, let loaded = model.folderContents?.loadedItems else {

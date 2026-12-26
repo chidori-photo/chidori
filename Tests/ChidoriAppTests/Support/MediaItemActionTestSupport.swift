@@ -101,3 +101,12 @@ final class ActionTimeLimit: @unchecked Sendable {
         actions.forEach { $0() }
     }
 }
+
+/// Another photo that the same item stood for, before or after this one.
+func anotherPhoto(for item: MediaItem) throws -> MediaItem {
+    try MediaItem(
+        id: item.id, volumeID: item.volumeID, folderID: item.folderID, kind: item.kind,
+        path: try RelativePath("Library/another.\(item.displayName.split(separator: ".").last ?? "jpg")"),
+        metadata: item.metadata, fileSize: item.fileSize + 1,
+        modifiedAt: item.modifiedAt, dateAdded: item.dateAdded, contentFingerprint: nil)
+}
