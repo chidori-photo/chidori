@@ -6,14 +6,14 @@ GitHub (`chidori-photo/chidori`) is primary. Every change lands through a pull r
 
 The `Protect main` ruleset requires:
 
-- **`Local check`** — `just local-check`, run on the maintainer's Mac. See below.
+- **`Local check`** — `just merge` or `just local-check`, run on the maintainer's Mac. See below.
 - **`Pull request title`** — `.github/workflows/pr-title.yml`. The title must be a Conventional Commit; run `just check-pr-title "<title>"` locally.
 
-Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked. A branch must be up to date with `main` to merge. The maintainer, as the owner of the organization, can bypass all of this, for a day when a check itself is broken. Agents never do.
+Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked. `just merge` makes sure that what it merges was tested on the current `main`, so the ruleset's own rule for this, "Require branches to be up to date before merging", isn't needed ([#662](https://github.com/chidori-photo/chidori/issues/662)). While it is on, only one pull request can be merged per check. The maintainer, as the owner of the organization, can bypass all of this, for a day when a check itself is broken. Agents never do.
 
 ## Local check
 
-Hosted Macs can take many minutes to start and the free plan runs only a few at once, so merging does not wait for them. Instead, push the branch, open the pull request and run `just local-check` from the branch's worktree. It:
+Hosted Macs can take many minutes to start and the free plan runs only a few at once, so merging does not wait for them. Instead, `just local-check` checks the pushed commit of an open pull request, from the branch's worktree. `just merge` does the same before it merges; the rules are in `scripts/checks.sh`, which both use. The check:
 
 1. checks out the pushed commit in a temporary worktree with no build products (uncommitted changes are not checked);
 2. runs `just check` with `CHIDORI_REQUIRE_FFMPEG=1`, so the tests of the real ffmpeg and ffprobe adapters fail instead of being skipped when a tool is missing. A docs-only pull request skips this step;
@@ -21,11 +21,27 @@ Hosted Macs can take many minutes to start and the free plan runs only a few at 
 4. runs the red-first check when the pull request carries the `behavior` label: the first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime. A crash (for example a `fatalError` stub) does not count;
 5. posts the result as the `Local check` commit status, which is `pending` while it runs. A step that got no build slot, took too long or was interrupted says nothing about the commit, so it posts `error` instead of `failure`: run the check again.
 
-The status belongs to one commit: run it again after every push, and after adding the `behavior` label, because GitHub keeps the old result. The status is only as honest as whoever posts it, because anyone with write access can post one: post it only through `just local-check`. The nightly `CI` run on `main` is the independent check.
+The status belongs to one commit: run it again after every push, and after adding the `behavior` label, because GitHub keeps the old result. The status is only as honest as whoever posts it, because anyone with write access can post one: post it only through `just local-check` and `just merge`. The nightly `CI` run on `main` is the independent check.
+
+## Merging
+
+`just merge 12 14 15` merges up to three finished pull requests with one check, in this order. One is the usual case, docs-only or not. It can be started in any worktree, because it only looks at what is on GitHub, and it changes nobody's branch.
+
+1. **Prepare:** it leaves out a pull request that is a draft, isn't based on `main`, has a wrong title or a failed check, or conflicts with `main` or an earlier one, and goes on with the others. All heads get the status `pending`.
+2. **Test:** it squashes each one on top of the current `main` in a temporary worktree and runs the check above once for the result. Whether that is docs-only or changes scripts is judged for the whole; red-first runs for each branch with the `behavior` label by itself. If the whole fails, each head gets an `error`, not a `failure`, and they are tested and merged one at a time.
+3. **Merge:** right before each merge it looks again at the head, base, title, labels, the other checks (for up to five minutes if they still run) and `main`, and only then posts `success`. The commit gets the title with the number, and the text of the pull request up to its `## Checks` heading.
+4. **Compare:** after each merge, the files on `main` must be exactly those that were tested. Otherwise it stops and merges nothing more.
+
+If `main` moves meanwhile, it starts again once, and then stops. The last lines name each pull request with its commit or the reason why it wasn't merged. The status is 0 only if all are merged, 75 if another `just merge` runs or no build slot was free, and 124 after a time limit.
+
+- **Only one runs at a time.** A second call refuses and says who runs, because the first may need an hour, longer than an agent's tool waits.
+- **Stopped or killed:** call it again with the same numbers; what is merged already is skipped. When it is stopped, no status stays `pending`. After `kill -9` or without a network one can stay behind until the next call. A `success` can too, if that happens in the moment between posting it and merging.
+- **Between two merges** `main` holds a state that was only tested together with the next one. If the next one can't be merged after all, the script says so: run `just check` on that `main`.
+- **Logs** of the last run are in `/tmp/chidori-merge-<user id>`.
 
 ## Build slots
 
-The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. While a benchmark waits, no other command gets a slot, also one that has waited longer; those already running finish. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. In a terminal and on hosted CI nothing waits and there is no limit.
+The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. While a benchmark waits, no other command gets a slot, also one that has waited longer; those already running finish. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. In a terminal and on hosted CI nothing waits and there is no limit; `just merge` always waits and has the limits, because its output goes to a file.
 
 ## Additional checks
 
@@ -74,11 +90,11 @@ Every `CI` run writes a job summary: the toolchain, test counts, failed tests, s
 
 `docs/**`, any `*.md`, `features/**`, `.impeccable/**` and `.opencode/**` count as docs-only when *every* changed path matches. A stacked pull request must also be docs-only compared with `main`. Everything else — including `.github/workflows/**`, `scripts/**`, `Justfile`, Swift sources and tests — needs the full local check.
 
-The checks run `changed-paths.sh`, `check-pr-title.sh` and `red-first.sh` from `main`, not from the pull request or its base, which in a stack is another pull request's branch. So a pull request cannot classify itself as docs-only or loosen those rules. A change to these scripts takes effect once merged.
+The checks and `just merge` run `changed-paths.sh`, `check-pr-title.sh` and `red-first.sh` from `main`, not from the pull request or its base, which in a stack is another pull request's branch. So a pull request cannot classify itself as docs-only or loosen those rules. A change to these scripts takes effect once merged.
 
 These come from the checkout, so a pull request can loosen the check that judges it. Review changes to them by hand:
 
-- the `Justfile` and `local-check.sh`, which decide what runs and what counts as passed;
+- the `Justfile`, `checks.sh`, `local-check.sh` and `merge.sh`, which decide what runs and what counts as passed;
 - `slot.sh`, `run-tests.sh`, `unfinished-tests.awk` and `with-temporary-home.sh`, through which the tests run;
 - the script tests in `scripts/tests/`, and a `.shellcheckrc`, which can silence ShellCheck.
 

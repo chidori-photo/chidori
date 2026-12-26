@@ -70,6 +70,13 @@ test-scripts:
 local-check rev="HEAD":
     @bash scripts/local-check.sh {{quote(rev)}}
 
+# It posts the `Local check` status itself, so `just local-check` isn't needed before.
+# Test up to three finished pull requests together on top of main, once, and merge them in this order.
+[group('Pull requests')]
+[positional-arguments]
+merge +pulls:
+    @bash scripts/merge.sh "$@"
+
 # Verify the branch's first commit is a test: commit failing at runtime.
 [group('Pull requests')]
 red-first base="origin/main":
