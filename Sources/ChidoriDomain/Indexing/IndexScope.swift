@@ -141,7 +141,7 @@ public struct IndexScope: Hashable, Sendable {
                 continue
             }
             var updated = folder
-            try updated.transitionIndexState(to: .indexing)
+            try updated.startIndexing()
             changes.append(FolderIndexChange(folderID: id, from: folder.indexState, to: updated.indexState))
         }
         return IndexScopePlan(coveredFolderIDs: covered, changes: changes)
@@ -161,7 +161,7 @@ public struct IndexScope: Hashable, Sendable {
         var byID: [Int64: Folder] = [:]
         byID.reserveCapacity(folders.count)
         for folder in folders {
-            guard folder.id > 0, byID[folder.id] == nil else {
+            guard byID[folder.id] == nil else {
                 throw CatalogError.invalidStoredData
             }
             byID[folder.id] = folder
@@ -171,15 +171,15 @@ public struct IndexScope: Hashable, Sendable {
         }
 
         var children: [Int64: [Int64]] = [:]
+        // Only a folder with ID 1 has no parent, so there is just one root folder.
         for folder in folders {
-            if let parentID = folder.parentID {
-                guard parentID > 0, parentID != folder.id, byID[parentID] != nil else {
-                    throw CatalogError.invalidStoredData
-                }
-                children[parentID, default: []].append(folder.id)
-            } else if folder.id != rootID {
+            guard let parentID = folder.parentID else {
+                continue
+            }
+            guard byID[parentID] != nil else {
                 throw CatalogError.invalidStoredData
             }
+            children[parentID, default: []].append(folder.id)
         }
 
         // Every folder must be reachable from the single root; this rejects

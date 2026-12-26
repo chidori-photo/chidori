@@ -422,7 +422,7 @@ private struct OpenedLibrary {
     // The coverage doesn't change with the spelling, so only `.folderList` tells.
     _ = try writer.upsertFolder(
         volumeID: library.photos.volumeID, parentID: library.photos.parentID,
-        path: try RelativePath("Library/PHOTOS"), indexState: .notIndexed
+        path: try RelativePath("Library/PHOTOS"), foundBy: .other
     )
     let gate = ReadGate()
     library.probe.afterNextFolderListRead { gate.pass() }

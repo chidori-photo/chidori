@@ -35,9 +35,9 @@ func aViewIsPartialIfItCoversFoldersThatAreNotIndexed(
 ) throws {
     func folder(_ id: Int64, _ path: String, _ state: IndexState, isMissing: Bool = false, lastCheckedAt: Int64? = nil
     ) throws -> Folder {
-        Folder(
+        try Folder(
             id: id, volumeID: 1, parentID: id == 1 ? nil : id - 1, path: try RelativePath(path), indexState: state,
-            lastCheckedAt: lastCheckedAt, isMissing: isMissing)
+            lastCheckedAt: lastCheckedAt ?? (state == .indexed ? 5 : nil), isMissing: isMissing)
     }
     let root = try folder(1, "L", open)
     let marks = FolderTreeMarks(parentFirst: [root, try folder(2, "L/A", .indexed), try folder(3, "L/A/B", deep)])

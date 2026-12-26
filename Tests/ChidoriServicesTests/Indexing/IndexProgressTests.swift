@@ -94,7 +94,7 @@ struct IndexProgressTests {
         let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall)
         let travel = try catalog.database.upsertFolder(
             volumeID: catalog.root.volumeID, parentID: catalog.root.id,
-            path: try RelativePath("Library/Travel"), otherName: nil, indexState: .notIndexed)
+            path: try RelativePath("Library/Travel"), otherName: nil, foundBy: .other)
         _ = try queueFolders(catalog, [travel.id])
         let run = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)

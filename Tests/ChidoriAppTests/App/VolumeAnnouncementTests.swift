@@ -14,6 +14,7 @@ private let back = LibrarySummaryText.volumeText(.available)
 private final class WatchedVolume {
     private let directory: URL
     private let resolver = MutableMountResolver("/Volumes/Test")
+    let monitor = FakeVolumeMonitor()
     /// Sees the reads of the folder list, which every refresh ends with.
     let folders: BrowserReadProbe
     let model: AppModel
@@ -25,7 +26,8 @@ private final class WatchedVolume {
         var environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: FakeFileSystem(["/Volumes/Test/Library": []]),
-            mountResolver: resolver
+            mountResolver: resolver,
+            volumeMonitor: monitor
         )
         try addLibraryRoot(to: environment)
         folders = BrowserReadProbe(base: environment.catalogStore)
@@ -66,7 +68,7 @@ private final class WatchedVolume {
 
 extension WindowTests {
     enum TryWithoutTheVolume: CaseIterable {
-        case indexEverything, openFolder
+        case indexEverything, openFolder, expandFolder
     }
 
     @Test(arguments: [false, true])
@@ -96,13 +98,29 @@ extension WindowTests {
         #expect(await volume.said() == [])
     }
 
+    @Test func voiceOverSaysOnceWhatMacOSReported() async throws {
+        let volume = try await WatchedVolume()
+        defer { volume.close() }
+        try #require(volume.monitor.isObserved)
+        for (state, news) in [(VolumeAvailability.unavailable, gone), (.available, back)] {
+            volume.set(state)
+            // macOS reports every volume, so one change can come with more reports.
+            volume.monitor.reportChange()
+            volume.monitor.reportChange()
+            await waitUntil { volume.model.currentSnapshot?.volumeStatus?.availability == state }
+            await volume.model.lookAtVolume()
+            #expect(await volume.said() == [news])
+        }
+    }
+
     @Test(arguments: TryWithoutTheVolume.allCases)
     func voiceOverSaysOnceThatSomethingFailedWithoutTheVolume(action: TryWithoutTheVolume) async throws {
         let volume = try await WatchedVolume()
         defer { volume.close() }
         let model = volume.model
-        // chidori looks for changes only in a folder that is indexed.
-        await model.indexEverything()
+        // chidori looks for changes only in a folder that is indexed, and reads the subfolders
+        // only of one that isn't.
+        if action != .expandFolder { await model.indexEverything() }
         _ = await volume.said()
 
         volume.set(.unavailable)
@@ -113,6 +131,11 @@ extension WindowTests {
         case .openFolder:
             await model.selectFolder(try #require(model.selectedFolderID))
             #expect(model.rescanError == .volumeUnavailable)
+        case .expandFolder:
+            #expect(await model.listSubfolders(of: try #require(model.selectedFolderID)) == false)
+            #expect(model.folderListingError?.reason == .volumeUnavailable)
+            // The window hears of the volume a moment later.
+            await waitUntil { model.currentSnapshot?.volumeStatus?.availability == .unavailable }
         }
         let said = await volume.said()
         #expect(said.count == 1)

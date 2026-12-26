@@ -87,7 +87,7 @@ private struct EmptyFolders {
         let writer = try #require(probe.base as? any CatalogWriter)
         let new = try writer.upsertFolder(
             volumeID: parent.volumeID, parentID: parent.id,
-            path: try RelativePath("Library/\(path)/New"), indexState: .notIndexed)
+            path: try RelativePath("Library/\(path)/New"), foundBy: .other)
         _ = try environment.chooseIndexScope.execute(.folders([new.id]))
         _ = try await environment.indexer.abandonJob()
         await model.refreshLibrary()

@@ -32,7 +32,7 @@ private func assertFolderUpsertContract(
         volumeID: root.volumeID,
         parentID: root.id,
         path: childPath,
-        indexState: .indexing
+        foundBy: .indexJob
     )
     #expect(child.id > root.id)
     #expect(child.volumeID == root.volumeID)
@@ -48,7 +48,7 @@ private func assertFolderUpsertContract(
         volumeID: root.volumeID,
         parentID: root.id,
         path: childPath,
-        indexState: .notIndexed
+        foundBy: .other
     )
     #expect(again == indexed)
     #expect(again.indexState == .indexed)
@@ -57,7 +57,7 @@ private func assertFolderUpsertContract(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/Fresh"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     #expect(fresh.indexState == .notIndexed)
 
@@ -66,7 +66,7 @@ private func assertFolderUpsertContract(
             volumeID: root.volumeID,
             parentID: 999_999,
             path: try RelativePath("Library/Missing"),
-            indexState: .notIndexed
+            foundBy: .other
         )
     }
     #expect(throws: CatalogError.invalidFolder) {
@@ -74,7 +74,7 @@ private func assertFolderUpsertContract(
             volumeID: root.volumeID + 100,
             parentID: root.id,
             path: try RelativePath("Library/WrongVolume"),
-            indexState: .notIndexed
+            foundBy: .other
         )
     }
     #expect(throws: CatalogError.invalidFolder) {
@@ -82,7 +82,7 @@ private func assertFolderUpsertContract(
             volumeID: root.volumeID,
             parentID: root.id,
             path: try RelativePath("Elsewhere/Child"),
-            indexState: .notIndexed
+            foundBy: .other
         )
     }
     #expect(throws: CatalogError.invalidFolder) {
@@ -90,7 +90,7 @@ private func assertFolderUpsertContract(
             volumeID: root.volumeID,
             parentID: root.id,
             path: try RelativePath("Library/2024/deep"),
-            indexState: .notIndexed
+            foundBy: .other
         )
     }
     #expect(throws: CatalogError.invalidFolder) {
@@ -98,7 +98,7 @@ private func assertFolderUpsertContract(
             volumeID: root.volumeID,
             parentID: nil,
             path: try RelativePath("Library/AnotherRoot"),
-            indexState: .notIndexed
+            foundBy: .other
         )
     }
     #expect(throws: CatalogError.invalidFolder) {
@@ -106,7 +106,7 @@ private func assertFolderUpsertContract(
             volumeID: root.volumeID,
             parentID: root.id,
             path: try RelativePath("library/2025"),
-            indexState: .notIndexed
+            foundBy: .other
         )
     }
     #expect(throws: CatalogError.invalidFolder) {
@@ -114,7 +114,7 @@ private func assertFolderUpsertContract(
             volumeID: root.volumeID,
             parentID: child.id,
             path: childPath,
-            indexState: .notIndexed
+            foundBy: .other
         )
     }
 }
@@ -161,7 +161,7 @@ private func assertMediaUpsertContract(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/2024"),
-        indexState: .notIndexed
+        foundBy: .other
     )
 
     let photo = try makePhotoDraft(volumeID: root.volumeID, folderID: child.id)

@@ -99,7 +99,8 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
     }
 
     func folder(id: Int64) throws -> Folder? {
-        Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed)
+        try Folder(
+            id: 1, volumeID: 1, parentID: nil, path: RelativePath("Library"), indexState: .indexed, lastCheckedAt: 1)
     }
     func mediaItems(ids: [Int64]) throws -> [MediaItem] { try MadeUpCatalog().mediaItems(ids: ids) }
     func mediaItemIDs(inFolder folderID: Int64, sortedBy order: StoredSortOrder) throws -> [Int64] {
@@ -235,7 +236,8 @@ struct Bench {
         self.count = count
         self.environment = environment
         self.librarySnapshot = librarySnapshot
-        folder = Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed)
+        folder = try Folder(
+            id: 1, volumeID: 1, parentID: nil, path: RelativePath("Library"), indexState: .indexed, lastCheckedAt: 1)
         // Steps of a large prime visit all IDs in a scattered order, like a shuffle.
         snapshot = try MediaIDSnapshot(
             folderID: 1,
@@ -779,9 +781,10 @@ struct LoadedItemsBench {
             guard let writer = base.catalogStore as? any CatalogWriter,
                   let root = try base.catalogStore.rootFolder() else { return }
             for count in [10_000, 100_000] {
-                let folder = try writer.upsertFolder(
+                let found = try writer.upsertFolder(
                     volumeID: root.volumeID, parentID: root.id,
-                    path: try RelativePath("Library/Photos \(count)"), indexState: .indexed)
+                    path: try RelativePath("Library/Photos \(count)"), foundBy: .indexJob)
+                let folder = try writer.markFolderIndexed(folderID: found.id, checkedAt: 1_000)
                 try Bench.measureLabels(count: count, in: folder, base, librarySnapshot)
             }
         }

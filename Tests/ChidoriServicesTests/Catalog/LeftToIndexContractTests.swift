@@ -19,7 +19,7 @@ private struct LeftLibrary {
             rootPath: try RelativePath("Library")))
         travel = try catalog.upsertFolder(
             volumeID: root.volumeID, parentID: root.id, path: try RelativePath("Library/Travel"),
-            indexState: .notIndexed)
+            foundBy: .other)
         if isListed {
             _ = try catalog.addSubfolders([ListedSubfolder(path: travel.path, otherName: nil)], to: root.id)
         }
@@ -52,7 +52,7 @@ private struct LeftLibrary {
     func add(_ name: String) throws -> Folder {
         try catalog.upsertFolder(
             volumeID: root.volumeID, parentID: root.id, path: try RelativePath("Library/" + name),
-            indexState: .notIndexed)
+            foundBy: .other)
     }
 
     func storePhoto(in folderID: Int64, _ path: String) throws -> MediaItem {

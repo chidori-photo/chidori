@@ -23,7 +23,7 @@ struct AbandonJobTests {
             volumeID: catalog.root.volumeID,
             parentID: catalog.root.id,
             path: try RelativePath("Library/Other"),
-            indexState: .notIndexed
+            foundBy: .other
         )
         _ = try queueEverything(catalog)
         let run = Task { [indexer] in try await indexer.runNextJob() }

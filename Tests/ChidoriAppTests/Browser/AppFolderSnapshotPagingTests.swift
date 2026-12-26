@@ -239,7 +239,7 @@ private func withFailingMediaLookups(
         volumeID: folder.volumeID,
         parentID: folder.parentID,
         path: try RelativePath("Library/PHOTOS"),
-        indexState: .notIndexed
+        foundBy: .other
     )
 
     model.loadItemsIfNeeded(ids: [ids[2]])

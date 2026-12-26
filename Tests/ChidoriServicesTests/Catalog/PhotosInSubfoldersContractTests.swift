@@ -10,7 +10,7 @@ private func assertFindsPhotosInSubfolders(_ catalog: any CatalogStore & Catalog
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library")))
     func folder(_ path: String, in parentID: Int64) throws -> Folder {
         try catalog.upsertFolder(
-            volumeID: root.volumeID, parentID: parentID, path: try RelativePath(path), indexState: .indexed)
+            volumeID: root.volumeID, parentID: parentID, path: try RelativePath(path), foundBy: .other)
     }
     func save(_ name: String, _ kind: MediaKind, _ metadata: TechnicalMetadata, in folder: Folder) throws {
         try catalog.upsertMediaItems([MediaItemDraft(

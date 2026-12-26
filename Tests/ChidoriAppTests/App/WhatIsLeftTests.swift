@@ -131,7 +131,7 @@ func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre(hasOwnPhoto: Bool) 
     defer { library.remove() }
     let top = try library.known("Library")
     _ = try library.writer.upsertFolder(
-        volumeID: top.volumeID, parentID: top.id, path: try RelativePath("Library/Travel"), indexState: .notIndexed)
+        volumeID: top.volumeID, parentID: top.id, path: try RelativePath("Library/Travel"), foundBy: .other)
     try await library.index("Travel")
     #expect(library.message
         == "“Travel” and its subfolders are indexed: 2 folders with 2 photos and videos." + othersAreLeft)
@@ -149,7 +149,7 @@ func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre(hasOwnPhoto: Bool) 
 
     let top = try library.known("Library")
     let work = try library.writer.upsertFolder(
-        volumeID: top.volumeID, parentID: top.id, path: try RelativePath("Library/Work"), indexState: .notIndexed)
+        volumeID: top.volumeID, parentID: top.id, path: try RelativePath("Library/Work"), foundBy: .other)
     _ = try library.environment.chooseIndexScope.execute(.folders([work.id]))
     _ = try library.writer.startNextIndexJob()
     try library.storePhoto(in: work)

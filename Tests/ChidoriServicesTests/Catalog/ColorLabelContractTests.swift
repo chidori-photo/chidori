@@ -21,17 +21,14 @@ private func makeDraft(
     )
 }
 
-private func assertColorLabelContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+private func assertColorLabelContract(
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+) throws {
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
     )
-    let child = try catalog.upsertFolder(
-        volumeID: root.volumeID,
-        parentID: root.id,
-        path: try RelativePath("Library/Sub"),
-        indexState: .indexed
-    )
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/Sub", indexState: .indexed)
     #expect(child.colorLabel == nil)
     let labeledChild = try catalog.setFolderColorLabel(folderID: child.id, label: .green)
     #expect(labeledChild.colorLabel == .green)
@@ -43,7 +40,7 @@ private func assertColorLabelContract(_ catalog: any CatalogStore & CatalogWrite
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/Sub"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     #expect(again.colorLabel == .green)
     #expect(again.indexState == .indexed)

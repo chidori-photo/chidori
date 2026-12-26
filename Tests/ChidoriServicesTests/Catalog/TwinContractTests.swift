@@ -19,7 +19,7 @@ private struct Twins {
         for name in ["A", "B"] {
             folders.append(try catalog.upsertFolder(
                 volumeID: root.volumeID, parentID: root.id,
-                path: try RelativePath("Library/\(name)"), indexState: .indexing
+                path: try RelativePath("Library/\(name)"), foundBy: .indexJob
             ))
         }
         self.folders = folders
@@ -177,7 +177,7 @@ func aMissingItemIsFollowedUntilOneCompleteRescanEnded(kind: CatalogKind) throws
 
         if number == 2 {
             _ = try catalog.upsertFolder(
-                volumeID: folder.volumeID, parentID: folder.parentID, path: folder.path, indexState: .indexing
+                volumeID: folder.volumeID, parentID: folder.parentID, path: folder.path, foundBy: .indexJob
             )
         }
         for other in try catalog.mediaItems(inFolder: folder.id) where other.id != id && !other.isMissing {

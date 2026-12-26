@@ -129,6 +129,12 @@ Feature: Catalog schema
       | isn't back | missing     |
 
   @persistence
+  Scenario: Only a catalog of an older version is updated
+    When I open a catalog of the release before
+    Then chidori says that it updates the catalog, before it begins
+    But it doesn't say so for a new catalog, or for one that is up to date
+
+  @persistence
   Scenario: An update that is cut short leaves my catalog as it was
     Given a catalog of the release before
     When chidori crashes or fails while it updates the catalog

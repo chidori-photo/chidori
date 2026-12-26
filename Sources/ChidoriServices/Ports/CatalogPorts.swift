@@ -508,10 +508,9 @@ public protocol CatalogWriter: Sendable {
     /// `CatalogError.invalidFolder`.
     func markFolderMissing(folderID: Int64) throws -> Set<Int64>
     /// Registers a child folder that is on the NAS, idempotently. An existing
-    /// folder keeps its state, but is no longer missing; what is inside it stays
-    /// missing until it is found too. An index job (`indexState` is `.indexing`)
-    /// also indexes a folder that came back or was `notIndexed`, unless it
-    /// failed. A new folder is chosen if its parent is.
+    /// folder is no longer missing, and `Folder.markFound` decides whether it is
+    /// indexed; what is inside it stays missing until it is found too. A new
+    /// folder is chosen if its parent is.
     ///
     /// A missing parent is refused with `CatalogError.folderMissing`: it has to be found
     /// again first.
@@ -524,7 +523,7 @@ public protocol CatalogWriter: Sendable {
         parentID: Int64?,
         path: RelativePath,
         otherName: String?,
-        indexState: IndexState
+        foundBy finder: FolderFinder
     ) throws -> Folder
     /// Adds the subfolders that a listing of a folder shows, and remembers that
     /// its subfolders are known, in one transaction. New ones are `notIndexed`,
@@ -714,14 +713,14 @@ public extension CatalogWriter {
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
-        indexState: IndexState
+        foundBy finder: FolderFinder
     ) throws -> Folder {
         try upsertFolder(
             volumeID: volumeID,
             parentID: parentID,
             path: path,
             otherName: nil,
-            indexState: indexState
+            foundBy: finder
         )
     }
 }

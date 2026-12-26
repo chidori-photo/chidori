@@ -81,7 +81,7 @@ private struct OpenedLibrary {
                 volumeID: 1,
                 parentID: 1,
                 path: try RelativePath("Library/" + name),
-                indexState: .notIndexed
+                foundBy: .other
             )
         }
         model = AppModel(
@@ -260,7 +260,7 @@ func usersFolderIsIndexedBeforeTheAutomaticOnes(afterCrash: Bool) async throws {
         volumeID: photos.volumeID,
         parentID: photos.id,
         path: try RelativePath("Library/Photos/New"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     #expect(new.isChosen)
 

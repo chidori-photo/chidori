@@ -7,7 +7,7 @@ private func folder(
     _ id: Int64, _ path: String, in parentID: Int64?, _ state: IndexState,
     failure: FolderFailure? = nil, isMissing: Bool = false, isChosen: Bool = true
 ) throws -> Folder {
-    Folder(
+    try Folder(
         id: id, volumeID: 1, parentID: parentID, path: try RelativePath(path), indexState: state,
         lastCheckedAt: state == .indexed ? 5 : nil, failure: failure, isMissing: isMissing, isChosen: isChosen)
 }

@@ -15,15 +15,18 @@ public struct AppShellView: View {
 
     public var body: some View {
         Group {
-            switch model.phase {
-            case .opening:
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Opening local catalog")
-            case .ready:
-                workspace
-            case .failed(let error):
+            switch (model.phase, model.libraryState) {
+            case (.failed(let error), _):
                 StartupErrorView(title: "Can't open chidori", error: error)
+            // One wait for the user, so one view for both: its text stays.
+            case (.opening, _), (.ready, .loading):
+                OpeningView(text: model.openingText)
+            case (.ready, .noRootFolder):
+                AddRootFolderView(model: model)
+            case (.ready, .ready(let snapshot)):
+                LibraryWorkspaceView(model: model, snapshot: snapshot)
+            case (.ready, .failed(let error)):
+                StartupErrorView(title: "Can't load the library", error: error)
             }
         }
         // Room for a full row of thumbnails, also in a folder that says why it
@@ -36,6 +39,9 @@ public struct AppShellView: View {
         .task { await model.start() }
         .task { await model.runScheduledRescans() }
         .task { await model.runScheduledCatalogBackups() }
+        .onChange(of: model.openingText) { _, text in
+            announce(text?.rawValue)
+        }
         // Before the errors, so that what was done is said before what wasn't.
         .onChange(of: model.spokenText) { _, spoken in
             announce(spoken?.text)
@@ -81,7 +87,11 @@ public struct AppShellView: View {
         }
         .announcesBackups(model: model)
         .onChange(of: model.folderListingError) { _, error in
-            announceProblem(error?.userMessage)
+            if error?.reason == .volumeUnavailable {
+                announceVolume(error?.userMessage)
+            } else {
+                announceProblem(error?.userMessage)
+            }
         }
         .onChange(of: model.browserErrorSequence) { _, _ in
             announceProblem(model.browserError?.userMessage)
@@ -158,22 +168,6 @@ public struct AppShellView: View {
     /// line, so the newest replaces what still waits to be said.
     private func announceVolume(_ message: String?) {
         announce(message)
-    }
-
-    @ViewBuilder
-    private var workspace: some View {
-        switch model.libraryState {
-        case .loading:
-            ProgressView()
-                .controlSize(.small)
-                .accessibilityLabel("Loading library")
-        case .noRootFolder:
-            AddRootFolderView(model: model)
-        case .ready(let snapshot):
-            LibraryWorkspaceView(model: model, snapshot: snapshot)
-        case .failed(let error):
-            StartupErrorView(title: "Can't load the library", error: error)
-        }
     }
 }
 

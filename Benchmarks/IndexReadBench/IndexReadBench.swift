@@ -255,7 +255,7 @@ final class ScratchCatalog {
             volumeID: root.volumeID,
             parentID: root.id,
             path: try RelativePath(path),
-            indexState: .indexing
+            foundBy: .indexJob
         )
         _ = try database.mediaItems(inFolder: folder.id)
         var drafts: [MediaItemDraft] = []

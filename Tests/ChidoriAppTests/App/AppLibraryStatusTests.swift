@@ -113,7 +113,7 @@ func automaticJobDoesNotKeepMeFromStartingMyOwn(job: IndexJobStatus) throws {
 }
 
 @Test func failedFoldersCanBeRetriedUnlessMyOwnJobIsActive() throws {
-    let failed = Folder(
+    let failed = try Folder(
         id: 2,
         volumeID: 1,
         parentID: 1,
@@ -274,7 +274,7 @@ private func statusDuringACheck(
 
 /// Choosing a folder again that can't be read doesn't help.
 @Test func aFolderThatCouldNotBeReadIsNotLeftToChoose() throws {
-    let failed = Folder(
+    let failed = try Folder(
         id: 2, volumeID: 1, parentID: 1, path: try RelativePath("Library/A"), indexState: .notIndexed,
         failure: .permissionDenied)
     #expect(statusDuringACheck(nil, try coverage(notIndexed: 1, failedFolders: [failed])).controls
