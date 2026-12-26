@@ -1,6 +1,6 @@
 // Scenarios: "The numbers are there when the library is", "The numbers follow what changes",
-// "The numbers grow while indexing runs", "Only the newest count is shown" and "Counting never
-// holds me up" in features/browsing/photo-counts.feature.
+// "The numbers grow while indexing runs", "Many changes don't keep chidori counting", "Only the
+// newest count stays" and "Counting never holds me up" in features/browsing/photo-counts.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -15,13 +15,11 @@ private final class PhotoCountProbe: PhotoCountCatalog, @unchecked Sendable {
     private var gate: AppTestGate?
     private var fails = false
     private var started = 0
-    private var ended = 0
     private var onMainThread = false
 
     init(_ base: any PhotoCountCatalog) { self.base = base }
 
     var startedCount: Int { lock.withLock { started } }
-    var endedCount: Int { lock.withLock { ended } }
     var wasOnMainThread: Bool { lock.withLock { onMainThread } }
 
     func holdNextCount(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
@@ -38,13 +36,32 @@ private final class PhotoCountProbe: PhotoCountCatalog, @unchecked Sendable {
 
     func photoCounts() async throws -> [PhotoCount] {
         let (gate, fails) = start(isMainThread: pthread_main_np() != 0)
-        defer { lock.withLock { ended += 1 } }
         let counts = try await base.photoCounts()
         await gate?.wait()
         if fails {
             throw CatalogError.storageFailure
         }
         return counts
+    }
+}
+
+/// The pause after each count. It ends at once unless it waits for a gate.
+private final class PhotoCountPauses: @unchecked Sendable {
+    private let lock = NSLock()
+    private var gate: AppTestGate?
+    private var started = 0
+
+    var startedCount: Int { lock.withLock { started } }
+
+    func holdNext(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
+
+    func pause() async {
+        let gate = lock.withLock {
+            defer { gate = nil }
+            started += 1
+            return gate
+        }
+        await gate?.wait()
     }
 }
 
@@ -70,9 +87,10 @@ private struct CountedLibrary {
     let decoder = HoldableDecoder()
     let environment: AppEnvironment
     let probe: PhotoCountProbe
+    let pauses = PhotoCountPauses()
     let model: AppModel
 
-    init(isIndexed: Bool = true, folderListInterval: Duration = .seconds(3_600)) async throws {
+    init(isIndexed: Bool = true) async throws {
         directory = try makeTemporaryDirectory()
         var environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
@@ -88,7 +106,8 @@ private struct CountedLibrary {
         self.environment = environment
         model = AppModel(
             openEnvironment: { [environment] in environment }, pollInterval: .milliseconds(5),
-            folderListInterval: folderListInterval, scheduledRescansEnabled: false)
+            folderListInterval: .milliseconds(20), scheduledRescansEnabled: false,
+            pauseBetweenPhotoCounts: { [pauses] in await pauses.pause() })
     }
 
     /// The numbers by the names of the folders.
@@ -101,10 +120,10 @@ private struct CountedLibrary {
     /// Opens the library, which begins the first count.
     func start() async throws {
         await model.start()
-        try #require(model.photoCountsReadAt != nil)
+        try #require(model.photoCountTask != nil || probe.startedCount > 0)
     }
 
-    /// Waits until nothing is being counted.
+    /// Waits until everything is counted.
     func finishCounting() async {
         while let count = model.photoCountTask { await count.value }
     }
@@ -206,24 +225,57 @@ private let allNumbers = ["Library": 4, "Photos": 3, "Other": 1, "Empty": 0]
 }
 
 @MainActor
-@Test func anOutdatedCountIsNotShown() async throws {
+@Test func aCountThatRunsIsFinishedAndThenAnotherOneFollows() async throws {
     let library = try await CountedLibrary()
     defer { library.remove() }
-    let gate = AppTestGate()
-    library.probe.holdNextCount(with: gate)
+    let (count, pause) = (AppTestGate(), AppTestGate())
+    defer { count.open(); pause.open() }
+    library.probe.holdNextCount(with: count)
+    library.pauses.holdNext(with: pause)
     try await library.start()
     await waitUntil { library.probe.startedCount == 1 }
 
     library.fileSystem.setListing([file("a.jpg")], at: root + "/Photos")
     await library.model.selectFolder(try library.id("Photos"))
-    let now = ["Library": 2, "Photos": 1, "Other": 1, "Empty": 0]
+    #expect(library.numbers.isEmpty)
+    count.open()
+    await waitUntil { library.pauses.startedCount == 1 }
+    #expect(library.numbers == allNumbers, "a series of changes doesn't keep numbers away")
+    #expect(library.probe.startedCount == 1)
+
+    pause.open()
     await library.finishCounting()
-    #expect(library.numbers == now)
-    // The first one ends last.
-    gate.open()
-    await waitUntil { library.probe.endedCount == library.probe.startedCount }
+    #expect(library.numbers == ["Library": 2, "Photos": 1, "Other": 1, "Empty": 0])
+    #expect(library.probe.startedCount == 2)
+}
+
+/// Without indexing, because there is no other limit then.
+@MainActor
+@Test func manyChangesAreCountedOnceMoreAfterThePause() async throws {
+    let library = try await CountedLibrary()
+    defer { library.remove() }
+    let pause = AppTestGate()
+    defer { pause.open() }
+    library.pauses.holdNext(with: pause)
+    try await library.start()
+    // The first count doesn't wait for a pause.
+    await waitUntil { library.pauses.startedCount == 1 }
+    #expect(library.numbers == allNumbers)
+
+    for left in [["a.jpg", "b.jpg"], ["a.jpg"], []] {
+        library.fileSystem.setListing(left.map { file($0) }, at: root + "/Photos")
+        await library.model.rescanIndexedFolders()
+        await library.model.refreshLibrary()
+    }
+    // Any of these counts would have begun by now.
     for _ in 0..<300 { await Task.yield() }
-    #expect(library.numbers == now)
+    #expect(library.probe.startedCount == 1)
+    #expect(library.numbers == allNumbers)
+
+    pause.open()
+    await library.finishCounting()
+    #expect(library.probe.startedCount == 2)
+    #expect(library.numbers == ["Library": 1, "Photos": 0, "Other": 1, "Empty": 0])
 }
 
 /// Each poll asks for new numbers, 200 times a second here.
@@ -231,26 +283,30 @@ private let allNumbers = ["Library": 4, "Photos": 3, "Other": 1, "Empty": 0]
 @Test func indexingDoesNotCountWithEveryPoll() async throws {
     let library = try await CountedLibrary(isIndexed: false)
     defer { library.remove() }
+    let pause = AppTestGate()
+    defer { pause.open() }
+    library.pauses.holdNext(with: pause)
     try await library.start()
-    await library.finishCounting()
-    let before = library.probe.startedCount
+    await waitUntil { library.pauses.startedCount == 1 }
 
     library.decoder.hold()
     let job = Task { await library.model.indexEverything() }
     await waitUntil { library.model.indexProgress != nil }
     let polls = library.model.loadGeneration
     await waitUntil { library.model.loadGeneration >= polls + 20 }
-    #expect(library.probe.startedCount == before)
+    #expect(library.probe.startedCount == 1)
 
     library.decoder.release()
     await job.value
+    #expect(library.probe.startedCount == 1, "also when it ends")
+    pause.open()
     await library.finishCounting()
     #expect(library.numbers == allNumbers)
 }
 
 @MainActor
 @Test func theNumbersGrowWhileIndexingRuns() async throws {
-    let library = try await CountedLibrary(isIndexed: false, folderListInterval: .milliseconds(20))
+    let library = try await CountedLibrary(isIndexed: false)
     defer { library.remove() }
     let gate = AppTestGate()
     defer { gate.open() }

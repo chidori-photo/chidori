@@ -49,8 +49,8 @@ func photosAndVideosThatAreThereCount(kind: CatalogKind) async throws {
     #expect(try await CountPhotosInFolders(catalog: catalog).execute()
         == [root: 4, trips.id: 4, rome.id: 2, empty.id: 0])
 
-    // It came back, and with it its photo once that is found too.
+    // It came back. Its photo isn't found yet, so nobody knows how many it has.
     _ = try catalog.upsertFolder(
         volumeID: gone.volumeID, parentID: trips.id, path: gone.path, otherName: nil, indexState: .notIndexed)
-    #expect(try await catalog.photoCounts().map(\.count) == [nil, 2, 2, 0, 0, nil])
+    #expect(try await catalog.photoCounts().map(\.count) == [nil, 2, 2, nil, 0, nil])
 }

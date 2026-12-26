@@ -312,6 +312,12 @@ final class OutlineRowCellView: NSTableCellView {
         return color.withAlphaComponent(0.65)
     }
 
+    /// Whether the user turned on Increase Contrast. A function, so that a test can turn it on
+    /// or off.
+    static var increasesContrast: () -> Bool = {
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+
     private func updateColors() {
         // Gray would be hard to read on the strong color of a selected row.
         countField.textColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : Self.countColor

@@ -190,6 +190,32 @@ extension WindowTests {
         #expect(try color() != .alternateSelectedControlTextColor)
     }
 
+    /// The appearances of macOS for this can't be made while the setting is off, so only the
+    /// setting is pretended.
+    @Test func withIncreaseContrastTheNumberIsAsStrongAsTheName() throws {
+        let before = OutlineRowCellView.increasesContrast
+        defer { OutlineRowCellView.increasesContrast = before }
+        OutlineRowCellView.increasesContrast = { false }
+        let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        cell.appearance = NSAppearance(named: .aqua)
+        cell.configure(title: "Travel", count: OutlineCount(number: 5, spokenText: "5"), detail: nil)
+        let (name, number) = (try field("Travel", in: cell), try field("5", in: cell))
+        #expect(number.textColor != name.textColor)
+
+        // Turning the setting on changes the appearance of all views.
+        OutlineRowCellView.increasesContrast = { true }
+        cell.appearance = NSAppearance(named: .darkAqua)
+        #expect(number.textColor == name.textColor)
+        cell.backgroundStyle = .emphasized
+        #expect(number.textColor == .alternateSelectedControlTextColor)
+        cell.backgroundStyle = .normal
+        #expect(number.textColor == name.textColor)
+
+        OutlineRowCellView.increasesContrast = { false }
+        cell.appearance = NSAppearance(named: .aqua)
+        #expect(number.textColor != name.textColor)
+    }
+
     @Test func voiceOverReadsTheNumberInTheFolderTree() async throws {
         let model = PreviewFixtures.makeModel()
         let app = await HostedApp(model)

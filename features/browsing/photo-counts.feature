@@ -28,6 +28,7 @@ Feature: See how many photos a folder has
       | nothing is indexed, at any depth                          | no number                  |
       | nothing is indexed yet, although it waits for indexing    | no number                  |
       | everything is indexed, and there are no photos            | 0                          |
+      | no photo was found again yet, and it may have changed     | no number                  |
       | only a subfolder is indexed                               | the number of that one     |
       | indexing has found 7 photos so far                        | 7                          |
       | nothing can be found anymore, because it is missing       | no number                  |
@@ -39,6 +40,7 @@ Feature: See how many photos a folder has
     Then the number is gray, before the mark at the right end of the row
     And its digits are grouped as everywhere on this Mac
     And I can read it in light and dark, also in the selected row
+    And with Increase Contrast it is as strong as the name
     When a number changes
     Then the names, the selection, the folders I opened and the place I scrolled to stay
 
@@ -65,7 +67,7 @@ Feature: See how many photos a folder has
   Scenario Outline: The numbers follow what changes
     Given a folder tree with numbers
     When <change>
-    Then the numbers are right without opening chidori again
+    Then the numbers are right a few seconds later, without opening chidori again
 
     Examples:
       | change                                                                    |
@@ -77,12 +79,20 @@ Feature: See how many photos a folder has
   @ui
   Scenario: The numbers grow while indexing runs
     Given indexing is running
-    Then the numbers are counted again every few seconds at most
+    Then I see the numbers grow before it ends
 
   @ui
-  Scenario: Only the newest count is shown
+  Scenario: Many changes don't keep chidori counting
+    Given the numbers were just counted
+    When much changes within a few seconds
+    Then chidori counts only once more, after 5 seconds
+    And the numbers are those after the last change
+
+  @ui
+  Scenario: Only the newest count stays
     Given chidori is counting, and something changes meanwhile
-    Then I never see the numbers from before that change replace newer ones
+    Then it finishes that count and then counts again
+    And I never see older numbers replace newer ones
 
   @ui @persistence
   Scenario: Counting never holds me up

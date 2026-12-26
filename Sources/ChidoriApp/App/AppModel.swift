@@ -482,6 +482,8 @@ public final class AppModel {
     @ObservationIgnored var pendingFolderOpenRescanID: Int64?
     /// Waits a moment before a check that made way looks whether it can go on.
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
+    /// Waits after each count of the photos (`updatePhotoCounts`).
+    @ObservationIgnored let pauseBetweenPhotoCounts: @Sendable () async throws -> Void
     /// Waits before it looks whether a check of all folders is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
     /// Whether the user dismissed the message about an outage that isn't over yet.
@@ -594,6 +596,9 @@ public final class AppModel {
         pauseBeforeContinuing: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: ChangeChecks.pauseLength)
         },
+        pauseBetweenPhotoCounts: @escaping @Sendable () async throws -> Void = {
+            try await Task.sleep(for: .seconds(5))
+        },
         thumbnailMemoryByteLimit: Int64 = 512 << 20,
         thumbnailMemoryCountLimit: Int = 4096,
         loadedItemLimit: Int = 5_000,
@@ -624,6 +629,7 @@ public final class AppModel {
         self.rescanHashingLimit = rescanHashingLimit
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
+        self.pauseBetweenPhotoCounts = pauseBetweenPhotoCounts
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
         self.catalogBackupCheckInterval = catalogBackupCheckInterval
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
