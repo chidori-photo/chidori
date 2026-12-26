@@ -760,7 +760,7 @@ extension WindowTests {
         defer { backups.remove() }
         // Without the daily backup, which would come in between.
         let model = AppModel(
-            openEnvironment: backups.model.openEnvironment, scheduledRescansEnabled: false,
+            openEnvironment: { [open = backups.model.openEnvironment] in try open {} }, scheduledRescansEnabled: false,
             catalogBackupLaunchDelay: .seconds(86_400)
         )
         var shown: [String] = []
@@ -801,7 +801,7 @@ extension WindowTests {
         let backups = try BackupApp(copier: DamagedCatalogCopier())
         defer { backups.remove() }
         let model = AppModel(
-            openEnvironment: backups.model.openEnvironment, scheduledRescansEnabled: false,
+            openEnvironment: { [open = backups.model.openEnvironment] in try open {} }, scheduledRescansEnabled: false,
             catalogBackupLaunchDelay: .seconds(86_400)
         )
         let announcements = RecordedAnnouncements()
@@ -832,7 +832,7 @@ extension WindowTests {
         defer { backups.remove() }
         backups.iCloud.isSignedIn = trouble != .iCloudIsOff
         let model = AppModel(
-            openEnvironment: backups.model.openEnvironment, scheduledRescansEnabled: false,
+            openEnvironment: { [open = backups.model.openEnvironment] in try open {} }, scheduledRescansEnabled: false,
             catalogBackupLaunchDelay: .seconds(86_400)
         )
         let announcements = RecordedAnnouncements()
