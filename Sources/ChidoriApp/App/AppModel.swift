@@ -535,6 +535,11 @@ public final class AppModel {
     @ObservationIgnored let pauseBetweenPhotoCounts: @Sendable () async throws -> Void
     /// Waits before `ChangeChecks` looks whether a check is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
+    /// Waits between two connection checks while the NAS is away (`recoverOnce`).
+    @ObservationIgnored let pauseBetweenConnectionChecks: @Sendable () async throws -> Void
+    /// Makes up for what an outage kept from loading. Nil while there is nothing to make up for.
+    @ObservationIgnored var recovery: Task<Void, Never>?
+    @ObservationIgnored var outage = OutageLosses()
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
@@ -651,6 +656,9 @@ public final class AppModel {
         pauseBetweenPhotoCounts: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: .seconds(5))
         },
+        pauseBetweenConnectionChecks: @escaping @Sendable () async throws -> Void = {
+            try await Task.sleep(for: .seconds(30))
+        },
         thumbnailMemoryByteLimit: Int64 = 512 << 20,
         thumbnailMemoryCountLimit: Int = 4096,
         loadedItemLimit: Int = 5_000,
@@ -689,6 +697,7 @@ public final class AppModel {
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.pauseBetweenPhotoCounts = pauseBetweenPhotoCounts
+        self.pauseBetweenConnectionChecks = pauseBetweenConnectionChecks
         self.makeBackupsWithoutCatalog = makeBackupsWithoutCatalog ?? { isDamaged in
             AppBuild.current.backsUpCatalog
                 ? AppEnvironment.makeCatalogBackups(of: nil, isDamaged: isDamaged, settings: catalogBackupSettings)

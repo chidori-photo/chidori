@@ -130,6 +130,7 @@ extension AppModel {
                 self.removeLoadedThumbnailAccounting(for: itemID)
                 self.thumbnailStates[itemID] = .unavailable
                 self.finishThumbnailRequest(itemID: itemID)
+                self.noteFailedThumbnail(itemID, error)
             }
         }
         thumbnailTasks[item.id] = task
@@ -207,6 +208,7 @@ extension AppModel {
         thumbnailRecency.removeAll()
         thumbnailLoadedBytes = 0
         thumbnailStates.removeAll()
+        outage.forgetThumbnails()
         selection = MediaSelection()
         selectionReplacements.removeAll()
         mediaActionRevision += 1
@@ -290,6 +292,7 @@ extension AppModel {
     private func storeLoadedThumbnail(_ thumbnail: DecodedThumbnail, for itemID: Int64) {
         removeLoadedThumbnailAccounting(for: itemID)
         thumbnailStates[itemID] = .loaded(thumbnail)
+        outage.triedAgain.remove(itemID)
         thumbnailRecency.use(itemID)
         thumbnailLoadedBytes += thumbnail.byteCount
         releaseHiddenThumbnails {

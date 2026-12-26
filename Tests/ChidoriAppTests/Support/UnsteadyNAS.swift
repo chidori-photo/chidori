@@ -1,0 +1,79 @@
+import Foundation
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+/// A NAS that can go away or stop answering, as the volume, the connection check and the
+/// thumbnails see it.
+final class UnsteadyNAS: VolumeMountResolver, VolumeConnection, ThumbnailGenerator, @unchecked Sendable {
+    private let lock = NSLock()
+    private var isMounted = true
+    private var answers = true
+    private var errors: [String: ImageDecodingError] = [:]
+    private var readNames: [String] = []
+    private var checks = 0
+
+    func setMounted(_ value: Bool) { lock.withLock { isMounted = value } }
+
+    /// Without an answer, every read fails although the volume is mounted.
+    func setAnswers(_ value: Bool) { lock.withLock { answers = value } }
+
+    /// Makes the thumbnail of this photo fail while everything else can be read.
+    func fail(_ name: String, with error: ImageDecodingError) { lock.withLock { errors[name] = error } }
+
+    /// The names of the photos whose thumbnails were asked for, in that order.
+    var askedNames: [String] { lock.withLock { readNames } }
+    /// How many connection checks have begun.
+    var checkCount: Int { lock.withLock { checks } }
+
+    func mountPath(for volume: Volume) -> String? { lock.withLock { isMounted ? "/Volumes/Test" : nil } }
+
+    func currentMount(of volume: Volume) -> VolumeMount? {
+        lock.withLock {
+            checks += 1
+            return isMounted ? VolumeMount(path: "/Volumes/Test", sessionID: 1) : nil
+        }
+    }
+
+    func readFirstBytes(atPath path: String) -> UncachedReadResult {
+        lock.withLock { isMounted && answers ? .succeeded : .failed }
+    }
+
+    func thumbnailJPEG(
+        atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
+    ) throws -> Data {
+        try lock.withLock {
+            let name = String(path.split(separator: "/").last ?? "")
+            readNames.append(name)
+            guard isMounted, answers else {
+                throw ImageDecodingError.unreadable
+            }
+            if let error = errors[name] {
+                throw error
+            }
+            return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
+        }
+    }
+}
+
+/// Pauses that end when the test says so, or when their task is canceled.
+final class ManualPauses: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: AsyncStream<Void>.Continuation?
+    private var started = 0
+
+    var startedCount: Int { lock.withLock { started } }
+
+    func pause() async throws {
+        let (stream, continuation) = AsyncStream<Void>.makeStream()
+        lock.withLock {
+            started += 1
+            current = continuation
+        }
+        for await _ in stream {}
+        try Task.checkCancellation()
+    }
+
+    /// Ends the pause that started last.
+    func end() { lock.withLock { current }?.finish() }
+}
