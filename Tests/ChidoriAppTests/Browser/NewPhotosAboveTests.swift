@@ -704,6 +704,34 @@ extension WindowTests {
         #expect(try app.newPhotosText() == "16 new photos above")
     }
 
+    /// A refresh finds only a photo that the filter hides, so the grid shows the same ones.
+    @Test func aPhotoThatFitsTheFilterOnlyLaterIsNotNew() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        let model = app.model
+        func find(_ fits: @escaping @Sendable (Int64) -> Bool) {
+            model.probeFilter { [model] _, _ in
+                Set(await model.folderContents?.allItems.itemIDs ?? []).filter(fits)
+            }
+        }
+        find { $0 % 3 != 0 && $0 != 16_000 }
+        await model.filter(labels: [nil])
+        await app.settle()
+        try app.scrollGrid(to: 2_000)
+        await app.settle()
+        try await app.refresh { $0.insert(16_000, at: 0) }
+        await model.waitForFilter()
+        await app.settle()
+        try #require(!app.itemIDs.contains(16_000))
+        #expect(try app.newPhotosText() == nil)
+
+        find { $0 % 3 != 0 }
+        await model.filterAfterChange(.labels)
+        await app.settle()
+        try #require(app.itemIDs.first == 16_000)
+        #expect(try app.newPhotosText() == nil)
+    }
+
     // MARK: - Loupe view
 
     @Test(arguments: [false, true])
