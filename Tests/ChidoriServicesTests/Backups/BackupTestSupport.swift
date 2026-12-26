@@ -130,7 +130,7 @@ final class InterceptedCopier: CatalogCopier, @unchecked Sendable {
         lock.withLock { self.interception = interception }
     }
 
-    func copyCatalog(toFileAtPath path: String) throws -> Int {
+    func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog {
         try lock.withLock { interception }?()
         return try catalog.copyCatalog(toFileAtPath: path)
     }

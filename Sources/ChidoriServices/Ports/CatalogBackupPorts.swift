@@ -26,6 +26,19 @@ public enum CatalogBackupError: Error, Equatable, Sendable {
     case catalogDamaged
 }
 
+/// What is in a copy of the catalog.
+public struct CopiedCatalog: Equatable, Sendable {
+    public let catalogNumber: Int
+    /// How many labels and keywords it has: labels of photos and folders, keywords, and
+    /// keywords of photos.
+    public let annotationCount: Int
+
+    public init(catalogNumber: Int, annotationCount: Int) {
+        self.catalogNumber = catalogNumber
+        self.annotationCount = annotationCount
+    }
+}
+
 /// Port that copies the open catalog.
 public protocol CatalogCopier: Sendable {
     /// Copies the catalog as it is now to a new file, while others go on reading
@@ -33,9 +46,8 @@ public protocol CatalogCopier: Sendable {
     /// it.
     ///
     /// Blocks until the copy is done, which takes seconds for a large catalog.
-    /// - Returns: The catalog number of the copy.
     /// - Throws: `CatalogBackupError`.
-    func copyCatalog(toFileAtPath path: String) throws -> Int
+    func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog
     /// Makes the same check of the open catalog itself, without a copy. Also blocks for seconds,
     /// while others go on reading and writing.
     /// - Throws: `CatalogBackupError.catalogDamaged`, or another one if it couldn't be checked.

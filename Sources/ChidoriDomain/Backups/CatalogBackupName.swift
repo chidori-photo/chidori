@@ -21,14 +21,14 @@ public struct CatalogBackupName: Hashable, Sendable {
     private static let suffix = ".sqlite"
     private static let unfinishedSuffix = ".unfinished"
 
-    public init(time: Date, catalogNumber: Int) {
+    public init(time: Date, catalogNumber: Int, annotationCount: Int? = nil) {
         self.time = Date(timeIntervalSince1970: time.timeIntervalSince1970.rounded(.down))
         self.catalogNumber = catalogNumber
     }
 
     /// The name for a new backup. Two backups in the same second would share a
     /// name, so the second one takes the next free second.
-    public init(time: Date, catalogNumber: Int, notUsedIn existing: [CatalogBackupName]) {
+    public init(time: Date, catalogNumber: Int, annotationCount: Int? = nil, notUsedIn existing: [CatalogBackupName]) {
         let used = Set(existing.map(\.time))
         var name = CatalogBackupName(time: time, catalogNumber: catalogNumber)
         while used.contains(name.time) {

@@ -5,7 +5,7 @@ import ChidoriServices
 
 /// Copies the open catalog for a backup.
 extension CatalogDatabase: CatalogCopier {
-    public func copyCatalog(toFileAtPath path: String) throws -> Int {
+    public func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog {
         try copyCatalog(toFileAtPath: path, beforeCopyEnds: nil)
     }
 
@@ -15,7 +15,7 @@ extension CatalogDatabase: CatalogCopier {
         toFileAtPath path: String,
         preparingCopy: @escaping @Sendable (Database) throws -> Void = { _ in },
         beforeCopyEnds: ((DatabaseBackupProgress) -> Void)? = nil
-    ) throws -> Int {
+    ) throws -> CopiedCatalog {
         do {
             var configuration = Configuration()
             configuration.prepareDatabase(preparingCopy)
@@ -31,7 +31,7 @@ extension CatalogDatabase: CatalogCopier {
             for suffix in ["-wal", "-shm"] where FileManager.default.fileExists(atPath: path + suffix) {
                 try FileManager.default.removeItem(atPath: path + suffix)
             }
-            return Self.catalogNumber
+            return CopiedCatalog(catalogNumber: Self.catalogNumber, annotationCount: 0)
         } catch {
             throw Self.backupError(error)
         }

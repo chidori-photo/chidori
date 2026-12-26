@@ -112,7 +112,7 @@ private struct DamagedCatalogCopier: CatalogCopier {
     var gate: AppTestGate?
     let catalogFileID: UInt64? = 7
 
-    func copyCatalog(toFileAtPath path: String) throws -> Int { throw CatalogBackupError.catalogDamaged }
+    func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog { throw CatalogBackupError.catalogDamaged }
     func checkCatalog() throws {
         gate?.blockUntilOpen()
         if let check { throw check }

@@ -588,8 +588,8 @@ public actor CatalogBackups {
             temporaryFolder = folder
             let path = folder + "/catalog.sqlite"
             let time = now
-            let number = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
-            let copy = PreparedCopy(path: path, time: time, catalogNumber: number)
+            let copied = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
+            let copy = PreparedCopy(path: path, time: time, catalogNumber: copied.catalogNumber)
             prepared = .success(copy)
             noteCheck(isDamaged: false)
             return copy
