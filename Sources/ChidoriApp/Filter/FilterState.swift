@@ -34,6 +34,9 @@ final class FilterState {
     @ObservationIgnored var sortRevision = 0
     /// What refreshes took from `AppModel.selectionReplacements` for the next answer.
     @ObservationIgnored var replacements: [Int64: Int64] = [:]
+    /// The highest ID among all photos that the ones in view were found among. A photo up to it
+    /// isn't new if it fits the filter later (`NewPhotosAbove`).
+    @ObservationIgnored var highestID: Int64 = 0
     /// For tests: what the user does while the photos found are being placed.
     @ObservationIgnored var whilePlacing: (() -> Void)?
 }

@@ -74,10 +74,18 @@ Feature: Photos in subfolders
       And I still see it in the same place
 
       Examples:
-        | view          |
-        | the grid      |
-        | the filmstrip |
-        | Loupe view    |
+        | view                          |
+        | the grid, scrolled down       |
+        | the filmstrip, scrolled along |
+        | Loupe view                    |
+
+    @ui
+    Scenario: At the start of a folder, I see the photos that come first
+      Given the grid and the filmstrip are at their very start, with or without a selected photo
+      When I turn the switch on, and photos of subfolders come first
+      Then both are still at their start and show those photos
+      And no button says that there are new photos above
+      But in Loupe view the filmstrip still shows my photo
 
     @ui
     Scenario: I scrolled away from the active photo

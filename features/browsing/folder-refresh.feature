@@ -54,12 +54,12 @@ Feature: Refresh a folder without losing my place
       | I scrolled away from my active photo |
 
   @ui
-  Scenario Outline: At the start, I see new photos that come first
+  Scenario Outline: New photos don't move the ones at the start either
     Given the grid and the filmstrip are at their start, <situation>
-    When a refresh finds new photos that come first, or no longer finds the first ones
-    Then both are at their start and show the photos that come first now
-    And none of these is below a message or the filter row
-    But if I saw my active photo in one of them and it is still there, it stays in place
+    When a refresh finds at least a row of new photos that come first
+    Then I still see the same photos at the same height in the grid
+    And the filmstrip still shows the same photos in the same place
+    And a button over the grid, below the messages and the filter row, says how many new photos are above
 
     Examples:
       | situation                                                          |
@@ -67,6 +67,96 @@ Feature: Refresh a folder without losing my place
       | while a filter hides some photos                                   |
       | and a message or the filter row has come since I opened the folder |
       | and a message or the filter row has gone                           |
+
+  @ui
+  Scenario: The number of new photos above
+    Given a refresh found 12 new photos before the ones in view
+    When the next one finds 1,000 more there
+    Then the button says "1,012 new photos above"
+    When later ones no longer find 1,011 photos there, and then one more
+    Then it says "1 new photo above", and is gone after that
+    And VoiceOver has said the number only the first time
+    And the button never took the keyboard
+
+  @ui
+  Scenario Outline: Only new photos that I haven't seen count, and only above
+    Given I scrolled into a large folder, with or without a selected photo in view
+    When a refresh finds <photos>
+    Then the button counts <counted>
+
+    Examples:
+      | photos                                                          | counted              |
+      | new ones above, between those in view, and below                | only those above     |
+      | new ones above, and no longer finds as many others there        | all new ones above   |
+      | new ones above, and no longer finds any of those in view        | all new ones above   |
+      | a moved one above that chidori recognizes                       | none                 |
+
+  @ui
+  Scenario: Scrolling up past new photos
+    Given the button says that there are 15 new photos above, 3 of them at the start of the folder
+    When I scroll up past the other 12
+    Then it says "3 new photos above"
+    And it still does when I scroll down again
+
+  @ui
+  Scenario Outline: Going to the new photos above
+    Given I selected a photo far into a folder, and the button says that there are new photos above
+    When I <go there>
+    Then I see the first photo of the folder, below the messages and the filter row
+    And the button is gone
+    And <selection> is selected
+
+    Examples:
+      | go there                               | selection       |
+      | click on the button                    | the same photo  |
+      | press Home or choose First Photo       | the first photo |
+      | scroll to the start                    | the same photo  |
+
+  @ui
+  Scenario: The button lets me reach the photos beside it
+    Given the button says that there are new photos above
+    When I click right beside it
+    Then I select the photo there
+
+  @ui
+  Scenario Outline: The new photos above are no longer news
+    Given the button says that there are new photos above
+    When I choose another <view>
+    Then the button is gone
+
+    Examples:
+      | view                                     |
+      | folder                                   |
+      | sort order                               |
+      | filter                                   |
+      | setting of Show Photos in Subfolders     |
+
+  @ui
+  Scenario: New photos above while I look at a large photo
+    Given the grid is at its start, or I scrolled down, and I opened Loupe view
+    When a refresh finds new photos before the ones that were in the grid
+    Then no button says so in Loupe view
+    When I go back to the grid
+    Then the photos are where they were, and the button says how many are new above them
+    And if I go back to a photo farther up, it says how many are above that one
+
+  @ui
+  Scenario: A photo that comes back into the filter isn't new
+    Given I filter by a color label, and scrolled down
+    When a photo above fits the filter again because I undo a label
+    Then no button says that there are new photos above
+
+  @ui
+  Scenario: All photos fit into the grid
+    Given a folder with so few photos that I see all of them
+    When a refresh finds a new one that comes first, and there is still room for all
+    Then I see it in its place, and no button
+
+  @ui
+  Scenario: How the button comes and goes
+    When the button appears
+    Then it slides out from under what is above it, and slides back faster
+    But with Reduce Motion it fades
 
   @ui
   Scenario: Only I go to another photo
