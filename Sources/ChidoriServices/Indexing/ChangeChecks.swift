@@ -391,8 +391,8 @@ public actor ChangeChecks {
 
     /// Next to other work, it does nothing: the check stays due.
     private func runDueCheck(if canStart: @Sendable () async -> Bool) async {
-        // The last look at other work, because it may have started during the others.
-        guard let rescan = dueCheck(), await canStart(), ongoingWork.isEmpty else {
+        // While the window was asked, the loop may have been canceled, or other work started.
+        guard let rescan = dueCheck(), await canStart(), !Task.isCancelled, ongoingWork.isEmpty else {
             return
         }
         _ = await run(rescan, isAutomatic: true)
