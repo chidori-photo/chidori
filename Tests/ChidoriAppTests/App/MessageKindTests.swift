@@ -13,17 +13,17 @@ import ChidoriServices
     ])
 }
 
-@Test func voiceOverTellsAProblemFromANoteByTheWords() {
+@Test func voiceOverAlwaysSaysThatItIsAProblemOrANote() {
     #expect(MessageKind.danger.spoken("The catalog is damaged.") == "Urgent: The catalog is damaged.")
-    // The text says it itself.
-    #expect(MessageKind.problem.spoken("Couldn't sort the photos.") == "Couldn't sort the photos.")
-    #expect(MessageKind.note.spoken("Nothing changed, because it has no label.") == "Nothing changed, because it has no label.")
-    // It could be either.
+    #expect(MessageKind.problem.spoken("Couldn't sort the photos.") == "Problem: Couldn't sort the photos.")
+    #expect(MessageKind.note.spoken("Nothing changed, because it has no label.")
+        == "Note: Nothing changed, because it has no label.")
     #expect(MessageKind.problem.spoken("3 names exist in two spellings") == "Problem: 3 names exist in two spellings")
     #expect(MessageKind.problem.spoken("Nothing was undone, because the change before failed.")
         == "Problem: Nothing was undone, because the change before failed.")
-    #expect(MessageKind.problem.spoken("“Don't.jpg”: The volume has no answer.") == "Problem: “Don't.jpg”: The volume has no answer.")
-    // It sounds like a problem.
+    // A name can have any words and quotation marks in it.
+    #expect(MessageKind.problem.spoken("No permission to open “12” singles, don't sell”.")
+        == "Problem: No permission to open “12” singles, don't sell”.")
     #expect(MessageKind.note.spoken("This folder isn't indexed yet.") == "Note: This folder isn't indexed yet.")
     #expect(MessageKind.done.spoken("Indexing is done: 1 folder.") == "Indexing is done: 1 folder.")
 }
@@ -48,8 +48,8 @@ private let damaged = CatalogBackupStatus(folder: nil, isCatalogDamaged: true)
     #expect(try spokenMessages(away) == [
         "Urgent: \(CatalogBackupText.damaged(damaged))",
         LibrarySummaryText.volumeText(.unavailable),
-        AppModel.LabelActionError.failed.userMessage,
-        AppModel.SortActionError.notChanged(.sorting).userMessage,
+        "Problem: \(AppModel.LabelActionError.failed.userMessage)",
+        "Problem: \(AppModel.SortActionError.notChanged(.sorting).userMessage)",
         "Note: Not indexed yet.",
         "Indexing is done: 1 folder without photos or videos.",
     ])
@@ -59,7 +59,7 @@ private let damaged = CatalogBackupStatus(folder: nil, isCatalogDamaged: true)
     indexing.labelError = .failed
     let texts = try spokenMessages(indexing)
     #expect(texts.count == 3)
-    #expect(texts.first == AppModel.LabelActionError.failed.userMessage)
+    #expect(texts.first == "Problem: \(AppModel.LabelActionError.failed.userMessage)")
     #expect(texts.dropFirst().first == LibrarySummaryText.waitForJobText(isIndexing: true, hasFailed: false))
     #expect(texts.last?.hasPrefix("Note: Not indexed yet.") == true)
 }
@@ -87,7 +87,7 @@ private let damaged = CatalogBackupStatus(folder: nil, isCatalogDamaged: true)
     model.labelError = .failed
     let running = "Note: Indexing is already queued or running."
     let texts = try spokenMessages(model)
-    #expect(texts.first == AppModel.LabelActionError.failed.userMessage)
+    #expect(texts.first == "Problem: \(AppModel.LabelActionError.failed.userMessage)")
     #expect(texts.contains(running))
     #expect(texts.contains("Note: \(AppModel.RootFolderActionError.rootAlreadyExists.userMessage)"))
     model.indexingError = .busy
@@ -121,7 +121,7 @@ extension WindowTests {
         await app.settle()
         app.model.catalogBackupStatus = damaged
         #expect(await announcements.said(in: app)
-            == ["\(danger) Sorted by capture date. \(AppModel.LabelActionError.failed.userMessage)"])
+            == ["\(danger) Sorted by capture date. Problem: \(AppModel.LabelActionError.failed.userMessage)"])
 
         // It is known by now, also if another backup is the newest.
         app.model.catalogBackupStatus?.lastBackup = .now
@@ -137,11 +137,11 @@ extension WindowTests {
         let full = "The catalog couldn't be backed up. There isn't enough space on the NAS. Free some space, then try again."
         var status = CatalogBackupStatus(folder: PreviewFixtures.backupFolder, failure: .nasFull)
         app.model.catalogBackupStatus = status
-        #expect(await announcements.said(in: app) == [full])
+        #expect(await announcements.said(in: app) == ["Problem: \(full)"])
 
         status.iCloud = ICloudCopyStatus(isOn: true, lastCopy: .now, upload: .iCloudFull)
         app.model.catalogBackupStatus = status
-        #expect(await announcements.said(in: app) == [try #require(CatalogBackupText.iCloudProblem(status.iCloud))])
+        #expect(await announcements.said(in: app) == ["Problem: \(try #require(CatalogBackupText.iCloudProblem(status.iCloud)))"])
         #expect(app.model.catalogBackupNotice?.hasPrefix(full) == true, "both are still shown")
 
         status.iCloud = ICloudCopyStatus()

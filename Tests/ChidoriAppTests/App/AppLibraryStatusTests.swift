@@ -391,12 +391,12 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
     func isShown(_ message: String) -> Bool { window.spokenNames(.staticText).contains(message) }
 
     model.labelError = .failed
-    #expect(isShown(AppModel.LabelActionError.failed.userMessage))
+    #expect(isShown("Problem: \(AppModel.LabelActionError.failed.userMessage)"))
     #expect(window.pressButton("Dismiss Label Message"))
     #expect(model.labelError == nil)
 
     model.sortError = .notChanged(.sorting)
-    #expect(isShown(AppModel.SortActionError.notChanged(.sorting).userMessage))
+    #expect(isShown("Problem: \(AppModel.SortActionError.notChanged(.sorting).userMessage)"))
     #expect(window.pressButton("Dismiss Sort Message"))
     #expect(model.sortError == nil)
 

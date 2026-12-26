@@ -370,7 +370,7 @@ extension WindowTests {
         defer { window.close() }
         let message = try #require(model.mediaActionMessage)
         #expect(message.hasPrefix("“beach.jpg”: "))
-        #expect(window.spokenNames(.staticText).contains(message))
+        #expect(window.spokenNames(.staticText).contains("Problem: \(message)"))
         #expect(window.press(.escape))
         #expect(model.mediaActionError == nil)
     }

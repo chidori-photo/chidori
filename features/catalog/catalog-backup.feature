@@ -204,6 +204,18 @@ Feature: Catalog backups
     And there is a new one for each day, and only the five newest are kept
     And the Settings window shows the last one and whether it is uploaded
 
+  @ui
+  Scenario Outline: VoiceOver says why the first copy in iCloud Drive wasn't made
+    Given <moment>
+    When I turn on copies to iCloud Drive in the Settings window
+    Then VoiceOver says once <what>
+
+    Examples:
+      | moment                                            | what                                               |
+      | the catalog is damaged, and chidori finds it then | that the catalog is damaged, and that it is urgent |
+      | I know already that the catalog is damaged        | that the catalog is damaged, and that it is urgent |
+      | iCloud Drive is off                               | that this is the problem                           |
+
   @services
   Scenario: The NAS is away, but iCloud Drive isn't
     Given copies to iCloud Drive are on

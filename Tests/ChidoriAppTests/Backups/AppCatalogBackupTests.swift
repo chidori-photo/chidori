@@ -453,7 +453,7 @@ func onlyABackupThatWasMadeIsAnnounced() async throws {
     #expect(await running.value == "The catalog is backed up.")
 
     app.files.setFailure(.nasFull)
-    #expect(await model.backUpCatalogNow()?.hasPrefix("The catalog couldn't be backed up.") == true)
+    #expect(await model.backUpCatalogNow()?.hasPrefix("Problem: The catalog couldn't be backed up.") == true)
 }
 
 /// Without the form of the Settings window, which doesn't list its texts to
@@ -717,7 +717,7 @@ extension WindowTests {
             let notice = try #require(model.catalogBackupNotice)
             #expect(notice.hasPrefix("The last backup of your catalog is from "))
             #expect(notice.contains("There isn't enough space on the NAS."))
-            #expect(said == [notice])
+            #expect(said == ["Problem: \(notice)"])
             return
         }
         #expect(try await backUp() == ["The catalog is backed up."])
@@ -728,7 +728,7 @@ extension WindowTests {
         backups.files.setFailure(.nasFull)
         let failure = "The catalog couldn't be backed up. There isn't enough space on the NAS. Free some space, then try again."
         for _ in 1...2 {
-            #expect(try await backUp() == [failure])
+            #expect(try await backUp() == ["Problem: \(failure)"])
             #expect(model.catalogBackupNotice == failure)
         }
     }
@@ -820,6 +820,47 @@ extension WindowTests {
         #expect(await announcements.said(in: app) == [danger])
         #expect(await model.backUpCatalogNow() == danger, "also without the main window")
     }
+
+    enum ICloudTrouble: CaseIterable {
+        case findsDamage, meetsKnownDamage, iCloudIsOff
+    }
+
+    /// Both windows can say it, and VoiceOver says it once.
+    @Test(.timeLimit(.minutes(5)), arguments: ICloudTrouble.allCases)
+    func turningOnICloudSaysOnceWhyItFailed(trouble: ICloudTrouble) async throws {
+        let backups = try BackupApp(copier: trouble == .iCloudIsOff ? nil : DamagedCatalogCopier())
+        defer { backups.remove() }
+        backups.iCloud.isSignedIn = trouble != .iCloudIsOff
+        let model = AppModel(
+            openEnvironment: backups.model.openEnvironment, scheduledRescansEnabled: false,
+            catalogBackupLaunchDelay: .seconds(86_400)
+        )
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let app = await HostedApp(model)
+        defer { app.close() }
+        await waitUntil { model.isCatalogOpen && model.hasLibrary }
+        if trouble == .meetsKnownDamage {
+            await model.backUpCatalog()
+            try #require(model.isCatalogDamaged)
+        } else {
+            await model.refreshCatalogBackupStatus()
+        }
+        _ = await announcements.said(in: app)
+        let settings = OffscreenWindow(BackupSettings(model: model))
+        defer { settings.close() }
+
+        Announcement.post("Sorted by capture date")
+        #expect(settings.pressCheckBox("Also copy to iCloud Drive"))
+        await waitUntil { model.catalogBackupStatus?.iCloud.failure != nil && !model.isBackingUpCatalog }
+        let status = try #require(model.catalogBackupStatus)
+        let expected = trouble == .iCloudIsOff
+            ? "Problem: \(try #require(CatalogBackupText.iCloudProblem(status.iCloud)))"
+            : "Urgent: \(CatalogBackupText.damaged(status))"
+        #expect(await announcements.said(in: app) == [trouble == .iCloudIsOff
+            ? "Sorted by capture date. \(expected)" : "\(expected) Sorted by capture date."])
+        #expect(await model.setCopiesBackupsToICloud(true) == expected, "also without the main window")
+    }
 }
 
 /// Both windows also offer the picker once, by the name that is on the button, so
@@ -840,7 +881,7 @@ extension WindowTests {
     defer { settings.close() }
 
     #expect(notice != refusal)
-    #expect(bar.spokenNames(.staticText).filter { [notice, refusal].contains($0) }.count == 2)
+    #expect(bar.spokenNames(.staticText).filter { ["Problem: \(notice)", "Problem: \(refusal)"].contains($0) }.count == 2)
     #expect(settings.spokenNames(.staticText).filter { [failure, refusal].contains($0) }.count == 2)
     for window in [bar, settings] {
         #expect(window.spokenNames(.button).filter { $0.contains("Backup Folder") } == ["Choose Backup Folder…"])
@@ -972,10 +1013,10 @@ func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
 
     let reason = "The catalog couldn't be copied to iCloud Drive. iCloud Drive is off on this Mac. Turn it on in System Settings, or turn off the copies in chidori's Settings."
     try #require(model.catalogBackupNotice == reason)
-    #expect(failure == reason)
+    #expect(failure == "Problem: \(reason)")
     await waitUntil { window.spokenNames(.staticText).contains(reason) }
     #expect(app.backupCount() == 1)
-    #expect(await model.backUpCatalogNow() == reason)
+    #expect(await model.backUpCatalogNow() == "Problem: \(reason)")
 }
 
 @Test func iCloudIsReportedNextToTheNAS() throws {

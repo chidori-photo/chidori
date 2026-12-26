@@ -293,7 +293,7 @@ func theKeyNeverCreatesASecondKeywordSilently(chosen: String, other: String, ans
     let question = try #require(model.keywordQuestions?.current)
     let place = other == "Boats" ? "at the top" : "in “Travel”"
     #expect(question.text == "“Boats” already exists \(place). Choose it, or a new one?")
-    #expect(model.spokenText?.text == "\(message) \(question.text)")
+    #expect(model.spokenText?.text == "Problem: \(message) \(question.text)")
     #expect(question.options.count == 2)
 
     model.pickKeyword(question.options[answer], for: question.id)
@@ -354,7 +354,7 @@ func theKeyNeverCreatesASecondKeywordSilently(chosen: String, other: String, ans
     await model.toggle()
     #expect(model.keywordEntry.text == "Fam" && model.keywordQuestions == nil)
     #expect(model.keywordError?.userMessage == boatsExist())
-    #expect(model.spokenText?.text == boatsExist())
+    #expect(model.spokenText?.text == "Problem: \(boatsExist())")
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[]])
 }
 

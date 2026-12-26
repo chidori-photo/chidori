@@ -451,15 +451,18 @@ extension WindowTests {
         defer { app.close() }
         let probe = app.model.probeFilter { _, _ in [10_001] }
         probe.setFails(true)
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
         await app.filter(labels: [.red])
-        #expect(try app.texts().contains(FilterText.failed))
+        #expect(try app.texts().contains("Problem: \(FilterText.failed)"))
+        #expect(await announcements.said(in: app) == ["Problem: \(FilterText.failed)"])
         #expect(app.numbers.count == 200)
         probe.setFails(false)
         try await app.pressButton("Try Again to Filter the Photos")
         await app.model.waitForFilter()
         await app.settle()
         #expect(app.numbers == [0])
-        #expect(try !app.texts().contains(FilterText.failed))
+        #expect(try !app.texts().contains("Problem: \(FilterText.failed)"))
     }
 
     // MARK: - Scrolling

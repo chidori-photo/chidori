@@ -60,7 +60,7 @@ private extension AppModel {
     #expect(try model.savedKeywords(of: selected) == [["Boats"], ["Boats", "Family"], []])
     let message = "Added “Boats” to 2 photos and videos. 1 file was left out, because chidori can't show it."
     #expect(model.keywordNotice == KeywordNotice(kind: .problem, text: message), "also with the panel, which doesn't say it")
-    #expect(model.spokenText?.text.hasPrefix(message.dropLast()) == true)
+    #expect(model.spokenText?.text.hasPrefix("Problem: \(message.dropLast())") == true)
 
     // Adding ended in a check mark, so nothing is left to add.
     await model.readMarks()
@@ -160,7 +160,7 @@ func noKeyAddsAKeywordToAnUnsupportedFile(showsPanel: Bool) async throws {
         change()
         await model.newestChange?.value
         #expect(model.keywordError?.userMessage.hasSuffix(" wasn't added. \(cantGetKeywords)") == true)
-        #expect(model.spokenText?.text == model.keywordError?.userMessage)
+        #expect(model.spokenText?.text == (model.keywordError?.userMessage).map { "Problem: \($0)" })
     }
     #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])
     #expect(try model.environment?.photoKeywords.all() == before)

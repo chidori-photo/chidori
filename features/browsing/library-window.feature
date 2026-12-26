@@ -399,4 +399,4 @@ Feature: The library window
     Scenario: VoiceOver tells the kinds apart
       When VoiceOver reads a message about a danger
       Then it says first that it is urgent
-      And before a problem or a note it says that it is one, unless the text says it itself
+      And before a problem or a note it always says once that it is one, whatever names are in the text

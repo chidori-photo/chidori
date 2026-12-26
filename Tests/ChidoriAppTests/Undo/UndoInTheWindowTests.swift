@@ -194,7 +194,7 @@ func aLabelThatChangedNothingSaysSoAndLeavesNothingToUndo(count: Int) async thro
     let same = one ? "it already has a red label" : "all of them already have a red label"
     #expect(model.undoReport == UndoReport(
         text: "Nothing changed, because \(same).", isShown: true, kind: .note))
-    #expect(model.spokenText?.text == "Nothing changed, because \(same)")
+    #expect(model.spokenText?.text == "Note: Nothing changed, because \(same)")
     #expect(model.undoMenu == UndoMenu(undo: "Set Blue Label", redo: nil))
 
     await model.takeBack(.undo).value

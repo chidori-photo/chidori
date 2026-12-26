@@ -122,7 +122,7 @@ func aKeywordThatChangedNothingSaysSoAndLeavesNothingToUndo(adds: Bool, showsPan
     await model.newestChange?.value
     let why = adds ? "all of them already have “Rome”" : "none of them has “Rome”"
     #expect(model.undoReport == UndoReport(text: "Nothing changed, because \(why).", isShown: true, kind: .note))
-    #expect(model.spokenText?.text == "Nothing changed, because \(why)")
+    #expect(model.spokenText?.text == "Note: Nothing changed, because \(why)")
     #expect(model.keywordNotice == nil)
     #expect(model.undoMenu.undo == "Add Keyword")
     await model.takeBack(.undo).value
