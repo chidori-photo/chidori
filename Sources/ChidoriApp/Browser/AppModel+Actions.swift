@@ -53,12 +53,12 @@ extension AppModel {
         whyMediaActionIsOff == nil && action.applies(to: item)
     }
 
-    /// - Parameter forItemID: The media item to use instead of the active one.
+    /// - Parameter item: The photo or video as the user saw it, if it isn't the active one.
     func performMediaItemAction(
         _ action: MediaItemBrowserAction,
-        forItemID: Int64? = nil
+        of item: MediaItem? = nil
     ) async {
-        guard let itemID = forItemID ?? selectedItemID else {
+        guard let itemID = item?.id ?? selectedItemID else {
             return
         }
         await runMediaAction(about: itemID) {

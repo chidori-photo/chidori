@@ -300,7 +300,8 @@ extension WindowTests {
         var isDone = false
         let menu = try #require(try app.menu { isDone = element.accessibilityPerformShowMenu() })
         #expect(isDone)
-        #expect(menuTitles(menu) == ["Color Label", "Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
+        let keywords = place == .loupe ? "Add Keywords…" : "Select and Add Keywords…"
+        #expect(menuTitles(menu) == ["Color Label", keywords, "-", "Reveal in Finder", "Open in External Player"])
         // Loupe view showed it before.
         #expect(app.model.selectedItemID == (try app.id(place == .loupe ? "clip.mkv" : "beach.jpg")))
     }

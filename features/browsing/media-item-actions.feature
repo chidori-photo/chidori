@@ -30,7 +30,8 @@ Feature: Media item browser actions
 
   @ui
   Scenario Outline: The context menu of a photo or video
-    When I right-click <item> in the grid, the filmstrip or Loupe view
+    Given only <item> is selected
+    When I right-click it in the grid, the filmstrip or Loupe view
     Then the menu has <items>, in this order
     And no item shows a key
 
@@ -55,6 +56,7 @@ Feature: Media item browser actions
     When I right-click another photo in the grid or the filmstrip
     Then the menu is only about that one, and no number is there
     And the same photos are selected, the same one is active, and the toolbar is about them
+    And instead of Add Keywords…, the menu has Select and Add Keywords…, because my selection never goes without a word
     And in Loupe view, I still see the same large photo
 
   @ui
@@ -77,19 +79,32 @@ Feature: Media item browser actions
       | item                                        | result                                                                          |
       | a color label                               | only that photo gets it, and my selection stays                                 |
       | Reveal in Finder or Open in External Player | it is done for that photo, and my selection stays                               |
-      | Add Keywords…                               | only that photo is selected, so the right panel is about it, and no photo moves |
+      | Select and Add Keywords…                    | only that photo is selected, so the right panel is about it, and no photo moves |
       | Go to Folder                                | I see that photo in its folder, and only it is selected                         |
 
   @ui
   Scenario Outline: A photo that isn't selected is another one by the time I choose
     Given the menu of a photo that isn't selected is open
     When a check for changes finds another photo in its place, and I choose <item>
-    Then nothing changes, my selection stays, and I read that the photo has moved or changed
+    Then nothing happens, my selection stays, and I read that the photo has moved or changed
 
     Examples:
-      | item          |
-      | a color label |
-      | Add Keywords… |
+      | item                                        |
+      | a color label                               |
+      | Select and Add Keywords…                    |
+      | Reveal in Finder or Open in External Player |
+      | Go to Folder                                |
+
+  @ui
+  Scenario Outline: The photo of a menu is gone by the time I choose
+    Given the menu of a photo or video is open
+    When it is gone from the view after a check for changes, and I choose <item>
+    Then nothing happens, my selection stays, and I read that the photo has moved or changed
+
+    Examples:
+      | item                                        |
+      | Reveal in Finder or Open in External Player |
+      | Go to Folder                                |
 
   @ui
   Scenario: The context menu of several photos
@@ -111,12 +126,12 @@ Feature: Media item browser actions
     Given 3 photos are selected, the right panel shows their keywords, and another folder is opening
     When I right-click a photo or an unsupported file that isn't selected
     Then the menu is only about that one, and no number is there
-    And for the unsupported file, Add Keywords… isn't there
+    And for the unsupported file, Select and Add Keywords… isn't there
 
   @ui
   Scenario: Adding keywords from the context menu
     Given the right panel is hidden
-    When I choose Add Keywords… in the context menu of a photo
+    When I choose Add Keywords… or Select and Add Keywords… in the context menu of a photo
     Then the panel is there, and I can type in the field for adding keywords
 
   @ui
@@ -126,6 +141,11 @@ Feature: Media item browser actions
     Then that folder is open and selected in the folder tree
     And only that photo is selected, and it is in view
     And no filter is on that could hide it
+
+  @ui
+  Scenario: The photo is another one once its folder is open
+    When I choose Go to Folder, and its folder has another photo in its place by then
+    Then that folder is open, and no photo is selected
 
   @ui
   Scenario: The folder of the photo can't be opened
@@ -247,11 +267,22 @@ Feature: Media item browser actions
       | a filter hides another selected photo                      |
 
   @ui
-  Scenario: A command ends when its photo isn't the active one anymore
-    Given Reveal in Finder waits for the NAS
-    When its photo is gone after a check for changes, or a filter hides it, or another selected photo becomes the active one
+  Scenario: A command ends when its photo isn't there anymore
+    Given Reveal in Finder or Open in External Player waits for the NAS, for a selected photo or for another one
+    When its photo is gone after a check for changes, or a filter hides it, or a check finds another photo in its place
+    Then the file isn't shown or opened later
+    But if I chose the command in the menu of a photo that isn't selected, it goes on when only other photos are gone or hidden, and also when I select that photo
+
+  @ui
+  Scenario: A command ends when I take its photo out of the selection
+    Given several photos are selected, and Reveal in Finder waits for the NAS
+    When I click the active one with the Command key
     Then the file isn't shown later
-    But if I chose the command in the menu of a photo that isn't selected, it goes on, also when I select that photo
+
+  @ui
+  Scenario: The catalog knows before the window that the photo is another one
+    When I choose Reveal in Finder or Open in External Player before the window shows that
+    Then no file is shown or opened, and I read that the photo has moved or changed
 
   @ui
   Scenario: The window doesn't wait for another look at the file

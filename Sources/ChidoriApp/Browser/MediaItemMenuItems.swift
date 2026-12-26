@@ -54,7 +54,7 @@ struct MediaItemMenuItems: View {
         ForEach(actions, id: \.self) { action in
             Button(action.title) {
                 if let item = photos.clicked {
-                    Task { await model.performMediaItemAction(action, forItemID: item.id) }
+                    Task { await model.performMediaItemAction(action, of: item) }
                 }
             }
             .off(because: photos.clicked == nil ? "The details of this photo are still loading." : model.whyMediaActionIsOff)

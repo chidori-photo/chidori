@@ -82,14 +82,6 @@ private extension HostedApp {
     }
 }
 
-/// The same photo as the window showed it before its file was replaced.
-private func older(_ item: MediaItem) throws -> MediaItem {
-    try MediaItem(
-        id: item.id, volumeID: item.volumeID, folderID: item.folderID, kind: item.kind,
-        path: try RelativePath("Library/before.jpg"), metadata: item.metadata, fileSize: item.fileSize + 1,
-        modifiedAt: item.modifiedAt, dateAdded: item.dateAdded, contentFingerprint: nil)
-}
-
 extension WindowTests {
     @Test(arguments: places)
     func theMenuOfAnUnselectedPhotoKeepsTheSelection(place: PhotoPlace) async throws {
@@ -97,7 +89,7 @@ extension WindowTests {
         defer { app.close() }
         let selection = app.model.selection
         let menu = try app.menu(of: "clip.mkv", in: place)
-        #expect(menuTitles(menu) == ["Color Label", "Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
+        #expect(menuTitles(menu) == ["Color Label", "Select and Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
         #expect(checkedItems(in: "Color Label", of: menu) == ["Purple label"])
         #expect(app.model.selection == selection)
         await app.settle()
@@ -247,7 +239,7 @@ extension WindowTests {
         let name = "photo-\(index + 1).jpg"
         let menu = try app.menu(of: name, in: place)
         let origin = clip.bounds.origin
-        try app.choose("Add Keywords…", in: menu)
+        try app.choose("Select and Add Keywords…", in: menu)
         await waitUntil { app.isInKeywordField }
         await app.settle()
         #expect(model.selection == MediaSelection(ids[index]))
@@ -264,24 +256,43 @@ extension WindowTests {
         try app.show(try #require(model.folderContents).snapshot.itemIDs.filter { $0 != gone })
         await app.settle()
         let selection = model.selection
-        try app.choose("Add Keywords…", in: menu)
+        try app.choose("Select and Add Keywords…", in: menu)
         await waitUntil { model.keywordError != nil || app.isInKeywordField }
         #expect(model.keywordError == .itemMoved)
         #expect(model.selection == selection)
         #expect(!model.showsRightPanel)
+    }
+
+    @Test(arguments: places, ["Reveal in Finder", "Open in External Player"])
+    func anActionForAPhotoThatIsGoneByNowDoesNothing(place: PhotoPlace, title: String) async throws {
+        let performer = FakeMediaItemActionPerformer()
+        let app = try await openApp(performer)
+        defer { app.close() }
+        let model = app.model
+        let menu = try app.menu(of: "clip.mkv", in: place)
+        let gone = try app.itemID("clip.mkv")
+        try app.show(try #require(model.folderContents).snapshot.itemIDs.filter { $0 != gone })
+        let selection = model.selection
+        try app.choose(title, in: menu)
+        await waitUntil { model.mediaActionError != nil || !performer.performed.isEmpty }
+        #expect(performer.performed.isEmpty)
+        #expect(model.mediaActionMessage?.hasPrefix("“clip.mkv”: That photo or video has moved or changed.") == true)
+        #expect(model.selection == selection)
     }
 }
 
 /// An item can stand for another photo by the time of the choice, with the same ID.
 @MainActor
 @Test func theMenuOfAPhotoThatIsAnotherOneByNowChangesNothing() async throws {
+    // Without it, an item of a menu does nothing.
+    _ = NSApplication.shared
     let folder = try await LargeFolder(names: ["1.jpg", "2.jpg"])
     defer { folder.remove() }
     let model = folder.model
     let (selected, clicked) = (try #require(folder.items.first), try #require(folder.items.last))
     model.selectItem(selected.id)
     let selection = model.selection
-    let menu = model.makePhotoMenu(for: clicked.id, try older(clicked))
+    let menu = model.makePhotoMenu(for: clicked.id, try anotherPhoto(for: clicked))
     menu.update()
     let labels = try #require(menu.items.first?.submenu)
     labels.update()
@@ -291,8 +302,14 @@ extension WindowTests {
     #expect(model.labelError == .itemMoved)
     #expect(try folder.environment.catalogStore.mediaItems(ids: [selected.id, clicked.id]).allSatisfy { $0.colorLabel == nil })
 
-    menu.performActionForItem(at: menu.indexOfItem(withTitle: "Add Keywords…"))
+    menu.performActionForItem(at: menu.indexOfItem(withTitle: "Select and Add Keywords…"))
     #expect(model.keywordError == .itemMoved)
     #expect(model.selection == selection && !model.showsRightPanel)
+
+    menu.performActionForItem(at: menu.indexOfItem(withTitle: "Reveal in Finder"))
+    let performer = try #require(folder.environment.mediaItemActionPerformer as? FakeMediaItemActionPerformer)
+    await waitUntil { model.mediaActionError != nil || !performer.performed.isEmpty }
+    #expect(performer.performed.isEmpty)
+    #expect(model.mediaActionMessage?.contains("has moved or changed") == true)
 }
 #endif

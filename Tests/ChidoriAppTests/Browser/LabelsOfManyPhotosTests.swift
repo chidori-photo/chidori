@@ -104,7 +104,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     try #require(model.isLeavingFolder)
 
     #expect(menuTitles(model.makePhotoMenu(for: unsupported.id, unsupported)) == ["Color Label", "-", "Reveal in Finder"])
-    #expect(menuTitles(model.makePhotoMenu(for: photo.id, photo)) == ["Color Label", "Add Keywords…", "-", "Reveal in Finder"])
+    #expect(menuTitles(model.makePhotoMenu(for: photo.id, photo)) == ["Color Label", "Select and Add Keywords…", "-", "Reveal in Finder"])
 }
 
 /// So many can't get a label, so nobody needs to know which ones they have.

@@ -29,6 +29,8 @@ extension WindowTests {
         let names = ["beach.jpg", "clip.mkv", "missing.jpg", "notes.xyz"]
         for name in names {
             let index = try #require(model.folderContents?.snapshot.itemIDs.firstIndex(of: try id(name)))
+            // Its menu says so if it isn't selected, which the large photo always is.
+            model.selectItem(try id(name))
             inGrid[name] = content(try #require(coordinator.makeContextMenu(for: IndexPath(item: index, section: 0))))
         }
 
