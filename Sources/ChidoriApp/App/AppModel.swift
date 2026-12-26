@@ -166,7 +166,7 @@ public final class AppModel {
     /// Set while only another one of the selected items becomes active. Going through all of
     /// them for that would hold up each right-click.
     @ObservationIgnored var keepsSelectedItems = false
-    /// Reads the labels of the selected photos for the menu opened last
+    /// Reads the labels and ratings of the selected photos for the menu opened last
     /// (`PhotosInMenu`). Tests wait for it.
     @ObservationIgnored var menuLabelRead: Task<Void, Never>?
     /// The photos that the menu bar was about when it opened last. `photosInMenuBar` says
@@ -248,7 +248,9 @@ public final class AppModel {
     var isUpdatingLabel = false
     /// The label for many photos that the user is asked about.
     var labelToConfirm: LabelToConfirm?
-    var ratingError: RatingActionError?
+    var ratingError: RatingActionError? {
+        didSet { if let ratingError { quitting?.ratingError = ratingError } }
+    }
     /// The rating for many photos that the user is asked about.
     var ratingToConfirm: RatingToConfirm?
     /// What `UndoableChanges` can undo and redo now.
@@ -545,10 +547,11 @@ public final class AppModel {
     /// What library loads were asked to refresh and haven't shown yet. If a newer
     /// load replaces one, it takes this over, so that no change is lost.
     @ObservationIgnored var pendingRefresh: BrowserRefresh = []
-    /// The labels of items, and the folders, that got or lost one since the newest
+    /// The labels and ratings of items, and the folders, that got or lost one since the newest
     /// library load started, by ID. The load may have read them before that, so
     /// it takes their labels from here. A nil inside means that the label was removed.
     @ObservationIgnored var labelsSetDuringLoad: [Int64: Label?] = [:]
+    @ObservationIgnored var ratingsSetDuringLoad: [Int64: Rating] = [:]
     @ObservationIgnored var foldersLabeledDuringLoad: [Int64: Folder] = [:]
     @ObservationIgnored var selectionGeneration = 0
     @ObservationIgnored var currentSnapshot: LibrarySnapshot?

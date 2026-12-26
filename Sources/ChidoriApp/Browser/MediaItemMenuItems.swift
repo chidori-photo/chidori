@@ -25,9 +25,15 @@ struct MediaItemMenuItems: View {
     /// Selects only this photo, as a click on it does.
     let select: (Int64) -> Void
 
+    private static let stillLoading = "The details of this photo are still loading."
+
     var body: some View {
         PhotoLabelMenu(model: model, count: photos.count, photos: photos)
             .off(because: model.whyLabelingIsOff)
+        if photos.canBeRated {
+            PhotoRatingMenu(model: model, count: photos.keywordCount, photos: photos)
+                .off(because: model.whyLabelingIsOff ?? (photos.canBeKnown ? nil : Self.stillLoading))
+        }
         if photos.keywordCount != 0 {
             Button(KeywordText.addTitle(for: photos.keywordCount, selectsFirst: !photos.areSelected)) {
                 model.addKeywords(to: photos, selecting: select)
@@ -52,7 +58,7 @@ struct MediaItemMenuItems: View {
                     Task { await model.performMediaItemAction(action, of: item) }
                 }
             }
-            .off(because: photos.clicked == nil ? "The details of this photo are still loading." : model.whyMediaActionIsOff)
+            .off(because: photos.clicked == nil ? Self.stillLoading : model.whyMediaActionIsOff)
         }
     }
 }
@@ -81,7 +87,7 @@ struct PhotoLabelMenu: View {
     }
 }
 
-private extension View {
+extension View {
     /// Grays a menu item out for the moment and says why in its tooltip, or does nothing
     /// without a reason.
     func off(because reason: String?) -> some View {

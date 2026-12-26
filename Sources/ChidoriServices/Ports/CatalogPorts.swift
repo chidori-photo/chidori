@@ -48,7 +48,7 @@ public protocol CatalogStore: Sendable {
     /// Unknown IDs are left out.
     func colorLabels(ofItems itemIDs: Set<Int64>) throws -> Set<Label?>
     /// Returns the different ratings of these items. Unknown IDs are left out, and so are items
-    /// that can't get a rating and have none.
+    /// that can't get a rating and have none (`MediaItem.countsForRatings`).
     func ratings(ofItems itemIDs: Set<Int64>) throws -> Set<Rating>
     /// Returns the path of a random photo or video that isn't missing and whose
     /// file isn't empty, or nil if there is none.
@@ -401,7 +401,9 @@ public extension CatalogStore {
         Set(try mediaItems(ids: Array(itemIDs)).map(\.colorLabel))
     }
 
-    func ratings(ofItems itemIDs: Set<Int64>) throws -> Set<Rating> { [] }
+    func ratings(ofItems itemIDs: Set<Int64>) throws -> Set<Rating> {
+        Set(try mediaItems(ids: Array(itemIDs)).filter(\.countsForRatings).map(\.rating))
+    }
 
     func mediaItems(ids: [Int64]) throws -> [MediaItem] {
         let wanted = Set(ids.filter { $0 > 0 })

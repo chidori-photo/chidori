@@ -94,6 +94,10 @@ public struct MediaItem: Hashable, Sendable {
     /// rating can still have one from before.
     public var canGetRating: Bool { kind != .unsupported }
 
+    /// Whether the item matters when somebody asks which ratings several items have. A file that
+    /// can't get one only does if it has one from before.
+    public var countsForRatings: Bool { canGetRating || rating != .unrated }
+
     /// Returns a copy with this rating.
     public func withRating(_ rating: Rating) -> MediaItem {
         var copy = self

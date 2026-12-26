@@ -18,6 +18,30 @@ private final class ThumbnailSquareView: NSImageView {
         }
     }
 
+    /// Whether the photo is of a rejected item. The outline of a selected one stays as strong.
+    var isDimmed: Bool {
+        get { dimming != nil }
+        set {
+            guard newValue != isDimmed else {
+                return
+            }
+            if newValue {
+                let view = DimmingView(frame: bounds)
+                view.wantsLayer = true
+                view.autoresizingMask = [.width, .height]
+                // Below the border, which a layer draws over everything in it.
+                addSubview(view)
+                dimming = view
+            } else {
+                dimming?.removeFromSuperview()
+                dimming = nil
+            }
+        }
+    }
+
+    /// Only there while it is needed, which is seldom.
+    private var dimming: DimmingView?
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateLayerColors()
@@ -29,6 +53,17 @@ private final class ThumbnailSquareView: NSImageView {
             layer?.borderColor = NSColor.controlAccentColor.cgColor
             layer?.borderWidth = isOutlined ? 2 : 0
         }
+    }
+}
+
+/// Lets a rejected photo recede into the background. Its colors stay, only paler.
+private final class DimmingView: NSView {
+    // A plain layer and not `draw`, which macOS lets go beyond the view and over other cells.
+    override var wantsUpdateLayer: Bool { true }
+
+    /// AppKit calls it again when the appearance changes.
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.65).cgColor
     }
 }
 
@@ -80,6 +115,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     /// What the line below the photo says.
     private var captionDetail = ""
     private var captionLabel: Label?
+    private var captionRating = Rating.unrated
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
     /// The item that the cell shows, or nil while AppKit keeps it to use it again.
@@ -330,12 +366,13 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         view.setAccessibilityRole(.group)
         updateSelectionAppearance()
 
+        let rating = [RatingText.spoken(item.rating)].compactMap(\.self)
         if item.isMissing {
             show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
-            setCaption(detail: "Missing", label: item.colorLabel)
+            setCaption(detail: "Missing", label: item.colorLabel, rating: item.rating)
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
-                    parts: [item.displayName, "Missing"],
+                    parts: [item.displayName, "Missing"] + rating,
                     label: item.colorLabel
                 )
             )
@@ -344,10 +381,10 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         switch item.kind {
         case .unsupported:
             show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
-            setCaption(detail: "Unsupported", label: item.colorLabel)
+            setCaption(detail: "Unsupported", label: item.colorLabel, rating: item.rating)
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
-                    parts: [item.displayName, "Unsupported"],
+                    parts: [item.displayName, "Unsupported"] + rating,
                     label: item.colorLabel
                 )
             )
@@ -356,6 +393,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             switch state {
             case .loaded(let thumbnail):
                 show(photo: thumbnail.image)
+                thumbnailView.isDimmed = item.rating == .rejected
                 detail = ""
             case .unavailable:
                 show(PlaceholderSymbol.standIn(for: item, hasFailed: true))
@@ -364,11 +402,12 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
                 show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
                 detail = state == .loading ? "Loading" : ""
             }
-            setCaption(detail: detail, label: item.colorLabel)
+            setCaption(detail: detail, label: item.colorLabel, rating: item.rating)
             var parts = [item.displayName, kindText]
             if !detail.isEmpty {
                 parts.append(detail)
             }
+            parts += rating
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(parts: parts, label: item.colorLabel)
             )
@@ -397,22 +436,25 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
 
     /// Symbols keep their own small size in the middle of the square.
     private func show(_ symbol: PlaceholderSymbol) {
+        thumbnailView.isDimmed = false
         thumbnailView.imageScaling = .scaleNone
         thumbnailView.image = symbol.image
     }
 
-    private func setCaption(detail: String, label: Label?) {
+    private func setCaption(detail: String, label: Label?, rating: Rating = .unrated) {
         captionDetail = detail
         captionLabel = label
+        captionRating = rating
         updateCaption()
     }
 
     private func updateCaption() {
         stateLabel.attributedStringValue = showsName
-            ? CellCaption.text(detail: captionDetail, label: captionLabel)
+            ? CellCaption.text(detail: captionDetail, label: captionLabel, rating: captionRating)
             : FilmstripCaption.text(
                 detail: captionDetail,
                 label: captionLabel,
+                rating: captionRating,
                 isVideo: configuredItem?.kind == .video,
                 isActive: selectionState == .active
             )

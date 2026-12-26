@@ -81,6 +81,11 @@ struct PhotosToKeyword: Sendable {
         self.unseen = unseen
     }
 
+    /// Only this photo, as it was when the user opened its menu.
+    init(clicked item: MediaItem) {
+        self.init(itemIDs: [item.id], seen: [item], unseen: [])
+    }
+
     /// Their details, once those of the last ones are read. One that couldn't be found
     /// when it was selected is missing, and then none of them may get a keyword.
     @concurrent func items() async -> [MediaItem] {

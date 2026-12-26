@@ -15,6 +15,7 @@ extension AppModel {
         }
         unavailableItemIDs.removeAll()
         labelError = nil
+        ratingError = nil
         keywordError = nil
         keywordNotice = nil
         undoReport = nil
@@ -88,6 +89,7 @@ extension AppModel {
         }
         selectionGeneration += 1
         labelError = nil
+        ratingError = nil
         keywordError = nil
         keywordNotice = nil
         undoReport = nil
@@ -202,6 +204,7 @@ extension AppModel {
         // Labels set until now are in the catalog, so this load reads them.
         if runningPageReads == 0 {
             labelsSetDuringLoad.removeAll()
+            ratingsSetDuringLoad.removeAll()
             foldersLabeledDuringLoad.removeAll()
         }
         let preferredSelection = selectedFolderID

@@ -4,11 +4,11 @@ import ChidoriServices
 
 /// What Loupe view says about a photo.
 enum LoupeText {
-    /// For VoiceOver: the name, the date and the color label.
+    /// For VoiceOver: the name, the date, the rating and the color label.
     static func description(of item: MediaItem) -> String {
         let kind = LibrarySummaryText.mediaItemText(item)
         return ColorLabelText.accessibilityLabel(
-            parts: [item.displayName, kind, item.captureDate.map(date)].compactMap { $0 },
+            parts: [item.displayName, kind, item.captureDate.map(date), RatingText.spoken(item.rating)].compactMap { $0 },
             label: item.colorLabel
         )
     }

@@ -52,6 +52,7 @@ struct GridToolbar: View {
                             .truncationMode(.middle)
                             .layoutPriority(1)
                             .help(item.displayName)
+                        RatingMark(rating: item.rating, isShort: !room.showsLabelWord)
                     }
                     subfolderText(item, showsSymbol: room.showsSubfolderSymbol)
                 }

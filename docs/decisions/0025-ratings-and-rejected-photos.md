@@ -1,6 +1,6 @@
 # 0025: Ratings and rejected photos
 
-- **Status:** Accepted — 2026-12-25. Built in the catalog. The keys, the grid and the filter come with [#541](https://github.com/chidori-photo/chidori/issues/541).
+- **Status:** Accepted — 2026-12-25. Built in the catalog, with keys, in the menus, in the grid and in Loupe view. The filter comes next ([#541](https://github.com/chidori-photo/chidori/issues/541)).
 - **Date:** 2026-12-25
 - **Decides:** how ratings and rejected photos are stored and what protects them ([#540](https://github.com/chidori-photo/chidori/issues/540), domain invariant D9). It replaces what [decision 0004](0004-labels-ratings-keywords.md) said about ratings.
 
@@ -48,7 +48,13 @@ Everything that protects labels and keywords protects ratings too ([decision 001
 
 `RandomLabelSafetyTests` gives ratings at random too, and checks that none is lost, merged with another one or on another photo.
 
-### 5. Smart collections
+### 5. Giving ratings in the window
+
+- **A rating goes only to photos that are still as the user saw or selected them,** as a keyword does ([decision 0021, section 2](0021-keywords-in-the-catalog.md)). One that has another file or place by then refuses the rating for all. The window then shows the photos as they are now.
+- **From 100 photos on, or with some that nobody scrolled to, chidori asks first,** as for labels and keywords: after ⌘A, one key would otherwise reject a whole folder without a word.
+- **What is changed can be undone in one step,** also if a rating replaced different ones.
+
+### 6. Smart collections
 
 The rule "is rejected" is stored as `{"rejected":true}`. "Is not rejected" is "not" around it, and finds photos with stars and unrated ones. Rules about stars come with #541 and get a key of their own.
 

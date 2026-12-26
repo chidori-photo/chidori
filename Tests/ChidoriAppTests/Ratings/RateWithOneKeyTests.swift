@@ -409,15 +409,37 @@ func whatWasReadBeforeDoesNotReplaceTheRating(isUndo: Bool) async throws {
     #expect(model.ratingError == nil)
 }
 
-/// Opening a folder takes the message about the photos of the one before away.
+/// Nobody knows what the photo was that can't be read anymore.
 @MainActor
-@Test func aRatingMessageGoesWithItsFolder() async throws {
+@Test func aSelectedPhotoThatIsGoneRefusesTheRatingForAll() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selection = MediaSelection([ids[0], 999_999], activeID: ids[0])
+    await model.rate(.rejected)
+    let failedBefore = model.failedChangeCount
+    model.confirmRating(try #require(model.ratingToConfirm))
+    await model.newestChange?.value
+    #expect(model.ratingError == .itemsMoved)
+    #expect(model.failedChangeCount == failedBefore + 1, "a ⌘Z right after it would undo nothing")
+    #expect(try model.savedRatings(ids).allSatisfy { $0 == .unrated })
+}
+
+/// The message is about the photos in view, as they were.
+@MainActor
+@Test(arguments: [false, true])
+func aRatingMessageIsOverWithAnotherFolderOrARefresh(isRefresh: Bool) async throws {
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     folder.model.selectItem(nil)
     await folder.model.rate(.rejected)
     try #require(folder.model.ratingError != nil)
-    await folder.model.selectFolder(folder.travel.id)
+    if isRefresh {
+        await folder.model.refreshLibrary()
+    } else {
+        await folder.model.selectFolder(folder.travel.id)
+    }
     #expect(folder.model.ratingError == nil)
 }
 
@@ -431,6 +453,13 @@ private func submenu(_ title: String, of menu: NSMenu) throws -> NSMenu {
     let submenu = try #require(menu.items.first { $0.title == title }?.submenu, "\(title) in \(menuTitles(menu))")
     submenu.update()
     return submenu
+}
+
+/// Without `performActionForItem`, which does nothing before a test has opened a window.
+@MainActor
+private func choose(_ title: String, in menu: NSMenu) throws {
+    let item = try #require(menu.items.first { $0.title == title }, "\(title)")
+    #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
 }
 
 @MainActor
@@ -528,7 +557,7 @@ func theMenuBarKnowsTheRatingOfPhotosThatINeverSaw(haveSame: Bool) async throws 
     let menu = model.makePhotoMenu(for: now.id, now)
     let ratings = try submenu("Rating", of: menu)
     #expect(menuTitles(ratings) == ["No rating"])
-    ratings.performActionForItem(at: 0)
+    try choose("No rating", in: ratings)
     withExtendedLifetime(menu) {}
     await model.newestChange?.value
     #expect(try model.savedRatings([file.id]) == [.unrated])
@@ -542,7 +571,7 @@ func theMenuBarKnowsTheRatingOfPhotosThatINeverSaw(haveSame: Bool) async throws 
     let selection = model.selection
     let harbor = try #require(model.folderContents?.items.first { $0.displayName == "harbor.jpg" })
     let menu = model.makePhotoMenu(for: harbor.id, harbor)
-    try submenu("Rating", of: menu).performActionForItem(at: 6)
+    try choose("Rejected", in: submenu("Rating", of: menu))
     withExtendedLifetime(menu) {}
     await model.newestChange?.value
     #expect(try model.savedRatings() == ["harbor.jpg": .rejected])
@@ -572,7 +601,7 @@ func theMenusRateOnlyThePhotosTheyNamed(isMenuBar: Bool) async throws {
     let menu = isMenuBar ? NSHostingMenu(rootView: PhotoMenuItems(model: model)) : model.makePhotoMenu(for: photo.id, photo)
     let ratings = try submenu("Rating for 2 Photos", of: menu)
     model.selectItem(try model.itemID("harbor.jpg"))
-    ratings.performActionForItem(at: 6)
+    try choose("Rejected", in: ratings)
     withExtendedLifetime(menu) {}
     await model.newestChange?.value
     #expect(model.ratingError == .itemsMoved)
@@ -586,7 +615,7 @@ func theMenusRateOnlyThePhotosTheyNamed(isMenuBar: Bool) async throws {
     model.menuBarDidOpen()
     let menu = NSHostingMenu(rootView: PhotoMenuItems(model: model))
     let ratings = try submenu("Rating", of: menu)
-    ratings.performActionForItem(at: ratings.indexOfItem(withTitle: "Rejected, then next photo"))
+    try choose("Rejected, then next photo", in: ratings)
     withExtendedLifetime(menu) {}
     await model.newestChange?.value
     #expect(try model.savedRatings() == ["beach.jpg": .rejected])

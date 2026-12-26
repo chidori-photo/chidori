@@ -34,6 +34,9 @@ struct PhotoMenuItems: View {
         PhotoLabelMenu(model: model, count: model.itemsToLabel.count, photos: model.photosInMenuBar)
             // Also while the details of the photo are on their way.
             .disabled(!model.canLabelSelectedItem)
+        // Never disabled, because its items have keys without ⌘ (`PhotoRatingMenu`).
+        PhotoRatingMenu(
+            model: model, count: model.photosInMenuBar?.keywordCount, photos: model.photosInMenuBar, isInMenuBar: true)
         Divider()
         Button(AppModel.goToFolderTitle) {
             if let item = model.selectedItem {

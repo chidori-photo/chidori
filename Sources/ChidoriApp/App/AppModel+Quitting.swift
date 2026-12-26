@@ -17,6 +17,7 @@ extension AppModel {
         var hasOtherFailure = false
         /// The last messages about failures. A later change that succeeds takes them away.
         var labelError: LabelActionError?
+        var ratingError: RatingActionError?
         var keywordError: KeywordActionError?
         var undoProblem: UndoReport?
     }
@@ -53,6 +54,7 @@ extension AppModel {
         }
         self.quitting = nil
         labelError = labelError ?? quitting.labelError
+        ratingError = ratingError ?? quitting.ratingError
         keywordError = keywordError ?? quitting.keywordError
         if undoReport?.kind != .problem, let problem = quitting.undoProblem {
             undoReport = problem
