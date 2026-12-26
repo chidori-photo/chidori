@@ -582,6 +582,63 @@ private let addedToCollections: Set = ["folder_id", "canonical_name"]
     try catalog.read(expectNewestAndSound)
 }
 
+/// Release 0.1.15 has catalog number 11. Item 3 went missing with that release, so it has a time.
+/// Item 4 was missing before. The modification dates give another order than the IDs, the names
+/// and the other dates.
+private let contentOfRelease0_1_15 = """
+    UPDATE volumes SET last_rescan_at = 7, last_full_rescan_at = 6;
+    INSERT INTO folders
+        (id, volume_id, parent_id, display_name, display_path, canonical_key, other_name,
+         index_state, last_checked_at, failure, is_missing, subfolders_known, is_chosen, color_label)
+    VALUES
+        (2, 1, 1, 'Trips', 'Library/Trips', 'library/trips', 'TRIPS', 'indexed', 5, NULL, 0, 1, 1, 'red'),
+        (3, 1, 1, 'Gone', 'Library/Gone', 'library/gone', NULL, 'stale', 5, NULL, 1, 0, 1, 'green'),
+        (4, 1, 1, 'Next', 'Library/Next', 'library/next', NULL, 'indexing', NULL, NULL, 0, 0, 1, NULL);
+    INSERT INTO media_items
+        (id, folder_id, kind, display_name, canonical_name, other_name, capture_date,
+         width, height, orientation, duration_ms, codec, file_size, modified_at, date_added,
+         quick_hash, is_missing, is_provisional, color_label, missing_since)
+    VALUES
+        (1, 2, 'photo', 'A.jpg', 'a.jpg', 'a.JPG', 100, 40, 30, 6, NULL, NULL, 10, 20, 2,
+         zeroblob(32), 0, 0, 'red', NULL),
+        (2, 2, 'video', 'b.mov', 'b.mov', NULL, 200, 40, 30, NULL, 5000, 'hvc1', 11, 40, 3,
+         NULL, 0, 1, NULL, NULL),
+        (3, 2, 'photo', 'a.jpg', 'a.jpg', NULL, 100, 40, 30, 1, NULL, NULL, 13, 30, 5,
+         zeroblob(32), 1, 0, 'yellow', 8),
+        (4, 3, 'unsupported', 'c.raw', 'c.raw', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 12, 50, 4,
+         NULL, 1, 0, 'blue', NULL);
+    INSERT INTO index_jobs (id, scope_kind, status, is_automatic)
+    VALUES (1, 'everything', 'completed', 0), (2, 'folders', 'interrupted', 1);
+    INSERT INTO index_job_folders (job_id, folder_id) VALUES (2, 2), (2, 4);
+    INSERT INTO collection_folders (id, name, canonical_name) VALUES (1, 'Trips', 'trips');
+    INSERT INTO smart_collections (id, name, canonical_name, folder_id, rules)
+    VALUES (1, 'Red', 'red', 1, '{"label": "red"}'), (2, 'Both', 'both', NULL, '{"collection": 1}');
+    """
+
+@Test func aCatalogOfRelease0_1_15KeepsEverythingAndSortsByDateModified() throws {
+    let old = try OldCatalog(catalogNumber: 11, content: contentOfRelease0_1_15 + keywordsOfRelease0_1)
+    defer { old.remove() }
+    // Migration 12 adds only an index, so every column of every table stays, also those that
+    // `contents` leaves out.
+    func everything(_ db: Database) throws -> [String] {
+        let tables = try String.fetchAll(db, sql: """
+            SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'grdb_migrations' ORDER BY name
+            """)
+        return try tables.flatMap { table in
+            try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { "\(table): \($0)" }
+        }
+    }
+    let before = try old.read(everything)
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(CatalogDatabase.catalogNumber > 11)
+    #expect(try catalog.read(everything) == before)
+    try catalog.read(expectNewestAndSound)
+    #expect(try catalog.mediaItems(ids: [1, 2, 3, 4]).map(\.colorLabel) == [.red, nil, .yellow, .blue])
+    #expect(try catalog.activeIndexJob()?.status == .interrupted)
+    #expect(try catalog.mediaItemIDs(inFolder: 2, sortedBy: .dateModified) == [2, 3, 1])
+}
+
 /// Copies the catalog's files right before every commit, as a crash at that
 /// moment would leave them.
 private final class CrashCopies: TransactionObserver {
@@ -622,8 +679,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 9)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    #expect(crash.copies.count == 10)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))

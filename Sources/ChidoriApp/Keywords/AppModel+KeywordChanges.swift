@@ -663,11 +663,11 @@ extension AppModel {
             keywordRevision += 1
             return .success(changed)
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
-            await readRefusedItems(photos, known: items, using: environment)
+            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
             return .failure(photos.count == 1 ? .itemMoved : .itemsMoved)
         } catch CatalogError.noItemCanGetKeywords {
             // The window took one of them for a photo. Now it shows what they are.
-            await readRefusedItems(photos, known: items, using: environment)
+            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
             return .failure(.cantGetKeywords)
         } catch is KeywordsChanged {
             keywordRevision += 1
@@ -717,7 +717,7 @@ extension AppModel {
     /// still names what failed before, until the user makes the next change.
     func sayNotChanged(added: String? = nil, removed: String? = nil, _ error: KeywordActionError) {
         var (allAdded, allRemoved): ([String], [String]) = ([], [])
-        if case .notChanged(let added, let removed, _) = keywordError {
+        if case .notChanged(let added, let removed, _) = keywordError ?? quitting?.keywordError {
             (allAdded, allRemoved) = (added, removed)
         }
         // The same one again is named once, as the last.

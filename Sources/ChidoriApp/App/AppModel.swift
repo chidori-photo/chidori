@@ -196,7 +196,9 @@ public final class AppModel {
     }
     /// Why the folder that was just chosen can't be the backup folder.
     var backupFolderError: BackupFolderActionError?
-    var labelError: LabelActionError?
+    var labelError: LabelActionError? {
+        didSet { if let labelError { quitting?.labelError = labelError } }
+    }
     var labelErrorSequence = 0
     var isUpdatingLabel = false
     /// The label for many photos that the user is asked about.
@@ -207,15 +209,25 @@ public final class AppModel {
     var runningChangeCount = 0
     /// How many of them failed or were refused since chidori was opened.
     @ObservationIgnored var failedChangeCount = 0
+    /// The same without the change that runs now, whose message may still be missing.
+    @ObservationIgnored var toldFailureCount = 0
     /// How many of them changed nothing, because the photos already were as the user wanted.
     @ObservationIgnored var emptyChangeCount = 0
     /// The last of them. The next one waits for it.
     @ObservationIgnored var newestChange: Task<Void, Never>?
+    /// Set while folders get a label, which doesn't wait for the changes above.
+    @ObservationIgnored var folderLabeling: Task<Void, Never>?
+    /// Set while the user has chosen to quit and changes are still being saved.
+    @ObservationIgnored var quitting: Quitting?
+    /// Set while the next change waits for the window (`unlessQuitting`).
+    @ObservationIgnored var windowUpdate: CheckedContinuation<Void, Never>?
     /// Whether a folder got its label after the change that Undo would take back.
     var labeledFolderLast = false
     /// What the last undo or redo did, or that a change did nothing and so can't be undone.
     /// Until the user dismisses it or goes on.
-    var undoReport: UndoReport?
+    var undoReport: UndoReport? {
+        didSet { if let undoReport, undoReport.isProblem { quitting?.undoProblem = undoReport } }
+    }
     var undoReportSequence = 0
     var folderSortOrder: FolderSortOrder = .filename
     var sortError: SortActionError? {
@@ -360,7 +372,9 @@ public final class AppModel {
     @ObservationIgnored let keywordField = KeywordFieldFocus()
     /// Keywords for many photos that the user is asked about.
     var keywordsToConfirm: KeywordsToConfirm?
-    var keywordError: KeywordActionError?
+    var keywordError: KeywordActionError? {
+        didSet { if let keywordError { quitting?.keywordError = keywordError } }
+    }
     /// What `say` was called with last.
     var spokenText: SpokenText?
     /// What the photos were that the user selected without seeing them.

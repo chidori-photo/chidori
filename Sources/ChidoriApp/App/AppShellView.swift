@@ -108,11 +108,6 @@ public struct AppShellView: View {
                 announce(model.selectionAnnouncement, isLast: true)
             }
         }
-        .onReceive(
-            NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
-        ) { _ in
-            model.flushBrowserStateSave()
-        }
         .onDisappear {
             model.flushBrowserStateSave()
         }
