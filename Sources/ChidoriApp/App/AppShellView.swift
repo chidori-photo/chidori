@@ -36,9 +36,6 @@ public struct AppShellView: View {
         // lines between them.
         .frame(minWidth: Self.smallestWidth, minHeight: 500)
         .background(WindowOnScreen(smallestWidth: Self.smallestWidth))
-        .task { await model.start() }
-        .task { await model.runDueChecks() }
-        .task { await model.runScheduledCatalogBackups() }
         .onChange(of: model.openingText) { _, text in
             announce(text?.rawValue)
         }
@@ -117,9 +114,6 @@ public struct AppShellView: View {
             if old.folderID == new.folderID {
                 announce(model.selectionAnnouncement, isLast: true)
             }
-        }
-        .onDisappear {
-            model.flushBrowserStateSave()
         }
     }
 

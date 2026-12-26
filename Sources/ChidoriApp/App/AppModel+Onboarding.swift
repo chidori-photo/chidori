@@ -5,6 +5,17 @@ import ChidoriServices
 
 /// Startup and root-folder onboarding actions for `AppModel`.
 extension AppModel {
+    /// Opens the library and looks again and again for checks and backups that are due, until
+    /// its task is canceled. The app calls this once (`LibraryAppDelegate`), and no view does:
+    /// the work goes on whatever the window does.
+    func work() async {
+        // `async let` runs the three side by side.
+        async let library: Void = start()
+        async let checks: Void = runDueChecks()
+        async let backups: Void = runScheduledCatalogBackups()
+        _ = await (library, checks, backups)
+    }
+
     /// Starts the one-time catalog open; later calls are no-ops.
     ///
     /// The window is ready before this returns. If its folder is there by then, this also
@@ -59,7 +70,7 @@ extension AppModel {
             await finishLaunch(using: environment)
             await showKnownDamage()
             phase = .ready(environment)
-            // A task of its own, so that closing the window doesn't cancel it.
+            // A task of its own, because the first folder needn't wait for it.
             catalogCheck = Task { await checkCatalog() }
             await launchCheck?.value
         } catch let error as AppStartupError {
@@ -180,9 +191,7 @@ extension AppModel {
             recordBrowserStateChange()
         }
         if selectionGeneration == launch.selectionGeneration, checkedSelectionGeneration != selectionGeneration {
-            // A task of its own: a check of all folders may be waiting for this library
-            // load, and closing the window must not cancel a rescan, which would mark the
-            // folder stale.
+            // A task of its own: a check of all folders may be waiting for this library load.
             checkedSelectionGeneration = selectionGeneration
             launchCheck = Task { await checkFolderShownAtLaunch(using: environment) }
         }

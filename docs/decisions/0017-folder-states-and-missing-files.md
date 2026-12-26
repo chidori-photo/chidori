@@ -133,7 +133,7 @@ A rescan that gave way continues by itself, whether it was scheduled or started 
 
 #### When checks start by themselves
 
-While the window is open, chidori looks 30 seconds after launch and then every 5 minutes whether a scheduled rescan is due. None starts while an index job runs or the volume is away; it stays due, so it starts within minutes afterwards. It is due:
+While chidori is open, it looks 30 seconds after launch and then every 5 minutes whether a scheduled rescan is due. None starts while an index job runs or the volume is away; it stays due, so it starts within minutes afterwards. It is due:
 
 | When | Because |
 |---|---|

@@ -19,6 +19,7 @@ private final class WatchedVolume {
     let folders: BrowserReadProbe
     let model: AppModel
     let app: HostedApp
+    private let launched: LaunchedApp
     private let announcements: RecordedAnnouncements
 
     init() async throws {
@@ -36,11 +37,13 @@ private final class WatchedVolume {
         model = AppModel(openEnvironment: { opened }, scheduledRescansEnabled: false)
         announcements = RecordedAnnouncements()
         app = await HostedApp(model)
+        launched = LaunchedApp(model)
         await waitUntil { [model] in model.currentSnapshot?.volumeStatus?.availability == .available }
     }
 
     func close() {
         app.close()
+        launched.quit()
         announcements.stop()
         try? FileManager.default.removeItem(at: directory)
     }

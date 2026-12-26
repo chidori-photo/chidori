@@ -1,5 +1,6 @@
 // Covers what the window does with checks that start by themselves in
-// features/app/scheduled-rescans.feature. `DueChangeChecksTests` has the rules for when they
+// features/app/scheduled-rescans.feature, and what they do without it in
+// features/app/closing-the-window.feature. `DueChangeChecksTests` has the rules for when they
 // start, `ChangeChecksTests` those for which one is due, and `RunningChangeChecksTests` those
 // for running it.
 import Foundation
@@ -620,3 +621,68 @@ func noDueCheckStartsBeforeTheWindowShowsTheLibrary() async throws {
     schedule.cancel()
     await schedule.value
 }
+
+/// Counts how often the catalog is opened, which happens off the main actor.
+private final class OpenCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func aDueCheckNeedsNoWindow() async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    let environment = try library.open()
+    let pauses = DuePauses()
+    let model = AppModel(
+        openEnvironment: { environment }, folderPicker: FakeFolderPicker(),
+        pauseBeforeDueCheck: { try await pauses.pause($0) })
+    let app = LaunchedApp(model)
+    defer { app.quit() }
+    await waitUntil { model.hasLibrary && pauses.lengths.count == 1 }
+    pauses.endNext()
+    await waitUntil { pauses.lengths.count == 2 }
+    #expect(try library.savedTime(environment) == startTime)
+}
+
+#if DEBUG
+extension WindowTests {
+    @Test(.timeLimit(.minutes(5)))
+    func aCheckGoesOnWithoutTheWindowAndNothingStartsTwice() async throws {
+        let library = try await DueLibrary()
+        defer { library.remove() }
+        let environment = try library.open()
+        let pauses = DuePauses()
+        let opened = OpenCount()
+        let model = AppModel(
+            openEnvironment: {
+                opened.add()
+                return environment
+            },
+            folderPicker: FakeFolderPicker(), pauseBeforeDueCheck: { try await pauses.pause($0) })
+        let app = LaunchedApp(model)
+        defer { app.quit() }
+        let window = await HostedApp(model)
+        await waitUntil { model.hasLibrary && pauses.lengths.count == 1 }
+        library.hasher.hold()
+        pauses.endNext()
+        await waitUntil { library.hasher.isAsked }
+
+        window.closeForGood()
+        await waitUntilMainThreadIsIdle()
+        library.hasher.release()
+        await waitUntil { !model.isCheckingFolders }
+        #expect(try library.savedTime(environment) == startTime, "the check got to its end")
+
+        let next = await HostedApp(model)
+        defer { next.closeForGood() }
+        await next.settle()
+        await waitUntil { pauses.lengths.count >= 2 }
+        #expect(pauses.lengths.count == 2, "one loop looks whether a check is due")
+        #expect(opened.value == 1)
+    }
+}
+#endif

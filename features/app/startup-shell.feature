@@ -17,7 +17,7 @@ Feature: App startup shell
   @ui
   Scenario: Startup opens the catalog only once
     Given the local catalog has finished opening
-    When the window task runs again
+    When I close the window and open it again
     Then the catalog is not reopened
 
   @ui

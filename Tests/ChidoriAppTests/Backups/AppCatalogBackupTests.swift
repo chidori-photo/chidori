@@ -1,4 +1,5 @@
-// Covers features/catalog/catalog-backup.feature.
+// Covers features/catalog/catalog-backup.feature, and the daily backup in
+// features/app/closing-the-window.feature.
 import Darwin
 import Foundation
 import SwiftUI
@@ -258,7 +259,7 @@ func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
     let app = try BackupApp()
     defer { app.remove() }
     let model = app.model
-    // Like in the window, where both start at the same time.
+    // As in the app, where both start at the same time.
     let schedule = Task { await model.runScheduledCatalogBackups() }
     defer { schedule.cancel() }
     await model.start()
@@ -273,6 +274,18 @@ func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
     #expect(!app.files.usedMainThread)
     schedule.cancel()
     await schedule.value
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func theDailyBackupNeedsNoWindow() async throws {
+    let backups = try BackupApp()
+    defer { backups.remove() }
+    let model = backups.model
+    let app = LaunchedApp(model)
+    defer { app.quit() }
+    await waitUntil { model.catalogBackupStatus?.lastBackup != nil }
+    #expect(backups.backupCount() == 1)
 }
 
 @MainActor
@@ -752,6 +765,8 @@ extension WindowTests {
         defer { announcements.stop() }
         let app = await HostedApp(model)
         defer { app.close() }
+        let launched = LaunchedApp(model)
+        defer { launched.quit() }
         await waitUntil { model.isCatalogOpen }
         _ = await announcements.said(in: app)
 
@@ -827,6 +842,8 @@ extension WindowTests {
         defer { announcements.stop() }
         let app = await HostedApp(model)
         defer { app.close() }
+        let launched = LaunchedApp(model)
+        defer { launched.quit() }
         await waitUntil { model.isCatalogOpen && model.hasLibrary }
         // It would find that this catalog is fine.
         await model.catalogCheck?.value
@@ -868,6 +885,8 @@ extension WindowTests {
         defer { announcements.stop() }
         let app = await HostedApp(model)
         defer { app.close() }
+        let launched = LaunchedApp(model)
+        defer { launched.quit() }
         await waitUntil { model.isCatalogOpen && model.hasLibrary }
         await model.refreshCatalogBackupStatus()
         _ = await announcements.said(in: app)
@@ -899,6 +918,8 @@ extension WindowTests {
         defer { announcements.stop() }
         let app = await HostedApp(model)
         defer { app.close() }
+        let launched = LaunchedApp(model)
+        defer { launched.quit() }
         await waitUntil { model.isCatalogOpen && model.hasLibrary }
         if trouble == .meetsKnownDamage {
             await model.backUpCatalog()

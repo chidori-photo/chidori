@@ -97,6 +97,13 @@ final class HostedApp {
         window.close()
     }
 
+    /// Closes it as the user does. SwiftUI's own window then lets go of its views, which
+    /// cancels their tasks. This one would keep them.
+    func closeForGood() {
+        close()
+        window.contentView = nil
+    }
+
     /// What turning Reduce Motion on or off in System Settings does to the window.
     func setReduceMotion(_ isOn: Bool) async {
         show(isOn)
