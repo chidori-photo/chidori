@@ -634,7 +634,12 @@ extension ThumbnailGridView {
             showsActiveItemOnceCovered = false
             if let cell = selectedIndexPath.flatMap(collectionView.layoutAttributesForItem(at:)),
                !Self.uncoveredRect(of: scrollView).contains(cell.frame) {
+                // On the way, a scroll bar can appear. Nobody has seen the photos at the noted
+                // place yet, so that doesn't count as scrolling there.
+                let wasApplying = isApplyingScrollRestore
+                isApplyingScrollRestore = true
                 revealSelection(in: collectionView)
+                isApplyingScrollRestore = wasApplying
                 noteScrollAnchor(isScrolled: true)
             }
             seeNewPhotos(isScrolled: true)

@@ -19,9 +19,10 @@ private extension HostedApp {
     /// Opens a folder with the photos from `first` on. A refresh that finds a lower number has
     /// found new photos that come first.
     static func open(
-        from first: Int = 5_000, to last: Int = 5_300, size: NSSize = NSSize(width: 960, height: 900)
+        from first: Int = 5_000, to last: Int = 5_300, size: NSSize = NSSize(width: 960, height: 900),
+        scrollBars: NSScroller.Style? = nil
     ) async throws -> HostedApp {
-        let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: size, scrollBars: scrollBars)
         try await app.show(first...last)
         // As if the folder had just been opened with them.
         app.model.forgetNewPhotos()
@@ -336,7 +337,7 @@ extension WindowTests {
         try await app.scrollGrid(by: app.uncoveredGridFrame().midY - app.cellFrame(ofItem: index).minY)
         let uncovered = try app.uncoveredGridFrame()
         for cell in try app.grid().indexPathsForVisibleItems().map({ try app.cellFrame(ofItem: $0.item) }) {
-            try #require(!uncovered.contains(NSPoint(x: cell.midX, y: cell.midY)), "\(cell) in \(uncovered)")
+            try #require(!HostedApp.isHalf(cell, in: uncovered), "\(cell) in \(uncovered)")
         }
         let shown = ShownNumbers(app.model)
         try await app.show(4_988...5_300)
@@ -346,12 +347,12 @@ extension WindowTests {
 
     /// The number is exact whatever happens in whatever order. The test finds it out by looking
     /// at each photo.
-    @Test(arguments: 1...16 as ClosedRange<UInt64>)
-    func theNumberIsExactThroughAnyOrderOfChanges(seed: UInt64) async throws {
+    @Test(arguments: 1...16 as ClosedRange<UInt64>, PreferredScrollBars.all)
+    func theNumberIsExactThroughAnyOrderOfChanges(seed: UInt64, scrollBars: NSScroller.Style) async throws {
         var random = SplitMix64(seed: seed)
         let heights: [CGFloat] = [900, 600, 1_200]
         var size = NSSize(width: 960, height: heights[Int(seed) % heights.count])
-        let app = try await HostedApp.open(size: size)
+        let app = try await HostedApp.open(size: size, scrollBars: scrollBars)
         defer { app.close() }
         let model = app.model
         try app.scrollGrid(to: 4_000)
