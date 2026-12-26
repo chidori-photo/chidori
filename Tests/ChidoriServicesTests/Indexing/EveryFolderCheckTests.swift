@@ -326,9 +326,12 @@ private func aCheckThatCouldNotReadATwinIsNotComplete(_ hindrance: TwinHindrance
         }
     }
     hinder(true)
+    library.clock.advance(by: 1)
     var check = ScheduledRescan()
     try await library.indexer.rescanScheduledFolders(&check)
     #expect(try twins.presentLabels("b") == [nil])
+    let checkedAt = try library.folder("Library/b").lastCheckedAt ?? .max
+    #expect(checkedAt < library.clock.nowMilliseconds(), "the next one begins with it, also after quitting")
     hinder(false)
     check = ScheduledRescan()
     try await library.indexer.rescanScheduledFolders(&check)

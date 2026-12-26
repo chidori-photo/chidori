@@ -1593,7 +1593,16 @@ private final class RandomLibrary: @unchecked Sendable {
         let changes = replacements + twinChanges
         let stepBefore = stepCount
         let isDone = await goOnWithCheck(interrupted: interrupted, atListing: listing)
-        if isDone, changes == replacements + twinChanges { expectInPlace(Set(marked.map(\.id)), stepBefore: stepBefore) }
+        // Matching decides nothing about a size while a new photo of it has no fingerprint. Such a
+        // photo can be left to the reading, and then the twins of its size are too.
+        look()
+        let waitingSizes = Set(known.values.filter {
+            $0.isProvisional && !$0.isMissing && $0.contentFingerprint == nil
+        }.map(\.fileSize))
+        let waiting = marked.filter { waitingSizes.contains($0.fileSize) }.map(\.id)
+        if isDone, changes == replacements + twinChanges {
+            expectInPlace(Set(marked.map(\.id)).subtracting(waiting), stepBefore: stepBefore)
+        }
         try expectFollowed(stepBefore: stepBefore)
         guard isOver, let finished = check else { return }
         guard finished.looksForChanges else {
@@ -1605,7 +1614,10 @@ private final class RandomLibrary: @unchecked Sendable {
         steps.append("read what is left")
         check = ScheduledRescan(readingWhatIsLeftAfter: finished, hashingLimit: limit)
         look()
-        _ = await goOnWithCheck(interrupted: interrupted)
+        let isRead = await goOnWithCheck(interrupted: interrupted)
+        if isDone, isRead, changes == replacements + twinChanges {
+            expectInPlace(Set(waiting), stepBefore: stepBefore)
+        }
         if isOver { check = nil }
     }
 
