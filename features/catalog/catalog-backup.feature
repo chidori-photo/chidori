@@ -65,7 +65,7 @@ Feature: Catalog backups
     Then the backup is made within minutes
 
   @domain @services
-  Scenario Outline: The catalog has fewer labels and keywords than before
+  Scenario Outline: The catalog has fewer labels, ratings and keywords than before
     Given older backups of a catalog with <before> labels and keywords
     And the catalog has <now> of them now, for example because I started with an empty one
     When chidori makes more than five new backups, on the NAS and in iCloud Drive
@@ -86,7 +86,7 @@ Feature: Catalog backups
 
   @domain @services
   Scenario: A backup from before chidori counted labels and keywords
-    Given backups whose names don't say how many labels and keywords they have
+    Given backups whose names don't say how many labels, ratings and keywords they have
     When chidori makes more than five new backups
     Then the newest of those without the number stays until I delete it
     And there are never more than seven backups in the folder
@@ -94,7 +94,7 @@ Feature: Catalog backups
   @domain @persistence
   Scenario: I see how much is in a backup
     When chidori makes a backup
-    Then its file name says how many labels and keywords it has
+    Then its file name says how many labels, ratings and keywords it has
 
   @services @persistence
   Scenario: I go on labeling during a backup
@@ -305,7 +305,7 @@ Feature: Catalog backups
     Given backups with a time in the future
     When chidori makes a new backup
     Then the new backup is kept
-    And those with a time in the future are the first to be removed, except the one with the most labels and keywords
+    And those with a time in the future are the first to be removed, except the one with the most labels, ratings and keywords
 
   @ui
   Scenario: I see the last backup and make one myself

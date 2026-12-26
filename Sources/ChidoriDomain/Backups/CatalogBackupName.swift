@@ -1,7 +1,7 @@
 import Foundation
 
 /// The file name of one catalog backup, such as
-/// `chidori-20270105T190000Z-catalog-v1-1234-labels-and-keywords.sqlite`.
+/// `chidori-20270105T190000Z-catalog-v1-1234-annotations.sqlite`.
 ///
 /// It holds when the copy was made, in UTC, the catalog number, and how many labels and
 /// keywords are in it. The time comes first, so sorting by name sorts by time.
@@ -12,7 +12,7 @@ public struct CatalogBackupName: Hashable, Sendable {
     /// Whole seconds, because the name holds no more than that.
     public let time: Date
     public let catalogNumber: Int
-    /// How many labels and keywords it has. Nil for backups from before the names said it.
+    /// How many labels, ratings and keywords it has. Nil for backups from before the names said it.
     public let annotationCount: Int?
 
     private static let format = Date.ISO8601FormatStyle(
@@ -20,7 +20,7 @@ public struct CatalogBackupName: Hashable, Sendable {
     )
     private static let prefix = "chidori-"
     private static let middle = "-catalog-v"
-    private static let annotationsEnding = "-labels-and-keywords"
+    private static let annotationsEnding = "-annotations"
     private static let suffix = ".sqlite"
     private static let unfinishedSuffix = ".unfinished"
 
@@ -98,7 +98,7 @@ public struct CatalogBackupName: Hashable, Sendable {
     /// The backups to remove now that `new` is complete. The five newest are left, and besides
     /// them at most two:
     ///
-    /// - The one with the most labels and keywords; the newest of them if several have as many.
+    /// - The one with the most labels, ratings and keywords; the newest of them if several have as many.
     ///   Otherwise the backups of a catalog that lost some would push out the last good one.
     ///   While the catalog grows, that is `new` itself.
     /// - The newest from before the names said how many there are. Nobody knows what is in it,

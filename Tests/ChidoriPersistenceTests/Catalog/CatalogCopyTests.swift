@@ -62,19 +62,22 @@ private final class CatalogFolder {
     #expect(try restored.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM media_items") } == 10)
 }
 
-@Test func theCopySaysHowManyLabelsAndKeywordsItHas() throws {
+@Test func theCopySaysHowManyLabelsRatingsAndKeywordsItHas() throws {
     let folder = try CatalogFolder()
     try folder.catalog.write { db in
         try db.execute(sql: """
             UPDATE folders SET color_label = 'red';
             UPDATE media_items SET color_label = 'blue' WHERE id <= 4;
+            -- Rejected counts like stars, and a photo with a label and stars has two.
+            UPDATE media_items SET rating = -1 WHERE id = 3;
+            UPDATE media_items SET rating = 5 WHERE id = 7;
             -- A missing photo keeps its label.
             UPDATE media_items SET is_missing = 1 WHERE id = 4;
             INSERT INTO keywords (id, name, canonical_name) VALUES (1, 'Sea', 'sea'), (2, 'Hut', 'hut');
             INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (1, 1), (2, 1), (2, 2);
             """)
     }
-    #expect(try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path).annotationCount == 1 + 4 + 2 + 3)
+    #expect(try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path).annotationCount == 1 + 4 + 2 + 2 + 3)
 }
 
 /// Each write gives all items the same label, so a copy with two labels would mix

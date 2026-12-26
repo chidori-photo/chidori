@@ -29,7 +29,7 @@ public enum CatalogBackupError: Error, Equatable, Sendable {
 /// What is in a copy of the catalog.
 public struct CopiedCatalog: Equatable, Sendable {
     public let catalogNumber: Int
-    /// How many labels and keywords it has: labels of photos and folders, keywords, and
+    /// How many labels, ratings and keywords it has: labels of photos and folders, keywords, and
     /// keywords of photos.
     public let annotationCount: Int
 

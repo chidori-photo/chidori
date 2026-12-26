@@ -22,7 +22,7 @@ private func backup(_ days: Double, _ number: Int = 1, count: Int? = 100) -> Cat
 @Test func aBackupIsAlsoNamedAfterItsLabelsAndKeywords() {
     let name = CatalogBackupName(time: january5, catalogNumber: 12, annotationCount: 1_234)
 
-    #expect(name.fileName == "chidori-20270105T190000Z-catalog-v12-1234-labels-and-keywords.sqlite")
+    #expect(name.fileName == "chidori-20270105T190000Z-catalog-v12-1234-annotations.sqlite")
     #expect(CatalogBackupName(fileName: name.fileName) == name)
     #expect(CatalogBackupName.isUnfinished(fileName: name.unfinishedFileName(id: UUID())))
 }
@@ -51,10 +51,10 @@ private func backup(_ days: Double, _ number: Int = 1, count: Int? = 100) -> Cat
     "._chidori-20270105T190000Z-catalog-v1.sqlite",
     "chidori-20270105T190000Z-catalog-v1.sqlite.unfinished",
     "chidori-20270105T190000Z-catalog-v1-5.sqlite",
-    "chidori-20270105T190000Z-catalog-v1--labels-and-keywords.sqlite",
-    "chidori-20270105T190000Z-catalog-v1--5-labels-and-keywords.sqlite",
-    "chidori-20270105T190000Z-catalog-v1-05-labels-and-keywords.sqlite",
-    "chidori-20270105T190000Z-catalog-v1-5-labels-and-keywords copy.sqlite",
+    "chidori-20270105T190000Z-catalog-v1--annotations.sqlite",
+    "chidori-20270105T190000Z-catalog-v1--5-annotations.sqlite",
+    "chidori-20270105T190000Z-catalog-v1-05-annotations.sqlite",
+    "chidori-20270105T190000Z-catalog-v1-5-annotations copy.sqlite",
 ])
 func namesThatOnlyLookSimilarAreNotBackups(fileName: String) {
     #expect(CatalogBackupName(fileName: fileName) == nil)
@@ -89,8 +89,8 @@ func namesThatOnlyLookSimilarAreNotBackups(fileName: String) {
     #expect(CatalogBackupName.outdated(among: [backup(1), backup(2)], after: backup(3)).isEmpty)
 }
 
-/// One backup a day, each with so many labels and keywords. Nil stands for one from before the
-/// names said it.
+/// One backup a day, each with so many labels, ratings and keywords. Nil stands for one from
+/// before the names said it.
 struct BackupHistory: Sendable {
     let counts: [Int?]
     /// The days whose backups stay besides the five newest.
