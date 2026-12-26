@@ -25,7 +25,13 @@ build:
 test *args:
     @{{slot}} 600 bash scripts/run-tests.sh "$@"
 
-# Build and test the production package; preferred check before committing.
+# `just merge` runs the other app tests.
+# Build, and run all tests but the app's, plus the app tests in files that the branch changed; the check while working.
+[group('Develop')]
+quick base="origin/main":
+    @{{slot}} 600 bash scripts/quick-check.sh {{quote(base)}}
+
+# Build and test the production package.
 [group('Develop')]
 check:
     @{{slot}} 900 just build-and-test
