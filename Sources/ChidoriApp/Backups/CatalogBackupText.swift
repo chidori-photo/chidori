@@ -15,8 +15,18 @@ enum CatalogBackupText {
         "\(folder.volumeIdentity.displayName)/\(folder.relativePath.displayPath)"
     }
 
-    static func lastBackup(_ status: CatalogBackupStatus) -> String {
+    static func lastBackup(_ status: CatalogBackupStatus, now: Date) -> String {
         status.lastBackup.map(dateText) ?? "None yet"
+    }
+
+    /// The day of a backup in the words of the last days, or nil if it is too long ago for them.
+    static func relativeDate(_ date: Date, now: Date, calendar: Calendar = .current) -> String? {
+        nil
+    }
+
+    /// The line with which the backup part of the settings begins, about every chosen place.
+    static func settingsStatus(_ status: CatalogBackupStatus, now: Date?) -> (kind: MessageKind, text: String) {
+        (.note, "")
     }
 
     /// The message above the photos about both places, or nil if nothing needs
@@ -133,7 +143,7 @@ enum CatalogBackupText {
 
     // MARK: - iCloud Drive
 
-    static func lastICloudCopy(_ status: ICloudCopyStatus) -> String {
+    static func lastICloudCopy(_ status: ICloudCopyStatus, now: Date) -> String {
         guard let lastCopy = status.lastCopy.map(dateText) else {
             return "None yet"
         }

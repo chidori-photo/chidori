@@ -4,6 +4,7 @@ import ChidoriServices
 /// The part of the Settings window for catalog backups.
 struct CatalogBackupSettingsView: View {
     let model: AppModel
+    var now: () -> Date = { .now }
 
     var body: some View {
         Section("Catalog Backup") {
@@ -19,7 +20,7 @@ struct CatalogBackupSettingsView: View {
                             .truncationMode(.head)
                             .help(text)
                     }
-                    LabeledContent("Last backup") { value(CatalogBackupText.lastBackup(status)) }
+                    LabeledContent("Last backup") { value(CatalogBackupText.lastBackup(status, now: now())) }
                 } else {
                     message(CatalogBackupText.noFolder)
                 }
@@ -69,7 +70,7 @@ struct CatalogBackupSettingsView: View {
         ))
         .disabled(!model.hasLibrary)
         if status.isOn {
-            LabeledContent("Last iCloud copy") { value(CatalogBackupText.lastICloudCopy(status)) }
+            LabeledContent("Last iCloud copy") { value(CatalogBackupText.lastICloudCopy(status, now: now())) }
             // A damaged catalog is reported above, for both places.
             if status.failure != .catalog(.catalogDamaged), let problem = CatalogBackupText.iCloudProblem(status) {
                 message(problem)
