@@ -681,6 +681,10 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         try base.rootFolder()
     }
 
+    func indexCoverage() throws -> IndexCoverage? {
+        try base.indexCoverage()
+    }
+
     func volume(matching identity: VolumeIdentity) throws -> Volume? {
         try base.volume(matching: identity)
     }

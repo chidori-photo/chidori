@@ -34,6 +34,7 @@ Feature: Start and control indexing
     When indexing is done
     Then I read that “Travel” and its subfolders are indexed
     And how many folders, photos and videos are in them, not how many since I resumed
+    And that is the number of photos and videos beside “Travel” in the sidebar
     And that other folders aren't indexed yet, with a button to choose folders
 
   @domain @ui
@@ -50,6 +51,25 @@ Feature: Start and control indexing
       | the last folders that weren't indexed                 | my whole library is indexed                                        |
       | a folder with a subfolder that couldn't be read       | “Travel” and its subfolders are indexed as far as they could be read |
       | a folder that couldn't be read                        | indexing is done, but “Travel” couldn't be read                    |
+
+  @domain @services @persistence @ui
+  Scenario Outline: What is left to index
+    The root folder can't be chosen, so it never counts as a folder that is left.
+
+    Given I indexed the last folder that I wanted, and <rest>
+    When indexing is done
+    Then the message <says>
+    And its button is <button>
+    And the toolbar suggests <suggested>
+    And the details don't say anything else
+
+    Examples:
+      | rest                                                        | says                                                                  | button           | suggested         |
+      | nothing is left, and nothing is known to be directly in the root folder | says that my whole library is indexed                     | only Dismiss     | Check for Changes |
+      | only photos directly in the root folder aren't indexed      | says that only the photos directly in “Library” aren't indexed yet    | Index Remaining… | Check for Changes |
+      | another folder was never completely indexed, or I abandoned it | says that other folders aren't indexed yet                         | Choose Folders…  | Choose Folders…   |
+      | nobody has looked yet which folders are in the root folder  | says that other folders aren't indexed yet                            | Choose Folders…  | Choose Folders…   |
+      | the others couldn't be read or may have changed             | says nothing about them                                               | only Dismiss     | Check for Changes |
 
   @ui
   Scenario: Pausing isn't shown as done
@@ -87,7 +107,7 @@ Feature: Start and control indexing
     When everything in them is indexed, but other folders aren't
     Then the toolbar suggests to choose folders
     And checking for changes is in its menu
-    When the whole library is indexed, except folders that couldn't be read
+    When the whole library is indexed, except what is directly in the root folder or couldn't be read
     Then the toolbar suggests to check for changes
 
   @ui

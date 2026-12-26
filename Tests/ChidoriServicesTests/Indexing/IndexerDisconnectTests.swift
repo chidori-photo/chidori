@@ -231,7 +231,8 @@ import ChidoriServices
         let fileSystem = TestFileSystem()
         let decoder = TestDecoder()
         fileSystem.set(testCase.listed, [directory("Child"), file("a.jpg")])
-        fileSystem.set(testCase.listed + "/Child", [file("b.jpg")])
+        fileSystem.set(testCase.listed + "/Child", [directory("Inner"), file("b.jpg")])
+        fileSystem.set(testCase.listed + "/Child/Inner", [file("c.jpg")])
         _ = try queueEverything(catalog)
         let store = CountingStore(base: catalog.database)
         let mountResolver = TestMountResolver(
@@ -250,11 +251,13 @@ import ChidoriServices
             batchSize: 0
         )
         let report = try #require(try await indexer.runNextJob())
-        #expect(report.processedFolderCount == 2)
-        #expect(report.indexedMediaCount == 2)
-        // At the start, and at the end for the message. Not once more for each folder.
+        #expect(report.processedFolderCount == 3)
+        #expect(report.indexedMediaCount == 3)
+        // At the start, and at the end for the message. Not once for each folder.
+        #expect(report.indexed?.photoAndVideoCount == 3)
         #expect(store.foldersCallCount == 2)
-        #expect(fileSystem.listedPaths == [testCase.listed, testCase.listed + "/Child"])
+        #expect(fileSystem.listedPaths
+            == [testCase.listed, testCase.listed + "/Child", testCase.listed + "/Child/Inner"])
         #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
         #expect(try catalog.database.activeIndexJob() == nil)
     }

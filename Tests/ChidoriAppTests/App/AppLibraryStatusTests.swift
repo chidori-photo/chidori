@@ -181,12 +181,15 @@ private func report(
     #expect(text(report(9_000, 400_000, hasSubfolders: true, leavesOthers: true))
         == "“Travel” and its subfolders are indexed: \(folders) folders with \(media) photos and videos. "
             + "Other folders aren't indexed yet.")
-    #expect(text(report(1, 1)) == "“Travel” is indexed: 1 folder with 1 photo or video.")
+    // What was just named isn't counted again.
+    #expect(text(report(1, 1)) == "“Travel” is indexed: 1 photo or video.")
+    #expect(text(report(2, 5, of: ["Family", "Travel"]))
+        == "“Family” and “Travel” are indexed: 5 photos and videos.")
     #expect(text(report(2, 0, of: ["Family", "Travel"]))
-        == "“Family” and “Travel” are indexed: 2 folders without photos or videos.")
+        == "“Family” and “Travel” are indexed, without photos or videos.")
     #expect(text(report(5, 2, of: ["Family", "Travel"], hasSubfolders: true))
         == "“Family”, “Travel” and their subfolders are indexed: 5 folders with 2 photos and videos.")
-    #expect(text(report(3, 2, of: ["A", "B", "C"])) == "3 folders are indexed, with 2 photos and videos.")
+    #expect(text(report(3, 2, of: ["A", "B", "C"])) == "3 folders are indexed: 2 photos and videos.")
     #expect(text(report(7, 2, of: ["A", "B", "C"], hasSubfolders: true))
         == "3 folders and their subfolders are indexed: 7 folders with 2 photos and videos.")
     #expect(text(report(9_000, 400_000, of: ["Library"], hasSubfolders: true, isWholeLibrary: true))
@@ -197,6 +200,8 @@ private func report(
     func text(_ report: IndexingReport) -> String { LibrarySummaryText.finishedText(report) }
     #expect(text(report(2, 5, hasSubfolders: true, hasUnreadable: true))
         == "“Travel” and its subfolders are indexed as far as they could be read: 2 folders with 5 photos and videos.")
+    #expect(text(report(1, 5, of: ["Family", "Travel"], hasUnreadable: true))
+        == "“Family” and “Travel” are indexed as far as they could be read: 1 folder with 5 photos and videos.")
     #expect(text(report(0, 0, hasUnreadable: true, leavesOthers: true))
         == "Indexing is done, but “Travel” couldn't be read. Other folders aren't indexed yet.")
     // The catalog couldn't be read again.
