@@ -6,6 +6,8 @@ import AppKit
 public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
     /// `Chidori.init` sets it before macOS can ask anything.
     public var model: AppModel?
+    /// What chidori does for as long as it is open, with or without a window.
+    private(set) var work: Task<Void, Never>?
     /// Tells macOS whether chidori quits after all. A variable, because in a test that would end
     /// the test process.
     var reply: @MainActor (Bool) -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: $0) }
