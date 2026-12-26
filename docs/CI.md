@@ -1,6 +1,6 @@
 # CI and pull requests
 
-GitHub (`chidori-photo/chidori`) is primary. Every change lands through a pull request into `main`; Tangled is a read-only mirror updated by `.github/workflows/mirror.yml`.
+Every change lands through a pull request into `main` on GitHub (`chidori-photo/chidori`).
 
 ## Required checks on `main`
 
@@ -100,10 +100,6 @@ These come from the tested commit, so a pull request can loosen the check that j
 - the `Justfile`, which decides what `just check`, `just test-scripts` and `just lint-scripts` run;
 - `slot.sh`, `run-tests.sh`, `unfinished-tests.awk` and `with-temporary-home.sh`, through which the tests run there;
 - the script tests in `scripts/tests/`, and a `.shellcheckrc`, which can silence ShellCheck.
-
-## Mirror
-
-`mirror.yml` pushes `main` and `v*` tags to Tangled. It needs the repository secret `TANGLED_MIRROR_KEY` (SSH key for the Tangled account); until it is set, the workflow warns and skips the push.
 
 ## Local commands
 
