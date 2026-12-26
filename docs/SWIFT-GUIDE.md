@@ -296,6 +296,7 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 - **`CGContext` with memory of our own** is the way to get pixels in a known format. Drawing into it converts the colors to its color space and brings HDR photos into standard range.
 - `LargePhoto` carries plain pixels through the core, because `CGImage` belongs to the adapters. `makeCGImage()` in the app wraps the same bytes again without copying them.
 - `MemoryPressureObserver` uses a *dispatch source*, which calls a function on an event from macOS. It stops when nothing holds the source anymore, so `AppEnvironment` keeps it.
+- `SystemVolumeMonitor` listens to a `NotificationCenter` with a *selector*, the name of an `@objc` method. The center holds such an observer only weakly, so it stops when nothing holds it anymore, and nobody has to remove it. An observer added with a closure would have to be removed.
 
 ## Thumbnail cache keys and eviction
 

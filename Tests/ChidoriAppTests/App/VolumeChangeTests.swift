@@ -114,8 +114,10 @@ struct VolumeChangeTests {
         await volume.model.start()
         await volume.model.lookAtVolume()
         volume.folders.resetFolderListReads()
+        let loads = volume.model.loadGeneration
 
         await volume.model.lookAtVolume()
+        #expect(volume.model.loadGeneration == loads)
         #expect(volume.folders.folderListReads == 0)
         #expect(volume.availability == .available)
         // The same call does refresh it if this volume is gone.

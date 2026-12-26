@@ -115,22 +115,48 @@ actor MountPathLookup {
     func findMountPath(
         for volume: Volume, using resolver: any VolumeMountResolver
     ) async throws -> String? {
-        if !isLookingUp {
-            isLookingUp = true
-            // A task of its own, so that no caller can cancel the lookup.
-            Task {
-                let path = try? await reader.read {
-                    VolumeMountPath.resolve(volume, using: resolver)
-                }
-                finishLookup(path)
-            }
+        startLookup(for: volume, using: resolver)
+        return try await nextAnswer(within: lastPath == nil ? waitWithoutPath : Self.shortWait)
+    }
+
+    /// The mount path after something may have changed, or nil if the volume isn't mounted.
+    /// Waits for the answer, however long it takes.
+    ///
+    /// A lookup that is running may have looked before the change, so the one after it counts.
+    func findMountPathAgain(for volume: Volume, using resolver: any VolumeMountResolver) async -> String? {
+        if isLookingUp {
+            _ = try? await nextAnswer()
         }
+        startLookup(for: volume, using: resolver)
+        return try? await nextAnswer()
+    }
+
+    /// Does nothing while a lookup is running.
+    private func startLookup(for volume: Volume, using resolver: any VolumeMountResolver) {
+        guard !isLookingUp else {
+            return
+        }
+        isLookingUp = true
+        // A task of its own, so that no caller can cancel the lookup.
+        Task {
+            let path = try? await reader.read {
+                VolumeMountPath.resolve(volume, using: resolver)
+            }
+            finishLookup(path)
+        }
+    }
+
+    /// Waits for the lookup that is running. Only with a `limit`, it can give up
+    /// (`stopWaiting`).
+    private func nextAnswer(within limit: DispatchTimeInterval? = nil) async throws -> String? {
         lastWaiterID += 1
         let id = lastWaiterID
         return try await withCheckedThrowingContinuation { continuation in
             waiters[id] = continuation
-            after(lastPath == nil ? waitWithoutPath : Self.shortWait) {
-                Task { await self.stopWaiting(id) }
+            if let limit {
+                after(limit) {
+                    Task { await self.stopWaiting(id) }
+                }
             }
         }
     }
@@ -182,17 +208,23 @@ public struct GetVolumeStatus: Sendable {
     public func execute() async throws -> VolumeStatus {
         let (_, volume) = try rootFolderAndVolume()
         let mountPath = await lookup.mountPath(for: volume, using: mountResolver)
-        let availability: VolumeAvailability = mountPath == nil ? .unavailable : .available
         return VolumeStatus(
             volumeID: volume.id,
             identity: volume.identity,
-            availability: availability
+            availability: Self.availability(at: mountPath)
         )
     }
 
-    /// Looks for the root volume after something may have changed.
+    /// Looks for the root volume after something may have changed. Unlike `execute()`, it
+    /// waits for the answer, however long that takes, because nothing may happen later that
+    /// would make anyone ask again. Throws the same errors.
     public func lookAgain() async throws -> VolumeAvailability {
-        try await execute().availability
+        let (_, volume) = try rootFolderAndVolume()
+        return Self.availability(at: await lookup.findMountPathAgain(for: volume, using: mountResolver))
+    }
+
+    private static func availability(at mountPath: String?) -> VolumeAvailability {
+        mountPath == nil ? .unavailable : .available
     }
 
     /// Returns the root folder's absolute path, or nil while its volume isn't

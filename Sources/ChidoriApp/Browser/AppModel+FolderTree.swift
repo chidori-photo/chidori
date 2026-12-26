@@ -74,10 +74,12 @@ extension AppModel {
             return false
         } catch {
             let name = folderRows.first { $0.folder.id == folderID }?.folder.displayName
-            folderListingError = FolderListingError(
-                folderName: name ?? "folder",
-                reason: Self.listingFailure(error)
-            )
+            let reason = Self.listingFailure(error)
+            folderListingError = FolderListingError(folderName: name ?? "folder", reason: reason)
+            if reason == .volumeUnavailable || reason == .volumeDisconnected {
+                // The row says "Loading…" until this method returns.
+                Task { await lookAtVolume() }
+            }
             return false
         }
     }
