@@ -136,6 +136,41 @@ extension WindowTests {
         #expect(ends.count == 1, "\(ends)")
     }
 
+    /// Without it, the name would move to its place.
+    @Test func theSubfolderKeepsItsSymbolBesideALargeNumber() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        let app = await HostedApp(model)
+        defer { app.close() }
+        try await app.resizePhotos(to: 700)
+        let active = try #require(browser.ids(in: browser.day).first)
+        model.selectItem(active)
+        await waitUntil { model.selectedItem != nil }
+        let open = try #require(model.folderContents)
+        let shown = open.snapshot.itemIDs
+        let last = try #require(shown.max())
+        model.folderContents = OpenFolderContents(
+            folder: open.folder,
+            snapshot: try MediaIDSnapshot(
+                population: open.snapshot.population, itemIDs: Array(shown) + (1...100_000).map { last + $0 }),
+            loadedItems: open.loadedItems)
+        func place() throws -> NSRect {
+            try #require(try app.controls(
+                ["AXStaticText", "AXImage", "AXGroup", "AXUnknown"], inside: "Photo toolbar"
+            ).first { $0.key.hasSuffix(" is in subfolder Day") }).value
+        }
+        await app.settle()
+        let alone = try place()
+        model.selection = MediaSelection(Set(shown.prefix(2)).union([active]), activeID: active)
+        await app.settle()
+        let besideNumber = try place()
+        #expect(besideNumber.minX == alone.minX)
+        #expect(besideNumber.width < alone.width, "otherwise this shows nothing")
+        let name = NSAttributedString(string: "Day", attributes: [.font: NSFont.preferredFont(forTextStyle: .callout)])
+        #expect(besideNumber.width > name.size().width + 2, "\(besideNumber.width)")
+    }
+
     @Test func inTheNarrowestPlaceTheTooltipSaysOfHowMany() async throws {
         let app = await HostedApp(PreviewFixtures.makeShuffledModel())
         defer { app.close() }
