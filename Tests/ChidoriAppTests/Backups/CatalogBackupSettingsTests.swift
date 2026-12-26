@@ -125,6 +125,16 @@ private func makeModel(_ status: CatalogBackupStatus) -> AppModel {
     }
 }
 
+/// iCloud Drive can have the copies of another Mac.
+@MainActor
+@Test func theBackupsCanBeShownBeforeThereIsALibrary() throws {
+    let model = makeModel(CatalogBackupStatus(folder: nil))
+    model.libraryState = .noRootFolder
+    let window = OffscreenWindow(BackupSettings(model: model))
+    defer { window.close() }
+    #expect(window.spokenNames(.button).prefix(2) == ["Show Backups in Finder", "How to Restore"])
+}
+
 @MainActor
 @Test func theSettingsSayWhatIsBackedUpAndWhatStays() throws {
     let window = OffscreenWindow(BackupSettings(model: makeModel(CatalogBackupStatus(folder: folder, lastBackup: .now))))
@@ -133,6 +143,22 @@ private func makeModel(_ status: CatalogBackupStatus) -> AppModel {
     #expect(texts.contains { $0.contains("keywords, color labels and everything else in the catalog") })
     #expect(texts.contains { $0.contains("Turning this off keeps the existing copies.") })
     #expect(!texts.contains { $0.contains("Your labels") })
+}
+
+@MainActor
+@Test func theTooltipsHaveTheFullDates() throws {
+    let (backup, copy) = (try day(16, 9), try day(18, 9))
+    let now = try day(18, 10)
+    let window = OffscreenWindow(BackupSettings(
+        model: makeModel(CatalogBackupStatus(
+            folder: folder, lastBackup: backup, iCloud: ICloudCopyStatus(isOn: true, lastCopy: copy, upload: .done))),
+        now: { now }))
+    defer { window.close() }
+    #expect(window.spokenNames(.staticText).first == "Backed up 2 days ago")
+    let tooltips = window.tooltips()
+    for text in ["Backed up on \(fullDate(backup))", fullDate(backup), fullDate(copy)] {
+        #expect(tooltips.contains(text), "\(text) in \(tooltips)")
+    }
 }
 
 /// The settings can stay open for days, while nothing else about the backups changes.
@@ -154,18 +180,28 @@ func atMidnightTodayBecomesYesterday() async throws {
 }
 
 extension WindowTests {
-    @Test func theStateOfTheICloudCopyFitsOnItsLine() async throws {
-        // As wide as they get: tomorrow it is "2 days ago", and after a week the full date.
+    /// macOS would put a long text below its title, or on two lines.
+    @Test func aLongFolderAndTheStateOfTheICloudCopyFitOnTheirLines() async throws {
+        let long = FolderLocation(
+            volumeIdentity: try #require(VolumeIdentity(networkServer: "server.local", share: "Some Share")),
+            relativePath: try RelativePath("Backups of this Mac/Applications/Chidori Catalog"))
+        // As wide as the dates get: tomorrow it is "2 days ago", and after a week the full date.
         for (date, now) in [(try day(20, 22, 58), try day(21)), (try day(20, 22, 58), try day(30))] {
             let copy = ICloudCopyStatus(isOn: true, lastCopy: date, upload: .waiting)
-            let model = makeModel(CatalogBackupStatus(folder: folder, lastBackup: date, iCloud: copy))
+            let model = makeModel(CatalogBackupStatus(folder: long, lastBackup: date, iCloud: copy))
             let drawn = try await DrawnView(
                 Form { CatalogBackupSettingsView(model: model, now: { now }) }.formStyle(.grouped),
                 width: SettingsView.width, height: 760, .aqua)
             defer { drawn.close() }
-            let state = try #require(drawn.textsInPanel(named: CatalogBackupText.lastICloudCopy(copy, now: now)).first)
-            let line = try #require(drawn.textsInPanel(named: "Last backup").first)
-            #expect(state.height == line.height)
+            let texts = drawn.texts()
+            for (title, text) in [
+                ("Folder", CatalogBackupText.folder(long)), ("Last copy", CatalogBackupText.lastICloudCopy(copy, now: now)),
+            ] {
+                let title = try #require(texts.first { $0.text == title })
+                let text = try #require(texts.first { $0.text == text })
+                #expect(text.frame.minY == title.frame.minY, "\(text.text)")
+                #expect(text.frame.height == title.frame.height, "\(text.text)")
+            }
         }
     }
 }

@@ -573,12 +573,16 @@ private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
     await model.showBackups()
     #expect(shown.isEmpty)
     #expect(model.backupsNotShown == "No backup was found.")
-
-    #expect(await model.backUpCatalog())
+    await model.refreshCatalogBackupStatus()
     model.catalogBackupStatus?.failure = .noPermission
     #expect(model.catalogBackupNotice?.contains("No backup was found.") == false, "only a damaged catalog needs it")
     model.catalogBackupStatus?.isCatalogDamaged = true
     #expect(model.catalogBackupNotice?.contains("No backup was found.") == true)
+
+    #expect(await model.backUpCatalog())
+    #expect(model.backupsNotShown == nil, "now there is one")
+    model.backupsNotShown = "No backup was found."
+    model.catalogBackupStatus?.isCatalogDamaged = true
     await model.showBackups()
     let backup = try #require(shown.first)
     #expect(shown.count == 1)

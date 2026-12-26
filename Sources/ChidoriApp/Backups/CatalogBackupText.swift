@@ -3,12 +3,13 @@ import ChidoriServices
 
 /// Everything the window says about catalog backups.
 enum CatalogBackupText {
-    static let noFolder = "Your labels aren't backed up yet. Choose a folder on the NAS for the backups."
-    static let noFolderButICloud = "Your labels are only copied to iCloud Drive. Choose a folder on the NAS for the backups too."
+    static let noFolder = "Your keywords, color labels and everything else in the catalog aren't backed up yet. Choose a folder on the volume for the backups."
+    static let noFolderButICloud = "Your keywords, color labels and everything else in the catalog are only copied to iCloud Drive. Choose a folder on the volume for the backups too."
     static let backedUp = "The catalog is backed up."
     static let catalogNotOpen = "The catalog isn't open yet."
     static let catalogNotOpened = "The catalog couldn't be opened, so it isn't backed up."
     static let developmentBuild = "A development build doesn't back up its catalog."
+    static let iCloudTurnedOff = "Copies that are already in iCloud Drive stay."
 
     /// The folder as `server/share/folder`.
     static func folder(_ folder: FolderLocation) -> String {
@@ -16,17 +17,52 @@ enum CatalogBackupText {
     }
 
     static func lastBackup(_ status: CatalogBackupStatus, now: Date) -> String {
-        status.lastBackup.map(dateText) ?? "None yet"
+        status.lastBackup.map { rowText($0, now: now) } ?? "None yet"
     }
 
     /// The day of a backup in the words of the last days, or nil if it is too long ago for them.
+    /// One from the future was made while the Mac's clock was wrong.
     static func relativeDate(_ date: Date, now: Date, calendar: Calendar = .current) -> String? {
-        nil
+        let start = calendar.startOfDay(for: date)
+        guard date <= now,
+              let days = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: now)).day else {
+            return nil
+        }
+        let time = date.formatted(date: .omitted, time: .shortened)
+        return switch days {
+        case 0: "today at \(time)"
+        case 1: "yesterday at \(time)"
+        case 2...6: "\(days) days ago"
+        default: nil
+        }
     }
 
-    /// The line with which the backup part of the settings begins, about every chosen place.
+    /// The line with which the backup part of the settings begins, about every chosen place. A
+    /// damaged catalog has a message of its own instead.
+    /// - Parameter now: Nil for full dates.
     static func settingsStatus(_ status: CatalogBackupStatus, now: Date?) -> (kind: MessageKind, text: String) {
-        (.note, "")
+        let problems = problems(status, now: now)
+        // The window says this only once a backup is overdue. Here it explains why there is no
+        // new one.
+        if status.failure == .notConnected, !status.isOverdue {
+            let away = failureText(.notConnected, status)
+            return problems.isEmpty ? (.volumeAway, away) : (.problem, ([away] + problems).joined(separator: " "))
+        }
+        guard problems.isEmpty else {
+            return (.problem, problems.joined(separator: " "))
+        }
+        var dates: [Date] = []
+        var missing: [String] = []
+        func look(_ date: Date?, _ place: String) {
+            if let date { dates.append(date) } else { missing.append(place) }
+        }
+        if status.folder != nil { look(status.lastBackup, "in the folder") }
+        if status.iCloud.isOn { look(status.iCloud.lastCopy, "in iCloud Drive") }
+        // The older one, because what was added after it isn't in both places.
+        guard missing.isEmpty, let date = dates.min() else {
+            return (.waiting, "There is no backup \(missing.joined(separator: " or ")) yet. chidori makes one by itself.")
+        }
+        return (.done, "Backed up \(now.flatMap { relativeDate(date, now: $0) } ?? "on \(dateText(date))")")
     }
 
     /// The message above the photos about both places, or nil if nothing needs
@@ -36,8 +72,10 @@ enum CatalogBackupText {
     }
 
     /// What needs attention in either place while the catalog is fine.
-    static func problems(_ status: CatalogBackupStatus) -> [String] {
-        [folderNotice(status), iCloudNotice(status.iCloud)].compactMap(\.self)
+    /// - Parameter now: Nil for full dates. The window has those, because VoiceOver would say a
+    ///   message again whenever "4 days ago" became "5 days ago".
+    static func problems(_ status: CatalogBackupStatus, now: Date? = nil) -> [String] {
+        [folderNotice(status, now: now), iCloudNotice(status.iCloud, now: now)].compactMap(\.self)
     }
 
     /// Why the newest backup failed in either place, or nil if it didn't.
@@ -54,12 +92,12 @@ enum CatalogBackupText {
 
     /// A NAS that is only away for a while is normal, so that alone says nothing
     /// until a backup is overdue.
-    private static func folderNotice(_ status: CatalogBackupStatus) -> String? {
+    private static func folderNotice(_ status: CatalogBackupStatus, now: Date?) -> String? {
         guard status.folder != nil else {
             return status.iCloud.isOn ? noFolderButICloud : noFolder
         }
         if status.isOverdue {
-            let age = status.lastBackup.map { "The last backup of your catalog is from \(dateText($0))." }
+            let age = status.lastBackup.map { "The last backup of your catalog is from \(dateText($0, now: now))." }
                 ?? "Your catalog has not been backed up to the chosen folder yet."
             return status.failure.map { "\(age) \(advice(for: $0, status))" } ?? age
         }
@@ -112,9 +150,8 @@ enum CatalogBackupText {
 
     /// Said once for both places, because neither gets a backup of a damaged catalog.
     static func damaged(_ status: CatalogBackupStatus) -> String {
-        let newest = [status.lastBackup, status.iCloud.lastCopy].compactMap(\.self).max()
-        return "The catalog is damaged. Restore the newest backup before you go on, because it won't have what you add now."
-            + (newest.map { " chidori made it on \(dateText($0))." } ?? "")
+        "The catalog is damaged. Restore the newest backup before you go on, because it won't have what you add now."
+            + (status.newestBackup.map { " chidori made it on \(dateText($0))." } ?? "")
     }
 
     /// Why Finder doesn't show the newest backup, or may not, or nil if it does. In the past
@@ -144,7 +181,7 @@ enum CatalogBackupText {
     // MARK: - iCloud Drive
 
     static func lastICloudCopy(_ status: ICloudCopyStatus, now: Date) -> String {
-        guard let lastCopy = status.lastCopy.map(dateText) else {
+        guard let lastCopy = status.lastCopy.map({ rowText($0, now: now) }) else {
             return "None yet"
         }
         return switch status.upload {
@@ -170,11 +207,11 @@ enum CatalogBackupText {
         }
     }
 
-    private static func iCloudNotice(_ status: ICloudCopyStatus) -> String? {
+    private static func iCloudNotice(_ status: ICloudCopyStatus, now: Date?) -> String? {
         guard status.isOverdue else {
             return iCloudProblem(status)
         }
-        let age = status.lastUploaded.map { "The last copy of your catalog in iCloud is from \(dateText($0))." }
+        let age = status.lastUploaded.map { "The last copy of your catalog in iCloud is from \(dateText($0, now: now))." }
             ?? "No copy of your catalog has been uploaded to iCloud yet."
         return "\(age) \(iCloudProblem(status) ?? "Check in Finder whether iCloud Drive is up to date.")"
     }
@@ -197,7 +234,19 @@ enum CatalogBackupText {
         return "The catalog couldn't be copied to iCloud Drive. " + advice
     }
 
-    private static func dateText(_ date: Date) -> String {
+    // MARK: - Dates
+
+    static func dateText(_ date: Date) -> String {
         date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private static func dateText(_ date: Date, now: Date?) -> String {
+        now.flatMap { relativeDate(date, now: $0) } ?? dateText(date)
+    }
+
+    /// The same as a text of its own, which begins with a capital letter.
+    private static func rowText(_ date: Date, now: Date) -> String {
+        let text = dateText(date, now: now)
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 }

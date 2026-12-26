@@ -422,21 +422,25 @@ private struct FolderNotices: View {
     }
 }
 
-/// One message, with optional buttons that deal with it. The settings show a damaged catalog
-/// with it too.
+/// One message, with optional buttons that deal with it. The settings say with it too
+/// whether the catalog is backed up.
 struct LibraryMessage<Actions: View>: View {
     let kind: MessageKind
     let text: String
+    /// Without one, it is empty.
+    let tooltip: String
     let actions: Actions
 
     /// `@ViewBuilder` lets the caller list views in a closure, or none.
     init(
         _ kind: MessageKind,
         _ text: String,
+        tooltip: String = "",
         @ViewBuilder actions: () -> Actions = { EmptyView() }
     ) {
         self.kind = kind
         self.text = text
+        self.tooltip = tooltip
         self.actions = actions()
     }
 
@@ -453,6 +457,7 @@ struct LibraryMessage<Actions: View>: View {
                 Text(text)
                     .monospacedDigit()
                     .accessibilityLabel(kind.spoken(text))
+                    .help(tooltip)
                 HStack(spacing: 8) { actions }
             }
             .controlSize(.small)
