@@ -70,10 +70,10 @@ enum UndoText {
         }.joined()
         let leftOutText = switch (leftOut, result.undone.leftOutOtherCount) {
         case (0, _): ""
-        case (1, 0): " 1 photo or video was left out, because its file, label or keywords have changed since."
-        case (_, 0): " \(KeywordText.photos(leftOut)) were left out, because their files, labels or keywords have changed since."
-        case (1, _): " 1 file was left out, because it, its label or keywords have changed since."
-        default: " \(KeywordText.files(leftOut)) were left out, because they, their labels or keywords have changed since."
+        case (1, 0): " 1 photo or video was left out, because its file, label, rating or keywords have changed since."
+        case (_, 0): " \(KeywordText.photos(leftOut)) were left out, because their files, labels, ratings or keywords have changed since."
+        case (1, _): " 1 file was left out, because it, its label, rating or keywords have changed since."
+        default: " \(KeywordText.files(leftOut)) were left out, because they, their labels, ratings or keywords have changed since."
         }
         return done + renamed + leftOutText
     }
