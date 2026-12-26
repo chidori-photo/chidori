@@ -91,29 +91,48 @@ extension WindowTests {
         }
     }
 
-    @Test func selectingMoreMovesNothingBesideTheNumber() async throws {
+    /// In a wide window, on both sides of the width at which the toolbar gets shorter texts, and
+    /// in the narrowest place.
+    @Test(arguments: [1_140, 520, 519, HostedApp.narrowestPhotos])
+    func nothingInTheToolbarMovesWhenASelectionComesGrowsOrGoes(width: CGFloat) async throws {
         let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
         defer { browser.remove() }
         let model = browser.model
-        let app = await HostedApp(model, size: NSSize(width: 1_440, height: 700))
+        let app = await HostedApp(model)
         defer { app.close() }
-        let ids = browser.shown
-        let active = try #require(browser.ids(in: browser.day).first)
-        func place() throws -> NSRect {
-            let text = try #require(try app.controls(["AXStaticText", "AXImage", "AXGroup", "AXUnknown"], inside: "Photo toolbar")
-                .first { $0.key.hasSuffix(" is in subfolder Day") }).value
-            return text
-        }
-        var places: [NSRect] = []
-        for count in [2, 9, 10, 17] {
-            let others = ids.filter { $0 != active }.prefix(count - 1)
+        try await app.resizePhotos(to: width)
+        let day = try browser.ids(in: browser.day)
+        let inside = try #require(day.first)
+        let outside = try #require(browser.shown.first { !day.contains($0) })
+        /// The left edges of the place of the active photo and of all controls.
+        var edges: Set<[CGFloat]> = []
+        /// The right edge of the number, which has the label menu behind it.
+        var ends: Set<CGFloat> = []
+        // With 9, 10 and 17, the number gets wider.
+        for (count, active) in [
+            (1, inside), (2, inside), (1, inside), (2, inside), (9, inside), (10, inside), (17, inside),
+            (17, outside), (2, outside), (1, inside),
+        ] {
+            let others = browser.shown.filter { $0 != active }.prefix(count - 1)
             model.selection = MediaSelection(Set([active] + others), activeID: active)
             await waitUntil { model.selectedItem != nil }
             await app.settle()
-            #expect(try toolbarTexts(app).keys.contains("\(count) of 17 selected"))
-            places.append(try place())
+            let number = try toolbarTexts(app).first { $0.key.hasSuffix(" selected") }
+            #expect(number?.key == (count == 1 ? nil : "\(count) of 17 selected"))
+            if let number { ends.insert(number.value.maxX) }
+            if active == inside {
+                let place = try #require(try app.controls(
+                    ["AXStaticText", "AXImage", "AXGroup", "AXUnknown"], inside: "Photo toolbar"
+                ).first { $0.key.hasSuffix(" is in subfolder Day") }).value
+                if let number { #expect(place.maxX <= number.value.minX, "\(count) selected") }
+                // Without names, because that of the label menu says what it is for.
+                let controls = try app.controls(
+                    HostedApp.buttonRoles.union(["AXSlider", "AXCheckBox"]), inside: "Photo toolbar").values
+                edges.insert([place.minX] + controls.map(\.minX).sorted())
+            }
         }
-        #expect(Set(places.map(\.minX)).count == 1, "\(places)")
+        #expect(edges.count == 1, "\(edges)")
+        #expect(ends.count == 1, "\(ends)")
     }
 
     @Test func inTheNarrowestPlaceTheTooltipSaysOfHowMany() async throws {

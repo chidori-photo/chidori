@@ -196,7 +196,7 @@ Feature: Select several photos
       Then I read how many of all that I see are selected, such as "12 of 240 selected"
       And where there is no room for that, I read how many are selected, also in the narrowest window
       And its tooltip and VoiceOver say all of it
-      And no control of the toolbar moves, and neither does the name of the subfolder when I select more
+      And nothing else in the toolbar moves when I select several photos, more, or only one again
 
     @ui
     Scenario: VoiceOver
