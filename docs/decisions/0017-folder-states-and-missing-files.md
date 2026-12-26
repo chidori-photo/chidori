@@ -298,7 +298,7 @@ Tried on the recorded catalog 4 with SQLite 3.55, filled with labels, items that
 
 #### Tests
 
-`OnePhotoPerItemTests` has one test for each case above, for an index job, opening the folder and a scheduled rescan. `RandomLabelSafetyTests` moves, copies, rewrites and replaces photos at random, also while they are read, and checks one thing after every step: **each label is on exactly the content it was given to,** without exceptions.
+`OnePhotoPerItemTests` has one test for each case above, for an index job, opening the folder and a scheduled rescan. `RandomLabelSafetyTests` moves, copies, rewrites and replaces photos at random, also while they are read, and checks one thing after every step: **each label is on exactly the content it was given to,** without exceptions. It also interrupts checks at random, by making way, an outage or quitting, and goes on with them. Once no later check looks for a missing photo anymore, that photo may not be in the place of a [twin](#twins).
 
 #### Twins
 

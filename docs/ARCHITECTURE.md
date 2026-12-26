@@ -333,7 +333,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Indexer | The service that discovers folders and media items in place, builds and resumes the catalog index, and handles rescans and rename/move detection. |
 | Rescan | Re-checking a folder on open or a scheduled full rescan to pick up external changes. |
 | Check for changes | A scheduled rescan of all folders. The user starts it with the command of that name, or chidori does when it is due. It makes way for the user's work and then goes on. |
-| Reading what is left | Reading the photos that have no fingerprint yet, without looking at any folder, so that chidori can recognize them when they move. It starts by itself between checks, and otherwise behaves like one (decision [0017](decisions/0017-folder-states-and-missing-files.md#two-kinds-of-checks)). |
+| Reading what is left | Reading the photos that have no fingerprint yet, without looking at any folder, so that chidori can recognize them when they move. It starts by itself between checks, and every check and all other work goes first (decision [0017](decisions/0017-folder-states-and-missing-files.md#two-kinds-of-checks)). |
 | Quick content hash | File size plus SHA-256 over up to three 64 KiB samples (head, middle, tail; whole file if smaller), computed lazily and used only for unambiguous rename/move matching. Duplicates are distinct media items, never merged. |
 | ID snapshot | The immutable list of item IDs a grid or filmstrip renders from, so views handle 3.5M items without holding model objects. |
 | Operation plan | (v0.3) The pure description of moves and renames to perform, before anything touches disk. |
