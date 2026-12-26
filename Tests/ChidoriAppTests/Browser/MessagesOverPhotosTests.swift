@@ -33,12 +33,23 @@ private struct WindowKind: CustomTestStringConvertible {
     let testDescription: String
     let size: NSSize
     var showsPanel = false
+    /// Nil for those that this Mac shows.
+    var scrollBars: NSScroller.Style?
 
     static let all = [
         WindowKind(testDescription: "smallest", size: HostedApp.smallest),
         WindowKind(testDescription: "smallest with the right panel", size: HostedApp.smallest, showsPanel: true),
         WindowKind(testDescription: "large", size: NSSize(width: 1_440, height: 850), showsPanel: true),
     ]
+
+    /// Each of them on a Mac that hides scroll bars, and on one that always shows them.
+    static let allWithEitherScrollBars = all.flatMap { kind in PreferredScrollBars.all.map(kind.with) }
+
+    func with(_ scrollBars: NSScroller.Style) -> WindowKind {
+        WindowKind(
+            testDescription: testDescription + (scrollBars == .legacy ? ", permanent scroll bars" : ""),
+            size: size, showsPanel: showsPanel, scrollBars: scrollBars)
+    }
 }
 
 @MainActor
@@ -47,7 +58,7 @@ private extension HostedApp {
     static func open(_ kind: WindowKind = WindowKind.all[2], photos: Int = 200) async throws -> HostedApp {
         let model = PreviewFixtures.makeModel()
         model.showsRightPanel = kind.showsPanel
-        let app = await HostedApp(model, size: kind.size)
+        let app = await HostedApp(model, size: kind.size, scrollBars: kind.scrollBars)
         try await app.showPhotos(photos)
         return app
     }
@@ -169,7 +180,7 @@ private struct PhotosBefore {
         let uncovered = try app.uncoveredGridFrame()
         let activeIndex = app.model.selection.activeID.map { Int($0) - 10_000 - numbers.lowerBound }
         candidates = zip(photos, places)
-            .filter { uncovered.contains(NSPoint(x: $0.1.midX, y: $0.1.midY)) }
+            .filter { HostedApp.isHalf($0.1, in: uncovered) }
             .sorted { ($0.0 == activeIndex ? -1 : $0.0) < ($1.0 == activeIndex ? -1 : $1.0) }
             .map { (numbers.lowerBound + $0.0, $0.1.maxY) }
     }
@@ -222,7 +233,7 @@ private func withStoppedMotion(
 extension WindowTests {
     // MARK: - The photos stay
 
-    @Test(arguments: WindowKind.all, GridPlace.allCases)
+    @Test(arguments: WindowKind.allWithEitherScrollBars, GridPlace.allCases)
     fileprivate func noPhotoMovesWhenMessagesOrTheFilterRowComeAndGo(kind: WindowKind, place: GridPlace) async throws {
         let app = try await HostedApp.open(kind, photos: place == .fewPhotos ? 3 : 200)
         defer { app.close() }
@@ -322,7 +333,7 @@ extension WindowTests {
     }
 
     /// Whatever else happens after a message came or went, the photos are still in their place.
-    @Test(arguments: WindowKind.all, GridPlace.allCases.flatMap { [($0, true), ($0, false)] })
+    @Test(arguments: WindowKind.allWithEitherScrollBars, GridPlace.allCases.flatMap { [($0, true), ($0, false)] })
     fileprivate func aRefreshAndLoupeViewLeaveThePhotosWhereTheyAre(
         kind: WindowKind, step: (place: GridPlace, comes: Bool)
     ) async throws {
@@ -491,10 +502,10 @@ extension WindowTests {
 
     /// Whatever happens in whatever order, the photos in view stay, and the grid is never
     /// empty while it has photos.
-    @Test(arguments: 1...24 as ClosedRange<UInt64>)
-    func thePhotosStayThroughAnyOrderOfChanges(seed: UInt64) async throws {
+    @Test(arguments: 1...24 as ClosedRange<UInt64>, PreferredScrollBars.all)
+    func thePhotosStayThroughAnyOrderOfChanges(seed: UInt64, scrollBars: NSScroller.Style) async throws {
         var random = SplitMix64(seed: seed)
-        let kind = WindowKind.all[Int(seed) % WindowKind.all.count]
+        let kind = WindowKind.all[Int(seed) % WindowKind.all.count].with(scrollBars)
         var numbers = 100...(seed.isMultiple(of: 2) ? 103 : 300)
         let app = try await HostedApp.open(kind, photos: 1)
         defer { app.close() }
@@ -650,8 +661,9 @@ extension WindowTests {
 
     /// With smaller thumbnails, all photos fit, so the place that I scrolled to is gone for
     /// the time being. A message moves nothing there either.
-    @Test func noPhotoMovesForAMessageWhileAllPhotosFit() async throws {
-        let app = try await HostedApp.open(photos: 20)
+    @Test(arguments: PreferredScrollBars.all)
+    func noPhotoMovesForAMessageWhileAllPhotosFit(scrollBars: NSScroller.Style) async throws {
+        let app = try await HostedApp.open(WindowKind.all[2].with(scrollBars), photos: 20)
         defer { app.close() }
         try await app.scrollGrid(toEnd: true)
         try #require(try app.gridStart() < 0, "they don't all fit before")

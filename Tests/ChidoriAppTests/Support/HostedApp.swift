@@ -59,9 +59,13 @@ final class HostedApp {
     /// Shows the app again, with Reduce Motion on or off.
     private let show: (_ reducesMotion: Bool) -> Void
 
-    /// - Parameter size: The size of the window below its toolbar.
-    init(_ model: AppModel, size: NSSize = HostedApp.smallest) async {
+    /// - Parameters:
+    ///   - size: The size of the window below its toolbar.
+    ///   - scrollBars: Which ones macOS shows until the window is closed. Nil for those that
+    ///     this Mac shows.
+    init(_ model: AppModel, size: NSSize = HostedApp.smallest, scrollBars: NSScroller.Style? = nil) async {
         self.model = model
+        PreferredScrollBars.style = scrollBars
         // Messages are at their place at once, unless a test looks at how they get there.
         Motion.timeScale = (0, 0)
         window = PretendWindow(
@@ -95,6 +99,7 @@ final class HostedApp {
 
     func close() {
         window.close()
+        PreferredScrollBars.style = nil
     }
 
     /// Closes it as the user does. SwiftUI's own window then lets go of its views, which
@@ -510,13 +515,21 @@ final class HostedApp {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
+    /// Whether at least half of a cell can be seen. The grid counts from the
+    /// top and the window from the bottom, so a cell whose middle is exactly at the upper edge
+    /// is in view, and one whose middle is at the lower edge isn't.
+    static func isHalf(_ cell: NSRect, in uncovered: NSRect) -> Bool {
+        cell.midX >= uncovered.minX && cell.midX < uncovered.maxX
+            && cell.midY > uncovered.minY && cell.midY <= uncovered.maxY
+    }
+
     /// The photos that are at least half in view, and how far below the window's
     /// toolbar or the messages the first one is.
     func photosInView() throws -> (range: ClosedRange<Int>, distance: CGFloat) {
         let uncovered = try uncoveredGridFrame()
         let photos = try grid().indexPathsForVisibleItems().map(\.item).sorted().filter { index in
             let cell = try cellFrame(ofItem: index)
-            return uncovered.contains(NSPoint(x: cell.midX, y: cell.midY))
+            return Self.isHalf(cell, in: uncovered)
         }
         let first = try #require(photos.first)
         let last = try #require(photos.last)

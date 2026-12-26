@@ -228,6 +228,13 @@ Feature: The library window
         | end    |
 
     @ui
+    Scenario: A permanent scroll bar that appears with a message
+      Given macOS always shows scroll bars, as it does with some mice
+      And all photos of a folder fit into the window
+      When a message covers a part of them, and a scroll bar appears for that
+      Then every photo stays in its place on the screen
+
+    @ui
     Scenario: A message at the top of a folder
       Given I see the first row of photos
       When a message appears
