@@ -228,43 +228,14 @@ extension CatalogDatabase {
         ) else {
             throw CatalogError.rootFolderNotFound
         }
-        // Recompute scope coverage from the transaction's folder tree and
-        // reject any plan that does not match it exactly.
-        let folders = try fetchFolders(db)
-        try plan.validate(for: scope, rootID: rootID, folders: folders)
-
-        // `validate` has checked that every selected folder exists.
+        // This refuses a plan that doesn't fit the folders as they are in this transaction.
+        // Afterwards, every folder that the job names exists.
+        let changed = try plan.foldersAfterQueuing(
+            for: scope, rootID: rootID, folders: fetchFolders(db)
+        )
         let job = try insertIndexJob(db, rootID: rootID, scope: scope, isAutomatic: false)
-
-        for change in plan.changes {
-            guard let row = try Row.fetchOne(
-                db,
-                sql: "SELECT index_state FROM folders WHERE id = ? LIMIT 1",
-                arguments: [change.folderID]
-            ) else {
-                throw CatalogError.folderNotFound(change.folderID)
-            }
-            let currentRaw: String = row["index_state"]
-            guard let current = IndexState(rawValue: currentRaw) else {
-                throw CatalogError.invalidStoredData
-            }
-            guard current == change.from else {
-                throw CatalogError.indexStateConflict(
-                    folderID: change.folderID,
-                    expected: change.from,
-                    actual: current
-                )
-            }
-            // A new job tries every folder again, so an earlier failure goes.
-            try db.execute(
-                sql: "UPDATE folders SET index_state = ?, failure = NULL WHERE id = ?",
-                arguments: [change.to.rawValue, change.folderID]
-            )
-        }
-        // The job leaves out missing folders, but they are chosen too.
-        let chosen = try scope.folderIDsWithMissing(rootID: rootID, folders: folders)
-        for folder in folders where chosen.contains(folder.id) && !folder.isChosen {
-            try db.execute(sql: "UPDATE folders SET is_chosen = 1 WHERE id = ?", arguments: [folder.id])
+        for folder in changed {
+            try saveFolderIndexState(db, folder)
         }
         return job
     }

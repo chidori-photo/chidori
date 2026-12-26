@@ -23,33 +23,13 @@ extension FakeCatalog {
         guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
             throw CatalogError.rootFolderNotFound
         }
-        let folders = storedFolders.values.sorted { $0.id < $1.id }
-        try plan.validate(for: scope, rootID: root.id, folders: folders)
-
-        var updated = storedFolders
-        for change in plan.changes {
-            guard let current = updated[change.folderID] else {
-                throw CatalogError.folderNotFound(change.folderID)
-            }
-            guard current.indexState == change.from else {
-                throw CatalogError.indexStateConflict(
-                    folderID: change.folderID,
-                    expected: change.from,
-                    actual: current.indexState
-                )
-            }
-            var folder = current
-            try folder.transitionIndexState(to: change.to)
-            updated[change.folderID] = folder
-        }
-
-        for id in try scope.folderIDsWithMissing(rootID: root.id, folders: folders) {
-            updated[id]?.choose()
-        }
+        let changed = try plan.foldersAfterQueuing(for: scope, rootID: root.id, folders: folders())
 
         let job = IndexJob(id: nextJobID, rootID: root.id, scope: scope, status: .queued)
         nextJobID += 1
-        storedFolders = updated
+        for folder in changed {
+            storedFolders[folder.id] = folder
+        }
         jobs[job.id] = job
         return job
     }

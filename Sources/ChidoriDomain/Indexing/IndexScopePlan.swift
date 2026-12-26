@@ -80,4 +80,34 @@ public struct IndexScopePlan: Hashable, Sendable {
             }
         }
     }
+
+    /// Checks this plan like `validate(for:rootID:folders:)`, and returns the folders that
+    /// queuing a job with it changes.
+    ///
+    /// Those in the plan start `indexing`. A new job tries every folder again, so an earlier
+    /// failure goes. The job leaves out missing folders, but they are chosen like all others in
+    /// the scope.
+    public func foldersAfterQueuing(
+        for scope: IndexScope,
+        rootID: Int64,
+        folders: [Folder]
+    ) throws -> [Folder] {
+        try validate(for: scope, rootID: rootID, folders: folders)
+        let starting = Set(changes.map(\.folderID))
+        let chosen = try scope.folderIDsWithMissing(rootID: rootID, folders: folders)
+        // Every folder of the plan is in the scope too.
+        var changed: [Folder] = []
+        for var folder in folders where chosen.contains(folder.id) {
+            let starts = starting.contains(folder.id)
+            guard starts || !folder.isChosen else {
+                continue
+            }
+            if starts {
+                try folder.transitionIndexState(to: .indexing)
+            }
+            folder.choose()
+            changed.append(folder)
+        }
+        return changed
+    }
 }
