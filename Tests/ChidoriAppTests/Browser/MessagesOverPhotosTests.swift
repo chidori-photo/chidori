@@ -1,5 +1,7 @@
 // Scenarios: features/browsing/library-window.feature, "Messages and the filter row don't move the photos",
-// and "New photos don't move the ones at the start either" in features/browsing/folder-refresh.feature
+// with "A permanent scroll bar that appears with a message" and "Another width of the window below
+// messages", and "New photos don't move the ones at the start either" in
+// features/browsing/folder-refresh.feature
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -33,12 +35,23 @@ private struct WindowKind: CustomTestStringConvertible {
     let testDescription: String
     let size: NSSize
     var showsPanel = false
+    /// Nil for those that this Mac shows.
+    var scrollBars: NSScroller.Style?
 
     static let all = [
         WindowKind(testDescription: "smallest", size: HostedApp.smallest),
         WindowKind(testDescription: "smallest with the right panel", size: HostedApp.smallest, showsPanel: true),
         WindowKind(testDescription: "large", size: NSSize(width: 1_440, height: 850), showsPanel: true),
     ]
+
+    /// Each of them on a Mac that hides scroll bars, and on one that always shows them.
+    static let allWithEitherScrollBars = all.flatMap { kind in PreferredScrollBars.all.map(kind.with) }
+
+    func with(_ scrollBars: NSScroller.Style) -> WindowKind {
+        WindowKind(
+            testDescription: testDescription + (scrollBars == .legacy ? ", permanent scroll bars" : ""),
+            size: size, showsPanel: showsPanel, scrollBars: scrollBars)
+    }
 }
 
 @MainActor
@@ -47,7 +60,7 @@ private extension HostedApp {
     static func open(_ kind: WindowKind = WindowKind.all[2], photos: Int = 200) async throws -> HostedApp {
         let model = PreviewFixtures.makeModel()
         model.showsRightPanel = kind.showsPanel
-        let app = await HostedApp(model, size: kind.size)
+        let app = await HostedApp(model, size: kind.size, scrollBars: kind.scrollBars)
         try await app.showPhotos(photos)
         return app
     }
@@ -222,7 +235,7 @@ private func withStoppedMotion(
 extension WindowTests {
     // MARK: - The photos stay
 
-    @Test(arguments: WindowKind.all, GridPlace.allCases)
+    @Test(arguments: WindowKind.allWithEitherScrollBars, GridPlace.allCases)
     fileprivate func noPhotoMovesWhenMessagesOrTheFilterRowComeAndGo(kind: WindowKind, place: GridPlace) async throws {
         let app = try await HostedApp.open(kind, photos: place == .fewPhotos ? 3 : 200)
         defer { app.close() }
@@ -276,6 +289,36 @@ extension WindowTests {
         #expect(try app.places(of: photos) == before)
     }
 
+    /// The messages have fewer lines in a wider window. So they and the grid change in the same
+    /// layout, and what macOS scrolls for one of them isn't my scrolling.
+    @Test(arguments: [(GridPlace.middle, false), (.middle, true), (.end, false)], PreferredScrollBars.all)
+    fileprivate func aWiderWindowBelowMessagesAndBackEndsWhereItBegan(
+        step: (place: GridPlace, hasSmallerPhotos: Bool), scrollBars: NSScroller.Style
+    ) async throws {
+        let kind = WindowKind.all[1].with(scrollBars)
+        let app = try await HostedApp.open(kind)
+        defer { app.close() }
+        try await app.go(to: step.place)
+        BarChange.threeMessages.apply(to: app.model)
+        await app.settle()
+        let photos = try app.photosInArea()
+        let before = try app.places(of: photos)
+        let barsEnd = try app.barsEnd()
+        let side = app.model.thumbnailSize
+        if step.hasSmallerPhotos {
+            app.model.thumbnailSize = ThumbnailGridMetrics.minimumSide
+            await app.waitForChosenSize()
+            await app.settle()
+        }
+        await app.resize(to: NSSize(width: kind.size.width + 150, height: kind.size.height))
+        try #require(try app.barsEnd() > barsEnd, "they have fewer lines")
+        await app.resize(to: kind.size)
+        app.model.thumbnailSize = side
+        await app.waitForChosenSize()
+        await app.settle()
+        #expect(try app.places(of: photos) == before)
+    }
+
     /// Otherwise the photos would begin a little lower each time chidori opens: at the start,
     /// and where I scrolled to.
     @Test(arguments: [GridPlace.start, .middle])
@@ -322,7 +365,7 @@ extension WindowTests {
     }
 
     /// Whatever else happens after a message came or went, the photos are still in their place.
-    @Test(arguments: WindowKind.all, GridPlace.allCases.flatMap { [($0, true), ($0, false)] })
+    @Test(arguments: WindowKind.allWithEitherScrollBars, GridPlace.allCases.flatMap { [($0, true), ($0, false)] })
     fileprivate func aRefreshAndLoupeViewLeaveThePhotosWhereTheyAre(
         kind: WindowKind, step: (place: GridPlace, comes: Bool)
     ) async throws {
@@ -492,11 +535,13 @@ extension WindowTests {
     /// Whatever happens in whatever order, the photos in view stay, and the grid is never
     /// empty while it has photos.
     ///
-    /// The first six seeds have each kind of window with few photos and with many.
-    @Test(arguments: layoutSeeds(1...24, inMerge: 6))
+    /// The first twelve seeds have each kind of window with few and many photos, and with either
+    /// kind of scroll bars.
+    @Test(arguments: layoutSeeds(1...24, inMerge: 12))
     func thePhotosStayThroughAnyOrderOfChanges(seed: UInt64) async throws {
         var random = SplitMix64(seed: seed)
         let kind = WindowKind.all[Int(seed) % WindowKind.all.count]
+            .with((seed - 1) / 6 % 2 == 0 ? .overlay : .legacy)
         var numbers = 100...(seed.isMultiple(of: 2) ? 103 : 300)
         let app = try await HostedApp.open(kind, photos: 1)
         defer { app.close() }
@@ -652,8 +697,9 @@ extension WindowTests {
 
     /// With smaller thumbnails, all photos fit, so the place that I scrolled to is gone for
     /// the time being. A message moves nothing there either.
-    @Test func noPhotoMovesForAMessageWhileAllPhotosFit() async throws {
-        let app = try await HostedApp.open(photos: 20)
+    @Test(arguments: PreferredScrollBars.all)
+    func noPhotoMovesForAMessageWhileAllPhotosFit(scrollBars: NSScroller.Style) async throws {
+        let app = try await HostedApp.open(WindowKind.all[2].with(scrollBars), photos: 20)
         defer { app.close() }
         try await app.scrollGrid(toEnd: true)
         try #require(try app.gridStart() < 0, "they don't all fit before")
@@ -677,6 +723,38 @@ extension WindowTests {
         }
         try await app.showLoupeAndGoBack(from: photos)
         #expect(try app.places(of: photos) == before, "Loupe view and back")
+    }
+
+    /// A filter brings the grid back to its place, here without a scroll bar. Where I scroll
+    /// after that is my place, also when a message then needs one.
+    @Test(arguments: PreferredScrollBars.all)
+    func noPhotoMovesForAMessageAfterIScrolledFilteredPhotos(scrollBars: NSScroller.Style) async throws {
+        let app = try await HostedApp.open(WindowKind.all[0].with(scrollBars), photos: 16)
+        defer { app.close() }
+        app.model.thumbnailSize = ThumbnailGridMetrics.minimumSide
+        await app.waitForChosenSize()
+        // The space of the filter row stays above the photos until I scroll.
+        BarChange.filterRow.apply(to: app.model)
+        await app.settle()
+        try await app.scrollGrid(toEnd: false)
+        BarChange.nothing.apply(to: app.model)
+        await app.settle()
+        app.model.probeFilter { _, _ in Set(10_001...10_008) }
+        await app.model.filter(labels: [nil])
+        await app.settle()
+        let start = try app.gridStart()
+        try await app.scrollGrid(by: 300)
+        try #require(try app.gridStart() < start)
+        let photos = try app.photosInArea()
+        try #require(photos.count == 8)
+        let before = try app.places(of: photos)
+        let width = try app.gridClip().bounds.width
+        for change in [BarChange.oneMessage, .threeMessages] {
+            change.apply(to: app.model)
+            await app.settle()
+            #expect(try app.places(of: photos) == before, "\(change)")
+        }
+        try #require(try (app.gridClip().bounds.width < width) == (scrollBars == .legacy), "a scroll bar appeared")
     }
 
     /// Too few photos are left to stay where they were, so they begin below the bars. That is
