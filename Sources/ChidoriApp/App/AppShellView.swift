@@ -302,7 +302,7 @@ enum LibrarySummaryText {
         count == 1 ? "1 folder" : "\(count.formatted()) folders"
     }
 
-    private static func mediaText(_ count: Int) -> String {
+    static func mediaText(_ count: Int) -> String {
         count == 1 ? "1 photo or video" : "\(count.formatted()) photos and videos"
     }
 

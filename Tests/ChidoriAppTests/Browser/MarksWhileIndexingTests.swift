@@ -79,10 +79,11 @@ private final class SlowLibrary {
 
     static let names = ["20", "New", "Deep", "Other"]
 
-    /// What VoiceOver reads for these folders after their names.
+    /// What VoiceOver reads for these folders after their names and numbers.
     var words: [String] {
         Self.names.map { name in
-            String(cell(name)?.accessibilityLabel()?.dropFirst(name.count + 2) ?? "not in view")
+            let text = cell(name)?.accessibilityLabel()?.dropFirst(name.count + 2)
+            return text?.components(separatedBy: "photos and videos, ").last ?? "not in view"
         }
     }
 

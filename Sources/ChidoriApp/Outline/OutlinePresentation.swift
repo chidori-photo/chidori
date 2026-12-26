@@ -234,9 +234,12 @@ final class OutlineRowCellView: NSTableCellView {
         detailField.isHidden ? nil : detailField.stringValue
     }
 
+    var countText: String? { nil }
+
     /// - Parameter isLoading: Whether the row's children are being looked for.
     func configure(
         title: String,
+        count: OutlineCount? = nil,
         mark: OutlineMark? = nil,
         detail: OutlineDetail?,
         isLoading: Bool = false
@@ -536,6 +539,11 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
         restoreBindingSelectionIfNeeded()
     }
+
+    var spokenCount: (Int) -> String = { $0.formatted() }
+
+    /// Shows these numbers in the rows.
+    func setCounts(_ counts: [ID: Int]) {}
 
     /// Shows other marks than those of the nodes, for the few that change more often than
     /// the tree. Only looks at the rows in view, however many nodes there are.

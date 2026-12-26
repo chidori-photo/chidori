@@ -1,0 +1,268 @@
+// Scenarios: "The numbers are there when the library is", "The numbers follow what changes",
+// "The numbers grow while indexing runs", "Only the newest count is shown" and "Counting never
+// holds me up" in features/browsing/photo-counts.feature.
+import Foundation
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+/// Counts in the real catalog. A count can fail or wait for a gate, and then it has read the
+/// catalog already, so it doesn't know later changes.
+private final class PhotoCountProbe: PhotoCountCatalog, @unchecked Sendable {
+    private let base: any PhotoCountCatalog
+    private let lock = NSLock()
+    private var gate: AppTestGate?
+    private var fails = false
+    private var started = 0
+    private var ended = 0
+    private var onMainThread = false
+
+    init(_ base: any PhotoCountCatalog) { self.base = base }
+
+    var startedCount: Int { lock.withLock { started } }
+    var endedCount: Int { lock.withLock { ended } }
+    var wasOnMainThread: Bool { lock.withLock { onMainThread } }
+
+    func holdNextCount(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
+    func setFails(_ fails: Bool) { lock.withLock { self.fails = fails } }
+
+    private func start(isMainThread: Bool) -> (AppTestGate?, Bool) {
+        lock.withLock {
+            defer { gate = nil }
+            started += 1
+            onMainThread = onMainThread || isMainThread
+            return (gate, fails)
+        }
+    }
+
+    func photoCounts() async throws -> [PhotoCount] {
+        let (gate, fails) = start(isMainThread: pthread_main_np() != 0)
+        defer { lock.withLock { ended += 1 } }
+        let counts = try await base.photoCounts()
+        await gate?.wait()
+        if fails {
+            throw CatalogError.storageFailure
+        }
+        return counts
+    }
+}
+
+private func file(_ name: String, size: Int64 = 100) -> FileEntry {
+    FileEntry(name: name, kind: .regularFile, fileSize: size, modifiedAt: 1_000)
+}
+
+private func folder(_ name: String) -> FileEntry {
+    FileEntry(name: name, kind: .directory, fileSize: nil, modifiedAt: 1_000)
+}
+
+private let root = "/Volumes/Test/Library"
+
+/// A library with the folders Photos (3 photos), Other (1) and Empty.
+@MainActor
+private struct CountedLibrary {
+    let directory: URL
+    let fileSystem = FakeFileSystem([
+        root: [folder("Photos"), folder("Other"), folder("Empty")],
+        root + "/Photos": [file("a.jpg"), file("b.jpg", size: 200), file("c.jpg", size: 300)],
+        root + "/Other": [file("o.jpg", size: 400)],
+    ])
+    let decoder = HoldableDecoder()
+    let environment: AppEnvironment
+    let probe: PhotoCountProbe
+    let model: AppModel
+
+    init(isIndexed: Bool = true, folderListInterval: Duration = .seconds(3_600)) async throws {
+        directory = try makeTemporaryDirectory()
+        var environment = try makeTestEnvironment(
+            databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+            fileSystem: fileSystem, decoder: decoder)
+        try addLibraryRoot(to: environment)
+        if isIndexed {
+            _ = try environment.chooseIndexScope.execute(.everything)
+            _ = try await environment.indexer.runNextJob()
+        }
+        let probe = PhotoCountProbe(try #require(environment.catalogStore as? any PhotoCountCatalog))
+        environment.countPhotosInFolders = CountPhotosInFolders(catalog: probe)
+        self.probe = probe
+        self.environment = environment
+        model = AppModel(
+            openEnvironment: { [environment] in environment }, pollInterval: .milliseconds(5),
+            folderListInterval: folderListInterval, scheduledRescansEnabled: false)
+    }
+
+    /// The numbers by the names of the folders.
+    var numbers: [String: Int] {
+        Dictionary(uniqueKeysWithValues: model.folderRows.compactMap { row in
+            model.photoCounts[row.folder.id].map { (row.folder.displayName, $0) }
+        })
+    }
+
+    /// Opens the library, which begins the first count.
+    func start() async throws {
+        await model.start()
+        try #require(model.photoCountsReadAt != nil)
+    }
+
+    /// Waits until nothing is being counted.
+    func finishCounting() async {
+        while let count = model.photoCountTask { await count.value }
+    }
+
+    func id(_ name: String) throws -> Int64 {
+        try #require(model.folderRows.first { $0.folder.displayName == name }).folder.id
+    }
+
+    func remove() {
+        decoder.release()
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+private let allNumbers = ["Library": 4, "Photos": 3, "Other": 1, "Empty": 0]
+
+@MainActor
+@Test func theNumbersComeOnceTheLibraryIsThere() async throws {
+    let library = try await CountedLibrary()
+    defer { library.remove() }
+    let gate = AppTestGate()
+    library.probe.holdNextCount(with: gate)
+
+    try await library.start()
+    #expect(library.model.folderRows.count == 4)
+    #expect(library.numbers.isEmpty)
+    await waitUntil { library.probe.startedCount == 1 }
+    // Neither opening a folder nor a change waits for the count.
+    await library.model.selectFolder(try library.id("Photos"))
+    #expect(library.model.folderContents?.items.count == 3)
+    await library.model.setFolderLabel(.red, for: [try library.id("Other")])
+    #expect(library.model.folderList.known([try library.id("Other")]).first?.colorLabel == .red)
+    #expect(library.numbers.isEmpty)
+
+    gate.open()
+    await library.finishCounting()
+    #expect(library.numbers == allNumbers)
+    #expect(!library.probe.wasOnMainThread)
+}
+
+@MainActor
+@Test func nothingIsShownThatIsNotKnown() async throws {
+    let library = try await CountedLibrary(isIndexed: false)
+    defer { library.remove() }
+    try await library.start()
+    await library.finishCounting()
+    #expect(library.model.photoCounts.isEmpty)
+
+    await library.model.indexEverything()
+    await library.finishCounting()
+    #expect(library.numbers == allNumbers)
+
+    // After an error, the numbers may be wrong.
+    library.probe.setFails(true)
+    await library.model.refreshLibrary()
+    await library.finishCounting()
+    #expect(library.model.photoCounts.isEmpty)
+}
+
+@MainActor
+@Test func theNumbersFollowAMovedPhoto() async throws {
+    let library = try await CountedLibrary()
+    defer { library.remove() }
+    try await library.start()
+    await library.finishCounting()
+    #expect(library.numbers == allNumbers)
+
+    library.fileSystem.setListing([file("a.jpg"), file("b.jpg", size: 200)], at: root + "/Photos")
+    library.fileSystem.setListing([file("o.jpg", size: 400), file("c.jpg", size: 300)], at: root + "/Other")
+    await library.model.rescanIndexedFolders()
+    await library.finishCounting()
+    #expect(library.numbers == ["Library": 4, "Photos": 2, "Other": 2, "Empty": 0])
+}
+
+@MainActor
+@Test func theNumbersFollowWhatOpeningAFolderFinds() async throws {
+    let library = try await CountedLibrary()
+    defer { library.remove() }
+    try await library.start()
+    await library.finishCounting()
+    #expect(library.numbers == allNumbers)
+
+    library.fileSystem.setListing([file("a.jpg"), file("b.jpg", size: 200)], at: root + "/Photos")
+    await library.model.selectFolder(try library.id("Photos"))
+    await library.finishCounting()
+    #expect(library.numbers == ["Library": 3, "Photos": 2, "Other": 1, "Empty": 0])
+
+    // Another folder is open by the time a new photo is found.
+    library.fileSystem.setListing([file("o.jpg", size: 400), file("new.jpg", size: 500)], at: root + "/Other")
+    library.decoder.hold()
+    let other = try library.id("Other")
+    let opening = Task { await library.model.selectFolder(other) }
+    await waitUntil { library.model.isRescanning }
+    library.model.selectedFolderID = try library.id("Empty")
+    library.decoder.release()
+    await opening.value
+    await library.finishCounting()
+    #expect(library.numbers == ["Library": 4, "Photos": 2, "Other": 2, "Empty": 0])
+}
+
+@MainActor
+@Test func anOutdatedCountIsNotShown() async throws {
+    let library = try await CountedLibrary()
+    defer { library.remove() }
+    let gate = AppTestGate()
+    library.probe.holdNextCount(with: gate)
+    try await library.start()
+    await waitUntil { library.probe.startedCount == 1 }
+
+    library.fileSystem.setListing([file("a.jpg")], at: root + "/Photos")
+    await library.model.selectFolder(try library.id("Photos"))
+    let now = ["Library": 2, "Photos": 1, "Other": 1, "Empty": 0]
+    await library.finishCounting()
+    #expect(library.numbers == now)
+    // The first one ends last.
+    gate.open()
+    await waitUntil { library.probe.endedCount == library.probe.startedCount }
+    for _ in 0..<300 { await Task.yield() }
+    #expect(library.numbers == now)
+}
+
+/// Each poll asks for new numbers, 200 times a second here.
+@MainActor
+@Test func indexingDoesNotCountWithEveryPoll() async throws {
+    let library = try await CountedLibrary(isIndexed: false)
+    defer { library.remove() }
+    try await library.start()
+    await library.finishCounting()
+    let before = library.probe.startedCount
+
+    library.decoder.hold()
+    let job = Task { await library.model.indexEverything() }
+    await waitUntil { library.model.indexProgress != nil }
+    let polls = library.model.loadGeneration
+    await waitUntil { library.model.loadGeneration >= polls + 20 }
+    #expect(library.probe.startedCount == before)
+
+    library.decoder.release()
+    await job.value
+    await library.finishCounting()
+    #expect(library.numbers == allNumbers)
+}
+
+@MainActor
+@Test func theNumbersGrowWhileIndexingRuns() async throws {
+    let library = try await CountedLibrary(isIndexed: false, folderListInterval: .milliseconds(20))
+    defer { library.remove() }
+    let gate = AppTestGate()
+    defer { gate.open() }
+    library.fileSystem.setBeforeListing { path in
+        if path.hasSuffix("/Photos") { gate.blockUntilOpen() }
+    }
+    try await library.start()
+    let job = Task { await library.model.indexEverything() }
+    await waitUntil { library.numbers == ["Library": 1, "Other": 1, "Empty": 0] }
+    #expect(library.model.isIndexing)
+    gate.open()
+    await job.value
+    await library.finishCounting()
+    #expect(library.numbers == allNumbers)
+}

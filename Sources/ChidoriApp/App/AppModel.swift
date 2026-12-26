@@ -92,6 +92,8 @@ public final class AppModel {
     /// follows `folderList` and not `indexProgress`: a folder that is done would
     /// otherwise look as if it still waited, until the list is read again.
     var readingFolderIDs: [Int64] = []
+    /// How many photos and videos each folder has with all its subfolders, by its ID.
+    var photoCounts: [Int64: Int] = [:]
     /// The folder that the user chose last. It is the open one once its photos are there
     /// (`folderContents`, `openContents`).
     var selectedFolderID: Int64? {
@@ -437,6 +439,8 @@ public final class AppModel {
     @ObservationIgnored var loadGeneration = 0
     /// The newest load that has ended. Until it is `loadGeneration`, one is running.
     @ObservationIgnored var endedLoadGeneration = 0
+    @ObservationIgnored var photoCountTask: Task<Void, Never>?
+    @ObservationIgnored var photoCountsReadAt: ContinuousClock.Instant?
     /// What library loads were asked to refresh and haven't shown yet. If a newer
     /// load replaces one, it takes this over, so that no change is lost.
     @ObservationIgnored var pendingRefresh: BrowserRefresh = []

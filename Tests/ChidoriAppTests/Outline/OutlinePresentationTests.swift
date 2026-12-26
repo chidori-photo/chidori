@@ -319,7 +319,7 @@ private func symbolName(of mark: FolderMark) -> String? {
     let half = FolderMark.partlyIndexed.outlineMark
     cell.configure(title: "Photos", mark: half, detail: "Red label")
     #expect(cell.symbolName == "circle.lefthalf.filled")
-    #expect(cell.toolTip == "Partly indexed")
+    #expect(cell.toolTip == "Photos\nPartly indexed")
     #expect(cell.detailText == "Red label")
     #expect(cell.accessibilityLabel() == "Photos, Partly indexed, Red label")
 
@@ -331,17 +331,17 @@ private func symbolName(of mark: FolderMark) -> String? {
     cell.configure(title: "Trips", mark: FolderMark.indexing.outlineMark, detail: nil)
     #expect(cell.symbolName == "arrow.triangle.2.circlepath")
     #expect(!cell.subviews.contains { $0 is NSProgressIndicator }, "nothing in the tree moves")
-    #expect(cell.toolTip == "Indexing")
+    #expect(cell.toolTip == "Trips\nIndexing")
     #expect(cell.accessibilityLabel() == "Trips, Indexing")
 
     cell.configure(title: "Trips", mark: FolderMark.indexed.outlineMark, detail: nil)
     #expect(cell.symbolName == nil)
-    #expect(cell.toolTip == "Indexed")
+    #expect(cell.toolTip == "Trips\nIndexed")
     #expect(cell.accessibilityLabel() == "Trips, Indexed")
 
     cell.configure(title: "Trips", detail: nil)
     #expect(cell.symbolName == nil)
-    #expect(cell.toolTip == nil)
+    #expect(cell.toolTip == "Trips")
 }
 
 /// The pictures that a row shows: the folder before the name, and the mark after it if there
