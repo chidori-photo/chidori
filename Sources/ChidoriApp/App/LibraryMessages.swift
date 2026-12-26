@@ -165,6 +165,9 @@ struct LibraryMessages: View {
         }
         if let report = model.finishedIndexing {
             LibraryMessage(.done, LibrarySummaryText.finishedText(report)) {
+                if report.indexed?.leavesOthers == true {
+                    LibraryStatusButton(model: model, control: .start(.chooseFolders))
+                }
                 dismissButton("Dismiss Indexing Message") { model.dismissFinishedIndexing() }
             }
         }
@@ -530,7 +533,9 @@ private struct MessageLayout: Layout {
         jobID: 1,
         processedFolderCount: 40,
         indexedMediaCount: 52_400,
-        photoAndVideoCount: 52_310
+        indexed: IndexedFolders(
+            names: ["Travel"], hasSubfolders: true, leavesOthers: true,
+            folderCount: 40, photoAndVideoCount: 52_310)
     )
     return LibraryMessages(model: model, snapshot: model.currentSnapshot ?? PreviewFixtures.snapshot())
         .frame(width: 460)

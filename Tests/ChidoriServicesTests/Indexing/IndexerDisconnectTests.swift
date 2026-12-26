@@ -252,7 +252,8 @@ import ChidoriServices
         let report = try #require(try await indexer.runNextJob())
         #expect(report.processedFolderCount == 2)
         #expect(report.indexedMediaCount == 2)
-        #expect(store.foldersCallCount == 1)
+        // At the start, and at the end for the message. Not once more for each folder.
+        #expect(store.foldersCallCount == 2)
         #expect(fileSystem.listedPaths == [testCase.listed, testCase.listed + "/Child"])
         #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
         #expect(try catalog.database.activeIndexJob() == nil)

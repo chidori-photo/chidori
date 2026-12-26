@@ -45,6 +45,28 @@ public struct IndexedFolders: Equatable, Sendable {
     public init(
         of job: IndexJob, in folders: [Folder], countingPhotosWith countPhotos: ([Int64]) throws -> Int
     ) throws {
-        self.init(names: [], folderCount: 0, photoAndVideoCount: 0)
+        let covered = try job.coveredFolderIDs(in: folders)
+        // All of them may have gone missing. They are still what the user asked for.
+        let named = covered.isEmpty
+            ? try job.scope.folderIDsWithMissing(rootID: job.rootID, folders: folders) : covered
+        let topmost = folders
+            .filter { folder in named.contains(folder.id) && !(folder.parentID.map(named.contains) ?? false) }
+            .sorted { $0.path.isBeforeInTree($1.path) }
+        let present = folders.filter { !$0.isMissing }
+        let isWholeLibrary = present.allSatisfy { $0.indexState == .indexed }
+        let indexedIDs = present
+            .filter { $0.indexState == .indexed && (isWholeLibrary || covered.contains($0.id)) }
+            .map(\.id)
+        self.init(
+            names: topmost.map(\.displayName),
+            hasSubfolders: named.count > topmost.count,
+            hasUnreadable: present.contains { covered.contains($0.id) && $0.failure != nil },
+            isWholeLibrary: isWholeLibrary,
+            leavesOthers: present.contains { folder in
+                !covered.contains(folder.id) && folder.lastCheckedAt == nil && folder.failure == nil
+            },
+            folderCount: indexedIDs.count,
+            photoAndVideoCount: try countPhotos(indexedIDs)
+        )
     }
 }

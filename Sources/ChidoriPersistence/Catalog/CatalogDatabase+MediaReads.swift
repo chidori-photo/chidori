@@ -198,6 +198,23 @@ extension CatalogDatabase {
         return items
     }
 
+    public func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int {
+        do {
+            let folders = try Self.json(folderIDs)
+            return try dbQueue.read { db in
+                try Int.fetchOne(db, sql: Self.photoAndVideoCountSQL, arguments: [folders]) ?? 0
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// The index of the shuffles has all that is asked for, so no item is read itself.
+    static let photoAndVideoCountSQL = """
+        SELECT COUNT(*) FROM media_items INDEXED BY idx_media_items_shuffle
+        WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 0 AND kind <> 'unsupported'
+        """
+
     /// Reads every media item in a folder ordered by stable ID, validating
     /// stored metadata/name consistency instead of repairing corrupt rows.
     public func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {

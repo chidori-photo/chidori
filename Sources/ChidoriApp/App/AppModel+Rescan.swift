@@ -57,6 +57,7 @@ extension AppModel {
         }
         switch event {
         case .started(let isAutomatic):
+            isCheckAutomatic = isAutomatic
             if !isAutomatic {
                 hasDismissedOutage = false
                 rescanError = nil

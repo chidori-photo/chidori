@@ -139,7 +139,9 @@ public extension CatalogStore {
 
     /// Default for lightweight fakes and test stores. The real catalog has an index for it.
     func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int {
-        0
+        try folderIDs.reduce(0) { count, folderID in
+            try count + mediaItems(inFolder: folderID).count { !$0.isMissing && $0.kind != .unsupported }
+        }
     }
 
     /// Default for lightweight fakes and test stores; the real catalog stores

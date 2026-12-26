@@ -246,7 +246,11 @@ enum LibrarySummaryText {
         case .queued: return "Indexing queued"
         case .completed, nil: break
         }
-        if isRescanning || isCheckingFolders {
+        if isCheckingFolders {
+            return "Checking indexed folders for changes"
+        }
+        if isRescanning {
+            // Only the open folder, whose name is above this.
             return "Checking for changes"
         }
         return [mark?.text, includesSubfolders ? "With subfolders" : nil]
@@ -285,12 +289,41 @@ enum LibrarySummaryText {
             + "\(mediaText(progress.mediaCount)) so far"
     }
 
+    /// Names what an index job was about, and says if other folders are left.
     static func finishedText(_ report: IndexingReport) -> String {
-        let media = report.photoAndVideoCount == 0
+        guard let indexed = report.indexed else {
+            return "Indexing is done."
+        }
+        let folders = foldersText(indexed.folderCount)
+        let media = indexed.photoAndVideoCount == 0
             ? "without photos or videos"
-            : "with \(mediaText(report.photoAndVideoCount))"
-        let start = report.isResumed ? "Indexing is done. Since you resumed" : "Indexing is done"
-        return "\(start): \(foldersText(report.processedFolderCount)) \(media)."
+            : "with \(mediaText(indexed.photoAndVideoCount))"
+        if indexed.isWholeLibrary {
+            return "Your whole library is indexed: \(folders) \(media)."
+        }
+        let names = namesText(indexed)
+        let text = if indexed.folderCount == 0 {
+            "Indexing is done, but \(names) couldn't be read."
+        } else {
+            "\(names) \(indexed.names.count == 1 && !indexed.hasSubfolders ? "is" : "are") indexed"
+                + (indexed.hasUnreadable ? " as far as they could be read" : "")
+                // Three folders without subfolders would be counted twice.
+                + (names == folders ? ", \(media)." : ": \(folders) \(media).")
+        }
+        return indexed.leavesOthers ? "\(text) Other folders aren't indexed yet." : text
+    }
+
+    /// Two names at most, because the message has to stay short.
+    private static func namesText(_ indexed: IndexedFolders) -> String {
+        let names = indexed.names.map { "“\($0)”" }
+        return switch (names.count, indexed.hasSubfolders) {
+        case (1, false): names[0]
+        case (1, true): "\(names[0]) and its subfolders"
+        case (2, false): "\(names[0]) and \(names[1])"
+        case (2, true): "\(names[0]), \(names[1]) and their subfolders"
+        case (let count, false): foldersText(count)
+        case (let count, true): "\(foldersText(count)) and their subfolders"
+        }
     }
 
     /// `formatted()` groups digits the way this Mac's region does.

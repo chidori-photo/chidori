@@ -132,6 +132,12 @@ public struct IndexCoverage: Equatable, Sendable {
             && chosenIndexedFolderCount == chosenFolderCount
     }
 
+    /// Whether the user can choose folders that aren't indexed yet. Those that couldn't be
+    /// read don't count, because choosing them again doesn't help.
+    public var hasFoldersToChoose: Bool {
+        notIndexedFolderCount > failedFolders.count { $0.indexState == .notIndexed }
+    }
+
     /// Whether the user can check for changes: there is an indexed folder to
     /// rescan, or a missing one that may be back.
     public var canCheckForChanges: Bool {

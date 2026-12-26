@@ -50,8 +50,6 @@ struct LibraryStatus: Equatable {
         selection: LibraryIndexAction? = nil,
         check: FolderCheck? = nil
     ) {
-        let canStopRescan = check != nil
-        let isRescanning = isRescanning || canStopRescan
         let job = coverage.activeJob
         // Only one job can be active. An automatic one makes room for the user's.
         canStartIndexing = !isIndexing && volume != .unavailable && !coverage.hasUserJob
@@ -63,10 +61,10 @@ struct LibraryStatus: Equatable {
             // There is no progress in the first moment.
             let progressText = progress.map(LibrarySummaryText.progressText) ?? "Starting to index"
             // A check of all folders waits until the job is done.
-            text = canStopRescan
+            text = check != nil
                 ? "\(progressText). Checking for changes continues afterwards."
                 : progressText
-            controls = [.pause] + (canStopRescan ? [.stopRescan] : [])
+            controls = [.pause] + (check != nil ? [.stopRescan] : [])
             more = []
         } else if volume == .unavailable {
             text = switch job?.status {
@@ -88,7 +86,7 @@ struct LibraryStatus: Equatable {
             text = job.status == .running
                 ? "The last indexing run didn't finish. Resume continues it safely."
                 : coverageText
-            controls = [.resume, .abandon] + (canStopRescan ? [.stopRescan] : [])
+            controls = [.resume, .abandon] + (check != nil ? [.stopRescan] : [])
             // An automatic job makes room for the user's own. In the narrowest
             // window only the menu has space for starting one.
             let actions = LibraryIndexActions(coverage: coverage, selection: selection)
@@ -97,17 +95,20 @@ struct LibraryStatus: Equatable {
             let actions = LibraryIndexActions(coverage: coverage, selection: selection)
             // Opening a folder checks it too, so only the text changes. The
             // buttons stay in place while a folder-open rescan runs.
-            text = isRescanning ? "\(coverageText), checking for changes" : coverageText
-            if isRescanning, canStopRescan {
-                // A scheduled rescan makes room for indexing, so that stays the
-                // suggested next step.
-                controls = actions.primary == .checkForChanges
-                    ? [.stopRescan]
-                    : [.start(actions.primary), .stopRescan]
-            } else {
+            text = isRescanning || check != nil ? "\(coverageText), checking for changes" : coverageText
+            switch check {
+            case nil:
                 controls = [.start(actions.primary)]
+                more = actions.more
+            case .automatic:
+                // The user didn't start it, and it makes room for indexing. So the
+                // suggested next step stays.
+                controls = [.start(actions.primary), .stopRescan]
+                more = actions.more
+            case .user:
+                controls = [.stopRescan]
+                more = [actions.primary] + actions.more
             }
-            more = actions.more
         }
     }
 }
