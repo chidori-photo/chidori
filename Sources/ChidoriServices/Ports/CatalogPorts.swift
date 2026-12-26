@@ -30,6 +30,11 @@ public protocol CatalogStore: Sendable {
     func nameConflicts() throws -> [NameConflict]
     /// Returns media items in a folder ordered by stable catalog ID.
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
+    /// Returns how many photos and videos that aren't missing are directly in these folders.
+    func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int
+    /// Returns whether there is a photo or video that isn't missing in the folder's
+    /// subfolders, at any depth. It stops at the first one.
+    func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool
     /// Returns item IDs in a folder ordered by canonical path then ID.
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64]
     /// Returns item IDs in a folder ordered by the requested sort order.
@@ -124,18 +129,45 @@ public extension CatalogStore {
     /// Default for lightweight fakes and test stores. The real catalog reads all
     /// of it in one transaction.
     func indexCoverage() throws -> IndexCoverage? {
-        guard let root = try rootFolder() else {
+        let folders = try folders()
+        guard let root = folders.first(where: \.isRoot) else {
             return nil
         }
         return try IndexCoverage(
-            rootID: root.id,
+            root: root,
             folderCounts: folderIndexStateCounts(),
             activeJob: activeIndexJob(),
             failedFolders: failedFolders(),
             nameConflicts: nameConflicts(),
             hasMissingFolders: hasMissingFolders(),
-            chosenFolderCounts: chosenFolderIndexStateCounts()
+            chosenFolderCounts: chosenFolderIndexStateCounts(),
+            hasFoldersToChoose: folders.contains(where: \.isLeftToChoose)
         )
+    }
+
+    /// Default for lightweight fakes and test stores. The real catalog has an index for it.
+    func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int {
+        try folderIDs.reduce(0) { count, folderID in
+            try count + mediaItems(inFolder: folderID).count { !$0.isMissing && $0.kind != .unsupported }
+        }
+    }
+
+    /// Default for lightweight fakes and test stores. The real catalog has an index for it.
+    func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool {
+        let folders = try folders()
+        guard let path = folders.first(where: { $0.id == folderID })?.path else {
+            return false
+        }
+        return try photoAndVideoCount(inFolders: folders.filter { $0.path.isInside(path) }.map(\.id)) > 0
+    }
+
+    /// Whether there are photos in the subfolders of a folder that has none itself. Nil if it
+    /// was never read, because then its text only says that.
+    ///
+    /// The numbers in the folder tree would tell too, but not when the folder opens: they come
+    /// some time after the library, and after each change.
+    func photosInSubfolders(ofEmpty folder: Folder) throws -> Bool? {
+        folder.wasNeverFinished ? nil : try hasPhotosInSubfolders(of: folder.id)
     }
 
     /// Default for lightweight fakes and test stores; the real catalog stores

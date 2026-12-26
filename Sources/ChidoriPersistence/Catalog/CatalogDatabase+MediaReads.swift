@@ -198,6 +198,46 @@ extension CatalogDatabase {
         return items
     }
 
+    public func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool {
+        do {
+            return try dbQueue.read { db in
+                try Bool.fetchOne(db, sql: Self.photosInSubfoldersSQL, arguments: [folderID, true]) ?? false
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Goes through the folders one by one and stops at the first photo. It takes longest where
+    /// there are none, or only after many unsupported files, which are in the same index: up to
+    /// a quarter of a second for 40,000 folders with 3.5 million files.
+    static let photosInSubfoldersSQL = """
+        \(insideSQL)
+        SELECT EXISTS (
+            SELECT 1 FROM inside
+            CROSS JOIN media_items AS items INDEXED BY idx_media_items_shuffle
+                ON items.folder_id = inside.folder_id
+            WHERE inside.folder_id <> ?1 AND items.is_missing = 0 AND items.kind <> 'unsupported'
+        )
+        """
+
+    public func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int {
+        do {
+            let folders = try Self.json(folderIDs)
+            return try dbQueue.read { db in
+                try Int.fetchOne(db, sql: Self.photoAndVideoCountSQL, arguments: [folders]) ?? 0
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// The index of the shuffles has all that is asked for, so no item is read itself.
+    static let photoAndVideoCountSQL = """
+        SELECT COUNT(*) FROM media_items INDEXED BY idx_media_items_shuffle
+        WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 0 AND kind <> 'unsupported'
+        """
+
     /// Reads every media item in a folder ordered by stable ID, validating
     /// stored metadata/name consistency instead of repairing corrupt rows.
     public func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {

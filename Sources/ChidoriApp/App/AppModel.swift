@@ -47,6 +47,10 @@ public final class AppModel {
     /// Whether there is such a check, also while it has made way for something else and
     /// waits to go on.
     var isCheckingFolders: Bool { checkStatus != .idle }
+    /// Whether the last check started by itself.
+    var isCheckAutomatic = false
+    /// The check that is going on, or nil.
+    var folderCheck: FolderCheck? { isCheckingFolders ? (isCheckAutomatic ? .automatic : .user) : nil }
     /// Whether it is running now.
     var isScheduledRescanning: Bool { checkStatus == .running }
     /// Why indexing stopped or couldn't start. It stays until the user dismisses

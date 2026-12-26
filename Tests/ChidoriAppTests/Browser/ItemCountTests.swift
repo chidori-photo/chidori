@@ -17,7 +17,7 @@ private func contents(
         folder: try Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: state,
             lastCheckedAt: state == .indexed ? 1_000 : nil),
         snapshot: found.map { all.keeping(Set(all.itemIDs.prefix($0))) } ?? all, allItems: all,
-        filter: found == nil ? MediaFilter() : MediaFilter(labels: [.red]), loadedItems: LoadedMediaItems([]))
+        filter: found == nil ? MediaFilter() : MediaFilter(labels: [.red]), loadedItems: LoadedMediaItems([]), hasPhotosInSubfolders: false)
 }
 
 @MainActor

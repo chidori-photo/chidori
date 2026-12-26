@@ -28,7 +28,8 @@ enum LibraryWorkspaceLoader {
         case loaded(FolderContents?)
         /// The folder is new or may have changed, but its order comes from its
         /// ordering session, or from the request that opens it, and not from this load.
-        case inSession(Folder)
+        /// `hasPhotosInSubfolders` is nil if this load didn't look (`FolderContents`).
+        case inSession(Folder, hasPhotosInSubfolders: Bool?)
     }
 
     /// What a load found out about the folder saved at the end of the last
@@ -91,6 +92,19 @@ enum LibraryWorkspaceLoader {
         refreshing refresh: BrowserRefresh,
         restoring savedState: PersistedBrowserState? = nil
     ) async throws -> LoadedWorkspace {
+        /// The same as `GetFolderContentsPage` finds, for a folder that is open already.
+        /// An order with subfolders doesn't use it, and a folder that is still opening finds it
+        /// by itself. If the open one has photos, they may be gone by now.
+        func photosInSubfolders(of folder: Folder) throws -> Bool? {
+            let catalog = environment.catalogStore
+            guard previousContents?.folder.id == folder.id, let previousContents,
+                  !previousContents.snapshot.population.includesSubfolders,
+                  try previousContents.allItems.isEmpty
+                      || refresh.contains(.contents) && catalog.photoAndVideoCount(inFolders: [folder.id]) == 0 else {
+                return nil
+            }
+            return try catalog.photosInSubfolders(ofEmpty: folder)
+        }
         let snapshot = try await environment.getLibrarySnapshot.execute()
         guard snapshot.rootFolder != nil else {
             return LoadedWorkspace(
@@ -121,12 +135,15 @@ enum LibraryWorkspaceLoader {
                     guard let folder = try environment.catalogStore.folder(id: preferredSelection) else {
                         throw CatalogError.folderNotFound(preferredSelection)
                     }
+                    let hasPhotosInSubfolders = try photosInSubfolders(of: folder)
                     let isUnchanged = !refresh.contains(.contents) && folder == previousContents?.folder
+                        && [nil, previousContents?.hasPhotosInSubfolders].contains(hasPhotosInSubfolders)
                     return LoadedWorkspace(
                         snapshot: snapshot,
                         folderList: nil,
                         selection: preferredSelection,
-                        contents: isUnchanged ? .unchanged : .inSession(folder),
+                        contents: isUnchanged
+                            ? .unchanged : .inSession(folder, hasPhotosInSubfolders: hasPhotosInSubfolders),
                         browserError: nil
                     )
                 }
@@ -138,7 +155,8 @@ enum LibraryWorkspaceLoader {
                    let previousContents,
                    previousContents.folder == contents.folder,
                    previousContents.allItems.itemIDs.count
-                       == contents.snapshot.itemIDs.count {
+                       == contents.snapshot.itemIDs.count,
+                   [nil, previousContents.hasPhotosInSubfolders].contains(contents.hasPhotosInSubfolders) {
                     return LoadedWorkspace(
                         snapshot: snapshot,
                         folderList: nil,
@@ -191,6 +209,8 @@ enum LibraryWorkspaceLoader {
         } else if let previousContents, let selection,
                   previousContents.folder.id == selection,
                   previousContents.folder.indexState == .indexed,
+                  // Without photos, it says whether its subfolders have some.
+                  !previousContents.allItems.isEmpty,
                   let selectedFolder,
                   selectedFolder.indexState == .indexed,
                   selectedFolder.path.hasSameDisplaySpelling(as: previousContents.folder.path) {
@@ -216,7 +236,8 @@ enum LibraryWorkspaceLoader {
                 snapshot: snapshot,
                 folderList: folderList,
                 selection: selection,
-                contents: .inSession(selectedFolder),
+                contents: .inSession(
+                    selectedFolder, hasPhotosInSubfolders: try photosInSubfolders(of: selectedFolder)),
                 browserError: nil,
                 savedFolder: savedFolder
             )
