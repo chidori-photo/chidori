@@ -124,8 +124,8 @@ private struct OpenedLibrary {
         decoder.setOpen(true)
     }
 
-    /// Makes every later index job fail before it starts.
-    func refuseIndexJobs() throws {
+    /// Makes every later change of this kind fail, such as "INSERT ON index_jobs".
+    func refuse(_ change: String) throws {
         var database: OpaquePointer?
         let path = directoryURL.appendingPathComponent("Chidori/catalog.sqlite").path
         try #require(sqlite3_open(path, &database) == SQLITE_OK)
@@ -133,7 +133,7 @@ private struct OpenedLibrary {
         sqlite3_busy_timeout(database, 60_000)
         try #require(sqlite3_exec(
             database,
-            "CREATE TRIGGER test_failure BEFORE INSERT ON index_jobs BEGIN SELECT RAISE(ABORT, 'test'); END",
+            "CREATE TRIGGER test_failure BEFORE \(change) BEGIN SELECT RAISE(ABORT, 'test'); END",
             nil, nil, nil) == SQLITE_OK)
     }
 }
@@ -178,6 +178,26 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
     #expect(library.model.indexProgress == nil)
     #expect(library.model.finishedIndexing?.processedFolderCount == 1)
     #expect(library.model.finishedIndexing?.photoAndVideoCount == 1)
+}
+
+/// The NAS is there, so indexing can work although the check couldn't.
+@MainActor
+@Test func newFolderIsIndexedAlsoIfACheckFailed() async throws {
+    let library = try await OpenedLibrary()
+    defer { library.remove() }
+    let photos = try library.folder("Library/Photos")
+    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
+    _ = try writer.upsertFolder(
+        volumeID: photos.volumeID, parentID: photos.id,
+        path: try RelativePath("Library/Photos/New"), foundBy: .other
+    )
+    // The check can't save the fingerprint of the first photo.
+    try library.refuse("UPDATE OF quick_hash ON media_items")
+
+    #expect(await library.model.rescanIndexedFolders())
+    #expect(library.model.rescanError == .failed)
+    await waitUntil { library.state("Library/Photos/New") == .indexed && !library.model.isIndexing }
+    #expect(library.model.finishedIndexing?.processedFolderCount == 1)
 }
 
 @MainActor
@@ -315,7 +335,8 @@ extension WindowTests {
         func saysWhy() async -> Bool {
             await announcements.said(in: app).joined().contains(error)
         }
-        try library.refuseIndexJobs()
+        // Index jobs fail before they start.
+        try library.refuse("INSERT ON index_jobs")
 
         // Chidori notices the new folder.
         try await library.openPhotos()

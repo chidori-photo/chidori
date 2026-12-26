@@ -183,13 +183,28 @@ final class CheckPauses: @unchecked Sendable {
     }
 }
 
-/// What checks said, without `statusChanged` and `over`. A test can also act on an event, which
+/// What checks said, without `statusChanged`. A test can also act on an event, which
 /// the check waits for.
 final class CheckEvents: @unchecked Sendable {
     enum Kind: Equatable {
         case started(isAutomatic: Bool)
         case found(Set<Int64>)
+        case ended(End)
+        case over(End)
+    }
+
+    /// `ChangeChecks.End` without its errors, which can't be compared.
+    enum End {
         case gotThrough, stopped, lostVolume, failed
+
+        init(_ end: ChangeChecks.End) {
+            self = switch end {
+            case .gotThrough: .gotThrough
+            case .stopped: .stopped
+            case .lostVolume: .lostVolume
+            case .failed: .failed
+            }
+        }
     }
 
     private let lock = NSLock()
@@ -205,12 +220,10 @@ final class CheckEvents: @unchecked Sendable {
     func receive(_ event: ChangeChecks.Event) async {
         let kind: Kind? = switch event {
         case .started(let isAutomatic): .started(isAutomatic: isAutomatic)
-        case .statusChanged, .over: nil
+        case .statusChanged: nil
         case .found(let changes): .found(changes.itemFolderIDs)
-        case .ended(.gotThrough): .gotThrough
-        case .ended(.stopped): .stopped
-        case .ended(.lostVolume): .lostVolume
-        case .ended(.failed): .failed
+        case .ended(let end): .ended(End(end))
+        case .over(let end): .over(End(end))
         }
         let action = lock.withLock {
             if let kind {

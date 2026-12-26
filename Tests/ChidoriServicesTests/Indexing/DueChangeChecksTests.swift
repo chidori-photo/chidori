@@ -60,14 +60,17 @@ func aDueCheckStarts30SecondsAfterTheLaunchOrWithALookEvery5Minutes() async thro
     try await loop.pauses.waitForPause(1)
     #expect(loop.library.events.received.isEmpty)
     try await loop.look()
-    #expect(loop.library.events.received == [.started(isAutomatic: true), .gotThrough, .found([])])
+    let events: [CheckEvents.Kind] = [
+        .started(isAutomatic: true), .ended(.gotThrough), .found([]), .over(.gotThrough),
+    ]
+    #expect(loop.library.events.received == events)
     #expect(try loop.library.savedTime == startTime)
 
     try await loop.look()
-    #expect(loop.library.events.received.count == 3, "none is due")
+    #expect(loop.library.events.received == events, "none is due")
     loop.library.clock.advance(by: 24 * 60 * 60 * 1_000)
     try await loop.look()
-    #expect(loop.library.events.received.count == 6)
+    #expect(loop.library.events.received == events + events)
     #expect(loop.pauses.lengths == [.seconds(30)] + Array(repeating: .seconds(5 * 60), count: 3))
     await loop.close()
 }
@@ -136,7 +139,7 @@ func closingTheWindowEndsTheCheckThatIsRunning() async throws {
     // It ends although the NAS doesn't answer.
     await loop.close()
     #expect(loop.checks.status == .idle)
-    #expect(loop.library.events.received.contains(.stopped))
+    #expect(loop.library.events.received.last == .over(.stopped))
     #expect(loop.pauses.lengths == [.seconds(30), .seconds(5 * 60)])
     #expect(try loop.library.savedTime == nil)
     loop.library.files.release()

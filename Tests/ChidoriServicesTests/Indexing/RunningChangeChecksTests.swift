@@ -87,7 +87,9 @@ func aCheckTellsHowItWentAndIsOver(isAutomatic: Bool) async throws {
     #expect(check.checks.status == .idle)
     #expect(isGotThrough(await check.start(isAutomatic: isAutomatic).value))
     // That nothing changed is told too, because the NAS was just reached.
-    #expect(check.events.received == [.started(isAutomatic: isAutomatic), .gotThrough, .found([])])
+    #expect(check.events.received == [
+        .started(isAutomatic: isAutomatic), .ended(.gotThrough), .found([]), .over(.gotThrough),
+    ])
     #expect(check.checks.status == .idle)
     #expect(check.pauses.startedCount == 0)
 }
@@ -218,6 +220,24 @@ func theEndOfACheckIsNotTakenForTheEndOfTheNext() async throws {
 
     check.files.release()
     #expect(isGotThrough(await second.value))
+}
+
+/// Nothing of the first one is left then, so the next one neither waits for it nor is refused.
+@Test(.timeLimit(.minutes(1)))
+func aCheckCanStartAndEndWhileTheEndOfTheLastOneIsHandled() async throws {
+    let check = try await Check()
+    let ends = CheckEnds()
+    check.events.setAction { [checks = check.checks, events = check.events] event in
+        guard case .over = event else { return }
+        events.setAction(nil)
+        await ends.append(checks.run(ScheduledRescan(), isAutomatic: true))
+    }
+    #expect(isGotThrough(await check.start().value))
+    #expect(await ends.all.map(isGotThrough) == [true])
+    #expect(check.events.received == [false, true].flatMap { isAutomatic -> [CheckEvents.Kind] in
+        [.started(isAutomatic: isAutomatic), .ended(.gotThrough), .found([]), .over(.gotThrough)]
+    })
+    #expect(check.checks.status == .idle)
 }
 
 // MARK: - Making way
@@ -410,7 +430,9 @@ func whatACheckFoundIsToldAfterTheOpenedFolder(_ kind: ChangeChecks.Work) async 
     await work.end()
     check.pauses.endNext()
     #expect(isGotThrough(await running.value))
-    #expect(check.events.received == [.started(isAutomatic: false), found, .gotThrough, .found([])])
+    #expect(check.events.received == [
+        .started(isAutomatic: false), found, .ended(.gotThrough), .found([]), .over(.gotThrough),
+    ])
 }
 
 /// An earlier check was cut off before it compared a moved photo. The next one
@@ -479,7 +501,9 @@ private func aStoppedCheckTellsWhatItFoundAndNoneIsDueForADay(_ moment: Moment) 
     check.files.release()
     // It was reading `B`, so that may have changed too.
     let found = CheckEvents.Kind.found([try check.folderID("A"), try check.folderID("B")])
-    #expect(check.events.received == [.started(isAutomatic: false), .stopped, found])
+    #expect(check.events.received == [
+        .started(isAutomatic: false), .ended(.stopped), found, .over(.stopped),
+    ])
     #expect(check.files.readNames == ["a.jpg", "new.jpg", "b.jpg"])
     #expect(try library.savedTime == nil)
 
@@ -531,6 +555,10 @@ func aCheckThatIsStoppedWhenItIsNearlyOverIsStillGivenUp() async throws {
     await isEnding.wait()
     await check.checks.stop()
     #expect(isStopped(await running.value))
+    // What comes last knows it. The check reached its limit in `B`.
+    #expect(check.events.received == [
+        .started(isAutomatic: false), .ended(.gotThrough), .found([try check.folderID("B")]), .over(.stopped),
+    ])
     // Without Stop, the rest would be due now.
     #expect(await check.checks.dueCheck() == nil)
 
@@ -562,11 +590,19 @@ private func aCheckThatIQuitDuringEndsButIsNotGivenUp(_ moment: Moment) async th
     #expect(check.checks.status == .idle)
     #expect(try check.library.savedTime == nil)
     #expect(await check.checks.dueCheck()?.isOnlyForNewPhotos == false)
+    let events = check.events.received
+    #expect(events.last == .over(.stopped))
+    #expect(events.count { $0 == .over(.stopped) } == 1)
     // The folder stays as it was, and hashes that were made are kept.
     #expect(try check.library.folder("A").indexState == .indexed)
     #expect(try check.library.folder("B") == before)
     let items = try check.library.catalog.database.mediaItems(inFolder: check.folderID("A"))
     #expect(items.map { $0.contentFingerprint != nil } == [true])
+
+    #expect(isGotThrough(await check.start().value))
+    #expect(check.events.received.dropFirst(events.count) == [
+        .started(isAutomatic: false), .ended(.gotThrough), .found([]), .over(.gotThrough),
+    ])
 }
 
 /// The volume can also be gone completely, and not only stop answering.
@@ -579,7 +615,9 @@ func aCheckThatLosesTheVolumeWhileItWaitsEndsAndIsDueSoon(isMounted: Bool) async
     check.pauses.endNext()
     #expect(isLostVolume(await running.value))
     let found = CheckEvents.Kind.found([try check.folderID("A")])
-    #expect(check.events.received == [.started(isAutomatic: false), found, .lostVolume])
+    #expect(check.events.received == [
+        .started(isAutomatic: false), found, .ended(.lostVolume), .over(.lostVolume),
+    ])
     #expect(try check.library.savedTime == nil)
     #expect(await check.checks.dueCheck()?.isOnlyForNewPhotos == false)
 }
@@ -594,7 +632,7 @@ func aCheckThatFailsForAnotherReasonIsTriedAgainADayLater() async throws {
         return
     }
     #expect(error as? CatalogError == .storageFailure)
-    #expect(check.events.received == [.started(isAutomatic: false), .failed])
+    #expect(check.events.received == [.started(isAutomatic: false), .ended(.failed), .over(.failed)])
     #expect(try check.library.savedTime == nil)
     check.library.clock.advance(by: 24 * hour - 1)
     #expect(await check.checks.dueCheck() == nil)
@@ -624,8 +662,8 @@ func aCheckWithoutFFprobeSaysSoAtItsEnd() async throws {
     let found = check.events.received.compactMap { if case .found(let folderIDs) = $0 { folderIDs } else { nil } }
     // `B` too, because the check made way while it read that one.
     #expect(try found.reduce(into: []) { $0.formUnion($1) } == Set(["A", "B", "C"].map(check.folderID)))
-    #expect(check.events.received.last == .failed)
-    #expect(check.events.received.count { $0 == .failed } == 1)
+    #expect(check.events.received.suffix(2) == [.ended(.failed), .over(.failed)])
+    #expect(check.events.received.count { $0 == .ended(.failed) || $0 == .over(.failed) } == 2)
 
     #expect(try check.library.savedTime == CheckedLibrary.startTime + 2)
     check.library.clock.advance(by: 24 * hour - 1)
@@ -743,6 +781,14 @@ private final class TestFlag: @unchecked Sendable {
             try? await Task.sleep(for: .milliseconds(2))
             await Task.yield()
         }
+    }
+}
+
+private actor CheckEnds {
+    private(set) var all: [ChangeChecks.End?] = []
+
+    func append(_ end: ChangeChecks.End?) {
+        all.append(end)
     }
 }
 
