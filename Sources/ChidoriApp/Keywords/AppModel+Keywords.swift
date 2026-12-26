@@ -76,8 +76,13 @@ enum KeywordText {
     static let fieldName = "Add Keywords"
 
     /// The title of the menu item that goes to the field. A single photo goes without saying.
-    static func addTitle(for photoCount: Int) -> String {
-        photoCount > 1 ? "\(fieldName) to \(photoCount.formatted()) Photos…" : "\(fieldName)…"
+    ///
+    /// - Parameter photoCount: Nil if it isn't known.
+    static func addTitle(for photoCount: Int?) -> String {
+        guard let photoCount, photoCount > 1 else {
+            return "\(fieldName)…"
+        }
+        return "\(fieldName) to \(photoCount.formatted()) Photos…"
     }
 
     static let fieldHelp = "Separate keywords with commas. Italy > Rome puts Rome inside Italy."

@@ -31,7 +31,7 @@ struct MediaItemMenuItems: View {
             }
         }
         .off(because: model.whyLabelingIsOff)
-        if photos.keywordCount > 0 {
+        if photos.keywordCount != 0 {
             Button(KeywordText.addTitle(for: photos.keywordCount)) { model.goToKeywordField() }
                 .off(because: model.isLeavingFolder ? AppModel.folderIsOpening : nil)
         }

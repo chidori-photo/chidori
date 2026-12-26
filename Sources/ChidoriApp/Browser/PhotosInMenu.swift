@@ -13,8 +13,9 @@ final class PhotosInMenu {
     /// The photo that was clicked, whatever is active by the time of the choice. Nil while its
     /// details are loading.
     let clicked: MediaItem?
-    /// How many of them can get keywords, as far as the window knows. 0 if none can.
-    let keywordCount: Int
+    /// How many of them can get keywords, 0 if none can. Nil if that isn't known, because the
+    /// title must never have a wrong number.
+    let keywordCount: Int?
     /// The different labels that they have now, where nil stands for no label. Empty while
     /// that isn't known.
     private var labels: Set<Label?> = []
@@ -29,15 +30,16 @@ final class PhotosInMenu {
         self.clicked = clicked
         // More can get neither a label nor keywords. Choosing one says so.
         guard selection.count <= AppModel.labelLimit, let loaded = model.folderContents?.loadedItems else {
-            keywordCount = selection.count
+            keywordCount = nil
             return
         }
         let summary = loaded.summary(of: selection.itemIDs)
-        if model.showsRightPanel, let shown = model.shownKeywords, shown.entries != nil {
-            // The panel has asked the catalog, also about photos that aren't loaded.
+        if model.showsRightPanel, let shown = model.selectionKeywords, shown.entries != nil,
+           shown.itemIDs == selection.itemIDs {
+            // The panel has asked the catalog about the same photos, also those that aren't loaded.
             keywordCount = shown.canAdd ? shown.total : 0
         } else {
-            keywordCount = selection.count - summary.countWithoutKeywords
+            keywordCount = summary.isComplete ? selection.count - summary.countWithoutKeywords : nil
         }
         if summary.isComplete || summary.labels.count > 1 {
             labels = summary.labels
