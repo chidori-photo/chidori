@@ -147,7 +147,7 @@ private struct RescanLibrary {
             volumeID: root.volumeID,
             parentID: root.id,
             path: try RelativePath(relative),
-            indexState: .notIndexed
+            foundBy: .other
         )
     }
 
@@ -758,7 +758,7 @@ func anIndexJobThatStartsByItselfWaitsForTheCheck() async throws {
     let parent = try library.folder("Library/A")
     _ = try writer.upsertFolder(
         volumeID: parent.volumeID, parentID: parent.id,
-        path: try RelativePath("Library/A/New"), indexState: .notIndexed
+        path: try RelativePath("Library/A/New"), foundBy: .other
     )
     library.fileSystem.setListing(
         [rescanEntry("a.jpg"), FileEntry(name: "New", kind: .directory)], at: library.absolute("Library/A")

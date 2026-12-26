@@ -7,12 +7,13 @@ private func folder(
     path: String,
     state: IndexState = .notIndexed
 ) throws -> Folder {
-    Folder(
+    try Folder(
         id: id,
         volumeID: 1,
         parentID: parentID,
         path: try RelativePath(path),
-        indexState: state
+        indexState: state,
+        lastCheckedAt: state == .indexed ? 5 : nil
     )
 }
 
@@ -28,14 +29,14 @@ private func folder(
 @Test func folderTransitionAppliesLegalChangeAndRejectsIllegalChange() throws {
     var folder = try folder(id: 2, parentID: 1, path: "Library/2024")
     #expect(throws: CatalogError.invalidIndexTransition(from: .notIndexed, to: .indexed)) {
-        try folder.transitionIndexState(to: .indexed)
+        try folder.finishIndexing(at: 5)
     }
     #expect(folder.indexState == .notIndexed)
 
-    try folder.transitionIndexState(to: .indexing)
+    try folder.startIndexing()
     #expect(folder.indexState == .indexing)
 
-    try folder.transitionIndexState(to: .stale)
+    try folder.markStale()
     #expect(folder.indexState == .stale)
 }
 
@@ -189,23 +190,7 @@ private func folder(
     }
 }
 
-@Test func scopeRejectsMultipleRootsSelfParentAndNonRootRootID() throws {
-    let multipleRoots = [
-        try folder(id: 1, parentID: nil, path: "Library"),
-        try folder(id: 2, parentID: nil, path: "Other"),
-    ]
-    #expect(throws: CatalogError.invalidStoredData) {
-        _ = try IndexScope.everything.plan(rootID: 1, folders: multipleRoots)
-    }
-
-    let selfParent = [
-        try folder(id: 1, parentID: nil, path: "Library"),
-        try folder(id: 2, parentID: 2, path: "Library/A"),
-    ]
-    #expect(throws: CatalogError.invalidStoredData) {
-        _ = try IndexScope.everything.plan(rootID: 1, folders: selfParent)
-    }
-
+@Test func scopeRejectsNonRootRootID() throws {
     let nonRoot = [
         try folder(id: 1, parentID: nil, path: "Library"),
         try folder(id: 2, parentID: 1, path: "Library/A"),

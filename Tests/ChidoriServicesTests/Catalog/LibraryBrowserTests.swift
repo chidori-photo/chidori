@@ -13,28 +13,27 @@ private func addRoot(to catalog: CatalogDatabase, path: String = "Library") thro
 private func addFolder(
     to catalog: CatalogDatabase,
     parent: Folder,
-    path: String,
-    state: IndexState = .notIndexed
+    path: String
 ) throws -> Folder {
     try catalog.upsertFolder(
         volumeID: parent.volumeID,
         parentID: parent.id,
         path: try RelativePath(path),
-        indexState: state
+        foundBy: .other
     )
 }
 
 @Test func folderRowsAreOrderedParentFirstWithDepths() throws {
     let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
-    let zebras = try addFolder(to: catalog, parent: Folder(
+    let zebras = try addFolder(to: catalog, parent: try Folder(
         id: root.id,
         volumeID: root.volumeID,
         parentID: nil,
         path: root.path,
         indexState: root.indexState
     ), path: "Library/Zebras")
-    let photos = try addFolder(to: catalog, parent: Folder(
+    let photos = try addFolder(to: catalog, parent: try Folder(
         id: root.id,
         volumeID: root.volumeID,
         parentID: nil,
@@ -64,7 +63,7 @@ private func addFolder(
 
     let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
-    let folder = try addFolder(to: catalog, parent: Folder(
+    let folder = try addFolder(to: catalog, parent: try Folder(
         id: root.id,
         volumeID: root.volumeID,
         parentID: nil,

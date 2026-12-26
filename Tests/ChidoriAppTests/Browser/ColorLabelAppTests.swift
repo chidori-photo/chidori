@@ -15,13 +15,14 @@ import ChidoriServices
     #expect(ColorLabelText.labelText(for: nil) == "No label")
     #expect(ColorLabelText.labelText(for: .red) == "Red label")
 
-    let folder = Folder(
+    let folder = try Folder(
         id: 2,
         volumeID: 1,
         parentID: 1,
         path: try RelativePath("Library/Photos"),
         indexState: .indexed,
-        colorLabel: .green
+        colorLabel: .green,
+        lastCheckedAt: 5
     )
     let nodes = FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)]).nodes
     #expect(nodes.first?.accessibilityLabel == "Photos, Indexed, Green label")
@@ -35,8 +36,9 @@ import ChidoriServices
 /// The row of a folder in the tree.
 @MainActor
 private func folderRow(_ label: ChidoriDomain.Label?) throws -> OutlineRowCellView {
-    let folder = Folder(
-        id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed, colorLabel: label
+    let folder = try Folder(
+        id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed,
+        colorLabel: label, lastCheckedAt: 5
     )
     let tree = OutlineTreeController<Int64>()
     tree.setNodes(FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)]).nodes)

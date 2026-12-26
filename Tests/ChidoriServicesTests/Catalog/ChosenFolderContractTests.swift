@@ -22,12 +22,12 @@ private struct Library {
 
     /// Registers a folder as a listing of its parent does.
     @discardableResult
-    func find(_ path: String, in parentID: Int64? = nil, _ state: IndexState = .notIndexed) throws -> Int64 {
+    func find(_ path: String, in parentID: Int64? = nil, by finder: FolderFinder = .other) throws -> Int64 {
         try catalog.upsertFolder(
             volumeID: root.volumeID,
             parentID: parentID ?? root.id,
             path: try RelativePath(path),
-            indexState: state
+            foundBy: finder
         ).id
     }
 
@@ -102,7 +102,7 @@ func queuingAScopeChoosesTheFoldersInIt(kind: CatalogKind) throws {
     // Found by a rescan, and by a job.
     try library.find("Library/A/New", in: a)
     try library.find("Library/C/New C", in: c)
-    try library.find("Library/A/Found", in: a, .indexing)
+    try library.find("Library/A/Found", in: a, by: .indexJob)
     #expect(try library.chosen == ["A", "B", "Gone", "Inside", "New", "Found"])
 }
 
@@ -135,7 +135,7 @@ func missingFolderInsideAChosenOneIsIndexedOnceItIsBack(kind: CatalogKind, durin
     try library.queue(a)
     if duringTheJob {
         _ = try library.catalog.startNextIndexJob()
-        try library.find("Library/A/Gone", in: a, .indexing)
+        try library.find("Library/A/Gone", in: a, by: .indexJob)
         #expect(try library.names(.indexing) == ["A", "Gone"])
         return
     }

@@ -33,7 +33,8 @@ enum Motion {
     /// The animation of what appears by itself, or nil with Reduce Motion: SwiftUI then
     /// shows it at once.
     static var fadeIn: Animation? {
-        isReduced() ? nil : .timingCurve(easing, duration: appearance)
+        let duration = appearance * timeScale.arrival
+        return isReduced() || duration == 0 ? nil : .timingCurve(easing, duration: duration)
     }
 
     /// The animation of what comes or goes over the photos. With Reduce Motion, it is for a

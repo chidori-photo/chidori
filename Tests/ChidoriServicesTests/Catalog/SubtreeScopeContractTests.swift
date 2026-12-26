@@ -95,7 +95,7 @@ private func assertSubtreeScopeRollsBackMidWriteFailure(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/After"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     #expect(after.id == root.id + 1)
 

@@ -225,39 +225,28 @@ extension PreviewFixtures {
         _ = try database.markFolderIndexed(folderID: root.id, checkedAt: 1_700_000_000_000)
         _ = try database.completeActiveIndexJob()
 
-        let photos = try database.upsertFolder(
-            volumeID: root.volumeID,
-            parentID: root.id,
-            path: try RelativePath("Library/Photos"),
-            indexState: .indexed
-        )
-        _ = try database.upsertFolder(
-            volumeID: root.volumeID,
-            parentID: photos.id,
-            path: try RelativePath("Library/Photos/2024"),
-            indexState: .indexed
-        )
+        func addFolder(_ path: String, in parentID: Int64, foundBy finder: FolderFinder) throws -> Folder {
+            try database.upsertFolder(
+                volumeID: root.volumeID,
+                parentID: parentID,
+                path: try RelativePath(path),
+                foundBy: finder
+            )
+        }
+        func addIndexedFolder(_ path: String, in parentID: Int64) throws -> Folder {
+            let folder = try addFolder(path, in: parentID, foundBy: .indexJob)
+            return try database.markFolderIndexed(folderID: folder.id, checkedAt: 1_700_000_000_000)
+        }
+        let photos = try addIndexedFolder("Library/Photos", in: root.id)
+        _ = try addIndexedFolder("Library/Photos/2024", in: photos.id)
         _ = try database.setFolderColorLabel(folderID: photos.id, label: .red)
         if includePartialFolders {
-            let videos = try database.upsertFolder(
-                volumeID: root.volumeID,
-                parentID: root.id,
-                path: try RelativePath("Library/Videos"),
-                indexState: .stale
-            )
+            // Indexing it stopped halfway.
+            let videos = try addFolder("Library/Videos", in: root.id, foundBy: .indexJob)
+            _ = try database.markFolderStale(folderID: videos.id)
             _ = try database.setFolderColorLabel(folderID: videos.id, label: .purple)
-            _ = try database.upsertFolder(
-                volumeID: root.volumeID,
-                parentID: root.id,
-                path: try RelativePath("Library/Archive"),
-                indexState: .notIndexed
-            )
-            let oldTrips = try database.upsertFolder(
-                volumeID: root.volumeID,
-                parentID: root.id,
-                path: try RelativePath("Library/Old Trips"),
-                indexState: .indexed
-            )
+            _ = try addFolder("Library/Archive", in: root.id, foundBy: .other)
+            let oldTrips = try addIndexedFolder("Library/Old Trips", in: root.id)
             _ = try database.setFolderColorLabel(folderID: oldTrips.id, label: .green)
             _ = try database.markFolderMissing(folderID: oldTrips.id)
         }

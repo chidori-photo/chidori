@@ -15,7 +15,7 @@ extension PreviewFixtures {
                   let volumeStatus = snapshot.volumeStatus else {
                 throw PreviewFixtureError.missingFolder("Photos")
             }
-            let indexingFolder = Folder(
+            let indexingFolder = try Folder(
                 id: contents.folder.id,
                 volumeID: contents.folder.volumeID,
                 parentID: contents.folder.parentID,
@@ -120,7 +120,7 @@ extension PreviewFixtures {
                   let contents = model.folderContents else {
                 throw PreviewFixtureError.missingFolder("Library")
             }
-            let folder = Folder(
+            let folder = try Folder(
                 id: root.id,
                 volumeID: root.volumeID,
                 parentID: nil,
@@ -181,7 +181,7 @@ extension PreviewFixtures {
                 isMissing: Bool = false
             ) throws -> LibraryFolderRow {
                 LibraryFolderRow(
-                    folder: Folder(
+                    folder: try Folder(
                         id: id,
                         volumeID: 1,
                         parentID: parentID,
@@ -233,12 +233,12 @@ extension PreviewFixtures {
             if let failure, let contents = model.folderContents {
                 let folder = contents.folder
                 model.folderContents = OpenFolderContents(
-                    folder: Folder(
+                    folder: try Folder(
                         id: folder.id,
                         volumeID: folder.volumeID,
                         parentID: folder.parentID,
                         path: folder.path,
-                        indexState: folder.indexState,
+                        indexState: folder.indexState == .indexed ? .stale : folder.indexState,
                         failure: failure
                     ),
                     snapshot: contents.snapshot,
@@ -281,7 +281,7 @@ extension PreviewFixtures {
             guard let path = try? RelativePath(entry.0) else {
                 return nil
             }
-            return Folder(
+            return try? Folder(
                 id: Int64(index) + 100,
                 volumeID: 1,
                 parentID: 1,

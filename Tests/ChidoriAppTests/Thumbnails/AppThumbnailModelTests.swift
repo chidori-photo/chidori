@@ -533,7 +533,9 @@ private func catalogedPhoto(
     let before = try catalogedPhoto()
     let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
     model.setFolderContents(OpenFolderContents(
-        folder: Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed),
+        folder: try Folder(
+            id: 1, volumeID: 1, parentID: nil, path: RelativePath("Library"), indexState: .indexed, lastCheckedAt: 5
+        ),
         snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: [before.id]),
         loadedItems: LoadedMediaItems()
     ))
