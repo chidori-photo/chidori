@@ -278,7 +278,7 @@ struct AppLaunchFolderCheckTests {
 
         mount.setPath("/Volumes/Test")
         await model.refreshLibrary()
-        await model.selectFolder(browser.trip.id)
+        await waitUntil { model.recovery == nil }
         #expect(browser.fileSystem.listedPaths == [tripPath])
         #expect(try browser.showsNewPhoto)
     }

@@ -528,7 +528,8 @@ public final class AppModel {
     /// it can be older than `currentSnapshot`.
     @ObservationIgnored var folderListSnapshot: LibrarySnapshot?
     @ObservationIgnored var folderListReadAt = ContinuousClock.now
-    @ObservationIgnored var pendingFolderOpenRescanID: Int64?
+    /// The newest check of an opened folder that waits for the one that runs.
+    @ObservationIgnored var pendingOpenedFolderCheck: OpenedFolderCheck?
     /// Waits a moment before a check that made way looks whether it can go on.
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
     /// Waits after each count of the photos (`updatePhotoCounts`).

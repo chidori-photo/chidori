@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8), and checks [without ffprobe](#without-ffprobe) (section 4).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8), and checks [without ffprobe](#without-ffprobe) (section 4). Amended 2026-12-26: what is checked [after an outage](#after-an-outage) (section 4).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -94,7 +94,11 @@ Matching covers the whole library instead of one folder. It runs at the start of
 
 **Taking turns.** Opening a folder or starting an index job doesn't wait for a scheduled rescan to finish: the rescan gives way between folders, and while hashing between files. The user can stop it at the same points. What it already hashed is kept.
 
-**The folder shown at launch** is checked like one that the user opens, once it is there with the restored selection. The launch doesn't wait for this. There is one difference: if the volume isn't there, the check is left out, and no folder becomes `stale`. It isn't made up for when the volume is back: opening the folder or the next scheduled rescan does that ([#632](https://github.com/chidori-photo/chidori/issues/632)).
+**The folder shown at launch** is checked like one that the user opens, once it is there with the restored selection. The launch doesn't wait for this. There is one difference: if the volume isn't there, the check is left out, and no folder becomes `stale`. It is made up for once the NAS is back ([below](#after-an-outage)).
+
+<a id="after-an-outage"></a>**After an outage,** the open folder is checked by itself if it couldn't be when it was opened ([#113](https://github.com/chidori-photo/chidori/issues/113)). chidori repeats the connection check every 30 seconds, or at once when macOS reports the volume, until it passes. So this also works after a stall, when the volume stayed mounted. Only the open folder is checked, because others are when they are opened. If listing it says that the NAS is gone although the check passes, it is tried once more and not again. This check starts by itself, so [the rule about messages](#outage-message) holds for it too.
+
+**Opening a `stale` folder** checks it like an indexed one, unless an index job recorded why it couldn't be read. The window shows that reason, and every opening would only fail again with another message. Scheduled rescans and Retry Failed Folders try it again. While a job is paused, opening a `stale` folder doesn't check it either, because it may be waiting for that job, and finding out takes reading all folders.
 
 A rescan that gave way continues by itself, whether it was scheduled or started with Check for Changes. Only finishing, reaching the hashing limit, Stop Checking, quitting or losing the volume ends it.
 
@@ -126,7 +130,7 @@ While the window is open, chidori looks 30 seconds after launch and then every 5
 
 - **Stop Checking** means "not now": nothing starts by itself for a day, not even for new photos. That also holds if a check for new photos was stopped. The user can still choose Check for Changes, and then the rules above apply again.
 - **A rescan that fails for another reason,** such as a full disk, also waits a day. Trying again soon would only repeat the message. A missing ffprobe is no such reason ([below](#without-ffprobe)).
-- **A message about an outage** stays until the user dismisses it, or until a check or index job gets through. While the NAS keeps disconnecting, checks that start by themselves neither bring it back nor announce it again. One that the user starts always answers.
+- <a id="outage-message"></a>**A message about an outage** stays until the user dismisses it, or until a check or index job gets through. While the NAS keeps disconnecting, checks that start by themselves neither bring it back nor announce it again. One that the user starts always answers.
 - **How the last rescan ended is kept in memory only.** Reopening chidori therefore tries a stopped or failed rescan again if the saved time makes it due. After quitting before a group that needs several passes is done, or before its photos were matched, the rest waits until the day is over. Saving it would need a change of the catalog for a wait of at most a day.
 
 #### Without ffprobe

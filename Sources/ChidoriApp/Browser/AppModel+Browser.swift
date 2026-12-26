@@ -115,7 +115,7 @@ extension AppModel {
         // At launch, this may be the first folder that could be read.
         await finishLaunch(using: environment)
         if checkedSelectionGeneration != selectionGeneration,
-           let folder = folderContents?.folder, folder.indexState == .indexed {
+           let folder = folderContents?.folder, canCheckWhenOpened(folder) {
             checkedSelectionGeneration = selectionGeneration
             await rescanFolderOnOpen(folder.id, using: environment)
         }

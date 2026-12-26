@@ -13,10 +13,17 @@ struct OutageLosses {
     /// Thumbnails that were given the benefit of the doubt. A photo that always takes too
     /// long would otherwise be asked for again without end.
     var triedAgain: Set<Int64> = []
+    /// The folder that couldn't be checked when it was opened.
+    var folderID: Int64?
+    /// The folder that was checked again although the last connection check hadn't failed. If
+    /// that ends in the same way, only the user can tell what is wrong.
+    var folderTriedAgain: Int64?
+    /// Whether that folder is being checked now.
+    var isCheckingFolder = false
     /// The wait for the next connection check. Canceling it makes that one start now.
     var pause: Task<Void, Never>?
 
-    var isEmpty: Bool { unexplained.isEmpty && thumbnails.isEmpty }
+    var isEmpty: Bool { unexplained.isEmpty && thumbnails.isEmpty && folderID == nil }
 
     /// The thumbnails belong to the open folder, so another one starts anew.
     mutating func forgetThumbnails() {
@@ -44,6 +51,13 @@ extension AppModel {
         default:
             return
         }
+        recover()
+    }
+
+    /// Remembers that the folder the user opened couldn't be checked, because the NAS was away.
+    /// The newest one counts, because only the open folder is checked by itself.
+    func noteUncheckedFolder(_ folderID: Int64) {
+        outage.folderID = folderID
         recover()
     }
 
@@ -80,7 +94,13 @@ extension AppModel {
         var failed = outage.unexplained
         outage.unexplained = [:]
         outage.pause = nil
-        guard await environment.indexer.isConnected() else {
+        let isConnected = await environment.indexer.isConnected()
+        if isConnected, volumeAvailability == .unavailable {
+            // It is back without a report of macOS.
+            await lookAtVolume()
+        }
+        // While a refresh runs, the window can still show the volume as gone. Its end is news.
+        guard isConnected, volumeAvailability != .unavailable else {
             outage.thumbnails.formUnion(failed.keys)
             outage.triedAgain.subtract(failed.keys)
             outage.isAway = true
@@ -90,16 +110,13 @@ extension AppModel {
             outage.pause = Task { [pauseBetweenConnectionChecks] in try? await pauseBetweenConnectionChecks() }
             return true
         }
-        if volumeAvailability == .unavailable {
-            // It is back without a report of macOS.
-            await lookAtVolume()
-        }
         if outage.isAway {
             // All that failed since the last check did so during the outage, or as it ended.
             outage.thumbnails.formUnion(failed.keys)
             outage.thumbnails.formUnion(outage.unexplained.keys)
             failed = [:]
             outage.unexplained = [:]
+            outage.folderTriedAgain = nil
             outage.isAway = false
         }
         let doubtful = Set(failed.filter(\.value).keys)
@@ -109,6 +126,17 @@ extension AppModel {
         // Only a view that shows such a photo asks for it again, now or once it is scrolled there.
         for itemID in again where thumbnailStates[itemID] == .unavailable {
             thumbnailStates.removeValue(forKey: itemID)
+        }
+        // After the thumbnails, because the check can take a while.
+        if let folderID = outage.folderID {
+            outage.folderID = nil
+            // Does nothing if the user has left it.
+            if folderID != outage.folderTriedAgain {
+                outage.folderTriedAgain = folderID
+                outage.isCheckingFolder = true
+                await rescanFolderOnOpen(folderID, isAutomatic: true, using: environment)
+                outage.isCheckingFolder = false
+            }
         }
         return true
     }
