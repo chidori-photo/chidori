@@ -50,34 +50,15 @@ private extension HostedApp {
         guard let button = try button(name) else {
             return nil
         }
-        let menu: NSMenu?
         switch way {
         case .mouse:
             let frame = window.convertFromScreen(try #require(button.value(forKey: "accessibilityFrame") as? NSRect))
-            let event = try #require(NSEvent.mouseEvent(
-                with: .rightMouseDown, location: NSPoint(x: frame.midX, y: frame.midY), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: 1))
-            // As AppKit does: the view under the pointer, or else the next one around it.
-            let views = sequence(first: window.contentView?.superview?.hitTest(event.locationInWindow)) { $0?.superview }
-            menu = views.lazy.prefix { $0 != nil }.compactMap { $0?.menu(for: event) }.first
+            return try menu(onRightClickAt: NSPoint(x: frame.midX, y: frame.midY))
         case .voiceOver:
-            menu = try menuOpened { _ = button.perform(#selector(NSAccessibilityProtocol.accessibilityPerformShowMenu)) }
+            return try menu {
+                _ = button.perform(#selector(NSAccessibilityProtocol.accessibilityPerformShowMenu))
+            }
         }
-        menu?.update()
-        return menu
-    }
-
-    /// Catches the menu that macOS is about to open. An open one would hold up the main thread
-    /// until somebody closes it.
-    private func menuOpened(by action: () -> Void) throws -> NSMenu? {
-        let method = try #require(class_getClassMethod(NSMenu.self, #selector(NSMenu.popUpContextMenu(_:with:for:))))
-        var opened: NSMenu?
-        let catcher: @convention(block) (AnyObject, NSMenu, NSEvent, NSView) -> Void = { _, menu, _, _ in opened = menu }
-        let original = method_setImplementation(method, imp_implementationWithBlock(catcher))
-        defer { method_setImplementation(method, original) }
-        action()
-        return opened
     }
 
     func menuTitles(at name: String) throws -> [String] {
@@ -86,13 +67,6 @@ private extension HostedApp {
 
     func choose(_ title: String, at name: String) throws {
         try choose(title, in: try #require(try contextMenu(at: name), "\(name)"))
-    }
-
-    /// Also of a menu that has been open for a while.
-    func choose(_ title: String, in menu: NSMenu) throws {
-        let index = menu.indexOfItem(withTitle: title)
-        try #require(index >= 0, "\(title) in \(menu.items.map(\.title))")
-        menu.performActionForItem(at: index)
     }
 }
 

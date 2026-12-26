@@ -29,6 +29,41 @@ Feature: Media item browser actions
     And nothing in it is about the list of keywords
 
   @ui
+  Scenario Outline: The context menu of a photo or video
+    When I right-click a photo or video in <place>
+    Then I can choose Reveal in Finder, and for a video also Open in External Player
+    And it is the active one. If others are selected with it, they stay selected, or else it alone is
+
+    Examples:
+      | place         |
+      | the grid      |
+      | the filmstrip |
+
+  @ui
+  Scenario: A right-click beside the photos
+    Given several photos are selected
+    When I right-click the space between photos in the grid or the filmstrip
+    Then no menu opens, and my selection stays
+
+  @ui
+  Scenario: The folder is refreshed while a context menu is open
+    Given the context menu of a video is open in the grid, the filmstrip or Loupe view
+    When a check for changes finds other photos, and another one becomes active
+    And I choose Reveal in Finder or Open in External Player
+    Then it is done for the video that I right-clicked
+
+  @ui
+  Scenario: The context menu of a photo whose details are still loading
+    When I right-click it in the grid, the filmstrip or Loupe view
+    Then the menu has the same items, but none can be chosen
+
+  @ui
+  Scenario: The context menu of the large photo without the mouse
+    Given a photo or a video is shown large
+    When I press the key for context menus, such as Control-Return
+    Then its context menu opens
+
+  @ui
   Scenario: The app performs item actions using the system performer
     Given an open folder with a selected photo and a selected video
     When the user invokes Reveal in Finder or Open in External Player

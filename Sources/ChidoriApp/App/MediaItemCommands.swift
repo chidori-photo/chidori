@@ -41,13 +41,13 @@ struct PhotoMenuItems: View {
         // Also while the details of the photo are on their way.
         .disabled(!model.canLabelSelectedItem)
         Divider()
-        Button("Reveal in Finder") {
+        Button(MediaItemBrowserAction.revealInFinder.title) {
             Task { await model.performMediaItemAction(.revealInFinder) }
         }
         .keyboardShortcut(MediaItemCommands.shortcuts[.revealInFinder])
         .disabled(!model.canPerformMediaItemAction(.revealInFinder))
 
-        Button("Open in External Player") {
+        Button(MediaItemBrowserAction.openVideoExternally.title) {
             Task { await model.performMediaItemAction(.openVideoExternally) }
         }
         .keyboardShortcut(MediaItemCommands.shortcuts[.openVideoExternally])
