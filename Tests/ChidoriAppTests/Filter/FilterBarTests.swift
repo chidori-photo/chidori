@@ -201,7 +201,7 @@ extension WindowTests {
         try #require(stop != nil)
         #expect(app.window.firstResponder === stop)
         try await app.pressBackslash()
-        #expect(app.window.firstResponder === (try photos()))
+        app.expectKeyboard(in: try photos())
     }
 
     /// Also in Loupe view and with the bar hidden.
@@ -410,7 +410,7 @@ extension WindowTests {
         await app.model.waitForFilter()
         await app.settle()
         #expect(app.numbers.count == 200)
-        #expect(app.window.firstResponder === (try app.grid()), "the keys work again")
+        app.expectKeyboard(in: try app.grid(), "The keys work again.")
     }
 
     @Test func aFilterInAPartlyIndexedFolderSaysThatPhotosMayBeLacking() async throws {

@@ -16,11 +16,15 @@ private let balanced = ShuffledBrowser.balanced
 extension ShuffledBrowser {
     /// Starts something that needs a new order, and returns once that is complete, but
     /// its first page isn't read yet. The returned function lets it go on and waits for it.
+    ///
+    /// - Parameter others: Reads that were held up before and go on as soon as this one is
+    ///   held up. Only for those that this action replaces, so that nobody waits for them.
     fileprivate func startUntilComplete(
-        _ action: @escaping @MainActor (AppModel) async -> Void
+        lettingGo others: [ReadGate] = [], _ action: @escaping @MainActor (AppModel) async -> Void
     ) async throws -> @MainActor () async -> Void {
         let gate = ReadGate()
-        pages.afterNextItemsRead { gate.pass() }
+        readGates.append(gate)
+        pages.afterNextItemsRead { gate.pass(insteadOf: others) }
         let model = model
         let task = Task { await action(model) }
         await waitUntil { gate.didEnter }
@@ -146,8 +150,10 @@ struct GivenUpSessionTests {
     ) async throws -> @MainActor () async -> Void {
         let finishReshuffle = try await browser.startUntilComplete { await $0.reshuffleCurrentFolder() }
         let finishOther = try await browser.startUntilComplete { await $0.selectFolder(browser.other.id) }
-        let opening = try await browser.startHeld { await $0.selectFolder(browser.trip.id) }
+        // Opening Other has replaced it, so nothing depends on when it ends. Three reads that
+        // wait would be too many (`BlockedPoolThreads`).
         await finishReshuffle()
+        let opening = try await browser.startHeld { await $0.selectFolder(browser.trip.id) }
         await finishOther()
         return {
             await browser.model.cancelOrder()
@@ -338,7 +344,9 @@ struct GivenUpSessionTests {
         browser.catalog.hold(refreshes: true)
         let refresh = Task { await model.refreshLibrary() }
         await waitUntil { browser.catalog.isHolding }
-        let finishSorting = try await browser.startUntilComplete { await $0.setFolderSortOrder(.filename) }
+        let finishSorting = try await browser.startUntilComplete(lettingGo: browser.readGates) {
+            await $0.setFolderSortOrder(.filename)
+        }
         browser.catalog.release()
         await refresh.value
         await model.orderRefreshTask?.value

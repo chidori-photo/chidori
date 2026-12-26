@@ -63,7 +63,7 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 
 ## Few tests at once
 
-`just test` and `just red-first` run at most four tests at once. Some tests hold up a read by blocking its thread, at most three each so far, and Swift's shared pool has only one thread per CPU core (18 on the maintainer's Mac). When all of them were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the run with a message before the last one is taken. Hosted CI runs one test at a time (`--no-parallel`).
+`just test` and `just red-first` run at most four tests at once. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the run with a message before the last one is taken. Hosted CI runs one test at a time (`--no-parallel`).
 
 ## A home folder for each run
 

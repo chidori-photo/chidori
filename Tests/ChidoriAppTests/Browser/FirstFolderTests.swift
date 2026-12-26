@@ -295,10 +295,10 @@ struct FirstFolderTests {
         browser.pages.afterNextItemIDsRead { gates.cancel.pass() }
         let canceling = Task.immediate { await model.cancelOrder() }
         await waitUntil { gates.cancel.didEnter }
-        browser.pages.afterNextItemIDsRead { gates.refresh.pass() }
+        // Canceling goes on only when the refresh reads the folder.
+        browser.pages.afterNextItemIDsRead { gates.refresh.pass(insteadOf: [gates.cancel]) }
         let refreshing = Task.immediate { await model.refreshLibrary() }
         await waitUntil { gates.refresh.didEnter }
-        gates.cancel.release()
         await canceling.value
         #expect(model.selectedFolderID == browser.trip.id)
         #expect(model.isRestoringBrowserState)
@@ -335,10 +335,10 @@ struct FirstFolderTests {
             canceling = Task.immediate { await model.cancelOrder() }
         }
         await waitUntil { gates.back.didEnter }
-        browser.pages.afterNextItemIDsRead { gates.refresh.pass() }
+        // The others go on only when the refresh reads the folder.
+        browser.pages.afterNextItemIDsRead { gates.refresh.pass(insteadOf: [gates.choice, gates.back]) }
         let refreshing = Task.immediate { await model.refreshLibrary() }
         await waitUntil { gates.refresh.didEnter }
-        [gates.choice, gates.back].forEach { $0.release() }
         await canceling?.value
         await choosing.value
         await launch.value

@@ -148,6 +148,9 @@ final class ShuffledBrowser {
     let directory: URL
     let fileSystem: FakeFileSystem
     let lateGate = AppTestGate()
+    /// `remove` opens them. Otherwise a test that fails while it holds up reads would take
+    /// their threads from the tests after it.
+    var readGates: [ReadGate] = []
     let mount = MutableMountResolver("/Volumes/Test")
     let sortStore: FolderSortPreferenceStore
     /// Its first seed is 500.
@@ -354,6 +357,7 @@ final class ShuffledBrowser {
     func remove() {
         catalog.release()
         lateGate.open()
+        readGates.forEach { $0.release() }
         try? FileManager.default.removeItem(at: directory)
     }
 }
