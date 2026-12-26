@@ -13,8 +13,8 @@ private let inSubfolders = "The photos are in the subfolders."
 private let nothingHere = "No photos or videos in this folder."
 
 private func folder(_ name: String) -> FileEntry { FileEntry(name: name, kind: .directory) }
-private func file(_ name: String) -> FileEntry {
-    FileEntry(name: name, kind: .regularFile, fileSize: 100, modifiedAt: 1_000)
+private func file(_ name: String, size: Int64 = 100) -> FileEntry {
+    FileEntry(name: name, kind: .regularFile, fileSize: size, modifiedAt: 1_000)
 }
 
 /// Deep has a photo two folders down, Docs only a text file in Sub, and Plain nothing. Photos
@@ -29,24 +29,32 @@ private struct EmptyFolders {
         library + "/Deep/Sub/Rome": [file("a.jpg")],
         library + "/Docs": [folder("Sub")],
         library + "/Docs/Sub": [file("notes.txt")],
-        library + "/Photos": [folder("Sub"), file("p.jpg")],
+        library + "/Photos": [folder("Sub"), file("p.jpg", size: 200)],
         library + "/Photos/Sub": [file("s.jpg")],
         library + "/Plain": [],
     ])
     let environment: AppEnvironment
     let model: AppModel
+    /// What the window reads goes through this one.
+    let probe: BrowserReadProbe
 
     init(order: FolderSortOrder = .filename, showsSubfolders: Bool = false) async throws {
         directory = try makeTemporaryDirectory()
-        let environment = try makeTestEnvironment(
+        let base = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"), fileSystem: fileSystem)
+        try addLibraryRoot(to: base)
+        let probe = BrowserReadProbe(base: base.catalogStore)
+        self.probe = probe
+        // `var` makes a copy that can be changed.
+        var environment = base
+        environment.catalogStore = probe
+        environment.getFolderContentsPage = GetFolderContentsPage(store: probe)
         self.environment = environment
-        try addLibraryRoot(to: environment)
         _ = try environment.chooseIndexScope.execute(.everything)
         _ = try await environment.indexer.runNextJob()
         model = AppModel(
-            openEnvironment: { environment }, pollInterval: .milliseconds(5), folderListInterval: .zero,
-            scheduledRescansEnabled: false,
+            openEnvironment: { [environment] in environment }, pollInterval: .milliseconds(5),
+            folderListInterval: .zero, scheduledRescansEnabled: false,
             sortPreferenceStore: .ephemeral(initial: order, showsSubfolders: showsSubfolders))
         await model.start()
     }
@@ -55,9 +63,17 @@ private struct EmptyFolders {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    func id(_ path: String) throws -> Int64 {
+        try #require(try probe.base.folders().first { $0.path.displayPath == "Library/" + path }).id
+    }
+
     func open(_ path: String) async throws {
-        let folder = try environment.catalogStore.folders().first { $0.path.displayPath == "Library/" + path }
-        await model.selectFolder(try #require(folder).id)
+        await model.selectFolder(try id(path))
+    }
+
+    /// The text of the open folder.
+    var text: String? {
+        model.openContents.map { EmptyFolder($0, in: model).text }
     }
 
     /// Adds the folder New with a photo inside this one. The user gave up indexing it, so
@@ -68,7 +84,7 @@ private struct EmptyFolders {
         let listing = fileSystem.listing(at: "\(library)/\(path)")
         fileSystem.setListing(listing + [folder("New")], at: "\(library)/\(path)")
         fileSystem.setListing([file("n.jpg")], at: "\(library)/\(path)/New")
-        let writer = try #require(environment.catalogStore as? any CatalogWriter)
+        let writer = try #require(probe.base as? any CatalogWriter)
         let new = try writer.upsertFolder(
             volumeID: parent.volumeID, parentID: parent.id,
             path: try RelativePath("Library/\(path)/New"), indexState: .notIndexed)
@@ -92,6 +108,110 @@ private extension HostedApp {
         let buttons = try controls(["AXButton"], in: [area]).keys.filter(names.contains)
         return (texts.first, buttons.sorted())
     }
+}
+
+/// The refresh began while the folder was opening, so that it knew only the folder from before.
+/// It ends when the new one is open already.
+@MainActor
+@Test(arguments: [FolderSortOrder.filename, .random], [BrowserRefresh.folderList, .everything])
+func aRefreshFromBeforeAFolderOpenedKeepsItsText(order: FolderSortOrder, refresh: BrowserRefresh) async throws {
+    let folders = try await EmptyFolders(order: order)
+    defer { folders.remove() }
+    let model = folders.model
+    try await folders.open("Photos")
+    let loaded = try await LibraryWorkspaceLoader.load(
+        using: folders.environment, preferredSelection: try folders.id("Deep"),
+        previousFolderList: model.folderList, folderListSnapshot: model.folderListSnapshot,
+        postponingFolderList: false, previousContents: model.folderContents, plainOrder: nil,
+        refreshing: refresh)
+    try await folders.open("Deep")
+    #expect(folders.text == inSubfolders)
+    guard case .inSession(let folder, let hasPhotosInSubfolders) = loaded.contents else {
+        Issue.record("The refresh didn't leave the photos to the request that opens the folder.")
+        return
+    }
+    await model.showFolderInSession(folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
+    #expect(folders.text == inSubfolders)
+}
+
+/// Its only photo moved, and only the refresh can say where the photos are now.
+@MainActor
+@Test(arguments: [FolderSortOrder.filename, .random])
+func aFolderThatLosesItsPhotosSaysWhereTheOthersAre(order: FolderSortOrder) async throws {
+    let folders = try await EmptyFolders(order: order)
+    defer { folders.remove() }
+    try await folders.open("Photos")
+    #expect(folders.model.openContents?.snapshot.count == 1)
+    folders.fileSystem.setListing([folder("Sub")], at: library + "/Photos")
+    folders.fileSystem.setListing([file("s.jpg"), file("p.jpg", size: 200)], at: library + "/Photos/Sub")
+    let writer = try #require(folders.probe.base as? any CatalogWriter)
+    let photo = try #require(try folders.probe.base.mediaItems(inFolder: folders.id("Photos")).first)
+    _ = try writer.applyRenameMoveAdoptions(markingMissingIDs: [photo.id], adoptions: [
+        RenameMoveAdoption(item: try MediaItem(
+            id: photo.id, volumeID: photo.volumeID, folderID: folders.id("Photos/Sub"), kind: photo.kind,
+            path: try RelativePath("Library/Photos/Sub/p.jpg"), metadata: photo.metadata, fileSize: photo.fileSize,
+            modifiedAt: photo.modifiedAt, dateAdded: photo.dateAdded, contentFingerprint: nil)),
+    ])
+    let environment = folders.environment
+    await folders.model.loadLibrary(using: environment, refreshing: .contents)
+    await waitUntil { folders.model.openContents?.snapshot.isEmpty == true }
+    #expect(folders.text == inSubfolders)
+}
+
+/// The answer for the folder on its own must not be shown for the folder with its subfolders.
+@MainActor
+@Test func withSubfoldersShownThePhotosAreNeverInThem() async throws {
+    let folders = try await EmptyFolders()
+    defer { folders.remove() }
+    try await folders.open("Deep")
+    let contents = try #require(folders.model.openContents)
+    #expect(EmptyFolder(contents, in: folders.model).text == inSubfolders)
+    let all = OpenFolderContents(
+        folder: contents.folder,
+        snapshot: try MediaIDSnapshot(
+            population: Population(folderID: contents.folder.id, includesSubfolders: true), itemIDs: []),
+        loadedItems: contents.loadedItems, hasPhotosInSubfolders: true)
+    #expect(EmptyFolder(all, in: folders.model).text
+        == "No photos or videos in this folder or its indexed subfolders.")
+}
+
+/// A job that waits for Resume may wait forever.
+@MainActor
+@Test func aPausedJobIsNotSaidToBeIndexing() async throws {
+    let folders = try await EmptyFolders()
+    defer { folders.remove() }
+    for name in ["Plain", "Docs"] {
+        try await folders.addUnindexed(in: name)
+    }
+    _ = try folders.environment.chooseIndexScope.execute(
+        .folders([folders.id("Plain/New"), folders.id("Docs/New")]))
+    await folders.model.refreshLibrary()
+    #expect(folders.model.libraryStatus?.controls.first == .resume)
+    try await folders.open("Plain")
+    #expect(folders.text == "\(nothingHere) Its subfolders aren't indexed yet.")
+    try await folders.open("Docs")
+    #expect(folders.text == "\(nothingHere) Some of its subfolders aren't indexed yet.")
+}
+
+/// In a large library, that can take a moment.
+@MainActor
+@Test(arguments: [FolderSortOrder.filename, .random])
+func photosAreLookedForInSubfoldersOnlyIfTheTextNeedsIt(order: FolderSortOrder) async throws {
+    let folders = try await EmptyFolders(order: order)
+    defer { folders.remove() }
+    try await folders.open("Photos")
+    folders.probe.resetSearches()
+    await folders.model.refreshLibrary()
+    #expect(folders.probe.searchedFolderIDs == [])
+    // Its text says only that it isn't indexed.
+    try await folders.addUnindexed(in: "Plain")
+    try await folders.open("Plain/New")
+    await folders.model.refreshLibrary()
+    #expect(folders.text == "No items indexed yet.")
+    #expect(folders.probe.searchedFolderIDs == [])
+
+    try await folders.open("Deep")
+    #expect(try folders.probe.searchedFolderIDs == [folders.id("Deep")])
 }
 
 extension WindowTests {

@@ -270,6 +270,7 @@ Feature: Photos in subfolders
       Given an indexed folder without photos, whose subfolders a job is indexing
       When I open it
       Then I read that its subfolders are still being indexed, without a button
+      But while the job is paused, I read that its subfolders aren't indexed yet
 
     @ui
     Scenario Outline: There are no photos
@@ -297,7 +298,14 @@ Feature: Photos in subfolders
     Scenario: The text is right from the first moment
       When I open a folder without photos
       Then the photos from before stay until I read where its photos are, and that text doesn't change
+      And it doesn't change either when a refresh ends that began before the folder opened
       And VoiceOver reads it
+
+    @ui
+    Scenario: The photos of the open folder move into a subfolder
+      Given the open folder has photos of its own
+      When a refresh finds that all of them are in one of its subfolders now
+      Then I read that the photos are in the subfolders
 
     @ui
     Scenario: The text follows what happens in the subfolders

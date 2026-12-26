@@ -24,6 +24,11 @@ enum EmptyFolder: Equatable {
         }
     }
 
+    @MainActor
+    init(_ contents: OpenFolderContents, in model: AppModel) {
+        self.init(contents, marks: model.folderList.marks)
+    }
+
     /// Whether Index Folder would find more, and nothing does it already.
     var hasMoreToIndex: Bool {
         switch self {
@@ -66,7 +71,7 @@ struct EmptyFolderText: View {
     @State private var wasPressedWithKey = false
 
     var body: some View {
-        let empty = EmptyFolder(contents, marks: model.folderList.marks)
+        let empty = EmptyFolder(contents, in: model)
         VStack(spacing: 12) {
             Text(empty.text)
             if empty == .photosInSubfolders {
