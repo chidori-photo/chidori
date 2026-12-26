@@ -272,6 +272,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Media item | One indexed regular non-junk file: a photo, video or unsupported file. |
 | Selection | The selected photos and videos of the open view, by ID. The grid and the filmstrip share it. |
 | Active photo | The one selected photo or video that Loupe view, the details and everything else about a single photo use. There is one whenever something is selected. |
+| New photos above | Photos and videos that a refresh found before the ones in view of the grid since it opened or was at its start. A button over the grid says how many. |
 | Photo / still | A supported still image (JPEG, PNG, GIF, WebP, PSD, HEIC/HEIF) that can produce a thumbnail. |
 | Video | A supported video container (MKV observed; MP4, M4V, MOV, WebM recognized) shown with a thumbnail and opened in an external player such as IINA. |
 | Unsupported file | A regular non-junk file that is not a supported photo or video (for example RAW or an unknown container); shown as a generic tile with no thumbnail. |

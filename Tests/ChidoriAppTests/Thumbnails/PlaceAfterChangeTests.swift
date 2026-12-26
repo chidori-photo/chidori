@@ -52,7 +52,7 @@ private struct PretendView {
             from: PlaceAfterChange.Before(
                 // A set has no order either.
                 layout: layout, order: order, activeID: activeID, photos: photosInView.reversed(),
-                middle: Self.length / 2, isAtStart: origin <= 0, notedIndex: notedIndex),
+                middle: Self.length / 2, notedIndex: notedIndex),
             to: PlaceAfterChange.Now(
                 order: now, activeID: active, activeIndex: active.flatMap(now.firstIndex),
                 isLoupeOpen: isLoupeOpen, isReturning: isReturning))
@@ -155,21 +155,17 @@ func aRefreshLooksOnlyNearby(layout: ThumbnailGridViewLayout) {
     #expect(scrolledView(.grid).place(after: refresh, order: after) == .stay, "a refresh looks for none")
 }
 
-// MARK: - The exception at the start (#533 removes it)
-
 @Test(arguments: both, [refresh, subfolders])
-func atTheStartNewPhotosAreShown(layout: ThumbnailGridViewLayout, change: PlaceChange) {
+func atTheStartThePhotosStayToo(layout: ThumbnailGridViewLayout, change: PlaceChange) {
     let new = [200, 201] + hundred
     func place(activeID: Int64?, now: Int64?) -> Place {
         PretendView(layout: layout, order: hundred, activeID: activeID)
             .place(after: change, order: new, activeID: now)
     }
-    #expect(place(activeID: nil, now: nil) == .start)
-    #expect(place(activeID: 80, now: 80) == .start)
-    #expect(place(activeID: 3, now: nil) == .start)
-    #expect(place(activeID: 3, now: 80) == .start)
-    // Only the active photo in view keeps its place.
-    #expect(place(activeID: 3, now: 3) == .keep(4, distance: layout == .grid ? 200 : 250))
+    let kept = layout == .grid ? Place.keep(2, distance: 0) : .keep(4, distance: 250)
+    #expect(place(activeID: nil, now: nil) == kept)
+    #expect(place(activeID: 80, now: 80) == kept)
+    #expect(place(activeID: 2, now: 2) == .keep(3, distance: layout == .grid ? 100 : 150))
 }
 
 // MARK: - What the user does
@@ -231,7 +227,6 @@ func onlyTheFilmstripOfLoupeViewGoesToAPhotoTheAppChose(layout: ThumbnailGridVie
     #expect(grid.place(after: resized) == .stay)
     #expect(scrolledView(.filmstrip, activeID: 24).place(after: resized) == .keep(23, distance: 350))
     #expect(scrolledView(.filmstrip, activeID: 90).place(after: resized) == .keep(22, distance: 250))
-    // The start is no exception, since no photos are new.
     #expect(PretendView(layout: .filmstrip, order: hundred).place(after: resized) == .keep(2, distance: 250))
 }
 
@@ -291,11 +286,6 @@ func aViewReturnsToItsNotedPhoto(cause: ReturnCause, activeIndex: Int?) {
             photos: Bool.random(using: &random) ? .refresh : .subfolders,
             activePhoto: active == view.activeID ? nil : .app)
         let place = view.place(after: change, order: order, activeID: .some(active))
-        // There, only the active photo stays. Otherwise the view shows new ones that come first.
-        if view.origin == 0, !left.contains(where: { $0.itemID == active }) {
-            #expect(place == (order.first == view.order.first ? .stay : .start), "step \(step)")
-            continue
-        }
         guard !left.isEmpty else {
             #expect(place == .stay || change.photos == .subfolders, "step \(step)")
             continue
