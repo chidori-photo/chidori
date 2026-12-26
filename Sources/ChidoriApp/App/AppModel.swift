@@ -226,7 +226,7 @@ public final class AppModel {
     /// What the last undo or redo did, or that a change did nothing and so can't be undone.
     /// Until the user dismisses it or goes on.
     var undoReport: UndoReport? {
-        didSet { if let undoReport, undoReport.isProblem { quitting?.undoProblem = undoReport } }
+        didSet { if let undoReport, undoReport.kind == .problem { quitting?.undoProblem = undoReport } }
     }
     var undoReportSequence = 0
     var folderSortOrder: FolderSortOrder = .filename
