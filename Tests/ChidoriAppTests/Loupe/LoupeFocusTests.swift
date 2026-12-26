@@ -49,6 +49,32 @@ private struct LoupeWindow {
 }
 
 extension WindowTests {
+    /// SwiftUI decides when a view that it has replaced leaves the window, and that differs
+    /// between versions of macOS. This puts the old one back, in front of the new one.
+    @Test(arguments: [true, false])
+    func photosThatAreGoneDoNotGetTheKeyboard(opensLoupe: Bool) async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.close() }
+        try await app.showPhotos(20)
+        app.model.selectItem(10_002)
+        if !opensLoupe { app.model.openLoupe() }
+        await app.settle()
+        func photos(inLoupe: Bool) throws -> NSView { try inLoupe ? #require(app.largePhoto) : app.grid() }
+        // SwiftUI puts each AppKit view into one of its own.
+        let old = try #require(sequence(first: photos(inLoupe: !opensLoupe), next: \.superview).first {
+            "\(type(of: $0))".contains("PlatformViewHost")
+        })
+        let parent = try #require(old.superview)
+        opensLoupe ? app.model.openLoupe() : app.model.closeLoupe()
+        await app.settle()
+        parent.addSubview(old, positioned: .below, relativeTo: nil)
+        let new = try #require(opensLoupe ? app.largePhoto : app.grid())
+
+        app.window.makeFirstResponder(nil)
+        app.model.panels?.focusPhotos()
+        #expect(app.window.firstResponder === new)
+    }
+
     @Test(arguments: ["beach.jpg", "clip.mkv", nil])
     func iSeeWhetherTheLargePhotoHasTheKeyboard(name: String?) async throws {
         let loupe = try await LoupeWindow(photo: name)
