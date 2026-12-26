@@ -47,3 +47,25 @@ Measured on 2026-12-24 at `97d7fe33`, after the rule for a text in the path ([#4
 | A part of filenames in the path, but not in another collection | 769 | 0.66 s | 0.67 s |
 
 The rules in the first table take as long as before. In one of three runs, 10 shared collections in a row took up to 2.1 seconds. In the other two it was 1.6 at most, so that was probably other work on the Mac.
+
+## Opening one
+
+Measured on 2026-12-26 with `just bench-smart-collections`: the time from the catalog to a finished order, without the first page of photos. The median and the longest of 5. `CHIDORI_OPENING_ONLY=1` measures only this.
+
+| 3,500,000 photos | Order | Found | Median | Longest |
+|---|---|---:|---:|---:|
+| Label | Filename | 83,333 | 0.18 s | 0.18 s |
+| Label | Capture date | 83,333 | 0.19 s | 0.21 s |
+| Label | Random | 83,333 | 0.18 s | 0.19 s |
+| Label | Random, balanced by folder | 83,333 | 0.19 s | 0.19 s |
+| Keyword with 1,000 nested ones | Filename | 1,166,666 | 0.89 s | 0.90 s |
+| Keyword with 1,000 nested ones | Capture date | 1,166,666 | 1.06 s | 1.06 s |
+| Keyword with 1,000 nested ones | Random | 1,166,666 | 0.78 s | 0.78 s |
+| Keyword with 1,000 nested ones | Random, balanced by folder | 1,166,666 | 0.82 s | 0.83 s |
+| No label | Filename | 3,333,334 | 0.81 s | 0.81 s |
+| No label | Capture date | 3,333,334 | 1.31 s | 1.34 s |
+| No label | Random | 3,333,334 | 0.38 s | 0.40 s |
+| No label | Random, balanced by folder | 3,333,334 | 0.51 s | 0.52 s |
+
+- **Sorting adds little,** because finding and sorting are one query. The design expected up to 3.5 seconds for a collection with nearly everything, and it is 1.3. With nothing cached, right after starting the Mac, it wasn't measured and takes longer.
+- **Folders open as fast as before** (`just bench-shuffle-sessions` before and after, with 3,500,000 photos): sorted by filename 1.53 and 1.57 seconds, by capture date 1.77 and 1.78, random 0.44 both times.
