@@ -53,7 +53,7 @@ struct GridToolbar: View {
                             .help(item.displayName)
                     }
                 } else if model.selection.count > 1 {
-                    selectionCount
+                    selectionCount(of: model.shownContents?.snapshot.count ?? model.selection.count)
                 }
                 subfolderText(item)
             }
@@ -101,20 +101,35 @@ struct GridToolbar: View {
         return count > 1 ? "\(count.formatted()) photos and videos" : item?.displayName
     }
 
-    private var selectionCount: some View {
-        ViewThatFits(in: .horizontal) {
-            Text(SelectionText.count(model.selection.count))
+    /// - Parameter total: How many can be selected.
+    private func selectionCount(of total: Int) -> some View {
+        let count = model.selection.count
+        let text = SelectionText.count(count, of: total)
+        return ViewThatFits(in: .horizontal) {
+            steady(text, asWideAs: SelectionText.count(total, of: total))
+            // In a narrow window, only the tooltip says of how many.
+            steady(SelectionText.count(count), asWideAs: SelectionText.count(total))
             // In the narrowest place there is only room for the number.
-            Text(model.selection.count.formatted())
+            Text(count.formatted())
                 .minimumScaleFactor(0.6)
-                .accessibilityLabel(SelectionText.count(model.selection.count))
         }
         .font(.callout)
         .monospacedDigit()
         .lineLimit(1)
         // Where it is matters less, so that is cut off first.
         .layoutPriority(1)
-        .help(SelectionText.count(model.selection.count))
+        .help(text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// A text with the room that it needs once everything is selected. So nothing beside it
+    /// moves when more are, and it doesn't change to a shorter one.
+    private func steady(_ text: String, asWideAs widest: String) -> some View {
+        Text(widest)
+            .hidden()
+            .overlay(alignment: .leading) { Text(text).fixedSize() }
     }
 
     /// Where the active photo is, if the photos of subfolders are shown.

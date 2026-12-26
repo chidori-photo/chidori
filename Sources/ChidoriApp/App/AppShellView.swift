@@ -215,7 +215,7 @@ enum LibrarySummaryText {
 
     /// A short version of the status for the toolbar, below the folder's name.
     /// What is going on in the library comes first, and then how much of the open
-    /// folder is indexed.
+    /// folder is indexed and how many items it shows.
     static func subtitle(
         coverage: IndexCoverage?,
         volume: VolumeAvailability,
@@ -223,7 +223,7 @@ enum LibrarySummaryText {
         isRescanning: Bool,
         progress: IndexProgress?,
         mark: FolderMark?,
-        items: String? = nil,
+        items: String?,
         includesSubfolders: Bool
     ) -> String {
         if isIndexing {
@@ -249,22 +249,34 @@ enum LibrarySummaryText {
         if isRescanning {
             return "Checking for changes"
         }
-        return [mark?.text, includesSubfolders ? "With subfolders" : nil]
+        return [mark?.text, items, includesSubfolders ? "With subfolders" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// How many items the open view shows, of how many if a filter hides some.
+    /// How many items the open view shows, of how many if a filter hides some. As in the filter
+    /// bar, these are all that can be selected, also missing ones and unsupported files. Nil if
+    /// nothing is known.
     static func itemsText(_ contents: OpenFolderContents) -> String? {
-        nil
+        let total = contents.allItems.count
+        let folder = contents.folder
+        // Nobody has looked into it yet, so it may not be empty.
+        let isKnown = total > 0 || folder.lastCheckedAt != nil || [.indexed, .stale].contains(folder.indexState)
+        guard isKnown else {
+            return nil
+        }
+        let items = total == 1 ? "1 item" : "\(total.formatted()) items"
+        return contents.filter.isEmpty ? items : "\(contents.snapshot.count.formatted()) of \(items)"
     }
 
-    /// The open folder's state, label and whether photos of subfolders are shown.
+    /// The open folder's state, label and number of items, and whether those of subfolders are
+    /// shown.
     static func folderDetails(
-        mark: FolderMark?, label: ChidoriDomain.Label?, items: String? = nil, includesSubfolders: Bool
+        mark: FolderMark?, label: ChidoriDomain.Label?, items: String?, includesSubfolders: Bool
     ) -> String {
         [
             mark?.text,
             label.map(ColorLabelText.labelText),
+            items,
             includesSubfolders ? FolderSortText.includesSubfolders : nil,
         ].compactMap { $0 }.joined(separator: " · ")
     }

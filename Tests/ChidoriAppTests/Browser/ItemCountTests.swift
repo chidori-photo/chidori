@@ -83,6 +83,14 @@ extension WindowTests {
         #expect(subtitle.frame.width >= (try #require(subtitle.cell).cellSize.width))
     }
 
+    /// The texts below the photos, as VoiceOver reads them.
+    private func toolbarTexts(_ app: HostedApp) throws -> [String: NSRect] {
+        try app.controls(["AXStaticText"], inside: "Photo toolbar") { text in
+            ["accessibilityLabel", "accessibilityValue"].lazy.compactMap { text.value(forKey: $0) as? String }
+                .first { !$0.isEmpty } ?? ""
+        }
+    }
+
     @Test func selectingMoreMovesNothingBesideTheNumber() async throws {
         let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
         defer { browser.remove() }
@@ -102,7 +110,7 @@ extension WindowTests {
             model.selection = MediaSelection(Set([active] + others), activeID: active)
             await waitUntil { model.selectedItem != nil }
             await app.settle()
-            #expect(try app.element("AXStaticText", "\(count) of 17 selected") != nil)
+            #expect(try toolbarTexts(app).keys.contains("\(count) of 17 selected"))
             places.append(try place())
         }
         #expect(Set(places.map(\.minX)).count == 1, "\(places)")
@@ -116,8 +124,7 @@ extension WindowTests {
         await app.settle()
         let count = app.model.selection.count
         let text = "\(count) of \(count) selected"
-        let element = try #require(try app.element("AXStaticText", text))
-        let frame = app.window.convertFromScreen(try #require(element.value(forKey: "accessibilityFrame") as? NSRect))
+        let frame = app.window.convertFromScreen(try #require(try toolbarTexts(app)[text]))
         #expect(try app.tooltip(at: NSPoint(x: frame.midX, y: frame.midY)) == text)
     }
 }

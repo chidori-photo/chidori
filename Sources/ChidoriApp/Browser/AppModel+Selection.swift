@@ -116,7 +116,7 @@ enum SelectionText {
     }
 
     static func count(_ count: Int, of total: Int) -> String {
-        self.count(count)
+        "\(count.formatted()) of \(total.formatted()) selected"
     }
 
     /// - Parameter activeName: The name of the active item, or nil while it loads.
