@@ -280,7 +280,7 @@ func theMessageThatFFprobeIsMissingGoesOnceALaterCheckWorks() async throws {
     await session.quit()
 }
 
-/// Everything is read again then. Here the folder that was being checked is out of date.
+/// Everything is read again then. Here it had found a folder that can't be read.
 @MainActor
 @Test(.timeLimit(.minutes(5)))
 func theWindowShowsWhatACheckThatFailedChanged() async throws {
@@ -288,8 +288,10 @@ func theWindowShowsWhatACheckThatFailedChanged() async throws {
     defer { library.remove() }
     let session = try await library.launch()
     let model = session.model
+    try await library.index("B", ["b.jpg"], in: session.environment)
     await model.selectFolder(try library.folder("A", in: session.environment).id)
     #expect(model.folderContents?.folder.indexState == .indexed)
+    library.fileSystem.setFailure(.permissionDenied, at: "/Volumes/Test/Library/A")
     library.hasher.setFails(true)
     #expect(await !model.rescanIndexedFolders())
     #expect(model.rescanError == .volumeDisconnected)
