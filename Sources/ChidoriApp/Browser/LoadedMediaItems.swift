@@ -56,6 +56,8 @@ final class LoadedMediaItems {
     struct Summary {
         /// The different labels of those that are loaded, where nil stands for no label.
         var labels: Set<Label?> = []
+        /// Their different ratings, without those of files that can't get one and have none.
+        var ratings: Set<Rating> = []
         /// How many of those can't get keywords.
         var countWithoutKeywords = 0
         /// Whether all of them are loaded.
@@ -70,6 +72,7 @@ final class LoadedMediaItems {
                 continue
             }
             summary.labels.insert(item.colorLabel)
+            if item.countsForRatings { summary.ratings.insert(item.rating) }
             summary.countWithoutKeywords += item.canGetKeywords ? 0 : 1
         }
         return summary

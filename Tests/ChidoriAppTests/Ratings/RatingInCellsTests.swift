@@ -123,9 +123,12 @@ func onlyThePhotoOfARejectedItemIsDimmed(place: CellPlace, appearance: NSAppeara
     #expect(try middle(.rejected, selected: true).edge == middle(.unrated, selected: true).edge)
     #expect(try middle(.unrated).photo == plain, "the next photo in the same cell")
 
-    // A symbol has to be seen as well as before.
+    // A symbol has to be seen as well as before, also in the cell of a rejected photo.
     shown.show(try cellItem(isMissing: true), nil)
     let missing = try shown.picture()
+    _ = try middle(.rejected)
+    shown.show(try cellItem(isMissing: true), nil)
+    #expect(try shown.picture().showsSameThumbnail(as: missing))
     shown.show(try cellItem(isMissing: true, rating: .rejected), nil)
     #expect(try shown.picture().showsSameThumbnail(as: missing))
 }
