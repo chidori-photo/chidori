@@ -61,7 +61,8 @@ struct CatalogBackupSettingsView: View {
             set: { isOn in
                 Task {
                     if let failure = await model.setCopiesBackupsToICloud(isOn) {
-                        AccessibilityNotification.Announcement(failure).post()
+                        // The library window can say the same at this moment.
+                        Announcement.post(failure, model.isCatalogDamaged ? .first : .middle)
                     }
                 }
             }

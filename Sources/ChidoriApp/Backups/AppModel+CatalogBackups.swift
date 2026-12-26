@@ -121,7 +121,13 @@ extension AppModel {
             return nil
         }
         await backUpWhatIsDueAfterTheRunningBackup(backups)
-        return catalogBackupStatus.flatMap { CatalogBackupText.iCloudProblem($0.iCloud) }
+        guard let status = catalogBackupStatus else {
+            return nil
+        }
+        // The same words as in the window's message, so that VoiceOver says them once.
+        return status.isCatalogDamaged
+            ? MessageKind.danger.spoken(CatalogBackupText.damaged(status))
+            : CatalogBackupText.iCloudProblem(status.iCloud).map(MessageKind.problem.spoken)
     }
 
     private func backUpWhatIsDueAfterTheRunningBackup(_ backups: CatalogBackups) async {

@@ -27,21 +27,16 @@ enum MessageKind: Int, CaseIterable {
         }
     }
 
-    /// What VoiceOver says for a message, because it doesn't read the symbol. The kind comes
-    /// first, unless the text is sure to say it: only a problem has something that didn't or
-    /// couldn't be done, and only a note begins with "Nothing". Other texts have the kind
-    /// before them, also those that are added later. The names of photos and keywords in it
-    /// don't count.
+    /// What VoiceOver says for a message, because it doesn't read the symbol. A danger, a
+    /// problem and a note always begin with their kind. The words of the text never decide
+    /// that, because a quoted name can have any words in it. The other texts say themselves
+    /// that the volume is away, that something is going on, or what is done.
     func spoken(_ text: String) -> String {
         switch self {
-        case .danger:
-            "Urgent: \(text)"
-        case .problem where !text.replacing(/“.*?”/, with: "").contains("n't"):
-            "Problem: \(text)"
-        case .note where !text.hasPrefix("Nothing "):
-            "Note: \(text)"
-        case .problem, .note, .volumeAway, .waiting, .done:
-            text
+        case .danger: "Urgent: \(text)"
+        case .problem: "Problem: \(text)"
+        case .note: "Note: \(text)"
+        case .volumeAway, .waiting, .done: text
         }
     }
 }
