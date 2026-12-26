@@ -14,7 +14,8 @@ private func contents(
 ) throws -> OpenFolderContents {
     let all = try MediaIDSnapshot(folderID: 1, itemIDs: (0..<count).map { Int64($0 + 1) })
     return OpenFolderContents(
-        folder: Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: state),
+        folder: try Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: state,
+            lastCheckedAt: state == .indexed ? 1_000 : nil),
         snapshot: found.map { all.keeping(Set(all.itemIDs.prefix($0))) } ?? all, allItems: all,
         filter: found == nil ? MediaFilter() : MediaFilter(labels: [.red]), loadedItems: LoadedMediaItems([]))
 }
