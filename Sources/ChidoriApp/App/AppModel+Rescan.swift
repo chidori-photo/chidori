@@ -203,7 +203,7 @@ extension AppModel {
     /// Shows what a check of all folders found, and the coverage. Only the parts
     /// that changed are read again, because a check can end or make way often.
     private func showChanges(
-        _ changes: ScheduledRescan.Changes,
+        _ changes: FoundChanges,
         using environment: AppEnvironment
     ) async {
         for (itemID, other) in changes.replacedItemIDs where selection.contains(itemID) {

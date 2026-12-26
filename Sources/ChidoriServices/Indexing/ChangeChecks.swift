@@ -64,7 +64,7 @@ public actor ChangeChecks {
         /// Something to show. It can come several times. After a failure, what wasn't
         /// told yet is left out, because everything has to be read again then. Only what a
         /// check without ffprobe found comes right before its end.
-        case found(ScheduledRescan.Changes)
+        case found(FoundChanges)
         case ended(End)
         /// Comes last. The check is over for good, so other work may start. The user may
         /// have stopped it since `ended`.

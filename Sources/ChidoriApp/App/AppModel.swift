@@ -432,8 +432,6 @@ public final class AppModel {
     /// runs. Reading all folders takes much longer than counting them.
     let folderListInterval: Duration
     let scheduledRescansEnabled: Bool
-    /// How many files one check for changes may hash, whoever starts it.
-    let rescanHashingLimit: Int
     let makeBackupsWithoutCatalog: @Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?
     let catalogBackupLaunchDelay: Duration
     let catalogBackupCheckInterval: Duration
@@ -489,7 +487,7 @@ public final class AppModel {
             changeChecks = environment.map {
                 ChangeChecks(
                     store: $0.catalogStore, indexer: $0.indexer, clock: $0.clock,
-                    hashingLimit: rescanHashingLimit, pauseBeforeContinuing: pauseBeforeContinuing
+                    pauseBeforeContinuing: pauseBeforeContinuing
                 ) { [weak self] event in
                     await self?.showCheck(event)
                 }
@@ -637,7 +635,6 @@ public final class AppModel {
         pollInterval: Duration = .milliseconds(400),
         folderListInterval: Duration = .seconds(5),
         scheduledRescansEnabled: Bool = true,
-        rescanHashingLimit: Int = ScheduledRescan.defaultHashingLimit,
         pauseBeforeDueCheck: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
@@ -681,7 +678,6 @@ public final class AppModel {
         self.pollInterval = pollInterval
         self.folderListInterval = folderListInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled
-        self.rescanHashingLimit = rescanHashingLimit
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.pauseBetweenPhotoCounts = pauseBetweenPhotoCounts
