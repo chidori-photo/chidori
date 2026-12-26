@@ -348,7 +348,9 @@ extension WindowTests {
 
     /// The number is exact whatever happens in whatever order. The test finds it out by looking
     /// at each photo.
-    @Test(arguments: 1...16 as ClosedRange<UInt64>)
+    ///
+    /// The first three seeds have a window of each height.
+    @Test(arguments: layoutSeeds(1...16, inMerge: 3))
     func theNumberIsExactThroughAnyOrderOfChanges(seed: UInt64) async throws {
         var random = SplitMix64(seed: seed)
         let heights: [CGFloat] = [900, 600, 1_200]

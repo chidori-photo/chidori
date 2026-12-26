@@ -12,6 +12,17 @@ import ChidoriDomain
 @Suite(.serialized)
 struct WindowTests {}
 
+/// The seeds for a test that does random things in a whole window, which takes seconds for
+/// each. The nightly run tries all of them. A merge tries the first ones, so that everybody
+/// doesn't wait for the rest.
+///
+/// Only for tests about where something is in the window. Random tests about labels, keywords
+/// and ratings always run in full (docs/CI.md).
+func layoutSeeds(_ all: ClosedRange<UInt64>, inMerge count: Int) -> ArraySlice<UInt64> {
+    let runsAll = ProcessInfo.processInfo.environment["CHIDORI_ALL_LAYOUT_SEEDS"] == "1"
+    return Array(all).prefix(runsAll ? all.count : count)
+}
+
 /// SwiftUI describes what is in a `ScrollView` only once an assistive app has set this
 /// attribute, as VoiceOver does. It counts for this test process alone.
 @MainActor

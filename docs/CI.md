@@ -65,6 +65,10 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 
 `just test` and `just red-first` run at most four tests at once. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the run with a message before the last one is taken. Hosted CI runs one test at a time (`--no-parallel`).
 
+## Random tests
+
+Most tests that try random changes run in full everywhere, above all those about labels, keywords and ratings. Two that only look at where photos are in the window, `thePhotosStayThroughAnyOrderOfChanges` and `theNumberIsExactThroughAnyOrderOfChanges`, take seconds for each of their 40 seeds. A merge and `just test` run nine of them, and the nightly `CI` all, because it sets `CHIDORI_ALL_LAYOUT_SEEDS=1` ([#763](https://github.com/chidori-photo/chidori/issues/763)). After a change to how the grid keeps its place, run all of them before merging: `CHIDORI_ALL_LAYOUT_SEEDS=1 just test --filter AnyOrderOfChanges`.
+
 ## A home folder for each run
 
 `just test`, `just red-first` and the benchmarks give the code they run a temporary home folder and remove it at the end, so that a mistake can't reach the maintainer's catalog, caches or settings ([#568](https://github.com/chidori-photo/chidori/issues/568)). `scripts/with-temporary-home.sh` does it in two ways:
