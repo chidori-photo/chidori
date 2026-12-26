@@ -35,6 +35,19 @@ private final class RandomLibrary: @unchecked Sendable {
         /// Stars or rejected, never unrated.
         case rating(Rating)
         case keyword(Int64)
+
+        var kind: MarkKind {
+            switch self {
+            case .label: .label
+            case .rating: .rating
+            case .keyword: .keyword
+            }
+        }
+    }
+
+    /// Accepted cases are counted and limited for each of these alone.
+    enum MarkKind {
+        case label, rating, keyword
     }
 
     /// What the user wants: this content has this mark. A number below 0 stands for the photo of
@@ -62,6 +75,15 @@ private final class RandomLibrary: @unchecked Sendable {
             case rating(from: Rating, to: Rating)
             /// By the keyword's ID, which must stay the same for good.
             case keyword(Int64, isAdded: Bool)
+
+            /// What the photo got, or nil if it only lost something.
+            var gift: Mark? {
+                switch self {
+                case .label(_, let label): label.map { .label($0) }
+                case .rating(_, let rating): rating == .unrated ? nil : .rating(rating)
+                case .keyword(let id, let isAdded): isAdded ? .keyword(id) : nil
+                }
+            }
         }
 
         let itemID: Int64
@@ -70,15 +92,6 @@ private final class RandomLibrary: @unchecked Sendable {
         /// The photo that the user saw in the item's place, if they could.
         let seen: Int64?
         let change: Change
-
-        /// Whether the photo got something.
-        var isGift: Bool {
-            switch change {
-            case .label(_, let label): label != nil
-            case .rating(_, let rating): rating != .unrated
-            case .keyword(_, let isAdded): isAdded
-            }
-        }
     }
 
     /// One change that the user can undo. The test keeps its own list of them.
@@ -98,6 +111,11 @@ private final class RandomLibrary: @unchecked Sendable {
         var label: Label?
         var rating = Rating.unrated
         var keywords: Set<Int64> = []
+
+        var all: [Mark] {
+            keywords.map { .keyword($0) } + (label.map { [.label($0)] } ?? [])
+                + (rating == .unrated ? [] : [.rating(rating)])
+        }
     }
 
     /// Something that gave marks to an item or took them away. The marks of an item follow
@@ -312,8 +330,8 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many items took the photo that was in their place, when that was read.
     private(set) var takenPhotos = 0
     /// How many labels, ratings and keywords ended on another photo than the user saw.
-    private(set) var accepted: [AcceptedTwinCase: Int] = [:]
-    private(set) var limits: [Limit: Int] = [:]
+    private(set) var accepted: [AcceptedTwinCase: [MarkKind: Int]] = [:]
+    private(set) var limits: [Limit: [MarkKind: Int]] = [:]
 
     init(seed: UInt64) throws {
         random = SplitMix64(seed: seed)
@@ -661,17 +679,18 @@ private final class RandomLibrary: @unchecked Sendable {
         pending[id] = nil
         for wish in wishes(content, marks(ofItem: id)) { change(wish, by: 1) }
         for event in sources(ofItem: id) {
-            guard case .change(_, let step) = event.kind, let seen = event.seen, seen != content else { continue }
+            guard case .change(let change, let step) = event.kind, let kind = change.gift?.kind,
+                  let seen = event.seen, seen != content else { continue }
             steps.append("  item \(id) is photo \(content), but the user saw \(seen): \(end), taken: \(item.isTaken)")
             if step < item.firstStep || event.photo != item.key {
-                accepted[.undoneAcrossTheSwap, default: 0] += 1
+                accepted[.undoneAcrossTheSwap, default: [:]][kind, default: 0] += 1
             } else if item.isTaken || end == .samePhoto {
-                limits[.swappedBeforeTheRead, default: 0] += 1
+                limits[.swappedBeforeTheRead, default: [:]][kind, default: 0] += 1
             } else {
                 switch end {
-                case .hasOlderMarks: accepted[.hadALabel, default: 0] += 1
-                case .catalogKnowsNoTwin: limits[.neverInTheCatalog, default: 0] += 1
-                case .notRead, .samePhoto: accepted[.notReadInTime, default: 0] += 1
+                case .hasOlderMarks: accepted[.hadALabel, default: [:]][kind, default: 0] += 1
+                case .catalogKnowsNoTwin: limits[.neverInTheCatalog, default: [:]][kind, default: 0] += 1
+                case .notRead, .samePhoto: accepted[.notReadInTime, default: [:]][kind, default: 0] += 1
                 }
             }
         }
@@ -725,15 +744,7 @@ private final class RandomLibrary: @unchecked Sendable {
                     pending[id]?.isTaken = true
                     takenPhotos += 1
                     // Only what it got since the read is due may go to another photo.
-                    let given = events[id, default: []].flatMap { event -> [Mark] in
-                        guard case .change(let change, let step) = event.kind, step >= item.dueSince else { return [] }
-                        return switch change {
-                        case .label(_, let label): label.map { [.label($0)] } ?? []
-                        case .rating(_, let rating): [.rating(rating)]
-                        case .keyword(let id, let isAdded): isAdded ? [.keyword(id)] : []
-                        }
-                    }
-                    if !Set(wishes(photo, marks(ofItem: id)).map(\.mark)).isSubset(of: given) {
+                    if hasOlderMarks(id, than: item) {
                         problem = "item \(id) took photo \(photo) with something that it got before"
                     }
                 }
@@ -741,6 +752,16 @@ private final class RandomLibrary: @unchecked Sendable {
             pending[id]?.known = photo
             if !item.isDue { settle(id, .samePhoto) }
         }
+    }
+
+    /// Whether a pending item has something that the user didn't give it since its read is due.
+    /// What a match brought counts as older too, because the catalog doesn't note it.
+    private func hasOlderMarks(_ id: Int64, than item: Pending) -> Bool {
+        let given = events[id, default: []].compactMap { event -> Mark? in
+            guard case .change(let change, let step) = event.kind, step >= item.dueSince else { return nil }
+            return change.gift
+        }
+        return !Set(marks(ofItem: id).all).isSubset(of: given)
     }
 
     /// Whether another item may stand for another photo with the same size and time.
@@ -1012,9 +1033,7 @@ private final class RandomLibrary: @unchecked Sendable {
 
     private func wishes(_ content: Int64?, _ marks: Marks) -> [Wish] {
         guard let content else { return [] }
-        return marks.keywords.map { Wish(content: content, mark: .keyword($0)) }
-            + (marks.label.map { [Wish(content: content, mark: .label($0))] } ?? [])
-            + (marks.rating == .unrated ? [] : [Wish(content: content, mark: .rating(marks.rating))])
+        return marks.all.map { Wish(content: content, mark: $0) }
     }
 
     private func wishes(ofItem id: Int64) -> [Wish] { wishes(photo(ofItem: id), marks(ofItem: id)) }
@@ -1051,7 +1070,7 @@ private final class RandomLibrary: @unchecked Sendable {
         redoSteps = []
         for photo in photos {
             let id = photo.itemID
-            if photo.isGift { give(id, seen: photo.seen) }
+            if let gift = photo.change.gift { give(gift.kind, to: id, seen: photo.seen) }
             _ = expect(photo) {
                 events[id, default: []].append(Event(
                     kind: .change(photo.change, step: step.number), photo: self.photo(ofItem: id) ?? 0, seen: photo.seen
@@ -1062,7 +1081,7 @@ private final class RandomLibrary: @unchecked Sendable {
 
     /// The user is about to give something to an item. Only twins can be other photos than the
     /// catalog thinks.
-    private func give(_ id: Int64, seen: Int64?) {
+    private func give(_ kind: MarkKind, to id: Int64, seen: Int64?) {
         guard let item = known[id] else { return }
         let hadNone = marks(ofItem: id) == Marks()
         var dueSince: Int?
@@ -1080,7 +1099,7 @@ private final class RandomLibrary: @unchecked Sendable {
             startPending(id, isDue: hadNone && !item.isMissing, firstStep: stepCount, dueSince: dueSince)
         } else if let seen, version(of: item)?.content != seen {
             steps.append("  it had something, so this is for photo \(version(of: item)?.content ?? 0), not \(seen)")
-            accepted[.hadALabel, default: 0] += 1
+            accepted[.hadALabel, default: [:]][kind, default: 0] += 1
         }
     }
 
@@ -1218,15 +1237,11 @@ private final class RandomLibrary: @unchecked Sendable {
     private func countOtherPhotos(_ id: Int64, gettingBack before: Marks) {
         guard let photo = photo(ofItem: id), pending[id] == nil else { return }
         for event in sources(ofItem: id) {
-            let isBack = switch event.kind {
-            case .change(.label(_, let label), _): label != before.label
-            case .change(.rating(_, let rating), _): rating != before.rating
-            case .change(.keyword(let id, _), _): !before.keywords.contains(id)
-            case .match: false
-            }
-            if isBack, settled[event.photo] ?? event.photo != photo {
+            guard case .change(let change, _) = event.kind, let gift = change.gift else { continue }
+            let kind = gift.kind
+            if !before.all.contains(gift), settled[event.photo] ?? event.photo != photo {
                 steps.append("  item \(id) is photo \(photo) now, but this was for \(settled[event.photo] ?? event.photo)")
-                accepted[.undoneAcrossTheSwap, default: 0] += 1
+                accepted[.undoneAcrossTheSwap, default: [:]][kind, default: 0] += 1
             }
         }
     }
@@ -1484,7 +1499,7 @@ private final class RandomLibrary: @unchecked Sendable {
             settle(id, .samePhoto)
         } else if !others {
             settle(id, .catalogKnowsNoTwin)
-        } else if sources(ofItem: id).contains(where: { $0.photo != item.key }) {
+        } else if hasOlderMarks(id, than: item) {
             settle(id, .hasOlderMarks)
         } else if item.known != nil {
             problem = "item \(id) didn't take the photo that was read in its place"
@@ -1785,8 +1800,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "Twins changed places \(total(\.twinChanges)) times, \(total(\.markedTwinChanges)) times with a label, rating",
           "or keywords, and \(total(\.twinsInPlace)) were in the right place after a check.",
           "\(total(\.takenPhotos)) items took the photo in their place.")
-    let accepted = results.reduce(into: [:]) { $0.merge($1.accepted, uniquingKeysWith: +) }
-    let limits = results.reduce(into: [:]) { $0.merge($1.limits, uniquingKeysWith: +) }
+    let accepted = results.reduce(into: [:]) { $0.merge($1.accepted) { $0.merging($1, uniquingKeysWith: +) } }
+    let limits = results.reduce(into: [:]) { $0.merge($1.limits) { $0.merging($1, uniquingKeysWith: +) } }
     print("On another photo than the user saw:", accepted, limits)
     // Otherwise nothing was tested.
     #expect(total(\.moves) > 40)
@@ -1827,14 +1842,25 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.markedTwinChanges) > 200)
     #expect(total(\.twinsInPlace) > 200)
     #expect(total(\.takenPhotos) > 20)
-    for twinCase in AcceptedTwinCase.allCases { #expect(accepted[twinCase, default: 0] > 5, "\(twinCase)") }
-    // Each is limited too, so that a new mistake can't hide in one: to half more than 3,600 seeds
-    // showed with ratings, for every 100 seeds, or to what it was before if that is less. The 10
-    // are for chance in a run with few seeds.
-    func limit(perHundredSeeds count: Int) -> Int { Int(seedCount) * count / 100 + 10 }
-    #expect(accepted[.notReadInTime, default: 0] <= limit(perHundredSeeds: 139))
-    #expect(accepted[.hadALabel, default: 0] <= limit(perHundredSeeds: 185))
-    #expect(accepted[.undoneAcrossTheSwap, default: 0] <= limit(perHundredSeeds: 28))
-    #expect(limits[.swappedBeforeTheRead, default: 0] <= limit(perHundredSeeds: 169))
-    #expect(limits[.neverInTheCatalog, default: 0] <= limit(perHundredSeeds: 3))
+    for twinCase in AcceptedTwinCase.allCases {
+        #expect(accepted[twinCase, default: [:]].values.reduce(0, +) > 5, "\(twinCase)")
+    }
+    // Each is limited too, and for each kind of mark alone, so that a new mistake can't hide in one:
+    // to half more than 3,600 seeds showed, for every 100 seeds. The 3 are for chance in a run with
+    // few seeds.
+    func expectAtMost(
+        _ counts: [RandomLibrary.MarkKind: Int]?, labels: Int, keywords: Int, ratings: Int,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        for (kind, limit) in [(RandomLibrary.MarkKind.label, labels), (.keyword, keywords), (.rating, ratings)] {
+            #expect(
+                counts?[kind] ?? 0 <= Int(seedCount) * limit / 100 + 3, "\(kind)", sourceLocation: sourceLocation
+            )
+        }
+    }
+    expectAtMost(accepted[.notReadInTime], labels: 37, keywords: 50, ratings: 51)
+    expectAtMost(accepted[.hadALabel], labels: 44, keywords: 63, ratings: 78)
+    expectAtMost(accepted[.undoneAcrossTheSwap], labels: 9, keywords: 1, ratings: 10)
+    expectAtMost(limits[.swappedBeforeTheRead], labels: 35, keywords: 79, ratings: 54)
+    expectAtMost(limits[.neverInTheCatalog], labels: 1, keywords: 1, ratings: 1)
 }
