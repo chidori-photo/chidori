@@ -171,13 +171,13 @@ func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre(hasOwnPhoto: Bool) 
     defer { library.remove() }
     try await library.expandTopFolder()
     try await library.index("Travel")
-    await waitUntil { library.model.photoCountTask == nil }
+    await waitUntil { library.model.folderCounting.task == nil }
     let travel = try library.known("Library/Travel").id
     #expect(library.model.finishedIndexing?.indexed?.photoAndVideoCount == 2)
     #expect(library.model.photoCounts[travel] == 2)
 
     await library.model.indexRemaining()
-    await waitUntil { library.model.photoCountTask == nil }
+    await waitUntil { library.model.folderCounting.task == nil }
     #expect(library.model.finishedIndexing?.indexed?.photoAndVideoCount == 3)
     #expect(library.model.photoCounts[try library.known("Library").id] == 3)
 }

@@ -28,7 +28,7 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
 
     private var cellSize: CGSize { ThumbnailGridMetrics.gridCellSize(side: row.side) }
     /// From the top of one row to the top of the next.
-    private var rowHeight: CGFloat { cellSize.height + ThumbnailGridMetrics.gap }
+    var rowHeight: CGFloat { cellSize.height + ThumbnailGridMetrics.gap }
     private var columnWidth: CGFloat { cellSize.width + ThumbnailGridMetrics.gap }
 
     /// AppKit calls this before it uses the layout for the first time, and again

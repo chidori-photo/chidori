@@ -44,7 +44,7 @@ let openFolderIDs: [Int64] = [1, SyntheticCatalog.middleFolderID]
 
 /// What a process of its own measures.
 enum Measurement: String {
-    case start, refresh, cancel, startSorted, refreshSorted, cancelSorted, photoCounts, catalogCheck
+    case start, refresh, cancel, startSorted, refreshSorted, cancelSorted, photoCounts, keywordCounts, catalogCheck
 }
 
 /// A refresh changed the order when it shouldn't have, or the other way around.
@@ -301,7 +301,9 @@ enum ShuffleSessionBench {
             return try runAgain([Measurement.catalogCheck.rawValue, path])
         }
         if measuresPhotoCounts {
-            return try runAgain([Measurement.photoCounts.rawValue, path])
+            try runAgain([Measurement.photoCounts.rawValue, path])
+            try autoreleasepool { try SyntheticCatalog(path: path).addKeywords() }
+            return try runAgain([Measurement.keywordCounts.rawValue, path])
         }
 
         print("\nStarting a session, in ms (median of 5), and memory in MB:\n")
@@ -380,6 +382,8 @@ enum ShuffleSessionBench {
             try await bench.cancelSorted(folderID: folderID)
         case .photoCounts:
             try await bench.photoCounts()
+        case .keywordCounts:
+            try await bench.keywordCounts()
         case .catalogCheck:
             try await bench.catalogCheck()
         }

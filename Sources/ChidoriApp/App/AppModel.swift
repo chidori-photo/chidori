@@ -338,6 +338,7 @@ public final class AppModel {
         didSet {
             loupeDefaults?.set(showsRightPanel, forKey: Self.showsRightPanelKey)
             keywordNotice = nil
+            keywordListMayHaveOpenedOrClosed()
         }
     }
     private static let showsRightPanelKey = "showsRightPanel"
@@ -357,6 +358,7 @@ public final class AppModel {
     var expandsKeywordList: Bool {
         didSet {
             loupeDefaults?.set(expandsKeywordList, forKey: Self.expandsKeywordListKey)
+            keywordListMayHaveOpenedOrClosed()
         }
     }
     private static let expandsKeywordListKey = "expandsKeywordList"
@@ -409,7 +411,11 @@ public final class AppModel {
     /// other photos are selected.
     var heldRecentKeywords: HeldRecentKeywords?
     /// Goes up with every change of keywords, so that the panel reads them again.
-    var keywordRevision = 0
+    var keywordRevision = 0 {
+        didSet {
+            updateKeywordCounts()
+        }
+    }
     /// The text in the field for adding keywords, and what goes with it.
     var keywordEntry = KeywordEntry()
     /// Goes up when the user asks for that field, so that the panel scrolls to it.
@@ -519,10 +525,11 @@ public final class AppModel {
     @ObservationIgnored var loadGeneration = 0
     /// The newest load that has ended. Until it is `loadGeneration`, one is running.
     @ObservationIgnored var endedLoadGeneration = 0
-    /// Counts, pauses, and counts again if something has changed (`updatePhotoCounts`).
-    @ObservationIgnored var photoCountTask: Task<Void, Never>?
-    /// Whether something may have changed since the newest count began.
-    @ObservationIgnored var needsPhotoCount = false
+    /// Counts for the folder tree (`updatePhotoCounts`).
+    @ObservationIgnored let folderCounting: PacedCount
+    /// Counts for the Keyword List. Apart from the other, so that a change of keywords doesn't
+    /// wait until the folders are counted.
+    @ObservationIgnored let keywordCounting: PacedCount
     /// What library loads were asked to refresh and haven't shown yet. If a newer
     /// load replaces one, it takes this over, so that no change is lost.
     @ObservationIgnored var pendingRefresh: BrowserRefresh = []
@@ -541,8 +548,6 @@ public final class AppModel {
     @ObservationIgnored var pendingOpenedFolderCheck: OpenedFolderCheck?
     /// Waits a moment before a check that made way looks whether it can go on.
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
-    /// Waits after each count of the photos (`updatePhotoCounts`).
-    @ObservationIgnored let pauseBetweenPhotoCounts: @Sendable () async throws -> Void
     /// Waits before `ChangeChecks` looks whether a check is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
     /// Waits between two connection checks while the NAS is away (`recoverOnce`).
@@ -706,7 +711,8 @@ public final class AppModel {
         self.scheduledRescansEnabled = scheduledRescansEnabled
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
-        self.pauseBetweenPhotoCounts = pauseBetweenPhotoCounts
+        self.folderCounting = PacedCount(pause: pauseBetweenPhotoCounts)
+        self.keywordCounting = PacedCount(pause: pauseBetweenPhotoCounts)
         self.pauseBetweenConnectionChecks = pauseBetweenConnectionChecks
         self.makeBackupsWithoutCatalog = makeBackupsWithoutCatalog ?? { isDamaged in
             AppBuild.current.backsUpCatalog

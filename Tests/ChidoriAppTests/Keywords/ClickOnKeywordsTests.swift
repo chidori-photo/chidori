@@ -36,7 +36,7 @@ private extension HostedApp {
     func openForClicks() async {
         window.isInFront = true
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-        window.orderFrontRegardless()
+        window.openUnseen()
         await settle()
     }
 
