@@ -8,8 +8,8 @@ import Testing
 extension WindowTests {
     /// It waits with what else is new, so that neither breaks off the other.
     @Test func voiceOverSaysWhyASeedCantBeUsed() async {
-        func entry(problem: String?) -> ShuffleTextEntryView {
-            ShuffleTextEntryView(
+        func entry(problem: String?) -> TextEntryView {
+            TextEntryView(
                 title: "Enter Seed", label: "Seed", text: "42", action: "Use Seed",
                 problem: { _ in problem }, onEnter: { _ in }, onCancel: {})
         }
