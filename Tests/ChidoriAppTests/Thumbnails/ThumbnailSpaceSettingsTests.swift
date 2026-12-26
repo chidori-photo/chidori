@@ -56,6 +56,8 @@ private final class CacheApp {
     private func connection(running sql: String) throws -> OpaquePointer? {
         var database: OpaquePointer?
         try #require(sqlite3_open(AppCacheLocation.cacheIndexURL(in: cache).path, &database) == SQLITE_OK)
+        // chidori may be writing at that moment, and SQLite doesn't wait by itself.
+        sqlite3_busy_timeout(database, 60_000)
         try #require(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
         return database
     }
