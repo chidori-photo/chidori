@@ -28,7 +28,7 @@ jobs:
   check:
     name: Check
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +91,13 @@ jobs:
           just test --no-parallel --xunit-output "$report/tests.xml" 2>&1 | tee "$report/test.log" || status=$?
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
           exit "$status"
+
+      # Without what is inside `#if DEBUG`, and optimized. Otherwise `just release` would be
+      # the first to build it.
+      - name: Build the release version
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: just build-release
 
       - name: Summarize tests
         if: ${{ !cancelled() }}
