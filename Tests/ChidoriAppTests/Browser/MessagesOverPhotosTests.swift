@@ -600,6 +600,13 @@ extension WindowTests {
                 }
             }
             #expect(try !app.photosInArea().isEmpty, "\(steps)")
+            // Those that I see aren't above. In a low window, all can be less than half in view.
+            let uncovered = try app.uncoveredGridFrame()
+            let topmost = try app.photosInArea().first {
+                let cell = try app.cellFrame(ofItem: $0)
+                return uncovered.contains(NSPoint(x: cell.midX, y: cell.midY))
+            }
+            #expect(app.model.newPhotosAbove <= topmost ?? .max, "\(steps)")
         }
     }
 

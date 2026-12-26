@@ -230,7 +230,10 @@ extension WindowTests {
         #expect(try app.newPhotosText() == "100 new photos above")
         try await app.scrollGrid(by: 300)
         #expect(try app.newPhotosText() == "100 new photos above")
-        try await app.scrollGrid(toEnd: false)
+        try app.scrollGrid(to: 0)
+        // Scrolling alone does it, also if nothing has to be loaded there.
+        #expect(app.model.newPhotos.count == 0)
+        await app.settle()
         #expect(try app.newPhotosText() == nil)
         try app.scrollGrid(to: 4_000)
         await app.settle()
@@ -247,6 +250,70 @@ extension WindowTests {
         await app.resize(to: NSSize(width: 2_600, height: 900))
         try #require(try app.columns > columns)
         #expect(try app.newPhotosText() == nil)
+    }
+
+    /// The rows change, but not what is above the photos that I see.
+    ///
+    /// - Parameter last: So few photos follow in one case that macOS has to scroll by itself.
+    @Test(arguments: [5_030, 5_300])
+    func anotherWidthKeepsTheNumber(last: Int) async throws {
+        let app = try await HostedApp.open(to: last, size: NSSize(width: 2_000, height: 900))
+        defer { app.close() }
+        let columns = try app.columns
+        try await app.showPhotos(numbers: (5_000 - 10 * columns)...last)
+        let text = "\(10 * columns) new photos above"
+        try #require(try app.newPhotosText() == text)
+        await app.resize(to: NSSize(width: 960, height: 900))
+        try #require(try app.columns < columns)
+        await app.resize(to: NSSize(width: 2_000, height: 900))
+        #expect(try app.newPhotosText() == text)
+    }
+
+    /// The messages covered the first row, so I saw only the second one.
+    @Test func aMessageThatShowsTheNewPhotosWhenItGoesTakesItAway() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        app.model.sortError = .notChanged(.sorting)
+        app.model.rescanError = .volumeDisconnected
+        app.model.mediaActionError = .fileNotFound
+        app.model.mediaActionErrorItemName = String(repeating: "a long name ", count: 20) + ".jpg"
+        app.model.filtering.showsBar = true
+        await app.settle()
+        // The first row is less than half in view.
+        let first = try app.cellFrame(ofItem: 0)
+        try await app.scrollGrid(by: first.midY > app.barsEnd() ? 0 : first.height / 2)
+        let columns = try app.columns
+        try #require(try app.photosInView().range.lowerBound == columns)
+        try await app.showPhotos(numbers: (5_000 - columns)...5_300)
+        try await app.scrollGrid(by: -first.height - ThumbnailGridMetrics.gridInset)
+        try #require(try app.newPhotosText() == "\(columns) new photos above")
+        app.model.sortError = nil
+        app.model.rescanError = nil
+        app.model.mediaActionError = nil
+        app.model.filtering.showsBar = false
+        await app.settle()
+        try #require(try app.photosInView().range.lowerBound == 0)
+        #expect(try app.newPhotosText() == nil)
+    }
+
+    /// With Keyboard Navigation on, Tab goes from the photos to the next control.
+    @Test func tabDoesNotGoToTheButton() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        try await app.showPhotos(numbers: 4_900...5_300)
+        let button = try #require(try app.newPhotosButton()).frame
+        app.window.makeFirstResponder(try app.grid())
+        // SwiftUI puts its views into the loop only once macOS has looked for the next one.
+        app.window.selectNextKeyView(nil)
+        await app.settle()
+        var seen: Set<ObjectIdentifier> = []
+        var next: NSView? = try app.grid()
+        while let view = next, seen.insert(ObjectIdentifier(view)).inserted {
+            next = view.nextKeyView
+            let frame = view.convert(view.bounds, to: nil)
+            #expect(!button.insetBy(dx: -2, dy: -2).contains(frame) || frame.isEmpty, "\(view)")
+        }
+        try #require(seen.count > 5)
     }
 
     @Test func clicksBesideTheButtonGoToThePhotos() async throws {
@@ -291,6 +358,7 @@ extension WindowTests {
                 folder: folder,
                 snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: (14_000...15_300).map { Int64($0) }),
                 items: []))
+            #expect(model.newPhotosAbove == 0, "at once, or the other folder would show it for a moment")
         case .order:
             choice.sortOrder = choice.sortOrder == .filename ? .captureDate : .filename
             model.use(choice)
@@ -406,6 +474,37 @@ extension WindowTests {
         #expect(try app.newPhotosText() == nil)
     }
 
+    /// A grid that nobody scrolled has noted no place. Its first photo isn't the first anymore.
+    @Test func afterLoupeViewAnUnscrolledGridShowsTheSamePhotos() async throws {
+        let first = try await HostedApp.open()
+        defer { first.close() }
+        let model = PreviewFixtures.makeModel()
+        model.folderContents = first.model.folderContents
+        model.selection = MediaSelection()
+        let app = await HostedApp(model, size: NSSize(width: 960, height: 900))
+        defer { app.close() }
+        try #require(model.browserScrollAnchors[.grid] == nil)
+        let columns = try app.columns
+        let numbers = try app.numbersInView()
+        let before = try app.places(ofNumbers: numbers)
+        try await app.click(0, in: app.grid())
+        try #require(model.browserScrollAnchors[.grid] == nil)
+        model.openLoupe()
+        await app.settle()
+        let folder = try #require(model.folderContents).folder
+        model.showFolderContents(FolderContents(
+            folder: folder,
+            snapshot: try MediaIDSnapshot(
+                folderID: folder.id, itemIDs: (15_000 - 2 * columns...15_300).map { Int64($0) }),
+            items: []))
+        await app.settle()
+        model.closeLoupe()
+        await waitUntil { app.largePhoto == nil }
+        await app.settle()
+        #expect(try app.places(ofNumbers: numbers) == before)
+        #expect(try app.newPhotosText() == "\(2 * columns) new photos above")
+    }
+
     // MARK: - How it looks
 
     /// Its own motion, whatever the messages do.
@@ -427,6 +526,27 @@ extension WindowTests {
         #expect(isReduced ? start == end : start.minY > end.minY + 20, "from \(start) to \(end)")
         try await app.scrollGrid(toEnd: false)
         #expect(try app.newPhotosButton() == nil, "it leaves in a time of its own")
+    }
+
+    /// The title of the window has no background.
+    @Test(.enabled(if: PretendWindow.canBePictured, "The display is asleep"))
+    func theButtonComesFromBehindTheToolbar() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        try await app.showPhotos(numbers: 4_900...5_300)
+        let button = try #require(try app.newPhotosButton()).frame
+        try await app.scrollGrid(toEnd: false)
+        let area = app.window.contentLayoutRect.maxY
+        let toolbar = NSRect(x: button.minX, y: area + 1, width: button.width, height: 40)
+        let title = NSRect(x: try app.gridFrame().minX, y: area, width: 200, height: 40)
+        let before = try await app.window.picture(showing: [title])
+        let scale = Motion.timeScale
+        defer { Motion.timeScale = scale }
+        Motion.timeScale = (10_000, 0)
+        try await app.showPhotos(numbers: 4_800...5_300)
+        await waitUntil { (try? app.newPhotosButton()) != nil }
+        let now = try await app.window.picture(showing: [title])
+        #expect(now.largestDifference(from: before, in: toolbar) < 20)
     }
 
     @Test(.enabled(if: PretendWindow.canBePictured, "The display is asleep"), arguments: [NSAppearance.Name.aqua, .darkAqua])

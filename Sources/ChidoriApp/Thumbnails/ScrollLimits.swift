@@ -54,13 +54,6 @@ struct ScrollLimits {
         place >= start(atPlace) - 0.5 && place <= end(atPlace) + 0.5
     }
 
-    /// Whether the user is at the start of the content: they see the space before it, or saw
-    /// it when they scrolled last. Bars that came since cover it, but nobody scrolled away.
-    func isAtStart(_ place: CGFloat) -> Bool {
-        // Scrolling can end a fraction of a point beside it.
-        place <= max(start(now), start(atPlace)) + 0.5
-    }
-
     /// The nearest place to the wanted one to which the app may return: any that the user had,
     /// or else one next to the bars.
     func nearest(to wanted: CGFloat) -> CGFloat {
@@ -89,8 +82,9 @@ struct ScrollLimits {
         // While the photos bounce, the space stays as it was.
         let range = range(from: place)
         let place = min(max(place, range.lowerBound), range.upperBound)
-        if abs(place - start(now)) > 0.5, isAtStart(place) {
-            // Below other bars, or on the way back to the start and not away from it.
+        if abs(place - start(now)) > 0.5, place <= max(start(now), start(atPlace)) + 0.5 {
+            // Below other bars, or on the way back to the start and not away from it. Scrolling
+            // can end a fraction of a point beside it.
             return Room(covered: -place, length: now.length)
         }
         // Above the filmstrip that gave way, or anywhere else.

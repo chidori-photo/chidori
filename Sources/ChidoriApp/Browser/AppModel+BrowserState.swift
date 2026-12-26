@@ -45,6 +45,29 @@ extension AppModel {
         recordBrowserStateChange()
     }
 
+    /// Scrolls the grid to its first photo, and leaves the selection as it is.
+    func showStart() {
+        guard loupe == nil, let start = startAnchor else {
+            return
+        }
+        recordScrollAnchor(start, for: .grid)
+        scrollRestoreToken += 1
+        gridScrollRestore = BrowserScrollRestore(anchor: start, token: scrollRestoreToken)
+    }
+
+    /// The first photo where it is in a grid that nobody scrolled.
+    var startAnchor: BrowserScrollAnchor? {
+        openContents?.snapshot.itemIDs.first.map {
+            BrowserScrollAnchor(itemID: $0, offsetX: 0, offsetY: ThumbnailGridMetrics.gridInset)
+        }
+    }
+
+    /// The photos in view are those of another folder or filter.
+    func forgetNewPhotos() {
+        newPhotos = NewPhotosAbove()
+        newPhotosAbove = 0
+    }
+
     /// Clears a one-shot scroll restore token after a grid applied it.
     func consumeScrollRestore(token: Int, for layout: ThumbnailGridViewLayout) {
         switch layout {

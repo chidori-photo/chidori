@@ -5,6 +5,8 @@ import Foundation
 enum PhotosCause: Comparable, Sendable {
     /// A refresh, indexing or a check found new photos, or doesn't find some anymore.
     case refresh
+    /// The filter finds others: the user chose another one, or changed a label or keyword.
+    case filter
     /// The photos of subfolders come or go. The user has asked for that and waits for it.
     case subfolders
     /// The user chose another order.
@@ -22,7 +24,8 @@ enum ActivePhotoCause: Sendable {
 
 /// Why a view goes to a noted place instead of working it out from what was in view.
 enum ReturnCause: CaseIterable, Sendable {
-    /// The view is new: chidori opened, or the filmstrip is shown again.
+    /// The view begins there: chidori opened, the filmstrip is shown again, or the user goes
+    /// to the start of the grid.
     case newView
     /// The grid takes the place of Loupe view.
     case loupe
@@ -63,8 +66,6 @@ enum PlaceAfterChange {
     enum Place: Equatable {
         /// It stays scrolled as far as it is. That is the start of a new view.
         case stay
-        /// It goes to its start, where nothing covers the first photo.
-        case start
         /// The photo with this index is as far from the start of the view as one was before.
         case keep(Int, distance: Double)
         /// The photo with this index is where the noted place of the view has it.
@@ -91,8 +92,6 @@ enum PlaceAfterChange {
         var photos: [Photo] = []
         /// The middle of the view, as a distance.
         var middle = 0.0
-        /// Whether the user is at the start, also if a bar has come over the first photos.
-        var isAtStart = false
         /// The index of the photo that was at the top when the user scrolled the grid last.
         var notedIndex: Int?
 
@@ -131,20 +130,15 @@ enum PlaceAfterChange {
         guard keepsPhotos(after: change, in: before.layout), !(now.isReturning && before.layout == .grid) else {
             return .stay
         }
-        guard let cause = change.photos else {
+        guard change.photos != nil else {
             // The same place as before the last change of the size, so that small steps
             // don't add up: hiding the sidebar and showing it again ends where it began.
             return before.layout == .grid
                 ? before.notedIndex.map(Place.noted) ?? .stay
                 : kept(before.candidates, in: now, searchingAll: false) ?? .stay
         }
-        if showsNewPhotosAtStart(before, now) {
-            // Nothing moves for photos that come later, and a new view is at its start anyway.
-            let isOtherFirst = before.order.first != now.order.first
-            return isOtherFirst && (cause == .refresh || cause == .subfolders) ? .start : .stay
-        }
         let candidates = before.candidates
-        let isSwitch = cause == .subfolders
+        let isSwitch = change.photos == .subfolders
         return kept(candidates, in: now, searchingAll: isSwitch)
             ?? (isSwitch ? nearest(to: candidates, before, now) : nil)
             ?? .stay
@@ -164,7 +158,7 @@ enum PlaceAfterChange {
     /// Whether `place` needs to know what was in view.
     static func keepsPhotos(after change: PlaceChange, in layout: ThumbnailGridViewLayout) -> Bool {
         switch change.photos {
-        case .refresh, .subfolders: true
+        case .refresh, .filter, .subfolders: true
         case nil: change.isAnotherSize
         // Another size moves the photos in the filmstrip, whatever else happens.
         case .order, .newView: change.isAnotherSize && layout == .filmstrip
@@ -186,16 +180,6 @@ enum PlaceAfterChange {
         case .app: layout == .filmstrip && now.isLoupeOpen
         case nil: false
         }
-    }
-
-    // MARK: - The exception at the start (#533 removes it)
-
-    /// If the user is at the very start, a view shows new photos that come first. Otherwise
-    /// nobody would notice them. Only the active photo keeps its place, if it was in view and
-    /// still is the active one.
-    private static func showsNewPhotosAtStart(_ before: Before, _ now: Now) -> Bool {
-        before.isAtStart
-            && !(before.activeID == now.activeID && before.photos.contains { $0.itemID == before.activeID })
     }
 
     // MARK: - Finding what was in view
@@ -271,6 +255,7 @@ struct PlaceChanges {
     /// find its photos, and refreshes that come meanwhile don't change the reason.
     private(set) var nextCause = PhotosCause.refresh
     // The numbers of the last changes.
+    private var filter = 0
     private var order = 0
     private var subfolders = 0
     private var activeByUser = 0
@@ -287,6 +272,7 @@ struct PlaceChanges {
         switch nextCause {
         case .order: order = count
         case .subfolders: subfolders = count
+        case .filter: filter = count
         case .refresh, .newView: break
         }
         nextCause = .refresh
@@ -302,7 +288,7 @@ struct PlaceChanges {
 
     /// Why the photos are others than after the first `seen` changes.
     func photosCause(since seen: Int) -> PhotosCause {
-        order > seen ? .order : subfolders > seen ? .subfolders : .refresh
+        order > seen ? .order : subfolders > seen ? .subfolders : filter > seen ? .filter : .refresh
     }
 
     /// Who chose the active photo, if it is another one than after the first `seen` changes.

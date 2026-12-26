@@ -221,6 +221,7 @@ extension AppModel {
         gridScrollRestore = nil
         filmstripScrollRestore = nil
         browserScrollAnchors.removeAll()
+        forgetNewPhotos()
     }
 
     /// Makes failed thumbnails retryable after an explicit refresh or remount

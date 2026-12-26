@@ -34,6 +34,9 @@ final class FilterState {
     @ObservationIgnored var sortRevision = 0
     /// What refreshes took from `AppModel.selectionReplacements` for the next answer.
     @ObservationIgnored var replacements: [Int64: Int64] = [:]
+    /// All photos that the ones in view were found among. If the next answer is about the same,
+    /// it has no new ones. Nil without a filter.
+    @ObservationIgnored var searched: MediaIDSnapshot?
     /// For tests: what the user does while the photos found are being placed.
     @ObservationIgnored var whilePlacing: (() -> Void)?
 }
