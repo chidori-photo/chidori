@@ -5,13 +5,13 @@ struct FilterMenuItems: View {
     let model: AppModel
 
     var body: some View {
-        // Never disabled. A menu takes its keys even then, so a backslash couldn't be typed.
+        // In the window never disabled. A menu takes its keys even then, so a backslash couldn't be typed.
         Button(model.filtering.showsBar ? "Hide Filter Bar" : "Show Filter Bar") {
             SelectionMenuItems.unlessTyping(in: model.panels?.window, isCharacter: true) {
                 model.toggleFilterBar()
             }
         }
-        .keyboardShortcut("\\", modifiers: [])
+        .keyboardShortcut(model.keyInWindow("\\"))
         Button("Filter by Keyword…") {
             SelectionMenuItems.unlessElsewhere(than: model.panels?.window) {
                 model.chooseFilterKeywords()

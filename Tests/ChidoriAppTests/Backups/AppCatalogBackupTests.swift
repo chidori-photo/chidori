@@ -852,7 +852,7 @@ extension WindowTests {
         case menu, menuWhenOverdue, settings, iCloudInSettings
     }
 
-    @Test(.timeLimit(.minutes(5)), arguments: [AnswerWithoutWindow.menu, .menuWhenOverdue])
+    @Test(.timeLimit(.minutes(5)), arguments: AnswerWithoutWindow.allCases)
     func whyABackupFailedWithoutTheWindowIsSaidOnce(answer: AnswerWithoutWindow) async throws {
         let backups = try BackupApp()
         defer { backups.remove() }
@@ -881,7 +881,11 @@ extension WindowTests {
                 await model.backUpCatalogFromMenu()
             }
         }
-        let said = announcements.said()
+        var said: [String] = []
+        await waitUntil {
+            said += announcements.said()
+            return !said.isEmpty
+        }
         let status = try #require(model.catalogBackupStatus)
         let reason = answer == .iCloudInSettings
             ? try #require(CatalogBackupText.iCloudProblem(status.iCloud)) : CatalogBackupText.failureText(.nasFull, status)
