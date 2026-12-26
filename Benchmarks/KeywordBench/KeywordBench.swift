@@ -33,11 +33,13 @@ private func fill(
         // rest. There are 10 keywords at the top, and each of the first ones has 10 inside it.
         try db.execute(sql: """
             INSERT INTO volumes (identity_key, kind) VALUES ('server/share', 'network');
-            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
-            VALUES (1, NULL, 'library', 'library', 'library', 'indexed');
+            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state,
+                last_checked_at)
+            VALUES (1, NULL, 'library', 'library', 'library', 'indexed', 1);
             WITH RECURSIVE numbers(n) AS (SELECT 2 UNION ALL SELECT n + 1 FROM numbers WHERE n <= \(folderCount))
-            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
-            SELECT 1, 1, 'album ' || n, 'library/album ' || n, 'library/album ' || n, 'indexed' FROM numbers;
+            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state,
+                last_checked_at)
+            SELECT 1, 1, 'album ' || n, 'library/album ' || n, 'library/album ' || n, 'indexed', 1 FROM numbers;
 
             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(photoCount))
             INSERT INTO media_items (folder_id, kind, display_name, canonical_name, capture_date, width, height,

@@ -128,10 +128,32 @@ public struct IndexJob: Hashable, Sendable {
         }
     }
 
+    /// Starts a queued job, or resumes an interrupted one.
+    public mutating func start() throws {
+        try transitionStatus(to: .running)
+    }
+
+    /// Interrupts the running job. `foldersAfterStopping` says what happens to its folders.
+    public mutating func interrupt() throws {
+        try transitionStatus(to: .interrupted)
+    }
+
+    /// Completes the running job, unless it is still indexing one of its folders. Folders that
+    /// failed or are missing don't hold it up.
+    /// - Parameter folders: All folders of the catalog as they are now.
+    /// - Throws: `CatalogError.indexScopeIncomplete` while a folder is still `indexing`.
+    public mutating func complete(in folders: [Folder]) throws {
+        let covered = try coveredFolderIDs(in: folders)
+        guard !folders.contains(where: { $0.indexState == .indexing && covered.contains($0.id) }) else {
+            throw CatalogError.indexScopeIncomplete
+        }
+        try transitionStatus(to: .completed)
+    }
+
     /// Applies a legal job-status transition.
     /// - Throws: `CatalogError.invalidIndexJobTransition` when the transition is
     ///   not allowed, leaving `status` unchanged.
-    public mutating func transitionStatus(to next: IndexJobStatus) throws {
+    private mutating func transitionStatus(to next: IndexJobStatus) throws {
         guard status.canTransition(to: next) else {
             throw CatalogError.invalidIndexJobTransition(from: status, to: next)
         }

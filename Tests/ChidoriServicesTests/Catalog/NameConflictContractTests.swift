@@ -31,14 +31,14 @@ private struct Library {
         _ path: String,
         in parentID: Int64,
         otherName: String? = nil,
-        _ state: IndexState = .notIndexed
+        by finder: FolderFinder = .other
     ) throws -> Folder {
         try catalog.upsertFolder(
             volumeID: root.volumeID,
             parentID: parentID,
             path: try RelativePath(path),
             otherName: otherName,
-            indexState: state
+            foundBy: finder
         )
     }
 
@@ -71,7 +71,7 @@ private struct Library {
 func newFolderSpellingReachesEverythingBelowIt(kind: CatalogKind) throws {
     let library = try Library(kind)
     let catalog = library.catalog
-    let trips = try library.folder("Library/Trips", in: library.root.id, .indexing)
+    let trips = try library.folder("Library/Trips", in: library.root.id, by: .indexJob)
     _ = try catalog.markFolderIndexed(folderID: trips.id, checkedAt: 1_234)
     _ = try catalog.setFolderColorLabel(folderID: trips.id, label: .red)
     let year = try library.folder("Library/Trips/2024", in: trips.id)
@@ -97,7 +97,7 @@ func newFolderSpellingReachesEverythingBelowIt(kind: CatalogKind) throws {
     let foldersBefore = try catalog.folders()
     let itemsBefore = try library.allItems()
 
-    let renamed = try library.folder("Library/TRIPS", in: library.root.id, .indexing)
+    let renamed = try library.folder("Library/TRIPS", in: library.root.id, by: .indexJob)
 
     #expect(renamed.id == trips.id)
     #expect(renamed.path.displayPath == "Library/TRIPS")

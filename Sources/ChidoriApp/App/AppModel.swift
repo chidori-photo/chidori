@@ -172,7 +172,12 @@ public final class AppModel {
     var unavailableItemIDs: Set<Int64> = []
     /// Goes up when the grid and the filmstrip have to show their photos again.
     var folderSnapshotRevision: Int = 0 {
-        didSet { placeChanges.notePhotos() }
+        didSet {
+            if placeChanges.nextCause != .refresh {
+                forgetNewPhotos()
+            }
+            placeChanges.notePhotos()
+        }
     }
     var thumbnailCacheSettings: ThumbnailCacheSettings
     /// Read when the settings open and after a change there. It isn't kept up to date otherwise.
@@ -450,6 +455,17 @@ public final class AppModel {
     /// there is then.
     @ObservationIgnored var barsAtGridAnchor = BarsOverGrid()
     @ObservationIgnored var scrollRestoreToken = 0
+    /// The grid keeps it up to date. It can do so while SwiftUI updates its views, when nothing
+    /// that they show may change, so `newPhotosAbove` follows right after that.
+    @ObservationIgnored var newPhotos = NewPhotosAbove() {
+        didSet {
+            if newPhotos.count != newPhotosAbove {
+                Task { newPhotosAbove = newPhotos.count }
+            }
+        }
+    }
+    /// How many new photos the button over the grid says are above, or 0 without it.
+    var newPhotosAbove = 0
     @ObservationIgnored var environment: AppEnvironment? {
         didSet {
             freeThumbnailsWhenMemoryIsShort()

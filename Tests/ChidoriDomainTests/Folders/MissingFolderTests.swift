@@ -8,14 +8,14 @@ private func folder(
     failure: FolderFailure? = nil,
     parentID: Int64? = 1
 ) throws -> Folder {
-    Folder(
+    try Folder(
         id: parentID == nil ? 1 : 2,
         volumeID: 1,
         parentID: parentID,
         path: try RelativePath("Library/Trip"),
         indexState: state,
         colorLabel: .red,
-        lastCheckedAt: lastCheckedAt,
+        lastCheckedAt: lastCheckedAt ?? (state == .indexed ? 5 : nil),
         failure: failure,
         otherName: "trip"
     )
@@ -40,7 +40,7 @@ func missingFolderIsNeitherIndexedNorIndexing(
     #expect(folder.colorLabel == .red)
     #expect(folder.otherName == nil)
 
-    folder.markFound()
+    try folder.markFound(by: .other)
     #expect(!folder.isMissing)
     #expect(folder.indexState == expected)
 }
@@ -68,6 +68,6 @@ func missingFolderIsNeitherIndexedNorIndexing(
     #expect(throws: Never.self) { try folder.checkContentsCanBePresent() }
     try folder.markMissing(hasItems: true)
     #expect(throws: CatalogError.folderMissing(folder.id)) { try folder.checkContentsCanBePresent() }
-    folder.markFound()
+    try folder.markFound(by: .other)
     #expect(throws: Never.self) { try folder.checkContentsCanBePresent() }
 }

@@ -161,7 +161,7 @@ func failedFolderSaysWhyAndWhatToDo(failure: FolderFailure, reason: String) {
     let reasons = FolderFailure.allCases.map(LibrarySummaryText.failureText)
     #expect(Set(reasons).count == FolderFailure.allCases.count)
 
-    let folder = Folder(
+    let folder = try Folder(
         id: 2,
         volumeID: 1,
         parentID: 1,

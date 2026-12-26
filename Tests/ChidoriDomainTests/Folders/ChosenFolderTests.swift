@@ -12,7 +12,7 @@ private func folder(
     isMissing: Bool = false,
     isChosen: Bool = true
 ) throws -> Folder {
-    Folder(
+    try Folder(
         id: id,
         volumeID: 1,
         parentID: parentID,

@@ -59,7 +59,7 @@ import Testing
 }
 
 @Test func failedFoldersAreNotCountedAsStaleToo() throws {
-    let failed = Folder(
+    let failed = try Folder(
         id: 2,
         volumeID: 1,
         parentID: 1,

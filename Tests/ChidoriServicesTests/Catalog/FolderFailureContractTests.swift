@@ -236,25 +236,25 @@ func abandoningDeletesTheJobAndStopsItsFolders(kind: CatalogKind) throws {
 func folderFoundByAJobIsIndexedEvenIfItWasOnlyListedBefore(kind: CatalogKind) throws {
     let library = try Library(kind)
     let catalog = library.catalog
-    func find(_ name: String, _ state: IndexState) throws -> IndexState {
+    func find(_ name: String, by finder: FolderFinder) throws -> IndexState {
         try catalog.upsertFolder(
             volumeID: library.root.volumeID,
             parentID: library.root.id,
             path: try RelativePath("Library/" + name),
-            indexState: state
+            foundBy: finder
         ).indexState
     }
-    #expect(try find("Listed", .notIndexed) == .notIndexed)
-    #expect(try find("Listed", .indexing) == .indexing)
+    #expect(try find("Listed", by: .other) == .notIndexed)
+    #expect(try find("Listed", by: .indexJob) == .indexing)
     // A rescan finds it too, but only an index job may start indexing.
-    #expect(try find("Seen", .notIndexed) == .notIndexed)
-    #expect(try find("Seen", .notIndexed) == .notIndexed)
+    #expect(try find("Seen", by: .other) == .notIndexed)
+    #expect(try find("Seen", by: .other) == .notIndexed)
 
-    let bad = try find("Bad", .indexing)
+    let bad = try find("Bad", by: .indexJob)
     #expect(bad == .indexing)
     let badID = try #require(try catalog.folders().first { $0.displayName == "Bad" }?.id)
     _ = try catalog.recordFolderFailure(folderID: badID, failure: .unreadable)
-    #expect(try find("Bad", .indexing) == .notIndexed)
+    #expect(try find("Bad", by: .indexJob) == .notIndexed)
     #expect(try library.failure(badID) == .unreadable)
 }
 

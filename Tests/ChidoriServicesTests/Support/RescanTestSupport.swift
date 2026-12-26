@@ -129,17 +129,12 @@ func makeRescanCatalog() throws -> RescanCatalog {
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/2024"),
-        indexState: .indexing
+        foundBy: .indexJob
     )
     let indexed = try database.markFolderIndexed(folderID: folder.id, checkedAt: 1_000)
     // A photo elsewhere, which the connection check can read. Without one,
     // nothing may be marked missing (decision 0016).
-    let other = try database.upsertFolder(
-        volumeID: root.volumeID,
-        parentID: root.id,
-        path: try RelativePath("Library/Other"),
-        indexState: .indexed
-    )
+    let other = try database.seedFolder(parentID: root.id, path: "Library/Other", indexState: .indexed)
     try database.upsertMediaItems([
         MediaItemDraft(
             volumeID: root.volumeID,

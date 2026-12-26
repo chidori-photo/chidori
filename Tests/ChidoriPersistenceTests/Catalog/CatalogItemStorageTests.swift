@@ -18,7 +18,7 @@ private func makeLibraryWithPhoto() throws -> (catalog: CatalogDatabase, trip: F
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/Trip"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     try catalog.upsertMediaItems([
         MediaItemDraft(
@@ -98,7 +98,7 @@ func itemAcceptsDetailsThatFitItsKind(change: String) throws {
         volumeID: trip.volumeID,
         parentID: trip.parentID,
         path: try RelativePath("Library/TRIP"),
-        indexState: .notIndexed
+        foundBy: .other
     )
 
     #expect(respelled.id == trip.id)
