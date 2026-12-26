@@ -238,12 +238,12 @@ extension CatalogIndexer {
         try await fingerprintPossibleMoves(of: folders, connection: connection, run: run, rescan: &rescan)
     }
 
-    /// Runs only the matching that `rescanScheduledFolders` starts with, so that the
-    /// caller can show what it found before the long rest. Calling that next with
-    /// the same `rescan` doesn't repeat it. It ends early in the same ways.
+    /// Runs only what `rescanScheduledFolders` starts with, so that the caller can show what it
+    /// found before the long rest: it reads the new photos of opened folders, and matches. Calling
+    /// that next with the same `rescan` doesn't repeat it. It ends early in the same ways.
     public func matchLeftovers(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
-        guard !rescan.hasMatchedLeftovers else {
+        guard !rescan.hasMatchedLeftovers || !openedFileSizes.isEmpty else {
             return
         }
         let run = try beginRescan()
@@ -251,17 +251,43 @@ extension CatalogIndexer {
         try await matchLeftovers(connection: connectToRoot(), run: run, rescan: &rescan)
     }
 
-    /// Matches what earlier checks left over, once per check and not for every part.
+    /// How many unread photos may have the size of a new one to be read first. Reading them takes a
+    /// minute or two. In some formats all files have the same size, and reading those would use up the
+    /// limit of one check after the other, before labeled photos and twins get their turn.
+    private static let maxUnreadPhotosToReadFirst = 1_000
+
+    /// Matches what earlier checks left over, once per check and not for every part. But each part
+    /// does it if a folder with new photos was opened since. All photos of their sizes are read
+    /// before, because they could be the same ones. If there are too many of a size, it waits for
+    /// its usual turn.
     private func matchLeftovers(
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws {
-        guard !rescan.hasMatchedLeftovers else {
+        let sizes = openedFileSizes
+        guard !rescan.hasMatchedLeftovers || !sizes.isEmpty else {
             return
         }
+        var sizesToReadFirst: Set<Int64> = []
+        for size in sizes {
+            try await giveWay(run)
+            if try store.itemIDsWithoutFingerprint(fileSizes: [size]).count <= Self.maxUnreadPhotosToReadFirst {
+                sizesToReadFirst.insert(size)
+            }
+        }
+        let areAllRead = try await fingerprintItems(
+            ofSizes: sizesToReadFirst, in: foldersToRead(among: sizes.isEmpty ? [] : store.folders()),
+            connection: connection, run: run, rescan: &rescan
+        )
         _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
+        // Opening another folder would have ended this run, so none of the sizes is newer.
+        try checkCanContinue(run)
         rescan.hasMatchedLeftovers = true
+        // What the hashing limit left comes first again in the next check.
+        if areAllRead {
+            openedFileSizes.subtract(sizes)
+        }
     }
 
     /// Starts a rescan, unless an index job is running.
@@ -515,6 +541,9 @@ extension CatalogIndexer {
         var updatedKeys: Set<String> = []
         var drafts: [MediaItemDraft] = []
         drafts.reserveCapacity(min(batchSize, 1024))
+        // The sizes of those among `drafts` whose files are new or changed, if the user opened
+        // the folder.
+        var newSizes: Set<Int64> = []
         // Twins that are done once `drafts` are saved. If the check ends before that, the next
         // part has to read them again.
         var readTwinIDs: [Int64] = []
@@ -526,6 +555,7 @@ extension CatalogIndexer {
             if !batch.isEmpty {
                 try currentWriter(for: run).upsertMediaItems(batch)
             }
+            openedFileSizes.formUnion(newSizes)
             twinIDs.forEach { rescan.recordRead(ofTwin: $0) }
         }
         do {
@@ -606,6 +636,9 @@ extension CatalogIndexer {
                     && (owner?.contentFingerprint != reading.fingerprint || owner?.modifiedAt != disk.modifiedAt)
                 if isUpdated || hasNewDetails {
                     drafts.append(try draft(for: disk, as: reading, owner: owner, in: folder))
+                    if policy == .folderOpen, !(owner.map(disk.isFile) ?? false) {
+                        newSizes.insert(disk.fileSize)
+                    }
                 }
                 if let doneTwinID { readTwinIDs.append(doneTwinID) }
                 if owner == nil {

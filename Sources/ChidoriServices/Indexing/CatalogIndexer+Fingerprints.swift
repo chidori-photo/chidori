@@ -186,7 +186,7 @@ extension CatalogIndexer {
     ///
     /// Folders with a recorded failure are left out. With `includingFailed`, those among them that
     /// were completely indexed before aren't: a check of all folders tries them again.
-    private func foldersToRead(among folders: [Folder], includingFailed: Bool = false) throws -> [Folder] {
+    func foldersToRead(among folders: [Folder], includingFailed: Bool = false) throws -> [Folder] {
         let waiting = try store.foldersWaitingForActiveJob()
         return folders.filter { folder in
             !folder.isMissing && !waiting.contains(folder.id)
@@ -250,7 +250,7 @@ extension CatalogIndexer {
 
     /// Reads the photos in `folders` that have one of these sizes and no fingerprint. Returns false
     /// once the limit is used up.
-    private func fingerprintItems(
+    func fingerprintItems(
         ofSizes sizes: Set<Int64>,
         in folders: [Folder],
         connection: RunConnection,
@@ -280,11 +280,12 @@ extension CatalogIndexer {
         return sizes
     }
 
-    /// Whether `fingerprintWhatIsLeft` would find something to read after `previous`. Reads
+    /// Whether reading what is left would find something to do after `previous`: new photos of an
+    /// opened folder, which may have a fingerprint already, or others without one. Reads
     /// only the catalog, and stops at the first photo. If there is none, that takes about a second
     /// with 3,500,000 photos, in short steps (docs/benchmarks/move-matching.md).
     func hasLeftToFingerprint(after previous: ScheduledRescan?) async throws -> Bool {
-        if previous?.twins?.toRead.isEmpty == false {
+        if !openedFileSizes.isEmpty || previous?.twins?.toRead.isEmpty == false {
             return true
         }
         let folderIDs = try foldersToRead(among: store.folders()).map(\.id)
