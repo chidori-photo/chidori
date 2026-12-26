@@ -609,7 +609,7 @@ extension WindowTests {
     /// Without a folder, a library load used to open the root folder.
     @Test(arguments: [FolderSortOrder.filename, .random])
     func indexingLeavesTheSmartCollectionOpen(order: FolderSortOrder) async throws {
-        let browser = try await ShuffledBrowser(order: order)
+        let browser = try await ShuffledBrowser(order: order, folderListInterval: .milliseconds(20))
         defer { browser.remove() }
         let model = browser.model
         await model.openCollection(try await browser.create("Photos", .kind(.photo)))
