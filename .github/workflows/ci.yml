@@ -1,7 +1,7 @@
 # Build and test the production Swift package on a clean GitHub Mac every night
 # and on demand. It does not run on pull requests or after merges and does not
 # block merging: hosted Macs can take many minutes to start, so the required
-# check is `just local-check` on the maintainer's Mac (docs/CI.md).
+# check is part of `just merge` on the maintainer's Mac (docs/CI.md).
 name: CI
 
 on:
