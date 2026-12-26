@@ -17,8 +17,10 @@ extension AppModel {
             toldFailureCount = failedChangeCount
         }
         runningChangeCount += 1
+        let folderLabels = folderLabelCount
         let task = Task {
             await earlier?.value
+            folderLabelsBeforeChange = folderLabels
             await change(self)
             runningChangeCount -= 1
             toldFailureCount = failedChangeCount
@@ -44,14 +46,10 @@ extension AppModel {
         undoReport = nil
         keywordNotice = nil
         do {
-            let result = try await change(environment.undoableChanges)
+            let result = try await environment.undoableChanges.make(after: folderLabelsBeforeChange, change)
             undoState = await environment.undoableChanges.state
-            if isNew {
-                if undoState.isAfterEmptyChange {
-                    emptyChangeCount += 1
-                } else {
-                    labeledFolderLast = false
-                }
+            if isNew, undoState.isAfterEmptyChange {
+                emptyChangeCount += 1
             }
             return result
         } catch {
@@ -66,8 +64,12 @@ extension AppModel {
             return UndoMenu(undo: "", redo: "")
         }
         return UndoMenu(
-            undo: undoState.undo.map { UndoText.name($0, namesPhotos: labeledFolderLast) },
-            redo: undoState.redo.map { UndoText.name($0, namesPhotos: labeledFolderLast) }
+            undo: undoState.undo.map {
+                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeUndo < newestFolderLabel)
+            },
+            redo: undoState.redo.map {
+                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeRedo < newestFolderLabel)
+            }
         )
     }
 

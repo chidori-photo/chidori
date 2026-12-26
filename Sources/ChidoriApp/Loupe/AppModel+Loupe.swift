@@ -102,9 +102,9 @@ extension AppModel {
     ///
     /// - Returns: Whether the key was one of them.
     func performPhotoKey(_ event: NSEvent) -> Bool {
-        if let key = RatingKey(event) {
+        if let key = AnnotationKey(event) {
             // The menu has these keys, but doesn't know all of them on every keyboard.
-            rate(with: key)
+            perform(key)
             return true
         }
         guard event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else {

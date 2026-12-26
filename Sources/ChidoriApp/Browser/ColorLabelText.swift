@@ -115,21 +115,33 @@ extension ChidoriDomain.Label {
 /// The choices of a color label menu, with a check mark at the current one.
 struct ColorLabelMenuItems: View {
     let isChecked: (ChidoriDomain.Label?) -> Bool
+    /// Only the Photo menu shows keys (`PhotoLabelMenu`).
+    var key: (ChidoriDomain.Label?) -> KeyboardShortcut? = { _ in nil }
     let onSelect: (ChidoriDomain.Label?) -> Void
 
     var body: some View {
         ForEach(ColorLabelText.choices, id: \.self) { choice in
             // In a menu, a `Toggle` is an item with a check mark.
             Toggle(isOn: Binding(get: { isChecked(choice) }, set: { _ in onSelect(choice) })) {
-                let name = Text(ColorLabelText.labelText(for: choice))
-                if let choice {
-                    // With this style, the item asks macOS to show its image.
-                    SwiftUI.Label { name } icon: { Image(nsImage: choice.swatch) }
-                        .labelStyle(.titleAndIcon)
-                } else {
-                    name
-                }
+                ColorLabelMenuItemLabel(label: choice, name: ColorLabelText.labelText(for: choice))
             }
+            .keyboardShortcut(key(choice))
+        }
+    }
+}
+
+/// The name of a menu item for a color label, after a dot in its color.
+struct ColorLabelMenuItemLabel: View {
+    let label: ChidoriDomain.Label?
+    let name: String
+
+    var body: some View {
+        if let label {
+            // With this style, the item asks macOS to show its image.
+            SwiftUI.Label { Text(name) } icon: { Image(nsImage: label.swatch) }
+                .labelStyle(.titleAndIcon)
+        } else {
+            Text(name)
         }
     }
 }

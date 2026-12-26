@@ -231,6 +231,11 @@ struct LibraryMessages: View {
                 }
             }
         }
+        if let error = model.folderLabelError {
+            LibraryMessage(.problem, error.userMessage) {
+                dismissButton("Dismiss Folder Label Message") { model.folderLabelError = nil }
+            }
+        }
         if let error = model.labelError {
             LibraryMessage(.problem, error.userMessage) {
                 dismissButton("Dismiss Label Message") { model.labelError = nil }

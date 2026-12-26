@@ -180,7 +180,7 @@ The catalog remembers in memory what matches brought (`MatchHistory`), and numbe
 
 **Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window makes every change to photos there (`AppModel.changePhotos`). If the write fails, the history stays as it is.
 
-**In the window,** changes, undo and redo run one after the other in the order in which the user asked for them, so ⌘Z also takes back a change that is still being written. Holding ⌘Z down undoes one change, because nobody could follow more. After a folder got a label, the menu says "Undo Set Red Label on Photos", so that it doesn't seem to mean the folder.
+**In the window,** changes, undo and redo run one after the other in the order in which the user asked for them, so ⌘Z also takes back a change that is still being written. Holding ⌘Z down undoes one change, because nobody could follow more. If the user labeled a folder after the change that undo would take back, the menu says "Undo Set Red Label on Photos", so that it doesn't seem to mean the folder.
 
 **The last 100 changes can be undone,** and fewer if they are for more than 1,000,000 photos altogether, but always the last one. A photo takes 32 bytes. As arrays have room to grow, a step for 100,000 photos takes 3 to 6 MB, and the whole history about 60 MB at most. Photos with the same keywords share one list of them. If a deleted keyword had many nested ones, the lists can differ, which takes more.
 

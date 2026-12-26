@@ -16,6 +16,7 @@ public actor UndoableChanges {
     private let writer: any CatalogWriter
     private let newlyAnnotated: @Sendable (_ itemIDs: [Int64]) -> Void
     private var history = UndoHistory()
+    private var folderLabels = 0
 
     /// - Parameter newlyAnnotated: Called after each change, undo and redo that gave photos a
     ///   label, rating or keyword, with those photos. They need a fingerprint now, so that it follows
@@ -33,6 +34,17 @@ public actor UndoableChanges {
     /// Whether there is something to undo and redo, and what. Every call here can
     /// change it.
     public var state: UndoHistory.State { history.state }
+
+    /// Makes one change.
+    ///
+    /// - Parameter folderLabels: How many labels the user had chosen for folders before asking for
+    ///   it (`UndoHistory.State`).
+    public func make<Result: Sendable>(
+        after folderLabels: Int, _ change: @Sendable (isolated UndoableChanges) throws -> Result
+    ) rethrows -> Result {
+        self.folderLabels = folderLabels
+        return try change(self)
+    }
 
     /// Sets or clears the labels of all these photos or of none
     /// (`CatalogWriter.setMediaItemColorLabels`). `shown` are the photos as the user saw them.
@@ -113,7 +125,7 @@ public actor UndoableChanges {
 
     /// Every new change ends here, once the catalog has it.
     private func record(_ action: UndoHistory.Action, _ change: AnnotationChange) {
-        history.record(action, change)
+        history.record(action, change, after: folderLabels)
         tellNewlyAnnotated(change)
     }
 

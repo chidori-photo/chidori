@@ -28,15 +28,14 @@ private func openApp(_ size: NSSize = NSSize(width: 1_200, height: 850)) async t
         for (modifiers, goesOn) in [
             ([], false), (.shift, true), (.capsLock, false), ([.capsLock, .shift], true), (.numericPad, false),
         ] as [(NSEvent.ModifierFlags, Bool)] {
-            let found = RatingKey(try key.event(modifiers))
-            #expect(found?.rating == rating && found?.goesOn == goesOn, "\(key), \(modifiers.rawValue)")
+            let found = AnnotationKey(try key.event(modifiers))
+            #expect(found?.choice == .rating(rating) && found?.goesOn == goesOn, "\(key), \(modifiers.rawValue)")
         }
         for modifiers in [NSEvent.ModifierFlags.command, .option, .control, [.command, .shift]] {
-            #expect(RatingKey(try key.event(modifiers)) == nil, "\(key), \(modifiers.rawValue)")
+            #expect(AnnotationKey(try key.event(modifiers)) == nil, "\(key), \(modifiers.rawValue)")
         }
     }
-    #expect(RatingKey(try TypedKey.six.event()) == nil)
-    #expect(RatingKey(try TypedKey.c.event(.shift)) == nil)
+    #expect(AnnotationKey(try TypedKey.c.event(.shift)) == nil)
 }
 
 extension WindowTests {

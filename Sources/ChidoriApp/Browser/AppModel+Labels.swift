@@ -18,24 +18,28 @@ extension AppModel {
     }
 
     enum LabelActionError: Error, Equatable, Sendable {
-        case folderNotFound
+        case nothingSelected
         case itemMoved
         /// The same for one or more of several selected items.
         case itemsMoved
         /// So many are selected.
         case tooManyItems(Int)
+        /// With a filter, one change locks the next (`canChangePhotos`).
+        case stillChanging
         case failed
 
         var userMessage: String {
             switch self {
-            case .folderNotFound:
-                return "That folder is no longer in the catalog. Choose another folder."
+            case .nothingSelected:
+                return KeywordText.selectFirst
             case .itemMoved:
                 return "That photo or video has moved or changed. Select it again and set its color label once more."
             case .itemsMoved:
                 return "Some of the selected photos and videos have moved or changed, so none got the color label. Check the selection and set it once more."
             case .tooManyItems(let count):
                 return "\(count.formatted()) photos and videos are selected, but chidori labels at most \(AppModel.labelLimit.formatted()) at once. None got the color label. Select fewer."
+            case .stillChanging:
+                return "An earlier change to the photos wasn't finished yet, so no color label changed. Try again."
             case .failed:
                 return "Couldn't update the color label. Try again."
             }
@@ -48,6 +52,9 @@ extension AppModel {
     /// The tree and the open folder show the labels at the end, all at once: each change
     /// builds the list of all folders anew.
     ///
+    /// This doesn't wait for changes to photos, nor they for this. So the messages about photos
+    /// stay, and theirs leave the one about a folder.
+    ///
     /// - Returns: How many of the folders have the label now.
     @discardableResult
     func setFolderLabel(_ label: Label?, for folderIDs: [Int64]) async -> Int {
@@ -56,14 +63,12 @@ extension AppModel {
         }
         isUpdatingLabel = true
         defer { isUpdatingLabel = false }
-        // As before a change to photos (`changePhotos`), which this isn't.
-        undoReport = nil
-        keywordNotice = nil
+        folderLabelCount += 1
         let service = environment.setFolderColorLabel
         // Returns the error instead of throwing it, because the folders saved before
         // count too.
         let write = Task.detached(priority: .userInitiated) {
-            () -> ([Folder], LabelActionError?) in
+            () -> ([Folder], FolderLabelError?) in
             var saved: [Folder] = []
             do {
                 for id in folderIDs {
@@ -71,19 +76,18 @@ extension AppModel {
                 }
                 return (saved, nil)
             } catch CatalogError.folderNotFound {
-                return (saved, .folderNotFound)
+                return (saved, .notFound)
             } catch {
                 return (saved, .failed)
             }
         }
         // Quitting waits for this one (`canQuit`).
         let labeling = Task {
-            if await write.value.1 == nil {
-                // Here and not below: once chidori stays open after all, this could take
-                // away the message that it stays open for.
-                labelError = nil
-            } else {
+            if await write.value.1 != nil {
                 quitting?.hasOtherFailure = true
+            } else if quitting == nil {
+                // Otherwise chidori can stay open because of this message.
+                folderLabelError = nil
             }
             folderLabeling = nil
         }
@@ -100,10 +104,11 @@ extension AppModel {
                let folder = saved.first(where: { contents.source == .folder($0.id) }) {
                 folderContents = contents.with(folder)
             }
-            labeledFolderLast = true
+            newestFolderLabel = folderLabelCount
         }
         if let failure {
-            setLabelError(failure)
+            folderLabelError = failure
+            folderLabelErrorSequence += 1
         }
         return saved.count
     }
@@ -125,25 +130,44 @@ extension AppModel {
 
     /// Sets or clears the color label of all `itemsToLabel`, or of none.
     func setSelectedItemLabel(_ label: Label?) async {
-        await setLabel(label, for: itemsToLabel)
+        await setLabel(label, for: itemsToLabel)?.value
     }
 
     /// Labels these items and updates the loaded ones that the grid and the filmstrip
     /// show. Whatever the user selects meanwhile gets no label.
     ///
     /// - Parameter clicked: See `photosToChange`.
-    private func setLabel(_ label: Label?, for target: MediaSelection, clicked: MediaItem? = nil) async {
-        guard !target.isEmpty, let environment, canChangePhotos else {
-            return
+    /// - Returns: The change, which waits for the earlier ones, or nil if there is none.
+    private func setLabel(
+        _ label: Label?, for target: MediaSelection, clicked: MediaItem? = nil
+    ) -> Task<Void, Never>? {
+        guard let environment, canLabelOrSayWhy() else {
+            return nil
+        }
+        guard !target.isEmpty else {
+            setLabelError(.nothingSelected)
+            return nil
         }
         guard target.count <= Self.labelLimit else {
             setLabelError(.tooManyItems(target.count))
-            return
+            return nil
         }
-        isUpdatingLabel = true
-        defer { isUpdatingLabel = false }
         let photos = photosToChange(target, clicked: clicked)
-        await afterEarlierChanges { await $0.setLabel(label, for: photos, using: environment) }.value
+        return afterEarlierChanges { await $0.setLabel(label, for: photos, using: environment) }
+    }
+
+    private func canLabelOrSayWhy() -> Bool {
+        guard canChangePhotos else {
+            // While another folder opens, the photos are about to go.
+            if !isLeavingFolder {
+                setLabelError(.stillChanging)
+            }
+            return false
+        }
+        // About something the user did before. Not once the label is saved: with quick keys, that
+        // could take away why an earlier one was refused.
+        labelError = nil
+        return true
     }
 
     private func setLabel(_ label: Label?, for photos: PhotosToChange, using environment: AppEnvironment) async {
@@ -162,7 +186,6 @@ extension AppModel {
             // A read that is still running has the old label. It doesn't replace
             // what is shown here.
             showReadItems(updated.filter { isLoadedOrLoading($0.id) })
-            labelError = nil
             await filterAfterChange(.labels)
             // Only now, so that it is said together with what the filter selects.
             if undoState.isAfterEmptyChange {
@@ -184,6 +207,8 @@ extension AppModel {
     struct LabelToConfirm: Equatable {
         let label: Label?
         let selection: MediaSelection
+        /// Whether the next photo follows.
+        var goesOn = false
 
         var title: String {
             let count = "\(selection.count.formatted()) photos and videos"
@@ -200,31 +225,48 @@ extension AppModel {
     /// Labels the selection, but asks first if that reaches many photos, or some
     /// that the user never scrolled to. One click on a selected photo keeps the others
     /// selected, so it is easy to forget them.
-    func chooseSelectedItemLabel(_ label: Label?) async {
+    ///
+    /// - Parameter goesOn: Whether the next photo is selected then, without waiting until the label
+    ///   is saved.
+    func chooseSelectedItemLabel(_ label: Label?, goesOn: Bool = false) async {
+        guard canLabelOrSayWhy() else {
+            return
+        }
         let selection = itemsToLabel
         let hasUnseen = selection.itemIDs.contains { folderContents?.loadedItems[$0] == nil }
         if asksBeforeChanging(selection.count, hasUnseen: hasUnseen), selection.count <= Self.labelLimit {
-            labelToConfirm = LabelToConfirm(label: label, selection: selection)
-        } else {
-            await setSelectedItemLabel(label)
+            // The question that is open already stays, because its button does what its title says.
+            if labelToConfirm == nil {
+                labelToConfirm = LabelToConfirm(label: label, selection: selection, goesOn: goesOn)
+            }
+        } else if let change = setLabel(label, for: selection) {
+            if goesOn {
+                OtherPhotoMenuItems.step(forward: true, in: self)
+            }
+            await change.value
         }
     }
 
     /// What choosing a label in a context menu or the open menu bar does. If other photos are
     /// selected by now, the title named other ones, so nothing changes. For a photo that wasn't
     /// selected, the selection doesn't matter.
-    func chooseLabel(_ label: Label?, for photos: PhotosInMenu) async {
-        guard photos.areSelected else {
-            // An item can stand for another photo by now, which the catalog then refuses.
-            await setLabel(label, for: photos.selection, clicked: photos.clicked)
+    ///
+    /// - Parameter photos: Nil if the menu bar named none.
+    func chooseLabel(_ label: Label?, for photos: PhotosInMenu?, goesOn: Bool = false) async {
+        guard let photos else {
+            await chooseSelectedItemLabel(label, goesOn: goesOn)
             return
         }
-        let photos = photos.selection
-        guard photos.itemIDs == itemsToLabel.itemIDs else {
+        guard photos.areSelected else {
+            // An item can stand for another photo by now, which the catalog then refuses.
+            await setLabel(label, for: photos.selection, clicked: photos.clicked)?.value
+            return
+        }
+        guard photos.selection.itemIDs == itemsToLabel.itemIDs else {
             setLabelError(photos.count == 1 ? .itemMoved : .itemsMoved)
             return
         }
-        await chooseSelectedItemLabel(label)
+        await chooseSelectedItemLabel(label, goesOn: goesOn)
     }
 
     /// Why photos can't get a label for the moment, or nil if they can.
@@ -245,7 +287,13 @@ extension AppModel {
             setLabelError(.itemsMoved)
             return
         }
-        await setLabel(confirmed.label, for: confirmed.selection)
+        guard let change = setLabel(confirmed.label, for: confirmed.selection) else {
+            return
+        }
+        if confirmed.goesOn {
+            stepToPhoto(forward: true)
+        }
+        await change.value
     }
 
     /// Returns contents that a library load read, with the color labels and ratings that
