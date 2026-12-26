@@ -159,7 +159,7 @@ public struct FolderIDSnapshot: Equatable, Sendable {
     public let snapshot: MediaIDSnapshot
 
     public init(folder: Folder, snapshot: MediaIDSnapshot) throws {
-        guard folder.id > 0, folder.id == snapshot.folderID else {
+        guard folder.id > 0, snapshot.population.source == .folder(folder.id) else {
             throw CatalogError.invalidIDSnapshot
         }
         self.folder = folder
@@ -220,20 +220,30 @@ public struct GetFolderContentsPage: Sendable {
 
     /// Loads the first page for an order that already exists, such as that of an
     /// ordering session. It may also have the items of subfolders.
+    ///
+    /// - Throws: `CatalogError.invalidIDSnapshot` if it isn't that of a folder.
     public func execute(showing snapshot: MediaIDSnapshot) throws -> FolderContents {
-        guard let folder = try store.folder(id: snapshot.folderID) else {
-            throw CatalogError.folderNotFound(snapshot.folderID)
+        guard case .folder(let folderID) = snapshot.population.source else {
+            throw CatalogError.invalidIDSnapshot
+        }
+        guard let folder = try store.folder(id: folderID) else {
+            throw CatalogError.folderNotFound(folderID)
         }
         return try firstPage(of: snapshot, in: folder)
+    }
+
+    /// The items of the first page of any order. Those that are gone from the catalog are
+    /// left out.
+    public func items(showing snapshot: MediaIDSnapshot) throws -> [MediaItem] {
+        try GetMediaItems(store: store).execute(ids: Array(snapshot.itemIDs.prefix(pageSize)))
     }
 
     private func firstPage(
         of snapshot: MediaIDSnapshot,
         in folder: Folder
     ) throws -> FolderContents {
-        let pageIDs = Array(snapshot.itemIDs.prefix(pageSize))
-        let items = try GetMediaItems(store: store).execute(ids: pageIDs).filter {
-            snapshot.population.includes($0, openFolder: folder)
+        let items = try items(showing: snapshot).filter {
+            snapshot.population.includes($0, in: .folder(folder))
         }
         // Read together with the folder, so that its text is right from the first moment.
         let looksInside = snapshot.isEmpty && !snapshot.population.includesSubfolders

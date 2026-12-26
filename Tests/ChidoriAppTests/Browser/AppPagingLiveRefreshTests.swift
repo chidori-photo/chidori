@@ -40,7 +40,7 @@ import ChidoriServices
     await model.start()
     let task = Task { await model.indexEverything() }
     await waitUntil {
-        model.folderContents?.folder.indexState == .indexing
+        model.folderContents?.folder?.indexState == .indexing
             && model.folderContents?.snapshot.itemIDs.count == 200
     }
     let ids = try #require(model.folderContents?.snapshot.itemIDs)

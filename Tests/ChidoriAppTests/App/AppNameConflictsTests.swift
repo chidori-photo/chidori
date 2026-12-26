@@ -72,7 +72,7 @@ private func openLibrary(in directory: URL, _ fileSystem: FakeFileSystem) async 
     await model.loadLibrary(using: environment, refreshing: .folderList)
 
     #expect(model.selectedFolderID == trip.folder.id)
-    #expect(model.folderContents?.folder.displayName == "TRIP")
+    #expect(model.folderContents?.folder?.displayName == "TRIP")
     #expect(model.folderContents?.items.map(\.id) == [itemID])
     #expect(model.folderContents?.items.first?.path.displayPath == "Library/TRIP/a.jpg")
 }

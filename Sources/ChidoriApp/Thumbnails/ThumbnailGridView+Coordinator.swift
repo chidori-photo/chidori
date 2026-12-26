@@ -12,7 +12,7 @@ extension ThumbnailGridView {
         let layout: ThumbnailGridViewLayout
         weak var collectionView: NSCollectionView?
         private weak var scrollView: NSScrollView?
-        private var folderID: Int64?
+        private var source: PhotoSource?
         private var itemIDs: [Int64] = []
         private var loadedItems = LoadedMediaItems()
         /// What was in view before `reloadData`. Until the next layout, the
@@ -94,7 +94,7 @@ extension ThumbnailGridView {
         }
 
         func update(
-            folderID: Int64,
+            source: PhotoSource,
             snapshot: MediaIDSnapshot,
             snapshotRevision: Int = 0,
             loadedItems: LoadedMediaItems,
@@ -105,12 +105,12 @@ extension ThumbnailGridView {
             scrollRestore: BrowserScrollRestore? = nil
         ) {
             let revisionChanged = self.snapshotRevision != snapshotRevision
-            let folderChanged = self.folderID != folderID
+            let sourceChanged = self.source != source
             let countChanged = itemIDs.count != snapshot.count
-            let reloads = folderChanged || countChanged || revisionChanged
+            let reloads = sourceChanged || countChanged || revisionChanged
             if reloads {
                 // The visible positions still belong to the old order here.
-                itemIDsBeforeReload = folderChanged ? [] : visibleItemIDs
+                itemIDsBeforeReload = sourceChanged ? [] : visibleItemIDs
             }
             let activeItemChanged = self.selection.activeID != selection.activeID
             let layout = self.layout
@@ -120,14 +120,14 @@ extension ThumbnailGridView {
             )
             let sideChanged = thumbnailSide != newSide
             let change = PlaceChange(
-                photos: !reloads ? nil : folderChanged ? .newView : model.placeChanges.photosCause(since: seenChanges),
+                photos: !reloads ? nil : sourceChanged ? .newView : model.placeChanges.photosCause(since: seenChanges),
                 isAnotherSize: sideChanged,
                 activePhoto: activeItemChanged ? model.placeChanges.activePhotoCause(since: seenChanges) : nil)
             seenChanges = model.placeChanges.count
             // Measured before the photos and their size change.
             let before = placeBefore(change)
             thumbnailSide = newSide
-            self.folderID = folderID
+            self.source = source
             self.itemIDs = snapshot.itemIDs
             self.loadedItems = loadedItems
             self.snapshotRevision = snapshotRevision

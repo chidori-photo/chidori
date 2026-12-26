@@ -300,14 +300,14 @@ func theWindowShowsWhatACheckThatFailedChanged() async throws {
     let model = session.model
     try await library.index("B", ["b.jpg"], in: session.environment)
     await model.selectFolder(try library.folder("A", in: session.environment).id)
-    #expect(model.folderContents?.folder.indexState == .indexed)
+    #expect(model.folderContents?.folder?.indexState == .indexed)
     // A changed photo, so that the check reads it and loses the volume.
     library.setFiles(["b.jpg"], in: "B", modified: 3_000)
     library.fileSystem.setFailure(.permissionDenied, at: "/Volumes/Test/Library/A")
     library.hasher.setFails(true)
     #expect(await !model.rescanIndexedFolders())
     #expect(model.rescanError == .volumeDisconnected)
-    #expect(model.folderContents?.folder.indexState == .stale)
+    #expect(model.folderContents?.folder?.indexState == .stale)
     await session.quit()
 }
 
@@ -328,7 +328,7 @@ func theWindowShowsNewVideosWithoutFFprobe(byOpeningTheFolder: Bool) async throw
         #expect(await model.rescanIndexedFolders())
     }
     #expect(model.rescanError == .decoderUnavailable)
-    #expect(model.folderContents?.folder.indexState == .indexed)
+    #expect(model.folderContents?.folder?.indexState == .indexed)
     let items = try session.environment.catalogStore.mediaItems(inFolder: folderID)
     #expect(items.map(\.kind) == [.photo, .unsupported])
     #expect(model.folderContents?.snapshot.itemIDs.count == 2)

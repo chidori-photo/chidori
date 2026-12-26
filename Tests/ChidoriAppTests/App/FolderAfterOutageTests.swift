@@ -115,7 +115,7 @@ struct FolderAfterOutageTests {
         await library.begin(outage)
         await model.selectFolder(library.photos.id)
         #expect(library.shownNames == ["a.jpg", "damaged.jpg"])
-        #expect(model.folderContents?.folder.indexState == .indexed)
+        #expect(model.folderContents?.folder?.indexState == .indexed)
         let error: AppModel.RescanActionError? = switch outage {
         case .noticed: nil
         case .unnoticed: .volumeUnavailable

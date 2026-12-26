@@ -71,8 +71,8 @@ private extension HostedApp {
     func refresh() async throws {
         let contents = try #require(model.folderContents)
         model.folderContents = OpenFolderContents(
-            folder: contents.folder,
-            snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: contents.snapshot.itemIDs.reversed()),
+            folder: try #require(contents.folder),
+            snapshot: try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: contents.snapshot.itemIDs.reversed()),
             loadedItems: LoadedMediaItems(contents.items))
         model.folderSnapshotRevision += 1
         await settle()
@@ -157,7 +157,7 @@ extension WindowTests {
                 lastCheckedAt: 1_000),
             snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: [7]), loadedItems: LoadedMediaItems())
         model.folderContents = contents
-        model.selectedFolderID = 1
+        model.selectedSource = .folder(1)
         model.selectItem(7)
         let click = try #require(NSEvent.mouseEvent(
             with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
@@ -166,7 +166,7 @@ extension WindowTests {
         for isFilmstrip in [false, true] {
             let coordinator = ThumbnailGridView.Coordinator(model: model, isHorizontal: isFilmstrip)
             coordinator.update(
-                folderID: 1, snapshot: contents.snapshot, snapshotRevision: 1, loadedItems: contents.loadedItems,
+                source: .folder(1), snapshot: contents.snapshot, snapshotRevision: 1, loadedItems: contents.loadedItems,
                 selection: model.selection, accessibilityLabel: "Items")
             menus.append(try #require(coordinator.makeContextMenu(for: IndexPath(item: 0, section: 0))))
         }

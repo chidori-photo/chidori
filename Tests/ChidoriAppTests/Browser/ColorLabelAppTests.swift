@@ -189,7 +189,7 @@ private func indexedLibraryWithPhoto() async throws -> (
     await model.setFolderLabel(.red, for: [rootID])
     #expect(model.labelError == nil)
     #expect(model.folderRows.first?.folder.colorLabel == .red)
-    #expect(model.folderContents?.folder.colorLabel == .red)
+    #expect(model.folderContents?.folder?.colorLabel == .red)
     #expect(try environment.catalogStore.folder(id: rootID)?.colorLabel == .red)
     #expect(model.folderNodes.first?.accessibilityLabel.hasSuffix(", Red label") == true)
 
@@ -203,7 +203,7 @@ private func indexedLibraryWithPhoto() async throws -> (
     await model.setSelectedItemLabel(nil)
     #expect(model.labelError == nil)
     #expect(model.folderRows.first?.folder.colorLabel == nil)
-    #expect(model.folderContents?.folder.colorLabel == nil)
+    #expect(model.folderContents?.folder?.colorLabel == nil)
     #expect(model.folderContents?.items.first?.colorLabel == nil)
     #expect(try environment.catalogStore.folder(id: rootID)?.colorLabel == nil)
     #expect(try environment.catalogStore.mediaItems(ids: [itemID]).first?.colorLabel == nil)

@@ -61,7 +61,7 @@ private extension ShuffledBrowser {
     func expectTrip(selecting photo: Int64) {
         #expect(model.selectedFolderID == trip.id)
         #expect(model.selectedFolderIDs == [trip.id])
-        #expect(model.openContents?.folder.id == trip.id)
+        #expect(model.openContents?.folder?.id == trip.id)
         #expect(model.selectedItemID == photo)
     }
 }
@@ -93,7 +93,7 @@ extension WindowTests {
         let opening = try await browser.startOpening(browser.other)
         defer { opening.release() }
         #expect(model.selectedFolderIDs == [browser.other.id])
-        #expect(model.folderContents?.folder.id == browser.trip.id)
+        #expect(model.folderContents?.folder?.id == browser.trip.id)
 
         await model.chooseSelectedItemLabel(.red)
         await model.setSelectedItemLabel(.red)
@@ -125,7 +125,7 @@ extension WindowTests {
 
         await opening.finish()
         await model.newestChange?.value
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
         #expect(model.selection.isEmpty)
         #expect(performer.performed.isEmpty)
         for id in try browser.ids(in: browser.trip) + browser.ids(in: browser.other) {
@@ -162,7 +162,7 @@ extension WindowTests {
         defer { opening.release() }
         await model.readRefusedItems(refused, known: [], using: browser.environment)
         await model.cancelOrder()
-        #expect(model.openContents?.folder.id == browser.trip.id)
+        #expect(model.openContents?.folder?.id == browser.trip.id)
         #expect(model.selection.isEmpty)
         await opening.finish()
     }
@@ -204,7 +204,7 @@ extension WindowTests {
         gate.release()
         await sorting.value
         await opening.task.value
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
         #expect(model.folderSortOrder == .dateAdded)
         #expect(browser.shown == (try await browser.sortedOrder(
             of: browser.other, .dateAdded, includesSubfolders: false)))
@@ -222,9 +222,9 @@ extension WindowTests {
         await waitUntil { model.selectedFolderID == browser.day.id }
         if isShuffled { second.release() }
         await third.value
-        #expect(model.openContents?.folder.id == browser.day.id)
+        #expect(model.openContents?.folder?.id == browser.day.id)
         await second.finish()
-        #expect(model.openContents?.folder.id == browser.day.id)
+        #expect(model.openContents?.folder?.id == browser.day.id)
         #expect(model.selectedFolderIDs == [browser.day.id])
     }
 
@@ -307,7 +307,7 @@ extension WindowTests {
         #expect(model.browserError == .loadFailed && model.sortError == nil)
         #expect(browser.shown.count == 13)
         await model.loadFailedFolderAgain()
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
         #expect(model.browserError == nil)
     }
 
@@ -327,7 +327,7 @@ extension WindowTests {
         await model.selectFolder(browser.day.id)
         gate.release()
         await failing.value
-        #expect(model.openContents?.folder.id == browser.day.id)
+        #expect(model.openContents?.folder?.id == browser.day.id)
         #expect(model.browserError == nil)
     }
 
@@ -369,7 +369,7 @@ extension WindowTests {
         #expect(model.browserErrorSequence == 1, "said once")
         browser.pages.setOrderReadsFail(false)
         await model.loadFailedFolderAgain()
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
     }
 
     @Test func aShuffleThatIGiveUpMeanwhileIsNotWorkedOutAnyFurther() async throws {
@@ -380,7 +380,7 @@ extension WindowTests {
         defer { opening.release() }
         let shuffle = try await browser.startHeld { await $0.setFolderSortOrder(.random) }
         await model.setFolderSortOrder(.filename)
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
         #expect(try browser.shown == browser.ids(in: browser.other))
         await shuffle.value
         // The catalog is still held back, so only being canceled ends the read.
@@ -416,7 +416,7 @@ extension WindowTests {
         try browser.findPhoto(in: browser.day, besides: ShuffledBrowser.photos("d", 5))
         gate.release()
         await third.value
-        #expect(model.openContents?.folder.id == browser.day.id)
+        #expect(model.openContents?.folder?.id == browser.day.id)
         #expect(browser.shown.count == 6)
         await refresh.value
         await sorting.value
@@ -436,10 +436,10 @@ extension WindowTests {
         let refresh = Task { await model.refreshLibrary() }
         await waitUntil { model.pendingOrder?.isOutdated == true }
         // Only the request that opens the folder shows it.
-        #expect(model.folderContents?.folder.id == browser.trip.id)
+        #expect(model.folderContents?.folder?.id == browser.trip.id)
         await opening.finish()
         await refresh.value
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
         #expect(browser.shown.count == 7)
     }
 
@@ -462,7 +462,7 @@ extension WindowTests {
             await model.setFolderSortOrder(orderChosenMeanwhile)
         }
         await opening.finish()
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
         #expect(browser.shown.count == 7)
 
         let (reads, requests) = (browser.pages.orderReadCount, model.lastOrderRequest)
@@ -491,7 +491,7 @@ extension WindowTests {
         gate.release()
         await refresh.value
         #expect(browser.pages.orderReadCount == reads)
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
     }
 
     /// The last look at the library when indexing ends doesn't ask for photos. It only finds
@@ -525,7 +525,7 @@ extension WindowTests {
             await load.value
             await opening.finish()
         }
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
         #expect(browser.shown.count == 7)
     }
 
@@ -587,7 +587,7 @@ extension WindowTests {
         await waitUntil { model.isIndexing && late() != nil }
         let folder = try #require(late())
         await model.selectFolder(folder.id)
-        try #require(model.openContents?.folder.id == folder.id)
+        try #require(model.openContents?.folder?.id == folder.id)
 
         let gate = ReadGate()
         defer { gate.release() }
@@ -626,7 +626,7 @@ extension WindowTests {
         await waitUntil { gate.didEnter }
         await model.refreshLibrary()
         await model.cancelOrder()
-        #expect(model.openContents?.folder.id == browser.trip.id)
+        #expect(model.openContents?.folder?.id == browser.trip.id)
         #expect(model.folderSortOrder == .filename)
         #expect(try browser.shown == browser.ids(in: browser.trip))
         gate.release()
@@ -643,7 +643,7 @@ extension WindowTests {
         defer { opening.release() }
         browser.pages.setOrderReadsFail(true)
         await model.refreshLibrary()
-        #expect(model.folderContents?.folder.id == browser.trip.id)
+        #expect(model.folderContents?.folder?.id == browser.trip.id)
         #expect(model.selectedFolderID == browser.other.id)
         // Only the folder itself says that it can't be read.
         await model.loadLibrary(using: browser.environment, refreshing: .contents)
@@ -797,7 +797,7 @@ extension WindowTests {
         browser.catalog.release()
         await opening.value
         await app.settle()
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
         #expect(try !app.texts().contains("Problem: \(FilterText.notUpdated)"))
     }
 
@@ -837,7 +837,7 @@ extension WindowTests {
         #expect(model.selectedItemID == photo)
         await opening.finish()
         await third.finish()
-        #expect(model.openContents?.folder.id == browser.trip.id)
+        #expect(model.openContents?.folder?.id == browser.trip.id)
     }
 
     /// While the photos from before are still in view, the buttons don't turn gray: that would
@@ -921,7 +921,7 @@ extension WindowTests {
         #expect(try app.texts().contains("Opening folder…"))
         #expect(try !app.texts().contains(failed))
         await opening.finish()
-        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.openContents?.folder?.id == browser.other.id)
     }
 
     @Test func voiceOverSaysThatASlowFolderIsOpen() async throws {

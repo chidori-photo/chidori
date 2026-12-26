@@ -318,7 +318,7 @@ extension WindowTests {
         }
         await sliderIs(enabled: true)
         let contents = try #require(app.model.folderContents)
-        let folder = contents.folder
+        let folder = try #require(contents.folder)
         let notIndexed = try Folder(
             id: folder.id, volumeID: folder.volumeID, parentID: folder.parentID, path: folder.path,
             indexState: .notIndexed, colorLabel: nil, failure: nil)

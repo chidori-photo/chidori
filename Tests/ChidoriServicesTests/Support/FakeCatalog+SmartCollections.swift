@@ -98,6 +98,10 @@ extension FakeCatalog: SmartCollectionCatalog {
     }
 
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] {
+        try items(inSmartCollection: id).map(\.id)
+    }
+
+    func items(inSmartCollection id: Int64) throws -> [MediaItem] {
         let collection = try smartCollection(id: id)
         let uses = CollectionUses(storedSmartCollections.mapValues(\.rules.usedCollectionIDs))
         let needed = uses.needed(for: id)
@@ -119,7 +123,7 @@ extension FakeCatalog: SmartCollectionCatalog {
         guard layerCount(of: ordered) <= CatalogDatabase.maxLayers else {
             throw CatalogError.smartCollectionTooLarge(collection.reference)
         }
-        return storedMediaItems.values.filter { holds(collection.rules.root, for: $0) }.map(\.id)
+        return storedMediaItems.values.filter { holds(collection.rules.root, for: $0) }
     }
 
     /// How many shared collections are in a row, each used by the next one: directly, or

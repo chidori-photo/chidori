@@ -35,9 +35,9 @@ private final class TimedCatalog: ShuffleCatalog, @unchecked Sendable {
 
     func shuffleInput(
         of population: Population, for configuration: ShuffleConfiguration,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationInput {
-        try base.shuffleInput(of: population, for: configuration, checkCancellation: checkCancellation)
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationInput {
+        try await base.shuffleInput(of: population, for: configuration, checkCancellation: checkCancellation)
     }
 
     func itemIDs(

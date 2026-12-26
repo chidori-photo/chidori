@@ -98,7 +98,7 @@ private struct StalledLibrary {
 
     // Other folders can still be opened.
     await model.selectFolder(library.photos.id)
-    #expect(model.folderContents?.folder.id == library.photos.id)
+    #expect(model.folderContents?.folder?.id == library.photos.id)
     #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg"])
     #expect(model.browserError == nil)
     #expect(library.listing.blockedCount == 1)

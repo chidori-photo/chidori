@@ -45,6 +45,7 @@ extension AppModel {
             check: folderCheck,
             progress: indexProgress,
             mark: openFolder.map { folderList.marks.mark(for: $0) },
+            missesFolders: namedSource?.source.collectionID != nil && snapshot?.coverage?.isPartial == true,
             items: shownContents.flatMap(LibrarySummaryText.itemsText),
             includesSubfolders: shownContents?.snapshot.population.includesSubfolders ?? false
         )

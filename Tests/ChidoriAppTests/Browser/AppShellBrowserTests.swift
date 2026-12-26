@@ -35,24 +35,24 @@ import ChidoriServices
     #expect(model.folderRows.map(\.folder.path.displayPath) == ["Library", "Library/Photos"])
     #expect(model.folderRows.map(\.depth) == [0, 1])
     #expect(model.selectedFolderID == root.id)
-    #expect(model.folderContents?.folder.indexState == .notIndexed)
+    #expect(model.folderContents?.folder?.indexState == .notIndexed)
 
     await model.selectFolder(photos.id)
     #expect(model.selectedFolderID == photos.id)
-    #expect(model.folderContents?.folder.id == photos.id)
-    #expect(model.folderContents?.folder.indexState == .indexed)
+    #expect(model.folderContents?.folder?.id == photos.id)
+    #expect(model.folderContents?.folder?.indexState == .indexed)
     #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg", "b.jpg"])
     #expect(model.browserError == nil)
 
     await model.refreshLibrary()
     #expect(model.selectedFolderID == photos.id)
-    #expect(model.folderContents?.folder.id == photos.id)
+    #expect(model.folderContents?.folder?.id == photos.id)
     #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg", "b.jpg"])
 
     await model.selectFolder(999)
     #expect(model.browserError == .folderNotFound)
     #expect(model.selectedFolderID == photos.id)
-    #expect(model.folderContents?.folder.id == photos.id)
+    #expect(model.folderContents?.folder?.id == photos.id)
 
     await model.refreshLibrary()
     #expect(model.browserError == nil)
@@ -91,12 +91,12 @@ import ChidoriServices
     let task = Task { await model.indexEverything() }
     // The photo is in the catalog a moment before its folder is done.
     await waitUntil {
-        model.folderContents?.folder.indexState == .indexed
+        model.folderContents?.folder?.indexState == .indexed
             && model.folderContents?.items.map(\.displayName) == ["root.jpg"]
             && model.folderRows.contains { $0.folder.path.displayPath == "Library/Photos" }
     }
     #expect(model.isIndexing)
-    #expect(model.folderContents?.folder.indexState == .indexed)
+    #expect(model.folderContents?.folder?.indexState == .indexed)
     #expect(model.folderContents?.items.map(\.displayName) == ["root.jpg"])
     let partial = try environment.getIndexCoverage.execute()
     #expect(partial.isPartial)
@@ -117,7 +117,7 @@ import ChidoriServices
         return
     }
     #expect(paused.coverage?.activeJob?.status == .interrupted)
-    #expect(model.folderContents?.folder.indexState == .notIndexed)
+    #expect(model.folderContents?.folder?.indexState == .notIndexed)
     #expect(model.folderContents?.items.isEmpty == true)
     #expect(model.browserError == nil)
 }
@@ -152,13 +152,13 @@ import ChidoriServices
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
     await model.start()
     await model.selectFolder(photos.id)
-    #expect(model.folderContents?.folder.indexState == .notIndexed)
+    #expect(model.folderContents?.folder?.indexState == .notIndexed)
     #expect(model.folderContents?.items.isEmpty == true)
 
     await model.indexFolders([photos.id])
     #expect(model.indexingError == nil)
     #expect(model.selectedFolderID == photos.id)
-    #expect(model.folderContents?.folder.indexState == .indexed)
+    #expect(model.folderContents?.folder?.indexState == .indexed)
     #expect(model.folderContents?.items.map(\.displayName) == ["parent.jpg"])
     let root = try #require(try environment.catalogStore.rootFolder())
     #expect(root.indexState == .notIndexed)
@@ -208,8 +208,8 @@ import ChidoriServices
     decoder.gate.open()
     await indexingTask.value
     #expect(model.selectedFolderID == childID)
-    #expect(model.folderContents?.folder.id == childID)
-    #expect(model.folderContents?.folder.indexState == .indexed)
+    #expect(model.folderContents?.folder?.id == childID)
+    #expect(model.folderContents?.folder?.indexState == .indexed)
     #expect(model.folderContents?.items.map(\.displayName) == ["slow.jpg"])
     guard case .ready(let finished) = model.libraryState else {
         Issue.record("expected complete snapshot after indexing")
@@ -258,7 +258,7 @@ import ChidoriServices
     await task.value
 
     await model.selectFolder(photos.id)
-    #expect(model.folderContents?.folder.indexState == .stale)
+    #expect(model.folderContents?.folder?.indexState == .stale)
     #expect(model.folderContents?.items.map(\.displayName) == ["photo.jpg"])
     guard case .ready(let paused) = model.libraryState else {
         Issue.record("expected paused snapshot")
@@ -304,7 +304,7 @@ import ChidoriServices
 
     let task = Task { await model.indexEverything() }
     await waitUntil {
-        model.folderContents?.folder.indexState == .indexing
+        model.folderContents?.folder?.indexState == .indexing
             && model.folderContents?.items.count == 200
     }
     #expect(model.isIndexing)
@@ -315,12 +315,12 @@ import ChidoriServices
     #expect(model.selectedFolderID == selectedID)
     decoder.releaseSecondBatch()
     await waitUntil {
-        model.folderContents?.folder.indexState == .indexing
+        model.folderContents?.folder?.indexState == .indexing
             && model.folderContents?.items.count == 400
     }
     #expect(model.isIndexing)
-    #expect(model.folderContents?.folder.indexState == .indexing)
-    #expect(model.folderContents?.folder.id == model.selectedFolderID)
+    #expect(model.folderContents?.folder?.indexState == .indexing)
+    #expect(model.folderContents?.folder?.id == model.selectedFolderID)
     #expect(model.folderContents?.items.count == 400)
     #expect(model.browserError == .folderNotFound)
     guard case .ready(let during) = model.libraryState else {

@@ -9,7 +9,7 @@ import ChidoriServices
 /// the IDs, and an ID can stand for another photo later. So the details are read as soon
 /// as a photo is selected. Read right before the change, they would always fit.
 ///
-/// A color label does without this (`UnseenMediaItems`): it reads them right before.
+/// A color label in a folder does without this (`UnseenMediaItems`): it reads them right before.
 struct UnseenSelection: Sendable {
     /// Reads details in the background. Once nobody can need them anymore, neither the
     /// selection nor a change that waits, it stops.
@@ -124,7 +124,6 @@ extension AppModel {
         of itemIDs: Set<Int64>, in contents: OpenFolderContents, using environment: AppEnvironment
     ) -> UnseenSelection.Read {
         let store = environment.catalogStore
-        let (folder, population) = (contents.folder, contents.snapshot.population)
         return UnseenSelection.Read(Task.detached(priority: .userInitiated) {
             let ids = Array(itemIDs)
             var details: [Int64: MediaItem] = [:]
@@ -133,7 +132,7 @@ extension AppModel {
             for start in stride(from: 0, to: ids.count, by: 2_000) where !Task.isCancelled {
                 let items = try? store.mediaItems(ids: Array(ids[start..<min(start + 2_000, ids.count)]))
                 // One that has just left the view isn't one that the user could mean.
-                for item in items ?? [] where population.includes(item, openFolder: folder) {
+                for item in items ?? [] where contents.includes(item) {
                     details[item.id] = item
                 }
             }
@@ -145,11 +144,17 @@ extension AppModel {
     var photosToKeyword: PhotosToKeyword {
         let itemIDs = itemsForKeywords
         // What was read when a photo was selected counts, even if it is loaded by now.
+        let seen = itemIDs.compactMap { unseenSelection.contains($0) ? nil : folderContents?.loadedItems[$0] }
+        return photosAsSelected(itemIDs, seen: seen)
+    }
+
+    /// These photos as the user saw them, and the others as they were on selecting them.
+    func photosAsSelected(_ itemIDs: Set<Int64>, seen: [MediaItem]) -> PhotosToKeyword {
+        let others = itemIDs.subtracting(seen.map(\.id))
         let unseen = unseenSelection.batches.compactMap { batch in
-            let ids = batch.ids.intersection(itemIDs)
+            let ids = batch.ids.intersection(others)
             return ids.isEmpty ? nil : UnseenSelection.Batch(ids: ids, read: batch.read)
         }
-        let seen = itemIDs.compactMap { unseenSelection.contains($0) ? nil : folderContents?.loadedItems[$0] }
         return PhotosToKeyword(itemIDs: itemIDs, seen: seen, unseen: unseen)
     }
 

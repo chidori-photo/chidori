@@ -2,18 +2,23 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// Why the open folder shows no photos, and where there are some.
+/// Why the open folder or smart collection shows no photos, and where there are some.
 enum EmptyFolder: Equatable {
     /// Nobody knows yet what is in it.
     case notReadYet
     /// It has none of its own, but its indexed subfolders do, and they aren't shown.
     case photosInSubfolders
+    /// The rules of the smart collection find none.
+    case noPhotoFits
     /// `subfolders` is how much of what is inside it is indexed, or nil if nothing is.
     case noPhotos(subfolders: FolderMark?, showsSubfolders: Bool)
 
     @MainActor
     init(_ contents: OpenFolderContents, in model: AppModel) {
-        let folder = contents.folder
+        guard let folder = contents.folder else {
+            self = .noPhotoFits
+            return
+        }
         let showsSubfolders = contents.snapshot.population.includesSubfolders
         if folder.wasNeverFinished {
             self = .notReadYet
@@ -35,7 +40,7 @@ enum EmptyFolder: Equatable {
     var hasMoreToIndex: Bool {
         switch self {
         case .noPhotos(.notIndexed, _), .noPhotos(.partlyIndexed, _): true
-        case .noPhotos, .notReadYet, .photosInSubfolders: false
+        case .noPhotos, .noPhotoFits, .notReadYet, .photosInSubfolders: false
         }
     }
 
@@ -43,6 +48,8 @@ enum EmptyFolder: Equatable {
         switch self {
         case .notReadYet:
             return "No items indexed yet."
+        case .noPhotoFits:
+            return CollectionText.noPhotoFits
         case .photosInSubfolders:
             return "The photos are in the subfolders."
         case .noPhotos(let subfolders, let showsSubfolders):
@@ -84,8 +91,8 @@ struct EmptyFolderText: View {
                 .disabled(model.isUpdatingSort)
                 .focused($hasKeyboard)
                 .accessibilityHint(FolderSortText.showsSubfoldersHint)
-            } else if empty.hasMoreToIndex, canIndex,
-                      let action = model.folderList.indexAction(for: [contents.folder.id]) {
+            } else if empty.hasMoreToIndex, canIndex, let folder = contents.folder,
+                      let action = model.folderList.indexAction(for: [folder.id]) {
                 LibraryStatusButton(model: model, control: .start(action))
             }
         }
@@ -104,7 +111,7 @@ struct EmptyFolderText: View {
         .onDisappear {
             // The photos that come instead are what the user goes on with. They are in the
             // window only after this update.
-            if wasPressedWithKey, model.openContents?.folder.id == contents.folder.id {
+            if wasPressedWithKey, model.openContents?.source == contents.source {
                 Task { model.panels?.barWithKeyboardDidHide() }
             }
         }
@@ -127,8 +134,8 @@ struct EmptyFolderText: View {
 
 #Preview("Photos in subfolders") {
     let model = PreviewFixtures.makeModel(selection: .emptyFolder)
-    if let contents = model.openContents {
-        EmptyFolderText(model: model, contents: contents.with(contents.folder, hasPhotosInSubfolders: true))
+    if let contents = model.openContents, let folder = contents.folder {
+        EmptyFolderText(model: model, contents: contents.with(folder, hasPhotosInSubfolders: true))
             .frame(width: 420, height: 200)
     }
 }

@@ -95,7 +95,7 @@ private struct OpenedLibrary {
     await library.model.retryFolder(failed.id)
     #expect(library.fileSystem.listedPaths == [rootPath + "/Bad2"])
     #expect(library.failedNames == ["Bad4"])
-    #expect(library.model.folderContents?.folder.indexState == .indexed)
+    #expect(library.model.folderContents?.folder?.indexState == .indexed)
 
     // The window can be a moment behind. This must not run a job that waits.
     let paused = try #require(library.coverage?.failedFolders.first)

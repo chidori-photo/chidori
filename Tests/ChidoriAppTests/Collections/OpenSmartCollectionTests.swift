@@ -383,7 +383,7 @@ extension WindowTests {
         browser.catalog.setOrderFailure(CatalogError.storageFailure)
         await model.openCollection(id)
         await app.settle()
-        #expect(app.readTexts.contains("Couldn't open the smart collection “Italy”. Try again."))
+        #expect(app.readTexts.contains("Problem: Couldn't open the smart collection “Italy”. Try again."))
         browser.catalog.setOrderFailure(nil)
         try app.pressWindowButton("Try Again to Open the Smart Collection")
         await waitUntil { model.openName == "Italy" && model.openContents != nil }
@@ -441,6 +441,38 @@ extension WindowTests {
         #expect(Set(browser.shown) == Set(photos).subtracting([shown[1]]).union([new]))
     }
 
+    /// The order of the smart collection is gone by then, and finding it again would move photos.
+    @Test(arguments: [FolderSortOrder.filename, .random], [false, true])
+    func theSmartCollectionStaysIfIComeBackToIt(order: FolderSortOrder, isCanceled: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: order, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        let id = try await browser.createItaly().id
+        await model.openCollection(id)
+        try browser.requireOpen("Italy")
+        let shown = browser.shown
+        model.selectItem(shown[1])
+        try browser.label(nil, [shown[0]])
+        if isCanceled {
+            let opening = try await browser.startHeld { await $0.selectFolder(browser.other.id) }
+            await model.cancelOrder()
+            await opening.value
+            browser.catalog.release()
+        } else {
+            browser.catalog.setOrderFailure(CatalogError.storageFailure)
+            await model.selectFolder(browser.other.id)
+            browser.catalog.setOrderFailure(nil)
+        }
+        #expect(browser.shown == shown && model.selectedItemID == shown[1])
+        #expect(model.openName == "Italy" && model.openContents != nil)
+        #expect(model.collections.highlighted == .collection(id))
+        #expect(model.selectedFolderIDs.isEmpty)
+        await model.refreshLibrary()
+        #expect(browser.shown == shown)
+        await model.setFolderSortOrder(.dateAdded)
+        #expect(Set(browser.shown) == Set(shown).subtracting([shown[0]]))
+    }
+
     /// Without a folder, a library load used to open the root folder.
     @Test(arguments: [FolderSortOrder.filename, .random])
     func indexingLeavesTheSmartCollectionOpen(order: FolderSortOrder) async throws {
@@ -489,7 +521,8 @@ extension WindowTests {
 
         model.keywordEntry.text = "Rome"
         model.takeKeywordText()
-        if let asked = model.keywordsToConfirm { model.confirmKeywords(asked) }
+        await model.newestChange?.value
+        model.confirmKeywords(try #require(model.keywordsToConfirm))
         await model.newestChange?.value
         let rome = try #require(try browser.environment.photoKeywords.all().keywords.first).id
         #expect(try browser.environment.photoKeywords.counts(ofSelection: Set(shown)).onAll.keys.contains(rome))
@@ -532,6 +565,8 @@ extension WindowTests {
         for (folder, path) in [(browser.day, "Trip/Day"), (browser.other, "Other")] {
             await model.openCollection(id)
             try browser.requireOpen("Italy")
+            // The user can only select what the window shows.
+            await app.settle()
             let photo = try #require(Set(browser.shown).intersection(try browser.ids(in: folder)).first)
             model.selectItem(photo)
             await waitUntil { model.selectedItem != nil }

@@ -56,15 +56,15 @@ private extension HostedApp {
     /// because a menu is open.
     func show(_ ids: [Int64]) throws {
         let contents = try #require(model.folderContents)
-        let snapshot = try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: ids)
+        let snapshot = try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: ids)
         model.folderContents = OpenFolderContents(
-            folder: contents.folder, snapshot: snapshot,
+            folder: try #require(contents.folder), snapshot: snapshot,
             loadedItems: LoadedMediaItems(contents.items.filter { ids.contains($0.id) }))
         model.folderSnapshotRevision += 1
         for place in places {
             let view = try list(place)
             (view.dataSource as? ThumbnailGridView.Coordinator)?.update(
-                folderID: contents.folder.id, snapshot: snapshot, snapshotRevision: model.folderSnapshotRevision,
+                source: contents.source, snapshot: snapshot, snapshotRevision: model.folderSnapshotRevision,
                 loadedItems: try #require(model.folderContents).loadedItems, selection: model.selection,
                 accessibilityLabel: try #require(view.accessibilityLabel()))
             view.layoutSubtreeIfNeeded()

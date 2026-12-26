@@ -64,7 +64,7 @@ private struct MadeUpLibrary {
     }
 
     func items(of population: Population) throws -> [MediaItem] {
-        let open = try #require(folders.first { $0.id == population.folderID })
+        let open = try #require(folders.first { $0.id == population.source.folderID })
         return try folders
             .filter { $0.id == open.id || population.includesSubfolders && $0.path.isInside(open.path) }
             .flatMap { try catalog.mediaItems(inFolder: $0.id) }

@@ -16,17 +16,22 @@ extension CatalogDatabase {
             // As for a filter, the asynchronous `read` interrupts SQLite when the task is
             // canceled. All reads in it see the catalog at one moment.
             return try await dbQueue.read { db in
-                let collections = try Self.fetchNeededCollections(db, for: id)
-                let query = SmartCollectionQuery(collections)
-                guard query.layerCount <= Self.maxLayers else {
-                    throw CatalogError.smartCollectionTooLarge(try Self.fetchReference(db, id: id))
-                }
-                let (sql, arguments) = query.statement
+                let (sql, arguments) = try Self.query(db, forSmartCollection: id).statement
                 return try Int64.fetchAll(db, sql: sql, arguments: arguments)
             }
         } catch is DatabaseError {
             throw CatalogError.storageFailure
         }
+    }
+
+    /// The query for a smart collection as it is now. Throws what `itemIDs(inSmartCollection:)`
+    /// does, before it looks at any item.
+    static func query(_ db: Database, forSmartCollection id: Int64) throws -> SmartCollectionQuery {
+        let query = SmartCollectionQuery(try fetchNeededCollections(db, for: id))
+        guard query.layerCount <= maxLayers else {
+            throw CatalogError.smartCollectionTooLarge(try fetchReference(db, id: id))
+        }
+        return query
     }
 
     /// The collection and all that it uses, each after those that it uses itself.

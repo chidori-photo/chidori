@@ -32,7 +32,7 @@ struct MediaItemMenuItems: View {
             Button(KeywordText.addTitle(for: photos.keywordCount, selectsFirst: !photos.areSelected)) {
                 model.addKeywords(to: photos, selecting: select)
             }
-                .off(because: model.isLeavingFolder ? AppModel.folderIsOpening : nil)
+                .off(because: model.isLeavingFolder ? model.whatIsOpening : nil)
         }
         let folder = photos.clicked.flatMap(model.folderToGoTo)
         // While the details are loading, only what every photo has.
@@ -44,7 +44,7 @@ struct MediaItemMenuItems: View {
         }
         if folder != nil, let item = photos.clicked {
             Button(AppModel.goToFolderTitle) { Task { await model.goToFolder(of: item) } }
-                .off(because: model.isLeavingFolder ? AppModel.folderIsOpening : nil)
+                .off(because: model.isLeavingFolder ? model.whatIsOpening : nil)
         }
         ForEach(actions, id: \.self) { action in
             Button(action.title) {

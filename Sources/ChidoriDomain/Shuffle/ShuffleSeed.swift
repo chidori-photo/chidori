@@ -2,7 +2,7 @@
 /// always give the same order; another seed gives another one.
 ///
 /// The app has one seed for all folders, which the user sees, enters and keeps. Each folder
-/// is shuffled with a seed made from it, `derived(forFolder:)`. With the app's own,
+/// and each smart collection is shuffled with a seed made from it, `derived(for:)`. With the app's own,
 /// folders with equally many photos would all be mixed in the same way.
 ///
 /// `RawRepresentable` with `Codable` saves it as the plain number.
@@ -24,13 +24,19 @@ public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
         case missingItems = 3
         /// Making the seed of a folder from the app's.
         case folder = 4
+        /// The same for a smart collection.
+        case collection = 5
     }
 
-    /// The seed that a folder is shuffled with, if this is the app's. It only depends on
-    /// the two, so the folder has the same order after a restart. Even neighboring IDs give
-    /// unrelated seeds.
-    func derived(forFolder folderID: Int64) -> ShuffleSeed {
-        ShuffleSeed(rawValue: generator(for: .folder, itemIDs: [folderID]).firstNumber)
+    /// The seed that a folder or a smart collection is shuffled with, if this is the app's.
+    /// It only depends on the two, so the folder has the same order after a restart. Even
+    /// neighboring IDs, and equal ones of a folder and a collection, give unrelated seeds.
+    func derived(for source: PhotoSource) -> ShuffleSeed {
+        let generator = switch source {
+        case .folder(let id): generator(for: .folder, itemIDs: [id])
+        case .collection(let id): generator(for: .collection, itemIDs: [id])
+        }
+        return ShuffleSeed(rawValue: generator.firstNumber)
     }
 
     /// The random numbers for the order itself.

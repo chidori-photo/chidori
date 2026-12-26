@@ -85,7 +85,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     )
     let restore = BrowserScrollRestore(anchor: anchor, token: 1)
     coordinator.update(
-        folderID: 1,
+        source: .folder(1),
         snapshot: snapshot,
         snapshotRevision: 1,
         loadedItems: LoadedMediaItems(items),
@@ -101,7 +101,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     let contentSize = try #require(collectionView.collectionViewLayout?.collectionViewContentSize)
     collectionView.frame = NSRect(x: 0, y: 0, width: 300, height: contentSize.height)
     coordinator.update(
-        folderID: 1,
+        source: .folder(1),
         snapshot: snapshot,
         snapshotRevision: 1,
         loadedItems: LoadedMediaItems(items),
@@ -127,7 +127,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     model.browserScrollAnchors[.grid] = anchor
     func grid(coveredAtTop: Double) throws -> ThumbnailGridView {
         ThumbnailGridView(
-            model: model, folderID: 1, snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: items.map(\.id)),
+            model: model, source: .folder(1), snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: items.map(\.id)),
             loadedItems: LoadedMediaItems(items), accessibilityLabel: "Items",
             scrollRestore: BrowserScrollRestore(anchor: anchor, token: 1),
             coveredAtTop: coveredAtTop, coveredAtBottom: 44)
@@ -180,7 +180,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     model.browserScrollAnchors[.grid] = anchor
     func update() {
         coordinator.update(
-            folderID: 1, snapshot: snapshot, snapshotRevision: 1, loadedItems: LoadedMediaItems(items),
+            source: .folder(1), snapshot: snapshot, snapshotRevision: 1, loadedItems: LoadedMediaItems(items),
             selection: MediaSelection(), accessibilityLabel: "Items",
             scrollRestore: BrowserScrollRestore(anchor: anchor, token: 1))
     }
