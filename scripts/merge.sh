@@ -89,7 +89,7 @@ run_in() {
   child=""
   if ((status != 0)); then
     say "failed with status $status; the log is $work/log.$logs"
-    grep -E '✘|error:|FAILED|No build slot|Stopped after|First commit|SC[0-9]+' "$work/log.$logs" | tail -n 20 || true
+    grep -E '✘|error:|FAILED|No build slot|Stopped after|Failed before that|Still running|First commit|SC[0-9]+' "$work/log.$logs" | tail -n 20 || true
   fi
   return "$status"
 }

@@ -8,7 +8,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
 export CHIDORI_SLOT_DIR="$work/slots" WORK="$work"
-unset GITHUB_ACTIONS CHIDORI_SLOT
+unset GITHUB_ACTIONS CHIDORI_SLOT CHIDORI_TEST_LOG
 # Agents' shells set it too, so it must not let their commands through at once.
 export CI=1
 
@@ -66,7 +66,16 @@ bash -c 'sleep 300' &
 echo $! > "$WORK/child"
 wait
 SH
-chmod +x "$work/job" "$work/parent"
+# Prints the lines of $WORK/log where run-tests.sh does, and hangs. Stopping it
+# makes another test fail.
+cat > "$work/tests" <<'SH'
+#!/usr/bin/env bash
+trap 'echo "✘ Test isStopped() recorded an issue at A.swift:1:1: ended" >> "$CHIDORI_TEST_LOG"; exit 1' TERM
+cat "$WORK/log" > "$CHIDORI_TEST_LOG"
+echo "$CHIDORI_TEST_LOG" > "$WORK/log-path"
+while true; do sleep 0.05; done
+SH
+chmod +x "$work/job" "$work/parent" "$work/tests"
 reset() {
   rm -f "$work"/{run,end,says,pid}.* "$work/go" "$work/done" "$work/child"
 }
@@ -147,6 +156,45 @@ status=0
 slot 1 "$work/parent" || status=$?
 check "a command that takes too long ends with 124" test "$status" -eq 124
 check "what it started ends too" until_true is_gone "$(cat "$work/child")"
+
+# stopped — runs the tests of $work/log into a time limit.
+stopped() {
+  : > "$work/errors"
+  status=0
+  slot 1 "$work/tests" || status=$?
+}
+cat > "$work/log" <<'LOG'
+◇ Test run started.
+◇ Test hangs() started.
+◇ Test "also hangs" started.
+◇ Test passes() started.
+✘ Test passes() recorded a known issue at A.swift:3:23: Expectation failed: 1 == 2
+✔ Test passes() passed after 0.001 seconds with 1 known issue.
+LOG
+stopped
+check "tests that only hang are no failure" test "$status" -eq 124
+check "they are named" grep -Fxq 'Still running: hangs(), "also hangs"' "$work/errors"
+check "no test is called failed" test "$(grep -c "Failed before" "$work/errors")" -eq 0
+check "the log is removed" test ! -e "$(cat "$work/log-path")"
+cat >> "$work/log" <<'LOG'
+◇ Test fails() started.
+✘ Test fails() recorded an issue at A.swift:3:23: Expectation failed: 1 == 2
+✘ Test fails() recorded an issue at A.swift:4:23: Expectation failed: 1 == 2
+✘ Test fails() failed after 0.001 seconds with 2 issues.
+✘ Test takesCases(number:) with 2 test cases failed after 0.001 seconds with 1 issue.
+✘ Test hangs() recorded an issue with 1 argument number → 1 at A.swift:5:1: Time limit
+LOG
+stopped
+check "a test that failed before the limit is a failure" test "$status" -eq 1
+check "it is named once, and one that still runs can have failed too" \
+  grep -Fxq "Failed before that: fails(), takesCases(number:), hangs()" "$work/errors"
+check "those still running are named too" grep -Fxq 'Still running: hangs(), "also hangs"' "$work/errors"
+printf '%s\n' "◇ Test run started." "error: Process 'swiftpm-testing-helper' exited with unexpected signal code 5" > "$work/log"
+stopped
+check "a crash before the limit is a failure" test "$status" -eq 1
+check "it is named" grep -Fxq "Failed before that: a test process crashed" "$work/errors"
+CHIDORI_TEST_LOG="$work/kept" stopped
+check "the caller's log is used and kept" test -s "$work/kept"
 
 reset
 bash "$root/scripts/slot.sh" 60 "$work/parent" 2>>"$work/errors" &

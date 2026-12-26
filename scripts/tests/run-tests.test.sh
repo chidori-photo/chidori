@@ -132,4 +132,20 @@ check "the output appears while the tests run" says "Test hangs() started."
 touch "$work/go"
 wait
 
+# The whole way to the time limit, with one test that hangs. Its own folder for the
+# slots, and no terminal, where nothing is limited.
+rm "$work/go"
+limited() {
+  status=0
+  env -u CHIDORI_SLOT -u GITHUB_ACTIONS PAUSE=yes CHIDORI_SLOT_DIR="$work/slots" \
+    bash "$root/scripts/slot.sh" 3 bash "$root/scripts/run-tests.sh" > "$work/output" 2>&1 || status=$?
+}
+limited
+check "a test that hangs until the time limit gives no result" test "$status" -eq 124
+check "it is named" grep -Fxq "Still running: hangs()" "$work/output"
+printf '◇ Test fails() started.\n✘ Test fails() failed after 0.001 seconds with 1 issue.\n' >> "$work/log"
+limited
+check "with one that failed before, the run failed" test "$status" -eq 1
+check "both are named" test "$(grep -Fxc -e "Failed before that: fails()" -e "Still running: hangs()" "$work/output")" -eq 2
+
 exit $((failures > 0))

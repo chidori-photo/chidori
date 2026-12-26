@@ -8,7 +8,8 @@
 # It waits up to 15 minutes for a slot, or with --all for all three, so that
 # nothing disturbs a benchmark. Meanwhile no other command gets a slot, or they
 # would keep taking the ones it needs. After SECONDS it stops the command, with
-# every process it started: ending `swift test` alone leaves its tests running.
+# every process it started: ending `swift test` alone leaves its tests running. It
+# ends with 124 then, or with 1 if a test had failed before.
 # The Justfile calls this. In a terminal nothing waits, because that is the
 # maintainer; neither does a command that already runs in a slot, or hosted CI.
 set -uo pipefail
@@ -77,6 +78,32 @@ descendants() {
   done
 }
 
+# run-tests.sh writes its log there, so that it can be read when the time is up.
+own_log=""
+if [[ -z "${CHIDORI_TEST_LOG:-}" ]]; then
+  own_log=$(mktemp)
+  trap 'rm -f "$own_log"' EXIT
+  export CHIDORI_TEST_LOG=$own_log
+fi
+# failed_tests — names the tests in the log that failed so far. One that goes on
+# after its first problem has failed too. The C locale, because a test may print
+# bytes that aren't valid text.
+failed_tests() {
+  LC_ALL=C awk '
+    /exited with unexpected signal code/ { name = "a test process crashed" }
+    /^[^ ]+ Test run with / || /^[^ ]+ Test case passing / { next }
+    /^[^ ]+ Test .* (recorded an issue |failed after [0-9])/ {
+      name = $0
+      sub(/^[^ ]+ Test /, "", name)
+      sub(/ (recorded an issue |failed after [0-9]).*$/, "", name)
+      sub(/ with [0-9]+ test cases?$/, "", name)
+    }
+    name != "" && !(name in seen) { seen[name] = 1; names = (names == "" ? "" : names ", ") name }
+    { name = "" }
+    END { if (names != "") print names }
+  ' "$CHIDORI_TEST_LOG"
+}
+
 export CHIDORI_SLOT=held
 if [[ $all == yes ]]; then "$@" & else nice -n 10 "$@" & fi
 command=$!
@@ -103,5 +130,10 @@ for ((seconds = 0; seconds < limit * 5; seconds++)); do
   sleep 0.2
 done
 echo "Stopped after $limit seconds: $*" >&2
+# Read before anything is stopped, because that makes tests fail too.
+failed=$(failed_tests)
+if [[ -n "$failed" ]]; then echo "Failed before that: $failed" >&2; fi
+LC_ALL=C awk -f "$(dirname "$0")/unfinished-tests.awk" "$CHIDORI_TEST_LOG" >&2
 stop
+if [[ -n "$failed" ]]; then exit 1; fi
 exit 124
