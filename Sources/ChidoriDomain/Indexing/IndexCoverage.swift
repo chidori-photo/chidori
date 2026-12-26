@@ -24,6 +24,7 @@ public struct IndexCoverage: Equatable, Sendable {
     public let chosenIndexedFolderCount: Int
     /// Without those that couldn't be read, which `failedFolders` lists.
     public let chosenStaleFolderCount: Int
+    public let left: LeftToIndex
 
     public init(
         rootID: Int64,
@@ -35,7 +36,8 @@ public struct IndexCoverage: Equatable, Sendable {
         failedFolders: [Folder] = [],
         nameConflicts: [NameConflict] = [],
         hasMissingFolders: Bool = false,
-        chosenFolderCounts: [IndexState: Int] = [:]
+        chosenFolderCounts: [IndexState: Int] = [:],
+        left: LeftToIndex = .folders
     ) throws {
         guard rootID > 0,
               indexedFolderCount >= 0,
@@ -75,6 +77,7 @@ public struct IndexCoverage: Equatable, Sendable {
         self.failedFolders = failedFolders
         self.nameConflicts = nameConflicts
         self.hasMissingFolders = hasMissingFolders
+        self.left = left
         chosenFolderCount = chosenTotal
         chosenIndexedFolderCount = chosenFolderCounts[.indexed] ?? 0
         let failedCount = failedFolders.count { $0.isChosen && $0.indexState == .stale }
@@ -82,18 +85,19 @@ public struct IndexCoverage: Equatable, Sendable {
     }
 
     /// The same with the counts as a catalog groups them, where a state without
-    /// folders is left out.
+    /// folders is left out. `hasFoldersToChoose` is for `LeftToIndex`.
     public init(
-        rootID: Int64,
+        root: Folder,
         folderCounts: [IndexState: Int],
         activeJob: IndexJob?,
         failedFolders: [Folder],
         nameConflicts: [NameConflict],
         hasMissingFolders: Bool,
-        chosenFolderCounts: [IndexState: Int]
+        chosenFolderCounts: [IndexState: Int],
+        hasFoldersToChoose: Bool
     ) throws {
         try self.init(
-            rootID: rootID,
+            rootID: root.id,
             indexedFolderCount: folderCounts[.indexed] ?? 0,
             indexingFolderCount: folderCounts[.indexing] ?? 0,
             staleFolderCount: folderCounts[.stale] ?? 0,
@@ -102,7 +106,11 @@ public struct IndexCoverage: Equatable, Sendable {
             failedFolders: failedFolders,
             nameConflicts: nameConflicts,
             hasMissingFolders: hasMissingFolders,
-            chosenFolderCounts: chosenFolderCounts
+            chosenFolderCounts: chosenFolderCounts,
+            left: LeftToIndex(
+                root: root, hasFoldersToChoose: hasFoldersToChoose,
+                // The largest numbers can't be added up. They are refused anyway.
+                unindexedCount: folderCounts.reduce(0) { $1.key == .indexed ? $0 : $0 &+ $1.value })
         )
     }
 

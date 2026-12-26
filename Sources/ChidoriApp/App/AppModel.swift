@@ -47,6 +47,10 @@ public final class AppModel {
     /// Whether there is such a check, also while it has made way for something else and
     /// waits to go on.
     var isCheckingFolders: Bool { checkStatus != .idle }
+    /// Whether the last check started by itself.
+    var isCheckAutomatic = false
+    /// The check that is going on, or nil.
+    var folderCheck: FolderCheck? { isCheckingFolders ? (isCheckAutomatic ? .automatic : .user) : nil }
     /// Whether it is running now.
     var isScheduledRescanning: Bool { checkStatus == .running }
     /// Why indexing stopped or couldn't start. It stays until the user dismisses
@@ -433,6 +437,8 @@ public final class AppModel {
     let folderListInterval: Duration
     let scheduledRescansEnabled: Bool
     let makeBackupsWithoutCatalog: @Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?
+    /// Puts a new catalog in the place of one that is missing or empty.
+    let makeNewCatalog: @Sendable () throws -> Void
     let catalogBackupLaunchDelay: Duration
     let catalogBackupCheckInterval: Duration
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
@@ -656,6 +662,7 @@ public final class AppModel {
         browserStateSaveDelay: Duration = .milliseconds(350),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         makeBackupsWithoutCatalog: (@Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?)? = nil,
+        makeNewCatalog: (@Sendable () throws -> Void)? = nil,
         catalogBackupLaunchDelay: Duration = .seconds(60),
         catalogBackupCheckInterval: Duration = .seconds(5 * 60),
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }
@@ -685,6 +692,10 @@ public final class AppModel {
             AppBuild.current.backsUpCatalog
                 ? AppEnvironment.makeCatalogBackups(of: nil, isDamaged: isDamaged, settings: catalogBackupSettings)
                 : nil
+        }
+        self.makeNewCatalog = makeNewCatalog ?? {
+            try AppEnvironment.startAnew(
+                at: AppCatalogLocation.defaultDatabaseURL(build: .current, fileManager: makeFileManager()))
         }
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
         self.catalogBackupCheckInterval = catalogBackupCheckInterval

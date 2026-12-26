@@ -176,6 +176,9 @@ enum LibrarySummaryText {
     /// Measures what the user chose to index, not the whole library, because it
     /// is indexed in groups of folders (decision 0015).
     static func coverageText(_ coverage: IndexCoverage) -> String {
+        if coverage.left == .nothing, !coverage.hasActiveJob {
+            return "Your whole library is indexed (\(foldersText(coverage.indexedFolderCount)))"
+        }
         let chosen = coverage.chosenFolderCount
         if coverage.isComplete {
             return "Everything you chose is indexed (\(foldersText(chosen)))"
@@ -215,6 +218,7 @@ enum LibrarySummaryText {
         volume: VolumeAvailability,
         isIndexing: Bool,
         isRescanning: Bool,
+        isCheckingFolders: Bool,
         progress: IndexProgress?,
         mark: FolderMark?,
         items: String?,
@@ -240,7 +244,11 @@ enum LibrarySummaryText {
         case .queued: return "Indexing queued"
         case .completed, nil: break
         }
+        if isCheckingFolders {
+            return "Checking indexed folders for changes"
+        }
         if isRescanning {
+            // Only the open folder, whose name is above this.
             return "Checking for changes"
         }
         return [mark?.text, items, includesSubfolders ? "With subfolders" : nil]
@@ -296,12 +304,46 @@ enum LibrarySummaryText {
             + "\(mediaText(progress.mediaCount)) so far"
     }
 
+    /// Names what an index job was about, and says if other folders are left.
     static func finishedText(_ report: IndexingReport) -> String {
-        let media = report.photoAndVideoCount == 0
-            ? "without photos or videos"
-            : "with \(mediaText(report.photoAndVideoCount))"
-        let start = report.isResumed ? "Indexing is done. Since you resumed" : "Indexing is done"
-        return "\(start): \(foldersText(report.processedFolderCount)) \(media)."
+        guard let indexed = report.indexed else {
+            return "Indexing is done."
+        }
+        let folders = foldersText(indexed.folderCount)
+        let hasMedia = indexed.photoAndVideoCount > 0
+        let media = mediaText(indexed.photoAndVideoCount)
+        let contents = hasMedia ? "\(folders) with \(media)" : "\(folders) without photos or videos"
+        if indexed.left == .nothing {
+            return "Your whole library is indexed: \(contents)."
+        }
+        // Then the names say how many folders there are.
+        let hasOnlyNamed = !indexed.hasSubfolders && indexed.folderCount == indexed.names.count
+        let names = namesText(indexed)
+        let text = if indexed.folderCount == 0 {
+            "Indexing is done, but \(names) couldn't be read."
+        } else {
+            "\(names) \(indexed.names.count == 1 && !indexed.hasSubfolders ? "is" : "are") indexed"
+                + (indexed.hasUnreadable ? " as far as they could be read" : "")
+                + (!hasOnlyNamed ? ": \(contents)." : hasMedia ? ": \(media)." : ", without photos or videos.")
+        }
+        return switch indexed.left {
+        case .folders: "\(text) Other folders aren't indexed yet."
+        case .onlyDirectlyInRoot(let name): "\(text) Photos directly in “\(name)”, if there are any, aren't indexed yet."
+        case .nothing, .onlyProblems: text
+        }
+    }
+
+    /// Two names at most, because the message has to stay short.
+    private static func namesText(_ indexed: IndexedFolders) -> String {
+        let names = indexed.names.map { "“\($0)”" }
+        return switch (names.count, indexed.hasSubfolders) {
+        case (1, false): names[0]
+        case (1, true): "\(names[0]) and its subfolders"
+        case (2, false): "\(names[0]) and \(names[1])"
+        case (2, true): "\(names[0]), \(names[1]) and their subfolders"
+        case (let count, false): foldersText(count)
+        case (let count, true): "\(foldersText(count)) and their subfolders"
+        }
     }
 
     /// `formatted()` groups digits the way this Mac's region does.
@@ -501,11 +543,11 @@ private struct StartupErrorView: View {
             } else {
                 VStack(spacing: 8) {
                     heading
-                    Text(error.userMessage)
+                    Text(message)
                         .multilineTextAlignment(.center)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(title). \(error.userMessage)")
+                .accessibilityLabel("\(title). \(message)")
                 if error.offersRestoring {
                     HStack(spacing: 8) { RestoreBackupButtons(model: model) }
                     if let reason = model.backupsNotShown {
@@ -513,11 +555,19 @@ private struct StartupErrorView: View {
                             .multilineTextAlignment(.center)
                     }
                 }
+                if error.offersStartingAnew {
+                    Text(CatalogBackupText.startingAnew)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 16)
+                    Button("Start with an Empty Catalog") { Task { await model.startAnew() } }
+                }
             }
         }
         .frame(maxWidth: 420)
         .padding(32)
     }
+
+    private var message: String { CatalogBackupText.startupMessage(error, model.catalogBackupStatus) }
 
     private var heading: some View {
         Text(title)
@@ -646,6 +696,10 @@ private struct LibraryWorkspaceView: View {
 
 #Preview("Startup failure: damaged catalog") {
     AppShellView(model: PreviewFixtures.makeDamagedCatalogModel())
+}
+
+#Preview("Startup failure: missing catalog") {
+    AppShellView(model: PreviewFixtures.makeMissingCatalogModel())
 }
 
 #Preview("Library read failure") {

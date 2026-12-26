@@ -194,7 +194,7 @@ Migration `v10_missing_folder_contents` changes no table. Up to catalog 9, somet
 
 ### 8. An item stands for one photo
 
-Decided and built on 2026-12-23 ([#261](https://github.com/chidori-photo/chidori/issues/261)). It holds for color labels and for keywords ([decision 0021](0021-keywords-in-the-catalog.md)).
+Decided and built on 2026-12-23 ([#261](https://github.com/chidori-photo/chidori/issues/261)). It holds for color labels and for keywords ([decision 0021](0021-keywords-in-the-catalog.md)), and since 2026-12-25 for ratings, rejected included ([decision 0025](0025-ratings-and-rejected-photos.md)). Wherever this decision speaks of a label, a rating counts like one.
 
 **Why.** Before, a label stayed in its place when the file there changed, because the file might be the same photo with a corrected date. The item remembered the earlier photo and swapped places with a new item once that photo was found. The maintainer never changes a photo file: everything they add or edit is stored in the catalog. So chidori doesn't have to guess.
 
@@ -301,7 +301,7 @@ Decided and built on 2026-12-25 ([#513](https://github.com/chidori-photo/chidori
 **The first label or keyword is for the file in that place.** Unlabeled twins can change places without anyone noticing. If the user then labels one, the catalog and the large photo disagree about which photo is there. The user means what they see, so the file decides. Added on 2026-12-25 after three reviews.
 
 - **After the user gives something to a present item that had no label and no keywords, its file is read once more, soon,** if it has a twin. Copies count here too: after an unnoticed swap, the catalog can have the same photo in both places. Undo and redo don't cause such a read. They give photos back what these had.
-- **If another photo is there, the item takes it** (`DueReads`), with its fingerprint and details. It keeps its ID and what it was given. That is one transaction, and it happens only if the file is still the listed one and the item has nothing but what it got since. So it doesn't matter how many labels are given quickly, but if undo brings back something older before the read, the item stays with its first photo.
+- **If another photo is there, the item takes it** (`DueReads`), with its fingerprint and details. It keeps its ID and what it was given. That is one transaction, and it happens only if the file is still the listed one and the item has nothing but what it got since. So it doesn't matter how many labels are given quickly, but if undo brings back something older before the read, the item stays with its first photo. An older keyword stays older, also if the user adds it again.
 - **A check that comes first follows the same rule,** because the catalog decides this wherever it saves what was read (`KnownFile.owner`).
 - **Its pictures are made anew,** in the cache and in the window, because their keys stay the same ([decision 0012](0012-thumbnail-cache-invalidation.md)).
 - **The item counts as new,** so that a missing item of the same photo is found. So do other items that seem to have this photo and the same time, because another photo must be there by now. Without a label or keywords, they also lose their fingerprint, so the next scheduled rescan reads them. Otherwise the two would look like copies, and nobody would notice if they changed places again.

@@ -16,7 +16,7 @@ private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & K
 /// - Trip/Day: `f` with Rome, whose file is missing
 /// - Trip/Gone, a missing folder: `g`
 ///
-/// Rome is nested in Italy. Whatever isn't mentioned has no label, keyword or date.
+/// `a` and `f` are rejected, and `r` and `b` have stars. Rome is nested in Italy. Whatever isn't mentioned has no label, rating, keyword or date.
 private struct Library {
     let catalog: any Catalog
     let trip: Int64
@@ -61,6 +61,9 @@ private struct Library {
             _ = try catalog.setMediaItemColorLabels(
                 ids: items.filter { given.contains($0.displayName) }.map(\.id), label: label)
         }
+        for (rating, given) in [(Rating.rejected, "af"), (.stars(.one), "rb")] {
+            _ = try catalog.setMediaItemRatings(items.filter { given.contains($0.displayName) }, rating: rating)
+        }
         try catalog.markMediaItemsMissing(ids: items.filter { $0.displayName == "f" }.map(\.id))
         _ = try catalog.markFolderMissing(folderID: gone)
     }
@@ -96,6 +99,7 @@ func everyRuleFindsItsItemsAndNotFindsAllOthers(kind: CatalogKind) async throws 
     let printed = try library.create(.label(.red))
     let cases: [(CollectionRule, String)] = [
         (.label(.red), "cr"), (.label(nil), "abfgu"), (.label(.green), ""),
+        (.rejected, "af"), (.any([.rejected, .label(.red)]), "acfr"),
         // Nested keywords count only if the rule says so, and never the other way around.
         (try library.keyword("Italy"), "abcf"), (try library.keyword("Italy", nested: false), "b"),
         (try library.keyword("Rome"), "acf"), (.noKeyword, "gruv"),
@@ -353,6 +357,10 @@ private struct TwinLibraries {
                 let label = Label.allCases.prefix(3).randomElement(using: &random)
                 for catalog in catalogs { _ = try catalog.setMediaItemColorLabels(ids: [id], label: label) }
             }
+            let ratings: [Rating] = [.rejected, .stars(.one), .unrated, .unrated, .stars(.five)]
+            for catalog in catalogs {
+                _ = try catalog.setMediaItemRatings(catalog.mediaItems(ids: [id]), rating: ratings[number % 5])
+            }
             for _ in 0..<Int.random(in: 0...2, using: &random) {
                 // Names nest three deep: "1", "1 > 2", "1 > 2 > 3".
                 let typed = try (0...Int.random(in: 0...2, using: &random))
@@ -392,7 +400,7 @@ private struct TwinLibraries {
 
     mutating func rule(depth: Int = 1) throws -> CollectionRule {
         func some(_ ids: [Int64]) -> Int64? { ids.randomElement(using: &random) }
-        switch Int.random(in: 0..<(depth < 5 ? 14 : 9), using: &random) {
+        switch Int.random(in: 0..<(depth < 5 ? 15 : 10), using: &random) {
         case 0: return .label(Bool.random(using: &random) ? nil : Label.allCases.prefix(3).randomElement(using: &random))
         case 1: return .kind(MediaKind.allCases.randomElement(using: &random) ?? .photo)
         case 2:
@@ -407,11 +415,12 @@ private struct TwinLibraries {
             return .keyword(id, includesNested: .random(using: &random))
         case 6, 7: return some(collectionIDs).map { .collection($0) } ?? .noKeyword
         case 8: return pathText().map { .pathContains($0) } ?? .noKeyword
-        case 9, 10: return .not(try rule(depth: depth + 1))
+        case 9: return .rejected
+        case 10, 11: return .not(try rule(depth: depth + 1))
         case let choice:
             var rules: [CollectionRule] = []
             for _ in 0..<Int.random(in: 1...4, using: &random) { rules.append(try rule(depth: depth + 1)) }
-            return choice == 11 ? .all(rules) : .any(rules)
+            return choice == 12 ? .all(rules) : .any(rules)
         }
     }
 

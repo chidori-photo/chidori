@@ -16,16 +16,18 @@ public extension ChangedPhoto {
     }
 }
 
-/// What setting or removing color labels really changed.
-public struct ColorLabelChange: Equatable, Sendable {
+/// What changed about something of which a photo has only one: its color label or its rating.
+///
+/// `Value` is a placeholder for the type of that, which the two names below fill in.
+public struct ValueChange<Value: Hashable & Sendable>: Equatable, Sendable {
     public struct Photo: ChangedPhoto, Hashable {
         public let itemID: Int64
         public let fileSize: Int64
         public let modifiedAt: Int64
-        public let before: Label?
-        public let after: Label?
+        public let before: Value
+        public let after: Value
 
-        public init(itemID: Int64, fileSize: Int64, modifiedAt: Int64, before: Label?, after: Label?) {
+        public init(itemID: Int64, fileSize: Int64, modifiedAt: Int64, before: Value, after: Value) {
             self.itemID = itemID
             self.fileSize = fileSize
             self.modifiedAt = modifiedAt
@@ -34,20 +36,33 @@ public struct ColorLabelChange: Equatable, Sendable {
         }
     }
 
-    /// Photos that already had the label aren't here.
+    /// Photos that already had it aren't here.
     public let photos: [Photo]
     /// `MatchHistory.count` when it was made.
     public let matchCount: Int
+    /// How many of the items got nothing because they can't get a rating
+    /// (`MediaItem.canGetRating`). Any item can get a label.
+    public let leftOutCount: Int
+    /// How many of `photos` can't get a rating and only had one from before.
+    public let otherCount: Int
 
-    public init(photos: [Photo], matchCount: Int = 0) {
+    public init(photos: [Photo], matchCount: Int = 0, leftOutCount: Int = 0, otherCount: Int = 0) {
         self.photos = photos
         self.matchCount = matchCount
+        self.leftOutCount = leftOutCount
+        self.otherCount = otherCount
     }
 }
 
-/// One change to labels or keywords, with everything that undoing it needs.
+/// What setting or removing color labels really changed.
+public typealias ColorLabelChange = ValueChange<Label?>
+/// What rating photos, rejecting them or removing their ratings really changed.
+public typealias RatingChange = ValueChange<Rating>
+
+/// One change to labels, ratings or keywords, with everything that undoing it needs.
 public enum AnnotationChange: Equatable, Sendable {
     case colorLabels(ColorLabelChange)
+    case ratings(RatingChange)
     case keywords(KeywordChange)
     case rename(KeywordRename)
 
@@ -55,6 +70,7 @@ public enum AnnotationChange: Equatable, Sendable {
     public var isEmpty: Bool {
         switch self {
         case .colorLabels(let change): change.photos.isEmpty
+        case .ratings(let change): change.photos.isEmpty
         case .keywords(let change): change.isEmpty
         case .rename(let rename): rename.before == rename.after
         }
@@ -63,30 +79,37 @@ public enum AnnotationChange: Equatable, Sendable {
     public var photoCount: Int {
         switch self {
         case .colorLabels(let change): change.photos.count
+        case .ratings(let change): change.photos.count
         case .keywords(let change): change.photos.count
         case .rename: 0
         }
     }
 
-    /// How many of them are files that can't get keywords, after a change to keywords.
+    /// How many of them are files that can't get keywords or ratings, after a change to those.
     public var otherCount: Int {
-        if case .keywords(let change) = self { change.otherCount } else { 0 }
+        switch self {
+        case .keywords(let change): change.otherCount
+        case .ratings(let change): change.otherCount
+        case .colorLabels, .rename: 0
+        }
     }
 
-    /// The items that have other labels or keywords now.
+    /// The items that have other labels, ratings or keywords now.
     public var itemIDs: [Int64] {
         switch self {
         case .colorLabels(let change): change.photos.map(\.itemID)
+        case .ratings(let change): change.photos.map(\.itemID)
         case .keywords(let change): change.photos.map(\.itemID)
         case .rename: []
         }
     }
 
-    /// Those of them that got a label or keyword. They need a fingerprint now, so that
+    /// Those of them that got a label, rating or keyword. They need a fingerprint now, so that
     /// it follows them when they are moved.
     public var itemIDsWithNewAnnotation: [Int64] {
         switch self {
         case .colorLabels(let change): change.photos.filter { $0.after != nil }.map(\.itemID)
+        case .ratings(let change): change.photos.filter { $0.after != .unrated }.map(\.itemID)
         case .keywords(let change): change.kind == .added ? change.photos.map(\.itemID) : []
         case .rename: []
         }
@@ -99,9 +122,9 @@ public struct UndoneChange: Equatable, Sendable {
     public let change: AnnotationChange
     /// How many photos kept something that the change gave them, or didn't get back what
     /// it took: their file is another one by now, they or the keyword are gone from the
-    /// catalog, or a match brought them the same or another label or keyword.
+    /// catalog, or a match brought them the same or another label, rating or keyword.
     public let leftOutCount: Int
-    /// How many of those can't get keywords by now, after a change to keywords. One that is gone
+    /// How many of those can't get keywords or ratings by now, after a change to those. One that is gone
     /// from the catalog isn't among them, because nobody knows what it was.
     public let leftOutOtherCount: Int
     /// The old name of a keyword that keeps its new one, because another keyword in the

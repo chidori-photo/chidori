@@ -366,11 +366,11 @@ Feature: Folder rescan for external changes
     Then neither of them gets the label after the next check
 
   @services
-  Scenario: Labels and keywords never move to a photo I didn't give them to
+  Scenario: Labels, ratings and keywords never move to a photo I didn't give them to
     Given photos that are moved, copied, edited, renamed, replaced, put back and relabeled in any order
-    And keywords that I add to them and take away again
+    And ratings and keywords that I give them and take away again
     And a window that sometimes shows an older state than the catalog
     And photos that are replaced while a check reads them
     And checks that are stopped or reach their limit at any point
-    Then every label and keyword is still there
+    Then every label, rating and keyword is still there
     And each is on exactly the content that I gave it to

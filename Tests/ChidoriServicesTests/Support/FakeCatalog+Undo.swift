@@ -12,6 +12,15 @@ extension FakeCatalog {
             return UndoneChange(
                 change: .colorLabels(ColorLabelChange(photos: answer.restored, matchCount: matches.count)),
                 leftOutCount: answer.leftOut.count)
+        case .ratings(let change):
+            let answer = UndoRule(items: itemsNow(change.photos), matches: matches).undo(change)
+            for photo in answer.restored {
+                storedMediaItems[photo.itemID] = storedMediaItems[photo.itemID]?.withRating(photo.after)
+            }
+            return UndoneChange(
+                change: .ratings(RatingChange(
+                    photos: answer.restored, matchCount: matches.count, otherCount: countOthers(answer.restored))),
+                leftOutCount: answer.leftOut.count, leftOutOtherCount: answer.leftOutOtherCount)
         case .rename(let rename):
             guard let keyword = storedKeywords[rename.keywordID] else {
                 return UndoneChange(change: .rename(KeywordRename(
@@ -84,8 +93,8 @@ extension FakeCatalog {
         }
     }
 
-    /// How many of them can't get keywords.
-    func countOthers(_ photos: [KeywordChange.Photo]) -> Int {
+    /// How many of them can't get keywords or ratings.
+    func countOthers(_ photos: [some ChangedPhoto]) -> Int {
         photos.count { storedMediaItems[$0.itemID]?.canGetKeywords == false }
     }
 
@@ -94,6 +103,7 @@ extension FakeCatalog {
             guard let item = storedMediaItems[photo.itemID] else { return }
             items[item.id] = UndoRule.Item(
                 fileSize: item.fileSize, modifiedAt: item.modifiedAt, colorLabel: item.colorLabel,
+                rating: item.rating,
                 canGetKeywords: item.canGetKeywords)
         }
     }

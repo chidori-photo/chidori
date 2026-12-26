@@ -517,8 +517,12 @@ public actor CatalogIndexer {
                 jobID: completed.id,
                 processedFolderCount: processedFolders,
                 indexedMediaCount: mediaCount,
-                photoAndVideoCount: progress?.mediaCount ?? 0,
-                isResumed: isResumed
+                // The job is done, even if this can't be read. Then the message says only that.
+                indexed: try? store.indexCoverage().map { coverage in
+                    try IndexedFolders(of: completed, in: store.folders(), left: coverage.left) {
+                        try store.photoAndVideoCount(inFolders: $0)
+                    }
+                }
             )
         } catch {
             // After losing its token, this run's error no longer matters, and

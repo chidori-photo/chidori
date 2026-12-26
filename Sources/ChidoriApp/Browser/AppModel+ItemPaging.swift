@@ -57,10 +57,13 @@ extension AppModel {
         filtering.sortRevision = sortRevision
         filtering.replacements.removeAll()
         let loadedItems: LoadedMediaItems
+        // If nobody looked into the subfolders, what is shown about them stays.
+        var hasPhotosInSubfolders = loaded.hasPhotosInSubfolders
         let previousOrder = folderContents?.snapshot.itemIDs ?? []
         if let previous = folderContents, previous.folder.id == loaded.folder.id {
             loadedItems = previous.loadedItems
             loadedItems.markAllOutdated()
+            hasPhotosInSubfolders = hasPhotosInSubfolders ?? previous.hasPhotosInSubfolders
         } else {
             clearThumbnailState()
             loadedItems = LoadedMediaItems()
@@ -68,7 +71,8 @@ extension AppModel {
         setFolderContents(OpenFolderContents(
             folder: loaded.folder,
             snapshot: loaded.snapshot,
-            loadedItems: loadedItems
+            loadedItems: loadedItems,
+            hasPhotosInSubfolders: hasPhotosInSubfolders
         ))
         showReadItems(loaded.items)
         updateSelection(from: previousOrder)

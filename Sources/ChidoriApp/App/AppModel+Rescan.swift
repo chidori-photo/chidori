@@ -61,6 +61,7 @@ extension AppModel {
         }
         switch event {
         case .started(let isAutomatic):
+            isCheckAutomatic = isAutomatic
             if !isAutomatic {
                 hasDismissedOutage = false
                 rescanError = nil
@@ -213,7 +214,7 @@ extension AppModel {
         if changes.hasFolderChanges {
             refresh.insert(.folderList)
         }
-        let openFolderChanged = includesSubfolders
+        let openFolderChanged = dependsOnSubfolders
             ? !changes.isEmpty
             : selectedFolderID.map(changes.itemFolderIDs.contains) ?? false
         if openFolderChanged {
@@ -256,7 +257,7 @@ extension AppModel {
         // A folder the user has since left is read again when it is reopened.
         // The view may also include it as a subfolder. Comparing is cheap, so it
         // doesn't matter if it is another folder's.
-        if report.itemsChanged, selectedFolderID == report.folderID || includesSubfolders {
+        if report.itemsChanged, selectedFolderID == report.folderID || dependsOnSubfolders {
             refresh.insert(.contents)
         }
         if !refresh.contains(.contents), folderContents?.folder.id == report.folderID {

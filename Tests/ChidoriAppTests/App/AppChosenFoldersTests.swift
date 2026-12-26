@@ -177,7 +177,7 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
     #expect(library.model.indexingError == nil)
     #expect(library.model.indexProgress == nil)
     #expect(library.model.finishedIndexing?.processedFolderCount == 1)
-    #expect(library.model.finishedIndexing?.photoAndVideoCount == 1)
+    #expect(library.model.finishedIndexing?.indexed?.names == ["New"])
 }
 
 /// The NAS is there, so indexing can work although the check couldn't.

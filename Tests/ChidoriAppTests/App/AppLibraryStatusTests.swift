@@ -25,7 +25,8 @@ private func coverage(
             IndexJob(id: 1, rootID: 1, scope: .everything, status: $0, isAutomatic: isAutomatic)
         },
         failedFolders: failedFolders,
-        chosenFolderCounts: [.indexed: indexed, .notIndexed: notIndexed]
+        chosenFolderCounts: [.indexed: indexed, .notIndexed: notIndexed],
+        left: notIndexed > failedFolders.count ? .folders : notIndexed > 0 ? .onlyProblems : .nothing
     )
 }
 
@@ -88,6 +89,9 @@ private func status(
     #expect(paused.controls == [.resume, .abandon])
     #expect(paused.more.isEmpty)
     #expect(paused.text == "2 of 3 chosen folders indexed, indexing paused")
+    // Even if nothing is left.
+    let almostDone = status(try coverage(notIndexed: 0, job: .interrupted))
+    #expect(almostDone.text == "2 of 2 chosen folders indexed, indexing paused")
 }
 
 /// Also after a crash, which leaves the job `running`.
@@ -139,14 +143,19 @@ func automaticJobDoesNotKeepMeFromStartingMyOwn(job: IndexJobStatus) throws {
     )) == "Indexing the rest: 0 of 1 folder done, 1 photo or video so far")
 }
 
-private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> IndexingReport {
+private func report(
+    _ folders: Int, _ media: Int, of names: [String] = ["Travel"], hasSubfolders: Bool = false,
+    hasUnreadable: Bool = false, left: LeftToIndex = .onlyProblems
+) -> IndexingReport {
     IndexingReport(
         jobID: 1,
-        processedFolderCount: folders,
-        // Unsupported files must not be counted as photos.
-        indexedMediaCount: media + 90,
-        photoAndVideoCount: media,
-        isResumed: isResumed
+        // Those of the last run only.
+        processedFolderCount: 1,
+        indexedMediaCount: 90,
+        indexed: IndexedFolders(
+            names: names, hasSubfolders: hasSubfolders, hasUnreadable: hasUnreadable,
+            left: left,
+            folderCount: folders, photoAndVideoCount: media)
     )
 }
 
@@ -162,24 +171,59 @@ private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> In
         )
     }
     #expect(announcement(true) == "Indexing started")
-    #expect(announcement(false, finished: report(2, 5))
-        == LibrarySummaryText.finishedText(report(2, 5)))
+    #expect(announcement(false, finished: report(2, 5, left: .folders))
+        == LibrarySummaryText.finishedText(report(2, 5, left: .folders)))
     #expect(announcement(false, job: .interrupted) == "Indexing paused")
     #expect(announcement(false, job: .queued) == "Indexing queued")
     #expect(announcement(false, hasError: true, job: .interrupted) == nil)
     #expect(announcement(false) == nil)
 }
 
-@Test func finishedTextNamesWhatWasIndexed() {
-    func text(_ folders: Int, _ media: Int) -> String {
-        LibrarySummaryText.finishedText(report(folders, media))
+@Test func finishedTextNamesWhatIsIndexedAndWhatIsLeft() {
+    func text(_ report: IndexingReport) -> String { LibrarySummaryText.finishedText(report) }
+    let (folders, media) = (9_000.formatted(), 400_000.formatted())
+    #expect(text(report(9_000, 400_000, hasSubfolders: true, left: .folders))
+        == "“Travel” and its subfolders are indexed: \(folders) folders with \(media) photos and videos. "
+            + "Other folders aren't indexed yet.")
+    // What was just named isn't counted again.
+    #expect(text(report(1, 1)) == "“Travel” is indexed: 1 photo or video.")
+    #expect(text(report(2, 5, of: ["Family", "Travel"]))
+        == "“Family” and “Travel” are indexed: 5 photos and videos.")
+    #expect(text(report(2, 0, of: ["Family", "Travel"]))
+        == "“Family” and “Travel” are indexed, without photos or videos.")
+    #expect(text(report(5, 2, of: ["Family", "Travel"], hasSubfolders: true))
+        == "“Family”, “Travel” and their subfolders are indexed: 5 folders with 2 photos and videos.")
+    #expect(text(report(3, 2, of: ["A", "B", "C"])) == "3 folders are indexed: 2 photos and videos.")
+    #expect(text(report(7, 2, of: ["A", "B", "C"], hasSubfolders: true))
+        == "3 folders and their subfolders are indexed: 7 folders with 2 photos and videos.")
+    #expect(text(report(9_000, 400_000, of: ["Library"], hasSubfolders: true, left: .nothing))
+        == "Your whole library is indexed: \(folders) folders with \(media) photos and videos.")
+}
+
+@Test func finishedTextDoesNotCallIndexedWhatCouldNotBeRead() {
+    func text(_ report: IndexingReport) -> String { LibrarySummaryText.finishedText(report) }
+    #expect(text(report(2, 5, hasSubfolders: true, hasUnreadable: true))
+        == "“Travel” and its subfolders are indexed as far as they could be read: 2 folders with 5 photos and videos.")
+    #expect(text(report(1, 5, of: ["Family", "Travel"], hasUnreadable: true))
+        == "“Family” and “Travel” are indexed as far as they could be read: 1 folder with 5 photos and videos.")
+    #expect(text(report(0, 0, hasUnreadable: true, left: .folders))
+        == "Indexing is done, but “Travel” couldn't be read. Other folders aren't indexed yet.")
+    // The catalog couldn't be read again.
+    #expect(text(IndexingReport(jobID: 1, processedFolderCount: 1, indexedMediaCount: 1)) == "Indexing is done.")
+}
+
+@MainActor
+@Test func theMessageLetsMeChooseMoreFoldersOnlyIfSomeAreLeft() throws {
+    let model = PreviewFixtures.makeModel()
+    for isLeft in [true, false] {
+        model.finishedIndexing = report(1, 1, left: isLeft ? .folders : .nothing)
+        let window = try messageWindow(model)
+        defer { window.close() }
+        #expect(window.spokenNames(.button)
+            == (isLeft ? ["Choose Folders…", "Dismiss Indexing Message"] : ["Dismiss Indexing Message"]))
+        #expect(window.spokenNames(.staticText).contains(
+            LibrarySummaryText.finishedText(try #require(model.finishedIndexing))))
     }
-    #expect(LibrarySummaryText.finishedText(report(10, 8, isResumed: true))
-        == "Indexing is done. Since you resumed: 10 folders with 8 photos and videos.")
-    #expect(text(40, 52_310)
-        == "Indexing is done: 40 folders with \(52_310.formatted()) photos and videos.")
-    #expect(text(1, 1) == "Indexing is done: 1 folder with 1 photo or video.")
-    #expect(text(2, 0) == "Indexing is done: 2 folders without photos or videos.")
 }
 
 @Test func checkingForChangesKeepsTheCoverageAndTheButtons() throws {
@@ -190,22 +234,66 @@ private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> In
     #expect(rescanning.more == idle.more)
 }
 
-@Test func aScheduledRescanCanBeStoppedAndDoesNotReplaceTheSuggestion() throws {
-    func status(_ coverage: IndexCoverage, selection: LibraryIndexAction?) -> LibraryStatus {
-        LibraryStatus(
-            coverage: coverage, volume: .available, isIndexing: false, isRescanning: true,
-            selection: selection, canStopRescan: true
-        )
+private func statusDuringACheck(
+    _ check: FolderCheck?, _ coverage: IndexCoverage, selection: LibraryIndexAction? = nil
+) -> LibraryStatus {
+    LibraryStatus(
+        coverage: coverage, volume: .available, isIndexing: false, isRescanning: false,
+        selection: selection, check: check
+    )
+}
+
+@Test func aCheckThatStartedByItselfLeavesTheSuggestedButtonAlone() throws {
+    let cases: [(IndexCoverage, LibraryIndexAction?, LibraryIndexAction)] = [
+        (try coverage(), selection, selection),
+        (try coverage(), nil, .chooseFolders),
+        (try coverage(notIndexed: 0), nil, .checkForChanges),
+    ]
+    for (coverage, selection, suggested) in cases {
+        let idle = statusDuringACheck(nil, coverage, selection: selection)
+        #expect(idle.controls == [.start(suggested)])
+        let checking = statusDuringACheck(.automatic, coverage, selection: selection)
+        #expect(checking.controls == [.start(suggested), .stopRescan])
+        #expect(checking.highlightedControl == idle.highlightedControl)
+        #expect(checking.more == idle.more)
+        #expect(checking.text == idle.text + ", checking for changes")
     }
-    let left = status(try coverage(), selection: selection)
-    #expect(left.controls == [.start(selection), .stopRescan])
-    #expect(left.highlightedControl == .start(selection))
-    // With nothing left to index, it takes the place of Check for Changes.
-    let complete = status(try coverage(notIndexed: 0), selection: nil)
-    #expect(complete.controls == [.stopRescan])
-    #expect(complete.highlightedControl == nil)
-    #expect(status(try coverage(job: .interrupted), selection: selection).controls
+    #expect(statusDuringACheck(.automatic, try coverage(job: .interrupted)).controls
         == [.resume, .abandon, .stopRescan])
+}
+
+@Test func myOwnCheckCanBeStoppedInTheToolbar() throws {
+    for selection in [selection, nil] {
+        let idle = statusDuringACheck(nil, try coverage(), selection: selection)
+        let checking = statusDuringACheck(.user, try coverage(), selection: selection)
+        #expect(checking.controls == [.stopRescan])
+        #expect(checking.highlightedControl == nil)
+        #expect(checking.more == [selection ?? .chooseFolders] + idle.more)
+    }
+}
+
+/// Choosing a folder again that can't be read doesn't help.
+@Test func aFolderThatCouldNotBeReadIsNotLeftToChoose() throws {
+    let failed = try Folder(
+        id: 2, volumeID: 1, parentID: 1, path: try RelativePath("Library/A"), indexState: .notIndexed,
+        failure: .permissionDenied)
+    #expect(statusDuringACheck(nil, try coverage(notIndexed: 1, failedFolders: [failed])).controls
+        == [.start(.checkForChanges)])
+    #expect(statusDuringACheck(nil, try coverage(notIndexed: 2, failedFolders: [failed])).controls
+        == [.start(.chooseFolders)])
+}
+
+@MainActor
+@Test func theDetailsCanStopACheck() throws {
+    let model = PreviewFixtures.makeModel()
+    func buttons() throws -> [String] {
+        let details = OffscreenWindow(LibraryDetails(model: model, snapshot: try #require(model.currentSnapshot)) { _ in })
+        defer { details.close() }
+        return details.spokenNames(.button)
+    }
+    #expect(try buttons() == [])
+    model.checkStatus = .waiting
+    #expect(try buttons() == ["Stop Checking"])
 }
 
 @Test func statusWithoutTheVolumeOffersToCheckAgain() throws {
@@ -253,19 +341,22 @@ private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> In
 @Test func theSubtitleSaysWhatMattersMost() throws {
     func subtitle(
         job: IndexJobStatus? = nil, volume: VolumeAvailability = .available,
-        isIndexing: Bool = false, isRescanning: Bool = false, progress: IndexProgress? = nil,
-        includesSubfolders: Bool = false
+        isIndexing: Bool = false, isRescanning: Bool = false,
+        isCheckingFolders: Bool = false, progress: IndexProgress? = nil, includesSubfolders: Bool = false
     ) throws -> String {
         LibrarySummaryText.subtitle(
             coverage: try coverage(job: job), volume: volume, isIndexing: isIndexing,
-            isRescanning: isRescanning, progress: progress, mark: .partlyIndexed,
+            isRescanning: isRescanning, isCheckingFolders: isCheckingFolders, progress: progress, mark: .partlyIndexed,
             items: "240 items",
             includesSubfolders: includesSubfolders
         )
     }
     #expect(try subtitle() == "Partly indexed · 240 items")
     #expect(try subtitle(includesSubfolders: true) == "Partly indexed · 240 items · With subfolders")
+    // Only the open folder.
     #expect(try subtitle(isRescanning: true) == "Checking for changes")
+    #expect(try subtitle(isCheckingFolders: true) == "Checking indexed folders for changes")
+    #expect(try subtitle(isRescanning: true, isCheckingFolders: true) == "Checking indexed folders for changes")
     #expect(try subtitle(job: .interrupted, isRescanning: true) == "Indexing paused")
     #expect(try subtitle(job: .queued) == "Indexing queued")
     // Left from a crash.

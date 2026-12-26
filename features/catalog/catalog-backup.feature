@@ -175,6 +175,73 @@ Feature: Catalog backups
       | the library can't be read from the catalog  | offers        |
       | a newer version has changed the catalog     | doesn't offer |
 
+  @persistence @ui
+  Scenario Outline: The catalog is gone when I launch chidori
+    Given I had a library, and <the file>
+    When I launch chidori
+    Then the window says so, with the time when chidori made the newest backup, if it knows one
+    And it offers the buttons for restoring a backup, and one to start with an empty catalog
+    And nothing is created, changed or removed
+
+    Examples:
+      | the file                                                     |
+      | the file of the catalog is missing                           |
+      | the whole folder of the catalog is missing                   |
+      | only the changes that SQLite kept next to the file are left  |
+      | the file of the catalog is empty                             |
+      | the file of the catalog has no catalog in it                 |
+
+  @services @ui
+  Scenario Outline: chidori knows that there was a catalog
+    Given the file of the catalog is missing
+    And <what chidori remembers>
+    And the NAS isn't connected
+    When I launch chidori
+    Then the window says at once that the catalog is missing, without looking for the NAS
+
+    Examples:
+      | what chidori remembers                    |
+      | I had a library, but never a backup       |
+      | I chose a backup folder                   |
+      | chidori made a backup                     |
+      | copies to iCloud Drive are on             |
+
+  @ui
+  Scenario: I launch chidori for the first time
+    Given chidori has never had a catalog on this Mac
+    When I launch it
+    Then it asks for my photo library and says nothing about backups
+
+  @persistence @ui
+  Scenario: The first launch was interrupted
+    Given chidori quit before it had written anything to its new catalog
+    And it remembers no catalog on this Mac
+    When I launch it again
+    Then the window says that the file is empty, but not that labels or keywords are gone
+    And it offers a button to start with an empty catalog, and one with the steps for restoring a backup
+
+  @persistence @ui
+  Scenario: The file of the catalog can't be looked at
+    Given the file of the catalog is there, but chidori can't read it, for example because it may not
+    When I launch chidori
+    Then the window says that the catalog can't be read
+    And nothing is created, changed or removed
+
+  @persistence @ui
+  Scenario: I start with an empty catalog
+    Given the window says that the catalog is missing or empty
+    When I choose Start with an Empty Catalog
+    Then chidori asks for my photo library, also after I open it again
+    And an empty file and what was next to it are in a folder beside the new catalog, unchanged
+
+  @persistence @ui
+  Scenario: I restored a backup before I chose to start with an empty catalog
+    Given the window says that the catalog is missing
+    And I have put a backup in its place meanwhile
+    When I choose Start with an Empty Catalog
+    Then the restored catalog opens
+    But if that one is damaged, the window says so and leaves it as it is
+
   @services @ui
   Scenario Outline: The backups of a damaged catalog can't be reached
     Given the catalog is damaged and <problem>

@@ -8,6 +8,8 @@ public struct UndoHistory: Sendable {
     public enum Action: Hashable, Sendable {
         case setLabel(Label)
         case removeLabel
+        /// Giving stars, rejecting, or removing the rating.
+        case rate(Rating)
         /// Several keywords can be typed at once.
         case addKeywords(count: Int)
         /// Moving some, and giving them or others to photos.

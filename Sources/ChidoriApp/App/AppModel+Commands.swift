@@ -27,10 +27,10 @@ extension AppModel {
             coverage: coverage,
             volume: snapshot.volumeStatus?.availability ?? .available,
             isIndexing: isIndexing,
-            isRescanning: isRescanning || isCheckingFolders,
+            isRescanning: isRescanning,
             progress: indexProgress,
             selection: selectionIndexAction,
-            canStopRescan: isCheckingFolders
+            check: folderCheck
         )
     }
 
@@ -41,7 +41,8 @@ extension AppModel {
             coverage: snapshot?.coverage,
             volume: snapshot?.volumeStatus?.availability ?? .available,
             isIndexing: isIndexing,
-            isRescanning: isRescanning || isCheckingFolders,
+            isRescanning: isRescanning,
+            isCheckingFolders: isCheckingFolders,
             progress: indexProgress,
             mark: openFolder.map { folderList.marks.mark(for: $0) },
             items: shownContents.flatMap(LibrarySummaryText.itemsText),

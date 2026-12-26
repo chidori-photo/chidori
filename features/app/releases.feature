@@ -55,6 +55,20 @@ Feature: Releases
     And nothing is built, installed or tagged
 
   @scripts
+  Scenario Outline: The catalog of the installed chidori is no longer one
+    Given chidori is installed, but the file of its catalog <has a problem>
+    When I release a newer version
+    Then it tells me so and what to do
+    And the file and the changes that SQLite kept next to it are unchanged
+    And nothing is built, installed or tagged
+
+    Examples:
+      | has a problem                             |
+      | is empty                                  |
+      | is a database without a catalog in it     |
+      | is damaged                                |
+
+  @scripts
   Scenario: chidori is open
     Given my installed chidori is open
     When I release a newer version

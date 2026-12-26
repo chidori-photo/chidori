@@ -11,6 +11,13 @@ enum AppStartupError: Error, Equatable, Sendable {
     case catalogDirectoryUnavailable
     case catalogOpenFailed
     case catalogDamaged
+    /// There was a catalog, and its file is gone.
+    case catalogMissing
+    /// There was a catalog, and its file has none in it now.
+    case catalogEmpty
+    /// The file has no catalog in it, and chidori doesn't remember one. That is so after a
+    /// first launch that was interrupted, but also if the settings are lost too.
+    case catalogNeverFinished
     case catalogHasUnknownChanges
     case catalogReadFailed
     case unexpected
@@ -26,6 +33,12 @@ enum AppStartupError: Error, Equatable, Sendable {
             return "Can't open the local catalog. Check disk space and folder permissions, then reopen chidori."
         case .catalogDamaged:
             return CatalogBackupText.damaged(CatalogBackupStatus(folder: nil))
+        case .catalogMissing:
+            return "The catalog is missing. Your labels and keywords are only in it and in its backups. Nothing was changed."
+        case .catalogEmpty:
+            return "The file of the catalog is empty, so your labels and keywords aren't in it. Nothing was changed."
+        case .catalogNeverFinished:
+            return "The file of the catalog is empty, and chidori doesn't remember one on this Mac. Its first launch was probably interrupted. Nothing was changed. If you have used chidori before, restore a backup. Otherwise start with an empty catalog."
         case .catalogHasUnknownChanges:
             return "This catalog has changes that this version of chidori doesn't know. A newer version probably made them. The catalog wasn't changed. Open it with the newer version."
         case .catalogReadFailed:
@@ -35,14 +48,21 @@ enum AppStartupError: Error, Equatable, Sendable {
         }
     }
 
-    /// Whether a backup can help, because the catalog is there but can't be used.
+    /// Whether a backup can help, because the catalog is gone or can't be used.
     var offersRestoring: Bool {
         switch self {
-        case .catalogOpenFailed, .catalogDamaged, .catalogReadFailed: true
+        case .catalogOpenFailed, .catalogDamaged, .catalogReadFailed, .catalogMissing, .catalogEmpty,
+            .catalogNeverFinished: true
         // The catalog in the last of them is fine, but only for a newer version.
         case .applicationSupportUnavailable, .catalogDirectoryUnavailable, .unexpected, .catalogHasUnknownChanges: false
         }
     }
+
+    /// Whether the user can start with a new catalog, because there is none to lose.
+    var offersStartingAnew: Bool { isCatalogGone || self == .catalogNeverFinished }
+
+    /// Whether there was a catalog, and only a backup can bring back what was in it.
+    var isCatalogGone: Bool { self == .catalogMissing || self == .catalogEmpty }
 }
 
 /// Location rules for the local catalog on the Mac's SSD.
@@ -158,6 +178,9 @@ struct AppEnvironment: Sendable {
     /// applies schema migrations inside `CatalogDatabase.init`. Do not call
     /// this on the main actor during UI interaction; the app shell invokes it
     /// from a detached task so startup I/O never blocks the window.
+    ///
+    /// With `backsUpCatalog` it never makes a new catalog where there was one. Only
+    /// `startAnew` does.
     static func open(
         databaseURL: URL,
         fileSystem: any FileSystem = LocalFileSystem(),
@@ -194,6 +217,10 @@ struct AppEnvironment: Sendable {
         fileManager: FileManager = .default,
         willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
+        // First, because this must not leave anything behind.
+        if backsUpCatalog {
+            try refuseLostCatalog(at: databaseURL, wasThere: catalogBackupSettings.rememberCatalog)
+        }
         let directory = databaseURL.deletingLastPathComponent()
         do {
             try fileManager.createDirectory(
@@ -209,10 +236,8 @@ struct AppEnvironment: Sendable {
             database = try CatalogDatabase(path: databaseURL.path, clock: clock, willUpgrade: willUpgradeCatalog)
         } catch CatalogError.unknownMigrations {
             throw AppStartupError.catalogHasUnknownChanges
-        } catch where CatalogDatabase.meansDamage(error) {
-            throw AppStartupError.catalogDamaged
         } catch {
-            throw AppStartupError.catalogOpenFailed
+            throw damaged(error) ?? .catalogOpenFailed
         }
 
         let connection = connection ?? SystemVolumeConnection(mountResolver: mountResolver)
@@ -318,6 +343,42 @@ struct AppEnvironment: Sendable {
                     of: database, connection: connection, settings: catalogBackupSettings, clock: clock)
                 : nil
         )
+    }
+
+    /// Makes a new catalog where one is missing or empty, because the user wants that. What is
+    /// left of the earlier one is set aside.
+    static func startAnew(at databaseURL: URL, clock: any CatalogClock = SystemCatalogClock()) throws {
+        do {
+            try CatalogDatabase.startAnew(atPath: databaseURL.path, clock: clock)
+        } catch {
+            // The user can have restored a damaged backup meanwhile.
+            throw damaged(error) ?? .catalogOpenFailed
+        }
+    }
+
+    /// Refuses to go on if the catalog's file is empty, or missing although there was one, or
+    /// if it can't be looked at (decision 0014).
+    private static func refuseLostCatalog(at url: URL, wasThere: Bool) throws {
+        let state: CatalogFileState
+        do {
+            state = try CatalogDatabase.stateOfFile(atPath: url.path)
+        } catch {
+            // Opening it could make a new catalog of an empty file.
+            throw damaged(error) ?? .catalogReadFailed
+        }
+        switch state {
+        case .missing(let hasLog) where hasLog || wasThere:
+            throw AppStartupError.catalogMissing
+        // Never a new start on its own, because the settings can be lost as well.
+        case .empty:
+            throw wasThere ? AppStartupError.catalogEmpty : .catalogNeverFinished
+        case .missing, .catalog:
+            break
+        }
+    }
+
+    private static func damaged(_ error: any Error) -> AppStartupError? {
+        CatalogDatabase.meansDamage(error) ? .catalogDamaged : nil
     }
 
     /// - Parameter catalog: Nil if it couldn't be opened. Then this only finds the backups.

@@ -139,6 +139,9 @@ extension AppModel {
             // The panel reads them again.
             keywordRevision += 1
             await filterAfterChange(.keywords)
+        case .ratings:
+            // Nothing in the window shows a rating or gives one yet (#541).
+            break
         case .colorLabels(let labels):
             for photo in labels.photos {
                 labelsSetDuringLoad.updateValue(photo.after, forKey: photo.itemID)
