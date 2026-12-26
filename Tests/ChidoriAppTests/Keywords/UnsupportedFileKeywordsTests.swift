@@ -373,20 +373,6 @@ func everyKeyAsksTheCatalogWhetherAFileCanGetAKeyword(showsPanel: Bool) async th
 
 // MARK: - In the window
 
-@MainActor
-private extension HostedApp {
-    /// The buttons of the panel with this name. A keyword of the selection has the name of its
-    /// mark, but is no button.
-    func panelButton(_ name: String) throws -> (isOn: Bool, help: String?) {
-        let button = try #require(panelElements().first {
-            $0.value(forKey: "accessibilityLabel") as? String == name
-                && $0.value(forKey: "accessibilityRole") as? String == "AXButton"
-        }, "\(name)")
-        return (button.value(forKey: "accessibilityEnabled") as? Bool == true,
-                button.value(forKey: "accessibilityHelp") as? String)
-    }
-}
-
 private let addingButtons = ["Add Family", "Add or Remove Family", "Italy"]
 
 extension WindowTests {

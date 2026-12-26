@@ -27,6 +27,7 @@ private extension ShuffledBrowser {
     }
 
     /// "Italy" has these photos of all three folders, which have a red label.
+    @discardableResult
     func createItaly() async throws -> (id: Int64, photos: [Int64]) {
         let photos = try [ids(in: trip)[3], ids(in: trip)[7], ids(in: day)[1], ids(in: other)[2]]
         try label(.red, photos)
@@ -254,6 +255,25 @@ extension WindowTests {
         #expect(browser.shown == [photo])
     }
 
+    /// AppKit says that the row is selected, and right after that that it was clicked. A test can't
+    /// click for real, because AppKit then follows the mouse until the button is up.
+    @Test func oneClickOpensItOnce() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        try await browser.createItaly()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        let list = try #require(app.views(NSOutlineView.self).first { $0.accessibilityLabel() == "Collections" })
+        let (requests, reads) = (model.lastOrderRequest, browser.catalog.orderReads)
+        list.selectRowIndexes([0], byExtendingSelection: false)
+        _ = list.sendAction(list.action, to: list.target)
+        await waitUntil { model.openName == "Italy" && model.openContents != nil }
+        await model.leaveTurns()
+        #expect(model.lastOrderRequest == requests + 1)
+        #expect(browser.catalog.orderReads == reads + 1)
+    }
+
     // MARK: - A slow one
 
     @Test(arguments: [FolderSortOrder.filename, .random])
@@ -352,6 +372,106 @@ extension WindowTests {
         await model.openCollection(user)
         #expect(browser.rows[2] == "Videos, Smart collection, open")
         #expect(browser.shown.isEmpty)
+        // So the triangle is gone, but the other one hasn't been opened again.
+        await model.selectFolder(browser.trip.id)
+        #expect(browser.rows == ["Best, Smart collection", "Not Rome, \(problem)", "Videos, Smart collection"])
+    }
+
+    /// There are no photos from before, only the folder that I had asked for.
+    @Test(arguments: ["can be read by now", "still can't be read"], [false, true])
+    func aFolderThatCouldNotBeReadIsAskedForAgain(folder: String, isCanceled: Bool) async throws {
+        let browser = try await ShuffledBrowser(showsSubfolders: true)
+        defer { browser.remove() }
+        browser.model.selectItem(browser.shown.last)
+        try browser.quit(progressDelay: .milliseconds(1))
+        let model = browser.model
+        let launch = try await browser.startHeld { await $0.start() }
+        await waitUntil { model.orderProgress != nil }
+        browser.pages.setOrderReadsFail(true)
+        await model.cancelOrder()
+        await launch.value
+        browser.catalog.release()
+        try #require(model.browserError == .loadFailed && model.folderContents == nil)
+        try #require(model.selectedSource == .folder(browser.trip.id))
+        let id = try await browser.createItaly().id
+
+        if folder == "can be read by now" { browser.pages.setOrderReadsFail(false) }
+        if isCanceled {
+            let opening = try await browser.startHeld { await $0.openCollection(id) }
+            await model.cancelOrder()
+            await opening.value
+            browser.catalog.release()
+        } else {
+            browser.catalog.setOrderFailure(CatalogError.storageFailure)
+            await model.openCollection(id)
+            browser.catalog.setOrderFailure(nil)
+        }
+        #expect(model.selectedFolderIDs == [browser.trip.id])
+        #expect(model.openName == "Trip")
+        #expect(model.collections.highlighted == nil)
+        #expect((model.collections.error == nil) == isCanceled)
+        if folder == "can be read by now" {
+            #expect(try browser.shown == browser.ids(in: browser.trip))
+            #expect(model.browserError == nil, "it is there now")
+        } else {
+            #expect(model.openContents == nil && model.browserError == .loadFailed)
+        }
+        // And one that opens still knows the way back to it.
+        browser.pages.setOrderReadsFail(false)
+        await model.openCollection(id)
+        try browser.requireOpen("Italy")
+        model.delete(try #require(model.collections.collection(id)))
+        await waitUntil { model.openName == "Trip" && model.openContents != nil }
+    }
+
+    /// While chidori starts, there are no photos from before yet.
+    @Test func aFolderThatWasStillOpeningOpensAfterAll() async throws {
+        let browser = try await ShuffledBrowser(order: .random)
+        defer { browser.remove() }
+        let id = try await browser.createItaly().id
+        try browser.quit(progressDelay: .milliseconds(1))
+        let model = browser.model
+        let launch = try await browser.startHeld { await $0.start() }
+        await waitUntil { model.orderProgress != nil }
+        await model.readCollections()
+        let folder = Task { await model.selectFolder(browser.other.id) }
+        await waitUntil { model.selectedSource == .folder(browser.other.id) }
+        let opening = Task { await model.openCollection(id) }
+        await waitUntil { model.selectedSource == .collection(id) }
+        await folder.value
+        await waitUntil { browser.catalog.isHolding }
+        try #require(model.folderContents == nil)
+        await model.cancelOrder()
+        browser.catalog.release()
+        await opening.value
+        await launch.value
+        #expect(model.openName == "Other" && model.openContents != nil)
+        #expect(model.selectedFolderIDs == [browser.other.id])
+    }
+
+    /// Then no folder is selected either.
+    @Test(arguments: [false, true])
+    func aFolderThatARefreshCouldNotReadIsAskedForAgain(isDismissed: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let id = try await browser.createItaly().id
+        // An older one to go back to.
+        await model.selectFolder(browser.day.id)
+        await model.openCollection(id)
+        await model.selectFolder(browser.trip.id)
+        browser.pages.setOrderReadsFail(true)
+        await model.refreshLibrary()
+        browser.pages.setOrderReadsFail(false)
+        try #require(model.browserError == .loadFailed && model.folderContents == nil)
+        try #require(model.selectedSource == nil)
+        if isDismissed { model.browserError = nil }
+
+        browser.catalog.setOrderFailure(CatalogError.storageFailure)
+        await model.openCollection(id)
+        #expect(model.openName == (isDismissed ? "Library" : "Trip") && model.openContents != nil)
+        #expect(model.browserError == nil)
+        #expect(model.collections.error != nil)
     }
 
     @Test(arguments: [
@@ -651,6 +771,39 @@ extension WindowTests {
 
         await model.selectFolder(browser.trip.id)
         #expect(model.showsFilterRow && browser.shown.count == 12)
+    }
+
+    @Test func theKeywordListOffersNoFilter() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        model.selectItem(browser.shown[0])
+        await model.addKeywords("Rome")
+        let id = try await browser.createItaly().id
+        model.showsRightPanel = true
+        model.expandsKeywordList = true
+        let app = await HostedApp(model, size: NSSize(width: 1_300, height: 1_000))
+        defer { app.close() }
+        let rome = try #require(try browser.environment.photoKeywords.all().keywords.first).id
+        let menu = OffscreenWindow(KeywordContextMenu(model: model, keywordID: rome))
+        defer { menu.close() }
+        let item = "Show Only Photos with “Rome”"
+        func help() -> String? { app.keywordFieldNamed(KeywordText.listFieldName)?.accessibilityHelp() }
+        await waitUntil { (try? app.panelButton("Filter by Rome").isOn) == true }
+        #expect(menu.isButtonEnabled(item) == true)
+        #expect(help()?.contains("Option-Return") == true)
+
+        await model.openCollection(id)
+        try browser.requireOpen("Italy")
+        await app.settle()
+        #expect(try app.panelButton("Filter by Rome").isOn == false)
+        #expect(menu.isButtonEnabled(item) == false)
+        #expect(help()?.contains("Option-Return") == false)
+
+        await model.selectFolder(browser.trip.id)
+        await app.settle()
+        #expect(try app.panelButton("Filter by Rome").isOn)
+        #expect(menu.isButtonEnabled(item) == true)
     }
 
     @Test func whatIsAboutAFolderIsGray() async throws {
