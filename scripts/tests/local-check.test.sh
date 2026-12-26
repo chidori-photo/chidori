@@ -25,13 +25,16 @@ GH
 cat > "$work/bin/just" <<'JUST'
 #!/usr/bin/env bash
 echo "just $* ffmpeg=${CHIDORI_REQUIRE_FFMPEG:-}" >> "$WORK/calls"
+if [[ $1 == check ]]; then cat "$WORK/log" > "$CHIDORI_TEST_LOG"; fi
 if [[ -e status ]]; then exit "$(cat status)"; fi
 [[ ! -e broken && ! -e "broken-$1" && ! -e untracked ]]
 JUST
 # A file no-NAME breaks the tool.
 printf '#!/usr/bin/env bash\n[[ ! -e "$WORK/no-xcodebuild" ]] && echo "Build version 27X1"\n' > "$work/bin/xcodebuild"
 printf '#!/usr/bin/env bash\n[[ ! -e "$WORK/no-shellcheck" ]]\n' > "$work/bin/shellcheck"
+printf '#!/usr/bin/env bash\n' > "$work/bin/caffeinate"
 chmod +x "$work/bin/"*
+echo "✔ Test run with 9 tests in 2 suites passed after 0.001 seconds." > "$work/log"
 export PATH="$work/bin:$PATH"
 
 git init --quiet --bare --initial-branch=main "$work/origin.git"
@@ -101,14 +104,18 @@ lint="just lint-scripts ffmpeg="
 red="red-first against base"
 
 commit main Sources/A.swift
-expect 0 ": passed (just check passed with Xcode 27X1; red-first not run, because no open pull request with this commit has the behavior label)" \
+expect 0 ": passed (just check passed with Xcode 27X1, 0 tests skipped; red-first not run, because no open pull request with this commit has the behavior label)" \
   "$check" "passing code, no pull request yet"
+cp "$work/log" "$work/none-skipped"
+echo '➜ Test titleFits() skipped: "The display is asleep"' >> "$work/log"
+expect 0 "Xcode 27X1, 1 test skipped (display asleep); red-first" "$check" "a skipped test"
+mv "$work/none-skipped" "$work/log"
 labeled ci
 expect 0 "red-first not run" "$check" "another label"
 labeled behavior 0000
 expect 0 "red-first not run" "$check" "the label on a pull request with another commit"
 labeled behavior
-expect 0 ": passed (just check passed with Xcode 27X1; red-first passed)" "$check;$red" "behavior label"
+expect 0 ": passed (just check passed with Xcode 27X1, 0 tests skipped; red-first passed)" "$check;$red" "behavior label"
 echo 'not json' > "$work/pulls.json"
 expect 1 "GitHub doesn't answer" "" "GitHub lookup fails"
 
@@ -152,7 +159,7 @@ commit lower docs/a.md
 expect 0 "just check passed" "$check" "docs stacked on unmerged code"
 
 commit main scripts/new.sh
-expect 0 "just check passed with Xcode 27X1; scripts tested and linted" "$check;$tests;$lint" "a changed script"
+expect 0 "just check passed with Xcode 27X1, 0 tests skipped; scripts tested and linted" "$check;$tests;$lint" "a changed script"
 # Paths count from the top of the repository, wherever the check is started.
 mkdir -p docs
 cd docs
@@ -181,7 +188,7 @@ expect 0 "scripts tested and linted" "$check;$tests;$lint" "git can't tell wheth
 commit main scripts/later.sh
 git push --quiet origin topic:main
 commit main Sources/A.swift
-expect 0 "Xcode 27X1; red-first" "$check" "only main changed the scripts"
+expect 0 "Xcode 27X1, 0 tests skipped; red-first" "$check" "only main changed the scripts"
 
 if ((failures > 0)); then
   echo "$failures local-check test(s) failed" >&2

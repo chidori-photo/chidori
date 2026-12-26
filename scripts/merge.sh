@@ -140,10 +140,17 @@ finish() {
 post() {
   gh api --silent --method POST "repos/$repo/statuses/$1" -f "state=$2" -f "context=Merge check" -f "description=$3"
 }
-# mark PR STATE DESCRIPTION — GitHub refuses descriptions over 140 characters.
+# mark PR STATE DESCRIPTION — GitHub refuses descriptions over 140 characters. A longer
+# one is cut between two of its parts, or else between two words: half of "red-first
+# passed" would read like a failure.
 mark() {
+  local text=$3
+  if ((${#text} > 140)); then
+    text=${text:0:137}
+    if [[ $text == *"; "* ]]; then text="${text%; *}; ..."; else text="${text% *} ..."; fi
+  fi
   posted[$1]=$2
-  attempt 3 post "${heads[$1]}" "$2" "${3:0:140}" || { say "could not post \"$2\" on #$1"; return 1; }
+  attempt 3 post "${heads[$1]}" "$2" "$text" || { say "could not post \"$2\" on #$1"; return 1; }
 }
 settle() { outcome[$1]=$2; todo=${todo/ $1 / }; say "#$1 $2"; }
 # leave_out PR STATE REASON — somebody may also have merged it meanwhile.

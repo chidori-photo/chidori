@@ -16,13 +16,19 @@ Pull requests are squash-merged with linear history; force pushes and branch del
 Hosted Macs can take many minutes to start and the free plan runs only a few at once, so merging does not wait for them. Instead, `just merge` runs this check on the maintainer's Mac and posts the result as the `Merge check` commit status. `just local-check` runs the same check on one commit, by default the current one, to try it before asking for a merge. It judges the commit as it is, not on top of the current `main`, prints the result and changes nothing on GitHub. The rules are in `scripts/checks.sh`, which both use. The check:
 
 1. checks out the commit in a temporary worktree with no build products (uncommitted changes are not checked);
-2. runs `just check` with `CHIDORI_REQUIRE_FFMPEG=1`, so the tests of the real ffmpeg and ffprobe adapters fail instead of being skipped when a tool is missing. Docs-only changes skip this step;
+2. runs `just check` with `CHIDORI_REQUIRE_FFMPEG=1`, so the tests of the real ffmpeg and ffprobe adapters fail instead of being skipped when a tool is missing. The result says how many tests were [skipped](#skipped-tests), and why. Docs-only changes skip this step;
 3. runs `just test-scripts` and `just lint-scripts` when anything in `scripts/`, the `Justfile` or a file that they read (`AppBuild.swift`, the app icon, `.shellcheckrc`) differs from `main`, or when Git can't tell, because these scripts guard merges, releases and backups. This step has no time limit;
 4. runs the red-first check when the pull request carries the `behavior` label: the first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime. A crash (for example a `fatalError` stub) does not count. `just local-check` finds the label through the open pull request with this commit, and says so when it didn't run this step.
 
 A step that got no build slot (status 75), took too long (124) or was interrupted (130, 143) says nothing about the commit, and neither does an Xcode or ShellCheck that doesn't work on this Mac (69). That is no result, not a failure: `just merge` posts `error` instead of `failure` and stops.
 
 The status is only as honest as whoever posts it, because anyone with write access can post one: never post it by hand. The nightly `CI` run on `main` is the independent check.
+
+### Skipped tests
+
+A skipped test proves nothing, so the status says how many there were and a short reason, such as "12 tests skipped (display asleep)", and the output of `just merge` and `just local-check` names each of them with its reason. If the log shows no finished test run, both say "skipped tests unknown". GitHub takes at most 140 characters, so a longer status is cut between two of its parts, or else between two words, and ends with "...". The output has all of it.
+
+Some tests take pictures of the window, which macOS doesn't draw while the display is off. So both commands keep the display on until they end (`caffeinate -d`). That doesn't turn on a display that is off already, for example at night: then these tests are skipped and named, and the change is merged all the same. So a change to the window can be merged although the tests of the window didn't run. Refusing it would stop nearly all work at night, because most changes touch the window. Nothing makes up for the skipped tests by itself: after merges with this reason, run `just check` on `main` once the display is on. It runs them, but a failure can then be the fault of an earlier change.
 
 ## Merging
 

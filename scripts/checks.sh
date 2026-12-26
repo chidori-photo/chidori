@@ -54,18 +54,70 @@ scripts_changed() {
     :/Sources/ChidoriApp/App/AppBuild.swift :/Assets/AppIcon/Chidori.icns
 }
 
+# Some tests take pictures of the window, which macOS doesn't draw while the display
+# is off, and are skipped then. This keeps the display on until the calling script
+# ends, also if it is killed. It doesn't turn on one that is off already. "9>&-"
+# closes the lock of merge.sh.
+keep_display_on() {
+  if [[ -n ${awake:-} ]] || ! command -v caffeinate >/dev/null; then return 0; fi
+  caffeinate -d -w $$ >/dev/null 2>&1 9>&- &
+  awake=yes
+}
+
+# skipped_tests LOG — how many tests of a `swift test` run were skipped, and why:
+# in the first line short, for the status, and then each reason with its tests.
+skipped_tests() {
+  # The C locale, because a test may print bytes that aren't valid text.
+  LC_ALL=C awk '
+    / Test run with [0-9]+ tests? / { ran = 1 }
+    /^[^ ]+ Test .* skipped(: ".*"|\.)$/ {
+      sub(/^[^ ]+ Test /, "")
+      match($0, / skipped(: ".*"|\.)$/)
+      name = substr($0, 1, RSTART - 1)
+      reason = substr($0, RSTART + 11, RLENGTH - 12)
+      if (reason == "") reason = "no reason given"
+      if (reason in tests) tests[reason] = tests[reason] ", " name
+      else { reasons[++count] = reason; tests[reason] = name }
+      skipped++
+    }
+    END {
+      if (!ran) { print "skipped tests unknown"; exit }
+      for (i = 1; i <= count; i++) {
+        text = reasons[i]
+        if (text ~ /display (is asleep|sleeps)/) text = "display asleep"
+        if (!(text in named)) why = (why == "" ? "" : why "; ") text
+        named[text] = 1
+      }
+      # A status has only 140 characters. Cut between two reasons, or else two words.
+      if (length(why) > 42) {
+        why = substr(why, 1, 39)
+        if (!sub(/; [^;]*$/, "; ...", why)) sub(/ [^ ]*$/, " ...", why)
+      }
+      print (skipped + 0) (skipped == 1 ? " test" : " tests") " skipped" (why == "" ? "" : " (" why ")")
+      if (skipped == 1) print "1 test was skipped:"
+      if (skipped > 1) print skipped " tests were skipped:"
+      for (i = 1; i <= count; i++) print "  " reasons[i] ": " tests[reasons[i]]
+    }
+  ' "$1"
+}
+
 # check_commit FOLDER COMMIT MAIN — checks the commit, which is checked out in the
-# folder. `result` says what was done.
+# folder. `result` says what was done and how many tests were skipped, and the output
+# which ones.
 check_commit() {
-  local status=0 recipe summary
+  local status=0 recipe summary skipped log="$tmp/tests.log"
   if docs_only "$3" "$2"; then
     summary="docs only, no build"
   else
     works xcodebuild -version || return
+    keep_display_on
+    : > "$log"
     # A missing ffmpeg must fail the video tests, never skip them.
-    run_in "$1" env CHIDORI_REQUIRE_FFMPEG=1 just check || status=$?
+    run_in "$1" env CHIDORI_REQUIRE_FFMPEG=1 CHIDORI_TEST_LOG="$log" just check || status=$?
     judge "$status" "just check" || return
-    summary="just check passed with Xcode $(xcodebuild -version | awk '/^Build version/ { print $3 }')"
+    skipped=$(skipped_tests "$log") || skipped="skipped tests unknown"
+    if [[ $skipped == *$'\n'* ]]; then echo "${skipped#*$'\n'}"; fi
+    summary="just check passed with Xcode $(xcodebuild -version | awk '/^Build version/ { print $3 }'), ${skipped%%$'\n'*}"
   fi
   if scripts_changed "$3" "$2"; then
     works shellcheck --version || return
@@ -83,6 +135,7 @@ check_commit() {
 red_first() {
   local status=0
   works xcodebuild -version || return
+  keep_display_on
   run_in "$1" bash "$slot" 900 bash "$tmp/red-first.sh" "$2" || status=$?
   judge "$status" red-first
 }

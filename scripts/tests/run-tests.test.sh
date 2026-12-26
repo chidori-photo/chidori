@@ -10,7 +10,7 @@ trap 'rm -rf "$work"' EXIT
 export WORK="$work"
 # The fake needs no build slot, so don't wait for a real one.
 export CHIDORI_SLOT=held
-unset NSUnbufferedIO
+unset NSUnbufferedIO CHIDORI_TEST_LOG
 failures=0
 
 mkdir "$work/bin"
@@ -100,6 +100,8 @@ done
 run test --filter 'one|two words'
 check "only a few tests run at once" grep -Fq -- "--experimental-maximum-parallelization-width 4 " "$work/arguments"
 check "a complete run shows its output" diff "$work/log" "$work/output"
+CHIDORI_TEST_LOG="$work/kept" run test
+check "a caller can keep the log" diff "$work/log" "$work/kept"
 run check
 check "just check passes after a complete run" test "$status" -eq 0
 
