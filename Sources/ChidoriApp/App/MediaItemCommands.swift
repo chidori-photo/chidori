@@ -31,6 +31,11 @@ struct PhotoMenuItems: View {
     let model: AppModel
 
     var body: some View {
+        items.disabled(model.isWindowClosed)
+    }
+
+    @ViewBuilder
+    private var items: some View {
         PhotoLabelMenu(model: model, count: model.itemsToLabel.count, photos: model.photosInMenuBar)
             // Also while the details of the photo are on their way.
             .disabled(!model.canLabelSelectedItem)

@@ -1,0 +1,65 @@
+import AppKit
+import SwiftUI
+
+/// What closing the window and opening it again does. All of chidori's work goes on without
+/// the window (`AppModel.work`), and what the window shows is in the model anyway. So this is
+/// only about what the views know or do themselves.
+extension AppModel {
+    /// The window is there, for the first time or again.
+    func windowDidOpen() {
+        guard isWindowClosed else {
+            return
+        }
+        isWindowClosed = false
+        updateMenuBar()
+    }
+
+    func windowDidClose() {
+        isWindowClosed = true
+        releaseThumbnails()
+        // The views that come next are new ones and know no place.
+        restoreScroll(browserScrollAnchors, because: .window)
+        updateMenuBar()
+    }
+
+    /// SwiftUI looks at the items of the menu bar only when macOS asks, such as when a menu
+    /// opens. Until then, a key would do what it did the last time. A key that was gray would
+    /// even stay dead after the window is back.
+    private func updateMenuBar() {
+        // Later, because SwiftUI is updating its views now.
+        Task {
+            for menu in NSApplication.shared.mainMenu?.items.compactMap(\.submenu) ?? [] {
+                menu.delegate?.menuNeedsUpdate?(menu)
+            }
+        }
+    }
+
+    /// The key of a menu item that is about the window, or nil while that is closed. For keys
+    /// without ⌘: a gray item would still take them from the Settings window.
+    func keyInWindow(_ key: KeyEquivalent, _ modifiers: EventModifiers = []) -> KeyboardShortcut? {
+        isWindowClosed ? nil : KeyboardShortcut(key, modifiers: modifiers)
+    }
+}
+
+extension View {
+    /// Like `onChange`, but if the value changes while the window is closed, the action runs
+    /// once the window is back. So VoiceOver tells what the user can then read.
+    ///
+    /// - Parameters:
+    ///   - name: For a value that something else can say while the window is closed
+    ///     (`sayAboutBackups`).
+    ///   - file: Swift fills in where the call is, which tells the values apart.
+    func onNews<Value: Equatable>(
+        of value: Value, in model: AppModel, as name: String? = nil, file: String = #fileID, line: Int = #line,
+        _ action: @escaping (_ old: Value, _ new: Value) -> Void
+    ) -> some View {
+        let source = name ?? "\(file):\(line)"
+        return onChange(of: value, action)
+            .onDisappear { model.valuesInClosedWindow[source] = value }
+            .onAppear {
+                if let old = model.valuesInClosedWindow.removeValue(forKey: source) as? Value, old != value {
+                    action(old, value)
+                }
+            }
+    }
+}

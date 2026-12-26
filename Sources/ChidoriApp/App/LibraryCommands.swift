@@ -40,10 +40,22 @@ struct LibraryMenuItems: View {
                     }
                 }
                 .keyboardShortcut(item.shortcut)
-                .disabled(item.control.map(model.canPerform) != true)
+                .disabled(item.control.map { model.canPerform($0) && !(model.isWindowClosed && $0.needsWindow) } != true)
             }
         }
         Divider()
+        folderItems
+            .disabled(model.isWindowClosed)
+        Divider()
+        Button("Back Up Now") {
+            Task { await model.backUpCatalogFromMenu() }
+        }
+        .disabled(!model.canBackUpCatalog)
+    }
+
+    /// For the folders selected in the window, and the details there.
+    @ViewBuilder
+    private var folderItems: some View {
         let labels = model.selectionLabelMenu
         Menu(labels.menuBarTitle) {
             ColorLabelMenuItems(isChecked: labels.isChecked) { label in
@@ -64,10 +76,5 @@ struct LibraryMenuItems: View {
         }
         .keyboardShortcut(LibraryCommands.detailsShortcut)
         .disabled(!model.hasLibrary)
-        Divider()
-        Button("Back Up Now") {
-            Task { await model.backUpCatalogFromMenu() }
-        }
-        .disabled(!model.canBackUpCatalog)
     }
 }

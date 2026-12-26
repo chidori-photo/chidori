@@ -75,6 +75,19 @@ extension WindowTests {
         #expect(openedCount == 1)
     }
 
+    /// The window has other views once the library is there. That closes nothing.
+    @Test func theWindowIsOpenAlsoWhenItsContentChanges() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        try browser.quit()
+        let app = await HostedApp(browser.model)
+        defer { app.closeForGood() }
+        await browser.model.start()
+        await app.settle()
+        #expect(!browser.model.isWindowClosed)
+        await waitUntil { !browser.model.thumbnailStates.isEmpty }
+    }
+
     @Test(arguments: [false, true])
     func thumbnailsWaitForTheWindow(hasSameViews: Bool) async throws {
         let directory = try makeTemporaryDirectory()
@@ -150,10 +163,26 @@ extension WindowTests {
         #expect(model.gridScrollRestore == nil, "it counts only once")
     }
 
+    /// SwiftUI doesn't say how long a closed window keeps its views.
+    @Test func theGridOfTheClosedWindowDoesNotUseUpThePlace() async throws {
+        let model = try makeLoupeModel(NumberedPhotoLoader())
+        let app = await HostedApp(model)
+        try await app.showNumberedPhotos(200)
+        try app.scrollGrid(to: 2_082)
+        await app.settle()
+        app.closeForGood()
+        await waitUntil { model.gridScrollRestore != nil }
+        let place = try #require(model.gridScrollRestore)
+        model.consumeScrollRestore(token: place.token, for: .grid)
+        #expect(model.gridScrollRestore == place)
+    }
+
     @Test func aLargePhotoIsStillLarge() async throws {
         let model = try makeLoupeModel(NumberedPhotoLoader())
         let app = await HostedApp(model)
         try await app.showNumberedPhotos(50)
+        // It would ask for the same thumbnail.
+        model.showsFilmstrip = false
         model.selectItem(10_007)
         model.openLoupe()
         await waitUntil { app.sharpNumber == 7 }
@@ -393,6 +422,34 @@ extension WindowTests {
 
     /// SwiftUI looks at an item again only when macOS asks, such as when its menu opens. Until
     /// then, a key would do what it did the last time: nothing, or something without a window.
+    /// A menu made for a test is asked each time a key is pressed, unlike the app's own.
+    @Test func theMenuBarIsUpdatedWithTheWindow() async throws {
+        @MainActor
+        final class Asked: NSObject, NSMenuDelegate {
+            let model: AppModel
+            var withClosedWindow: [Bool] = []
+            init(_ model: AppModel) { self.model = model }
+            func menuNeedsUpdate(_ menu: NSMenu) { withClosedWindow.append(model.isWindowClosed) }
+        }
+        let model = PreviewFixtures.makeModel()
+        let app = await HostedApp(model)
+        let asked = Asked(model)
+        let submenu = NSMenu()
+        submenu.delegate = asked
+        let bar = NSMenu()
+        bar.addItem(withTitle: "View", action: nil, keyEquivalent: "").submenu = submenu
+        let usual = NSApplication.shared.mainMenu
+        NSApplication.shared.mainMenu = bar
+        defer { NSApplication.shared.mainMenu = usual }
+        asked.withClosedWindow = []
+        app.closeForGood()
+        await waitUntilMainThreadIsIdle()
+        #expect(asked.withClosedWindow == [true])
+        let next = await HostedApp(model)
+        defer { next.closeForGood() }
+        #expect(asked.withClosedWindow == [true, false])
+    }
+
     @Test func keysInTheMenuBarFollowTheWindow() async throws {
         let model = try makeLoupeModel(NumberedPhotoLoader())
         let app = await HostedApp(model)

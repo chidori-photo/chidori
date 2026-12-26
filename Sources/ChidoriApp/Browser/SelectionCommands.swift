@@ -23,6 +23,11 @@ struct SelectionMenuItems: View {
     let model: AppModel
 
     var body: some View {
+        items.disabled(model.isWindowClosed)
+    }
+
+    @ViewBuilder
+    private var items: some View {
         Divider()
         Button("Select None") {
             SelectionMenuItems.unlessElsewhere(than: model.panels?.window) { model.selectItem(nil) }
@@ -34,14 +39,14 @@ struct SelectionMenuItems: View {
         }
         .keyboardShortcut("d", modifiers: [.command, .shift])
         .disabled(model.selection.count < 2)
-        // Never disabled. A menu takes its keys even then, so a slash couldn't be typed
+        // In the window never disabled. A menu takes its keys even then, so a slash couldn't be typed
         // into a text field.
         Button("Deselect Active Photo") {
             Self.ifForPhotos {
                 model.selectedItemID.map(model.toggleItem)
             }
         }
-        .keyboardShortcut("/", modifiers: [])
+        .keyboardShortcut(model.keyInWindow("/"))
     }
 
     /// Runs the action, unless its key was pressed while something other than the

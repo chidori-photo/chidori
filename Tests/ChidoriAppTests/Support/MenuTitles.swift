@@ -16,7 +16,8 @@ func grayItems(_ menu: NSMenu) -> [String: String] {
     menu.update()
     let gray = menu.items.filter { item in
         item.submenu?.update()
-        return !item.isSeparatorItem && !(item.isEnabled && item.submenu?.items.contains(where: \.isEnabled) != false)
+        let hasUsableItems = item.submenu?.items.contains { $0.isEnabled && !$0.isSectionHeader }
+        return !item.isSeparatorItem && !(item.isEnabled && hasUsableItems != false)
     }
     return Dictionary(uniqueKeysWithValues: gray.map { ($0.title, $0.toolTip ?? "") })
 }

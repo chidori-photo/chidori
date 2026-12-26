@@ -426,6 +426,12 @@ public final class AppModel {
     @ObservationIgnored weak var panels: LibraryPanelsView?
     var filmstripScrollRestore: BrowserScrollRestore?
 
+    /// Whether the user has closed the window. False also while chidori opens it.
+    var isWindowClosed = false
+    /// What the window showed when it was closed, by who wants to know (`onNews`), and what was
+    /// said since then (`sayAboutBackups`).
+    @ObservationIgnored var valuesInClosedWindow: [String: Any] = [:]
+
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
     // and @MainActor still serializes every mutation on the main actor.
