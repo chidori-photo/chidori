@@ -33,32 +33,36 @@ final class KeywordFieldFocus {
         action()
     }
 
-    /// Gives the keyboard to the field above the last rows of the panel's list, which stays
-    /// where it is. Far down, the field has no view. The list makes one as soon as it scrolls
-    /// there, and keeps it while the field has the keyboard. macOS draws the window only after
-    /// all of this.
+    /// Gives the keyboard to the field above the last rows of the panel's list. Far down, the
+    /// field has no view. The list makes one, and keeps it while the field has the keyboard.
+    ///
+    /// The list doesn't scroll there, not even for a moment. The row that the user clicked on
+    /// could get a new view then, and SwiftUI ignores the second click of a double-click on a
+    /// view that didn't get the first. The list would take the keyboard from the field instead.
     ///
     /// - Parameter other: Another field of the panel. It knows the list if this one never had a
     ///   view, because it was too far down when the panel appeared.
     /// - Returns: Whether the field has the keyboard now.
     func takeKeyboard(rowsBelow: Int, inListOf other: KeywordFieldFocus) -> Bool {
-        guard field?.window == nil else {
-            takeKeyboard()
-            return true
+        if field?.window == nil {
+            guard let list = (list ?? other.list) as? NSTableView else {
+                return false
+            }
+            // SwiftUI may not have given the list its newest rows yet, which `rowsBelow` counts.
+            list.window?.layoutIfNeeded()
+            let row = list.numberOfRows - rowsBelow - 1
+            // AppKit ends the app if there is no such row, for example in a collapsed section.
+            guard row >= 0, list.rowView(atRow: row, makeIfNecessary: true) != nil else {
+                return false
+            }
+            // Puts the field into its row.
+            list.layoutSubtreeIfNeeded()
+            guard field?.window != nil else {
+                return false
+            }
         }
-        guard let list = (list ?? other.list) as? NSTableView, let scrollView = list.enclosingScrollView else {
-            return false
-        }
-        let place = scrollView.contentView.bounds.origin
-        list.scrollRowToVisible(list.numberOfRows - rowsBelow - 1)
-        list.layoutSubtreeIfNeeded()
-        let hasView = field?.window != nil
-        if hasView {
-            takeKeyboard()
-        }
-        scrollView.contentView.scroll(to: place)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-        return hasView
+        takeKeyboard()
+        return true
     }
 
     /// Shows the text at once. SwiftUI does it a moment later, and a letter typed before
