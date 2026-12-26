@@ -103,4 +103,19 @@ public protocol CatalogBackupSettingsStore: Sendable {
     /// The file (`CatalogCopier.catalogFileID`) that didn't pass its last check, or nil if it did.
     func loadDamagedCatalog() -> UInt64?
     func saveDamagedCatalog(_ fileID: UInt64?)
+    /// Whether there was ever a catalog with a library.
+    func loadHadLibrary() -> Bool
+    func saveHadLibrary()
+}
+
+extension CatalogBackupSettingsStore {
+    /// Whether there was a catalog, as far as the Mac remembers. This looks at no backup, so
+    /// it is known at once and also while the NAS is away.
+    ///
+    /// A place for backups can only be chosen with a library. Those who chose one before
+    /// chidori remembered the library itself have only that.
+    public var rememberCatalog: Bool {
+        loadHadLibrary() || loadFolder() != nil || loadHistory().lastBackup != nil
+            || loadICloudCopies().isOn
+    }
 }
