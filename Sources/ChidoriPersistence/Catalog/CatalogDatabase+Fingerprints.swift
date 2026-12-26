@@ -22,9 +22,7 @@ extension CatalogDatabase {
     static let annotatedItemsWithoutFingerprintSQL = """
         SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
         WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 0
-            AND CASE WHEN color_label IS NOT NULL OR EXISTS (
-                SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
-            ) THEN quick_hash IS NULL END
+            AND CASE WHEN \(isAnnotatedSQL) THEN quick_hash IS NULL END
         """
 
     public func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
@@ -42,9 +40,7 @@ extension CatalogDatabase {
     static let annotatedItemsWithFingerprintSQL = """
         SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
         WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 0
-            AND CASE WHEN color_label IS NOT NULL OR EXISTS (
-                SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
-            ) THEN quick_hash IS NOT NULL END
+            AND CASE WHEN \(isAnnotatedSQL) THEN quick_hash IS NOT NULL END
         """
 
     public func itemIDsWithTwins(among itemIDs: [Int64], includingCopies: Bool) throws -> Set<Int64> {
@@ -72,9 +68,7 @@ extension CatalogDatabase {
     static let missingItemsToFollowSQL = """
         SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
         WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 1
-            AND CASE WHEN color_label IS NOT NULL OR EXISTS (
-                SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
-            ) THEN quick_hash IS NOT NULL
+            AND CASE WHEN \(isAnnotatedSQL) THEN quick_hash IS NOT NULL
                 AND missing_since > (SELECT ifnull(max(last_full_rescan_at), -1) FROM volumes)
             END
         """
@@ -176,9 +170,7 @@ extension CatalogDatabase {
             sql: """
                 UPDATE media_items INDEXED BY idx_media_items_file_size SET
                     is_provisional = 1,
-                    quick_hash = iif(color_label IS NOT NULL OR EXISTS (
-                        SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
-                    ), quick_hash, NULL)
+                    quick_hash = iif(\(isAnnotatedSQL), quick_hash, NULL)
                 WHERE file_size = ? AND quick_hash = ? AND is_missing = 0 AND id <> ?
                     AND \(second("modified_at")) = \(second("?"))
                 """,

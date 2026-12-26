@@ -229,9 +229,7 @@ extension CatalogDatabase {
         let placeholders = Array(repeating: "?", count: nameCount).joined(separator: ",")
         return """
             SELECT id, canonical_name, is_missing, file_size, modified_at, quick_hash,
-                color_label IS NOT NULL OR EXISTS (
-                    SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
-                ) AS is_annotated
+                \(isAnnotatedSQL) AS is_annotated
             FROM media_items
             WHERE folder_id = ? AND canonical_name IN (\(placeholders))
             """

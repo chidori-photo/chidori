@@ -267,6 +267,10 @@ extension AppModel {
             clearUnavailableThumbnailStates()
         }
         guard !refresh.isEmpty else {
+            // The user has left the folder since, but its number is still in the tree.
+            if report.itemsChanged {
+                updatePhotoCounts()
+            }
             return
         }
         await loadLibrary(using: environment, refreshing: refresh)
