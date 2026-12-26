@@ -100,6 +100,19 @@ extension AppModel {
         }
     }
 
+    /// Checks the folder shown at launch like one that the user opens.
+    ///
+    /// But if the volume isn't there, it does nothing: the rescan would only mark the
+    /// folder stale.
+    func checkFolderShownAtLaunch(using environment: AppEnvironment) async {
+        guard let folder = folderContents?.folder, folder.indexState == .indexed,
+              // `currentSnapshot` can be from before a long wait for the first photos.
+              (try? await environment.getVolumeStatus.execute())?.availability == .available else {
+            return
+        }
+        await rescanFolderOnOpen(folder.id, using: environment)
+    }
+
     /// Rescans one indexed folder after it is opened, without hashing, and
     /// refreshes only what the rescan changed.
     ///
