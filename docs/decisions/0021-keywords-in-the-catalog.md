@@ -296,7 +296,7 @@ As decision 0018 asks, it comes with the recorded catalog 6 and a test that upgr
 
 ### 9. Filtering the open view
 
-A filter has keywords and color labels. A photo needs all of the keywords, where a nested one counts as those it is in, and any one of the labels, where "no label" is one of the choices. It covers what the view shows: missing photos and other files too, and subfolders only if the view includes them.
+A filter has keywords and color labels. A photo needs all of the keywords, where a nested one counts as those it is in, and any one of the labels, where "no label" is one of the choices. It also has to fit the rating, if one is chosen ([decision 0025](0025-ratings-and-rejected-photos.md)). It covers what the view shows: missing photos and other files too, and subfolders only if the view includes them.
 
 - **The answer is a set of IDs,** and `FilterMediaItems` leaves out the others from the order that is there. Nothing is sorted again, and clearing the filter doesn't ask the catalog. The window keeps the order with all photos and always filters that one.
 - **What the window asks again:** the whole filter, whenever it or the order with all photos changes, and after keywords or labels change, undo and deleting included. Working out what one change does to the filter would repeat its rules in a second place, to save the milliseconds [measured](../benchmarks/keywords.md#filtering).

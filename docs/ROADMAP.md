@@ -76,7 +76,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 ### Ratings and quick labels
 - Ratings, which survive moves like keywords do; one key rates or color-labels the whole selection ([#252](https://github.com/chidori-photo/chidori/issues/252)).
 - The right-hand panel also shows technical details: name, folder, capture date, dimensions, duration.
-- The filter also finds ratings.
+- The filter also finds ratings, and a smart collection can ask for them.
 - **Exit:** one key rates 10,000 selected photos within a second, and the filter then finds them.
 
 ---

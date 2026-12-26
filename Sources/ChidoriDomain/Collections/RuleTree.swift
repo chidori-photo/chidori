@@ -129,6 +129,7 @@ public extension RuleTree {
         let labels = ([nil] + Label.allCases).filter(filter.labels.contains).map(CollectionRule.label)
         try self.init(.all(
             [.folder(population.folderID, includesSubfolders: population.includesSubfolders)]
-                + keywords + (labels.isEmpty ? [] : [.any(labels)])))
+                + keywords + (labels.isEmpty ? [] : [.any(labels)])
+                + (filter.rating.map { [$0.rule] } ?? [])))
     }
 }

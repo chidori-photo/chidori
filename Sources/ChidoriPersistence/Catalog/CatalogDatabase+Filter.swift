@@ -62,6 +62,14 @@ extension CatalogDatabase: FilterCatalog {
             let isLabeled = "items.color_label IN (\(names.joined(separator: ", ")))"
             conditions.append(filter.labels.contains(nil) ? "(\(isLabeled) OR items.color_label IS NULL)" : isLabeled)
         }
+        switch filter.rating {
+        case nil: break
+        // The numbers for rejected and unrated are smaller than any for stars.
+        case .atLeast(let stars): conditions.append("items.rating >= \(argument(Rating.stars(stars).stored))")
+        case .unrated: conditions.append("items.rating = \(argument(Rating.unrated.stored))")
+        case .rejected: conditions.append("items.rating = \(argument(Rating.rejected.stored))")
+        case .notRejected: conditions.append("items.rating <> \(argument(Rating.rejected.stored))")
+        }
         let sql = """
             \(lists.joined(separator: ", "))
             SELECT items.id

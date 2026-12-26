@@ -50,6 +50,13 @@ extension AppModel {
         setFilter(filter)
     }
 
+    /// Nil for any rating.
+    func chooseFilterRating(_ rating: RatingFilter?) {
+        var filter = filtering.chosen
+        filter.rating = rating
+        setFilter(filter)
+    }
+
     func toggleFilterKeyword(_ keywordID: Int64) {
         var filter = filtering.chosen
         if filter.keywordIDs.remove(keywordID) == nil {
@@ -138,7 +145,7 @@ extension AppModel {
         startSearch()
     }
 
-    /// Whether the labels and keywords of photos can be changed now. Whatever changes them
+    /// Whether the labels, ratings and keywords of photos can be changed now. Whatever changes them
     /// for the selection asks this first. While another folder opens they can't.
     ///
     /// With a filter, one change locks the next until `filterAfterChange` has returned.
@@ -158,7 +165,7 @@ extension AppModel {
         isUpdatingLabel || runningChangeCount > 0 && isFiltering
     }
 
-    /// Every change to labels or keywords of photos ends with this, inside
+    /// Every change to labels, ratings or keywords of photos ends with this, inside
     /// `afterEarlierChanges`. Returns once the view shows what fits now, or a message says
     /// that it couldn't be found out, or at once if the user has chosen to quit.
     func filterAfterChange(_ change: FilteredChange) async {

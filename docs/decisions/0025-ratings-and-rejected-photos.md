@@ -1,6 +1,6 @@
 # 0025: Ratings and rejected photos
 
-- **Status:** Accepted — 2026-12-25. Built in the catalog, with keys, in the menus, in the grid and in Loupe view. The filter comes next ([#541](https://github.com/chidori-photo/chidori/issues/541)).
+- **Status:** Accepted — 2026-12-25. Built in the catalog, with keys, in the menus, in the grid and in Loupe view ([#541](https://github.com/chidori-photo/chidori/issues/541)), and in the filter.
 - **Date:** 2026-12-25
 - **Decides:** how ratings and rejected photos are stored and what protects them ([#540](https://github.com/chidori-photo/chidori/issues/540), domain invariant D9). It replaces what [decision 0004](0004-labels-ratings-keywords.md) said about ratings.
 
@@ -54,9 +54,11 @@ Everything that protects labels and keywords protects ratings too ([decision 001
 - **From 100 photos on, or with some that nobody scrolled to, chidori asks first,** as for labels and keywords: after ⌘A, one key would otherwise reject a whole folder without a word.
 - **What is changed can be undone in one step,** also if a rating replaced different ones.
 
-### 6. Smart collections
+### 6. The filter and smart collections
 
-The rule "is rejected" is stored as `{"rejected":true}`. "Is not rejected" is "not" around it, and finds photos with stars and unrated ones. Rules about stars come with #541 and get a key of their own.
+The rule "is rejected" is stored as `{"rejected":true}`. "Is not rejected" is "not" around it, and finds photos with stars and unrated ones. So many stars or more is `{"minStars":3}`, and rejected photos never have any.
+
+The filter has one choice at a time: so many stars or more, no rating, rejected, or not rejected (`RatingFilter`). Each excludes or includes others, so choosing several would only say the same in another way. "Exactly three stars" isn't there, because nobody has asked for it. `RatingFilter.rule` says it as a rule for a filter that is saved as a smart collection, and `aFilterFindsPhotosByRating` checks that both find the same photos. "No rating" also finds files that can't have one, as "no label" does.
 
 ## Alternatives not chosen
 
