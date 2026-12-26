@@ -58,8 +58,9 @@ private func contextMenuItem(
     )
 
     model.folderContents = OpenFolderContents(
-        folder: Folder(
-            id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed),
+        folder: try Folder(
+            id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed,
+            lastCheckedAt: 1_000),
         snapshot: snapshot, loadedItems: LoadedMediaItems(items))
     model.selectedFolderID = 1
 
@@ -88,8 +89,9 @@ private func contextMenuItem(
     let coordinator = ThumbnailGridView.Coordinator(model: model, isHorizontal: false)
     let video = try contextMenuItem(id: 2, name: "b.mkv", kind: .video)
     let contents = OpenFolderContents(
-        folder: Folder(
-            id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed),
+        folder: try Folder(
+            id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed,
+            lastCheckedAt: 1_000),
         snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: [video.id]),
         loadedItems: LoadedMediaItems([video]))
     coordinator.update(
