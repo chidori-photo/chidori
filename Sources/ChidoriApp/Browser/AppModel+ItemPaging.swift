@@ -17,6 +17,7 @@ extension AppModel {
             endFilter()
         }
         folderContents = contents
+        endMediaItemActionIfPhotoIsGone()
         if isAnotherFolder {
             forgetNewPhotos()
         }
@@ -93,6 +94,10 @@ extension AppModel {
             if let old = loadedItems.insert(item), !item.isSameFile(as: old) {
                 invalidateThumbnail(for: item.id)
                 deselect(item, ifItIsAnotherPhotoThan: old)
+            }
+            // Not only if there was an old one: its details may have been released.
+            if item.id == mediaActionItem?.id {
+                endMediaItemActionIfPhotoIsGone()
             }
         }
         if !unavailableItemIDs.isEmpty {

@@ -24,9 +24,25 @@ Feature: Scheduled rescans
   @services
   Scenario: Scheduled rescan updates a folder I opened during an outage
     Given an indexed folder that I opened while the NAS was disconnected
-    And it is shown as stale
+    And it is still shown as indexed
     When the NAS is back and a scheduled rescan runs
-    Then the folder is shown as indexed with its current photos
+    Then the folder is shown with its current photos
+
+  @services
+  Scenario: A folder that couldn't be read is tried again by every scheduled rescan
+    Given a folder that was indexed before and couldn't be read by an index job of mine
+    When it still can't be read and a scheduled rescan runs
+    Then it is shown as failed as before
+    When it can be read again and a scheduled rescan runs
+    Then it is indexed with its current photos, and no longer shown as failed
+    But a folder that failed before it was ever completely indexed isn't read
+
+  @services
+  Scenario: Reading the fingerprints that are left keeps the reason why a folder couldn't be read
+    Given a folder that was indexed before and couldn't be read by an index job of mine
+    When chidori reads the fingerprints that are left
+    Then it leaves out the photos in that folder
+    And the folder is shown as failed as before
 
   @services @ui
   Scenario: Folders are checked every day, also if I quit chidori daily

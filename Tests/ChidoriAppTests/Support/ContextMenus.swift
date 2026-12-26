@@ -7,25 +7,49 @@ import Testing
 @MainActor
 extension HostedApp {
     /// The menu that a right-click at this place in the window opens, or nil if none does.
-    func menu(onRightClickAt point: NSPoint) throws -> NSMenu? {
+    ///
+    /// - Parameter whileOpen: Runs while the menu is open, as far as the views know.
+    func menu(onRightClickAt point: NSPoint, whileOpen: ((NSMenu) throws -> Void)? = nil) throws -> NSMenu? {
         let event = try #require(NSEvent.mouseEvent(
             with: .rightMouseDown, location: point, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             eventNumber: 0, clickCount: 1, pressure: 1))
         // As AppKit does: the view under the pointer, or else the next one around it.
         let views = sequence(first: window.contentView?.superview?.hitTest(point)) { $0?.superview }
-        let menu = views.lazy.prefix { $0 != nil }.compactMap { $0?.menu(for: event) }.first
-        menu?.update()
+        let found = views.lazy.prefix { $0 != nil }.compactMap { view in view?.menu(for: event).map { (view, $0) } }.first
+        guard let (view, menu) = found else {
+            return nil
+        }
+        menu.update()
+        if let whileOpen {
+            // AppKit tells the view whose menu it is.
+            view?.willOpenMenu(menu, with: event)
+            defer { view?.didCloseMenu(menu, with: event) }
+            try whileOpen(menu)
+        }
         return menu
     }
 
     /// Catches the menu that macOS is about to open for VoiceOver or a key.
-    func menu(openedBy action: () -> Void) throws -> NSMenu? {
+    ///
+    /// - Parameter whileOpen: Runs while the menu is open, as far as the views know.
+    func menu(whileOpen: ((NSMenu) -> Void)? = nil, openedBy action: () -> Void) throws -> NSMenu? {
         var opened: NSMenu?
-        let forVoiceOver: @convention(block) (AnyObject, NSMenu, NSEvent, NSView) -> Void = { _, menu, _, _ in
+        func open(_ menu: NSMenu, in view: NSView?) {
             opened = menu
+            // AppKit tells the view that the menu is opened for.
+            if let whileOpen, let event = NSEvent.mouseEvent(
+                with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                view?.willOpenMenu(menu, with: event)
+                whileOpen(menu)
+                view?.didCloseMenu(menu, with: event)
+            }
         }
-        let forKey: @convention(block) (NSMenu, AnyObject?, NSView?) -> Void = { menu, _, _ in opened = menu }
+        let forVoiceOver: @convention(block) (AnyObject, NSMenu, NSEvent, NSView) -> Void = { _, menu, _, view in
+            open(menu, in: view)
+        }
+        let forKey: @convention(block) (NSMenu, AnyObject?, NSView?) -> Void = { menu, _, view in open(menu, in: view) }
         let methods = [
             (try #require(class_getClassMethod(NSMenu.self, #selector(NSMenu.popUpContextMenu(_:with:for:)))),
              imp_implementationWithBlock(forVoiceOver)),

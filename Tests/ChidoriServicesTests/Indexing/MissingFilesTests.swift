@@ -815,7 +815,7 @@ struct MissingFilesTests {
         let trip = try library.folder("Library/Trip")
         library.nas.setConnected(false)
         await #expect(throws: IndexingError.self) { try await library.indexer.rescanFolder(trip.id) }
-        #expect(try library.folder("Library/Trip").indexState == .stale)
+        #expect(try library.folder("Library/Trip") == trip)
 
         library.nas.setConnected(true)
         library.nas.addFile("Library/Trip/new.jpg")
@@ -825,6 +825,140 @@ struct MissingFilesTests {
         #expect(try library.folder("Library/Trip").indexState == .indexed)
         #expect(try library.folder("Library/Trip").lastCheckedAt == library.clock.nowMilliseconds())
         #expect(try !library.item("Library/Trip/new.jpg").isMissing)
+    }
+
+    @Test func aFolderThatFailedInAJobIsTriedAgainByEveryScheduledRescan() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip")
+        try await library.indexEverything()
+        library.nas.failListing(of: "Library/Trip", .permissionDenied)
+        try await library.indexEverything()
+        #expect(try library.folder("Library/Trip").failure == .permissionDenied)
+
+        for _ in 1...2 {
+            let earlier = library.nas.listings.count
+            try await library.rescanEverything()
+            #expect(library.nas.listings.dropFirst(earlier).contains("Library/Trip"))
+            #expect(try library.folder("Library/Trip").indexState == .stale)
+            #expect(try library.folder("Library/Trip").failure == .permissionDenied)
+        }
+
+        library.nas.failListing(of: "Library/Trip", nil)
+        library.nas.addFile("Library/Trip/new.jpg")
+        try await library.rescanEverything()
+        #expect(try library.folder("Library/Trip").indexState == .indexed)
+        #expect(try library.folder("Library/Trip").failure == nil)
+        #expect(try !library.item("Library/Trip/new.jpg").isMissing)
+    }
+
+    /// Reading can make way for the job that records the failure, and then go on.
+    @Test func readingWhatIsLeftKeepsARecordedFailure() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip")
+        library.nas.addFile("Library/Trip/a.jpg")
+        try await library.indexEverything()
+        library.nas.failListing(of: "Library/Trip", .permissionDenied)
+        try await library.indexEverything()
+        let trip = try library.folder("Library/Trip")
+        try #require(trip.failure == .permissionDenied)
+
+        try await library.indexer.fingerprintWhatIsLeft()
+
+        #expect(try library.folder("Library/Trip") == trip)
+        #expect(try library.item("Library/Trip/a.jpg").contentFingerprint == nil)
+    }
+
+    enum RescanEnd: CaseIterable { case outage, stop, unreadable }
+
+    /// Alone, as when I open it, or as one of all folders.
+    @Test(arguments: [true, false], RescanEnd.allCases)
+    func onlyAFailureOfTheFolderItselfMakesItStale(isAlone: Bool, end: RescanEnd) async throws {
+        let library = try Library()
+        let nas = library.nas
+        nas.addFolders("Library/Trip")
+        nas.addFile("Library/Trip/a.jpg")
+        try await library.indexEverything()
+        let trip = try library.folder("Library/Trip")
+        nas.addFile("Library/Trip/new.jpg")
+        let stall = StalledReads()
+        defer { stall.open() }
+        switch end {
+        case .outage: nas.setAfterListing { if $0 == "Library/Trip" { nas.setConnected(false) } }
+        case .stop: nas.setAfterListing { if $0 == "Library/Trip" { try? stall.block() } }
+        case .unreadable: nas.failListing(of: "Library/Trip", .permissionDenied)
+        }
+
+        let rescan = Task {
+            if isAlone {
+                _ = try await library.indexer.rescanFolder(trip.id)
+            } else {
+                try await library.rescanEverything()
+            }
+        }
+        if end == .stop {
+            try await stall.waitForBlocked(1)
+            rescan.cancel()
+        }
+        let result = await rescan.result
+
+        switch end {
+        case .outage: #expect(throws: IndexingError.volumeDisconnected(folderID: trip.id)) { try result.get() }
+        case .stop: #expect(throws: CancellationError.self) { try result.get() }
+        case .unreadable: break
+        }
+        #expect(try library.folder("Library/Trip").indexState == (end == .unreadable ? .stale : .indexed))
+        #expect(try !library.item("Library/Trip/a.jpg").isMissing)
+    }
+
+    @Test func openingAStaleFolderChecksIt() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip")
+        try await library.indexEverything()
+        let before = try library.folder("Library/Trip")
+        library.nas.failListing(of: "Library/Trip", .permissionDenied)
+        // The second attempt finds it stale already.
+        for _ in 1...2 {
+            await #expect(throws: IndexingError.fileSystemFailure(folderID: before.id, error: .permissionDenied)) {
+                try await library.indexer.rescanFolder(before.id)
+            }
+            #expect(try library.folder("Library/Trip").indexState == .stale)
+        }
+
+        library.nas.failListing(of: "Library/Trip", nil)
+        library.nas.addFile("Library/Trip/new.jpg")
+        library.clock.advance(by: 1_000)
+        #expect(try await library.indexer.rescanFolder(before.id).addedItemCount == 1)
+        // Opening a folder doesn't count as a complete check, so the time stays.
+        #expect(try library.folder("Library/Trip") == before)
+    }
+
+    /// Otherwise a rescan would index a folder, or mark one as done that a job has to read.
+    @Test(arguments: [false, true])
+    func staleFoldersThatAnIndexJobHasToReadAreLeftToIt(waitsForAPausedJob: Bool) async throws {
+        let library = try Library()
+        let database = library.database
+        library.nas.addFolders("Library/Trip")
+        try await library.indexEverything()
+        let id = try library.folder("Library/Trip").id
+        if waitsForAPausedJob {
+            _ = try queueFolders(library.catalog, [id])
+            _ = try database.startNextIndexJob()
+            _ = try database.interruptActiveIndexJob()
+        } else {
+            _ = try database.markFolderStale(folderID: id)
+            try database.write { db in
+                try db.execute(sql: "UPDATE folders SET last_checked_at = NULL WHERE display_name = 'Trip'")
+            }
+        }
+        let stale = try library.folder("Library/Trip")
+        try #require(stale.indexState == .stale)
+        let earlier = library.nas.listings.count
+
+        await #expect(throws: CatalogError.indexStateConflict(folderID: id, expected: .indexed, actual: .stale)) {
+            try await library.indexer.rescanFolder(id)
+        }
+        #expect(library.nas.listings.count == earlier)
+        #expect(try library.folder("Library/Trip") == stale)
     }
 
     /// Folders that need another look are inside each other here, and some are
@@ -873,8 +1007,8 @@ struct MissingFilesTests {
         #expect(try library.missingPaths() == ["Library/Trip", "Library/Trip/Day"])
     }
 
-    /// The first was never completely indexed, which only an index job may do.
-    /// The second waits for Retry. The third is inside a missing folder.
+    /// The first two were never completely indexed, which only an index job may do. The second
+    /// failed as well. The third is inside a missing folder.
     @Test func scheduledRescanLeavesOtherStaleFoldersAlone() async throws {
         let library = try Library()
         let nas = library.nas
@@ -890,6 +1024,9 @@ struct MissingFilesTests {
         _ = try database.recordFolderFailure(
             folderID: library.folder("Library/Failed").id, failure: .permissionDenied
         )
+        try database.write { db in
+            try db.execute(sql: "UPDATE folders SET last_checked_at = NULL WHERE display_name = 'Failed'")
+        }
         _ = try database.markFolderMissing(folderID: library.folder("Library/Trip").id)
         nas.failLookup(of: "Library/Trip", .permissionDenied)
         nas.listAsEmpty("Library")

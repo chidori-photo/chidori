@@ -320,3 +320,37 @@ func selectionIsAnOutlineAndTheBlueLabelADot(place: CellPlace) throws {
     #expect(selected[area.midX, area.minY] == outline && selected[area.minX, area.midY] == outline)
     #expect(selected.bounds(in: area.insetBy(dx: 2, dy: 2), of: isColored) == nil)
 }
+
+/// Scenario: I see which photo a menu is about, in features/browsing/media-item-actions.feature.
+@MainActor
+@Test(arguments: CellPlace.allCases, appearances)
+func theOutlineForAMenuIsDashedAroundThePhoto(place: CellPlace, appearance: NSAppearance.Name) throws {
+    let shown = CellOnScreen(place, appearance: appearance)
+    defer { shown.close() }
+    shown.show(try cellItem(), try loadedThumbnail(.square))
+    let plain = try shown.picture()
+    /// Along the upper edge, beside the photo: whether each half point differs from the background.
+    func line(_ picture: CellPicture) -> [Bool] {
+        let area = picture.thumbnail
+        return stride(from: area.minX, to: area.maxX, by: 0.5).map {
+            picture[$0, area.minY - 2].contrast(to: plain[0, 0]) >= 3
+        }
+    }
+    #expect(!line(plain).contains(true))
+    shown.cell.isOutlinedForMenu = true
+    let picture = try shown.picture()
+    // WCAG asks for 3:1. The dashes tell it from the outline of a selected photo.
+    let marks = line(picture)
+    let dashes = zip(marks, marks.dropFirst()).count { !$0 && $1 }
+    #expect(dashes >= 5 && marks.contains(true) && marks.contains(false), "\(dashes) dashes")
+    #expect(picture.showsSameThumbnail(as: plain), "nothing covers the photo")
+    #expect(picture.bounds(in: CGRect(origin: .zero, size: place.cellSize), of: isColored) == nil)
+    let below = CGRect(
+        x: 0, y: picture.thumbnail.maxY + 4, width: place.cellSize.width,
+        height: place.cellSize.height - picture.thumbnail.maxY - 4)
+    #expect(picture.colors(in: below) == plain.colors(in: below), "nor its name")
+    shown.cell.selectionState = .selected
+    shown.cell.isOutlinedForMenu = false
+    let selected = try shown.picture()
+    #expect(!line(selected).contains(true), "a selected photo has its outline elsewhere")
+}

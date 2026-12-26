@@ -72,19 +72,78 @@ Feature: Rescan a folder when it is opened
     And the filesystem is not listed for that folder
 
   @ui
-  Scenario: A failed folder-open rescan marks the folder stale and reports the rescan error
+  Scenario: Opening a folder while the volume is gone
     Given an indexed folder whose volume becomes unavailable
     When I open the folder
-    Then the folder becomes stale with its cataloged items kept
-    And the rescan error explains the volume is unavailable
+    Then I see its photos, and the folder is still shown as indexed
+    And a message says that the volume is unavailable
     And no indexing error is reported
 
   @ui
-  Scenario: An interrupted folder-open rescan shows the folder's current state
+  Scenario Outline: A folder I opened during an outage is checked once the NAS is back
+    Given <outage>
+    And a photo was added to a folder outside chidori
+    When I open the folder
+    Then the new photo isn't there yet
+    When the NAS is back and I do nothing
+    Then the new photo appears, and the message about the outage is gone
+    And my selection stays, and photos that are damaged aren't read again
+
+    Examples:
+      | outage                                         |
+      | the volume is gone, and I see that             |
+      | the volume is gone, but chidori hasn't seen it |
+      | the NAS doesn't answer, but stays mounted      |
+
+  @ui
+  Scenario: Only the open folder is checked after an outage
+    Given I opened one folder after the other during an outage
+    When the NAS is back and I do nothing
+    Then the open folder is checked, and the others are when I open them
+
+  @ui
+  Scenario: Opening a folder that may have changed
+    Given a folder is shown as stale, because it couldn't be read once
+    When I open it
+    Then it is checked at once and shown as indexed
+
+  @ui
+  Scenario: Opening a folder that an index job couldn't read
+    Given a folder that was indexed before is shown as failed
+    When I open it
+    Then I see its photos and why it couldn't be read, but it isn't read again
+    And it is tried again by the scheduled rescans and Retry Failed Folders
+
+  @ui
+  Scenario Outline: The check after an outage doesn't repeat the message about it
+    Given a message says that the NAS disconnected while I opened a folder
+    And I <did> it
+    When the folder is checked by itself, and the NAS disconnects again
+    Then the message <result>
+    But if I open the folder again and that fails, a message says so
+
+    Examples:
+      | did            | result                                 |
+      | dismissed      | doesn't come back                      |
+      | didn't dismiss | stays, and VoiceOver doesn't repeat it |
+
+  @ui
+  Scenario: Opening a folder that a paused job still has to read
+    Given indexing is paused, and a folder waits to be indexed again
+    When I open the folder
+    Then it isn't checked, and the job reads it later
+
+  @ui
+  Scenario Outline: An interrupted folder-open rescan shows the folder's current state
     Given an indexed folder with cataloged items
-    When its folder-open rescan is cancelled or the folder's index state changed meanwhile
-    Then the folder list and the folder contents show the folder as stale
+    When <interruption>
+    Then the folder list and the folder contents show the folder as <state>
     And no rescan error is reported
+
+    Examples:
+      | interruption                                   | state              |
+      | its folder-open rescan is cancelled            | indexed            |
+      | I queued it for indexing before it was checked | waiting to be read |
 
   @ui
   Scenario Outline: A photo added while chidori was closed appears after launch
@@ -146,7 +205,7 @@ Feature: Rescan a folder when it is opened
     When I open chidori
     Then the first folder appears and isn't checked
     And no folder becomes stale, and there is no rescan error
-    When the volume is back and I open the folder again
+    When the volume is back and I do nothing
     Then it is checked
 
     Examples:

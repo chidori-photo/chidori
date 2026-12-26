@@ -350,6 +350,8 @@ func makeTestEnvironment(
     fileSystem: FakeFileSystem = FakeFileSystem([:]),
     decoder: any ImageDecoder = FakeDecoder(),
     mountResolver: any VolumeMountResolver = FakeMountResolver(path: "/Volumes/Test"),
+    // Nil for one that is connected while `mountResolver` finds the volume.
+    connection: (any VolumeConnection)? = nil,
     volumeMonitor: any VolumeMonitor = FakeVolumeMonitor(),
     hasher: (any ContentHasher)? = nil,
     clock: any CatalogClock = FakeClock(value: 1_234),
@@ -381,7 +383,7 @@ func makeTestEnvironment(
         fileSystem: fileSystem,
         decoder: decoder,
         mountResolver: mountResolver,
-        connection: FakeVolumeConnection(mountResolver: mountResolver),
+        connection: connection ?? FakeVolumeConnection(mountResolver: mountResolver),
         volumeMonitor: volumeMonitor,
         contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint),
         // A read that a test holds must not fail after a minute.

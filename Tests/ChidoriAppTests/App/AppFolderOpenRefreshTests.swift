@@ -233,7 +233,28 @@ private struct OpenedLibrary {
 }
 
 @MainActor
-@Test func failedFolderOpenRescanShowsTheFolderAsStaleEverywhere() async throws {
+@Test func openingAFolderThatWaitsForAPausedJobDoesNotCheckIt() async throws {
+    let library = try await OpenedLibrary()
+    defer { library.remove() }
+    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
+    _ = try library.environment.chooseIndexSubtrees.execute([
+        FolderLocation(
+            volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+            relativePath: library.photos.path),
+    ])
+    _ = try writer.startNextIndexJob()
+    _ = try writer.interruptActiveIndexJob()
+    await library.model.refreshLibrary()
+    #expect(library.row("Library/Photos")?.indexState == .stale)
+    library.fileSystem.resetCalls()
+
+    #expect(await library.open(library.photos) == 1, "the photos are shown once")
+    #expect(library.fileSystem.listedPaths.isEmpty)
+    #expect(library.model.folderContents?.folder.indexState == .stale)
+}
+
+@MainActor
+@Test func openingAFolderDuringAnOutageLeavesItsStateAlone() async throws {
     let library = try await OpenedLibrary()
     defer { library.remove() }
     library.mountResolver.setPath(nil)
@@ -241,13 +262,13 @@ private struct OpenedLibrary {
     _ = await library.open(library.photos)
 
     #expect(library.model.rescanError == .volumeUnavailable)
-    #expect(library.row("Library/Photos")?.indexState == .stale)
-    #expect(library.model.folderContents?.folder.indexState == .stale)
+    #expect(library.row("Library/Photos")?.indexState == .indexed)
+    #expect(library.model.folderContents?.folder.indexState == .indexed)
     #expect(library.shownNames == ["a.jpg"])
 }
 
 @MainActor
-@Test func cancelledFolderOpenRescanShowsTheFolderAsStale() async throws {
+@Test func cancelledFolderOpenRescanLeavesTheStateAlone() async throws {
     let library = try await OpenedLibrary()
     defer { library.remove() }
     library.fileSystem.setListing([file("a.jpg"), file("b.jpg")], at: photosPath)
@@ -260,28 +281,64 @@ private struct OpenedLibrary {
     opening.cancel()
     await opening.value
 
-    #expect(library.row("Library/Photos")?.indexState == .stale)
-    #expect(library.model.folderContents?.folder.indexState == .stale)
+    #expect(library.row("Library/Photos")?.indexState == .indexed)
+    #expect(library.model.folderContents?.folder.indexState == .indexed)
     #expect(library.model.rescanError == nil)
     #expect(!library.model.isRescanning)
+}
+
+@MainActor
+@Test func openingAFolderThatMayHaveChangedChecksItAtOnce() async throws {
+    let library = try await OpenedLibrary()
+    defer { library.remove() }
+    library.fileSystem.setFailure(.permissionDenied, at: photosPath)
+    _ = await library.open(library.photos)
+    #expect(library.row("Library/Photos")?.indexState == .stale)
+    _ = await library.open(library.other)
+
+    // Also without any other change.
+    library.fileSystem.setFailure(nil, at: photosPath)
+    _ = await library.open(library.photos)
+    #expect(library.row("Library/Photos")?.indexState == .indexed)
+    #expect(library.model.folderContents?.folder.indexState == .indexed)
+    #expect(library.model.rescanError == nil)
+}
+
+@MainActor
+@Test func openingAFolderWithARecordedFailureReadsNothing() async throws {
+    let library = try await OpenedLibrary()
+    defer { library.remove() }
+    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
+    _ = try writer.recordFolderFailure(folderID: library.photos.id, failure: .permissionDenied)
+    await library.model.refreshLibrary()
+    library.fileSystem.setFailure(.permissionDenied, at: photosPath)
+    library.fileSystem.resetCalls()
+
+    #expect(await library.open(library.photos) == 1, "the photos are shown once")
+    #expect(library.fileSystem.listedPaths.isEmpty)
+    #expect(library.probe.folderListReads == 0)
+    #expect(library.model.rescanError == nil)
+    #expect(library.model.folderContents?.folder.indexState == .stale)
+    #expect(library.model.folderContents?.folder.failure == .permissionDenied)
 }
 
 @MainActor
 @Test func folderThatChangedStateWhileOpeningShowsItsCurrentState() async throws {
     let library = try await OpenedLibrary()
     defer { library.remove() }
-    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
-    let photosID = library.photos.id
-    // The items are read while the folder is indexed; it turns stale before
+    let location = FolderLocation(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+        relativePath: library.photos.path)
+    // The items are read while the folder is indexed; it is queued for indexing before
     // the rescan starts, which then fails with an index-state conflict.
-    library.probe.afterNextItemIDsRead {
-        _ = try? writer.markFolderStale(folderID: photosID)
+    library.probe.afterNextItemIDsRead { [chooseFolders = library.environment.chooseIndexSubtrees] in
+        _ = try? chooseFolders.execute([location])
     }
 
     _ = await library.open(library.photos)
 
-    #expect(library.row("Library/Photos")?.indexState == .stale)
-    #expect(library.model.folderContents?.folder.indexState == .stale)
+    #expect(library.row("Library/Photos")?.indexState == .indexing)
+    #expect(library.model.folderContents?.folder.indexState == .indexing)
     #expect(library.model.rescanError == nil)
 }
 

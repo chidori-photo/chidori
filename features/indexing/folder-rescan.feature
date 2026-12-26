@@ -69,13 +69,26 @@ Feature: Folder rescan for external changes
     And both new paths become distinct new items with their fingerprints
 
   @services
-  Scenario: Rescans require an indexed folder and mark it stale on failure
-    Given a not-indexed folder
+  Scenario: Rescans only check folders that were completely indexed before
+    Given a not-indexed folder, or one that is stale because indexing it never finished
     When I rescan it
-    Then it fails with an index state conflict
-    Given an indexed folder whose volume is not mounted
+    Then it fails with an index state conflict, and nothing is read
+    Given a stale folder that was completely indexed before
     When I rescan it
-    Then it fails as volume unavailable and the folder is marked stale without losing items
+    Then its changes are found, and it is indexed again
+
+  @services
+  Scenario Outline: Only a failure of the folder itself makes it stale
+    Given an indexed folder
+    When a rescan ends because <reason>, whether I opened the folder or all are checked
+    Then the folder is <state>, and nothing in it is lost
+
+    Examples:
+      | reason                   | state         |
+      | the volume isn't mounted | still indexed |
+      | the NAS doesn't answer   | still indexed |
+      | it is stopped            | still indexed |
+      | the folder can't be read | stale         |
 
   @services
   Scenario: A photo that couldn't be read is tried again

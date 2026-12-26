@@ -213,6 +213,8 @@ public struct RescanReport: Equatable, Sendable {
     /// Whether the folder itself is gone. It and everything inside it was marked
     /// missing, and all counts are 0.
     public let isFolderMissing: Bool
+    /// Whether the folder itself was `stale` and is `indexed` again.
+    public internal(set) var becameIndexed = false
 
     /// Whether the rescan changed anything the folder's contents show.
     public var itemsChanged: Bool {
@@ -223,7 +225,7 @@ public struct RescanReport: Equatable, Sendable {
             || isFolderMissing
     }
 
-    /// Whether the rescan changed anything the folder list shows.
+    /// Whether the rescan changed anything the folder list shows about the folders in this one.
     public var subfoldersChanged: Bool {
         addedSubfolderCount > 0
             || updatedSubfolderCount > 0

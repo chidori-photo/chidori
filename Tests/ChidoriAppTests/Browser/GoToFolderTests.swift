@@ -105,5 +105,48 @@ extension WindowTests {
         #expect(browser.shown == shown)
         #expect(model.selection.itemIDs == selection.itemIDs && model.selectedItemID == day[0])
     }
+
+    @Test(arguments: [true, false])
+    func goToFolderDoesNothingForAPhotoThatIsntThereByNow(isGone: Bool) async throws {
+        // Without it, an item of a menu does nothing.
+        _ = NSApplication.shared
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        let photo = try #require(try browser.ids(in: browser.day).first)
+        model.selectItem(try #require(try browser.ids(in: browser.trip).first))
+        let selection = model.selection
+        let item = try browser.item(photo)
+        let menu = model.makePhotoMenu(for: photo, isGone ? item : try anotherPhoto(for: item))
+        menu.update()
+        let contents = try #require(model.folderContents)
+        contents.loadedItems.insert(item)
+        if isGone {
+            model.showFolderContents(FolderContents(
+                folder: contents.folder,
+                snapshot: contents.snapshot.keeping(Set(browser.shown).subtracting([photo])), items: []))
+        }
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "Go to Folder"))
+        await waitUntil { model.mediaActionError != nil || model.folderContents?.folder.id == browser.day.id }
+        #expect(model.openContents?.folder.id == browser.trip.id)
+        #expect(model.selection == selection)
+        #expect(model.mediaActionMessage?.contains("has moved or changed") == true)
+    }
+
+    /// The first photo is on the page that is read with the folder, the other one isn't.
+    @Test(arguments: [0, 3])
+    func goToFolderNeverSelectsAnotherPhoto(position: Int) async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        let photo = try browser.ids(in: browser.day)[position]
+        // The catalog knows already that its item stands for another one, the window doesn't yet.
+        let seen = try anotherPhoto(for: try browser.item(photo))
+        try #require(model.folderContents).loadedItems.insert(seen)
+        await model.goToFolder(of: seen)
+        #expect(model.openContents?.folder.id == browser.day.id)
+        await waitUntil { model.selection.isEmpty }
+        #expect(model.selection.isEmpty)
+    }
 }
 #endif

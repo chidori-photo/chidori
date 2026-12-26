@@ -171,13 +171,13 @@ private func makeIndexedFolderEnvironment(
     #expect(message.contains("volume"))
     #expect(!message.contains("Indexing"))
     #expect(model.indexingError == nil)
-    #expect(model.folderContents?.folder.indexState == .stale)
+    #expect(model.folderContents?.folder.indexState == .indexed)
     #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg"])
 
     mountResolver.setPath("/Volumes/Test")
     await model.refreshLibrary()
     #expect(model.rescanError == nil)
-    #expect(model.folderContents?.folder.indexState == .stale)
+    #expect(model.folderContents?.folder.indexState == .indexed)
 }
 
 @MainActor

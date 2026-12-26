@@ -2,17 +2,19 @@ import ChidoriDomain
 
 /// Folder rescanning and external-change reconciliation for `CatalogIndexer`.
 extension CatalogIndexer {
-    /// Rescans one indexed folder for external additions, changes, restores,
-    /// missing files and newly discovered child folders.
+    /// Rescans one folder for external additions, changes, restores, missing files and newly
+    /// discovered child folders. It is `indexed`, or `stale` and was completely indexed
+    /// before, and then becomes `indexed` again.
     ///
     /// Folder-open rescans call the content hasher only for the few labeled photos
     /// whose file changed, so browsing does not block on sampled NAS reads; scheduled rescans backfill quick fingerprints
     /// and auto-adopt unambiguous one-to-one renames or moves. They also read
-    /// photos and videos again that are stored as unsupported. Any failure after
-    /// the folder is validated marks it `stale` without deleting catalog items,
-    /// unless a newer run has taken over (see `CatalogIndexer`). While an index
-    /// job runs, it throws `CatalogError.indexJobAlreadyActive` and changes
-    /// nothing.
+    /// photos and videos again that are stored as unsupported. If the folder itself can't be
+    /// read, it becomes `stale` and keeps its items. An outage, being canceled and
+    /// anything else that isn't about the folder leave its state alone (decision 0017).
+    /// While an index job runs, it throws `CatalogError.indexJobAlreadyActive` and changes
+    /// nothing. A stale folder that waits for a paused job is refused like one that was never
+    /// indexed.
     ///
     /// If the folder itself is gone, it is marked missing and the report says so.
     /// Missing subfolders that are listed again come back, and those that were
@@ -30,7 +32,8 @@ extension CatalogIndexer {
         guard let folder = try store.folder(id: folderID) else {
             throw CatalogError.folderNotFound(folderID)
         }
-        guard folder.indexState == .indexed else {
+        guard folder.canBeRescanned, let lastCheckedAt = folder.lastCheckedAt,
+              try folder.indexState == .indexed || !store.foldersWaitingForActiveJob().contains(folder.id) else {
             throw CatalogError.indexStateConflict(
                 folderID: folder.id,
                 expected: .indexed,
@@ -62,27 +65,24 @@ extension CatalogIndexer {
                     store.itemIDsWithoutFingerprint(inFolders: [folder.id]),
                     in: [folder.id], connection: connection, run: run, rescan: &rescan
                 )
+            }
+            if policy == .scheduled || folder.indexState == .stale, !result.report.isFolderMissing {
                 _ = try currentWriter(for: run).recordFolderCheck(
                     folderID: folder.id,
-                    checkedAt: clock.nowMilliseconds()
+                    // Opening a folder doesn't count as a complete check.
+                    checkedAt: policy == .scheduled ? clock.nowMilliseconds() : lastCheckedAt
                 )
             }
-        } catch is CancellationError {
-            // A stopped or superseded scheduled rescan leaves the folder's
-            // state alone. A canceled folder-open rescan keeps showing that the
-            // folder may be out of date, unless a newer run took over.
-            if policy == .folderOpen, currentRun == run {
-                _ = try? currentWriter(for: run).markFolderStale(folderID: folder.id)
-            }
-            throw CancellationError()
         } catch {
             // After losing its token, this rescan's error no longer matters,
             // and a newer run may be working on the folder.
             let writer = try currentWriter(for: run)
-            do {
-                _ = try writer.markFolderStale(folderID: folder.id)
-            } catch {
-                throw IndexingError.staleUpdateFailed
+            if folder.indexState == .indexed, FolderFailure(indexingError: error) != nil {
+                do {
+                    _ = try writer.markFolderStale(folderID: folder.id)
+                } catch {
+                    throw IndexingError.staleUpdateFailed
+                }
             }
             throw error
         }
@@ -99,6 +99,7 @@ extension CatalogIndexer {
             let summary = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
             report = adjustedReport(result, for: folder.id, to: summary)
         }
+        report.becameIndexed = folder.indexState == .stale && !report.isFolderMissing
         try requireFFprobe(for: rescan)
         return report
     }
@@ -136,6 +137,9 @@ extension CatalogIndexer {
     /// again, it is no longer missing, it is rescanned if it was completely
     /// indexed before, and what is inside it is looked for in the same way.
     ///
+    /// Folders that wait for a queued or paused index job are left to it. While an index job
+    /// runs, this throws `CatalogError.indexJobAlreadyActive`.
+    ///
     /// Photos with a label or keywords get their fingerprints first (`fingerprintAnnotatedItems`).
     /// Those with a twin are read again with their folder (`findTwins`). The hashing limit ends
     /// only the reading. Every folder is looked at all the same.
@@ -159,7 +163,7 @@ extension CatalogIndexer {
     public func rescanScheduledFolders(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
         let folders = try store.folders()
-        let known = try foldersToRescan(among: folders)
+        let known = try foldersToRescan(among: folders, includingFailed: rescan.looksForChanges)
         let run = try beginRescan()
         defer { endRun(run) }
         let connection = try await connectToRoot()
@@ -185,20 +189,18 @@ extension CatalogIndexer {
     }
 
     /// The folders that a scheduled rescan may read: those that aren't missing and were
-    /// completely indexed before, unless they have a recorded failure or wait for a queued or
-    /// paused index job.
+    /// completely indexed before, unless they wait for a queued or paused index job.
     ///
-    /// A folder is `stale` if an earlier rescan of it failed or was cut off, for
-    /// example right after the folder came back.
-    func foldersToRescan(among folders: [Folder]) throws -> [Folder] {
+    /// A folder is `stale` if it couldn't be read before, or came back and wasn't rescanned yet.
+    /// Looking for changes tries it again, also if an index job recorded a failure. Reading only
+    /// the photos that are left doesn't, because it looks at no folder. So it leaves those with a
+    /// failure out, unless `includingFailed` is true.
+    func foldersToRescan(among folders: [Folder], includingFailed: Bool = false) throws -> [Folder] {
         let missingIDs = Set(folders.filter(\.isMissing).map(\.id))
         let waiting = try store.foldersWaitingForActiveJob()
         return folders.filter { folder in
-            guard !folder.isMissing, !folder.isInside(missingIDs), !waiting.contains(folder.id) else {
-                return false
-            }
-            return folder.indexState == .indexed
-                || folder.indexState == .stale && folder.lastCheckedAt != nil && folder.failure == nil
+            folder.canBeRescanned && !folder.isInside(missingIDs) && !waiting.contains(folder.id)
+                && (includingFailed || folder.failure == nil)
         }
     }
 
@@ -378,18 +380,15 @@ extension CatalogIndexer {
             } catch {
                 // Without a report, some of its changes may still be saved.
                 rescan.changes.itemFolderIDs.insert(folder.id)
-                if error is CancellationError {
+                guard FolderFailure(indexingError: error) != nil else {
+                    // An outage, for example, which says nothing about the folder.
                     throw error
                 }
                 if folder.indexState == .indexed {
                     _ = try? currentWriter(for: run).markFolderStale(folderID: folder.id)
                     rescan.changes.hasFolderChanges = true
                 }
-                if FolderFailure(indexingError: error) != nil {
-                    rescan.checkedFolderIDs.insert(folder.id)
-                    continue
-                }
-                throw error
+                rescan.checkedFolderIDs.insert(folder.id)
             }
         }
     }
