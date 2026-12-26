@@ -121,7 +121,7 @@ Feature: Scheduled rescans
   @services
   Scenario: A check recognizes a moved photo that I have seen in its new folder
     Given a photo that was moved to another folder, next to other new photos
-    And I opened that folder, which reads no fingerprints
+    And I opened that folder, which reads no fingerprints, and quit chidori
     When all folders are checked for changes
     Then the moved photo keeps its item, and the other photos are read later
 
@@ -140,6 +140,62 @@ Feature: Scheduled rescans
     Then the photos in them are read within minutes, also if I reopen chidori first
     And moved photos in them get their color labels back
     And all folders are checked again a day after the last time
+
+  @services
+  Scenario Outline: A moved photo gets its label back soon after I open its new folder
+    Given a labeled photo that I moved to another folder, and many photos without fingerprints
+    And <situation>
+    When I open the new folder, and then the old one
+    Then the photo has its label back within minutes, without Check for Changes
+    And before chidori reads photos of other sizes or looks at other folders
+    And I see that at once, while chidori goes on
+
+    Examples:
+      | situation                                                                      |
+      | all folders were checked within the last day                                   |
+      | no check of all folders has ever finished                                      |
+      | a check of all folders is running and has looked at the new folder already     |
+
+  @services
+  Scenario: A labeled photo that replaced another one gets its label back soon
+    Given two labeled photos, one of which I moved to the place of the other
+    When I open the folder it is in now
+    Then it has its label back within minutes
+    And the label of the other one stays with the missing photo
+
+  @services
+  Scenario: Opening another folder doesn't put off the label
+    Given chidori reads the new photos of a folder that I opened
+    When I open another folder meanwhile
+    Then it reads them first once it goes on
+
+  @services
+  Scenario: The new photos of an opened folder are more than one check may hash
+    Given a check that has reached its hashing limit
+    When I open a folder with a moved photo
+    Then the next check begins with that photo
+
+  @services
+  Scenario: Many photos of the same size don't hold up everything else
+    Given more than 1,000 photos without fingerprints that all have the same size
+    And a labeled photo without a fingerprint
+    When I move another labeled photo of that size to another folder and open that
+    Then the next check reads the first labeled photo before them
+    And the moved photo has its label back once all photos of its size are read
+
+  @services
+  Scenario Outline: Opening a folder starts no check
+    Given <situation>
+    When I open the folder
+    Then no check starts because of that
+
+    Examples:
+      | situation                                                             |
+      | a folder in which nothing changed                                     |
+      | a folder from which photos are only missing                           |
+      | a folder with a missing photo that is back                            |
+      | a folder with a new photo, within a day after I chose Stop Checking   |
+      | a folder with a new photo, after I chose Stop Reading Photos          |
 
   @services
   Scenario: Many new photos get their fingerprints without waiting for the next day
