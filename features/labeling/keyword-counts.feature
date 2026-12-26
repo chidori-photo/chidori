@@ -42,6 +42,19 @@ Feature: See how many photos a keyword has
     Then I see the whole number and as much of the name as fits on one line
 
   @ui
+  Scenario: Long names that differ only at the end stay apart
+    Given two keywords with long names that differ only at the end
+    When I look at their rows
+    Then their names are cut off in the middle, and I see both ends
+
+  @ui
+  Scenario: The highlighted keyword shows its whole name
+    Given a keyword with a long name, deep inside others
+    When I go to it with the arrow keys
+    Then its whole name stands below the list
+    And no row moves, and its own row stays in view
+
+  @ui
   Scenario: A new number moves nothing
     Given I scrolled down in a long Keyword List and highlighted a keyword
     When numbers appear or change
@@ -88,6 +101,19 @@ Feature: See how many photos a keyword has
     When something changes
     Then chidori doesn't count the photos of the keywords
     But it does as soon as I open both
+
+  @ui
+  Scenario Outline: Opening the Keyword List again
+    Given a Keyword List with numbers that I closed
+    When <what happened> and I open it again
+    Then I see <numbers> at once
+    And chidori counts at once, also during the 5 seconds after an earlier count
+    And there is never more than one count at a time
+
+    Examples:
+      | what happened                    | numbers          |
+      | nothing changed                  | the same numbers |
+      | a photo got a keyword meanwhile  | no numbers       |
 
   @ui @persistence
   Scenario: Counting never holds me up
