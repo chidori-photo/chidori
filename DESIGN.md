@@ -13,7 +13,7 @@ chidori's visual world is the category standard chosen through the standing exit
 
 **Material character.** Neutral chrome in macOS's own Liquid Glass above matte content, 1px hairline seams between content areas, and native AppKit/SwiftUI controls. Chrome is restrained and quiet; photographs are the only abundant color, with one flat system blue reserved for selection and primary action. States have symbols and words, never a color. Nothing is decorative: no texture, no gradients, no illustrated ornament. Glass is the material of the system's chrome, never an effect added for its own sake.
 
-**Imagery stance.** Photographs are shown as plain rectangles on a neutral matte, never tinted, never covered with chrome, never cropped decoratively. The grid exists to show many photos at once and to get out of their way; subfolder tiles sit before media items, and every unindexed, stale or missing item is labeled in plain words and quiet state marks rather than pretending to be empty.
+**Imagery stance.** Photographs are shown as plain rectangles on a neutral matte, never tinted, never cropped decoratively, and covered by nothing of their own cell but small badges (The Badge Rule). The grid exists to show many photos at once and to get out of their way; subfolder tiles sit before media items, and every unindexed, stale or missing item is labeled in plain words and quiet state marks rather than pretending to be empty.
 
 **Motion grammar.** Motion shows where something came from or what just changed, and nothing else. Selection, scrolling, labels, sorting and panels are instant. No ambient animation, no scroll effects, no bouncy easing.
 
@@ -180,9 +180,11 @@ A danger is in view as soon as it arrives, even if the user has scrolled in the 
 
 **The One Symbol Rule.** Symbols are Apple's SF Symbols. Each has one meaning in the whole app and each meaning one symbol, in toolbars, menus and messages alike. The filled variant says that something is on or active, as in the filter, and the outline that it is off: never color alone, and VoiceOver says the state in words. A symbol without text beside it has a tooltip and a name for VoiceOver. If SF Symbols lacks one, a custom symbol in its format takes the place, not a second set of icons: macOS draws menu arrows, check marks and the sidebar's button itself, so there would be two styles. That is why Lucide was rejected on 2026-12-24. Some symbols from before this rule don't follow it yet: Add and Remove each have two symbols.
 
-**The Active Photo Rule.** Every selected photo has the same blue outline. Among several, the active one also has a filled name, as selected files do in Finder. In the filmstrip, which has no names, the line below the photo is filled instead, with a white edge around the label's dot, and a small triangle if it has nothing else to say. So it differs by shape and not only by color, and nothing more covers the photo.
+**The Active Photo Rule.** Every selected photo has the same blue outline. Among several, the active one also has a filled name, as selected files do in Finder. In the filmstrip, which has no names, the line below the photo is filled instead, with a white edge around the label's dot, and a small triangle if it has nothing else to say. So it differs by shape and not only by color, and the selection covers nothing of the photo.
 
 While a context menu is open for a photo that isn't selected, that photo has a dashed line in the color of text, in the space around it. The outline of a selected photo is solid, blue and on its edge, so the two differ by shape and place too.
+
+**The Badge Rule.** A badge is a small symbol over the lower right corner of a thumbnail, as in Lightroom Classic. It says that the photo has something that can't be seen in the thumbnail, and a photo without it has no badge. The first is for keywords ([#757](https://github.com/chidori-photo/chidori/issues/757)); cropping and the automatic fixes get theirs when they exist. Rating, color label, name and state stay below the photo, where they are read as text. Badges stand in one row in a fixed order, the first at the right, each white on a dark, matte square of its own, so that its contrast is at least 3:1 over any photo; it is opaque with Increase Contrast. They are in the grid and the filmstrip, never on the large photo in Loupe view, and never change the size of a cell. A click on one goes to what it stands for; its tooltip and VoiceOver say it in words.
 
 **The Fixed Cell Rule.** Every thumbnail cell of the grid, and every one of the filmstrip, keeps one fixed footprint and caption position regardless of filename length, label, rating or load state. Only the width of the grid and the chosen size change the grid's, for all cells at once: as many columns as have room at that size, which then grow to fill the row, at most to 320 points. A size at which they would grow beyond that gets one more column. All sizes are whole points. In the filmstrip, only its height changes the size.
 
@@ -204,7 +206,7 @@ Two layers: Liquid Glass chrome, drawn by macOS, above flat content. Content are
 Standard macOS control geometry: toolbar buttons and groups take the system's capsule shapes, and inputs, buttons and popovers its corner radii. Photos, thumbnails and grid cells are plain rectangles on a neutral matte; subfolder tiles share the same rectangular discipline. Dividers are hairlines. No pill-shaped cards in the content, floating card groups, organic masks, tilted elements or decorative borders. Exact radii are **[to be resolved during implementation]**.
 
 ### Named Rules
-**The Matte Rectangle Rule.** Thumbnails are plain rectangles on a neutral matte: never rounded, tilted, decoratively cropped or overlaid with chrome.
+**The Matte Rectangle Rule.** Thumbnails are plain rectangles on a neutral matte: never rounded, tilted or decoratively cropped, and overlaid with nothing but badges (The Badge Rule).
 
 ## Do's and Don'ts
 
@@ -225,7 +227,7 @@ Standard macOS control geometry: toolbar buttons and groups take the system's ca
 ### Don't:
 - **Don't** invent a decorative visual world, brand metaphor, illustration set, texture, gradient, decorative glass or display face; no irony and no smuggled quirk.
 - **Don't** use a bare developer-tool look of monochrome raw tables and controls with no photo-first hierarchy.
-- **Don't** use color alone to carry a label, rating, selection or state, and never tint, overlay or draw chrome over a photo.
+- **Don't** use color alone to carry a label, rating, selection or state, and never tint a photo or draw anything over it but badges (The Badge Rule).
 - **Don't** add ambient motion, scroll effects, bouncy easing or any motion that doesn't show where something came from or what just changed.
 - **Don't** use modals for inline labeling tasks that need no interruption or protected focus.
 - **Don't** introduce Lightroom's Develop module, an editing workspace or any advanced editing UI; crop stays a mode.
