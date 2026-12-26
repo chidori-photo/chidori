@@ -61,18 +61,59 @@ Feature: Scheduled rescans
     When the NAS is back
     Then a check starts within minutes, not a day later
 
+  @services
+  Scenario Outline: A check looks at every folder, however many photos need a fingerprint
+    Given more <photos> than one check may hash
+    And a photo that was deleted from the last folder
+    When all folders are checked for changes
+    Then the deleted photo is shown as missing
+
+    Examples:
+      | photos                          |
+      | photos without fingerprints     |
+      | labeled photos without them     |
+      | new files                       |
+
+  @services
+  Scenario Outline: A check that was interrupted goes on with the folders it didn't reach
+    Given a check of all folders that ended early because <reason>
+    When the next one starts by itself
+    Then it looks only at the folders that the first one didn't reach
+    And a day later, all folders are checked again
+
+    Examples:
+      | reason              |
+      | I quit chidori      |
+      | the NAS went away   |
+
   @services @ui
-  Scenario: Checks go on after the hashing limit
+  Scenario: The fingerprints that are left are read after a check
     Given more photos without fingerprints than one check may hash
-    When a check reaches its hashing limit
-    Then another one starts a few minutes later
-    And that goes on until every photo has a fingerprint
+    When all folders were checked for changes
+    Then chidori reads those photos a few minutes later, and looks at no folder for that
+    And that goes on, up to the hashing limit each time, until every photo has a fingerprint
+    But the daily check of all folders comes first
+
+  @services
+  Scenario: Fingerprints that a label waits for are read first
+    Given many photos without fingerprints
+    And one of them has the same size as a labeled photo that is missing
+    When chidori reads the fingerprints that are left
+    Then it reads that photo before the others
+    And the label follows if it is the same photo
+
+  @ui
+  Scenario: The window says when photos are only read
+    Given new photos without fingerprints, and folders that were checked within the last day
+    When chidori reads these photos
+    Then the status says so, and not that folders are being checked
+    And I can stop it like a check
 
   @services
   Scenario: Newly indexed photos get their fingerprints soon
     Given all folders were checked for changes within the last day
     When I index more folders
-    Then only the new folders are checked within minutes, also if I reopen chidori first
+    Then the photos in them are read within minutes, also if I reopen chidori first
     And moved photos in them get their color labels back
     And all folders are checked again a day after the last time
 
@@ -80,15 +121,16 @@ Feature: Scheduled rescans
   Scenario: Many new photos get their fingerprints without waiting for the next day
     Given a new folder with more photos than one check may hash
     And some of them can't be read
-    When the check of that folder reaches its hashing limit
-    Then the next one goes on with the rest a few minutes later
+    When reading them reaches the hashing limit
+    Then it goes on with the rest a few minutes later
     And that goes on until every photo that can be read has a fingerprint
 
   @services
   Scenario Outline: New photos that can't be read don't start checks again and again
     Given <new photos>
-    When chidori stays open for a week, or I reopen it every day
-    Then they are tried once soon, and then once by each daily check
+    When chidori stays open for a week
+    Then they are tried once soon, and then once after each daily check
+    And if I reopen chidori, they are tried once more
 
     Examples:
       | new photos                                       |
@@ -96,8 +138,8 @@ Feature: Scheduled rescans
       | a new folder that can't be read anymore          |
 
   @services
-  Scenario Outline: A check of new photos makes way like any other
-    Given a check of new photos
+  Scenario Outline: Reading the fingerprints that are left makes way like any check
+    Given chidori reads fingerprints that are left
     When <interruption>
     Then <result>
 
@@ -111,7 +153,7 @@ Feature: Scheduled rescans
   @services
   Scenario: New photos that wait for a paused index job are left to it
     Given a paused index job that still has to read a folder again
-    Then no check starts for the new photos in that folder
+    Then the new photos in that folder aren't read
 
   @services
   Scenario: A Mac clock that was set back starts one check
@@ -189,11 +231,11 @@ Feature: Scheduled rescans
   Scenario: Without the tool for videos, a check goes on after the hashing limit as usual
     Given the tool for videos is missing
     When a check that found a new video reaches its hashing limit
-    Then another one starts a few minutes later
+    Then the fingerprints that are left are read a few minutes later
 
   @services
   Scenario: A scheduled rescan hashes at most 50,000 files and saves when it ran
-    Given an indexed folder with more than 50,000 files lacking fingerprints
+    Given an indexed folder with more than 50,000 new files
     When a scheduled rescan finishes
     Then 50,000 files have fingerprints
     And the remaining files still have no fingerprint
@@ -208,21 +250,20 @@ Feature: Scheduled rescans
 
   @services
   Scenario: The hashing limit counts all folders together
-    Given three indexed folders with files lacking fingerprints
+    Given three indexed folders with new files
     When a scheduled rescan reaches its hashing limit in the second folder
-    Then the time of the scheduled rescan is saved for the volume
-    When the next scheduled rescan runs
-    Then it continues with the second folder
+    Then it still finds the new files in the third one
+    And the time of the scheduled rescan is saved for the volume
 
   @services
   Scenario: A scheduled rescan that loses the connection saves no rescan time
-    Given indexed folders with files lacking fingerprints
+    Given indexed folders with new files
     When the NAS disconnects during a scheduled rescan
     Then no time is saved for the scheduled rescan
 
   @services
   Scenario: A stopped scheduled rescan saves no rescan time
-    Given an indexed folder with a file lacking a fingerprint
+    Given an indexed folder with a new file
     When a scheduled rescan is stopped while it is hashing
     Then the folder stays indexed
     And no time is saved for the scheduled rescan

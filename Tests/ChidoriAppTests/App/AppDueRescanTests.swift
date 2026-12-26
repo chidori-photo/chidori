@@ -321,6 +321,29 @@ func theWindowShowsNewVideosWithoutFFprobe(byOpeningTheFolder: Bool) async throw
     await session.quit()
 }
 
+/// It looks at no folder, so it doesn't say that it does.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func theWindowSaysWhenACheckOnlyReadsPhotos() async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    try await library.finishCheck()
+    library.clock.advance(by: 1)
+    try await library.index("New", ["new.jpg"], in: try library.open())
+    library.fileSystem.resetCalls()
+
+    let session = try await library.launch()
+    try await session.lookAndHold(library.hasher)
+    let model = session.model
+    #expect(model.librarySubtitle == "Reading photos to recognize moves")
+    #expect(model.libraryStatus?.text.hasSuffix(", reading photos to recognize moves") == true)
+    #expect(model.libraryStatus?.controls.contains(.stopRescan) == true)
+    library.hasher.release()
+    await waitUntil { !model.isCheckingFolders }
+    #expect(!library.wasChecked())
+    await session.quit()
+}
+
 @MainActor
 @Test(.timeLimit(.minutes(5)))
 func lookingWhetherACheckIsDueNeverBlocksTheWindow() async throws {

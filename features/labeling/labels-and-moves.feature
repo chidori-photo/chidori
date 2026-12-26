@@ -17,7 +17,7 @@ Feature: Labels and keywords follow photos that I move soon
       | nothing else happens                                     |
       | I open the new folder first                              |
       | I open the old folder first                              |
-      | only the new folder is checked for new photos            |
+      | chidori only reads the fingerprints that are left        |
       | a check reaches its hashing limit after the new folder   |
 
   @services
@@ -25,7 +25,7 @@ Feature: Labels and keywords follow photos that I move soon
     Given an indexed photo that no check has read yet
     When I give it a keyword, and it was read in the background
     And I move it to another folder
-    And only the new folder is checked for new photos
+    And chidori only reads the fingerprints that are left
     Then the photo has its keyword in the new folder after the next scheduled rescan
 
   @services
@@ -74,7 +74,7 @@ Feature: Labels and keywords follow photos that I move soon
   Scenario: A labeled photo takes the place of another moved photo
     Given a photo without a label and a labeled one in another folder, both with fingerprints
     When I move the first one to a new folder, and the labeled one to its old place
-    And only the new folder is checked for new photos
+    And chidori only reads the fingerprints that are left
     Then the labeled photo has its label in its new place
     And the other photo has none
 
@@ -96,7 +96,7 @@ Feature: Labels and keywords follow photos that I move soon
   Scenario: Every photo of a folder takes the place of the one before it
     Given a folder of labeled photos with fingerprints
     When the first one moves to a new folder, and each other one takes the name of the one before it
-    And only the new folder is checked for new photos
+    And chidori only reads the fingerprints that are left
     Then each photo has its own label in its new place
 
   @services
@@ -154,6 +154,7 @@ Feature: Labels and keywords follow photos that I move soon
     When checks run one after the other, also after quitting
     Then each check reads at most as many as the limit
     And all twins are read in turn, those in the folder checked longest ago first
+    And those that a check left are read with the fingerprints that are left
 
   @services
   Scenario: Twins of a photo that is gone
@@ -365,7 +366,7 @@ Feature: Labels and keywords follow photos that I move soon
     And I labeled the last of them
     When a check runs
     Then the labeled photo has a fingerprint
-    And a check of new photos does the same, but only in their folders
+    And so it is when chidori reads the fingerprints that are left
 
   @services
   Scenario: An interrupted check goes on with the other labeled photos
