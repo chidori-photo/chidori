@@ -30,7 +30,7 @@ This never relaxes the invariants, the protection of originals or the accessibil
 | [PRODUCT.md](PRODUCT.md) | Before changing what chidori does: purpose, boundaries, accessibility floor, tone |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before changing code: module map, source layout, dependency rules, glossary, invariants S1–S8 and D1–D20 |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Before writing Swift |
-| [DESIGN.md](DESIGN.md) | Before UI work |
+| [DESIGN.md](DESIGN.md) | Before UI work. If a rule stands against something that other photo apps do well, propose the feature and the change of the rule together, and say which rule changes |
 | [features/README.md](features/README.md) | Before writing scenarios: tags and which tests cover them |
 | [docs/CI.md](docs/CI.md), [docs/RELEASING.md](docs/RELEASING.md) | Before changing checks, scripts or releases |
 
@@ -118,7 +118,7 @@ Get an independent adversarial review from a fresh subagent or session for produ
 
 ## Subagents
 
-Subagents don't start subagents: one that needs help or a review says so in its report.
+Subagents don't start subagents: one that needs help or a review says so in its report. They never wait for a message either, because nobody sends one, and run checks in the foreground.
 
 Each one that edits code gets its own worktree, the files it owns and these rules in its task. Give work on the same files to one agent, or in sequence. Whoever starts them merges their branches, one pull request per behavior, and runs the checks that prove it.
 
