@@ -69,6 +69,12 @@ case "$command" in
     jq -n --argjson strict "$(cat "$WORK/strict")" \
       '[{type: "deletion"}, {type: "required_status_checks", parameters: {strict_required_status_checks_policy: $strict}}]' |
       jq -r "$filter" ;;
+  "api repos/owner/repo/actions/workflows/ci.yml/runs?"*)
+    event nightly
+    jq -n --arg conclusion "$(cat "$WORK/nightly")" '{workflow_runs: [{id: 5, status: "completed", conclusion: $conclusion,
+      updated_at: (now - 10900 | floor | todate), head_sha: "abcdef0123", html_url: "https://github.com/run/5"}]}' |
+      jq -r "$filter" ;;
+  "api repos/owner/repo/issues?"*) echo '[]' | jq -r "$filter" ;;
   "api --silent")
     event post
     # GitHub accepts at most 140 characters.
@@ -138,7 +144,7 @@ git init --quiet --initial-branch=main "$template/repo"
 cd "$template/repo"
 git remote add origin ../origin.git
 mkdir scripts Sources
-cp "$scripts/"{merge,checks,slot,changed-paths,check-pr-title}.sh scripts/
+cp "$scripts/"{merge,checks,slot,changed-paths,check-pr-title,nightly-result}.sh scripts/
 cat > scripts/red-first.sh <<'SH'
 echo "red-first $(ls Sources | paste -sd ' ' -) against $(git log -1 --format=%s "$1")" >> "$WORK/calls"
 . "$(dirname "$(command -v gh)")/event"
@@ -151,6 +157,7 @@ git add .
 git commit --quiet -m base
 git push --quiet "$template/origin.git" main
 echo false > "$template/strict"
+echo success > "$template/nightly"
 touch "$template/calls" "$template/statuses"
 cd "$work"
 
@@ -455,6 +462,27 @@ left_out() {
   expect "a reason longer than GitHub allows" 1 "1" "" "2: error conflicts with main or an earlier one in longlong"
 }
 
+# --- The nightly run ---------------------------------------------------------
+
+nightly() {
+  fresh
+  pull 1 Sources/1
+  run 1
+  expect "it says how the last nightly run ended" 0 "1" "check ffmpeg 0 1" "just merge: The last CI run on main passed 3 hours ago"
+  fresh
+  pull 1 Sources/1
+  echo cancelled > "$WORK/nightly"
+  run 1
+  expect "a failed nightly run is a warning, and refuses nothing" 0 "1" "check ffmpeg 0 1" \
+    "just merge: WARNING: the last CI run on main ended with cancelled 3 hours ago"
+  check "the warning is there again at the end" test "$(tail -n 2 "$WORK/output" | grep -c "ended with cancelled")" -eq 1
+  fresh
+  pull 1 Sources/1
+  at nightly-1 'exit 1'
+  run 1
+  expect "without an answer about it, the merge goes on" 0 "1" "check ffmpeg 0 1" "WARNING: can't tell how the last nightly CI run ended"
+}
+
 # --- Changes during the check -----------------------------------------------
 
 changes() {
@@ -735,7 +763,7 @@ for signal in TERM KILL; do
   done
   wait
 done
-for group in together before left_out changes hesitation unanswered hanging called_twice; do
+for group in together before left_out nightly changes hesitation unanswered hanging called_twice; do
   in_background "$group" "$group"
 done
 wait
