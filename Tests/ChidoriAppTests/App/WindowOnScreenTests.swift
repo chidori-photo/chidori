@@ -27,6 +27,8 @@ extension WindowTests {
         let saved = [screen.maxX - 720, screen.minY + 20, 720, 552, screen.minX, screen.minY, screen.width, screen.height]
         window.setFrame(from: saved.map { "\(Int($0))" }.joined(separator: " ") + " ")
         window.contentView = host
+        window.alphaValue = 0
+        window.collectionBehavior = [.transient, .ignoresCycle]
         window.orderFrontRegardless()
         await waitUntilMainThreadIsIdle()
         #expect(window.frame.width == HostedApp.smallest.width)
@@ -41,12 +43,12 @@ extension WindowTests {
         let screen = try #require(NSScreen.main).visibleFrame
         let edge = NSPoint(x: screen.maxX - 500, y: screen.minY)
         app.window.setFrameOrigin(edge)
-        app.window.orderFrontRegardless()
+        app.window.openUnseen()
         await app.settle()
         #expect(app.window.frame.minX == max(screen.minX, screen.maxX - app.window.frame.width), "it opens on the screen")
         app.window.setFrameOrigin(edge)
         app.window.orderOut(nil)
-        app.window.orderFrontRegardless()
+        app.window.openUnseen()
         await app.settle()
         #expect(app.window.frame.origin == edge)
     }
@@ -59,7 +61,7 @@ extension WindowTests {
         let screen = try #require(NSScreen.main).visibleFrame
         let place = NSPoint(x: isPastTheLeftEdge ? screen.minX - 400 : screen.maxX - 500, y: screen.minY)
         app.window.setFrameOrigin(place)
-        app.window.orderFrontRegardless()
+        app.window.openUnseen()
         await app.settle()
         #expect(app.window.frame.width == 961)
         #expect(app.window.frame.origin == place)
