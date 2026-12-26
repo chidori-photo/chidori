@@ -1,7 +1,7 @@
 import Observation
 import ChidoriDomain
 
-/// The photos that a context menu is about, and what it says about them.
+/// The photos that a context menu or the menu bar is about, and what it says about them.
 ///
 /// Up to 100,000 can be selected, so this goes through them once, when the menu opens, and not
 /// for each item. It never waits for the catalog: the labels of photos that nobody scrolled

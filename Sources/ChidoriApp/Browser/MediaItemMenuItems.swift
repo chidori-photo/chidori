@@ -26,13 +26,8 @@ struct MediaItemMenuItems: View {
     let select: (Int64) -> Void
 
     var body: some View {
-        Menu(ColorLabelText.menuTitle(for: photos.count)) {
-            ColorLabelMenuItems(isChecked: photos.isChecked) { label in
-                // Starts now, so that no key can change the photo before.
-                Task.immediate { await model.chooseLabel(label, for: photos) }
-            }
-        }
-        .off(because: model.whyLabelingIsOff)
+        PhotoLabelMenu(model: model, count: photos.count, photos: photos)
+            .off(because: model.whyLabelingIsOff)
         if photos.keywordCount != 0 {
             Button(KeywordText.addTitle(for: photos.keywordCount, selectsFirst: !photos.areSelected)) {
                 model.addKeywords(to: photos, selecting: select)
@@ -62,6 +57,30 @@ struct MediaItemMenuItems: View {
     }
 }
 
+/// Color Label for photos, in the context menu and in the menu bar.
+struct PhotoLabelMenu: View {
+    let model: AppModel
+    let count: Int
+    /// Nil in the menu bar while that is closed. Then it is about whatever is selected, and
+    /// nothing is checked, because nobody has looked at the labels.
+    let photos: PhotosInMenu?
+
+    var body: some View {
+        Menu(ColorLabelText.menuTitle(for: count)) {
+            ColorLabelMenuItems(isChecked: { photos?.isChecked($0) == true }) { label in
+                // Starts now, so that no key can change the photo before.
+                Task.immediate {
+                    if let photos {
+                        await model.chooseLabel(label, for: photos)
+                    } else {
+                        await model.chooseSelectedItemLabel(label)
+                    }
+                }
+            }
+        }
+    }
+}
+
 private extension View {
     /// Grays a menu item out for the moment and says why in its tooltip, or does nothing
     /// without a reason.
@@ -85,6 +104,23 @@ extension AppModel {
             isSelected ? target : MediaSelection(itemID), areSelected: isSelected, clicked: item, in: self)
         return NSHostingMenu(rootView: MediaItemMenuItems(
             model: self, photos: photos, select: select ?? { self.selectItem($0) }))
+    }
+
+    /// Finds out what the menu bar says about the selected photos. Only now: SwiftUI works out
+    /// its items after every change, and going through 100,000 photos each time would hold up
+    /// the arrow keys.
+    func menuBarDidOpen() {
+        photosInOpenedMenuBar = PhotosInMenu(itemsToLabel, areSelected: true, clicked: selectedItem, in: self)
+    }
+
+    /// What the menu bar knows about the selected photos, or nil if others are selected since it
+    /// opened.
+    ///
+    /// Not an object without labels instead: the menu would keep the selection with it, and Swift
+    /// copies a set of up to a million IDs when it changes while something else holds it.
+    var photosInMenuBar: PhotosInMenu? {
+        // Takes no time as long as nobody changed the selection.
+        photosInOpenedMenuBar.flatMap { $0.selection.itemIDs == itemsToLabel.itemIDs ? $0 : nil }
     }
 }
 
