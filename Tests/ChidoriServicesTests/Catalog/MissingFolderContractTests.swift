@@ -32,13 +32,13 @@ private struct Library {
     }
 
     /// Registers a folder as a listing of its parent does.
-    func find(_ id: Int64, _ state: IndexState) throws -> Folder {
+    func find(_ id: Int64, by finder: FolderFinder) throws -> Folder {
         let folder = try folder(id)
         return try catalog.upsertFolder(
             volumeID: folder.volumeID,
             parentID: folder.parentID,
             path: folder.path,
-            indexState: state
+            foundBy: finder
         )
     }
 
@@ -94,7 +94,7 @@ func missingFolderTakesEverythingInsideAlong(kind: CatalogKind) throws {
         let folder = try library.folder(id)
         _ = try catalog.upsertFolder(
             volumeID: folder.volumeID, parentID: folder.parentID, path: folder.path,
-            otherName: folder.displayName.uppercased(), indexState: .notIndexed
+            otherName: folder.displayName.uppercased(), foundBy: .other
         )
         #expect(try library.folder(id).otherName != nil)
     }
@@ -168,7 +168,7 @@ func listedFolderComesBackWithoutWhatIsInside(kind: CatalogKind) throws {
     try catalog.upsertMediaItems([library.draft("a.jpg", in: trip)])
     _ = try catalog.markFolderMissing(folderID: trip)
 
-    #expect(try library.find(trip, .notIndexed).isMissing == false)
+    #expect(try library.find(trip, by: .other).isMissing == false)
     #expect(try !library.folder(trip).isMissing)
     #expect(try library.folder(trip).indexState == .stale)
     #expect(try library.folder(day).isMissing)
@@ -176,14 +176,14 @@ func listedFolderComesBackWithoutWhatIsInside(kind: CatalogKind) throws {
 
     // An index job also indexes it, whatever its state was.
     _ = try catalog.markFolderMissing(folderID: trip)
-    #expect(try library.find(trip, .indexing).indexState == .indexing)
-    #expect(try library.find(day, .indexing).indexState == .indexing)
+    #expect(try library.find(trip, by: .indexJob).indexState == .indexing)
+    #expect(try library.find(day, by: .indexJob).indexState == .indexing)
 
     // But not if it failed: that waits until the user retries it.
     let bad = try library.add("Library/Bad", .indexing)
     _ = try catalog.recordFolderFailure(folderID: bad, failure: .permissionDenied)
     _ = try catalog.markFolderMissing(folderID: bad)
-    let found = try library.find(bad, .indexing)
+    let found = try library.find(bad, by: .indexJob)
     #expect(!found.isMissing)
     #expect(found.indexState == .notIndexed)
     #expect(try catalog.failedFolders().map(\.id) == [bad])
@@ -369,10 +369,10 @@ private struct LibraryWithMissingFolder {
     /// Each batch begins with something that could be saved alone.
     func save(_ thing: PresentThing) throws {
         let catalog = library.catalog
-        func upsert(_ path: String, otherName: String? = nil, _ state: IndexState) throws {
+        func upsert(_ path: String, otherName: String? = nil, by finder: FolderFinder) throws {
             _ = try catalog.upsertFolder(
                 volumeID: library.root.volumeID, parentID: trip, path: RelativePath(path),
-                otherName: otherName, indexState: state
+                otherName: otherName, foundBy: finder
             )
         }
         func upsert(_ draft: MediaItemDraft) throws {
@@ -386,11 +386,11 @@ private struct LibraryWithMissingFolder {
             ])
         }
         switch thing {
-        case .newFolder: try upsert("Library/Trip/New", .notIndexed)
-        case .newFolderOfAJob: try upsert("Library/Trip/New", .indexing)
-        case .returnedFolder: try upsert("Library/Trip/Day", .notIndexed)
-        case .returnedFolderOfAJob: try upsert("Library/Trip/Day", .indexing)
-        case .respelledFolder: try upsert("Library/Trip/DAY", otherName: "Day", .notIndexed)
+        case .newFolder: try upsert("Library/Trip/New", by: .other)
+        case .newFolderOfAJob: try upsert("Library/Trip/New", by: .indexJob)
+        case .returnedFolder: try upsert("Library/Trip/Day", by: .other)
+        case .returnedFolderOfAJob: try upsert("Library/Trip/Day", by: .indexJob)
+        case .respelledFolder: try upsert("Library/Trip/DAY", otherName: "Day", by: .other)
         case .newPhoto: try upsert(library.draft("b.jpg", in: trip, number: 9))
         case .returnedPhoto: try upsert(library.draft("a.jpg", in: trip, number: 9))
         case .changedPhoto: try upsert(library.draft("a.jpg", in: trip, size: 200, number: 9))
@@ -418,7 +418,7 @@ private func nothingIsSavedAsPresentInsideAMissingFolder(kind: CatalogKind, thin
     #expect(try test.state() == before)
 
     // The folder has to be found again first.
-    _ = try test.library.find(test.trip, .notIndexed)
+    _ = try test.library.find(test.trip, by: .other)
     #expect(throws: Never.self) { try test.save(thing) }
     #expect(try test.state() != before)
 }

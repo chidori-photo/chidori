@@ -66,11 +66,13 @@ extension CatalogDatabase: FolderTestSeeding {
                 }
                 volumeID = id
             }
+            let lastCheckedAt: Int64? = indexState == .indexed ? 1_000 : nil
             try db.execute(
                 sql: """
                     INSERT INTO folders
-                        (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                        (volume_id, parent_id, display_name, display_path, canonical_key, index_state,
+                         last_checked_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                 arguments: [
                     volumeID,
@@ -79,14 +81,16 @@ extension CatalogDatabase: FolderTestSeeding {
                     relative.displayPath,
                     relative.canonicalKey,
                     indexState.rawValue,
+                    lastCheckedAt,
                 ]
             )
-            return Folder(
+            return try Folder(
                 id: db.lastInsertedRowID,
                 volumeID: volumeID,
                 parentID: parentID,
                 path: relative,
-                indexState: indexState
+                indexState: indexState,
+                lastCheckedAt: lastCheckedAt
             )
         }
     }

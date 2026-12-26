@@ -17,12 +17,13 @@ private func library(
         (5, 1, "Library/B"),
     ]
     return try tree.map { id, parentID, path in
-        Folder(
+        try Folder(
             id: id,
             volumeID: 1,
             parentID: parentID,
             path: try RelativePath(path),
             indexState: states[id] ?? .notIndexed,
+            lastCheckedAt: states[id] == .indexed ? 5 : nil,
             failure: failed.contains(id) ? .unreadable : nil,
             isMissing: missing.contains(id)
         )

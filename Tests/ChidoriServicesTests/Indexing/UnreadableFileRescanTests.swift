@@ -102,7 +102,7 @@ struct UnreadableFileRescanTests {
             volumeID: catalog.root.volumeID,
             parentID: catalog.root.id,
             path: try RelativePath("Library/Other"),
-            indexState: .indexed
+            foundBy: .other
         )
         try catalog.database.upsertMediaItems([
             draft("Library/Other/known.jpg", in: other.id, kind: .photo, fingerprint: nil),

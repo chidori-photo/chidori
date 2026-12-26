@@ -22,7 +22,6 @@ private func seedFolder(
     path: String,
     state: IndexState = .notIndexed
 ) throws -> Folder {
-    let parent = try #require(try catalog.folder(id: parentID))
     let relative = try RelativePath(path)
     let occupied = try catalog.folders().first {
         $0.path.canonicalKey == relative.canonicalKey
@@ -30,12 +29,7 @@ private func seedFolder(
     if let occupied {
         return occupied
     }
-    return try catalog.upsertFolder(
-        volumeID: parent.volumeID,
-        parentID: parentID,
-        path: relative,
-        indexState: state
-    )
+    return try catalog.seedFolder(parentID: parentID, path: path, indexState: state)
 }
 
 @Test func executeRemainingQueuesOnlyNotIndexedAndStaleFolders() throws {

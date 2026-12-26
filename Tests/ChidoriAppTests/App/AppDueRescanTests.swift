@@ -336,7 +336,7 @@ func aDueCheckWaitsForTheIndexJob() async throws {
     let root = try #require(try session.environment.catalogStore.rootFolder())
     let new = try writer.upsertFolder(
         volumeID: root.volumeID, parentID: root.id,
-        path: try RelativePath("Library/New"), indexState: .notIndexed
+        path: try RelativePath("Library/New"), foundBy: .other
     )
     library.setFiles(["new.jpg"], in: "New")
     let gate = AppTestGate()
@@ -584,7 +584,7 @@ func aFinishedIndexJobRemovesTheMessageOfACheckThatLostTheNAS() async throws {
     let writer = try #require(session.environment.catalogStore as? any CatalogWriter)
     let other = try writer.upsertFolder(
         volumeID: a.volumeID, parentID: a.parentID,
-        path: try RelativePath("Library/Other"), indexState: .notIndexed
+        path: try RelativePath("Library/Other"), foundBy: .other
     )
     library.setFiles(["other.jpg"], in: "Other")
     await model.indexFolders([other.id])
@@ -609,7 +609,7 @@ func aCheckThatLosesTheNASStartsNoIndexJobAfterIDismissedTheMessage() async thro
     let a = try library.folder("A", in: session.environment)
     _ = try writer.upsertFolder(
         volumeID: a.volumeID, parentID: a.id,
-        path: try RelativePath("Library/A/Sub"), indexState: .notIndexed
+        path: try RelativePath("Library/A/Sub"), foundBy: .other
     )
     library.fileSystem.setListing([
         FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
