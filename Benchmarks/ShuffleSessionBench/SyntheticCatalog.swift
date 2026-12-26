@@ -63,6 +63,24 @@ struct SyntheticCatalog {
         }
     }
 
+    /// Adds 10,000 keywords in four levels: 10 at the top, and up to 10 inside each other one.
+    /// Every 7th photo and the one after it get 1 to 5 of them, so two of seven have any.
+    func addKeywords() throws {
+        try queue.write { db in
+            try db.execute(sql: """
+                WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 10000)
+                INSERT INTO keywords (id, parent_id, name, canonical_name)
+                SELECT n, CASE WHEN n > 10 THEN (n - 1) / 10 END, 'keyword ' || n, 'keyword ' || n FROM numbers;
+
+                INSERT INTO media_item_keywords (item_id, keyword_id)
+                SELECT items.id, 1 + (items.id * 31 + links.value * 3971) % 10000
+                FROM media_items AS items CROSS JOIN json_each('[0, 1, 2, 3, 4]') AS links
+                WHERE items.id % 7 < 2 AND links.value <= items.id % 5;
+                """)
+        }
+        try queue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+    }
+
     /// The size of the index for shuffles and of the whole catalog, in MB.
     func sizes() throws -> (index: Int, catalog: Int) {
         try queue.read { db in

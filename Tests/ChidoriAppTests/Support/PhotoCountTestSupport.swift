@@ -130,12 +130,12 @@ struct CountedLibrary {
     /// Opens the library, which begins the first count.
     func start() async throws {
         await model.start()
-        try #require(model.photoCountTask != nil || probe.startedCount > 0)
+        try #require(model.folderCounting.task != nil || probe.startedCount > 0)
     }
 
     /// Waits until everything is counted.
     func finishCounting() async {
-        await waitUntil { model.photoCountTask == nil && model.keywordCounting.task == nil }
+        await waitUntil { model.folderCounting.task == nil && model.keywordCounting.task == nil }
     }
 
     /// Opens the library and the panel with the Keyword List, which begins to count its numbers.

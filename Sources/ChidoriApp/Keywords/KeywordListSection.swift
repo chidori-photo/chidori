@@ -79,11 +79,12 @@ private struct KeywordListField: View {
     }
 }
 
-/// One keyword: whether it is open, how many of the selected photos have it, its name, and
-/// the arrow that filters by it.
+/// One keyword: whether it is open, how many of the selected photos have it, its name, how many
+/// of all photos have it, and the arrow that filters by it.
 ///
-/// The mark and the arrow are views of their own. SwiftUI updates only the views that read
-/// what has changed, and selecting another photo changes nothing but the marks.
+/// The mark, the name with the number, and the arrow are views of their own. SwiftUI updates only
+/// the views that read what has changed: selecting another photo changes nothing but the marks,
+/// and counting nothing but the numbers and what VoiceOver reads for the marks.
 private struct KeywordListRowView: View {
     let model: AppModel
     let row: KeywordListRow
@@ -97,12 +98,7 @@ private struct KeywordListRowView: View {
             if model.keywordList.renamedID == row.keywordID {
                 KeywordNameField(model: model)
             } else {
-                Text(row.name)
-                    .lineLimit(nil)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // The mark says it.
-                    .accessibilityHidden(true)
-                    .help(row.path)
+                KeywordNameAndCount(model: model, row: row, isHighlighted: isHighlighted)
             }
             KeywordFilterButton(model: model, row: row)
         }
@@ -128,6 +124,37 @@ private struct KeywordListRowView: View {
             // Text, so that it has a baseline to stand on.
             Text(verbatim: "")
         }
+    }
+}
+
+/// The name of a keyword, and at the right how many photos in the library have it.
+private struct KeywordNameAndCount: View {
+    let model: AppModel
+    let row: KeywordListRow
+    let isHighlighted: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let count = model.keywordList.photoCounts[row.keywordID]
+        // Reading it is what makes SwiftUI ask for the color again when it changes.
+        _ = contrast
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // Always on one line: a new number could give the name another one, and all rows
+            // below would move. The tooltip has the whole name.
+            Text(row.name)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let count {
+                Text(count.formatted())
+                    .font(Font(CountStyle.font))
+                    .foregroundStyle(Color(nsColor: CountStyle.color(isHighlighted: isHighlighted)))
+                    // The name makes room, never the number.
+                    .fixedSize()
+            }
+        }
+        // The mark says both.
+        .accessibilityHidden(true)
+        .help(KeywordText.tooltip(for: row, count: count))
     }
 }
 
@@ -217,6 +244,18 @@ private struct KeywordRowButton: View {
     let model = PreviewFixtures.makeModel()
     model.expandsKeywording = false
     model.selectAllItems(activating: nil)
+    return RightPanel(model: model)
+        .frame(width: 240, height: 400)
+}
+
+#Preview("Numbers in the Keyword List") {
+    let model = PreviewFixtures.makeModel()
+    model.expandsKeywording = false
+    model.keywordTree = try? model.environment?.photoKeywords.all()
+    for (number, keyword) in (model.keywordTree?.keywords ?? []).enumerated() {
+        model.keywordList.setOpen(true, keyword.id)
+        model.keywordList.photoCounts[keyword.id] = [1_234_567, 0, 348_141][number % 3]
+    }
     return RightPanel(model: model)
         .frame(width: 240, height: 400)
 }

@@ -248,10 +248,13 @@ final class KeywordListState {
         highlighted.flatMap { id in rows.first { $0.keywordID == id } }
     }
 
-    /// What VoiceOver reads after the path: the mark, and whether the keyword is open.
+    /// What VoiceOver reads after the path: how many photos have the keyword, the mark, and
+    /// whether the keyword is open.
     func spokenState(of row: KeywordListRow) -> String {
-        [marks?.text(of: row.keywordID), row.isOpen.map { $0 ? "open" : "closed" }]
-            .compactMap { $0 }.joined(separator: ", ")
+        [
+            photoCounts[row.keywordID].map(KeywordText.inLibrary), marks?.text(of: row.keywordID),
+            row.isOpen.map { $0 ? "open" : "closed" },
+        ].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// Shows these keywords. A keyword that moved gets a new row, so that SwiftUI never moves

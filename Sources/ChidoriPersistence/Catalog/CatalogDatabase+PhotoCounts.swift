@@ -2,7 +2,7 @@ import GRDB
 import ChidoriDomain
 import ChidoriServices
 
-/// Counting the photos and videos of all folders at once.
+/// Counting the photos and videos of all folders at once, and of all keywords.
 extension CatalogDatabase: PhotoCountCatalog {
     public func photoCounts() async throws -> [PhotoCount] {
         do {
@@ -41,8 +41,51 @@ extension CatalogDatabase: PhotoCountCatalog {
         FROM folders ORDER BY id
         """
 
-    public func photoCountsOfKeywords() async throws -> [Int64: Int] { [:] }
+    public func photoCountsOfKeywords() async throws -> [Int64: Int] {
+        do {
+            return try await dbQueue.read { db in
+                var keywords: [(id: Int64, parentID: Int64?)] = []
+                let rows = try Row.fetchCursor(db, sql: "SELECT id, parent_id FROM keywords")
+                while let row = try rows.next() {
+                    keywords.append((row[0], row[1]))
+                }
+                guard !keywords.isEmpty else {
+                    return [:]
+                }
+                var count = KeywordPhotoCount(keywords: keywords)
+                let uncounted = try Int64.fetchSet(db, sql: Self.uncountedItemsSQL)
+                var itemID: Int64?
+                var keywordIDs: [Int64] = []
+                func addItem() {
+                    if let itemID, !uncounted.contains(itemID) {
+                        count.addItem(with: keywordIDs)
+                    }
+                    // Keeps its memory, which a new array for each item would ask for again.
+                    keywordIDs.removeAll(keepingCapacity: true)
+                }
+                let links = try Row.fetchCursor(db, sql: Self.keywordsByItemSQL)
+                while let link = try links.next() {
+                    let next: Int64 = link[0]
+                    if next != itemID {
+                        addItem()
+                        itemID = next
+                    }
+                    keywordIDs.append(link[1])
+                }
+                addItem()
+                return count.totals
+            }
+        } catch is DatabaseError {
+            throw CatalogError.storageFailure
+        }
+    }
 
-    static let uncountedItemsSQL = "SELECT 1"
-    static let keywordsByItemSQL = "SELECT 1"
+    /// The items that don't count: missing ones and unsupported files. They are few, and
+    /// finding them in the index of the shuffles takes much less time than looking up each item
+    /// that has a keyword (docs/benchmarks/photo-counts.md).
+    static let uncountedItemsSQL = "SELECT id FROM media_items WHERE is_missing = 1 OR kind = 'unsupported'"
+
+    /// All keywords of an item before those of the next one. That is the order of the primary
+    /// key, so SQLite sorts nothing.
+    static let keywordsByItemSQL = "SELECT item_id, keyword_id FROM media_item_keywords ORDER BY item_id"
 }

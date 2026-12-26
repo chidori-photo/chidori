@@ -1,40 +1,31 @@
 import ChidoriServices
 
-/// The numbers of photos and videos in the folder tree.
+/// The numbers of photos and videos in the folder tree and in the Keyword List.
 extension AppModel {
     /// Counts again, because the catalog may have changed. The numbers from before stay until
     /// the new ones are there.
-    ///
-    /// The first count starts at once. While one runs, and in the pause after it, this only
-    /// notes that another one has to follow. So however much changes, there is never more than
-    /// one count at a time, and the last one begins after the last change.
     func updatePhotoCounts() {
-        needsPhotoCount = true
-        guard photoCountTask == nil else {
+        updateKeywordCounts()
+        guard let count = environment?.countPhotosInFolders else {
             return
         }
-        // Holds the model only while it counts, not in the pause.
-        photoCountTask = Task(priority: .utility) { [weak self, pauseBetweenPhotoCounts] in
-            while await self?.countPhotosIfNeeded() == true {
-                try? await pauseBetweenPhotoCounts()
-            }
+        folderCounting.update { [weak self] in
+            // After an error nothing is known anymore. Equal numbers update no view: `@Observable`
+            // compares them.
+            let counts = (try? await count.execute()) ?? [:]
+            self?.photoCounts = counts
         }
     }
 
-    /// Returns false if nothing has changed since the last count. The task ends then, and the
-    /// next change starts another one.
-    private func countPhotosIfNeeded() async -> Bool {
-        guard needsPhotoCount, let countPhotosInFolders = environment?.countPhotosInFolders else {
-            photoCountTask = nil
-            return false
+    /// The same for the Keyword List alone, because keywords have changed or the list was opened.
+    /// While nobody can see it, nothing is counted.
+    func updateKeywordCounts() {
+        guard showsRightPanel, expandsKeywordList, let count = environment?.countPhotosOfKeywords else {
+            return
         }
-        needsPhotoCount = false
-        // After an error nothing is known anymore.
-        let counts = (try? await countPhotosInFolders.execute()) ?? [:]
-        // Setting equal ones would still update the sidebar.
-        if photoCounts != counts {
-            photoCounts = counts
+        keywordCounting.update { [weak self] in
+            let counts = (try? await count.execute()) ?? [:]
+            self?.keywordList.photoCounts = counts
         }
-        return true
     }
 }

@@ -142,7 +142,7 @@ bench-loaded-items:
 bench-shuffle-sessions:
     @{{slot}} --all 3600 bash scripts/run-bench.sh ShuffleSessionBench
 
-# Time counting the photos of 40,000 folders for the folder tree, with 3,500,000 photos (release; synthetic).
+# Time counting the photos of 40,000 folders and of 10,000 keywords, with 3,500,000 photos (release; synthetic).
 [group('Benchmarks')]
 bench-photo-counts:
     @CHIDORI_PHOTO_COUNTS=1 {{slot}} --all 3600 bash scripts/run-bench.sh ShuffleSessionBench

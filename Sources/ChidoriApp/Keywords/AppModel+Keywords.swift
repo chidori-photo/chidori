@@ -85,8 +85,13 @@ enum KeywordText {
         count == 1 ? "1 photo or video" : "\(count.formatted()) photos and videos"
     }
 
+    /// The number of a keyword in the Keyword List, in words. The open folder can have fewer.
+    static func inLibrary(_ count: Int) -> String { "\(photos(count)) in the whole library" }
+
     /// For the name and the number in a row of the Keyword List, which can cut off the name.
-    static func tooltip(for row: KeywordListRow, count: Int?) -> String { row.path }
+    static func tooltip(for row: KeywordListRow, count: Int?) -> String {
+        [row.path, count.map(inLibrary)].compactMap(\.self).joined(separator: "\n")
+    }
 
     /// - Parameter others: How many of them are unsupported files, which aren't photos or videos.
     static func photos(_ count: Int, others: Int) -> String { others == 0 ? photos(count) : files(count) }
