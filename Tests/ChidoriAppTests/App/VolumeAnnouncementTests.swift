@@ -14,6 +14,7 @@ private let back = LibrarySummaryText.volumeText(.available)
 private final class WatchedVolume {
     private let directory: URL
     private let resolver = MutableMountResolver("/Volumes/Test")
+    let monitor = FakeVolumeMonitor()
     /// Sees the reads of the folder list, which every refresh ends with.
     let folders: BrowserReadProbe
     let model: AppModel
@@ -25,7 +26,8 @@ private final class WatchedVolume {
         var environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: FakeFileSystem(["/Volumes/Test/Library": []]),
-            mountResolver: resolver
+            mountResolver: resolver,
+            volumeMonitor: monitor
         )
         try addLibraryRoot(to: environment)
         folders = BrowserReadProbe(base: environment.catalogStore)
@@ -94,6 +96,21 @@ extension WindowTests {
         #expect(await volume.said() == [back])
         await model.refreshLibrary()
         #expect(await volume.said() == [])
+    }
+
+    @Test func voiceOverSaysOnceWhatMacOSReported() async throws {
+        let volume = try await WatchedVolume()
+        defer { volume.close() }
+        try #require(volume.monitor.isObserved)
+        for (state, news) in [(VolumeAvailability.unavailable, gone), (.available, back)] {
+            volume.set(state)
+            // macOS reports every volume, so one change can come with more reports.
+            volume.monitor.reportChange()
+            volume.monitor.reportChange()
+            await waitUntil { volume.model.currentSnapshot?.volumeStatus?.availability == state }
+            await volume.model.lookAtVolume()
+            #expect(await volume.said() == [news])
+        }
     }
 
     @Test(arguments: TryWithoutTheVolume.allCases)

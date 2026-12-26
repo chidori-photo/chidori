@@ -88,7 +88,7 @@ actor MountPathLookup {
     private(set) var isLookingUp = false
     private var lastWaiterID = 0
     // Suspended callers. Each is resumed once: whoever removes it resumes it.
-    private var waiters: [Int: CheckedContinuation<String?, any Error>] = [:]
+    private(set) var waiters: [Int: CheckedContinuation<String?, any Error>] = [:]
 
     /// Runs a closure once a wait is over; tests decide when that is.
     typealias Timer = @Sendable (DispatchTimeInterval, @escaping @Sendable () -> Void) -> Void
@@ -188,6 +188,11 @@ public struct GetVolumeStatus: Sendable {
             identity: volume.identity,
             availability: availability
         )
+    }
+
+    /// Looks for the root volume after something may have changed.
+    public func lookAgain() async throws -> VolumeAvailability {
+        try await execute().availability
     }
 
     /// Returns the root folder's absolute path, or nil while its volume isn't
