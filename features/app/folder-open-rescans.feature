@@ -1,6 +1,6 @@
 Feature: Rescan a folder when it is opened
   Opening an indexed folder checks it for external changes without hashing,
-  and refreshes only what changed.
+  and refreshes only what changed. The folder shown at launch is checked like one that I open.
 
   @ui
   Scenario: Opening an indexed folder refreshes external changes without hashing
@@ -85,3 +85,77 @@ Feature: Rescan a folder when it is opened
     When its folder-open rescan is cancelled or the folder's index state changed meanwhile
     Then the folder list and the folder contents show the folder as stale
     And no rescan error is reported
+
+  @ui
+  Scenario Outline: A photo added while chidori was closed appears after launch
+    Given chidori <place>
+    And a new photo was added to the folder it will show, while chidori was closed
+    When I open chidori
+    Then the folder appears without waiting until it is checked
+    And the new photo appears soon after
+    And my selection and scroll position stay as they are
+    And the folder is checked once
+
+    Examples:
+      | place                                                |
+      | remembers a folder with a photo selected             |
+      | remembers no place, so that it shows the root folder |
+
+  @ui
+  Scenario: The folder shown at launch includes the photos of its subfolders
+    Given the folder that chidori will show includes the photos of its subfolders
+    When I open chidori
+    Then the folder itself is checked, as when I open it
+    And its subfolders aren't
+
+  @ui
+  Scenario: Opening another folder before the one shown at launch is checked
+    Given chidori has just opened and hasn't checked the folder it shows yet
+    When I open another folder
+    Then that folder is checked once
+    And no other folder is
+
+  @ui
+  Scenario Outline: Another folder doesn't open before the one shown at launch is checked
+    Given chidori has just opened and hasn't checked the folder it shows yet
+    When I open another folder, but <it doesn't open>
+    Then the folder from before is shown again
+    And it is checked
+
+    Examples:
+      | it doesn't open  |
+      | it can't be read |
+      | I cancel that    |
+
+  @ui
+  Scenario: Choosing another sort order while the first folder loads
+    Given chidori has just opened and the first folder still loads
+    When I choose another sort order
+    Then the folder is checked once
+
+  @ui
+  Scenario: A check of all folders is running when the first folder appears
+    Given the first folder couldn't be read when chidori opened
+    And a check of all folders is running
+    When the first folder can be read
+    Then the new photos in it appear while that check is still running
+
+  @ui
+  Scenario Outline: The volume isn't there when the first folder is to be checked
+    Given the volume <isn't there>
+    When I open chidori
+    Then the first folder appears and isn't checked
+    And no folder becomes stale, and there is no rescan error
+    When the volume is back and I open the folder again
+    Then it is checked
+
+    Examples:
+      | isn't there                              |
+      | isn't mounted when I open chidori        |
+      | goes away while the first folder appears |
+
+  @ui
+  Scenario: Closing the window while the folder shown at launch is checked
+    Given chidori has just opened and checks the folder it shows
+    When I close the window
+    Then the check goes on and the folder doesn't become stale

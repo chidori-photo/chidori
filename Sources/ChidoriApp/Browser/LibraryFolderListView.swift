@@ -45,6 +45,8 @@ struct LibraryFolderListView: View {
             OutlineTreeView(
                 nodes: model.folderNodes,
                 replacedMarks: model.indexingMarks,
+                counts: model.photoCounts,
+                spokenCount: LibrarySummaryText.mediaText,
                 selection: selection,
                 accessibilityLabel: "Folders",
                 onExpand: { await model.listSubfolders(of: $0) },
@@ -65,6 +67,13 @@ struct LibraryFolderListView: View {
 #Preview("Folder marks") {
     LibraryFolderListView(model: PreviewFixtures.makeFolderMarksModel())
         // As wide as the pane when the app opens.
+        .frame(width: 260, height: 340)
+}
+
+#Preview("Folder marks and numbers") {
+    let model = PreviewFixtures.makeFolderMarksModel()
+    model.photoCounts = [1: 3_482_141, 3: 12_345, 5: 348_141, 7: 77, 8: 1_234, 11: 0, 12: 1_234_567]
+    return LibraryFolderListView(model: model)
         .frame(width: 260, height: 340)
 }
 

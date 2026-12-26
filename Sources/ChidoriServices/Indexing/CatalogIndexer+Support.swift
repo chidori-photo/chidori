@@ -115,6 +115,45 @@ extension CatalogIndexer {
         return reading
     }
 
+    /// The same for a check for changes, which goes on without ffprobe (decision 0017). It
+    /// takes a video for one that can't be read then, and remembers that in `rescan`, so
+    /// that no other video starts a process in vain.
+    func read(
+        _ listed: ListedFile,
+        in folder: Folder,
+        connection: RunConnection,
+        readsMedia: Bool,
+        readsFingerprint: Bool,
+        rescan: inout ScheduledRescan
+    ) async throws -> FileReading {
+        let needsFFprobe = readsMedia
+            && EntryClassifier.mediaKind(forFileName: listed.path.lastComponent) == .video
+        if !needsFFprobe || !rescan.lacksFFprobe {
+            do {
+                return try await read(
+                    listed, in: folder, connection: connection,
+                    readsMedia: readsMedia, readsFingerprint: readsFingerprint
+                )
+            } catch IndexingError.imageDecoderUnavailable where needsFFprobe {
+                rescan.lacksFFprobe = true
+            }
+        }
+        var reading = try await read(
+            listed, in: folder, connection: connection, readsMedia: false, readsFingerprint: readsFingerprint
+        )
+        reading.media = .unsupported
+        reading.lacksFFprobe = true
+        return reading
+    }
+
+    /// Call it once everything else of a check is done and saved. Throws
+    /// `IndexingError.imageDecoderUnavailable` if videos wait for ffprobe.
+    func requireFFprobe(for rescan: ScheduledRescan) throws {
+        if rescan.lacksFFprobe {
+            throw IndexingError.imageDecoderUnavailable
+        }
+    }
+
     /// Describes a listed file for the catalog. `owner` is the item it belongs to
     /// (`Comparison.item(for:fingerprint:)`).
     ///
@@ -131,12 +170,15 @@ extension CatalogIndexer {
         // second. Otherwise it would be in doubt again at each check.
         let isProven = owner?.isAnnotated == true && reading.fingerprint != nil
         let isSamePhoto = isUnchanged || owner?.isAnnotated == true
+        // What is known about the same file is still true. For a changed one it isn't, and
+        // the video would count as read.
+        let media = reading.lacksFFprobe && isUnchanged ? nil : reading.media
         return try MediaItemDraft(
             volumeID: folder.volumeID,
             folderID: folder.id,
-            kind: reading.media?.kind ?? owner?.kind ?? .unsupported,
+            kind: media?.kind ?? owner?.kind ?? .unsupported,
             path: listed.path,
-            metadata: reading.media?.metadata ?? owner?.metadata ?? .unsupported,
+            metadata: media?.metadata ?? owner?.metadata ?? .unsupported,
             fileSize: listed.fileSize,
             modifiedAt: isUnchanged && !isProven ? owner?.modifiedAt ?? listed.modifiedAt : listed.modifiedAt,
             dateAdded: clock.nowMilliseconds(),

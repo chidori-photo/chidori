@@ -55,6 +55,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Component | Responsibility | Milestone |
 |---|---|---|
 | Keyword tree and cycle checks | Nested keywords; prevent cycles when moving or merging | Keywords |
+| `PhotoCount` | Whether anything is known about what a folder holds, and the photo counts of all folders, added up over their subfolders | v0.2 |
 | `UndoHistory` | Which changes to labels and keywords can be undone and redone, in memory only | Keywords |
 | `MatchHistory` | Which labels and keywords came to a photo through a match, so that undo leaves them | Keywords |
 | `UndoRule` | What an undo or redo gives back, and which photos it leaves out and why, for labels and keywords. The catalog reads, asks it and writes, all in one transaction | Keywords |
@@ -75,6 +76,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
 | `KeywordCatalog` | Reads all keywords as a tree, how many of the selected photos have each and how many files can't get any, and how many keywords and photos deleting or moving one affects. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
+| `PhotoCountCatalog` | Counts the photos and videos directly in each folder, for all folders at once | GRDB + SQLite (WAL) |
 | `SmartCollectionCatalog` | Reads smart collections and their folders, and finds the items of a collection. `CatalogWriter` changes collections and folders | GRDB + SQLite (WAL) |
 | `ShuffleCatalog` | Reads a whole population for an ordering session, as numbers for a shuffle or as sorted IDs | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
@@ -94,7 +96,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 
 | Adapter | Implements |
 |---|---|
-| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `FilterCatalog`, `SmartCollectionCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
+| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `FilterCatalog`, `PhotoCountCatalog`, `SmartCollectionCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
 | `FileManager` and `rename()` | `FileSystem` |
 | `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
 | ImageIO | `ImageDecoder` and `ThumbnailGenerator` for stills |
@@ -254,6 +256,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Automatic job | An index job that chidori queued for new folders inside chosen ones, after a rescan or a job of the user's. It can be paused and abandoned like any other, and the user's own jobs replace it. |
 | Index state | A folder's coverage state: `notIndexed`, `indexing`, `indexed` or `stale`. Distinct from a volume's availability. |
 | Folder mark | The state of a folder in the tree, in words and, if something is left to do, as a symbol at the end of its row. It covers the folder and everything known inside it: not indexed, partly indexed or being indexed. A folder that is indexed has no symbol, and only the words say so. It is two arrows in a circle only while an index job reads the folder or one inside it, which the indexer reports in `IndexProgress`; a folder that waits for its turn looks like what is known of it, and the words say that it waits. A folder that is missing or couldn't be read has a triangle instead, and one that may have changed a dashed circle. The folders above it don't show that: one that couldn't be read or may have changed still counts there as what it was, and a missing one doesn't count. |
+| Photo count | The number of photos and videos in a folder and all its subfolders, at the end of its row in the tree. Missing items and unsupported files don't count. Where nothing is indexed there is no number, and in a partly indexed folder it is what is known so far. It doesn't depend on Show Photos in Subfolders. |
 | Index job | A persisted, resumable record of an explicit index scope (`everything` or selected folders). Its status is `queued`, `running`, `interrupted` or `completed`; at most one job is active at a time, completed jobs stay as history and an abandoned job is deleted. |
 | Partial coverage | The honest catalog state before the whole root is indexed: counts, search, filters and smart collections that span several folders cover indexed folders only and must indicate that the rest is not indexed. |
 | Complete coverage | Everything the user chose is indexed and no index job is active. Folders the user never chose don't count, so coverage can be complete and partial at once. |
