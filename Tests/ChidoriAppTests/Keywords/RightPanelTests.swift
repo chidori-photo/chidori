@@ -154,7 +154,7 @@ extension WindowTests {
         let (model, _) = try makeKeywordModel()
         let app = await openApp(model, size: NSSize(width: openedAt, height: 600))
         defer { app.close() }
-        app.window.orderFrontRegardless()
+        app.window.openUnseen()
         await app.settle()
         // macOS makes a window that is wider than the screen fit. GitHub's Mac has a small one.
         let frame = app.window.frame
@@ -238,7 +238,7 @@ extension WindowTests {
     /// On the screen, as above, as small as the user can make it and at the edge.
     private func openAtTheEdge(_ model: AppModel) async throws -> HostedApp {
         let app = await openApp(model)
-        app.window.orderFrontRegardless()
+        app.window.openUnseen()
         app.window.setContentSize(app.window.contentMinSize)
         let screen = try #require(app.window.screen).visibleFrame
         app.window.setFrameOrigin(NSPoint(x: screen.maxX - app.window.frame.width, y: screen.minY))
