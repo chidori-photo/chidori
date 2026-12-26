@@ -213,7 +213,7 @@ final class ShuffledBrowser {
         (0..<count).map {
             FileEntry(
                 name: "\(prefix)\(String(format: "%02d", $0)).jpg", kind: .regularFile,
-                fileSize: 100, modifiedAt: 1_000)
+                fileSize: 100, modifiedAt: 1_000 + Int64($0) * 1_000)
         }
     }
 

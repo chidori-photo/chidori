@@ -33,7 +33,7 @@ private func makeSortFixture(
             path: try RelativePath("Library/z.jpg"),
             metadata: .photo(try PhotoMetadata(captureDate: 100)),
             fileSize: 100,
-            modifiedAt: 1_000,
+            modifiedAt: 800,
             dateAdded: 10
         ),
         try MediaItemDraft(
@@ -43,7 +43,7 @@ private func makeSortFixture(
             path: try RelativePath("Library/A.jpg"),
             metadata: .photo(try PhotoMetadata(captureDate: nil)),
             fileSize: 100,
-            modifiedAt: 1_000,
+            modifiedAt: 300,
             dateAdded: 30
         ),
         try MediaItemDraft(
@@ -53,7 +53,7 @@ private func makeSortFixture(
             path: try RelativePath("Library/b.jpg"),
             metadata: .photo(try PhotoMetadata(captureDate: 300)),
             fileSize: 100,
-            modifiedAt: 1_000,
+            modifiedAt: 600,
             dateAdded: 20
         ),
         try MediaItemDraft(
@@ -63,8 +63,28 @@ private func makeSortFixture(
             path: try RelativePath("Library/c.jpg"),
             metadata: .photo(try PhotoMetadata(captureDate: 300)),
             fileSize: 100,
-            modifiedAt: 1_000,
+            modifiedAt: 600,
             dateAdded: 20
+        ),
+        try MediaItemDraft(
+            volumeID: root.volumeID,
+            folderID: root.id,
+            kind: .video,
+            path: try RelativePath("Library/d.mov"),
+            metadata: .video(try VideoMetadata(captureDate: 200, durationMilliseconds: 1_000, codec: "hvc1")),
+            fileSize: 100,
+            modifiedAt: 700,
+            dateAdded: 25
+        ),
+        try MediaItemDraft(
+            volumeID: root.volumeID,
+            folderID: root.id,
+            kind: .unsupported,
+            path: try RelativePath("Library/e.raw"),
+            metadata: .unsupported,
+            fileSize: 100,
+            modifiedAt: 900,
+            dateAdded: 15
         ),
         try MediaItemDraft(
             volumeID: root.volumeID,
@@ -91,23 +111,34 @@ private func makeSortFixture(
 private func assertSortContract(_ catalog: any CatalogStore & CatalogWriter) throws {
     let fixture = try makeSortFixture(catalog)
     let ids = fixture.rootItemIDs
-    #expect(ids.count == 4)
+    #expect(ids.count == 6)
     let zID = ids[0]
     let aID = ids[1]
     let bID = ids[2]
     let cID = ids[3]
+    let dID = ids[4]
+    let eID = ids[5]
 
     // Filename: canonical key then ID.
-    #expect(try catalog.mediaItemIDs(inFolder: fixture.rootID, sortedBy: .filename) == [aID, bID, cID, zID])
+    #expect(try catalog.mediaItemIDs(inFolder: fixture.rootID, sortedBy: .filename)
+        == [aID, bID, cID, dID, eID, zID])
     // Capture date: newest first, nil last, ties by canonical filename.
-    #expect(try catalog.mediaItemIDs(inFolder: fixture.rootID, sortedBy: .captureDate) == [bID, cID, zID, aID])
+    #expect(try catalog.mediaItemIDs(inFolder: fixture.rootID, sortedBy: .captureDate)
+        == [bID, cID, dID, zID, aID, eID])
+    // Date modified: newest file first for photos, videos and other files, ties by filename.
+    #expect(try catalog.mediaItemIDs(inFolder: fixture.rootID, sortedBy: .dateModified)
+        == [eID, zID, dID, bID, cID, aID])
     // Date added: newest first, ties by canonical filename.
-    #expect(try catalog.mediaItemIDs(inFolder: fixture.rootID, sortedBy: .dateAdded) == [aID, bID, cID, zID])
+    #expect(try catalog.mediaItemIDs(inFolder: fixture.rootID, sortedBy: .dateAdded)
+        == [aID, dID, bID, cID, eID, zID])
+    #expect(try catalog.mediaItemIDs(inFolder: fixture.childID, sortedBy: .dateModified)
+        == [fixture.childItemID])
 
     for (order, expected) in [
-        (StoredSortOrder.filename, [aID, bID, cID, zID]),
-        (.captureDate, [bID, cID, zID, aID]),
-        (.dateAdded, [aID, bID, cID, zID]),
+        (StoredSortOrder.filename, [aID, bID, cID, dID, eID, zID]),
+        (.captureDate, [bID, cID, dID, zID, aID, eID]),
+        (.dateModified, [eID, zID, dID, bID, cID, aID]),
+        (.dateAdded, [aID, dID, bID, cID, eID, zID]),
     ] {
         let snapshot = try GetFolderIDSnapshot(store: catalog)
             .execute(folderID: fixture.rootID, sortOrder: order)

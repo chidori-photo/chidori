@@ -26,7 +26,7 @@ private func interceptNames(
         })
         try db.execute(sql: """
             CREATE TEMP VIEW media_items AS
-            SELECT id, folder_id, capture_date, date_added, intercepted(canonical_name) AS canonical_name
+            SELECT id, folder_id, capture_date, modified_at, date_added, intercepted(canonical_name) AS canonical_name
             FROM main.media_items
             """)
     }
@@ -138,6 +138,7 @@ func aSortedItemWithAnImpossibleIDIsReportedAsDamage(includesSubfolders: Bool) a
 @Test(arguments: [
     (StoredSortOrder.filename, "idx_media_items_folder_name"),
     (.captureDate, "idx_media_items_folder_capture_date"),
+    (.dateModified, "idx_media_items_folder_modified_at"),
     (.dateAdded, "idx_media_items_folder_date_added"),
 ])
 func sortingAPopulationReadsOnlyIndexes(order: StoredSortOrder, index: String) throws {
