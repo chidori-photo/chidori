@@ -356,6 +356,7 @@ before() {
 
   fresh
   for i in 1 2; do pull $i Sources/$i; done
+  echo "$behavior" > "$WORK/pulls/1/labels"
   touch "$WORK/no-xcode"
   run 1 2
   expect "a problem of this Mac isn't a failure, and stops everything" 69 "" "" \
@@ -613,6 +614,43 @@ unanswered() {
   at merge-1 'touch "$WORK/offline"; kill -TERM "$(cat "$WORK/pid")"; exit 1'
   run 1 2
   unknown "stopped while GitHub merges" 143
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merge-1 'echo "GraphQL: Merge already in progress (mergePullRequest)" >&2; exit 1'
+  run 1 2
+  unknown "GitHub still merges, and never shows it"
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merge-1 'touch "$WORK/offline"; refuse "a conversation is unresolved"'
+  run 1 2
+  unknown "refused, but then nobody can see whether it stays so"
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merged-1 'echo "GraphQL: Base branch was modified. (mergePullRequest)" >&2; exit 1'
+  run 1 2
+  expect "merged in spite of a refusal" 0 "1 2" "check ffmpeg 0 1 2" "#1 merged as"
+
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merge-2 'push_pull 2'
+  run 1 2
+  expect "the second is refused for good" 1 "1" "check ffmpeg 0 1 2" "#2 not merged: it has new commits" \
+    "main now holds #1 without the others it was tested with"
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merged-2 'touch "$WORK/offline"; exit 1'
+  run 1 2
+  problems=""
+  if ! grep -q "^#1 merged as" "$WORK/output" || ! grep -q "^#2 nobody knows" "$WORK/output"; then
+    problem "it reports something else"
+  fi
+  if grep -q "main now holds" "$WORK/output"; then problem "it claims to know what main holds"; fi
+  verdict "the second merge gets no answer"
 }
 # GitHub hangs once the check runs, and then the script gets SIGTERM twice.
 hanging() {
@@ -628,6 +666,7 @@ hanging() {
   kill -TERM "$(cat "$WORK/pid")" || problem "it ended too early"
   for ((i = 0; i < 300; i++)); do if ! kill -0 "$(cat "$WORK/pid")" 2>/dev/null; then break; fi; /bin/sleep 0.1; done
   if ((i == 300)); then problem "it still runs after 30 seconds"; kill -9 "$(cat "$WORK/pid")"; fi
+  if [[ -e "$WORK/count.sleep" ]]; then problem "it waits before trying again"; fi
   if ! grep -q "^#2 not merged" "$WORK/output"; then problem "a pull request isn't reported"; fi
   verdict "a second SIGTERM ends it, also while GitHub hangs"
 }

@@ -47,7 +47,10 @@ together=yes  # "no" once they are tested one at a time
 restarted=no
 failed=0
 untested=""   # merged, but the main it left was never tested by itself
+asked=""      # GitHub was asked to merge this one, and nobody knows the outcome
 ending="just merge stopped early; call it again"
+recheck="run just check on origin/main in a new worktree"
+hurry=""      # set by a second signal: don't ask GitHub any more
 child=""
 logs=0
 repo=""
@@ -55,12 +58,21 @@ repo=""
 say() { echo "just merge: $*"; }
 # die STATUS REASON — ends the run; finish() tells the pull requests that are left.
 die() { ending=$2; say "$2"; exit "$1"; }
+# bash handles a signal only after the command in the foreground, so nothing that
+# waits for a server may take forever. Without --foreground, Ctrl-C wouldn't reach
+# the command.
+limited() { timeout --foreground -s KILL "$@"; }
+# Never redirect a call of these functions, only a subshell: a redirection would
+# also hold for what a signal runs meanwhile, and swallow the last lines.
+gh() { [[ -z $hurry ]] && limited 20 gh "$@"; }
+# fetch REF NAME — as refs/just-merge/NAME.
+fetch() { (limited 120 git fetch --quiet --refmap= origin "+$1:refs/just-merge/$2") 9>&-; }
 # attempt TIMES COMMAND... — for GitHub, which can be slow to notice things.
 attempt() {
   local i
   for ((i = 1; ; i++)); do
     if "${@:2}"; then return 0; fi
-    if ((i >= $1)); then return 1; fi
+    if ((i >= $1)) || [[ -n $hurry ]]; then return 1; fi
     sleep 5
   done
 }
@@ -82,6 +94,7 @@ run_in() {
 }
 # just and slot.sh pass the signal on to everything they started.
 interrupted() {
+  trap 'hurry=yes' TERM INT HUP
   if [[ -n $child ]]; then kill "$child" 2>/dev/null || true; wait "$child" || true; fi
   exit "$1"
 }
@@ -94,28 +107,33 @@ clean() {
   for ref in $(git for-each-ref --format='%(refname)' refs/just-merge); do git update-ref -d "$ref" || true; done
 }
 finish() {
-  local code=$? pr reason
+  local code=$? pr
   set +e
-  trap '' TERM INT HUP
+  trap 'hurry=yes' TERM INT HUP
   for pr in $todo; do
-    reason=$ending
-    if ! look "$pr"; then
-      reason="$ending (GitHub doesn't answer: look whether it was merged)"
-    elif [[ $state == MERGED ]]; then
-      reason="merged as ${merged:0:7}, but nobody compared main with what was tested: run just check on origin/main in a new worktree"
+    if look "$pr" && [[ $state == MERGED ]]; then
+      leave_out "$pr" error "merged as ${merged:0:7}, but nobody compared main with what was tested: $recheck"
+    elif [[ $pr == "$asked" ]]; then
+      mark "$pr" error "nobody knows whether it was merged"
+      settle "$pr" "nobody knows whether it was merged: look at https://github.com/$repo/pull/$pr. If it was, $recheck"
+    else
+      leave_out "$pr" error "$ending"
     fi
-    leave_out "$pr" error "$reason"
   done
   clean
-  if [[ -n $untested ]]; then
+  if [[ -n $untested && -z $asked ]]; then
     failed=1
-    say "main now holds$untested without the others it was tested with. Run just check on origin/main in a new worktree, and tell the maintainer if it fails."
+    say "main now holds$untested without the others it was tested with: $recheck, and tell the maintainer if it fails."
   fi
   for pr in "$@"; do echo "#$pr ${outcome[$pr]}"; done
   if ((code == 0)); then code=$failed; fi
   exit "$code"
 }
 
+# post COMMIT STATE DESCRIPTION — sets the commit's required status.
+post() {
+  gh api --silent --method POST "repos/$repo/statuses/$1" -f "state=$2" -f "context=Local check" -f "description=$3"
+}
 # mark PR STATE DESCRIPTION — GitHub refuses descriptions over 140 characters.
 mark() {
   posted[$1]=$2
@@ -131,26 +149,47 @@ leave_out() {
   settle "$1" "$text"
 }
 
-fetch_main() {
-  git fetch --quiet --refmap= origin "+refs/heads/main:refs/just-merge/main" 9>&- && now=$(git rev-parse refs/just-merge/main)
+fetch_main() { fetch refs/heads/main main && now=$(git rev-parse refs/just-merge/main); }
+# Takes main as it is now, and stops if this script isn't the one there: a branch
+# that changes the rules, or lacks a change to them, must not decide what is merged.
+start_from_main() {
+  local script
+  attempt 3 fetch_main || die 1 "can't fetch main"
+  main=$now
+  for script in merge.sh checks.sh slot.sh; do
+    git show "$main:scripts/$script" | cmp -s - "${slot%/*}/$script" ||
+      die 1 "scripts/$script here isn't main's. In the main checkout: git fetch origin && git worktree add --detach worktrees/main origin/main; call it again in that worktree"
+  done
+  copy_from "$main" changed-paths.sh red-first.sh check-pr-title.sh || die 1 "can't read main's scripts"
+}
+# A run that was killed right before a merge leaves a success behind, with which
+# GitHub would merge without this script. Nothing else runs now, so none is valid.
+take_back() {
+  local left sha
+  left=$(gh pr list --repo "$repo" --limit 300 --json headRefOid,statusCheckRollup --jq '
+    .[] | select(any(.statusCheckRollup[]?; .context == "Local check" and .state == "SUCCESS")).headRefOid') || return 1
+  for sha in $left; do
+    attempt 3 post "$sha" error "left by an earlier run; only just merge may merge it" || return 1
+  done
 }
 look() {
-  gh pr view "$1" --repo "$repo" --json state,headRefOid,baseRefName,isDraft,labels,mergeCommit,title,body --jq \
+  local answer
+  state=""  # stays empty without an answer
+  answer=$(gh pr view "$1" --repo "$repo" --json state,headRefOid,baseRefName,isDraft,labels,mergeCommit,title,body --jq \
     '.state, .headRefOid, .baseRefName, .isDraft, "," + ([.labels[].name] | join(",")) + ",",
-     (.mergeCommit.oid // ""), .title, .body' > "$tmp/look" || return 1
+     (.mergeCommit.oid // ""), .title, .body') || return 1
   {
     read -r state; read -r head; read -r base; read -r draft; read -r labels; read -r merged; read -r title
     # The checklist is for the pull request, not for the history.
     body=$(awk '{ sub(/\r$/, "") } /^## Checks[[:space:]]*$/ { exit } { print }')
-  } < "$tmp/look"
+  } <<< "$answer"
 }
 # take PR — the head it has now is the one to test, and the only one to merge.
 take() {
   look "$1" || return 1
   heads[$1]=$head
   if [[ $state != OPEN ]]; then return 0; fi
-  git fetch --quiet --refmap= origin "+refs/pull/$1/head:refs/just-merge/$1" 9>&- &&
-    [[ "$(git rev-parse "refs/just-merge/$1")" == "$head" ]]
+  fetch "refs/pull/$1/head" "$1" && [[ "$(git rev-parse "refs/just-merge/$1")" == "$head" ]]
 }
 # ready PR — whether it could be merged, apart from the check. Otherwise `why`
 # says why not. `others` is "green" or "waiting" for the other checks. The title
@@ -193,15 +232,14 @@ may_merge() {
 
 # squash PR ONTO — makes the commit that GitHub will make, without a checkout.
 squash() {
-  local tree files with=main
+  local tree files
   why="git can't squash it"
   if tree=$(git merge-tree --write-tree --name-only --no-messages "$2" "${heads[$1]}"); then
     steps[$1]=$(git commit-tree "$tree" -p "$2" -m "#$1")
     return
   fi
   files=$(sed 1d <<< "$tree" | paste -sd ' ' -)
-  if git merge-tree --write-tree "$main" "${heads[$1]}" >/dev/null 2>&1; then with="an earlier one"; fi
-  why="conflicts with $with in ${files:-unknown files}"
+  why="conflicts with main or an earlier one in ${files:-unknown files}"
   return 1
 }
 # with_checkout COMMIT CHECK ARGUMENT... — runs one of checks.sh's checks in a new
@@ -218,13 +256,21 @@ with_checkout() {
 landed() {
   look "$1" && [[ $state == MERGED && -n $merged ]] && fetch_main && git merge-base --is-ancestor "$merged" "$now"
 }
+# refused OUTPUT — whether GitHub clearly said no. After a lost connection, a time
+# limit or GitHub's own "Something went wrong", it may have merged all the same.
+refused() {
+  [[ $1 != *"already in progress"* && ($1 == *" is not mergeable: "* || $1 == *"GraphQL: "*"(mergePullRequest)"*) ]]
+}
 # merge PR DESCRIPTION — returns 1 if it was left out, and 2 if main moved.
 merge() {
   local try said=""
   for ((try = 0; ; try++)); do
     if ! may_merge "$1"; then
-      # The merge worked, only its answer got lost.
-      if ((try > 0)) && [[ $state == MERGED ]]; then break; fi
+      # Merged in spite of the refusal, or nobody can see it: look again below.
+      if ((try > 0)) && [[ -z $state || $state == MERGED ]]; then
+        asked=$1
+        break
+      fi
       leave_out "$1" error "$why"
       return 1
     fi
@@ -235,16 +281,20 @@ merge() {
       return 1
     fi
     if ((try == 0)); then mark "$1" success "$2" || die 1 "GitHub doesn't take the result"; fi
+    asked=$1
     if said=$(gh pr merge "$1" --repo "$repo" --squash --match-head-commit "${heads[$1]}" \
       --subject "$title (#$1)" --body "$body" 2>&1); then break; fi
+    if ! refused "$said"; then break; fi
+    asked=""
     # Right after a status or another merge, GitHub may not be ready yet.
     sleep 5
   done
-  attempt 24 landed "$1" || die 1 "GitHub accepted #$1, but main doesn't show it. Look at both before calling again"
+  attempt 24 landed "$1" || die 1 "GitHub doesn't say whether #$1 was merged"
   settle "$1" "merged as ${merged:0:7}"
+  asked=""
   if [[ "$(git rev-parse "${steps[$1]}^{tree}")" != "$(git rev-parse "$merged^{tree}")" ]]; then
     git diff --stat "${steps[$1]}" "$merged"
-    die 1 "STOP: main with #$1 isn't what was tested. Run just check on origin/main in a new worktree and tell the maintainer"
+    die 1 "STOP: main with #$1 isn't what was tested: $recheck and tell the maintainer"
   fi
   main=$merged
 }
@@ -259,9 +309,7 @@ others_than() {
 # Returns early when that changed what has to be tested; the next round does it.
 round() {
   local pr batch="" top status dropped="" with passed from
-  attempt 3 fetch_main || die 1 "can't fetch main"
-  main=$now
-  copy_from "$main" changed-paths.sh red-first.sh check-pr-title.sh || die 1 "can't read main's scripts"
+  start_from_main
   for pr in $todo; do
     if ! ready "$pr"; then
       leave_out "$pr" error "$why"
@@ -343,6 +391,8 @@ merge_all() {
   trap 'interrupted 143' TERM HUP
   trap 'interrupted 130' INT
   repo=$(gh repo view "$(git remote get-url origin)" --json nameWithOwner --jq .nameWithOwner) || die 1 "GitHub doesn't answer"
+  start_from_main
+  attempt 3 take_back || die 1 "can't take back what an earlier run left on GitHub"
   # While the ruleset wants branches up to date, only one can be merged per check,
   # and testing several would leave a main that was never tested.
   strict=$(gh api "repos/$repo/rules/branches/main" --jq 'any(.[]; .type == "required_status_checks" and .parameters.strict_required_status_checks_policy)') ||
