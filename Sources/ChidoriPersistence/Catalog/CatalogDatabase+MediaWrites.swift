@@ -193,6 +193,7 @@ extension CatalogDatabase {
                     quick_hash = ?,
                     other_name = ?,
                     color_label = ?,
+                    rating = ?,
                     \(Self.isPresentAgainSQL),
                     is_provisional = ?
                 WHERE id = ?
@@ -213,6 +214,7 @@ extension CatalogDatabase {
                 Self.quickHash(of: adopted.contentFingerprint),
                 adopted.otherName,
                 adopted.colorLabel?.rawValue,
+                adopted.rating.stored,
                 adopted.isProvisional,
                 adopted.id,
             ]

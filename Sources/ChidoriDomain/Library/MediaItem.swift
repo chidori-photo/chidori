@@ -83,7 +83,7 @@ public struct MediaItem: Hashable, Sendable {
     /// to an item later has to count here too, in the same rule in SQL
     /// (`CatalogDatabase.isAnnotatedSQL`), and in `withAnnotations(of:)` and `takingOver(_:)`.
     public var isAnnotated: Bool {
-        colorLabel != nil || hasKeywords
+        colorLabel != nil || rating != .unrated || hasKeywords
     }
 
     /// Whether the user can give the item keywords. It can still have some if not: a photo
@@ -113,6 +113,7 @@ public struct MediaItem: Hashable, Sendable {
     public func withAnnotations(of other: MediaItem?) -> MediaItem {
         var copy = self
         copy.colorLabel = other?.colorLabel
+        copy.rating = other?.rating ?? .unrated
         copy.hasKeywords = other?.hasKeywords ?? false
         return copy
     }
@@ -157,7 +158,7 @@ public struct MediaItem: Hashable, Sendable {
     ///
     /// Returns nil if the two have different labels or ratings: then both stay as they are.
     public func takingOver(_ newItem: MediaItem) -> MediaItem? {
-        guard canTakeOverLabel(of: newItem) else {
+        guard canTakeOverLabel(of: newItem), canTakeOverRating(of: newItem) else {
             return nil
         }
         // It starts as a copy of this item, not of the new one. So if a later property is
@@ -174,6 +175,7 @@ public struct MediaItem: Hashable, Sendable {
         item.isMissing = false
         item.isProvisional = false
         item.colorLabel = colorLabel ?? newItem.colorLabel
+        item.rating = rating == .unrated ? newItem.rating : rating
         item.hasKeywords = hasKeywords || newItem.hasKeywords
         return item
     }
@@ -182,6 +184,11 @@ public struct MediaItem: Hashable, Sendable {
     /// they never prevent anything.
     private func canTakeOverLabel(of newItem: MediaItem) -> Bool {
         colorLabel == nil || newItem.colorLabel == nil || colorLabel == newItem.colorLabel
+    }
+
+    /// The same for ratings. Rejected and stars contradict each other too.
+    private func canTakeOverRating(of newItem: MediaItem) -> Bool {
+        rating == .unrated || newItem.rating == .unrated || rating == newItem.rating
     }
 
     /// The file name shown in the UI: the last component of the display path.

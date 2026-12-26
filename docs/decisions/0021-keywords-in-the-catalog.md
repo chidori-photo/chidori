@@ -133,7 +133,7 @@ The model isn't the real indexer, so it doesn't replace the tests in section 7.
 
 ### 3. Ratings
 
-Not in this migration. A rating is one column of `media_items`, which a later migration adds within seconds. Preparing it would mean deciding now about its index and its default, for something that comes after the MVP. [#252](https://github.com/chidori-photo/chidori/issues/252) follows the same rule: an item with a rating goes missing with it when its photo is replaced.
+Built since, with rejected photos: [decision 0025](0025-ratings-and-rejected-photos.md). At first it was left out here. A rating is one column of `media_items`, which a later migration adds within seconds. Preparing it would mean deciding now about its index and its default, for something that comes after the MVP. [#252](https://github.com/chidori-photo/chidori/issues/252) follows the same rule: an item with a rating goes missing with it when its photo is replaced.
 
 ### 4. Undo
 

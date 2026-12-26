@@ -194,7 +194,7 @@ Migration `v10_missing_folder_contents` changes no table. Up to catalog 9, somet
 
 ### 8. An item stands for one photo
 
-Decided and built on 2026-12-23 ([#261](https://github.com/chidori-photo/chidori/issues/261)). It holds for color labels and for keywords ([decision 0021](0021-keywords-in-the-catalog.md)).
+Decided and built on 2026-12-23 ([#261](https://github.com/chidori-photo/chidori/issues/261)). It holds for color labels and for keywords ([decision 0021](0021-keywords-in-the-catalog.md)), and since 2026-12-25 for ratings, rejected included ([decision 0025](0025-ratings-and-rejected-photos.md)). Wherever this decision speaks of a label, a rating counts like one.
 
 **Why.** Before, a label stayed in its place when the file there changed, because the file might be the same photo with a corrected date. The item remembered the earlier photo and swapped places with a new item once that photo was found. The maintainer never changes a photo file: everything they add or edit is stored in the catalog. So chidori doesn't have to guess.
 

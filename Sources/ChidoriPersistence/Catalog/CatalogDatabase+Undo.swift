@@ -9,7 +9,7 @@ extension CatalogDatabase {
             return try dbQueue.write { db in
                 switch change {
                 case .colorLabels(let change): try undo(db, change)
-                case .ratings: throw CatalogError.storageFailure
+                case .ratings(let change): try undo(db, change)
                 case .keywords(let change): try undo(db, change)
                 case .rename(let rename): try Self.undo(db, rename)
                 }
@@ -31,6 +31,21 @@ extension CatalogDatabase {
         return UndoneChange(
             change: .colorLabels(ColorLabelChange(photos: answer.restored, matchCount: matches.count)),
             leftOutCount: answer.leftOut.count
+        )
+    }
+
+    private func undo(_ db: Database, _ change: RatingChange) throws -> UndoneChange {
+        let matches = matches.withLock { $0 }
+        let items = try Self.itemsNow(db, change.photos)
+        let answer = UndoRule(items: items, matches: matches).undo(change)
+        try Self.saveRatings(db, answer.restored)
+        return UndoneChange(
+            change: .ratings(RatingChange(
+                photos: answer.restored, matchCount: matches.count,
+                otherCount: answer.restored.count { items[$0.itemID]?.canGetKeywords == false }
+            )),
+            leftOutCount: answer.leftOut.count,
+            leftOutOtherCount: answer.leftOutOtherCount
         )
     }
 
@@ -151,8 +166,9 @@ extension CatalogDatabase {
                 guard let label = Label(rawValue: stored) else { throw CatalogError.invalidStoredData }
                 return label
             }
+            guard let rating = Rating(stored: row[5]) else { throw CatalogError.invalidStoredData }
             items[row[0]] = UndoRule.Item(
-                fileSize: row[1], modifiedAt: row[2], colorLabel: label, rating: .unrated,
+                fileSize: row[1], modifiedAt: row[2], colorLabel: label, rating: rating,
                 canGetKeywords: MediaKind(rawValue: row[4])?.canGetKeywords != false
             )
         }
@@ -161,7 +177,7 @@ extension CatalogDatabase {
 
     /// Goes through the IDs in a JSON array and looks up the item of each.
     static let itemsNowSQL = """
-        SELECT items.id, items.file_size, items.modified_at, items.color_label, items.kind
+        SELECT items.id, items.file_size, items.modified_at, items.color_label, items.kind, items.rating
         FROM json_each(?) AS changed CROSS JOIN media_items AS items ON items.id = changed.value
         """
 }

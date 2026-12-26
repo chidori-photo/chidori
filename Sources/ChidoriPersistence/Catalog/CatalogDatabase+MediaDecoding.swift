@@ -10,14 +10,14 @@ extension CatalogDatabase {
         id, folder_id, kind, display_name, canonical_name,
         capture_date, width, height,
         orientation, duration_ms, codec, file_size, modified_at,
-        date_added, quick_hash, is_missing, is_provisional, color_label, other_name,
+        date_added, quick_hash, is_missing, is_provisional, color_label, rating, other_name,
         \(hasKeywordsSQL) AS has_keywords
         """
 
     /// `MediaItem.isAnnotated` in SQL, the only place that has it. Whatever else the user can
     /// add to an item later has to count in both. The query has to read `media_items` under
     /// its own name, without an alias.
-    static let isAnnotatedSQL = "(color_label IS NOT NULL OR \(hasKeywordsSQL))"
+    static let isAnnotatedSQL = "(color_label IS NOT NULL OR rating <> 0 OR \(hasKeywordsSQL))"
 
     /// `MediaItem.hasKeywords` in SQL. It needs the table's own name too.
     private static let hasKeywordsSQL =
@@ -82,6 +82,9 @@ extension CatalogDatabase {
             colorLabel = decoded
         } else {
             colorLabel = nil
+        }
+        guard let rating = Rating(stored: row["rating"]) else {
+            throw CatalogError.invalidStoredData
         }
 
         let displayPath = folder.path.displayPath + "/" + displayName
@@ -168,7 +171,7 @@ extension CatalogDatabase {
                 isMissing: isMissingRaw == 1,
                 isProvisional: isProvisionalRaw == 1,
                 colorLabel: colorLabel,
-                rating: .unrated,
+                rating: rating,
                 hasKeywords: row["has_keywords"],
                 otherName: row["other_name"]
             )

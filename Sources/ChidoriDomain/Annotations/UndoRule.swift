@@ -66,7 +66,7 @@ public struct UndoRule: Sendable {
 
     /// The same for ratings.
     public func undo(_ change: RatingChange) -> Answer<RatingChange.Photo> {
-        Answer()
+        undo(change, now: \.rating, isFromMatch: matches.broughtRating)
     }
 
     /// `now` is the path to a property. Swift lets it be called like a function of the item.

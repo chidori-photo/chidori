@@ -156,13 +156,14 @@ extension CatalogDatabase {
             by: { $0[0] as Int64 }
         ).mapValues { Set($0.map { $0[1] as Int64 }) }
         let rows = try Row.fetchAll(db, sql: """
-            SELECT id, color_label FROM media_items
+            SELECT id, color_label, rating FROM media_items
             WHERE is_missing = 0 AND id IN (SELECT value FROM json_each(?))
             """, arguments: [Self.json(ids)])
         return Set(rows.compactMap { row in
             let id: Int64 = row[0]
             let label = (row[1] as String?).flatMap(Label.init(rawValue:))
-            return due.isDue(id, having: label, rating: .unrated, keywordIDs: keywordIDs[id] ?? []) ? id : nil
+            let rating = Rating(stored: row[2]) ?? .unrated
+            return due.isDue(id, having: label, rating: rating, keywordIDs: keywordIDs[id] ?? []) ? id : nil
         })
     }
 

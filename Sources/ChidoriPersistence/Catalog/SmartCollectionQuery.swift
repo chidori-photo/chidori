@@ -282,7 +282,7 @@ struct SmartCollectionQuery {
             // `IS` also compares with NULL, which stands for no label.
             return Condition(sql: "(items.color_label IS \(argument(label?.rawValue)))", columns: ["color_label"])
         case .rejected:
-            return Condition(sql: "(0)")
+            return Condition(sql: "(items.rating = \(argument(Rating.rejected.stored)))", columns: ["rating"])
         case .kind(let kind):
             return Condition(sql: "(items.kind = \(argument(kind.rawValue)))", columns: ["kind"])
         case .captured(let range):
