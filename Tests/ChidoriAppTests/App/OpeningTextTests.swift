@@ -16,6 +16,7 @@ private final class SlowStart {
 
     let model: AppModel
     let app: HostedApp
+    private let launched: LaunchedApp
     private let directory: URL
     private let announcements = RecordedAnnouncements()
     private let second = AppTestGate()
@@ -54,6 +55,7 @@ private final class SlowStart {
             return environment
         }
         app = await HostedApp(model)
+        launched = LaunchedApp(model)
         if upgrade != .late { await waitForReport() }
         #expect(opensOnMainThread.value == 0, "the window couldn't be moved")
     }
@@ -69,6 +71,7 @@ private final class SlowStart {
         [second, lateUpgrade, catalog].forEach { $0.open() }
         library.release()
         app.close()
+        launched.quit()
         announcements.stop()
         try? FileManager.default.removeItem(at: directory)
     }

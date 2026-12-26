@@ -11,7 +11,7 @@ extension PreviewFixtures {
 
     /// Creates an in-memory preview model with synthetic folders, items and
     /// preloaded thumbnail states. `hasStarted` is true and scheduled rescans
-    /// are disabled so the app shell's `.task` blocks are no-ops.
+    /// are disabled, as nothing may run in a preview.
     @MainActor
     static func makeModel(
         selection: FolderChoice = .photos,

@@ -158,7 +158,7 @@ extension AppModel {
         }
     }
 
-    /// Makes a backup whenever one is due, while the library window is open. It
+    /// Makes a backup whenever one is due, until its task is canceled. It
     /// waits a moment after launch, so that the first photos appear sooner.
     ///
     /// The checks are frequent because each one is cheap, and because a missed
@@ -169,7 +169,7 @@ extension AppModel {
             do {
                 try await Task.sleep(for: delay)
             } catch {
-                return // The window was closed.
+                return // The task was canceled.
             }
             delay = catalogBackupCheckInterval
             if let backups = environment?.catalogBackups, await backups.isBackupDue() {
@@ -209,8 +209,7 @@ extension AppModel {
             return false
         }
         isBackingUpCatalog = true
-        // A task of its own, so that closing the window doesn't cancel a backup
-        // that has already started.
+        // A task of its own, so that choosing another folder can wait for it.
         let backup = Task {
             let before = await backups.status().newestBackup
             let isBackedUp = await backups.backUp(onlyWhereDue: onlyWhereDue)

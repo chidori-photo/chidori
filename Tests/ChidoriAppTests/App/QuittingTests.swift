@@ -651,9 +651,7 @@ extension WindowTests {
         try browser.labelLate(photos[0], after: gate)
         browser.type("Rome", for: photos[1])
         browser.choose(.red, for: photos[2])
-        app.close()
-        // SwiftUI's own window lets go of its views when it closes.
-        app.window.contentView = nil
+        app.closeForGood()
         await waitUntilMainThreadIsIdle()
 
         var labels: [ChidoriDomain.Label?] = []
