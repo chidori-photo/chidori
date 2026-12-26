@@ -185,8 +185,11 @@ extension CatalogIndexer {
     /// First come those that hold up a label, then those with the size of a missing photo that
     /// one of them may be, or of a new one that waits to be compared with them. The others
     /// follow in the order of the folders.
+    ///
+    /// - Parameter all: All folders, because a missing photo can be in any.
     func fingerprintWhatIsLeft(
         in folders: [Folder],
+        of all: [Folder],
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
@@ -194,7 +197,7 @@ extension CatalogIndexer {
         guard try await readLeftOutTwins(connection: connection, run: run, rescan: &rescan),
               try await fingerprintAnnotatedItems(in: folders, connection: connection, run: run, rescan: &rescan)
         else { return }
-        var sizes = try await missingSizes(run: run)
+        var sizes = try await missingSizes(in: all, run: run)
         var last: Int64 = 0
         while let size = try store.nextFileSizeToMatch(after: last) {
             try await giveWay(run)
@@ -219,12 +222,13 @@ extension CatalogIndexer {
     /// the user has seen in their new folder before. The hashing limit is the same.
     func fingerprintPossibleMoves(
         in folders: [Folder],
+        of all: [Folder],
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws {
         _ = try await fingerprintItems(
-            ofSizes: missingSizes(run: run), in: folders, connection: connection, run: run, rescan: &rescan
+            ofSizes: missingSizes(in: all, run: run), in: folders, connection: connection, run: run, rescan: &rescan
         )
     }
 
@@ -250,10 +254,10 @@ extension CatalogIndexer {
     }
 
     /// The file sizes of the missing photos that a new one may be.
-    private func missingSizes(run: RunToken) async throws -> Set<Int64> {
+    private func missingSizes(in folders: [Folder], run: RunToken) async throws -> Set<Int64> {
         var sizes: Set<Int64> = []
         // Missing folders too, because their photos may have moved.
-        for batch in batches(of: try store.folders().map(\.id), size: Self.folderSearchSize) {
+        for batch in batches(of: folders.map(\.id), size: Self.folderSearchSize) {
             try await giveWay(run)
             sizes.formUnion(try store.missingFileSizesToMatch(inFolders: batch))
         }

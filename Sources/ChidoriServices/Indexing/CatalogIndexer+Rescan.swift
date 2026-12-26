@@ -173,7 +173,9 @@ extension CatalogIndexer {
                 in: known, of: folders, connection: connection, run: run, rescan: &rescan
             )
         } else {
-            try await fingerprintWhatIsLeft(in: known, connection: connection, run: run, rescan: &rescan)
+            try await fingerprintWhatIsLeft(
+                in: known, of: folders, connection: connection, run: run, rescan: &rescan
+            )
         }
         _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
         try checkCanContinue(run)
@@ -239,7 +241,9 @@ extension CatalogIndexer {
         try await bringUpToDate(
             toCheck + returned, connection: connection, policy: .scheduled, run: run, rescan: &rescan
         )
-        try await fingerprintPossibleMoves(in: known, connection: connection, run: run, rescan: &rescan)
+        try await fingerprintPossibleMoves(
+            in: known, of: folders, connection: connection, run: run, rescan: &rescan
+        )
     }
 
     /// Runs only the matching that `rescanScheduledFolders` starts with, so that the
