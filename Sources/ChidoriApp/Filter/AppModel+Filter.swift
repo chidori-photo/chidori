@@ -336,7 +336,8 @@ extension AppModel {
         }
     }
 
-    private func restoreScroll(
+    /// Lets the grid and the filmstrip go to these places at their next update.
+    func restoreScroll(
         _ anchors: [ThumbnailGridViewLayout: BrowserScrollAnchor], because cause: ReturnCause
     ) {
         browserScrollAnchors = anchors

@@ -298,7 +298,7 @@ extension View {
                 Announcement.post(FilterText.announcement(contents))
             }
         }
-        .onChange(of: model.filtering.failed) { _, failed in
+        .onNews(of: model.filtering.failed, in: model) { _, failed in
             if failed != nil, let text = model.filterFailureText {
                 Announcement.post(MessageKind.problem.spoken(text))
             }

@@ -31,7 +31,7 @@ just release
 
 This takes the next number: 0.0.1 the first time, and 0.0.10 after 0.0.9. For a bigger step, such as the MVP, give the number: `just release 0.1.0`.
 
-It runs `just check`, builds and signs the app, asks you to quit chidori if it is open, backs up the catalog, installs the app in Applications, and creates the tag and the GitHub release.
+It runs `just check`, builds and signs the app, asks you to quit chidori if it is open, also without its window, backs up the catalog, installs the app in Applications, and creates the tag and the GitHub release.
 
 - **It stops before "Installed chidori":** nothing has changed. Fix what it names and run it again.
 - **It stops after "Installed chidori":** the new version is installed and only the tag or the GitHub release is missing. Run the same command again from the same commit, even if `main` has moved on.

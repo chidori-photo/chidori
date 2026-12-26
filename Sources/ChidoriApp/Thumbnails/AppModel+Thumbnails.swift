@@ -29,7 +29,7 @@ extension AppModel {
         priority: ThumbnailPriority = .visible,
         owner: UUID? = nil
     ) {
-        guard let environment else {
+        guard let environment, !isWindowClosed else {
             return
         }
         let ownerID = owner ?? Self.defaultThumbnailOwner
@@ -190,6 +190,25 @@ extension AppModel {
     /// Drops all in-memory thumbnail state and cancels pending loads, for
     /// example when the selected folder changes.
     func clearThumbnailState() {
+        releaseThumbnails()
+        selection = MediaSelection()
+        selectionReplacements.removeAll()
+        mediaActionRevision += 1
+        mediaActionError = nil
+        itemLoadFlushTask?.cancel()
+        itemLoadFlushTask = nil
+        queuedItemLoadIDs.removeAll()
+        pendingItemLoads.removeAll()
+        unavailableItemIDs.removeAll()
+        itemLoadGeneration += 1
+        loupe = nil
+        gridScrollRestore = nil
+        filmstripScrollRestore = nil
+        browserScrollAnchors.removeAll()
+    }
+
+    /// Releases the decoded thumbnails and stops loading more.
+    func releaseThumbnails() {
         for task in thumbnailTasks.values {
             task.cancel()
         }
@@ -209,20 +228,6 @@ extension AppModel {
         thumbnailLoadedBytes = 0
         thumbnailStates.removeAll()
         outage.forgetThumbnails()
-        selection = MediaSelection()
-        selectionReplacements.removeAll()
-        mediaActionRevision += 1
-        mediaActionError = nil
-        itemLoadFlushTask?.cancel()
-        itemLoadFlushTask = nil
-        queuedItemLoadIDs.removeAll()
-        pendingItemLoads.removeAll()
-        unavailableItemIDs.removeAll()
-        itemLoadGeneration += 1
-        loupe = nil
-        gridScrollRestore = nil
-        filmstripScrollRestore = nil
-        browserScrollAnchors.removeAll()
     }
 
     /// Makes failed thumbnails retryable after an explicit refresh or remount

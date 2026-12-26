@@ -35,21 +35,23 @@ public struct AppShellView: View {
         // sidebar has 300 points, the photos at least 410 and the panel 240, and there are
         // lines between them.
         .frame(minWidth: Self.smallestWidth, minHeight: 500)
-        .background(WindowOnScreen(smallestWidth: Self.smallestWidth))
-        .onChange(of: model.openingText) { _, text in
+        .background(WindowOnScreen(
+            // Only an earlier chidori can have left it narrower.
+            smallestWidth: model.isWindowClosed ? 0 : Self.smallestWidth))
+        .onNews(of: model.openingText, in: model) { _, text in
             announce(text?.rawValue)
         }
         // Before the errors, so that what was done is said before what wasn't.
-        .onChange(of: model.spokenText) { _, spoken in
+        .onNews(of: model.spokenText, in: model) { _, spoken in
             announce(spoken?.text)
         }
-        .onChange(of: model.rootFolderError) { _, error in
+        .onNews(of: model.rootFolderError, in: model) { _, error in
             announce(error?.spokenMessage)
         }
-        .onChange(of: model.volumeNewsSequence) { _, _ in
+        .onNews(of: model.volumeNewsSequence, in: model) { _, _ in
             announceVolume(model.volumeAvailability.map(LibrarySummaryText.volumeText))
         }
-        .onChange(of: model.indexingErrorSequence) { _, _ in
+        .onNews(of: model.indexingErrorSequence, in: model) { _, _ in
             let error = model.indexingError
             if error == .volumeUnavailable {
                 announceVolume(error?.userMessage)
@@ -57,7 +59,7 @@ public struct AppShellView: View {
                 announce(error?.spokenMessage)
             }
         }
-        .onChange(of: model.isIndexing) { _, isIndexing in
+        .onNews(of: model.isIndexing, in: model) { _, isIndexing in
             announce(LibrarySummaryText.indexingAnnouncement(
                 isIndexing: isIndexing,
                 finished: model.finishedIndexing,
@@ -65,17 +67,17 @@ public struct AppShellView: View {
                 job: model.currentSnapshot?.coverage?.activeJob?.status
             ))
         }
-        .onChange(of: failedFolderCount) { old, new in
+        .onNews(of: failedFolderCount, in: model) { old, new in
             if new > old {
                 announceProblem(LibrarySummaryText.failedFoldersText(count: new))
             }
         }
-        .onChange(of: nameConflictCount) { old, new in
+        .onNews(of: nameConflictCount, in: model) { old, new in
             if new > old {
                 announceProblem(LibrarySummaryText.nameConflictsText(count: new))
             }
         }
-        .onChange(of: model.rescanError) { _, error in
+        .onNews(of: model.rescanError, in: model) { _, error in
             if error == .volumeUnavailable {
                 announceVolume(error?.userMessage)
             } else {
@@ -83,30 +85,30 @@ public struct AppShellView: View {
             }
         }
         .announcesBackups(model: model)
-        .onChange(of: model.folderListingError) { _, error in
+        .onNews(of: model.folderListingError, in: model) { _, error in
             if error?.reason == .volumeUnavailable {
                 announceVolume(error?.userMessage)
             } else {
                 announceProblem(error?.userMessage)
             }
         }
-        .onChange(of: model.browserErrorSequence) { _, _ in
+        .onNews(of: model.browserErrorSequence, in: model) { _, _ in
             announceProblem(model.browserError?.userMessage)
         }
-        .onChange(of: model.sortErrorSequence) { _, _ in
+        .onNews(of: model.sortErrorSequence, in: model) { _, _ in
             announceProblem(model.sortError?.userMessage)
         }
-        .onChange(of: model.orderProgress) { _, progress in
+        .onNews(of: model.orderProgress, in: model) { _, progress in
             // `AppModel` says how it ended.
             announce(progress?.text)
         }
-        .onChange(of: model.labelErrorSequence) { _, _ in
+        .onNews(of: model.labelErrorSequence, in: model) { _, _ in
             announceProblem(model.labelError?.userMessage)
         }
-        .onChange(of: model.undoReportSequence) { _, _ in
+        .onNews(of: model.undoReportSequence, in: model) { _, _ in
             announce(model.undoReport?.spokenText)
         }
-        .onChange(of: model.mediaActionErrorSequence) { _, _ in
+        .onNews(of: model.mediaActionErrorSequence, in: model) { _, _ in
             announceProblem(model.mediaActionMessage)
         }
         .onChange(of: ShownSelection(model: model)) { old, new in
@@ -115,6 +117,8 @@ public struct AppShellView: View {
                 announce(model.selectionAnnouncement, isLast: true)
             }
         }
+        .onAppear { model.windowDidOpen() }
+        .onDisappear { model.windowDidClose() }
     }
 
     /// `onChange` compares one value, so this puts both into one.

@@ -33,11 +33,13 @@ struct Chidori: App {
     var body: some Scene {
         Window(AppBuild.current.windowTitle, id: "library") {
             AppShellView(model: model)
-                // The same goes for this one: after closing the window, a message about a
-                // change that failed would stay unseen.
+                // The same goes for this one: once the window is closed, only macOS could open
+                // it again, and a message about a change that failed would stay unseen.
                 .onAppear { delegate.showWindow = { openWindow(id: "library") } }
         }
         .defaultSize(width: 1_440, height: 900)
+        // Also if it was closed when chidori quit, and macOS opens the settings again.
+        .defaultLaunchBehavior(.presented)
         .commands {
             AboutCommands()
             SelectionCommands(model: model)

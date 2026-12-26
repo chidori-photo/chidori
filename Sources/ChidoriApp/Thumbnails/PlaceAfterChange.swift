@@ -33,13 +33,15 @@ enum ReturnCause: CaseIterable, Sendable {
     case activePhotoHidden
     /// The same, but it hides only the photo that tells where a view is.
     case notedPhotoHidden
+    /// The window is open again.
+    case window
 
     /// Whether the view goes on to the active photo if that isn't in view there. It can be
     /// another one by now.
     var showsActivePhoto: Bool {
         switch self {
         case .loupe, .filter, .activePhotoHidden: true
-        case .newView, .notedPhotoHidden: false
+        case .newView, .notedPhotoHidden, .window: false
         }
     }
 }
