@@ -51,7 +51,8 @@ public actor ChangeChecks {
         case stopped
         /// The NAS went away.
         case lostVolume(any Error)
-        /// It failed in a way that trying again soon wouldn't help.
+        /// It failed in a way that trying again soon wouldn't help. If only ffprobe was
+        /// missing, it got through, and its videos wait for the next check.
         case failed(any Error)
     }
 
@@ -63,7 +64,8 @@ public actor ChangeChecks {
         /// `status` may have changed. That can also come with any other event.
         case statusChanged
         /// Something to show. It can come several times. After a failure, what wasn't
-        /// told yet is left out, because everything has to be read again then.
+        /// told yet is left out, because everything has to be read again then. Only what a
+        /// check without ffprobe found comes right before its end.
         case found(ScheduledRescan.Changes)
         case ended(End)
     }
@@ -193,6 +195,13 @@ public actor ChangeChecks {
                 // It made way or was stopped, which `waitToContinue` tells apart.
                 firstEvent = .statusChanged
                 canRun = await waitToContinue(&rescan)
+            } catch IndexingError.imageDecoderUnavailable {
+                // Everything else is done, so what comes next doesn't depend on ffprobe.
+                recordEnd(of: rescan, isCutShort: rescan.hasReachedLimit)
+                // Told before the end, because a selected photo may have been recognized.
+                await report(.found(rescan.takeChanges()))
+                end = .failed(IndexingError.imageDecoderUnavailable)
+                break parts
             } catch {
                 switch error {
                 case IndexingError.volumeUnavailable, IndexingError.volumeDisconnected:

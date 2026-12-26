@@ -121,15 +121,15 @@ func aKeywordThatChangedNothingSaysSoAndLeavesNothingToUndo(adds: Bool, showsPan
     change()
     await model.newestChange?.value
     let why = adds ? "all of them already have “Rome”" : "none of them has “Rome”"
-    #expect(model.undoReport == UndoReport(text: "Nothing changed, because \(why).", isShown: true, isProblem: false))
-    #expect(model.spokenText?.text == "Nothing changed, because \(why)")
+    #expect(model.undoReport == UndoReport(text: "Nothing changed, because \(why).", isShown: true, kind: .note))
+    #expect(model.spokenText?.text == "Note: Nothing changed, because \(why)")
     #expect(model.keywordNotice == nil)
     #expect(model.undoMenu.undo == "Add Keyword")
     await model.takeBack(.undo).value
     #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Family"]])
     #expect(try model.savedKeywords(of: photos) == (adds ? [["Italy > Rome"], ["Family", "Italy > Rome"]] : [[], ["Family"]]))
     #expect(model.undoReport == UndoReport(
-        text: "Undid “Add Keyword” for 1 photo or video.", isShown: true, isProblem: false))
+        text: "Undid “Add Keyword” for 1 photo or video.", isShown: true, kind: .done))
 }
 
 /// ⌘Z was meant for "Sea", so "Boats" stays.
@@ -158,7 +158,7 @@ func undoRightAfterAKeywordThatIsNotAddedLeavesTheOneBefore(case: String) async 
     model.keywordEntry.text = "Sea"
     model.takeKeywordText()
     await model.takeBack(.undo).value
-    #expect(model.undoReport?.isProblem == true)
+    #expect(model.undoReport?.kind == .problem)
     #expect((model.keywordQuestions != nil) == isAmbiguous)
     #expect(try model.savedKeywords(ofItem: ids[1]).contains("Boats"))
     // Now there is nothing in between.

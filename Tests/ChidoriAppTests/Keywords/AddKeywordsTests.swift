@@ -49,7 +49,7 @@ private extension LargeFolder {
     #expect(model.keywordEntry.text == "")
     #expect(model.spokenText?.text == "Added “Rome” to 2 photos and videos")
     await model.addKeywords("Rome")
-    #expect(model.spokenText?.text == "Nothing changed, because all of them already have “Rome”")
+    #expect(model.spokenText?.text == "Note: Nothing changed, because all of them already have “Rome”")
 }
 
 @MainActor
@@ -60,7 +60,7 @@ private extension LargeFolder {
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats", "Family", "Italy > Pisa"]])
     #expect(model.spokenText?.text == "Added 3 keywords to 1 photo or video")
     await model.addKeywords("Pisa, Boats; family")
-    #expect(model.spokenText?.text == "Nothing changed, because it already has all 3 keywords")
+    #expect(model.spokenText?.text == "Note: Nothing changed, because it already has all 3 keywords")
 }
 
 @MainActor
@@ -740,7 +740,7 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     await model.addKeywords("Boats")
     try await folder.confirm()
     #expect(model.keywordError == .notAdded(["Boats"], .itemsMoved))
-    #expect(model.spokenText?.text == model.keywordError?.userMessage)
+    #expect(model.spokenText?.text == (model.keywordError?.userMessage).map { "Problem: \($0)" })
     #expect(try folder.counts().isEmpty)
     #expect(try folder.environment.photoKeywords.all().keywords.isEmpty)
     #expect(model.keywordEntry.text == "Boats", "I can try again")

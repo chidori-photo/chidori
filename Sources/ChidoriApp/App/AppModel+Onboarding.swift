@@ -6,6 +6,9 @@ import ChidoriServices
 /// Startup and root-folder onboarding actions for `AppModel`.
 extension AppModel {
     /// Starts the one-time catalog open; later calls are no-ops.
+    ///
+    /// The window is ready before this returns. If its folder is there by then, this also
+    /// waits until that has been checked for changes. Otherwise, the check comes later.
     func start() async {
         guard !hasStarted else {
             return
@@ -50,6 +53,7 @@ extension AppModel {
                 savedState: validSaved, savedFolder: savedFolder, selectionGeneration: selectionAtStart)
             await finishLaunch(using: environment)
             phase = .ready(environment)
+            await launchCheck?.value
         } catch let error as AppStartupError {
             phase = .failed(error)
         } catch {
@@ -68,6 +72,8 @@ extension AppModel {
     /// If the library or the folder couldn't be read, that may only be temporary. Then the
     /// place stays saved, and this waits until a folder opens: that one after all, or
     /// another one that the user chose.
+    ///
+    /// The folder is then checked for changes, unless the user opened one, which does that.
     func finishLaunch(using environment: AppEnvironment) async {
         guard let launch = unfinishedLaunch else {
             return
@@ -116,6 +122,13 @@ extension AppModel {
         if openedAnotherFolder {
             // That one is the place to return to now.
             recordBrowserStateChange()
+        }
+        if selectionGeneration == launch.selectionGeneration, checkedSelectionGeneration != selectionGeneration {
+            // A task of its own: a check of all folders may be waiting for this library
+            // load, and closing the window must not cancel a rescan, which would mark the
+            // folder stale.
+            checkedSelectionGeneration = selectionGeneration
+            launchCheck = Task { await checkFolderShownAtLaunch(using: environment) }
         }
     }
 

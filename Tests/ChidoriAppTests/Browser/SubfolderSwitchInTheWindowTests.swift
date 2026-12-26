@@ -167,8 +167,11 @@ extension WindowTests {
         browser.catalog.release()
         await turning.value
         #expect(await announcements.said(in: app) == ["Showing photos in subfolders"])
+        // This one isn't slow, however busy the Mac is.
+        model.orderProgressDelay = .seconds(3_600)
         await model.setShowsSubfolders(false)
         #expect(await announcements.said(in: app) == ["No longer showing photos in subfolders"])
+        model.orderProgressDelay = .milliseconds(1)
         let shuffling = try await browser.startHeld {
             await $0.applyShuffleSettings(ShuffleSettingsChange(
                 settings: ShuffleSettings(configuration: .hierarchical()), seed: .kept))

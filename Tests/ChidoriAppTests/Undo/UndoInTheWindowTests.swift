@@ -163,6 +163,7 @@ func undoCallsUnsupportedFilesFiles(count: Int64, others: Int, leftOut: Int, lef
     #expect(try browser.savedLabels(ids) == [.red, nil])
     #expect(model.labelError == .failed)
     #expect(model.undoReport?.text == "Nothing was undone, because the change before failed.")
+    #expect(model.undoReport?.kind == .problem)
     #expect(model.undoReport?.isShown == true)
     // From now on it is about the red label again.
     await model.takeBack(.undo).value
@@ -192,14 +193,14 @@ func aLabelThatChangedNothingSaysSoAndLeavesNothingToUndo(count: Int) async thro
     await model.setSelectedItemLabel(.red)
     let same = one ? "it already has a red label" : "all of them already have a red label"
     #expect(model.undoReport == UndoReport(
-        text: "Nothing changed, because \(same).", isShown: true, isProblem: false))
-    #expect(model.spokenText?.text == "Nothing changed, because \(same)")
+        text: "Nothing changed, because \(same).", isShown: true, kind: .note))
+    #expect(model.spokenText?.text == "Note: Nothing changed, because \(same)")
     #expect(model.undoMenu == UndoMenu(undo: "Set Blue Label", redo: nil))
 
     await model.takeBack(.undo).value
     #expect(try browser.savedLabels(all) == [.red, one ? nil : .red, nil])
     #expect(model.undoReport == UndoReport(
-        text: "Undid “Set Blue Label” for 1 photo or video.", isShown: true, isProblem: false))
+        text: "Undid “Set Blue Label” for 1 photo or video.", isShown: true, kind: .done))
     await model.takeBack(.undo).value
     #expect(try browser.savedLabels(all) == [nil, nil, nil])
     #expect(model.undoReport?.isShown == false, "that was the last change by then")
@@ -227,7 +228,7 @@ func aLabelThatChangedNothingSaysSoAndLeavesNothingToUndo(count: Int) async thro
         #expect(try browser.savedLabels([id]) == [.red])
         #expect(model.undoReport == UndoReport(
             text: "Nothing was undone, because the change before didn't change anything.",
-            isShown: true, isProblem: true))
+            isShown: true, kind: .note))
     }
     // Now I could read it.
     await model.takeBack(.undo).value
@@ -259,6 +260,7 @@ func aLabelThatChangedNothingSaysSoAndLeavesNothingToUndo(count: Int) async thro
     }
     #expect(try browser.savedLabels(ids) == [.red, .blue])
     #expect(model.undoReport?.text == "Nothing was undone, because the change before didn't change anything.")
+    #expect(model.undoReport?.kind == .note)
     #expect(model.undoReport?.isShown == true)
     // From now on it is about the newest one again.
     await model.takeBack(.undo).value
@@ -277,7 +279,7 @@ func aLaterLabelOrItsErrorEndsTheMessagesBeforeIt(later: String) async throws {
     await model.setSelectedItemLabel(.red)
     await model.setSelectedItemLabel(.red)
     try #require(model.undoReport != nil)
-    model.keywordNotice = "Added “Rome” to 1 photo or video."
+    model.keywordNotice = KeywordNotice(kind: .done, text: "Added “Rome” to 1 photo or video.")
     switch later {
     case "a folder's label": await model.setFolderLabel(.red, for: [browser.other.id])
     case "a folder that is gone": await model.setFolderLabel(.red, for: [999_999])
@@ -332,7 +334,7 @@ func theNextChangeEndsTheMessageAboutAnUndo(fails: Bool) async throws {
     #expect(model.undoReport == nil)
     await model.takeBack(.undo).value
     #expect(model.undoReport?.isShown == true)
-    #expect(model.undoReport?.isProblem == false)
+    #expect(model.undoReport?.kind == .done)
     #expect(model.undoReportSequence == said + 2)
     #expect(browser.shown.allSatisfy { !ids.contains($0) })
 
@@ -403,7 +405,7 @@ func theNextChangeEndsTheMessageAboutAnUndo(fails: Bool) async throws {
     #expect(try browser.savedLabels(ids) == [nil, .red])
     #expect(model.undoReport == UndoReport(
         text: "Undid “Remove Label” for 1 photo or video. 1 photo or video was left out, because its file, label or keywords have changed since.",
-        isShown: true, isProblem: true))
+        isShown: true, kind: .problem))
 
     // Nothing is left that this could take back.
     try browser.save(3, as: browser.item(ids[0]).displayName, in: browser.trip)
@@ -428,7 +430,7 @@ func theNextChangeEndsTheMessageAboutAnUndo(fails: Bool) async throws {
     try browser.setLabelsFail(true)
     await model.takeBack(.undo).value
     #expect(model.undoReport == UndoReport(
-        text: "Couldn't undo “Set Red Label”. Try again.", isShown: true, isProblem: true))
+        text: "Couldn't undo “Set Red Label”. Try again.", isShown: true, kind: .problem))
     #expect(browser.shownLabels([id]) == [.red])
     #expect(model.undoMenu.undo == "Set Red Label")
     try browser.setLabelsFail(false)

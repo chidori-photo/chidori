@@ -97,7 +97,9 @@ extension AppModel {
         browserError = nil
         // At launch, this may be the first folder that could be read.
         await finishLaunch(using: environment)
-        if let folder = folderContents?.folder, folder.indexState == .indexed {
+        if checkedSelectionGeneration != selectionGeneration,
+           let folder = folderContents?.folder, folder.indexState == .indexed {
+            checkedSelectionGeneration = selectionGeneration
             await rescanFolderOnOpen(folder.id, using: environment)
         }
         recordBrowserStateChange()
