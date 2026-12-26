@@ -543,7 +543,8 @@ extension WindowTests {
 
     /// In a folder, its place tells that the item stands for another photo. Here only what was
     /// read when it was selected does.
-    @Test func noneIsLabeledIfOneStandsForAnotherPhoto() async throws {
+    @Test(arguments: [false, true])
+    func noneIsLabeledIfOneStandsForAnotherPhoto(isLoadedLater: Bool) async throws {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
         let model = browser.model
@@ -560,9 +561,15 @@ extension WindowTests {
         try browser.save(2, as: name, in: folder)
         try browser.prepareMatch(of: replaced, showing: 2).match()
         try #require(model.folderContents?.loadedItems[replaced] == nil)
+        if isLoadedLater {
+            model.loadItemsIfNeeded(ids: [replaced])
+            await waitUntil { model.folderContents?.loadedItems[replaced]?.fileSize == 2 }
+            try #require(model.selection.contains(replaced))
+        }
 
         await model.setSelectedItemLabel(.green)
         #expect(model.labelError == .itemsMoved)
+        #expect(model.selection.itemIDs == Set(shown).subtracting([replaced]))
         #expect(try shown.allSatisfy { try browser.item($0).colorLabel == nil })
         #expect(browser.shown == shown)
     }

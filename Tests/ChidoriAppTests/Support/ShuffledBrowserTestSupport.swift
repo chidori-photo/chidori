@@ -389,14 +389,18 @@ extension ShuffledBrowser {
             isProvisional: isProvisional)])
     }
 
-    /// Marks an item missing and saves its photo `number` as a new one in Day. Returns
-    /// the new item, and what a check does once it recognizes the photo.
-    func prepareMatch(of itemID: Int64, showing number: Int64) throws -> (new: Int64, match: @Sendable () -> Void) {
+    /// Marks an item missing and saves its photo `number` as a new one in another folder, or else
+    /// in Day under the same name. Returns the new item, and what a check does once it recognizes
+    /// the photo.
+    func prepareMatch(
+        of itemID: Int64, showing number: Int64, as newName: String? = nil, in folder: Folder? = nil
+    ) throws -> (new: Int64, match: @Sendable () -> Void) {
         let old = try item(itemID)
+        let (name, folder) = (newName ?? old.displayName, folder ?? day)
         let writer = try writer
         try writer.markMediaItemsMissing(ids: [itemID])
-        try save(number, as: old.displayName, in: day, isProvisional: true)
-        let found = try #require(try ids(in: day).map { try item($0) }.first { $0.displayName == old.displayName })
+        try save(number, as: name, in: folder, isProvisional: true)
+        let found = try #require(try ids(in: folder).map { try item($0) }.first { $0.displayName == name })
         let adoption = RenameMoveAdoption(
             item: try MediaItem(
                 id: old.id, volumeID: old.volumeID, folderID: found.folderID, kind: found.kind,

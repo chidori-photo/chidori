@@ -122,6 +122,41 @@ func aReplacedPhotoThatIHaveSeenLeavesTheOthersSelected(isActive: Bool) async th
     #expect(try browser.labels().values.allSatisfy { $0 == nil })
 }
 
+/// The window forgets what it had loaded of an item once that has left the folder.
+@MainActor
+@Test(arguments: [true, false])
+func anItemThatIsBackWithAnotherPhotoGetsNoLabel(wasLoaded: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    let active = browser.shown[0]
+    let item = try #require(try browser.ids(in: browser.trip).last)
+    func load(_ isThere: @escaping (MediaItem?) -> Bool) async {
+        model.loadItemsIfNeeded(ids: [item])
+        await waitUntil { isThere(model.folderContents?.loadedItems[item]) }
+    }
+    if wasLoaded { await load { $0 != nil } }
+    model.selectItem(active)
+    model.toggleItem(item)
+    _ = await model.photosToKeyword.items()
+    try #require((model.folderContents?.loadedItems[item] != nil) == wasLoaded)
+    try browser.save(2, as: browser.item(item).displayName, in: browser.trip)
+    if !wasLoaded {
+        try browser.prepareMatch(of: item, showing: 2).match()
+        await load { $0?.fileSize == 2 }
+    }
+    // Reads what is loaded again, as after a check.
+    model.folderContents?.loadedItems.markAllOutdated()
+    try browser.prepareMatch(of: item, showing: 2, in: browser.other).match()
+    await load { $0 == nil }
+    try browser.prepareMatch(of: item, showing: 2, as: "back.jpg", in: browser.trip).match()
+
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == .itemsMoved)
+    #expect(model.selection.itemIDs == [active])
+    #expect(try browser.item(item).colorLabel == nil)
+}
+
 /// The active photo is loaded, and one that I saw was replaced meanwhile.
 @MainActor
 @Test func oneChangedPhotoRefusesTheLabelForAll() async throws {
