@@ -69,8 +69,10 @@ extension AppModel {
         for _ in 0..<300 { await Task.yield() }
     }
 
-    func filter(keywords: Set<Int64> = [], labels: Set<ChidoriDomain.Label?> = []) async {
-        setFilter(MediaFilter(keywordIDs: keywords, labels: labels))
+    func filter(
+        keywords: Set<Int64> = [], labels: Set<ChidoriDomain.Label?> = [], rating: RatingFilter? = nil
+    ) async {
+        setFilter(MediaFilter(keywordIDs: keywords, labels: labels, rating: rating))
         await waitForFilter()
     }
 }

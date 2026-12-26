@@ -35,6 +35,29 @@ Feature: Filter the open folder
         | red and no label | the red one and the one without    |
 
     @services
+    Scenario Outline: Filtering by rating
+      Given a rejected photo, an unrated one, and photos with one, three and five stars
+      When I filter by <rating>
+      Then I see <photos>
+
+      Examples:
+        | rating          | photos                            |
+        | 1 star or more  | the three with stars              |
+        | 3 stars or more | those with three and five stars   |
+        | 5 stars         | only the one with five            |
+        | no rating       | only the unrated one              |
+        | rejected        | only the rejected one             |
+        | not rejected    | all but the rejected one          |
+
+    @services
+    Scenario: Rating, keywords and labels together
+      Given a red photo with three stars, and a rejected red one with the keyword Rome
+      When I filter by red and 1 star or more
+      Then I see only the first one
+      When I filter by Rome and rejected
+      Then I see only the second one
+
+    @services
     Scenario: Keywords and labels together
       Given photos with the keyword Rome, one of them red and one green
       When I filter by Italy, red and blue

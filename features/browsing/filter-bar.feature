@@ -95,6 +95,29 @@ Feature: Filter the photos in the window
       Given no folder is open
       Then neither the menu nor the bar lets me choose a color label
 
+    @ui
+    Scenario Outline: Ratings in the bar and in the View menu
+      Given <view> is shown, and the filter bar too
+      Then Rating in the bar and Filter by Rating in the menu have the same choices: any rating,
+        one to five stars or more, no rating, rejected and not rejected
+      When I choose one
+      Then I see only the photos that fit it, and it has the check mark in place of the one before
+      And the bar shows it with a frame, in words or with a symbol, and VoiceOver says it
+      And nothing else in the bar moves
+      When I press Clear Filter
+      Then any rating is chosen again
+
+      Examples:
+        | view          |
+        | the grid      |
+        | a large photo |
+
+    @ui
+    Scenario: A rating from the menu while the bar is hidden
+      Given the filter bar is hidden
+      When I choose "3 stars or more" in Filter by Rating
+      Then I read that I filter by 3 stars or more, and the bar stays hidden
+
   Rule: An active filter is always visible
 
     @ui
@@ -202,6 +225,32 @@ Feature: Filter the photos in the window
         | view          |
         | the grid      |
         | a large photo |
+
+    @ui
+    Scenario Outline: Rating one photo after another
+      Given I filter by "no rating", and <view> is shown
+      When I press X, with or without Shift
+      Then the photo disappears, and the next one is active, and none is skipped
+      When I undo that
+      Then the photo is back in its place
+
+      Examples:
+        | view          |
+        | the grid      |
+        | a large photo |
+
+    @ui
+    Scenario: Rejected photos until I filter
+      Given I rejected a photo
+      Then it stays where it is
+      When I filter by "not rejected"
+      Then it is gone, and it comes back once I clear the filter
+
+    @ui
+    Scenario: Rating very quickly
+      Given I filter by "no rating", and the photo I just rejected is still in view
+      When I press 3
+      Then no photo gets it, and I read that the change before wasn't finished
 
     @ui
     Scenario: The grid doesn't jump

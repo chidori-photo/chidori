@@ -47,6 +47,11 @@ enum FilterText {
         }
     }
 
+    /// What the filter can ask of a rating. Nothing yet.
+    static let ratings: [RatingFilter] = []
+
+    static func rating(_ rating: RatingFilter) -> String { "" }
+
     /// Everything that is chosen, in words. A photo needs all the keywords, but only one of
     /// the labels.
     static func summary(_ filter: MediaFilter, in keywords: KeywordTree?) -> String {

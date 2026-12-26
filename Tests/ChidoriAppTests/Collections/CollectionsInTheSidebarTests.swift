@@ -155,6 +155,22 @@ private func choose(_ title: String, in items: some View) {
     #expect(filter.rules.root == .all([.folder(folder.id, includesSubfolders: true), .any([.label(nil)])]))
 }
 
+/// A smart collection without the rating would show photos that the filter hid.
+@MainActor
+@Test func theSavedFilterKeepsTheRating() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.seed(["beach.jpg": .rejected, "forest.jpg": .stars(.four), "harbor.jpg": .stars(.two)])
+    await model.filter(rating: .atLeast(.three))
+    model.askToSaveFilter()
+    let text = try #require(model.collections.filterToSave).text
+    #expect(text == "The photos in “Photos” that fit the filter: 3 stars or more.")
+    try await model.saveFilter(as: "Best")
+    let catalog = try #require(model.environment?.catalogStore as? any SmartCollectionCatalog)
+    let saved = try #require(catalog.smartCollections().first { $0.name?.text == "Best" })
+    let ids = try await catalog.itemIDs(inSmartCollection: saved.id)
+    #expect(ids == [try model.itemID("forest.jpg")])
+}
+
 /// Also nothing else than the filter that was on when the user asked is saved.
 @MainActor
 @Test func onlyAFilterCanBeSaved() async throws {
