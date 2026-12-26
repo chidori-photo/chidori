@@ -52,12 +52,7 @@ extension CatalogDatabase {
                     nameConflicts: Self.fetchNameConflicts(db),
                     hasMissingFolders: Self.hasMissingFolders(db),
                     chosenFolderCounts: Self.countFolders(db, where: Self.isChosenAndPresent),
-                    hasFoldersToChoose: Bool.fetchOne(db, sql: Self.hasFoldersToChooseSQL) ?? false,
-                    rootHasItems: Bool.fetchOne(
-                        db,
-                        sql: "SELECT EXISTS (SELECT 1 FROM media_items WHERE folder_id = ? AND is_missing = 0)",
-                        arguments: [root.id]
-                    ) ?? false
+                    hasFoldersToChoose: Bool.fetchOne(db, sql: Self.hasFoldersToChooseSQL) ?? false
                 )
             }
         } catch let error as CatalogError {

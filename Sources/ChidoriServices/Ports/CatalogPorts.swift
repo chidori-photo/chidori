@@ -138,8 +138,7 @@ public extension CatalogStore {
             nameConflicts: nameConflicts(),
             hasMissingFolders: hasMissingFolders(),
             chosenFolderCounts: chosenFolderIndexStateCounts(),
-            hasFoldersToChoose: folders.contains(where: \.isLeftToChoose),
-            rootHasItems: mediaItems(inFolder: root.id).contains { !$0.isMissing }
+            hasFoldersToChoose: folders.contains(where: \.isLeftToChoose)
         )
     }
 

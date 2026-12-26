@@ -4,12 +4,13 @@
 /// The user indexes the library in groups of folders and can't choose the root folder itself
 /// (decision 0015). So that one never counts as a folder to choose.
 public enum LeftToIndex: Hashable, Sendable {
-    /// The whole library is indexed.
+    /// The whole library is indexed, also the root folder itself.
     case nothing
     /// There are folders that the user can choose, or may be: nobody has looked yet which ones
     /// are in the root folder.
     case folders
-    /// Only what is directly in the root folder, which has this name.
+    /// Only the root folder itself, which has this name. It was never completely indexed, so
+    /// nobody knows whether photos are directly in it.
     case onlyDirectlyInRoot(name: String)
     /// Only folders that couldn't be read or that may have changed. Choosing them again
     /// doesn't help.
@@ -17,27 +18,17 @@ public enum LeftToIndex: Hashable, Sendable {
 
     /// - Parameters:
     ///   - hasFoldersToChoose: Whether any folder `isLeftToChoose`.
-    ///   - rootHasItems: Whether the catalog has anything that isn't missing directly in the root
-    ///     folder.
-    ///   - indexedCount: How many folders are indexed.
-    ///   - unindexedCount: How many aren't, without missing ones. Both can include the root
-    ///     folder.
-    init(
-        root: Folder, hasFoldersToChoose: Bool, rootHasItems: Bool, indexedCount: Int, unindexedCount: Int
-    ) {
-        let isRootIndexed = root.indexState == .indexed
-        guard !hasFoldersToChoose, isRootIndexed || root.subfoldersKnown else {
+    ///   - unindexedCount: How many folders aren't indexed, with the root folder and without
+    ///     missing ones.
+    init(root: Folder, hasFoldersToChoose: Bool, unindexedCount: Int) {
+        if hasFoldersToChoose || root.indexState != .indexed && !root.subfoldersKnown {
             self = .folders
-            return
-        }
-        guard indexedCount > 0, unindexedCount == (isRootIndexed ? 0 : 1), root.failure == nil else {
-            self = .onlyProblems
-            return
-        }
-        if isRootIndexed || !rootHasItems {
+        } else if unindexedCount == 0 {
             self = .nothing
+        } else if unindexedCount == 1, root.wasNeverFinished, root.failure == nil {
+            self = .onlyDirectlyInRoot(name: root.displayName)
         } else {
-            self = root.wasNeverFinished ? .onlyDirectlyInRoot(name: root.displayName) : .onlyProblems
+            self = .onlyProblems
         }
     }
 }

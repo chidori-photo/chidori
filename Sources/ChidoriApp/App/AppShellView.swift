@@ -281,17 +281,7 @@ enum LibrarySummaryText {
     }
 
     static func coverageDetails(_ coverage: IndexCoverage) -> String {
-        // The root folder may not be indexed because there is nothing directly in it. That
-        // must not look as if something was left.
-        let isDone = coverage.left == .nothing
-        func text(_ name: String, _ count: Int) -> String { "\(name) \(isDone ? 0 : count)" }
-        return [
-            "Indexed \(coverage.indexedFolderCount)",
-            text("Indexing or waiting", coverage.indexingFolderCount),
-            text("Stale", coverage.staleFolderCount),
-            text("Not indexed", coverage.notIndexedFolderCount),
-            text("Remaining", coverage.remainingFolderCount),
-        ].joined(separator: " · ")
+        "Indexed \(coverage.indexedFolderCount) · Indexing or waiting \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
     }
 
     /// A resumed job counts only what an earlier run left.
@@ -326,7 +316,7 @@ enum LibrarySummaryText {
         }
         return switch indexed.left {
         case .folders: "\(text) Other folders aren't indexed yet."
-        case .onlyDirectlyInRoot(let name): "\(text) Only the photos directly in “\(name)” aren't indexed yet."
+        case .onlyDirectlyInRoot(let name): "\(text) Photos directly in “\(name)”, if there are any, aren't indexed yet."
         case .nothing, .onlyProblems: text
         }
     }

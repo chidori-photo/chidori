@@ -85,7 +85,7 @@ public struct IndexCoverage: Equatable, Sendable {
     }
 
     /// The same with the counts as a catalog groups them, where a state without
-    /// folders is left out. `hasFoldersToChoose` and `rootHasItems` are for `LeftToIndex`.
+    /// folders is left out. `hasFoldersToChoose` is for `LeftToIndex`.
     public init(
         root: Folder,
         folderCounts: [IndexState: Int],
@@ -94,13 +94,11 @@ public struct IndexCoverage: Equatable, Sendable {
         nameConflicts: [NameConflict],
         hasMissingFolders: Bool,
         chosenFolderCounts: [IndexState: Int],
-        hasFoldersToChoose: Bool,
-        rootHasItems: Bool
+        hasFoldersToChoose: Bool
     ) throws {
-        let indexedCount = folderCounts[.indexed] ?? 0
         try self.init(
             rootID: root.id,
-            indexedFolderCount: indexedCount,
+            indexedFolderCount: folderCounts[.indexed] ?? 0,
             indexingFolderCount: folderCounts[.indexing] ?? 0,
             staleFolderCount: folderCounts[.stale] ?? 0,
             notIndexedFolderCount: folderCounts[.notIndexed] ?? 0,
@@ -110,8 +108,7 @@ public struct IndexCoverage: Equatable, Sendable {
             hasMissingFolders: hasMissingFolders,
             chosenFolderCounts: chosenFolderCounts,
             left: LeftToIndex(
-                root: root, hasFoldersToChoose: hasFoldersToChoose, rootHasItems: rootHasItems,
-                indexedCount: indexedCount,
+                root: root, hasFoldersToChoose: hasFoldersToChoose,
                 // The largest numbers can't be added up. They are refused anyway.
                 unindexedCount: folderCounts.reduce(0) { $1.key == .indexed ? $0 : $0 &+ $1.value })
         )
