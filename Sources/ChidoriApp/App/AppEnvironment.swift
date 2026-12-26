@@ -189,7 +189,7 @@ struct AppEnvironment: Sendable {
 
         let database: CatalogDatabase
         do {
-            database = try CatalogDatabase(path: databaseURL.path, clock: clock)
+            database = try CatalogDatabase(path: databaseURL.path, clock: clock, willUpgrade: willUpgradeCatalog)
         } catch CatalogError.unknownMigrations {
             throw AppStartupError.catalogHasUnknownChanges
         } catch {
@@ -349,7 +349,8 @@ struct AppEnvironment: Sendable {
             shuffleSettingsStore: shuffleSettingsStore,
             backsUpCatalog: build.backsUpCatalog,
             catalogBackupSettings: catalogBackupSettings,
-            fileManager: fileManager
+            fileManager: fileManager,
+            willUpgradeCatalog: willUpgradeCatalog
         )
     }
 }

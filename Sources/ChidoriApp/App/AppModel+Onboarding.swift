@@ -11,12 +11,15 @@ extension AppModel {
             return
         }
         hasStarted = true
-        let opener = openEnvironment
-        Task { await pauseBeforeOpeningText() }
+        Task {
+            await pauseBeforeOpeningText()
+            // By now the window can show the library, or why it couldn't be opened.
+            if case .opening = phase {
+                openingText = isUpgradingCatalog ? .updatingCatalog : .openingLibrary
+            }
+        }
         do {
-            let environment = try await Task.detached(priority: .userInitiated) {
-                try opener {}
-            }.value
+            let environment = try await openCatalog()
             hadBackupPlaceAtLaunch = await environment.catalogBackups?.status().hasPlace ?? false
             // The thumbnail service starts with the limit that was saved when it
             // was created. Apply one chosen in Settings since then. Until
@@ -56,6 +59,27 @@ extension AppModel {
         } catch {
             phase = .failed(.unexpected)
         }
+    }
+
+    /// Opens the catalog on another thread, so that the window reacts meanwhile.
+    private func openCatalog() async throws -> AppEnvironment {
+        let opener = openEnvironment
+        // Brings the news from that thread to this one. The loop ends with `finish`, so no
+        // news can come after the catalog is open.
+        let (upgrades, news) = AsyncStream.makeStream(of: Void.self)
+        let opening = Task.detached(priority: .userInitiated) {
+            defer { news.finish() }
+            return try opener { news.yield() }
+        }
+        for await _ in upgrades {
+            isUpgradingCatalog = true
+            // It stays after the upgrade, because a text that changes back looks restless.
+            if openingText != nil {
+                openingText = .updatingCatalog
+            }
+        }
+        isUpgradingCatalog = false
+        return try await opening.value
     }
 
     /// Goes back to the place from the last session, once its folder is there.

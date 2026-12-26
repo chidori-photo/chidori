@@ -28,6 +28,7 @@ public final class AppModel {
     var phase: Phase = .opening
     /// What the window says while chidori opens, or nil in the first second.
     var openingText: OpeningText?
+    @ObservationIgnored var isUpgradingCatalog = false
     var libraryState: LibraryState = .loading
     var isAddingRootFolder = false
     var rootFolderError: RootFolderActionError?

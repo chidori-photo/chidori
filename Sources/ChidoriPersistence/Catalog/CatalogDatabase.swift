@@ -59,6 +59,11 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         try dbQueue.writeWithoutTransaction { db in
             try db.execute(sql: "PRAGMA synchronous = FULL")
         }
+        // A new catalog has no migration yet, and one that is up to date has the last one.
+        let newest = try dbQueue.read(Self.migrator.completedMigrations).last
+        if let newest, newest != Self.migrator.migrations.last {
+            willUpgrade()
+        }
         try Self.migrator.migrate(dbQueue)
     }
 

@@ -942,9 +942,9 @@ extension WindowTests {
 
     /// `LoupeZoomMotionTests` changes the setting too, one test after the other.
     @Test func progressFadesInUnlessMotionIsReduced() {
-        let isReduced = Motion.isReduced
-        defer { Motion.isReduced = isReduced }
-        Motion.isReduced = { false }
+        let before = (Motion.timeScale, Motion.isReduced)
+        defer { (Motion.timeScale, Motion.isReduced) = before }
+        (Motion.timeScale, Motion.isReduced) = ((1, 1), { false })
         #expect(Motion.fadeIn != nil)
         Motion.isReduced = { true }
         #expect(Motion.fadeIn == nil)
