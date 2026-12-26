@@ -1014,8 +1014,8 @@ extension WindowTests {
             app.model.sortError = .notChanged(.sorting)
             await waitUntil { app.messageArea != nil }
             app.model.sortError = nil
-            await app.settle()
-            #expect(app.messageArea == nil)
+            // Not `settle`, because the filter row is still on its way.
+            await waitUntil { app.messageArea == nil }
         }
         try await withStoppedMotion(.going, isReduced: isReduced) { () async throws in
             app.model.sortError = .notChanged(.sorting)

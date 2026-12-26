@@ -28,7 +28,9 @@ private extension HostedApp {
         return app
     }
 
-    func show(_ numbers: ClosedRange<Int>) async throws { try await showPhotos(numbers: numbers, id: itemID) }
+    func show(_ numbers: ClosedRange<Int>, settles: Bool = true) async throws {
+        try await showPhotos(numbers: numbers, id: itemID, settles: settles)
+    }
 
     var itemIDs: [Int64] { model.folderContents?.snapshot.itemIDs ?? [] }
 
@@ -859,8 +861,9 @@ extension WindowTests {
         defer { (Motion.timeScale, Motion.isReduced) = before }
         // It would take half an hour, so it stops where it begins.
         (Motion.timeScale, Motion.isReduced) = ((10_000, 0), { isReduced })
-        try await app.show(4_800...5_300)
+        try await app.show(4_800...5_300, settles: false)
         await waitUntil { (try? app.newPhotosButton()) != nil }
+        await waitUntilMainThreadIsIdle()
         let start = try #require(try app.newPhotosButton()).frame
         #expect(isReduced ? start == end : start.minY > end.minY + 20, "from \(start) to \(end)")
         try await app.scrollGrid(toEnd: false)
@@ -882,7 +885,7 @@ extension WindowTests {
         let scale = Motion.timeScale
         defer { Motion.timeScale = scale }
         Motion.timeScale = (10_000, 0)
-        try await app.show(4_800...5_300)
+        try await app.show(4_800...5_300, settles: false)
         await waitUntil { (try? app.newPhotosButton()) != nil }
         let now = try await app.window.picture(showing: [title])
         #expect(now.largestDifference(from: before, in: toolbar) < 20)

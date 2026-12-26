@@ -153,6 +153,9 @@ final class HostedApp {
     ///
     /// It doesn't wait for other threads, such as one that reads a photo, or for the
     /// sidebar to stop sliding: use `waitUntil` for those.
+    ///
+    /// Don't use it while something moves that `Motion.timeScale` slowed down. That still moves
+    /// by a tiny part of a point in each turn, so this can go on for a minute.
     func settle() async {
         let deadline = SuspendingClock.now + hangLimit
         var before: [ViewState] = []
@@ -207,9 +210,10 @@ final class HostedApp {
     ///
     /// - Parameter id: New photos have higher IDs than all others in the catalog. A test needs
     ///   its own if that matters and they come before the others.
+    /// - Parameter settles: False if something then comes that `Motion.timeScale` slowed down.
     func showPhotos(
         numbers: ClosedRange<Int>, metadata: TechnicalMetadata? = nil,
-        id: (Int) -> Int64 = { Int64(10_000 + $0) }
+        id: (Int) -> Int64 = { Int64(10_000 + $0) }, settles: Bool = true
     ) async throws {
         let contents = try #require(model.folderContents)
         let photo = try #require(contents.items.first { $0.kind == .photo && !$0.isMissing })
@@ -234,7 +238,7 @@ final class HostedApp {
         )
         model.selection = MediaSelection()
         model.folderSnapshotRevision += 1
-        await settle()
+        if settles { await settle() }
     }
 
     /// Goes to a button as Tab does with Keyboard Navigation on. That is a setting of the
