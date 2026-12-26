@@ -103,4 +103,12 @@ public protocol CatalogBackupSettingsStore: Sendable {
     /// The file (`CatalogCopier.catalogFileID`) that didn't pass its last check, or nil if it did.
     func loadDamagedCatalog() -> UInt64?
     func saveDamagedCatalog(_ fileID: UInt64?)
+    /// Whether there was ever a catalog with a library.
+    func loadHadLibrary() -> Bool
+    func saveHadLibrary()
+}
+
+extension CatalogBackupSettingsStore {
+    /// Whether there was a catalog, as far as the Mac remembers.
+    public var rememberCatalog: Bool { false }
 }

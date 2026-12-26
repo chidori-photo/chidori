@@ -69,6 +69,8 @@ extension AppModel {
         }
     }
 
+    func startAnew() async {}
+
     /// Opens the catalog on another thread, so that the window reacts meanwhile.
     private func openCatalog() async throws -> AppEnvironment {
         let opener = openEnvironment

@@ -663,6 +663,7 @@ public final class AppModel {
         browserStateSaveDelay: Duration = .milliseconds(350),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         makeBackupsWithoutCatalog: (@Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?)? = nil,
+        makeNewCatalog: (@Sendable () throws -> Void)? = nil,
         catalogBackupLaunchDelay: Duration = .seconds(60),
         catalogBackupCheckInterval: Duration = .seconds(5 * 60),
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }

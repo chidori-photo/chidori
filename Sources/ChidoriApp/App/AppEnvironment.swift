@@ -11,6 +11,9 @@ enum AppStartupError: Error, Equatable, Sendable {
     case catalogDirectoryUnavailable
     case catalogOpenFailed
     case catalogDamaged
+    case catalogMissing
+    case catalogEmpty
+    case catalogNeverFinished
     case catalogHasUnknownChanges
     case catalogReadFailed
     case unexpected
@@ -26,6 +29,8 @@ enum AppStartupError: Error, Equatable, Sendable {
             return "Can't open the local catalog. Check disk space and folder permissions, then reopen chidori."
         case .catalogDamaged:
             return CatalogBackupText.damaged(CatalogBackupStatus(folder: nil))
+        case .catalogMissing, .catalogEmpty, .catalogNeverFinished:
+            return ""
         case .catalogHasUnknownChanges:
             return "This catalog has changes that this version of chidori doesn't know. A newer version probably made them. The catalog wasn't changed. Open it with the newer version."
         case .catalogReadFailed:
@@ -40,7 +45,8 @@ enum AppStartupError: Error, Equatable, Sendable {
         switch self {
         case .catalogOpenFailed, .catalogDamaged, .catalogReadFailed: true
         // The catalog in the last of them is fine, but only for a newer version.
-        case .applicationSupportUnavailable, .catalogDirectoryUnavailable, .unexpected, .catalogHasUnknownChanges: false
+        case .applicationSupportUnavailable, .catalogDirectoryUnavailable, .unexpected, .catalogHasUnknownChanges,
+            .catalogMissing, .catalogEmpty, .catalogNeverFinished: false
         }
     }
 }
@@ -319,6 +325,8 @@ struct AppEnvironment: Sendable {
                 : nil
         )
     }
+
+    static func startAnew(at databaseURL: URL) throws {}
 
     /// - Parameter catalog: Nil if it couldn't be opened. Then this only finds the backups.
     static func makeCatalogBackups(

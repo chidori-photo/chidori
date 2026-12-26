@@ -107,6 +107,10 @@ enum CatalogBackupText {
             + (newest.map { " chidori made it on \(dateText($0))." } ?? "")
     }
 
+    static let startingAnew = ""
+
+    static func startupMessage(_ error: AppStartupError, _ status: CatalogBackupStatus?) -> String { error.userMessage }
+
     /// Why Finder doesn't show the newest backup, or may not, or nil if it does. In the past
     /// tense, because it stays while the user mounts the volume.
     static func notShown(_ newest: NewestBackup, _ status: CatalogBackupStatus) -> String? {
