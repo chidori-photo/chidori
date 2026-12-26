@@ -1,5 +1,5 @@
 // Scenarios: features/browsing/library-window.feature, "Messages and the filter row don't move the photos",
-// and "At the start, I see new photos that come first" in features/browsing/folder-refresh.feature
+// and "New photos don't move the ones at the start either" in features/browsing/folder-refresh.feature
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -114,27 +114,24 @@ private extension HostedApp {
     }
 }
 
-/// Where the user has scrolled to, as far as it decides how far the photos may be scrolled,
-/// and whether they see new ones that come first. The test knows it from what the user did.
+/// Where the user has scrolled to, as far as it decides how far the photos may be scrolled.
+/// The test knows it from what the user did.
 @MainActor
 private struct UserPlace {
     /// How much the bars covered then. In the space that a bar left behind it is as much as
     /// is still left of that.
     let covered: CGFloat
-    /// Whether they never scrolled, or scrolled to the start. Bars that come later cover the
-    /// first photos, but nobody scrolled away from them.
-    var isAtStart: Bool
     /// How far below the window's toolbar the first row began then, if they were at the start,
     /// or would have begun there.
-    let startThen: CGFloat
+    private let startThen: CGFloat
 
     init(_ app: HostedApp, after place: UserPlace? = nil) throws {
         let bars = try app.window.contentLayoutRect.maxY - app.barsEnd()
         let start = try app.gridStart()
-        covered = try start > bars || start < bars && !app.isAtEnd() ? start : bars
         // On the way back to the start, they don't leave it.
-        isAtStart = start >= min(bars, place?.startThen ?? bars) - 0.5
+        let isAtStart = start >= min(bars, place?.startThen ?? bars) - 0.5
         startThen = isAtStart ? start : bars
+        covered = try isAtStart || start < bars && !app.isAtEnd() ? start : bars
     }
 }
 
@@ -178,43 +175,26 @@ private extension HostedApp {
 private struct PhotosBefore {
     let photos: [Int]
     let places: [NSRect]
-    private let first: Int
-    private let isAtStart: Bool
     /// The numbers and upper edges of those that are at least half in view, beginning with the
     /// one that is to stay.
     private let candidates: [(number: Int, top: CGFloat)]
 
-    init(_ app: HostedApp, _ numbers: ClosedRange<Int>, _ place: UserPlace) throws {
-        first = numbers.lowerBound
+    init(_ app: HostedApp, _ numbers: ClosedRange<Int>) throws {
         photos = try app.photosInArea()
         places = try app.places(of: photos)
         let uncovered = try app.uncoveredGridFrame()
         let activeIndex = app.model.selection.activeID.map { Int($0) - 10_000 - numbers.lowerBound }
-        // Or they see the space before the first photo, because a bar over it is gone.
-        isAtStart = try place.isAtStart || app.gridStart() >= app.window.contentLayoutRect.maxY - app.barsEnd() - 0.5
         candidates = zip(photos, places)
             .filter { uncovered.contains(NSPoint(x: $0.1.midX, y: $0.1.midY)) }
             .sorted { ($0.0 == activeIndex ? -1 : $0.0) < ($1.0 == activeIndex ? -1 : $1.0) }
             .map { (numbers.lowerBound + $0.0, $0.1.maxY) }
     }
 
-    /// At the start, photos that come first now are directly below the bars, and otherwise
-    /// nothing moves. Elsewhere, the first of the photos that is still there stays, unless
-    /// that would leave a space at either end that the user didn't have.
+    /// The first of the photos that is still there stays, unless that would leave a space at
+    /// either end that the user didn't have.
     func expectKept(
         in app: HostedApp, _ numbers: ClosedRange<Int>, _ place: inout UserPlace, _ steps: String
     ) throws {
-        guard !isAtStart else {
-            if numbers.lowerBound == first {
-                #expect(try app.cellFrame(ofItem: 0).maxY == places[0].maxY, "\(steps)")
-            } else {
-                #expect(try app.firstRowBelowBars() == ThumbnailGridMetrics.gridInset, "\(steps)")
-                place = try UserPlace(app, after: place)
-            }
-            return
-        }
-        // All photos before those in view can be gone.
-        defer { place.isAtStart = (try? app.gridStart() >= place.startThen - 0.5) ?? false }
         guard let kept = candidates.first(where: { numbers.contains($0.number) }) else {
             // The grid is scrolled as far as before, or as far as the others allow.
             let bars = try app.window.contentLayoutRect.maxY - app.barsEnd()
@@ -462,70 +442,6 @@ extension WindowTests {
         #expect(try app.places(of: photos) == before)
     }
 
-    /// New photos that come first are seen, also if a message came since the folder opened, or
-    /// one has left its space there. That a message covers the first row isn't my doing.
-    @Test(arguments: [BarChange.oneMessage, .filterRow], [true, false])
-    fileprivate func atTheStartISeeNewPhotosThatComeFirst(bars: BarChange, comes: Bool) async throws {
-        let app = try await HostedApp.open()
-        defer { app.close() }
-        try await app.showPhotos(numbers: 11...200)
-        if comes {
-            bars.apply(to: app.model)
-        } else {
-            bars.apply(to: app.model)
-            await app.settle()
-            try await app.scrollGrid(toEnd: false)
-            BarChange.nothing.apply(to: app.model)
-        }
-        await app.settle()
-        var photos = try app.photosInArea()
-        var before = try app.places(of: photos)
-        try await app.showPhotos(numbers: 11...210)
-        #expect(try app.places(of: photos) == before, "the first one is the same")
-        for numbers in [1...210, 4...210] {
-            try await app.showPhotos(numbers: numbers)
-            #expect(try app.firstRowBelowBars() == ThumbnailGridMetrics.gridInset, "\(numbers)")
-            #expect(try app.showsWholeCell(ofItem: 0), "\(numbers)")
-        }
-        // That is my place from now on: whatever comes or goes, and the next time.
-        photos = try app.photosInArea()
-        before = try app.places(of: photos)
-        for change in [comes ? BarChange.nothing : bars, comes ? bars : .nothing] {
-            change.apply(to: app.model)
-            await app.settle()
-            #expect(try app.places(of: photos) == before, "\(change)")
-            let saved = try #require(app.model.browserScrollAnchors[.grid])
-            #expect(saved.itemID == 10_004 && saved.offsetY == ThumbnailGridMetrics.gridInset, "\(change)")
-        }
-    }
-
-    /// The first row is still partly covered, but I haven't left the start.
-    @Test func newPhotosAreShownWhileIScrollBackToTheStart() async throws {
-        let app = try await HostedApp.open()
-        defer { app.close() }
-        try await app.showPhotos(numbers: 11...200)
-        BarChange.filterRow.apply(to: app.model)
-        await app.settle()
-        try await app.scrollGrid(by: -20)
-        try #require(try !app.showsWholeCell(ofItem: 0))
-        try await app.showPhotos(numbers: 1...200)
-        #expect(try app.firstRowBelowBars() == ThumbnailGridMetrics.gridInset)
-    }
-
-    /// As soon as I scrolled away from the start, the photos stay.
-    @Test func newPhotosStayOutOfViewOnceIScrolledBelowAMessage() async throws {
-        let app = try await HostedApp.open()
-        defer { app.close() }
-        try await app.showPhotos(numbers: 11...200)
-        BarChange.filterRow.apply(to: app.model)
-        await app.settle()
-        try await app.scrollGrid(toEnd: false)
-        try await app.scrollGrid(by: 20)
-        let first = try app.cellFrame(ofItem: 0)
-        try await app.showPhotos(numbers: 1...200)
-        #expect(try app.cellFrame(ofItem: 10).maxY == first.maxY)
-    }
-
     /// The filmstrip gave way to the messages, and the last photos stayed where they were. They
     /// stay above the lower edge at each step, as without a message.
     @Test func inATallerWindowTheLastPhotosStayAboveItsLowerEdge() async throws {
@@ -604,7 +520,7 @@ extension WindowTests {
         var size = kind.size
         var steps: [String] = []
         for _ in 1...40 {
-            let before = try PhotosBefore(app, numbers, place)
+            let before = try PhotosBefore(app, numbers)
             let step = Int.random(in: 0..<9, using: &random)
             switch step {
             case 0, 1:
