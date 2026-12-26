@@ -78,11 +78,11 @@ The next release gets a number that was never used, here 0.0.4. It keeps the ver
 
 ## Restore a backup from the NAS
 
-chidori backs up the catalog once a day to the backup folder on the NAS and keeps the five newest. Settings shows the folder and when the last backup was made. If chidori doesn't open or its settings are lost too, look for files named like the one below in the folder you chose. Use one if the catalog is lost or damaged. Changes made after it are lost.
+chidori backs up the catalog once a day to the backup folder on the NAS and keeps the five newest and, if it isn't one of them, the one with the most labels, ratings and keywords. The newest one whose name has no number is from before chidori counted them, and stays until you delete it. Settings shows the folder and when the last backup was made. If chidori doesn't open or its settings are lost too, look for files named like the one below in the folder you chose. Use one if the catalog is lost or damaged. Changes made after it are lost.
 
-Do this before you use chidori with a new, empty catalog: each of its backups pushes out one of the good ones. That is one a day, and one more whenever you choose the backup folder again or use Back Up Now, so after five days or sooner no older backup is left. If you need more time, copy the backup somewhere else first.
+Do this before you go on with a catalog that lacks something: its backups push out older ones. That is one a day, and one more whenever you choose the backup folder again or use Back Up Now. The one with the most labels, ratings and keywords stays, but only until the catalog has at least as many again. If you need more time, copy the backup somewhere else first.
 
-1. In Finder, open the backup folder and choose the newest backup from before the problem. If chidori says that the catalog is damaged, Show Backups in Finder selects the newest one. If that is in iCloud Drive, see [below](#from-icloud-drive). The time in its name is in UTC: `chidori-20270105T190000Z-catalog-v1.sqlite` was made on January 5, 2027 at 19:00 UTC. Leave out files that end in `.unfinished`. The number after `catalog-v` must not be higher than the one in the About window.
+1. In Finder, open the backup folder and choose the newest backup from before the problem. If chidori says that the catalog is damaged, Show Backups in Finder selects the newest one. If that is in iCloud Drive, see [below](#from-icloud-drive). The time in its name is in UTC: `chidori-20270105T190000Z-catalog-v1-1234-annotations.sqlite` was made on January 5, 2027 at 19:00 UTC and has 1234 labels and keywords. If the newest ones have fewer than an older one, some were lost or removed in between. In the names of older backups the number is missing. chidori keeps the newest of those too, until you delete it: do that once you are sure that a newer backup has everything. Leave out files that end in `.unfinished`. The number after `catalog-v` must not be higher than the one in the About window.
 
 2. Quit chidori and move the whole catalog folder aside, if there is one. Never copy a backup over the catalog: SQLite could apply leftover changes to it.
 
@@ -95,7 +95,7 @@ Do this before you use chidori with a new, empty catalog: each of its backups pu
 
    ```sh
    mkdir Chidori
-   cp "/Volumes/<share>/<backup folder>/chidori-20270105T190000Z-catalog-v1.sqlite" Chidori/catalog.sqlite
+   cp "/Volumes/<share>/<backup folder>/chidori-20270105T190000Z-catalog-v1-1234-annotations.sqlite" Chidori/catalog.sqlite
    ```
 
 4. Open chidori and check your labels. If a message asks for a backup folder, choose it again. Keep `Chidori set aside` until you are sure that you don't need it. Then choose Check for Changes to pick up what changed on the NAS since the backup.
@@ -110,10 +110,20 @@ Follow the steps above, with these differences:
 - The command for step 3 is:
 
   ```sh
-  cp ~/Library/"Mobile Documents/com~apple~CloudDocs/Chidori Backups/chidori-20270105T190000Z-catalog-v1.sqlite" Chidori/catalog.sqlite
+  cp ~/Library/"Mobile Documents/com~apple~CloudDocs/Chidori Backups/chidori-20270105T190000Z-catalog-v1-1234-annotations.sqlite" Chidori/catalog.sqlite
   ```
 
 - If the Mac is the same as before, turn off the copies in chidori's Settings, or copy the file somewhere else, until you are sure that the restored catalog is the right one. Each new copy pushes out an old one there as well.
+
+### If the catalog is missing or empty
+
+If chidori had a catalog and its file is missing or empty, it doesn't make a new one. The window says so, with the time of the newest backup if it knows one. Nothing was changed, so first check whether the folder `Chidori` in `~/Library/Application Support` was only moved. Otherwise restore a backup with the steps above. `just release` also stops then, before it builds or installs anything.
+
+If chidori remembers no catalog, the window only says that the file is empty. That is so after a first launch that was interrupted, and then you can start with an empty catalog. If you have used chidori before, restore a backup.
+
+Start with an Empty Catalog is for giving up the old labels and keywords. It deletes nothing: an empty file is moved to a folder named like `Set aside 20270105T190000Z`, beside the new catalog. The backup with the most of them stays until the new catalog has at least as many.
+
+On a new Mac, or if chidori's settings are lost together with the catalog, it can't know that there was one and asks for the photo library as after a first installation. Restore the backup before you choose it.
 
 ## If chidori is missing from Applications
 

@@ -82,6 +82,12 @@ extension AppModel {
             || folderContents?.snapshot.population.includesSubfolders == true
     }
 
+    /// Whether a change in a subfolder can change what the open view shows: its photos, or
+    /// the text that says where there are some.
+    var dependsOnSubfolders: Bool {
+        includesSubfolders || folderContents?.allItems.isEmpty == true
+    }
+
     /// Gives up the folder that is opening or the order that is being worked out. What was
     /// shown before stays, also the seed.
     ///
@@ -317,7 +323,8 @@ extension AppModel {
         shownOrderRevision = order.revision
         selection.endRange()
         showFolderContents(withLabelsSetDuringLoad(FolderContents(
-            folder: page.folder, snapshot: order.session.snapshot, items: page.items)))
+            folder: page.folder, snapshot: order.session.snapshot, items: page.items,
+            hasPhotosInSubfolders: page.hasPhotosInSubfolders)))
         if isOutdated {
             folderContents?.loadedItems.markAllOutdated()
         }
@@ -467,8 +474,11 @@ extension AppModel {
     // MARK: - Changes to the shown order
 
     /// Shows a folder whose photos a library load found to be new or changed. The
-    /// load doesn't know the order, because that comes from the session.
-    func showFolderInSession(_ loaded: Folder, refreshing refresh: BrowserRefresh) async {
+    /// load doesn't know the order, because that comes from the session. If it didn't look into
+    /// the subfolders, `hasPhotosInSubfolders` is nil, and what is shown about them stays.
+    func showFolderInSession(
+        _ loaded: Folder, hasPhotosInSubfolders: Bool?, refreshing refresh: BrowserRefresh
+    ) async {
         let folder = withLabelSetDuringLoad(loaded)
         let isShown = folderContents?.folder.id == folder.id
         var refresh = refresh
@@ -504,13 +514,15 @@ extension AppModel {
         // With a new spelling of its path, the folder's items have new paths too.
         if refresh.contains(.contents) || !folder.path.hasSameDisplaySpelling(as: contents.folder.path) {
             showFolderContents(FolderContents(
-                folder: folder, snapshot: contents.allItems, items: []))
+                folder: folder, snapshot: contents.allItems, items: [],
+                hasPhotosInSubfolders: hasPhotosInSubfolders))
             if refresh.contains(.contents) {
                 clearUnavailableThumbnailStates()
             }
             await refreshOrderAfterChanges()?.value
-        } else if folder != contents.folder {
-            folderContents = contents.with(folder)
+        } else if folder != contents.folder
+            || ![nil, contents.hasPhotosInSubfolders].contains(hasPhotosInSubfolders) {
+            folderContents = contents.with(folder, hasPhotosInSubfolders: hasPhotosInSubfolders)
             // The job may go on for hours with other folders. With subfolders
             // included, only its end tells that no more photos come.
             if isIndexing, !contents.snapshot.population.includesSubfolders,
@@ -617,7 +629,8 @@ extension AppModel {
         shownOrder = newestOrder
         shownOrderRevision = newestOrder.revision
         showFolderContents(FolderContents(
-            folder: contents.folder, snapshot: newestOrder.session.snapshot, items: []))
+            folder: contents.folder, snapshot: newestOrder.session.snapshot, items: [],
+            hasPhotosInSubfolders: contents.hasPhotosInSubfolders))
     }
 
     /// Ends the session, because nothing shows its order.

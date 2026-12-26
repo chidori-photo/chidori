@@ -20,31 +20,40 @@ struct OpenFolderContents: Sendable {
     /// Shared, not copied: a refresh replaces the folder and the order and keeps
     /// this object.
     let loadedItems: LoadedMediaItems
+    /// What was read last (`FolderContents`). It can be from before the subfolders were shown
+    /// or the folder had photos, so only `EmptyFolder` uses it. Nil if nobody looked yet.
+    let hasPhotosInSubfolders: Bool?
 
     /// Without a filter.
-    init(folder: Folder, snapshot: MediaIDSnapshot, loadedItems: LoadedMediaItems) {
+    init(
+        folder: Folder, snapshot: MediaIDSnapshot, loadedItems: LoadedMediaItems,
+        hasPhotosInSubfolders: Bool? = nil
+    ) {
         self.init(
             folder: folder, snapshot: snapshot, allItems: snapshot, filter: MediaFilter(),
-            loadedItems: loadedItems
+            loadedItems: loadedItems, hasPhotosInSubfolders: hasPhotosInSubfolders
         )
     }
 
     init(
         folder: Folder, snapshot: MediaIDSnapshot, allItems: MediaIDSnapshot, filter: MediaFilter,
-        loadedItems: LoadedMediaItems
+        loadedItems: LoadedMediaItems, hasPhotosInSubfolders: Bool?
     ) {
         self.folder = folder
         self.snapshot = snapshot
         self.allItems = allItems
         self.filter = filter
         self.loadedItems = loadedItems
+        self.hasPhotosInSubfolders = hasPhotosInSubfolders
     }
 
-    /// The same photos after the folder's label or state changed.
-    func with(_ folder: Folder) -> OpenFolderContents {
+    /// The same photos after the folder's label or state changed, or what is in its
+    /// subfolders. If nobody looked there, that stays.
+    func with(_ folder: Folder, hasPhotosInSubfolders: Bool? = nil) -> OpenFolderContents {
         OpenFolderContents(
             folder: folder, snapshot: snapshot, allItems: allItems, filter: filter,
-            loadedItems: loadedItems
+            loadedItems: loadedItems,
+            hasPhotosInSubfolders: hasPhotosInSubfolders ?? self.hasPhotosInSubfolders
         )
     }
 }

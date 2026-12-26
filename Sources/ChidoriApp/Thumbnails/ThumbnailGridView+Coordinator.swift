@@ -1050,6 +1050,9 @@ extension ThumbnailGridView {
             // It is in view now, and goes on loading for as long as it is.
             prefetchedItemIDs.removeValue(forKey: indexPath.item)
             cell.selectionState = selectionState(of: itemID)
+            cell.onAccessibilityMenu = { [weak self] itemID in
+                self?.makeContextMenu(forItem: itemID)
+            }
             cell.onAccessibilityClick = { [weak self] itemID, modifiers in
                 self?.click(itemID: itemID, modifiers: modifiers)
             }
@@ -1131,10 +1134,26 @@ extension ThumbnailGridView {
             guard let indexPath, indexPath.item < itemIDs.count else {
                 return nil
             }
-            let itemID = itemIDs[indexPath.item]
-            let item = loadedItems[itemID]
+            return makeContextMenu(forItem: itemIDs[indexPath.item])
+        }
+
+        private func makeContextMenu(forItem itemID: Int64) -> NSMenu {
             click(itemID: itemID, modifiers: [])
-            return NSHostingMenu(rootView: MediaItemMenuItems(model: model, item: item))
+            return model.makePhotoMenu(for: itemID, loadedItems[itemID])
+        }
+
+        /// Scrolls the active photo into view, as little as needed, for a menu that a key opens.
+        ///
+        /// - Returns: The part of its cell that can be seen, or nil if no photo is active.
+        func showActiveCell() -> NSRect? {
+            guard let collectionView, let selectedIndexPath,
+                  let cell = collectionView.layoutAttributesForItem(at: selectedIndexPath)?.frame else {
+                return nil
+            }
+            collectionView.scrollToVisible(cell)
+            // Otherwise the cell isn't there yet, and AppKit finds no photo at its place.
+            collectionView.layoutSubtreeIfNeeded()
+            return cell.intersection(collectionView.visibleRect)
         }
 
         /// The collection view may call these from inside a SwiftUI update or

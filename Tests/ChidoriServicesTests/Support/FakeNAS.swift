@@ -30,6 +30,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     private var lookupErrors: [String: FileSystemError] = [:]
     private var isConnected = true
     private var isMounted = true
+    private var mountPath = testMountPath
     private var captureDates: [String: Int64?] = [:]
     private var lookedUp: [String] = []
     private var listed: [String] = []
@@ -178,6 +179,11 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         lock.withLock { isMounted = value }
     }
 
+    /// macOS chooses another path if something is left at the usual one.
+    func setMountPath(_ path: String) {
+        lock.withLock { mountPath = path }
+    }
+
     func setAfterListing(_ action: (@Sendable (String) -> Void)?) {
         lock.withLock { afterListing = action }
     }
@@ -206,8 +212,8 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
 
     /// The path on the volume, spelled as the file or folder there is.
     private func relative(_ path: String) -> String {
-        let name = String(path.dropFirst(testMountPath.count + 1))
-        return lock.withLock {
+        lock.withLock {
+            let name = String(path.dropFirst(mountPath.count + 1))
             guard nodes[name] == nil else {
                 return name
             }
@@ -290,7 +296,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     }
 
     func currentMount(of volume: Volume) -> VolumeMount? {
-        lock.withLock { isMounted } ? VolumeMount(path: testMountPath, sessionID: 1) : nil
+        lock.withLock { isMounted ? VolumeMount(path: mountPath, sessionID: 1) : nil }
     }
 
     func readFirstBytes(atPath path: String) -> UncachedReadResult {

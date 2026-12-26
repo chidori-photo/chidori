@@ -41,7 +41,7 @@ private let damaged = CatalogBackupStatus(folder: nil, isCatalogDamaged: true)
 @MainActor
 @Test func theMostImportantMessageComesFirst() throws {
     let away = PreviewFixtures.makeNotIndexedModel(volume: .unavailable)
-    away.finishedIndexing = IndexingReport(jobID: 1, processedFolderCount: 1, indexedMediaCount: 0, photoAndVideoCount: 0)
+    away.finishedIndexing = IndexingReport(jobID: 1, processedFolderCount: 1, indexedMediaCount: 0)
     away.labelError = .failed
     away.sortError = .notChanged(.sorting)
     away.catalogBackupStatus = damaged
@@ -51,7 +51,7 @@ private let damaged = CatalogBackupStatus(folder: nil, isCatalogDamaged: true)
         "Problem: \(AppModel.LabelActionError.failed.userMessage)",
         "Problem: \(AppModel.SortActionError.notChanged(.sorting).userMessage)",
         "Note: Not indexed yet.",
-        "Indexing is done: 1 folder without photos or videos.",
+        "Indexing is done.",
     ])
 
     let indexing = PreviewFixtures.makeNotIndexedModel(job: .running)
@@ -68,7 +68,7 @@ private let damaged = CatalogBackupStatus(folder: nil, isCatalogDamaged: true)
 @MainActor
 @Test func anOrderThatTakesAWhileComesAfterProblems() async throws {
     let model = PreviewFixtures.makeModel()
-    model.finishedIndexing = IndexingReport(jobID: 1, processedFolderCount: 1, indexedMediaCount: 0, photoAndVideoCount: 0)
+    model.finishedIndexing = IndexingReport(jobID: 1, processedFolderCount: 1, indexedMediaCount: 0)
     model.labelError = .failed
     model.orderProgress = .shuffling
     let window = OffscreenWindow(LibraryMessages(model: model, snapshot: try #require(model.currentSnapshot)))

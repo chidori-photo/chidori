@@ -75,6 +75,11 @@ private func assertColorLabelContract(
     #expect(clearedBatch[0].colorLabel == nil)
     #expect(try catalog.mediaItems(ids: [second.id]).first?.colorLabel == .yellow)
     #expect(try catalog.setMediaItemColorLabels(ids: [], label: .red).isEmpty)
+    // Which labels several items have, without reading the items.
+    #expect(try catalog.colorLabels(ofItems: [first.id, second.id]) == [nil, .yellow])
+    #expect(try catalog.colorLabels(ofItems: [first.id]) == [nil])
+    #expect(try catalog.colorLabels(ofItems: [second.id, 99_999]) == [.yellow])
+    #expect(try catalog.colorLabels(ofItems: []).isEmpty)
 
     // A batch with an unknown item rolls back every label change.
     #expect(throws: CatalogError.mediaItemNotFound(99_999)) {

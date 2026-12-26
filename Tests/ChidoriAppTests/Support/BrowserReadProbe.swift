@@ -41,8 +41,9 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var nextOrderReadFails = false
     private var folderListReadsFail = false
     private var dueReads: [Bool] = []
-    private var duePriorities: [TaskPriority?] = []
-    private var unhashedReads = 0
+    private var subfolderSearches: [Int64] = []
+    private var labelReads: [Bool] = []
+    private var labelGate: ReadGate?
 
     init(base: any CatalogStore) {
         self.base = base
@@ -53,12 +54,37 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     /// Whether each read that decides if a check is due ran on the main thread.
     var dueReadsOnMainThread: [Bool] { lock.withLock { dueReads } }
 
-    /// The priority that the task of each of these reads was started with. Unlike the
-    /// current one, it doesn't rise while something more urgent waits for the task.
-    var dueReadPriorities: [TaskPriority?] { lock.withLock { duePriorities } }
+    /// The folders in whose subfolders photos were looked for.
+    var searchedFolderIDs: [Int64] { lock.withLock { subfolderSearches } }
 
-    /// How often the catalog was asked for folders with new photos.
-    var newPhotoReads: Int { lock.withLock { unhashedReads } }
+    func resetSearches() {
+        lock.withLock { subfolderSearches.removeAll() }
+    }
+
+    func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool {
+        lock.withLock { subfolderSearches.append(folderID) }
+        return try base.hasPhotosInSubfolders(of: folderID)
+    }
+
+    func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int {
+        try base.photoAndVideoCount(inFolders: folderIDs)
+    }
+
+    /// Whether each read of the labels of many photos ran on the main thread.
+    var labelReadsOnMainThread: [Bool] { lock.withLock { labelReads } }
+
+    func blockLabelReads(with gate: ReadGate) {
+        lock.withLock { labelGate = gate }
+    }
+
+    func colorLabels(ofItems itemIDs: Set<Int64>) throws -> Set<ChidoriDomain.Label?> {
+        let gate = lock.withLock {
+            labelReads.append(Thread.isMainThread)
+            return labelGate
+        }
+        gate?.pass()
+        return try base.colorLabels(ofItems: itemIDs)
+    }
 
     func resetFolderListReads() {
         lock.withLock { listReads = 0 }
@@ -149,6 +175,7 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     }
 
     func rootFolder() throws -> RootFolder? { try base.rootFolder() }
+    func indexCoverage() throws -> IndexCoverage? { try base.indexCoverage() }
     func volume(matching identity: VolumeIdentity) throws -> Volume? {
         try base.volume(matching: identity)
     }
@@ -190,7 +217,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
         lock.withLock {
             dueReads.append(Thread.isMainThread)
-            duePriorities.append(Task.basePriority)
         }
         return try base.lastScheduledRescanAt(volumeID: volumeID)
     }
@@ -198,8 +224,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
         lock.withLock {
             dueReads.append(Thread.isMainThread)
-            duePriorities.append(Task.basePriority)
-            unhashedReads += 1
         }
         return try base.folderIDsWithUnhashedItems(checkedAfter: start, upTo: end)
     }

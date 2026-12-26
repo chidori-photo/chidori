@@ -69,39 +69,22 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
 
     /// Throws `CatalogError.unknownMigrations` if the catalog at `path` has
     /// migrations this build doesn't know, without changing any file there.
-    ///
-    /// It looks at a temporary copy, because SQLite can write even when it
-    /// only reads: after a crash, opening the catalog applies or undoes the
-    /// changes left in the files next to it. The copy takes less than a
-    /// millisecond whatever the catalog's size, because `copyItem` clones
-    /// files on APFS: both share the same blocks on disk until one changes.
-    /// The copy goes into `temporaryDirectory` and is always removed again.
     static func refuseUnknownMigrations(
         inCatalogAt path: String,
         temporaryDirectory: URL = FileManager.default.temporaryDirectory
     ) throws {
-        let fileManager = FileManager.default
-        guard fileManager.fileExists(atPath: path) else {
+        guard FileManager.default.fileExists(atPath: path) else {
             return // A new or in-memory catalog.
         }
-        let directory = temporaryDirectory
-            .appendingPathComponent("chidori-catalog-check-\(UUID().uuidString)", isDirectory: true)
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        // `defer` runs when the function ends, also when it throws.
-        defer { try? fileManager.removeItem(at: directory) }
-
-        let copy = directory.appendingPathComponent("catalog.sqlite").path
-        // SQLite keeps unfinished or not yet merged changes in these files. It
-        // rebuilds the third one, `-shm`, on its own.
-        for suffix in ["", "-journal", "-wal"] where fileManager.fileExists(atPath: path + suffix) {
-            try fileManager.copyItem(atPath: path + suffix, toPath: copy + suffix)
-        }
-        let queue = try DatabaseQueue(path: copy)
-        let isSuperseded = try queue.read(migrator.hasBeenSuperseded)
-        try queue.close()
-        if isSuperseded {
+        if try readCopy(ofCatalogAt: path, temporaryDirectory: temporaryDirectory, migrator.hasBeenSuperseded) {
             throw CatalogError.unknownMigrations
         }
+    }
+
+    /// Whether an error of SQLite means that the catalog's file is damaged or no catalog at all.
+    /// Others can pass, such as a locked file, a full disk or a missing permission.
+    public static func meansDamage(_ error: any Error) -> Bool {
+        [.SQLITE_CORRUPT, .SQLITE_NOTADB].contains((error as? DatabaseError)?.resultCode)
     }
 
     /// Internal adapter-test hooks. Production callers go through the

@@ -381,7 +381,7 @@ extension WindowTests {
                 model.selectAllItems(activating: nil)
                 await app.settle()
                 try check("\(order), \(model.shufflePresetInUse?.name ?? "-"), all selected")
-                #expect(try app.texts().contains(SelectionText.count(model.selection.count)))
+                #expect(try app.texts().contains(SelectionText.count(model.selection.count, of: model.selection.count)))
                 let place = try #require(try sliderFrame())
                 #expect(abs(place.minX - slider.minX) <= 1 && abs(place.maxX - slider.maxX) <= 1)
                 model.openLoupe()

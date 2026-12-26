@@ -217,6 +217,24 @@ extension AppModel {
         }
     }
 
+    /// What choosing a label in a context menu does. If other photos are selected by now, the
+    /// title named other ones, so nothing changes.
+    func chooseLabel(_ label: Label?, for photos: MediaSelection) async {
+        guard photos.itemIDs == itemsToLabel.itemIDs else {
+            setLabelError(photos.count == 1 ? .itemMoved : .itemsMoved)
+            return
+        }
+        await chooseSelectedItemLabel(label)
+    }
+
+    /// Why photos can't get a label for the moment, or nil if they can.
+    var whyLabelingIsOff: String? {
+        guard !canChangePhotos else {
+            return nil
+        }
+        return isLeavingFolder ? Self.folderIsOpening : KeywordText.stillChanging
+    }
+
     /// Sets the label that the user was asked about, unless a check changed the
     /// selection meanwhile. Then the question named another number of photos.
     ///
@@ -264,7 +282,8 @@ extension AppModel {
                     return item
                 }
                 return item.withColorLabel(label)
-            }
+            },
+            hasPhotosInSubfolders: contents.hasPhotosInSubfolders
         )
     }
 

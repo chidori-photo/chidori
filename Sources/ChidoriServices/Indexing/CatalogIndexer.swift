@@ -169,8 +169,8 @@ public actor CatalogIndexer {
     /// seemed to label. The window has to show that. Only one task can listen.
     ///
     /// An `AsyncStream` keeps what is sent until somebody asks for the next value.
-    public nonisolated let foundPhotos: AsyncStream<ScheduledRescan.Changes>
-    let sendFoundPhotos: AsyncStream<ScheduledRescan.Changes>.Continuation
+    public nonisolated let foundPhotos: AsyncStream<FoundChanges>
+    let sendFoundPhotos: AsyncStream<FoundChanges>.Continuation
     /// Called before an item stands for another photo in the same place, with the same size
     /// and time. Its pictures have to be made again, because no cache can see that.
     let forgetPictures: @Sendable (MediaItem) async -> Void
@@ -517,8 +517,12 @@ public actor CatalogIndexer {
                 jobID: completed.id,
                 processedFolderCount: processedFolders,
                 indexedMediaCount: mediaCount,
-                photoAndVideoCount: progress?.mediaCount ?? 0,
-                isResumed: isResumed
+                // The job is done, even if this can't be read. Then the message says only that.
+                indexed: try? store.indexCoverage().map { coverage in
+                    try IndexedFolders(of: completed, in: store.folders(), left: coverage.left) {
+                        try store.photoAndVideoCount(inFolders: $0)
+                    }
+                }
             )
         } catch {
             // After losing its token, this run's error no longer matters, and

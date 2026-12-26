@@ -26,6 +26,19 @@ public enum CatalogBackupError: Error, Equatable, Sendable {
     case catalogDamaged
 }
 
+/// What is in a copy of the catalog.
+public struct CopiedCatalog: Equatable, Sendable {
+    public let catalogNumber: Int
+    /// How many labels, ratings and keywords it has: labels of photos and folders, keywords, and
+    /// keywords of photos.
+    public let annotationCount: Int
+
+    public init(catalogNumber: Int, annotationCount: Int) {
+        self.catalogNumber = catalogNumber
+        self.annotationCount = annotationCount
+    }
+}
+
 /// Port that copies the open catalog.
 public protocol CatalogCopier: Sendable {
     /// Copies the catalog as it is now to a new file, while others go on reading
@@ -33,9 +46,15 @@ public protocol CatalogCopier: Sendable {
     /// it.
     ///
     /// Blocks until the copy is done, which takes seconds for a large catalog.
-    /// - Returns: The catalog number of the copy.
     /// - Throws: `CatalogBackupError`.
-    func copyCatalog(toFileAtPath path: String) throws -> Int
+    func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog
+    /// Makes the same check of the open catalog itself, without a copy. Also blocks for seconds,
+    /// while others go on reading and writing.
+    /// - Throws: `CatalogBackupError.catalogDamaged`, or another one if it couldn't be checked.
+    func checkCatalog() throws
+    /// Tells the catalog's file from every other one, such as a restored backup in the same
+    /// place. Nil for a catalog in memory.
+    var catalogFileID: UInt64? { get }
 }
 
 /// The backup folder and the mount through which it is reached now.
@@ -93,7 +112,22 @@ public protocol CatalogBackupSettingsStore: Sendable {
     /// Whether copies go to iCloud Drive as well, and when that last happened.
     func loadICloudCopies() -> ICloudCopyHistory
     func saveICloudCopies(_ history: ICloudCopyHistory)
-    /// Whether the catalog didn't pass its last check. False if nothing is saved.
-    func loadCatalogWasDamaged() -> Bool
-    func saveCatalogWasDamaged(_ wasDamaged: Bool)
+    /// The file (`CatalogCopier.catalogFileID`) that didn't pass its last check, or nil if it did.
+    func loadDamagedCatalog() -> UInt64?
+    func saveDamagedCatalog(_ fileID: UInt64?)
+    /// Whether there was ever a catalog with a library.
+    func loadHadLibrary() -> Bool
+    func saveHadLibrary()
+}
+
+extension CatalogBackupSettingsStore {
+    /// Whether there was a catalog, as far as the Mac remembers. This looks at no backup, so
+    /// it is known at once and also while the NAS is away.
+    ///
+    /// A place for backups can only be chosen with a library. Those who chose one before
+    /// chidori remembered the library itself have only that.
+    public var rememberCatalog: Bool {
+        loadHadLibrary() || loadFolder() != nil || loadHistory().lastBackup != nil
+            || loadICloudCopies().isOn
+    }
 }

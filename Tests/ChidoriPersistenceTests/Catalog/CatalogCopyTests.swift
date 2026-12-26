@@ -30,14 +30,29 @@ private final class CatalogFolder {
     }
 
     deinit { try? FileManager.default.removeItem(at: url) }
+
+    /// Overwrites where a table begins in the file. Open connections may still know what was
+    /// there.
+    func damage(_ table: String) throws {
+        let (page, size) = try catalog.read { db in
+            (try #require(try UInt64.fetchOne(db, sql: "SELECT rootpage FROM sqlite_schema WHERE name = ?", arguments: [table])),
+             try #require(try UInt64.fetchOne(db, sql: "PRAGMA page_size")))
+        }
+        // Moves everything into the catalog file itself.
+        try catalog.dbQueue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+        let file = try FileHandle(forUpdating: catalogURL)
+        try file.seek(toOffset: (page - 1) * size)
+        try file.write(contentsOf: Data(repeating: 0xAB, count: Int(size)))
+        try file.close()
+    }
 }
 
 @Test func theCopyIsOneCompleteFile() throws {
     let folder = try CatalogFolder()
 
-    let number = try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path)
+    let copied = try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path)
 
-    #expect(number == CatalogDatabase.catalogNumber)
+    #expect(copied == CopiedCatalog(catalogNumber: CatalogDatabase.catalogNumber, annotationCount: 0))
     #expect(try FileManager.default.contentsOfDirectory(
         atPath: folder.copyURL.deletingLastPathComponent().path) == ["copy.sqlite"])
     // Bytes 18 and 19 are 2 in a catalog with a write-ahead log. Reading such a
@@ -45,6 +60,24 @@ private final class CatalogFolder {
     #expect(try Data(contentsOf: folder.copyURL)[18...19] == Data([1, 1]))
     let restored = try CatalogDatabase(path: folder.copyURL.path)
     #expect(try restored.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM media_items") } == 10)
+}
+
+@Test func theCopySaysHowManyLabelsRatingsAndKeywordsItHas() throws {
+    let folder = try CatalogFolder()
+    try folder.catalog.write { db in
+        try db.execute(sql: """
+            UPDATE folders SET color_label = 'red';
+            UPDATE media_items SET color_label = 'blue' WHERE id <= 4;
+            -- Rejected counts like stars, and a photo with a label and stars has two.
+            UPDATE media_items SET rating = -1 WHERE id = 3;
+            UPDATE media_items SET rating = 5 WHERE id = 7;
+            -- A missing photo keeps its label.
+            UPDATE media_items SET is_missing = 1 WHERE id = 4;
+            INSERT INTO keywords (id, name, canonical_name) VALUES (1, 'Sea', 'sea'), (2, 'Hut', 'hut');
+            INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (1, 1), (2, 1), (2, 2);
+            """)
+    }
+    #expect(try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path).annotationCount == 1 + 4 + 2 + 2 + 3)
 }
 
 /// Each write gives all items the same label, so a copy with two labels would mix
@@ -142,9 +175,40 @@ func theCopyShowsOneMomentWhileTheCatalogIsWrittenTo() async throws {
     try file.close()
     let damaged = try CatalogDatabase(path: folder.catalogURL.path)
 
+    #expect(throws: CatalogBackupError.catalogDamaged) { try damaged.checkCatalog() }
     #expect(throws: CatalogBackupError.catalogDamaged) {
         _ = try damaged.copyCatalog(toFileAtPath: folder.copyURL.path)
     }
+}
+
+@Test func checkingTheCatalogItselfSaysOnlyThatItIsDamagedIfItIs() throws {
+    let folder = try CatalogFolder()
+    try folder.catalog.checkCatalog()
+    try folder.catalog.dbQueue.close()
+    #expect(throws: CatalogBackupError.catalogNotCopied) { try folder.catalog.checkCatalog() }
+}
+
+/// So chidori knows that a restored backup isn't the catalog that was damaged.
+@Test func aRestoredCatalogIsAnotherFileInTheSamePlace() throws {
+    let folder = try CatalogFolder()
+    let before = try #require(folder.catalog.catalogFileID)
+    // Another size and date, but the same file.
+    try folder.catalog.dbQueue.writeWithoutTransaction { db in
+        try db.execute(sql: "CREATE TABLE more AS SELECT zeroblob(1000000) AS bytes")
+        try db.checkpoint(.truncate)
+    }
+    #expect(try CatalogDatabase(path: folder.catalogURL.path).catalogFileID == before)
+    _ = try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path)
+    try folder.catalog.dbQueue.close()
+
+    // As docs/RELEASING.md says.
+    for suffix in ["", "-wal", "-shm"] where FileManager.default.fileExists(atPath: folder.catalogURL.path + suffix) {
+        try FileManager.default.moveItem(
+            atPath: folder.catalogURL.path + suffix, toPath: folder.url.path + "/set aside" + suffix)
+    }
+    try FileManager.default.copyItem(at: folder.copyURL, to: folder.catalogURL)
+    #expect(try #require(CatalogDatabase(path: folder.catalogURL.path).catalogFileID) != before)
+    #expect(try CatalogDatabase(path: ":memory:").catalogFileID == nil)
 }
 
 /// An empty database passes SQLite's own check.
@@ -155,4 +219,50 @@ func theCopyShowsOneMomentWhileTheCatalogIsWrittenTo() async throws {
     #expect(throws: CatalogBackupError.catalogDamaged) {
         _ = try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path)
     }
+}
+
+/// Opening the catalog still works, but not reading this table.
+@Test(arguments: ["folders", "volumes"])
+func aDamagedTableIsToldFromOtherProblems(table: String) throws {
+    let folder = try CatalogFolder()
+    func read(_ catalog: CatalogDatabase) throws {
+        _ = try catalog.rootFolder()
+        _ = try catalog.volume(id: 1)
+    }
+    try read(folder.catalog)
+    try folder.damage(table)
+    let damaged = try CatalogDatabase(path: folder.catalogURL.path)
+    #expect(throws: CatalogError.damaged) { try read(damaged) }
+
+    let closed = try CatalogFolder()
+    try closed.catalog.dbQueue.close()
+    #expect(throws: CatalogError.storageFailure) { try read(closed.catalog) }
+}
+
+/// What chidori finds out before it opens the catalog itself, which could change the files.
+@Test func aFileThatIsNoCatalogIsDamagedAndStaysAsItIs() throws {
+    let folder = try CatalogFolder()
+    let files = folder.url.appendingPathComponent("files")
+    try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+    let path = files.appendingPathComponent("catalog.sqlite")
+    try folder.catalog.dbQueue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+    let whole = try Data(contentsOf: folder.catalogURL)
+    let damages = [
+        Data(repeating: 0xAB, count: 8_192),
+        // The first page lists the tables.
+        whole.prefix(100) + Data(repeating: 0xAB, count: 3_996) + whole.dropFirst(4_096),
+        whole.prefix(4_096),
+    ]
+    for (number, content) in damages.enumerated() {
+        try content.write(to: path)
+        #expect("damage \(number)") {
+            _ = try CatalogDatabase(path: path.path)
+        } throws: { CatalogDatabase.meansDamage($0) }
+        #expect(try Data(contentsOf: path) == content)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: files.path) == ["catalog.sqlite"])
+    }
+    // A folder isn't a damaged catalog, but something else that is in the way.
+    #expect {
+        _ = try CatalogDatabase(path: folder.url.path)
+    } throws: { !CatalogDatabase.meansDamage($0) }
 }

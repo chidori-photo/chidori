@@ -24,9 +24,59 @@ Feature: Start and control indexing
   Scenario: I can tell when indexing is done
     Given indexing runs
     When it finishes
-    Then a message says so, with the number of folders, photos and videos
-    And VoiceOver reads it
+    Then a message says so
+    And VoiceOver says the same
     And it stays until I dismiss it or index something else
+
+  @domain @services @ui
+  Scenario: The message says what is indexed and what is left
+    Given I indexed the folder "Travel" of a large library, and paused in between
+    When indexing is done
+    Then I read that “Travel” and its subfolders are indexed
+    And how many folders, photos and videos are in them, not how many since I resumed
+    And that is the number of photos and videos beside “Travel” in the sidebar
+    And that other folders aren't indexed yet, with a button to choose folders
+
+  @domain @ui
+  Scenario Outline: What the message names
+    Given I indexed <folders>
+    When indexing is done
+    Then the message says that <text>
+
+    Examples:
+      | folders                                               | text                                                               |
+      | one folder without subfolders                         | “Travel” is indexed                                                |
+      | two folders with subfolders                           | “Family”, “Travel” and their subfolders are indexed                |
+      | three folders with subfolders                         | 3 folders and their subfolders are indexed                         |
+      | the last folders that weren't indexed                 | my whole library is indexed                                        |
+      | a folder with a subfolder that couldn't be read       | “Travel” and its subfolders are indexed as far as they could be read |
+      | a folder that couldn't be read                        | indexing is done, but “Travel” couldn't be read                    |
+
+  @domain @services @persistence @ui
+  Scenario Outline: What is left to index
+    The root folder can't be chosen, so it never counts as a folder that is left. Until it is
+    indexed itself, nobody knows whether photos are directly in it.
+
+    Given I indexed the last folder that I wanted, and <rest>
+    When indexing is done
+    Then the message <says>
+    And its button is <button>
+    And the toolbar suggests <suggested>
+    And the details don't say anything else
+
+    Examples:
+      | rest                                                        | says                                                                  | button           | suggested         |
+      | nothing is left, and the root folder is indexed too         | says that my whole library is indexed                                 | only Dismiss     | Check for Changes |
+      | only the root folder itself was never completely indexed    | says that photos directly in “Library”, if any, aren't indexed yet    | Index Remaining… | Check for Changes |
+      | another folder was never completely indexed, or I abandoned it | says that other folders aren't indexed yet                         | Choose Folders…  | Choose Folders…   |
+      | nobody has looked yet which folders are in the root folder  | says that other folders aren't indexed yet                            | Choose Folders…  | Choose Folders…   |
+      | the others couldn't be read or may have changed             | says nothing about them                                               | only Dismiss     | Check for Changes |
+
+  @ui
+  Scenario: Index Remaining completes the library
+    Given only the root folder itself was never completely indexed
+    When I choose Index Remaining
+    Then I read that my whole library is indexed, whether photos were directly in it or not
 
   @ui
   Scenario: Pausing isn't shown as done
@@ -61,7 +111,10 @@ Feature: Start and control indexing
     When something in them isn't indexed yet or may have changed
     Then the toolbar suggests to index them
     And choosing folders in a file dialog is in its menu
-    When everything in them is indexed
+    When everything in them is indexed, but other folders aren't
+    Then the toolbar suggests to choose folders
+    And checking for changes is in its menu
+    When the whole library is indexed, except what is directly in the root folder or couldn't be read
     Then the toolbar suggests to check for changes
 
   @ui
@@ -75,7 +128,8 @@ Feature: Start and control indexing
       | something I selected is left to index      | Index Folder       | blue  |
       | nothing is indexed yet                     | Choose Folders…    | blue  |
       | indexing is paused                         | Resume Indexing    | blue  |
-      | everything I chose is indexed              | Check for Changes  | plain |
+      | what I chose is indexed, but not the rest  | Choose Folders…    | blue  |
+      | the whole library is indexed               | Check for Changes  | plain |
       | indexing runs                              | Pause Indexing     | plain |
       | the volume isn't mounted                   | Check Volume Again | plain |
 

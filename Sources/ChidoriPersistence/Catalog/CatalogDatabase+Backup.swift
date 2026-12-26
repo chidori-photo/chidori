@@ -5,7 +5,7 @@ import ChidoriServices
 
 /// Copies the open catalog for a backup.
 extension CatalogDatabase: CatalogCopier {
-    public func copyCatalog(toFileAtPath path: String) throws -> Int {
+    public func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog {
         try copyCatalog(toFileAtPath: path, beforeCopyEnds: nil)
     }
 
@@ -15,7 +15,7 @@ extension CatalogDatabase: CatalogCopier {
         toFileAtPath path: String,
         preparingCopy: @escaping @Sendable (Database) throws -> Void = { _ in },
         beforeCopyEnds: ((DatabaseBackupProgress) -> Void)? = nil
-    ) throws -> Int {
+    ) throws -> CopiedCatalog {
         do {
             var configuration = Configuration()
             configuration.prepareDatabase(preparingCopy)
@@ -24,25 +24,65 @@ extension CatalogDatabase: CatalogCopier {
             // it sees the catalog as it was at one moment, while the app goes on
             // writing to it.
             try dbQueue.backup(to: copy, progress: beforeCopyEnds)
-            try copy.writeWithoutTransaction(Self.finishCopy)
+            let annotationCount = try copy.writeWithoutTransaction { db in
+                try Self.finishCopy(db)
+                return try Self.annotationCount(db)
+            }
             try copy.close()
             // macOS's SQLite can leave these behind although they no longer mean
             // anything (scripts/release.sh deals with the same).
             for suffix in ["-wal", "-shm"] where FileManager.default.fileExists(atPath: path + suffix) {
                 try FileManager.default.removeItem(atPath: path + suffix)
             }
-            return Self.catalogNumber
-        } catch let error as CatalogBackupError {
-            throw error
-        } catch let error as DatabaseError {
-            switch error.resultCode {
-            case .SQLITE_FULL: throw CatalogBackupError.macFull
-            case .SQLITE_CORRUPT, .SQLITE_NOTADB: throw CatalogBackupError.catalogDamaged
-            default: throw CatalogBackupError.catalogNotCopied
-            }
+            return CopiedCatalog(catalogNumber: Self.catalogNumber, annotationCount: annotationCount)
         } catch {
-            throw CatalogBackupError.catalogNotCopied
+            throw Self.backupError(error)
         }
+    }
+
+    /// The number that macOS gives a file when it is made. A copy has another one, and it is
+    /// never used again.
+    public var catalogFileID: UInt64? {
+        (dbQueue as? DatabasePool).flatMap {
+            (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.systemFileNumber] as? UInt64
+        }
+    }
+
+    public func checkCatalog() throws {
+        do {
+            try dbQueue.read(Self.check)
+        } catch {
+            throw Self.backupError(error)
+        }
+    }
+
+    private static func backupError(_ error: any Error) -> CatalogBackupError {
+        switch error {
+        case let error as CatalogBackupError: error
+        case let error as DatabaseError where error.resultCode == .SQLITE_FULL: .macFull
+        case _ where meansDamage(error): .catalogDamaged
+        default: .catalogNotCopied
+        }
+    }
+
+    /// Reads the whole file, which takes seconds.
+    private static func check(_ db: Database) throws {
+        // An empty database passes the check too, so compare the migrations.
+        // The app never has a catalog open that lacks some or has others.
+        guard try String.fetchAll(db, sql: "PRAGMA quick_check(1)") == ["ok"],
+              try migrator.appliedIdentifiers(db) == Set(migrator.migrations) else {
+            throw CatalogBackupError.catalogDamaged
+        }
+    }
+
+    /// How many labels, ratings and keywords the user has added. Also reads the whole table of photos.
+    private static func annotationCount(_ db: Database) throws -> Int {
+        try Int.fetchOne(db, sql: """
+            SELECT (SELECT COALESCE(SUM((color_label IS NOT NULL) + (rating <> 0)), 0) FROM media_items)
+                + (SELECT COUNT(*) FROM folders WHERE color_label IS NOT NULL)
+                + (SELECT COUNT(*) FROM keywords)
+                + (SELECT COUNT(*) FROM media_item_keywords)
+            """) ?? 0
     }
 
     /// Makes the copy a single file and checks it.
@@ -53,11 +93,6 @@ extension CatalogDatabase: CatalogCopier {
         guard try String.fetchOne(db, sql: "PRAGMA journal_mode = DELETE") == "delete" else {
             throw CatalogBackupError.catalogNotCopied
         }
-        // An empty database passes the check too, so compare the migrations.
-        // The app never has a catalog open that lacks some or has others.
-        guard try String.fetchAll(db, sql: "PRAGMA quick_check(1)") == ["ok"],
-              try migrator.appliedIdentifiers(db) == Set(migrator.migrations) else {
-            throw CatalogBackupError.catalogDamaged
-        }
+        try check(db)
     }
 }

@@ -53,7 +53,7 @@ extension WindowTests {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
         #expect(app.window.title.hasPrefix("Photos"))
-        #expect(app.window.subtitle == "Indexed")
+        #expect(app.window.subtitle == "Indexed · \(try #require(app.model.folderContents).snapshot.count) items")
         app.model.isRescanning = true
         await app.settle()
         #expect(app.window.subtitle == "Checking for changes")
@@ -259,7 +259,8 @@ extension WindowTests {
         let cases: [(AppModel, button: String, isTinted: Bool)] = [
             (PreviewFixtures.makeNotIndexedModel(), "Choose Folders…", true),
             (PreviewFixtures.makeNotIndexedModel(job: .interrupted), "Resume Indexing", true),
-            (PreviewFixtures.makeModel(), "Check for Changes", false),
+            (PreviewFixtures.makeModel(), "Choose Folders…", true),
+            (PreviewFixtures.makeModel(includePartialFolders: false), "Check for Changes", false),
             (PreviewFixtures.makeIndexingModel(), "Pause Indexing", false),
             (PreviewFixtures.makeNotIndexedModel(volume: .unavailable), "Check Volume Again", false),
         ]

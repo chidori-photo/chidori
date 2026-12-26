@@ -37,8 +37,22 @@ Feature: The library window
     Scenario: The open folder is the window's title
       When I open a folder
       Then the window's title is the folder's name
-      And below it I read how much of the folder is indexed
+      And below it I read how much of the folder is indexed, and how many items I see
       But while something goes on in the library, I read that instead
+
+    @ui
+    Scenario Outline: The number of items below the title
+      Given a folder with 5 items, and 3 more in its subfolders
+      When <I see>
+      Then I read <number> below the title and in the details
+
+      Examples:
+        | I see                                             | number       |
+        | the folder                                        | 5 items      |
+        | it with the photos in subfolders                  | 8 items      |
+        | only 2 of the 5, because I filter                 | 2 of 5 items |
+        | a folder in which nothing is indexed              | no number    |
+        | an indexed folder without photos                  | 0 items      |
 
     @ui
     Scenario Outline: I can read the title and the status whatever photos there are

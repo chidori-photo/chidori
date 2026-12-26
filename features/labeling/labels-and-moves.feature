@@ -260,6 +260,13 @@ Feature: Labels and keywords follow photos that I move soon
     Then the photo has its label in its new place
 
   @services
+  Scenario: I add a keyword that a photo already had from before
+    Given a photo with an older keyword that got its first new label and wasn't read since
+    When I add the same keyword to it again
+    And another photo with the same size and time is in its place
+    Then the keyword and the label stay with the first photo
+
+  @services
   Scenario: Only photos with twins are read once more
     Given photos with fingerprints
     When I give them labels or keywords

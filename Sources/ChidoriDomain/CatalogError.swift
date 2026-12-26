@@ -28,6 +28,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     case indexScopeIncomplete
     /// The persistence adapter failed to read or write the catalog.
     case storageFailure
+    /// SQLite found the catalog's file damaged, or it isn't a catalog at all.
+    case damaged
     /// The catalog has migrations this build doesn't know, usually because a
     /// newer version of chidori made them.
     case unknownMigrations

@@ -100,7 +100,7 @@ public enum BackupFolderError: Error, Equatable, Sendable {
 /// 2. Send it to the backup folder under a name that says it is unfinished.
 /// 3. Read it back from the NAS and compare checksums.
 /// 4. Rename it.
-/// 5. Remove backups that are no longer among the newest five.
+/// 5. Remove the backups that are no longer needed (`CatalogBackupName.outdated`).
 ///
 /// The copy in iCloud Drive needs no steps 2 to 4, because it appears in one step.
 ///
@@ -112,8 +112,9 @@ public actor CatalogBackups {
     /// copies the whole catalog.
     static let retryDelay: TimeInterval = 60 * 60
 
-    private let store: any CatalogStore
-    private let copier: any CatalogCopier
+    /// Nil without an open catalog, like `copier`.
+    private let store: (any CatalogStore)?
+    private let copier: (any CatalogCopier)?
     private let files: any BackupFileStore
     private let iCloudStore: any ICloudCopyStore
     private let connection: any VolumeConnection
@@ -132,17 +133,12 @@ public actor CatalogBackups {
     private let iCloudReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility)
 
     private var isRunning = false
-    /// Whether the catalog passed its last check, or nil if there was none since launch.
+    /// Whether the catalog didn't pass its last check, maybe before chidori was opened again.
     /// Apart from `failure`, which the next attempt replaces, for example because the
     /// volume isn't mounted. That doesn't repair the catalog.
-    private var isCatalogDamaged: Bool?
-    /// It was damaged when chidori quit. The user may have restored a backup since, so only
-    /// a new check can tell. There is one for each launch, whatever comes of it, because it
-    /// copies the whole catalog.
-    private var needsCheck: Bool {
-        !hasCheckedAfterLaunch && isCatalogDamaged == nil && settings.loadCatalogWasDamaged()
-    }
-    private var hasCheckedAfterLaunch = false
+    private var isCatalogDamaged: Bool
+    /// Read once, because the file can be replaced only while chidori isn't open.
+    private let catalogFileID: UInt64?
     private var failure: (error: CatalogBackupError, at: Date)?
     private var iCloudFailure: (error: ICloudCopyError, at: Date)?
     /// Why the folder in iCloud Drive couldn't be looked at last time.
@@ -156,16 +152,22 @@ public actor CatalogBackups {
     /// The newest backup seen in the folder since launch, for the connection check.
     private var knownBackup: CatalogBackupName?
 
-    /// - Parameter reader: One of its own, so that a blocked backup can't take the
-    ///   turns of indexing. Its low priority lets browsing and indexing go first.
+    /// - Parameters:
+    ///   - store: Nil if the catalog couldn't be opened. Then no backup is made, but
+    ///     `newestBackup()` finds the one to restore.
+    ///   - copier: Nil if `store` is.
+    ///   - isCatalogDamaged: Whether that is why it couldn't be opened.
+    ///   - reader: One of its own, so that a blocked backup can't take the
+    ///     turns of indexing. Its low priority lets browsing and indexing go first.
     public init(
-        store: any CatalogStore,
-        copier: any CatalogCopier,
+        store: (any CatalogStore)?,
+        copier: (any CatalogCopier)?,
         files: any BackupFileStore,
         iCloud: any ICloudCopyStore,
         connection: any VolumeConnection,
         settings: any CatalogBackupSettingsStore,
         clock: any CatalogClock,
+        isCatalogDamaged: Bool = false,
         reader: NASReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility),
         partSize: Int = 8 * 1_048_576
     ) {
@@ -178,6 +180,11 @@ public actor CatalogBackups {
         self.clock = clock
         self.reader = reader
         self.partSize = partSize
+        let fileID = copier?.catalogFileID
+        catalogFileID = fileID
+        // A restored backup is another file, so what was found before isn't about that one.
+        self.isCatalogDamaged = isCatalogDamaged
+            || fileID != nil && settings.loadDamagedCatalog() == fileID
     }
 
     private var now: Date {
@@ -194,8 +201,16 @@ public actor CatalogBackups {
             isOverdue: known.isOverdue(at: now),
             failure: failure?.error,
             iCloud: iCloudStatus(),
-            isCatalogDamaged: isCatalogDamaged == true
+            isCatalogDamaged: isCatalogDamaged
         )
+    }
+
+    /// Remembers that there is a library, so that chidori never takes a catalog that is gone
+    /// for a new installation. Call this as soon as there is one.
+    public func rememberLibrary() {
+        if !settings.loadHadLibrary(), readLibrary() != nil {
+            settings.saveHadLibrary()
+        }
     }
 
     /// Uses another backup folder from now on. A new backup is then due at once,
@@ -237,7 +252,7 @@ public actor CatalogBackups {
         guard mayUseFolder || mayUseICloud, readLibrary() != nil else {
             return false
         }
-        return needsCheck || mayUseFolder && settings.loadHistory().isDue(at: now)
+        return mayUseFolder && settings.loadHistory().isDue(at: now)
             || mayUseICloud && settings.loadICloudCopies().isDue(at: now)
     }
 
@@ -258,16 +273,11 @@ public actor CatalogBackups {
             && (!onlyWhereDue || iCloud.isDue(at: now) && !isWaitingToRetryICloud(at: now))
         // Set before the first `await`. An actor runs other calls while one of
         // them is suspended, so a second backup could start there.
-        guard !isRunning, folder != nil || toICloud || needsCheck, let library = readLibrary() else {
+        guard !isRunning, folder != nil || toICloud, let library = readLibrary() else {
             return false
         }
         isRunning = true
         defer { isRunning = false }
-        if needsCheck {
-            hasCheckedAfterLaunch = true
-            // Before looking for the volume, which may not be mounted.
-            _ = try? await preparedCopy()
-        }
         // The NAS first, so that nothing about iCloud can hold it up.
         let isInFolder = if let folder { await backUp(library, to: folder) } else { true }
         let isInICloud = toICloud ? await copyToICloud() : true
@@ -361,9 +371,9 @@ public actor CatalogBackups {
         }
     }
 
-    /// Returns nil if there is no library yet, and so nothing to back up.
+    /// Returns nil if there is no library yet or no open catalog, and so nothing to back up.
     private func library() throws -> Library? {
-        guard let root = try store.rootFolder(), let volume = try store.volume(id: root.volumeID) else {
+        guard let store, let root = try store.rootFolder(), let volume = try store.volume(id: root.volumeID) else {
             return nil
         }
         return Library(volume: volume, root: root.path)
@@ -374,7 +384,11 @@ public actor CatalogBackups {
         do {
             return try library()
         } catch {
-            failure = (.catalogNotCopied, now)
+            let isDamaged = error as? CatalogError == .damaged
+            if isDamaged {
+                noteCheck(isDamaged: true)
+            }
+            failure = (isDamaged ? .catalogDamaged : .catalogNotCopied, now)
             return nil
         }
     }
@@ -420,7 +434,7 @@ public actor CatalogBackups {
         to folder: MountedBackupFolder,
         besides backups: [CatalogBackupName]
     ) async throws -> Date {
-        let name = CatalogBackupName(time: copy.time, catalogNumber: copy.catalogNumber, notUsedIn: backups)
+        let name = copy.name(notUsedIn: backups)
         let unfinished = name.unfinishedFileName(id: UUID())
         do {
             let sent = try await checksum { offset, count in
@@ -509,7 +523,7 @@ public actor CatalogBackups {
         var generator = SplitMix64(seed: UInt64.random(in: .min ... .max))
         // A file may be gone, so try up to three.
         for _ in 0..<3 {
-            guard let file = try? store.randomPresentItemPath(
+            guard let file = try? store?.randomPresentItemPath(
                 using: &generator, outside: [], notDirectlyIn: nil
             ) else {
                 return true
@@ -531,17 +545,40 @@ public actor CatalogBackups {
 
     // MARK: - The copy on the Mac
 
+    /// Checks the catalog itself. For right after a launch: a backup would find damage only
+    /// when one is due, and that takes longer. `status()` tells what it found.
+    public func checkCatalog() async {
+        guard let copier else {
+            return
+        }
+        do {
+            try await mac.read { try copier.checkCatalog() }
+            noteCheck(isDamaged: false)
+        } catch CatalogBackupError.catalogDamaged {
+            noteCheck(isDamaged: true)
+        } catch {
+            // It couldn't be checked, which says nothing about it.
+        }
+    }
+
     private func noteCheck(isDamaged: Bool) {
         isCatalogDamaged = isDamaged
-        if settings.loadCatalogWasDamaged() != isDamaged {
-            settings.saveCatalogWasDamaged(isDamaged)
+        let damaged = isDamaged ? catalogFileID : nil
+        if settings.loadDamagedCatalog() != damaged {
+            settings.saveDamagedCatalog(damaged)
         }
     }
 
     private struct PreparedCopy {
         let path: String
         let time: Date
-        let catalogNumber: Int
+        let content: CopiedCatalog
+
+        func name(notUsedIn backups: [CatalogBackupName]) -> CatalogBackupName {
+            CatalogBackupName(
+                time: time, catalogNumber: content.catalogNumber, annotationCount: content.annotationCount,
+                notUsedIn: backups)
+        }
     }
 
     /// Copies the catalog to a temporary file and checks it, once per backup.
@@ -550,13 +587,15 @@ public actor CatalogBackups {
             return try prepared.get()
         }
         do {
+            guard let copier else {
+                throw CatalogBackupError.catalogNotCopied
+            }
             let folder = try await onMac { try $0.makeTemporaryFolder() }
             temporaryFolder = folder
             let path = folder + "/catalog.sqlite"
-            let copier = self.copier
             let time = now
-            let number = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
-            let copy = PreparedCopy(path: path, time: time, catalogNumber: number)
+            let content = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
+            let copy = PreparedCopy(path: path, time: time, content: content)
             prepared = .success(copy)
             noteCheck(isDamaged: false)
             return copy
@@ -614,7 +653,7 @@ public actor CatalogBackups {
         let existing = Self.copies(among: try await iCloud { try $0.files() })
         let backups = existing.map(\.name)
         let copy = try await preparedCopy()
-        let name = CatalogBackupName(time: copy.time, catalogNumber: copy.catalogNumber, notUsedIn: backups)
+        let name = copy.name(notUsedIn: backups)
         try await iCloud { try $0.add(fileAtPath: copy.path, as: name.fileName) }
         // While uploads fail, new copies must not push out the last one that is
         // really in iCloud.

@@ -389,10 +389,10 @@ extension WindowTests {
             }
             let before = try frames()
             try await app.click(1, in: try app.grid(), .command)
-            #expect(try texts().contains(SelectionText.count(2)), "\(size)")
+            #expect(try texts().contains(SelectionText.count(2, of: 1_200)), "\(size)")
             try app.grid().selectAll(nil)
             await app.settle()
-            #expect(try texts().contains(SelectionText.count(1_200)), "\(size)")
+            #expect(try texts().contains(SelectionText.count(1_200, of: 1_200)), "\(size)")
             #expect(try frames() == before, "\(size)")
             #expect(try app.buttons().keys.contains("Color label for \(1_200.formatted()) photos and videos"))
         }

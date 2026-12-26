@@ -40,4 +40,27 @@ extension FakeCatalog {
         for (item, label) in given { dueReads.give(item, label: label) }
         return (results, ColorLabelChange(photos: photos, matchCount: matches.count))
     }
+
+    func setMediaItemRatings(
+        _ shown: [MediaItem], rating: Rating
+    ) throws -> (items: [MediaItem], change: RatingChange) {
+        let items = try shown.map { shown in
+            guard let item = storedMediaItems[shown.id] else { throw CatalogError.mediaItemNotFound(shown.id) }
+            guard item.isStillInPlace(shown) else { throw CatalogError.mediaItemMoved(shown.id) }
+            return item
+        }
+        let isReached: (MediaItem) -> Bool = { rating == .unrated || $0.canGetRating }
+        let changed = items.filter { isReached($0) && $0.rating != rating }
+        for item in changed {
+            storedMediaItems[item.id] = item.withRating(rating)
+            dueReads.give(item, rating: rating)
+        }
+        let photos = changed.map {
+            RatingChange.Photo(
+                itemID: $0.id, fileSize: $0.fileSize, modifiedAt: $0.modifiedAt, before: $0.rating, after: rating)
+        }
+        return (items.map { isReached($0) ? $0.withRating(rating) : $0 }, RatingChange(
+            photos: photos, matchCount: matches.count, leftOutCount: items.count { !isReached($0) },
+            otherCount: countOthers(photos)))
+    }
 }

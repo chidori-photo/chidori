@@ -47,6 +47,10 @@ public final class AppModel {
     /// Whether there is such a check, also while it has made way for something else and
     /// waits to go on.
     var isCheckingFolders: Bool { checkStatus != .idle }
+    /// Whether the last check started by itself.
+    var isCheckAutomatic = false
+    /// The check that is going on, or nil.
+    var folderCheck: FolderCheck? { isCheckingFolders ? (isCheckAutomatic ? .automatic : .user) : nil }
     /// Whether it is running now.
     var isScheduledRescanning: Bool { checkStatus == .running }
     /// Why indexing stopped or couldn't start. It stays until the user dismisses
@@ -145,12 +149,20 @@ public final class AppModel {
         didSet {
             // Without `oldValue`, which would copy up to a million IDs for each change.
             selectionRevision += 1
-            readUnseenSelectedItems()
+            if !keepsSelectedItems {
+                readUnseenSelectedItems()
+            }
             endKeywordQuestionsForOtherPhotos()
             updateShownRecentKeywords()
             updateKeywordMarks()
         }
     }
+    /// Set while only another one of the selected items becomes active. Going through all of
+    /// them for that would hold up each right-click.
+    @ObservationIgnored var keepsSelectedItems = false
+    /// Reads the labels of the selected photos for the context menu opened last
+    /// (`PhotosInMenu`). Tests wait for it.
+    @ObservationIgnored var menuLabelRead: Task<Void, Never>?
     /// Goes up whenever `selection` may have changed. Comparing this number takes no time,
     /// however many items are selected.
     @ObservationIgnored private(set) var selectionRevision = 0
@@ -196,13 +208,19 @@ public final class AppModel {
     private(set) var thumbnailCacheSettingsErrorSequence = 0
     /// Nil until it is known, and always in a development build.
     var catalogBackupStatus: CatalogBackupStatus?
+    /// Finds the backups if the catalog couldn't be opened. Nil otherwise, and always in a
+    /// development build.
+    @ObservationIgnored var backupsWithoutCatalog: CatalogBackups?
     /// Whether there was somewhere to back up when the catalog opened. The Library menu
     /// needs that before `catalogBackupStatus` is known, a minute later. Setting that one
-    /// earlier would also show its message while the first photos appear.
+    /// earlier would also show its message while the first photos appear. Only a damaged
+    /// catalog is worth that.
     var hadBackupPlaceAtLaunch = false
     var isBackingUpCatalog = false
     /// The backup that is running, or else the last one that ran.
     @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
+    /// The check of the catalog after the launch. Tests wait for its end.
+    @ObservationIgnored var catalogCheck: Task<Void, Never>?
     /// Why the user didn't see the newest backup in Finder, after asking for it.
     var backupsNotShown: String?
     /// Looking for it can take a while on a slow volume.
@@ -424,8 +442,9 @@ public final class AppModel {
     /// runs. Reading all folders takes much longer than counting them.
     let folderListInterval: Duration
     let scheduledRescansEnabled: Bool
-    /// How many files one check for changes may hash, whoever starts it.
-    let rescanHashingLimit: Int
+    let makeBackupsWithoutCatalog: @Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?
+    /// Puts a new catalog in the place of one that is missing or empty.
+    let makeNewCatalog: @Sendable () throws -> Void
     let catalogBackupLaunchDelay: Duration
     let catalogBackupCheckInterval: Duration
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
@@ -480,7 +499,7 @@ public final class AppModel {
             changeChecks = environment.map {
                 ChangeChecks(
                     store: $0.catalogStore, indexer: $0.indexer, clock: $0.clock,
-                    hashingLimit: rescanHashingLimit, pauseBeforeContinuing: pauseBeforeContinuing
+                    pauseBeforeContinuing: pauseBeforeContinuing
                 ) { [weak self] event in
                     await self?.showCheck(event)
                 }
@@ -489,8 +508,8 @@ public final class AppModel {
     }
     /// Listens to what reading labeled photos finds out (`showFoundPhotos`).
     @ObservationIgnored var foundPhotosTask: Task<Void, Never>?
-    /// Runs the checks for changes and knows which one is due. There is one as soon as
-    /// there is an environment.
+    /// Runs the checks for changes, also those that are due. There is one as soon as there
+    /// is an environment.
     @ObservationIgnored private(set) var changeChecks: ChangeChecks?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
@@ -519,7 +538,7 @@ public final class AppModel {
     @ObservationIgnored var pendingFolderOpenRescanID: Int64?
     /// Waits a moment before a check that made way looks whether it can go on.
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
-    /// Waits before it looks whether a check of all folders is due.
+    /// Waits before `ChangeChecks` looks whether a check is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false
@@ -627,7 +646,6 @@ public final class AppModel {
         pollInterval: Duration = .milliseconds(400),
         folderListInterval: Duration = .seconds(5),
         scheduledRescansEnabled: Bool = true,
-        rescanHashingLimit: Int = ScheduledRescan.defaultHashingLimit,
         pauseBeforeDueCheck: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
@@ -648,6 +666,8 @@ public final class AppModel {
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
+        makeBackupsWithoutCatalog: (@Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?)? = nil,
+        makeNewCatalog: (@Sendable () throws -> Void)? = nil,
         catalogBackupLaunchDelay: Duration = .seconds(60),
         catalogBackupCheckInterval: Duration = .seconds(5 * 60),
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }
@@ -670,11 +690,19 @@ public final class AppModel {
         self.pollInterval = pollInterval
         self.folderListInterval = folderListInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled
-        self.rescanHashingLimit = rescanHashingLimit
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.folderCounting = PacedCount(pause: pauseBetweenPhotoCounts)
         self.keywordCounting = PacedCount(pause: pauseBetweenPhotoCounts)
+        self.makeBackupsWithoutCatalog = makeBackupsWithoutCatalog ?? { isDamaged in
+            AppBuild.current.backsUpCatalog
+                ? AppEnvironment.makeCatalogBackups(of: nil, isDamaged: isDamaged, settings: catalogBackupSettings)
+                : nil
+        }
+        self.makeNewCatalog = makeNewCatalog ?? {
+            try AppEnvironment.startAnew(
+                at: AppCatalogLocation.defaultDatabaseURL(build: .current, fileManager: makeFileManager()))
+        }
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
         self.catalogBackupCheckInterval = catalogBackupCheckInterval
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore

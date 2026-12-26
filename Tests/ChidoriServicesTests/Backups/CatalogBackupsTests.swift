@@ -88,7 +88,7 @@ struct CatalogBackupsTests {
         await backups.backUp()
 
         #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
-        let name = CatalogBackupName(time: lab.clock.date, catalogNumber: CatalogDatabase.catalogNumber)
+        let name = CatalogBackupName(time: lab.clock.date, catalogNumber: CatalogDatabase.catalogNumber, annotationCount: 31)
         #expect(try lab.fileNames() == [name.fileName])
         let work = try UserWork(in: lab.catalog)
         #expect(work.itemLabels.count == 30 && work.missing.count == 10 && work.job == .queued)
@@ -320,7 +320,7 @@ struct CatalogBackupsTests {
 
         #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
         #expect(await !backups.isBackupDue())
-        let new = CatalogBackupName(time: lab.clock.date, catalogNumber: CatalogDatabase.catalogNumber)
+        let new = CatalogBackupName(time: lab.clock.date, catalogNumber: CatalogDatabase.catalogNumber, annotationCount: 31)
         #expect(try lab.backupNames().contains(new.fileName))
         #expect(try lab.backupNames().count == 5)
     }
@@ -341,6 +341,54 @@ struct CatalogBackupsTests {
 
         #expect(made == 7)
         #expect(try lab.backupNames().count == 5)
+    }
+
+    /// As after starting with an empty catalog, which goes on with the same backup folder.
+    @Test func backupsOfANewCatalogDoNotPushOutTheOnesWithLabels() async throws {
+        let lab = try BackupLab()
+        func makeBackups(_ count: Int, of catalog: CatalogDatabase) async {
+            let backups = CatalogBackups(
+                store: catalog, copier: catalog, files: lab.files, iCloud: lab.iCloud, connection: lab.connection,
+                settings: lab.settings, clock: lab.clock)
+            await backups.setCopiesToICloud(true)
+            for _ in 0..<count {
+                await backups.backUp()
+                lab.clock.advance(by: BackupLab.day)
+            }
+        }
+        await makeBackups(6, of: lab.catalog)
+        let old = try lab.backupNames()
+        try #require(old.count == 5)
+
+        let new = try CatalogDatabase(path: lab.url.appendingPathComponent("catalog/new.sqlite").path)
+        let root = try new.addRootFolder(AddRootFolderCommand(
+            volumeIdentity: lab.libraryShare, rootPath: try RelativePath("Library")))
+        _ = try new.setFolderColorLabel(folderID: root.id, label: .red)
+        await makeBackups(7, of: new)
+
+        let newestOld = try #require(old.max())
+        #expect(try lab.backupNames().count == 6)
+        #expect(try lab.backupNames().intersection(old) == [newestOld])
+        #expect(lab.iCloudNames() == (try lab.backupNames()))
+        #expect(try lab.restore(newestOld) == UserWork(in: lab.catalog))
+
+        // The old one again, as after restoring a backup.
+        await makeBackups(5, of: lab.catalog)
+        #expect(try lab.backupNames().count == 5)
+        #expect(lab.iCloudNames().count == 5)
+    }
+
+    /// Nobody knows how much is in the ones from before the names said it.
+    @Test func theNewestBackupWithoutACountStays() async throws {
+        let lab = try BackupLab()
+        let newest = try #require(try lab.addEarlierBackups().max())
+        let backups = lab.makeBackups()
+        for _ in 0..<7 {
+            await backups.backUp()
+            lab.clock.advance(by: BackupLab.day)
+        }
+        #expect(try lab.backupNames().count == 6)
+        #expect(try lab.backupNames().contains(newest))
     }
 
     @Test func aMissedBackupIsMadeAsSoonAsTheNASIsBack() async throws {
@@ -402,7 +450,46 @@ struct CatalogBackupsTests {
         await backups.backUp()
 
         #expect(await backups.status().failure == .catalogNotCopied)
+        #expect(await !backups.status().isCatalogDamaged)
         #expect(try lab.fileNames() == earlier)
+    }
+
+    /// Both the schedule and Back Up Now find it.
+    @Test(arguments: [false, true])
+    func aCatalogWhoseRootFolderIsDamagedIsReportedAsDamaged(isScheduled: Bool) async throws {
+        let lab = try BackupLab()
+        let earlier = try lab.addEarlierBackups()
+        let backups = lab.makeBackups(store: try lab.damageRootFolder())
+
+        if isScheduled {
+            #expect(await !backups.isBackupDue())
+        } else {
+            #expect(await !backups.backUp())
+        }
+
+        #expect(await backups.status().isCatalogDamaged)
+        #expect(await backups.status().failure == .catalogDamaged)
+        #expect(lab.settings.loadDamagedCatalog() != nil)
+        #expect(try lab.fileNames() == earlier)
+    }
+
+    @Test(arguments: [false, true])
+    func withoutAnOpenCatalogTheNewestBackupIsFoundAndNoneMade(isDamaged: Bool) async throws {
+        let lab = try BackupLab()
+        await lab.makeBackups().backUp()
+        let names = try lab.backupNames()
+        lab.clock.advance(by: 2 * BackupLab.day)
+        let backups = lab.makeBackupsWithoutCatalog(isDamaged: isDamaged)
+
+        let status = await backups.status()
+        #expect(status.isCatalogDamaged == isDamaged)
+        #expect(status.folder == lab.location && status.lastBackup != nil)
+        #expect(await backups.newestBackup() == NewestBackup(
+            path: lab.folder.appendingPathComponent(try #require(names.first)).path))
+        #expect(await !backups.isBackupDue())
+        #expect(await !backups.backUp())
+        #expect(try lab.backupNames() == names)
+        #expect(await backups.status() == status)
     }
 
     @Test func withoutALibraryThereIsNothingToBackUp() async throws {

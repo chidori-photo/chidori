@@ -16,6 +16,20 @@ public enum RescanPolicy: Equatable, Sendable {
 /// error, caught before a folder is marked checked or saved as a failure.
 struct RescanHashingLimitReached: Error {}
 
+/// What a check found, or reading a photo outside of one, and the window doesn't show yet.
+public struct FoundChanges: Equatable, Sendable {
+    /// Whether the folder list changed, including states such as `stale`.
+    public internal(set) var hasFolderChanges = false
+    /// The folders whose items may have changed.
+    public internal(set) var itemFolderIDs: Set<Int64> = []
+    /// Items whose place in a folder another item took when a photo was
+    /// recognized, with that other item. The file there is still the same
+    /// one, so a selection can stay on it.
+    public internal(set) var replacedItemIDs: [Int64: Int64] = [:]
+
+    public var isEmpty: Bool { !hasFolderChanges && itemFolderIDs.isEmpty }
+}
+
 /// One scheduled rescan of the library: how much it may hash, which folders it
 /// is done with and what it changed.
 ///
@@ -27,20 +41,6 @@ struct RescanHashingLimitReached: Error {}
 /// It can also be only for photos that were indexed since the last one. Then it
 /// checks only their folders, and doesn't count as a rescan of the library.
 public struct ScheduledRescan: Sendable {
-    /// What the rescan changed since `takeChanges` was last called.
-    public struct Changes: Equatable, Sendable {
-        /// Whether the folder list changed, including states such as `stale`.
-        public internal(set) var hasFolderChanges = false
-        /// The folders whose items may have changed.
-        public internal(set) var itemFolderIDs: Set<Int64> = []
-        /// Items whose place in a folder another item took when a photo was
-        /// recognized, with that other item. The file there is still the same
-        /// one, so a selection can stay on it.
-        public internal(set) var replacedItemIDs: [Int64: Int64] = [:]
-
-        public var isEmpty: Bool { !hasFolderChanges && itemFolderIDs.isEmpty }
-    }
-
     public static let defaultHashingLimit = 50_000
 
     /// How many files it may hash, counting failed attempts (decision 0017).
@@ -77,7 +77,8 @@ public struct ScheduledRescan: Sendable {
     var lookedUpFolderIDs: Set<Int64> = []
     /// The folders it has checked, or couldn't read.
     var checkedFolderIDs: Set<Int64> = []
-    public internal(set) var changes = Changes()
+    /// What it changed since `takeChanges` was last called.
+    public internal(set) var changes = FoundChanges()
     /// The folders it is limited to, or nil for all.
     let folderIDs: Set<Int64>?
     /// When the last rescan of the library ended, if this one is only for the
@@ -157,8 +158,8 @@ public struct ScheduledRescan: Sendable {
     }
 
     /// Returns the changes that weren't shown yet, and forgets them.
-    public mutating func takeChanges() -> Changes {
-        defer { changes = Changes() }
+    public mutating func takeChanges() -> FoundChanges {
+        defer { changes = FoundChanges() }
         return changes
     }
 }

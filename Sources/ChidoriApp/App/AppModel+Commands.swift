@@ -27,10 +27,10 @@ extension AppModel {
             coverage: coverage,
             volume: snapshot.volumeStatus?.availability ?? .available,
             isIndexing: isIndexing,
-            isRescanning: isRescanning || isCheckingFolders,
+            isRescanning: isRescanning,
             progress: indexProgress,
             selection: selectionIndexAction,
-            canStopRescan: isCheckingFolders
+            check: folderCheck
         )
     }
 
@@ -41,9 +41,11 @@ extension AppModel {
             coverage: snapshot?.coverage,
             volume: snapshot?.volumeStatus?.availability ?? .available,
             isIndexing: isIndexing,
-            isRescanning: isRescanning || isCheckingFolders,
+            isRescanning: isRescanning,
+            isCheckingFolders: isCheckingFolders,
             progress: indexProgress,
             mark: openFolder.map { folderList.marks.mark(for: $0) },
+            items: shownContents.flatMap(LibrarySummaryText.itemsText),
             includesSubfolders: shownContents?.snapshot.population.includesSubfolders ?? false
         )
     }
@@ -235,7 +237,7 @@ extension AppModel {
         }
         if let folder = folderToReveal(among: folderIDs) {
             items.append(OutlineMenuItem(
-                title: "Reveal in Finder", isEnabled: whyRevealingIsOff == nil, help: whyRevealingIsOff
+                title: "Reveal in Finder", isEnabled: whyMediaActionIsOff == nil, help: whyMediaActionIsOff
             ) { [weak self] in
                 Task { await self?.revealFolder(folder.id) }
             })

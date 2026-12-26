@@ -120,9 +120,20 @@ extension CatalogDatabase {
 
     /// The user gave these items something. `items` are as they were before. Call it at the end of
     /// the transaction, when nothing can refuse the change anymore.
-    func noteGiven(to items: [MediaItem], label: Label? = nil, keywordIDs: [Int64] = []) {
+    func noteGiven(to items: [MediaItem], label: Label? = nil, rating: Rating = .unrated) {
         dueReads.withLock { due in
-            for item in items { due.give(item, label: label, keywordIDs: keywordIDs) }
+            for item in items { due.give(item, label: label, rating: rating) }
+        }
+    }
+
+    /// The same for the keywords that `photos` really got. One that an item had already is older,
+    /// and stays with the photo that it was given to.
+    func noteGiven(to items: [MediaItem], _ photos: [KeywordChange.Photo]) {
+        let keywordIDs = Dictionary(uniqueKeysWithValues: photos.lazy.map { ($0.itemID, $0.keywordIDs) })
+        dueReads.withLock { due in
+            for item in items {
+                if let new = keywordIDs[item.id] { due.give(item, keywordIDs: new) }
+            }
         }
     }
 
@@ -145,13 +156,14 @@ extension CatalogDatabase {
             by: { $0[0] as Int64 }
         ).mapValues { Set($0.map { $0[1] as Int64 }) }
         let rows = try Row.fetchAll(db, sql: """
-            SELECT id, color_label FROM media_items
+            SELECT id, color_label, rating FROM media_items
             WHERE is_missing = 0 AND id IN (SELECT value FROM json_each(?))
             """, arguments: [Self.json(ids)])
         return Set(rows.compactMap { row in
             let id: Int64 = row[0]
             let label = (row[1] as String?).flatMap(Label.init(rawValue:))
-            return due.isDue(id, having: label, keywordIDs: keywordIDs[id] ?? []) ? id : nil
+            let rating = Rating(stored: row[2]) ?? .unrated
+            return due.isDue(id, having: label, rating: rating, keywordIDs: keywordIDs[id] ?? []) ? id : nil
         })
     }
 

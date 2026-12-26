@@ -37,9 +37,10 @@ private struct Shelf {
         _ = try catalog.setMediaItemColorLabels([item(name)], label: label)
     }
 
-    func give(_ keyword: String, _ name: String) throws {
+    @discardableResult
+    func give(_ keyword: String, _ name: String) throws -> KeywordChange {
         let choice = KeywordChoice.new(KeywordPath(try KeywordName(keyword)), inside: nil)
-        _ = try catalog.addKeywords([choice], to: [item(name)])
+        return try catalog.addKeywords([choice], to: [item(name)])
     }
 
     func isDue(_ name: String) throws -> Bool {
@@ -151,6 +152,27 @@ private func anyOtherLabeledItemLeavesItsPlaceToAnotherPhoto(kind: CatalogKind, 
     #expect(try shelf.item("a").colorLabel == nil)
     let old = try #require(try shelf.catalog.mediaItems(ids: [id]).first)
     #expect(try old.isMissing && old.colorLabel == .red && old.contentFingerprint == fingerprint("a"))
+}
+
+/// The keyword is from before, although the user adds it once more. So it may not go to another
+/// photo that is in the item's place by now.
+@Test(arguments: CatalogKind.allCases)
+func addingAKeywordThatAnItemHadDoesNotMakeItNew(kind: CatalogKind) throws {
+    let shelf = try Shelf(kind)
+    let id = try shelf.item("a").id
+    let keyword = try #require(try shelf.give("Rome", "a").newKeywords.first)
+    shelf.catalog.endDueReads(of: [id])
+    let change = try shelf.catalog.removeKeyword(keyword.id, from: [shelf.item("a")])
+    try shelf.label("a", .green)
+    #expect(try shelf.isDue("a"))
+    _ = try shelf.catalog.undo(.keywords(change))
+    #expect(try !shelf.isDue("a"))
+
+    try shelf.give("Rome", "a")
+    #expect(try !shelf.isDue("a"))
+    try shelf.save("a", "b", isNew: true)
+    #expect(try shelf.item("a").id != id)
+    #expect(try !shelf.item("a").isAnnotated)
 }
 
 /// Nothing about it is stored.

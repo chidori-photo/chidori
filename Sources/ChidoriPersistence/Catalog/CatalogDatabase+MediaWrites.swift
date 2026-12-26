@@ -24,7 +24,7 @@ extension CatalogDatabase {
     }
 
     /// Replaces a missing item's path, metadata and fingerprint while keeping
-    /// its ID, color label, keywords, date added and volume.
+    /// its ID, color label, rating, keywords, date added and volume.
     public func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
         do {
             return try dbQueue.write { db in
@@ -48,7 +48,7 @@ extension CatalogDatabase {
     /// adopts missing items at their new paths. Any validation failure rolls
     /// back every change in the call.
     ///
-    /// Labels are compared as they are now, because the user can change them
+    /// Labels and ratings are compared as they are now, because the user can change them
     /// after the caller found the match. If the two can't be merged anymore, or
     /// the provisional item has another file by now, both items stay as they are,
     /// and the result leaves that adoption out. An adopted item gets the keywords of
@@ -163,7 +163,11 @@ extension CatalogDatabase {
             let keywordIDs = try Self.handOverKeywords(db, from: provisional.id, to: item.id)
             // Only once it is saved, and still before the next transaction can begin.
             db.afterNextTransaction { _ in
-                self.matches.withLock { $0.add(toItem: item.id, label: provisional.colorLabel, keywordIDs: keywordIDs) }
+                self.matches.withLock {
+                    $0.add(
+                        toItem: item.id, label: provisional.colorLabel, rating: provisional.rating,
+                        keywordIDs: keywordIDs)
+                }
             }
             try db.execute(
                 sql: "DELETE FROM media_items WHERE id = ?",
@@ -189,6 +193,7 @@ extension CatalogDatabase {
                     quick_hash = ?,
                     other_name = ?,
                     color_label = ?,
+                    rating = ?,
                     \(Self.isPresentAgainSQL),
                     is_provisional = ?
                 WHERE id = ?
@@ -209,6 +214,7 @@ extension CatalogDatabase {
                 Self.quickHash(of: adopted.contentFingerprint),
                 adopted.otherName,
                 adopted.colorLabel?.rawValue,
+                adopted.rating.stored,
                 adopted.isProvisional,
                 adopted.id,
             ]

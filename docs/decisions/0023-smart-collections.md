@@ -18,6 +18,7 @@ A rule tree (`RuleTree`) has groups and rules about an item:
 |---|---|
 | All of, any of, not | What the rules inside it say |
 | Color label | Items with this label, or without any |
+| Rejected | Items that are [rejected](0025-ratings-and-rejected-photos.md). With "not" around it, all others, with and without stars |
 | Keyword | Items with it, with or without those nested in it |
 | No keyword | Items without any keyword |
 | Capture date | Items taken from one moment until right before another. Either can be missing |

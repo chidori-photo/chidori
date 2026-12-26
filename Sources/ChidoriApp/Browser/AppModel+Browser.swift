@@ -76,7 +76,10 @@ extension AppModel {
     /// selected again.
     /// - Parameter selection: All folders that are selected in the tree then, or nil
     ///   for only this one.
-    func selectFolder(_ folderID: Int64, among selection: [Int64]? = nil) async {
+    /// - Parameter itemID: A photo to select there, if it is still in the folder.
+    func selectFolder(
+        _ folderID: Int64, among selection: [Int64]? = nil, activating itemID: Int64? = nil
+    ) async {
         guard let environment else {
             return
         }
@@ -92,6 +95,10 @@ extension AppModel {
         selectedFolderID = folderID
         let turnsOnSubfolders = pendingOrder?.turnsOnSubfolders == true
         if await showOrder(of: folderID, requestedChoice, turnsOnSubfolders: turnsOnSubfolders) {
+            // Before the check of the folder, which can wait for the NAS.
+            if let itemID, folderContents?.snapshot.itemIDs.contains(itemID) == true {
+                selectItem(itemID)
+            }
             await finishOpening(using: environment)
         }
     }
@@ -275,8 +282,9 @@ extension AppModel {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
                         showReloadedContents(contents, refreshing: refresh)
-                    } else if case .inSession(let folder) = workspace.contents {
-                        await showFolderInSession(folder, refreshing: refresh)
+                    } else if case .inSession(let folder, let hasPhotosInSubfolders) = workspace.contents {
+                        await showFolderInSession(
+                            folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
                     }
                 }
                 return workspace.savedFolder
@@ -321,8 +329,9 @@ extension AppModel {
                     }
                 case .loaded(let loadedContents):
                     showReloadedContents(loadedContents, refreshing: refresh)
-                case .inSession(let folder):
-                    await showFolderInSession(folder, refreshing: refresh)
+                case .inSession(let folder, let hasPhotosInSubfolders):
+                    await showFolderInSession(
+                        folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
                 }
             }
             return workspace.savedFolder

@@ -7,10 +7,9 @@ struct CatalogBackupSettingsView: View {
 
     var body: some View {
         Section("Catalog Backup") {
-            if let status = model.catalogBackupStatus {
-                if status.isCatalogDamaged {
-                    LibraryMessage(.danger, model.damageNotice(status)) { RestoreBackupButtons(model: model) }
-                }
+            DamagedCatalogMessage(model: model)
+            // It can also be there to find the backups of a catalog that couldn't be opened.
+            if let status = model.catalogBackupStatus, !model.couldNotOpenCatalog {
                 if let folder = status.folder {
                     let text = CatalogBackupText.folder(folder)
                     LabeledContent("Folder") {
@@ -42,7 +41,7 @@ struct CatalogBackupSettingsView: View {
                     message(CatalogBackupText.failureText(failure, status))
                 }
                 if status.folder != nil {
-                    Text("Your labels are backed up to this folder once a day. The five newest backups are kept. Other files in the folder stay as they are.")
+                    Text("Your labels are backed up to this folder once a day. The five newest backups are kept, the one with the most labels, ratings and keywords, and the last one from before chidori counted them. Other files in the folder stay as they are.")
                         .font(.caption)
                 }
                 iCloud(status.iCloud)
@@ -50,6 +49,7 @@ struct CatalogBackupSettingsView: View {
                 message(reason)
             }
         }
+        .modifier(DamageAnnouncement(model: model))
         // Runs whenever the section appears, and again once the catalog is open.
         .task(id: model.isCatalogOpen) { await model.refreshCatalogBackupStatus() }
     }
@@ -75,7 +75,7 @@ struct CatalogBackupSettingsView: View {
                 message(problem)
             }
         }
-        Text("Keeps the five newest copies in the folder “Chidori Backups”, in case the Mac and the NAS are lost together. macOS uploads them.")
+        Text("Keeps the five newest copies, the one with the most labels, ratings and keywords, and the last one from before chidori counted them, in the folder “Chidori Backups”, in case the Mac and the NAS are lost together. macOS uploads them.")
             .font(.caption)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -121,12 +121,32 @@ struct CatalogBackupNoticeButtons: View {
     }
 }
 
-/// What helps when the catalog is damaged, in the message and in the Settings window.
-private struct RestoreBackupButtons: View {
+/// Says that the catalog is damaged, if it is, in the Settings window and where the library
+/// would be.
+struct DamagedCatalogMessage: View {
+    let model: AppModel
+
+    var body: some View {
+        if let status = model.catalogBackupStatus, status.isCatalogDamaged {
+            LibraryMessage(.danger, model.damageNotice(status)) { RestoreBackupButtons(model: model) }
+        }
+    }
+}
+
+/// What helps when the catalog is damaged or can't be used.
+struct RestoreBackupButtons: View {
     let model: AppModel
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        if model.offersBackupsInFinder {
+            showBackups
+        }
+        Button("How to Restore") { openURL(CatalogBackupText.restoreSteps) }
+            .accessibilityHint("Opens the steps in the browser.")
+    }
+
+    private var showBackups: some View {
         Button {
             Task {
                 await model.showBackups()
@@ -150,8 +170,6 @@ private struct RestoreBackupButtons: View {
                     .accessibilityLabel("Looking for the backups")
             }
         }
-        Button("How to Restore") { openURL(CatalogBackupText.restoreSteps) }
-            .accessibilityHint("Opens the steps in the browser.")
     }
 }
 

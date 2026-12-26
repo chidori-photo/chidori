@@ -30,6 +30,11 @@ public protocol CatalogStore: Sendable {
     func nameConflicts() throws -> [NameConflict]
     /// Returns media items in a folder ordered by stable catalog ID.
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
+    /// Returns how many photos and videos that aren't missing are directly in these folders.
+    func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int
+    /// Returns whether there is a photo or video that isn't missing in the folder's
+    /// subfolders, at any depth. It stops at the first one.
+    func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool
     /// Returns item IDs in a folder ordered by canonical path then ID.
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64]
     /// Returns item IDs in a folder ordered by the requested sort order.
@@ -39,6 +44,9 @@ public protocol CatalogStore: Sendable {
     ) throws -> [Int64]
     /// Returns media items matching these catalog IDs.
     func mediaItems(ids: [Int64]) throws -> [MediaItem]
+    /// Returns the different color labels of these items, where nil stands for no label.
+    /// Unknown IDs are left out.
+    func colorLabels(ofItems itemIDs: Set<Int64>) throws -> Set<Label?>
     /// Returns the path of a random photo or video that isn't missing and whose
     /// file isn't empty, or nil if there is none.
     ///
@@ -87,9 +95,9 @@ public protocol CatalogStore: Sendable {
     func countsOfItemsToMatch(_ fingerprints: [ContentFingerprint]) throws -> [ContentFingerprint: Int]
     /// Returns how many items to match have a file size.
     func countOfItemsToMatch(fileSize: Int64) throws -> Int
-    /// Returns the IDs of the items with a label or keywords directly in these folders
-    /// that aren't missing and have no fingerprint. Until they have one, their labels
-    /// and keywords can't follow a move.
+    /// Returns the IDs of the items with a label, a rating or keywords directly in these folders
+    /// that aren't missing and have no fingerprint. Until they have one, their labels,
+    /// ratings and keywords can't follow a move.
     func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
     /// Returns those of the items that are present and whose files have to be read once more, because
     /// the user gave them something, and they had nothing before and have nothing older by now
@@ -98,10 +106,10 @@ public protocol CatalogStore: Sendable {
     /// Until `CatalogWriter.endDueReads`, such an item takes another photo that
     /// `CatalogWriter.upsertMediaItems` finds in its place, with the same size and time.
     func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64>
-    /// Returns the IDs of the items with a label or keywords and a fingerprint directly in
+    /// Returns the IDs of the items with a label, a rating or keywords and a fingerprint directly in
     /// these folders that aren't missing.
     func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
-    /// Returns the IDs of the missing items with a label or keywords and a fingerprint directly
+    /// Returns the IDs of the missing items with a label, a rating or keywords and a fingerprint directly
     /// in these folders, whose photos may be in the places of twins: those that went missing
     /// after the last complete scheduled rescan ended (`recordScheduledRescan`).
     ///
@@ -121,18 +129,45 @@ public extension CatalogStore {
     /// Default for lightweight fakes and test stores. The real catalog reads all
     /// of it in one transaction.
     func indexCoverage() throws -> IndexCoverage? {
-        guard let root = try rootFolder() else {
+        let folders = try folders()
+        guard let root = folders.first(where: \.isRoot) else {
             return nil
         }
         return try IndexCoverage(
-            rootID: root.id,
+            root: root,
             folderCounts: folderIndexStateCounts(),
             activeJob: activeIndexJob(),
             failedFolders: failedFolders(),
             nameConflicts: nameConflicts(),
             hasMissingFolders: hasMissingFolders(),
-            chosenFolderCounts: chosenFolderIndexStateCounts()
+            chosenFolderCounts: chosenFolderIndexStateCounts(),
+            hasFoldersToChoose: folders.contains(where: \.isLeftToChoose)
         )
+    }
+
+    /// Default for lightweight fakes and test stores. The real catalog has an index for it.
+    func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int {
+        try folderIDs.reduce(0) { count, folderID in
+            try count + mediaItems(inFolder: folderID).count { !$0.isMissing && $0.kind != .unsupported }
+        }
+    }
+
+    /// Default for lightweight fakes and test stores. The real catalog has an index for it.
+    func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool {
+        let folders = try folders()
+        guard let path = folders.first(where: { $0.id == folderID })?.path else {
+            return false
+        }
+        return try photoAndVideoCount(inFolders: folders.filter { $0.path.isInside(path) }.map(\.id)) > 0
+    }
+
+    /// Whether there are photos in the subfolders of a folder that has none itself. Nil if it
+    /// was never read, because then its text only says that.
+    ///
+    /// The numbers in the folder tree would tell too, but not when the folder opens: they come
+    /// some time after the library, and after each change.
+    func photosInSubfolders(ofEmpty folder: Folder) throws -> Bool? {
+        folder.wasNeverFinished ? nil : try hasPhotosInSubfolders(of: folder.id)
     }
 
     /// Default for lightweight fakes and test stores; the real catalog stores
@@ -353,6 +388,10 @@ public extension CatalogStore {
             .map(\.id)
     }
 
+    func colorLabels(ofItems itemIDs: Set<Int64>) throws -> Set<Label?> {
+        Set(try mediaItems(ids: Array(itemIDs)).map(\.colorLabel))
+    }
+
     func mediaItems(ids: [Int64]) throws -> [MediaItem] {
         let wanted = Set(ids.filter { $0 > 0 })
         guard !wanted.isEmpty else {
@@ -508,11 +547,11 @@ public protocol CatalogWriter: Sendable {
     func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders
     /// Upserts a batch of indexed media item drafts, preserving identity on known
     /// paths, which take over the draft's spelling. `KnownFile.owner` decides
-    /// which item a file belongs to, from the labels and keywords in the catalog: a missing item
-    /// comes back only for the same file, and one with a label or keywords never
+    /// which item a file belongs to, from the labels, ratings and keywords in the catalog: a missing item
+    /// comes back only for the same file, and one with a label, a rating or keywords never
     /// takes over another photo. A present item that loses its place becomes missing
     /// if it has any of them, and is removed otherwise. One batch must not spell the same path in
-    /// two ways. Color labels and keywords stay. If any of the folders is missing, nothing
+    /// two ways. Color labels, ratings and keywords stay. If any of the folders is missing, nothing
     /// is saved, and this throws `CatalogError.folderMissing`.
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
     /// Marks existing items missing in one transaction and forgets their second
@@ -525,8 +564,8 @@ public protocol CatalogWriter: Sendable {
     /// adopts missing items at their new paths, all or nothing. A missing folder is
     /// refused with `CatalogError.folderMissing`.
     ///
-    /// Color labels and keywords come from the catalog, never from the given items.
-    /// The adopted item gets the keywords of both. If the labels
+    /// Color labels, ratings and keywords come from the catalog, never from the given items.
+    /// The adopted item gets the keywords of both. If the labels or ratings
     /// of the two items can't be merged (`MediaItem.takingOver(_:)`), or
     /// the provisional item no longer has the given file, both stay as they are,
     /// and the result leaves that adoption out.
@@ -550,6 +589,14 @@ public protocol CatalogWriter: Sendable {
     func setMediaItemColorLabels(
         _ shown: [MediaItem], label: Label?
     ) throws -> (items: [MediaItem], change: ColorLabelChange)
+    /// Rates or rejects media items as the user sees them, or removes their ratings.
+    ///
+    /// It compares and writes as `setMediaItemColorLabels` does. Items that can't get a rating
+    /// (`MediaItem.canGetRating`), as they are in the catalog now, are left out and counted. But
+    /// removing a rating reaches them too, because they can have one from before.
+    func setMediaItemRatings(
+        _ shown: [MediaItem], rating: Rating
+    ) throws -> (items: [MediaItem], change: RatingChange)
     /// Gives keywords to media items as the user sees them, creating new ones. Before that,
     /// it puts the keywords of `moves` into their new places, one after the other.
     ///

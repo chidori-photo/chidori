@@ -233,6 +233,26 @@ extension WindowTests {
         }
     }
 
+    @Test func theStatusOfACheckIsNotCutOff() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.close() }
+        app.model.checkStatus = .running
+        for check in [true, false] {
+            app.model.isCheckAutomatic = check
+            for sidebar in [260.0, 1_000] {
+                try app.splitView().setPosition(sidebar, ofDividerAt: 0)
+                await app.settle()
+                #expect(app.window.subtitle == "Checking indexed folders for changes")
+                let window = try #require(app.window.contentView?.superview)
+                let status = try #require(app.views(NSTextField.self, in: window).first {
+                    $0.stringValue == app.window.subtitle
+                })
+                let needed = try #require(status.cell).cellSize.width
+                #expect(status.frame.width >= needed, "\(status.frame.width) of \(needed) beside \(sidebar) points")
+            }
+        }
+    }
+
     @Test func filmstripMakesRoomForThePhotosInAShortWindow() async throws {
         // The smallest window has room for both, unless messages take much of it.
         let app = await HostedApp(manyMessages(showsPanel: true), size: NSSize(width: 960, height: 900))

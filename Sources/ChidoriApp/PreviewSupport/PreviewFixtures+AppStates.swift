@@ -64,6 +64,23 @@ extension PreviewFixtures {
     }
 
     @MainActor
+    static func makeDamagedCatalogModel() -> AppModel {
+        let model = makeStartupFailureModel()
+        model.phase = .failed(.catalogDamaged)
+        model.catalogBackupStatus = CatalogBackupStatus(
+            folder: backupFolder, lastBackup: .now, isCatalogDamaged: true)
+        return model
+    }
+
+    @MainActor
+    static func makeMissingCatalogModel() -> AppModel {
+        let model = makeStartupFailureModel()
+        model.phase = .failed(.catalogMissing)
+        model.catalogBackupStatus = CatalogBackupStatus(folder: backupFolder, lastBackup: .now)
+        return model
+    }
+
+    @MainActor
     static func makeLibraryFailureModel() -> AppModel {
         do {
             let environment = try makeEnvironment(includePartialFolders: false)

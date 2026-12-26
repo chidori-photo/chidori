@@ -1,33 +1,17 @@
-/// A user's star rating, constrained to the closed 0...5 scale.
+/// The user's rating of a photo or video (decision 0025, domain invariant D9).
 ///
-/// 0 means unrated (decision 0004 / domain invariant D9). The public
-/// initializer is failable, so any `Rating` value that exists is valid.
-public struct Rating: Hashable, Sendable, Comparable {
-    public static let minimumStars = 0
-    public static let maximumStars = 5
-    public static let unrated = Rating(uncheckedStars: 0)
+/// Rejected means "to be deleted later". It is a case of its own and not a number, so that no
+/// comparison such as "at most 2 stars" can include it by mistake. For the same reason, ratings
+/// can't be compared, but `Stars` can.
+public enum Rating: Hashable, Sendable {
+    case unrated
+    case rejected
+    case stars(Stars)
 
-    /// The star count, always between `minimumStars` and `maximumStars`.
-    public let stars: Int
+    /// One to five. `Stars(rawValue:)` returns nil for any other number.
+    public enum Stars: Int, CaseIterable, Comparable, Sendable {
+        case one = 1, two, three, four, five
 
-    /// Returns nil unless `stars` is between 0 and 5 inclusive.
-    public init?(_ stars: Int) {
-        guard stars >= Self.minimumStars, stars <= Self.maximumStars else {
-            return nil
-        }
-        self.stars = stars
-    }
-
-    /// Used only for the known-valid `unrated` constant.
-    private init(uncheckedStars stars: Int) {
-        self.stars = stars
-    }
-
-    public var isUnrated: Bool {
-        stars == 0
-    }
-
-    public static func < (lhs: Rating, rhs: Rating) -> Bool {
-        lhs.stars < rhs.stars
+        public static func < (lhs: Stars, rhs: Stars) -> Bool { lhs.rawValue < rhs.rawValue }
     }
 }
