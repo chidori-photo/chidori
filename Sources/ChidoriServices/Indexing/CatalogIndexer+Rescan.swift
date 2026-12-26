@@ -360,9 +360,10 @@ extension CatalogIndexer {
                     rescan.changes.hasFolderChanges = true
                 }
                 rescan.checkedFolderIDs.insert(folder.id)
-                if let lastRescanAt = rescan.lastRescanAt {
+                if let lastRescanAt = rescan.lastRescanAt, folder.failure == nil {
                     // Its photos wait for the next rescan of the library. This
-                    // makes a stale folder indexed, so it is marked again.
+                    // makes a stale folder indexed, so it is marked again. That would
+                    // erase a recorded failure, which keeps its photos waiting anyway.
                     let writer = try currentWriter(for: run)
                     _ = try writer.recordFolderCheck(folderID: folder.id, checkedAt: lastRescanAt)
                     _ = try writer.markFolderStale(folderID: folder.id)

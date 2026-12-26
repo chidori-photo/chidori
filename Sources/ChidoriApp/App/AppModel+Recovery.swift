@@ -134,7 +134,7 @@ extension AppModel {
             if folderID != outage.folderTriedAgain {
                 outage.folderTriedAgain = folderID
                 outage.isCheckingFolder = true
-                await rescanFolderOnOpen(folderID, using: environment)
+                await rescanFolderOnOpen(folderID, isAutomatic: true, using: environment)
                 outage.isCheckingFolder = false
             }
         }

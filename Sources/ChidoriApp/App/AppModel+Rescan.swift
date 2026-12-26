@@ -2,6 +2,13 @@ import Foundation
 import ChidoriDomain
 import ChidoriServices
 
+/// A check of the open folder.
+struct OpenedFolderCheck {
+    let folderID: Int64
+    /// Whether it starts by itself after an outage, and not because the user opened the folder.
+    let isAutomatic: Bool
+}
+
 /// Folder rescans for external changes.
 extension AppModel {
     /// Checks every indexed folder for changes, after looking for missing folders
@@ -64,10 +71,8 @@ extension AppModel {
             isCheckAutomatic = isAutomatic
             if !isAutomatic {
                 hasDismissedOutage = false
-                rescanError = nil
-            } else if rescanError?.isVolumeAvailabilityError == false {
-                rescanError = nil
             }
+            forgetRescanError(beforeAutomaticCheck: isAutomatic)
         case .statusChanged:
             break
         case .found(let changes):
@@ -80,14 +85,27 @@ extension AppModel {
             break // After an outage, indexing would fail too.
         case .ended(.lostVolume(let error)):
             await loadLibrary(using: environment, refreshing: .everything)
-            // Another message would be announced again, although one about this
-            // outage is still there or was dismissed.
-            if !hasDismissedOutage, rescanError?.isVolumeAvailabilityError != true {
-                rescanError = mapRescanError(error)
-            }
+            showOutage(mapRescanError(error))
         case .ended(.failed(let error)):
             await loadLibrary(using: environment, refreshing: .everything)
             rescanError = mapRescanError(error)
+        }
+    }
+
+    /// Removes the message of an earlier check. One that starts by itself leaves a message
+    /// about an outage alone until it knows more.
+    private func forgetRescanError(beforeAutomaticCheck isAutomatic: Bool) {
+        if !isAutomatic || rescanError?.isVolumeAvailabilityError == false {
+            rescanError = nil
+        }
+    }
+
+    /// Shows that a check lost the volume, unless a message about this outage is still there,
+    /// which would be announced again, or was dismissed. For checks that start by themselves,
+    /// and for those that the user starts after `hasDismissedOutage` is reset.
+    private func showOutage(_ error: RescanActionError) {
+        if !hasDismissedOutage, rescanError?.isVolumeAvailabilityError != true {
+            rescanError = error
         }
     }
 
@@ -123,10 +141,14 @@ extension AppModel {
         await rescanFolderOnOpen(folder.id, using: environment)
     }
 
-    /// Whether opening this folder checks it. While a job is paused, a stale one may be waiting
-    /// for it, and finding that out takes reading all folders.
+    /// Whether opening this folder checks it.
+    ///
+    /// One that an index job couldn't read is left to scheduled checks and Retry Failed
+    /// Folders. The window says why, and each opening would only fail again. While a job is
+    /// paused, a stale folder may be waiting for it, and finding that out takes reading all
+    /// folders.
     func canCheckWhenOpened(_ folder: Folder) -> Bool {
-        folder.canBeRescanned
+        folder.canBeRescanned && folder.failure == nil
             && (folder.indexState == .indexed || currentSnapshot?.coverage?.activeJob == nil)
     }
 
@@ -137,8 +159,13 @@ extension AppModel {
     /// remembered and handled when that rescan finishes. Afterwards, new
     /// folders inside chosen ones are indexed, without waiting for that.
     ///
-    /// If the NAS is away, the folder is checked once it is back (`recoverOnce`).
-    func rescanFolderOnOpen(_ folderID: Int64, using environment: AppEnvironment) async {
+    /// If the NAS is away, the folder is checked once it is back (`recoverOnce`). That check
+    /// is automatic, so it follows the same rule about messages as the scheduled ones.
+    func rescanFolderOnOpen(
+        _ folderID: Int64,
+        isAutomatic: Bool = false,
+        using environment: AppEnvironment
+    ) async {
         if currentSnapshot?.volumeStatus?.availability == .unavailable {
             noteUncheckedFolder(folderID)
         }
@@ -150,11 +177,15 @@ extension AppModel {
             guard canRescanOpenedFolder, selectedFolderID == folderID else {
                 return false
             }
+            let check = OpenedFolderCheck(folderID: folderID, isAutomatic: isAutomatic)
             if isRescanning {
-                pendingFolderOpenRescanID = folderID
+                // One that the user waits for has to answer.
+                if !isAutomatic || pendingOpenedFolderCheck == nil {
+                    pendingOpenedFolderCheck = check
+                }
                 return false
             }
-            await rescanOpenedFolders(from: folderID, using: environment)
+            await runOpenedFolderChecks(from: check, using: environment)
             return true
         }
         if hasRescanned == true {
@@ -163,24 +194,27 @@ extension AppModel {
     }
 
     /// Rescans the folder, and then the newest one that was opened meanwhile.
-    private func rescanOpenedFolders(from folderID: Int64, using environment: AppEnvironment) async {
+    private func runOpenedFolderChecks(
+        from firstCheck: OpenedFolderCheck,
+        using environment: AppEnvironment
+    ) async {
         isRescanning = true
-        var nextFolderID: Int64? = folderID
-        while let currentID = nextFolderID {
-            nextFolderID = nil
-            rescanError = nil
+        var nextCheck: OpenedFolderCheck? = firstCheck
+        while let check = nextCheck {
+            nextCheck = nil
+            forgetRescanError(beforeAutomaticCheck: check.isAutomatic)
             var cancelled = false
             var mappedError: RescanActionError?
             var report: RescanReport?
             do {
                 try Task.checkCancellation()
                 report = try await environment.indexer.rescanFolder(
-                    currentID,
+                    check.folderID,
                     policy: .folderOpen
                 )
             } catch is CancellationError {
                 cancelled = true
-                pendingFolderOpenRescanID = nil
+                pendingOpenedFolderCheck = nil
             } catch let error as CatalogError {
                 if case .indexStateConflict = error {
                     // The folder changed state while it was opening; refreshing
@@ -192,7 +226,7 @@ extension AppModel {
                 mappedError = mapRescanError(error)
             }
             if mappedError?.isVolumeAvailabilityError == true {
-                noteUncheckedFolder(currentID)
+                noteUncheckedFolder(check.folderID)
             }
             if let report {
                 outage.folderTriedAgain = nil
@@ -202,16 +236,19 @@ extension AppModel {
                 // some of its changes may already be in the catalog.
                 await loadLibrary(using: environment, refreshing: .everything)
             }
-            if let mappedError {
-                // Apply the error after the refresh so a volume-disconnect
-                // error is not mistaken for already-recovered availability.
+            // Apply the error after the refresh so a volume-disconnect
+            // error is not mistaken for already-recovered availability.
+            if check.isAutomatic, let mappedError, mappedError.isVolumeAvailabilityError {
+                showOutage(mappedError)
+            } else if rescanError != mappedError {
+                // Without an error, a message about the outage is no longer true.
                 rescanError = mappedError
             }
             if cancelled {
                 break
             }
-            nextFolderID = pendingFolderOpenRescanID
-            pendingFolderOpenRescanID = nil
+            nextCheck = pendingOpenedFolderCheck
+            pendingOpenedFolderCheck = nil
         }
         isRescanning = false
     }
