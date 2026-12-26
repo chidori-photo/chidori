@@ -75,7 +75,7 @@ private func contextMenuItem(
         #expect(menuTitles(menu) == titles)
         #expect(grayItems(menu).isEmpty)
         #expect(menu.items.allSatisfy { $0.keyEquivalent.isEmpty })
-        #expect(model.selectedItemID == items[index].id)
+        #expect(model.selection.isEmpty)
     }
 
     #expect(coordinator.makeContextMenu(for: nil) == nil)

@@ -90,6 +90,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
     }
 
+    /// Whether an open menu is about this photo although it isn't selected.
+    var isOutlinedForMenu = false
+
     private func updateSelectionAppearance() {
         let isSelected = selectionState != .none
         let isActive = selectionState == .active

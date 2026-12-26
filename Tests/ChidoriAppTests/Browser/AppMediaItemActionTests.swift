@@ -654,3 +654,25 @@ private func commandEndsWhenItsPhotoIsNotActiveAnymore(change: SelectionChange) 
     #expect(performer.performed.isEmpty)
     #expect(model.mediaActionError == nil)
 }
+
+@MainActor
+@Test(.timeLimit(.minutes(4)), arguments: [SelectionChange.rescan, .filter])
+private func commandFromTheMenuOfAnUnselectedPhotoGoesOnWithoutTheActiveOne(change: SelectionChange) async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+    model.selectItem(library.photo.id)
+
+    let command = Task { await model.performMediaItemAction(.revealInFinder, forItemID: library.video.id) }
+    await waitUntil { files.hasStarted }
+    try await change.remove(library.photo, in: model)
+    #expect(!model.selection.contains(library.photo.id))
+    #expect(model.isPerformingMediaItemAction)
+
+    files.end()
+    await command.value
+    #expect(performer.performed.map(\.item.id) == [library.video.id])
+}

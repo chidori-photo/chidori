@@ -99,11 +99,6 @@ extension WindowTests {
         #expect(menuTitles(photo) == ["Color Label for 2 Photos", "Add Keywords to 2 Photos…", "-", "Reveal in Finder"])
         #expect(grayItems(photo).isEmpty)
         #expect(Set(model.selection.itemIDs) == Set(both) && model.selectedItemID == both[1])
-
-        // Outside of the selection.
-        let video = try await app.menu(of: "clip.mkv", in: place)
-        #expect(menuTitles(video) == ["Color Label", "Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
-        #expect(model.selection == MediaSelection(try app.id("clip.mkv")))
     }
 
     @Test(arguments: [PhotoPlace.grid, .filmstrip])
@@ -306,7 +301,8 @@ extension WindowTests {
         let menu = try #require(try app.menu { isDone = element.accessibilityPerformShowMenu() })
         #expect(isDone)
         #expect(menuTitles(menu) == ["Color Label", "Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
-        #expect(app.model.selectedItemID == (try app.id("clip.mkv")))
+        // Loupe view showed it before.
+        #expect(app.model.selectedItemID == (try app.id(place == .loupe ? "clip.mkv" : "beach.jpg")))
     }
 }
 #endif
