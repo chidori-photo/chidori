@@ -15,3 +15,76 @@ Feature: chidori works without its window
     Then the check goes on to its end
     When I open the window again
     Then nothing starts a second time
+
+  @ui
+  Scenario: I close the window
+    When I close the window with its red button or ⌘W
+    Then chidori stays open, with its icon in the Dock
+    And ⌘Q quits it
+
+  @ui
+  Scenario Outline: I open the window again
+    Given I closed the window
+    When I <do this>
+    Then the window is back, and there is never a second one
+
+    Examples:
+      | do this                                                     |
+      | click on chidori in the Dock, also while Settings are open  |
+      | open chidori again, such as from Applications               |
+      | choose it in the Window menu                                |
+      | quit chidori and open it                                    |
+
+  @ui
+  Scenario: Everything is where I left it
+    Given I opened a folder, set a filter, selected photos and scrolled
+    When I close the window and open it again
+    Then the folder, the filter and the selected photos are the same
+    And the grid and the filmstrip show the same photos in the same place
+    And a photo that was large still is
+    And the window has the same size and place
+    And I can still undo my last change
+
+  @ui
+  Scenario: Thumbnails wait for the window
+    Given some thumbnails are there, and others are still loading
+    When I close the window
+    Then chidori stops loading them and frees their memory
+    When I open the window again
+    Then the thumbnails in view are loaded
+
+  @ui
+  Scenario: Something fails while the window is closed
+    Given I closed the window
+    When something fails that the window would tell me
+    Then VoiceOver says nothing yet
+    When I open the window again
+    Then I read the message, and VoiceOver says it once
+    But it doesn't repeat what it said before I closed the window
+
+  @ui
+  Scenario Outline: VoiceOver has already said it without the window
+    Given I closed the window
+    When <this happens>
+    Then VoiceOver says so at once
+    When I open the window again
+    Then it doesn't say so a second time
+    But it says what else has failed meanwhile
+
+    Examples:
+      | this happens                                              |
+      | I choose a backup folder in Settings that can't be used   |
+      | the catalog is found damaged while Settings are open      |
+      | a backup fails that I started in the menu or in Settings  |
+      | I turn on the copies to iCloud Drive and that fails       |
+
+  @ui
+  Scenario: The menu bar without the window
+    Given I closed the window
+    When I open the menus
+    Then what is about the photos, the folders or the window is gray
+    But I can still check for changes, pause, resume or stop, and back up now
+    And VoiceOver says at once whether the backup worked
+    And keys such as the arrows belong to the Settings window
+    When I open the window again
+    Then its keys work at once

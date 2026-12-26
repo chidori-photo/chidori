@@ -60,7 +60,7 @@ struct OutlineDetail: Equatable, Sendable, ExpressibleByStringLiteral {
 /// the controller preserve expansion and selection across reloads.
 struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
     let id: ID
-    /// The name of the SF Symbol before the title. A node never gets another one.
+    /// The name of the SF Symbol before the title.
     let symbolName: String
     let title: String
     let mark: OutlineMark?

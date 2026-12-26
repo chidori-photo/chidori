@@ -103,7 +103,7 @@ struct KeywordsToConfirm {
     let edit: KeywordEdit
     /// Without the keywords they are in.
     let names: [String]
-    let photos: PhotosToKeyword
+    let photos: PhotosToChange
     /// How many of them can't get a keyword that is added, as far as the window knows.
     var otherCount = 0
     /// What the user typed for them.
@@ -375,7 +375,7 @@ extension AppModel {
     /// one change still locks the next. A key has no other sign that it did nothing.
     /// Whether they can get a keyword isn't asked here, because the window can be behind. The
     /// catalog decides that when it saves the change.
-    func takePhotosToKeyword() -> PhotosToKeyword? {
+    func takePhotosToKeyword() -> PhotosToChange? {
         guard canChangePhotosOrSayWhy() else {
             return nil
         }
@@ -396,7 +396,7 @@ extension AppModel {
             setKeywordError(.tooManyItems(count))
             return nil
         }
-        return photosToKeyword
+        return photosToChange
     }
 
     /// Finds out what a text means, and asks about what isn't clear.
@@ -480,7 +480,7 @@ extension AppModel {
         let isSelectionSame = itemIDs == itemsForKeywords
         guard isSelectionSame, isRemoving == (keywordList.marks?.mark(of: keywordID) == .onAll) else {
             failToMake(
-                KeywordsToConfirm(edit: edit, names: keywordNames(of: edit), photos: photosToKeyword, text: .init()),
+                KeywordsToConfirm(edit: edit, names: keywordNames(of: edit), photos: photosToChange, text: .init()),
                 isSelectionSame ? .keywordsChanged : .selectionChanged)
             return
         }
@@ -531,7 +531,7 @@ extension AppModel {
 
     /// Changes the keywords, but asks first if that reaches many photos, as for a label.
     func confirmOrChange(
-        _ edit: KeywordEdit, of photos: PhotosToKeyword, text: KeywordEntry.Typed = .init(),
+        _ edit: KeywordEdit, of photos: PhotosToChange, text: KeywordEntry.Typed = .init(),
         questions: KeywordQuestions? = nil, chosen: ChosenKeyword? = nil
     ) async {
         let names = keywordNames(of: edit)
@@ -685,7 +685,7 @@ extension AppModel {
     }
 
     /// Puts a text back into the field if the user hasn't gone on.
-    private func putBack(_ text: KeywordEntry.Typed, for photos: PhotosToKeyword) {
+    private func putBack(_ text: KeywordEntry.Typed, for photos: PhotosToChange) {
         // A refusal can have deselected some.
         if itemsForKeywords.isSubset(of: photos.itemIDs) {
             _ = keywordEntry.putBack(text)
@@ -696,7 +696,7 @@ extension AppModel {
     func noteThatNothingChanged() { failedChangeCount += 1 }
 
     /// Puts a text back into the field if it can, and says why it wasn't added.
-    private func failToAdd(_ text: KeywordEntry.Typed, to photos: PhotosToKeyword, _ error: KeywordActionError) {
+    private func failToAdd(_ text: KeywordEntry.Typed, to photos: PhotosToChange, _ error: KeywordActionError) {
         noteThatNothingChanged()
         putBack(text, for: photos)
         sayNotChanged(added: text.text, error)

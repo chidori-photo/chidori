@@ -9,19 +9,19 @@ extension PreviewFixtures {
         do {
             let environment = try makeEnvironment(includePartialFolders: true)
             let model = try makeModel(using: environment, selection: .photos)
-            guard let contents = model.folderContents,
+            guard let contents = model.folderContents, let folder = contents.folder,
                   let snapshot = model.currentSnapshot,
                   let root = snapshot.rootFolder,
                   let volumeStatus = snapshot.volumeStatus else {
                 throw PreviewFixtureError.missingFolder("Photos")
             }
             let indexingFolder = try Folder(
-                id: contents.folder.id,
-                volumeID: contents.folder.volumeID,
-                parentID: contents.folder.parentID,
-                path: contents.folder.path,
+                id: folder.id,
+                volumeID: folder.volumeID,
+                parentID: folder.parentID,
+                path: folder.path,
                 indexState: .indexing,
-                colorLabel: contents.folder.colorLabel
+                colorLabel: folder.colorLabel
             )
             model.folderContents = OpenFolderContents(
                 folder: indexingFolder,
@@ -152,7 +152,7 @@ extension PreviewFixtures {
             model.currentSnapshot = notIndexed
             model.libraryState = .ready(notIndexed)
             model.folderList = FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)])
-            model.selectedFolderID = root.id
+            model.selectedSource = .folder(root.id)
             model.folderContents = OpenFolderContents(
                 folder: folder,
                 snapshot: contents.snapshot,
@@ -230,8 +230,7 @@ extension PreviewFixtures {
         do {
             let environment = try makeEnvironment(includePartialFolders: true)
             let model = try makeModel(using: environment, selection: selection)
-            if let failure, let contents = model.folderContents {
-                let folder = contents.folder
+            if let failure, let contents = model.folderContents, let folder = contents.folder {
                 model.folderContents = OpenFolderContents(
                     folder: try Folder(
                         id: folder.id,

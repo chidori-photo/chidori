@@ -35,21 +35,23 @@ public struct AppShellView: View {
         // sidebar has 300 points, the photos at least 410 and the panel 240, and there are
         // lines between them.
         .frame(minWidth: Self.smallestWidth, minHeight: 500)
-        .background(WindowOnScreen(smallestWidth: Self.smallestWidth))
-        .onChange(of: model.openingText) { _, text in
+        .background(WindowOnScreen(
+            // Only an earlier chidori can have left it narrower.
+            smallestWidth: model.isWindowClosed ? 0 : Self.smallestWidth))
+        .onNews(of: model.openingText, in: model) { _, text in
             announce(text?.rawValue)
         }
         // Before the errors, so that what was done is said before what wasn't.
-        .onChange(of: model.spokenText) { _, spoken in
+        .onNews(of: model.spokenText, in: model) { _, spoken in
             announce(spoken?.text)
         }
-        .onChange(of: model.rootFolderError) { _, error in
+        .onNews(of: model.rootFolderError, in: model) { _, error in
             announce(error?.spokenMessage)
         }
-        .onChange(of: model.volumeNewsSequence) { _, _ in
+        .onNews(of: model.volumeNewsSequence, in: model) { _, _ in
             announceVolume(model.volumeAvailability.map(LibrarySummaryText.volumeText))
         }
-        .onChange(of: model.indexingErrorSequence) { _, _ in
+        .onNews(of: model.indexingErrorSequence, in: model) { _, _ in
             let error = model.indexingError
             if error == .volumeUnavailable {
                 announceVolume(error?.userMessage)
@@ -57,7 +59,7 @@ public struct AppShellView: View {
                 announce(error?.spokenMessage)
             }
         }
-        .onChange(of: model.isIndexing) { _, isIndexing in
+        .onNews(of: model.isIndexing, in: model) { _, isIndexing in
             announce(LibrarySummaryText.indexingAnnouncement(
                 isIndexing: isIndexing,
                 finished: model.finishedIndexing,
@@ -65,17 +67,17 @@ public struct AppShellView: View {
                 job: model.currentSnapshot?.coverage?.activeJob?.status
             ))
         }
-        .onChange(of: failedFolderCount) { old, new in
+        .onNews(of: failedFolderCount, in: model) { old, new in
             if new > old {
                 announceProblem(LibrarySummaryText.failedFoldersText(count: new))
             }
         }
-        .onChange(of: nameConflictCount) { old, new in
+        .onNews(of: nameConflictCount, in: model) { old, new in
             if new > old {
                 announceProblem(LibrarySummaryText.nameConflictsText(count: new))
             }
         }
-        .onChange(of: model.rescanError) { _, error in
+        .onNews(of: model.rescanError, in: model) { _, error in
             if error == .volumeUnavailable {
                 announceVolume(error?.userMessage)
             } else {
@@ -83,50 +85,52 @@ public struct AppShellView: View {
             }
         }
         .announcesBackups(model: model)
-        .onChange(of: model.folderListingError) { _, error in
+        .onNews(of: model.folderListingError, in: model) { _, error in
             if error?.reason == .volumeUnavailable {
                 announceVolume(error?.userMessage)
             } else {
                 announceProblem(error?.userMessage)
             }
         }
-        .onChange(of: model.browserErrorSequence) { _, _ in
+        .onNews(of: model.browserErrorSequence, in: model) { _, _ in
             announceProblem(model.browserError?.userMessage)
         }
-        .onChange(of: model.sortErrorSequence) { _, _ in
+        .onNews(of: model.sortErrorSequence, in: model) { _, _ in
             announceProblem(model.sortError?.userMessage)
         }
-        .onChange(of: model.orderProgress) { _, progress in
+        .onNews(of: model.orderProgress, in: model) { _, progress in
             // `AppModel` says how it ended.
             announce(progress?.text)
         }
-        .onChange(of: model.labelErrorSequence) { _, _ in
+        .onNews(of: model.labelErrorSequence, in: model) { _, _ in
             announceProblem(model.labelError?.userMessage)
         }
-        .onChange(of: model.undoReportSequence) { _, _ in
+        .onNews(of: model.undoReportSequence, in: model) { _, _ in
             announce(model.undoReport?.spokenText)
         }
-        .onChange(of: model.mediaActionErrorSequence) { _, _ in
+        .onNews(of: model.mediaActionErrorSequence, in: model) { _, _ in
             announceProblem(model.mediaActionMessage)
         }
         .onChange(of: ShownSelection(model: model)) { old, new in
-            // Opening another folder clears the selection, but that isn't news.
-            if old.folderID == new.folderID {
+            // Opening something else clears the selection, but that isn't news.
+            if old.source == new.source {
                 announce(model.selectionAnnouncement, isLast: true)
             }
         }
+        .onAppear { model.windowDidOpen() }
+        .onDisappear { model.windowDidClose() }
     }
 
     /// `onChange` compares one value, so this puts both into one.
     private struct ShownSelection: Equatable {
-        let folderID: Int64?
+        let source: PhotoSource?
         let selection: MediaSelection
         /// Its details can arrive later than the photo, and VoiceOver reads them.
         let largeItemID: Int64?
 
         @MainActor
         init(model: AppModel) {
-            folderID = model.folderContents?.folder.id
+            source = model.folderContents?.source
             selection = model.selection
             largeItemID = model.loupe == nil ? nil : model.selectedItem?.id
         }
@@ -207,6 +211,9 @@ enum LibrarySummaryText {
     /// A short version of the status for the toolbar, below the folder's name.
     /// What is going on in the library comes first, and then how much of the open
     /// folder is indexed and how many items it shows.
+    ///
+    /// - Parameter missesFolders: Whether a smart collection is open and folders aren't
+    ///   completely indexed, so that it may lack photos.
     static func subtitle(
         coverage: IndexCoverage?,
         volume: VolumeAvailability,
@@ -215,6 +222,7 @@ enum LibrarySummaryText {
         check: FolderCheck?,
         progress: IndexProgress?,
         mark: FolderMark?,
+        missesFolders: Bool = false,
         items: String?,
         includesSubfolders: Bool
     ) -> String {
@@ -250,7 +258,7 @@ enum LibrarySummaryText {
             // Only the open folder, whose name is above this.
             return "Checking for changes"
         }
-        return [mark?.text, items, includesSubfolders ? "With subfolders" : nil]
+        return [mark?.text, missesFolders ? CollectionText.missesFolders : nil, items, includesSubfolders ? "With subfolders" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -259,9 +267,10 @@ enum LibrarySummaryText {
     /// nothing is known.
     static func itemsText(_ contents: OpenFolderContents) -> String? {
         let total = contents.allItems.count
-        let folder = contents.folder
-        // Nobody has looked into it yet, so it may not be empty.
-        let isKnown = total > 0 || folder.lastCheckedAt != nil || [.indexed, .stale].contains(folder.indexState)
+        // Nobody has looked into a folder yet, so it may not be empty.
+        let isKnown = total > 0 || contents.folder.map {
+            $0.lastCheckedAt != nil || [.indexed, .stale].contains($0.indexState)
+        } ?? true
         guard isKnown else {
             return nil
         }
@@ -635,7 +644,7 @@ private struct LibraryWorkspaceView: View {
                 }
             }
                 // macOS shows both in the toolbar.
-                .navigationTitle(AppBuild.current.windowTitle(folder: model.openFolder?.displayName))
+                .navigationTitle(AppBuild.current.windowTitle(folder: model.openName))
                 .navigationSubtitle(model.librarySubtitle)
                 .background(ReadableTitle())
                 .toolbar {

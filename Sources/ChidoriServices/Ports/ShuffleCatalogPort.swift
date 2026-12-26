@@ -6,7 +6,11 @@ import ChidoriDomain
 ///
 /// Each call reads the catalog at one moment, also while photos are being
 /// indexed. All IDs are positive; any other is `CatalogError.invalidStoredData`,
-/// because nothing checks millions of them again. An unknown folder throws `CatalogError.folderNotFound`.
+/// because nothing checks millions of them again. An unknown folder throws
+/// `CatalogError.folderNotFound`, and a smart collection whatever
+/// `SmartCollectionCatalog.itemIDs(inSmartCollection:)` does. That one is in the order of the
+/// items' IDs or sorted across folders, and the folder tree of its shuffle begins at the root
+/// folder.
 ///
 /// `checkCancellation` is called every few thousand items. If it throws, the
 /// read stops and passes the error on. From a task, pass `Task.checkCancellation`.
@@ -15,13 +19,16 @@ public protocol ShuffleCatalog: Sendable {
     /// and checked for the shuffle. Items count as missing if they or the folder
     /// they are in are missing.
     ///
+    /// Finding the items of a smart collection can take a second before there is a first one.
+    /// So this also stops when its task is canceled.
+    ///
     /// - Throws: `ShuffleError.folderCycle` if the shuffle needs the folder tree
     ///   and the open folder is inside itself.
     func shuffleInput(
         of population: Population,
         for configuration: ShuffleConfiguration,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationInput
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationInput
 
     /// Reads the IDs of a population, missing items included: all of them, or
     /// only those above `itemID`, which is much faster.

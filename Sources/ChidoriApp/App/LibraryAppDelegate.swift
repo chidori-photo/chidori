@@ -40,14 +40,29 @@ public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
         work = model.map { model in Task { await model.work() } }
     }
 
-    /// macOS asks this for ⌘Q, after the window was closed, and when the user logs out or
+    /// Without this, SwiftUI quits an app with a single window when that closes. Indexing and
+    /// checks can take hours, and nobody has to watch them.
+    public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    /// macOS calls this for a click in the Dock, or if chidori is opened again. It brings the
+    /// window back itself, but not while the settings are open.
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if model?.isWindowClosed == true {
+            showWindow()
+        }
+        return true
+    }
+
+    /// macOS asks this for ⌘Q, and when the user logs out or
     /// shuts down the Mac. After `.terminateLater`, the app goes on as usual until `reply`.
     /// If that says no, macOS also ends the logout.
     ///
     /// Don't call `NSApplication.terminate` from a `Task` or the main queue: AppKit waits for
     /// the reply inside that call, so no other task of the main actor would get a turn. And
-    /// a second call while it waits quits without asking. The Quit command, closing the
-    /// window and macOS itself do neither.
+    /// a second call while it waits quits without asking. The Quit command and
+    /// macOS itself do neither.
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model else {
             return .terminateNow

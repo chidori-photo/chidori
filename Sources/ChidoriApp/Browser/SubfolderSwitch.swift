@@ -8,13 +8,14 @@ struct SubfolderSwitch: View {
     var body: some View {
         // It goes on or off once the photos are there, not when it is pressed.
         Toggle(isOn: Binding(
-            get: { model.showsSubfolders },
+            // Folders keep it as it is.
+            get: { model.showsSubfolders && model.canShowSubfolders },
             set: { shows in Task { await model.setShowsSubfolders(shows) } }
         )) {
             Label(FolderSortText.showsSubfolders, systemImage: "folder")
         }
         .toggleStyle(FramedToggleStyle())
-        .disabled(model.isUpdatingSort)
+        .disabled(model.isUpdatingSort || !model.canShowSubfolders)
         .help(FolderSortText.showsSubfolders)
         .accessibilityHint(FolderSortText.showsSubfoldersHint)
     }

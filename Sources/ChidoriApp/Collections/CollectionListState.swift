@@ -20,7 +20,7 @@ final class CollectionListState {
     /// All of them as they were read last, or nil before that.
     var tree: CollectionTree? {
         didSet {
-            nodes = Self.nodes(of: tree, reusing: nodes)
+            updateNodes()
             if case .collection(let id) = highlighted, collection(id) == nil {
                 highlighted = nil
             }
@@ -31,8 +31,24 @@ final class CollectionListState {
     var couldNotRead = false
     /// The number of the newest read, so that an older one that ends later changes nothing.
     @ObservationIgnored var lastRead = 0
-    /// The row that the user clicked or went to with the arrow keys. It opens nothing yet.
+    /// The row that the user clicked or went to with the arrow keys. A smart collection opens
+    /// then, but one that was just saved, or a collection folder, is only highlighted.
     var highlighted: CollectionRowID?
+    /// The smart collection that is open or about to (`AppModel.selectedSource`).
+    var requested: Int64? {
+        didSet {
+            if requested != oldValue { updateNodes() }
+        }
+    }
+    /// Those that couldn't be opened the last time.
+    var unopenable: Set<Int64> = [] {
+        didSet {
+            if unopenable != oldValue { updateNodes() }
+        }
+    }
+    /// The folder that was open before the smart collection, or that the user had asked for if it
+    /// couldn't be read. It opens again if that one is deleted.
+    @ObservationIgnored var folderBefore: Int64?
     /// The filter whose name is being asked for.
     var filterToSave: FilterToSave?
     /// The smart collection that the user is asked about before it is deleted.
@@ -47,14 +63,32 @@ final class CollectionListState {
         if case .collection(let id) = highlighted { collection(id) } else { nil }
     }
 
+    /// After something else couldn't be opened.
+    func highlightOpenOne() {
+        highlighted = requested.map(CollectionRowID.collection)
+    }
+
     func collection(_ id: Int64) -> CollectionReference? {
         tree?.collections.first { $0.id == id }
     }
 
-    /// Folders first, and both in the order that Finder would sort them.
-    private static func nodes(
-        of tree: CollectionTree?, reusing previous: [OutlineNodeSnapshot<CollectionRowID>]
-    ) -> [OutlineNodeSnapshot<CollectionRowID>] {
+    func name(of id: Int64) -> String { CollectionText.name(collection(id)?.name) }
+
+    /// Its name after those of the collection folders that it is in, from the top level on.
+    func path(of collection: CollectionReference) -> String {
+        var names = [CollectionText.name(collection.name)]
+        var parentID = collection.folderID
+        // The tree has no loops.
+        while let folder = tree?.folders.first(where: { $0.id == parentID }) {
+            names.insert(CollectionText.name(folder.name), at: 0)
+            parentID = folder.parentID
+        }
+        return names.joined(separator: " / ")
+    }
+
+    /// Folders first, and both in the order that Finder would sort them. There are at most
+    /// hundreds.
+    private func updateNodes() {
         func sorted(_ rows: [OutlineFlatRow<CollectionRowID>]) -> [OutlineFlatRow<CollectionRowID>] {
             rows.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         }
@@ -65,13 +99,17 @@ final class CollectionListState {
                 mark: CollectionText.folderMark, detail: nil)
         }
         let collections = (tree?.collections ?? []).map { collection in
-            OutlineFlatRow(
+            let isOpen = collection.id == requested
+            return OutlineFlatRow(
                 id: CollectionRowID.collection(collection.id),
                 parentID: collection.folderID.map(CollectionRowID.folder),
-                symbolName: "gearshape", title: CollectionText.name(collection.name),
-                mark: CollectionText.collectionMark, detail: nil)
+                symbolName: isOpen ? "gearshape.fill" : "gearshape", title: CollectionText.name(collection.name),
+                mark: isOpen ? CollectionText.openMark
+                    : unopenable.contains(collection.id) ? CollectionText.unopenableMark
+                    : CollectionText.collectionMark,
+                detail: nil)
         }
-        return OutlineNodeSnapshot.makeTree(from: sorted(folders) + sorted(collections), reusing: previous)
+        nodes = OutlineNodeSnapshot.makeTree(from: sorted(folders) + sorted(collections), reusing: nodes)
     }
 }
 
@@ -94,4 +132,34 @@ enum CollectionActionError: Error, Equatable {
     case notDeleted(name: String)
     /// Others use it, whose names these are.
     case inUse(name: String, by: [String])
+    case notOpened(name: String, CollectionProblem)
+    /// Trying again may help.
+    case couldNotBeOpened(name: String, id: Int64)
+    /// It is open, but couldn't be shown in another order.
+    case notReordered(name: String, CollectionProblem)
+}
+
+/// What is wrong with a smart collection, so that its photos can't be found.
+enum CollectionProblem: Equatable {
+    /// The names in here are those of another smart collection that it uses, or nil if it is about
+    /// the one itself.
+    case targetsDeleted([RuleTarget], of: String?)
+    case unreadable(String?)
+    case tooLarge
+    case gone
+
+    /// Nil if the error is about something else, such as a catalog that can't be read.
+    init?(_ error: any Error, of id: Int64) {
+        func other(_ collection: CollectionReference) -> String? {
+            collection.id == id ? nil : CollectionText.name(collection.name)
+        }
+        switch error {
+        case CatalogError.deletedTargets(let targets, let collection):
+            self = .targetsDeleted(targets, of: other(collection))
+        case CatalogError.unreadableSmartCollection(let collection): self = .unreadable(other(collection))
+        case CatalogError.smartCollectionTooLarge: self = .tooLarge
+        case CatalogError.smartCollectionNotFound: self = .gone
+        default: return nil
+        }
+    }
 }

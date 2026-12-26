@@ -54,7 +54,7 @@ func readingAPopulationOnlyReadsItsIndex(grouping: ShuffleGrouping?) throws {
 /// Nothing saves a photo as present in a missing folder anymore, so this puts it there with
 /// SQL. Even then, a shuffle must not show it.
 @Test(arguments: [nil] + ShuffleGrouping.allCases.map(Optional.some))
-func aPhotoInAMissingFolderIsNeverShuffled(grouping: ShuffleGrouping?) throws {
+func aPhotoInAMissingFolderIsNeverShuffled(grouping: ShuffleGrouping?) async throws {
     let database = try makeDatabase()
     try database.write { db in
         try insertVolume(db)
@@ -63,18 +63,20 @@ func aPhotoInAMissingFolderIsNeverShuffled(grouping: ShuffleGrouping?) throws {
     }
     let configuration = grouping.map { ShuffleConfiguration.stratified(by: $0) } ?? .uniform
 
-    let input = try database.shuffleInput(
-        of: Population(folderID: 3), for: configuration, checkCancellation: {}
-    ).input
+    let collection = try database.createSmartCollection(
+        named: CollectionName("Trip"), rules: RuleTree(.folder(3, includesSubfolders: false)), inFolder: nil)
 
-    #expect(input.itemIDs.isEmpty)
-    #expect(input.missingItemIDs.sorted() == [11, 12, 13])
+    for population in [Population(folderID: 3), .collection(collection.id)] {
+        let input = try await database.shuffleInput(of: population, for: configuration, checkCancellation: {}).input
+        #expect(input.itemIDs.isEmpty)
+        #expect(input.missingItemIDs.sorted() == [11, 12, 13])
+    }
 }
 
 @Test(arguments: [
     ("color_label = 'pink'", ShuffleGrouping.colorLabel), ("kind = 'audio'", .kind),
 ])
-func anUnknownLabelOrKindIsReportedAsDamage(change: String, grouping: ShuffleGrouping) throws {
+func anUnknownLabelOrKindIsReportedAsDamage(change: String, grouping: ShuffleGrouping) async throws {
     let database = try makeDatabase()
     try database.write { db in
         try insertVolume(db)
@@ -84,14 +86,14 @@ func anUnknownLabelOrKindIsReportedAsDamage(change: String, grouping: ShuffleGro
         try db.execute(sql: "UPDATE media_items SET \(change)")
         try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
     }
-    func read(checkCancellation: @escaping () throws -> Void) throws {
-        _ = try database.shuffleInput(
+    func read(checkCancellation: @escaping @Sendable () throws -> Void) async throws {
+        _ = try await database.shuffleInput(
             of: Population(folderID: 1), for: .stratified(by: grouping),
             checkCancellation: checkCancellation)
     }
-    #expect(throws: CatalogError.invalidStoredData) { try read {} }
+    await #expect(throws: CatalogError.invalidStoredData) { try await read {} }
     // A canceled read stops before it gets that far, not only when it sorts.
-    #expect(throws: CancellationError.self) { try read { throw CancellationError() } }
+    await #expect(throws: CancellationError.self) { try await read { throw CancellationError() } }
 }
 
 /// `Task.checkCancellation` only works on the thread of its task. GRDB could
@@ -120,7 +122,7 @@ func aReadNoticesThatItsTaskWasCanceled(inMemory: Bool) async throws {
 }
 
 /// A snapshot relies on this instead of checking millions of IDs again.
-@Test func anItemWithAnImpossibleIDIsReportedAsDamage() throws {
+@Test func anItemWithAnImpossibleIDIsReportedAsDamage() async throws {
     let database = try makeDatabase()
     try database.write { db in
         try insertVolume(db)
@@ -129,8 +131,8 @@ func aReadNoticesThatItsTaskWasCanceled(inMemory: Bool) async throws {
         try db.execute(sql: "UPDATE media_items SET id = -1")
     }
     let population = Population(folderID: 1)
-    #expect(throws: CatalogError.invalidStoredData) {
-        _ = try database.shuffleInput(of: population, for: .uniform, checkCancellation: {})
+    await #expect(throws: CatalogError.invalidStoredData) {
+        _ = try await database.shuffleInput(of: population, for: .uniform, checkCancellation: {})
     }
     #expect(throws: CatalogError.invalidStoredData) {
         _ = try database.itemIDs(of: population, newerThan: nil, checkCancellation: {})
@@ -139,7 +141,7 @@ func aReadNoticesThatItsTaskWasCanceled(inMemory: Bool) async throws {
 
 /// Otherwise a refresh would skip the photo for good, because it only looks
 /// above the newest ID.
-@Test func aPhotoIndexedDuringAReadCountsAsNewAfterwards() throws {
+@Test func aPhotoIndexedDuringAReadCountsAsNewAfterwards() async throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-write-during-read-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -171,10 +173,9 @@ func aReadNoticesThatItsTaskWasCanceled(inMemory: Bool) async throws {
     #expect(ids == PopulationItemIDs(itemIDs: [1], lastItemID: 1))
     #expect(try database.itemIDs(of: population, newerThan: 1, checkCancellation: {}).itemIDs == [2])
 
-    var isFirstCheck = true
-    let read = try database.shuffleInput(of: population, for: .uniform) {
-        if isFirstCheck { addPhoto() }
-        isFirstCheck = false
+    let checks = LockedCount()
+    let read = try await database.shuffleInput(of: population, for: .uniform) {
+        if checks.next() == 1 { addPhoto() }
     }
     #expect(read.lastItemID == 2)
     #expect(try Shuffle.order(of: read.input, by: .uniform, seed: ShuffleSeed(rawValue: 1)).sorted() == [1, 2])

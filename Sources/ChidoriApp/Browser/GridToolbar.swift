@@ -136,12 +136,10 @@ struct GridToolbar: View {
             .overlay(alignment: .trailing) { Text(text).fixedSize() }
     }
 
-    /// Where the active photo is, if the photos of subfolders are shown.
+    /// Where the active photo is, if the photos of several folders are shown.
     @ViewBuilder
     private func subfolderText(_ item: MediaItem?, showsSymbol: Bool) -> some View {
-        if let item, let contents = model.shownContents,
-           contents.snapshot.population.includesSubfolders,
-           let subfolder = FolderSortText.subfolder(of: item, in: contents.folder) {
+        if let item, let subfolder = model.folderToName(for: item) {
             ViewThatFits(in: .horizontal) {
                 folderName(subfolder, showsSymbol: showsSymbol)
                 // In a narrow window there is only room for the last folder.
@@ -155,7 +153,7 @@ struct GridToolbar: View {
             .lineLimit(1)
             .help(item.path.displayPath)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(item.displayName) is in subfolder \(subfolder)")
+            .accessibilityLabel("\(item.displayName) is in \(model.shownContents?.folder == nil ? "folder" : "subfolder") \(subfolder)")
         }
     }
 

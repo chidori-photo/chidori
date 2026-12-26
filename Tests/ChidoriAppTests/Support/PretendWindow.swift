@@ -15,6 +15,13 @@ final class PretendWindow: NSWindow {
     override var isKeyWindow: Bool { isInFront || super.isKeyWindow }
     override var isMainWindow: Bool { isInFront || isBehindSheet || super.isMainWindow }
 
+    /// Whether macOS shows it. It isn't on any screen, but whoever observes the window learns it.
+    var isPretendingVisible = false {
+        willSet { willChangeValue(for: \.isVisible) }
+        didSet { didChangeValue(for: \.isVisible) }
+    }
+    override var isVisible: Bool { isPretendingVisible || super.isVisible }
+
     /// AppKit can keep a closed window for a while. The next test must not find it in front.
     override func close() {
         if isInFront { isInFront = false }

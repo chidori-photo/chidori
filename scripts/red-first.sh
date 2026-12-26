@@ -101,7 +101,9 @@ profile='
   (deny file-read* file-write*
     (subpath (string-append (param "HOME") "/Library"))
     (subpath (string-append (param "HOME") "/.Trash")))
-  (deny mach-lookup (global-name-prefix "com.apple.cfprefsd."))'
+  (deny mach-lookup
+    (global-name "com.apple.audio.SystemSoundServer-OSX")
+    (global-name-prefix "com.apple.cfprefsd."))'
 (cd "$tree" && CFFIXED_USER_HOME="$tmp/home" sandbox-exec -D "HOME=$real" -p "$profile" \
   swift test --skip-build --disable-sandbox --experimental-maximum-parallelization-width 4) >"$tmp/test.log" 2>&1
 status=$?

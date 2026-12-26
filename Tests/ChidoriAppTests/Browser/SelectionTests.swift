@@ -359,7 +359,7 @@ extension WindowTests {
         // Only the first ones are loaded.
         let contents = try #require(app.model.folderContents)
         app.model.folderContents = OpenFolderContents(
-            folder: contents.folder, snapshot: contents.snapshot,
+            folder: try #require(contents.folder), snapshot: contents.snapshot,
             loadedItems: LoadedMediaItems(contents.snapshot.itemIDs.prefix(300).compactMap { contents.loadedItems[$0] })
         )
         try app.scrollGrid(to: 1_000)
@@ -394,9 +394,9 @@ extension WindowTests {
 
         let contents = try #require(app.model.folderContents)
         app.model.showFolderContents(FolderContents(
-            folder: contents.folder,
+            folder: try #require(contents.folder),
             snapshot: try MediaIDSnapshot(
-                folderID: contents.folder.id, itemIDs: contents.snapshot.itemIDs.reversed()),
+                folderID: try #require(contents.folder).id, itemIDs: contents.snapshot.itemIDs.reversed()),
             items: []))
         await app.settle()
         #expect(app.model.selection.itemIDs == before.itemIDs && app.active == 2)
@@ -586,8 +586,8 @@ func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
     model.toggleItem(ids[0])
     model.toggleItem(ids[4])
     model.showFolderContents(FolderContents(
-        folder: contents.folder,
-        snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: ids.filter { $0 != ids[2] }),
+        folder: try #require(contents.folder),
+        snapshot: try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: ids.filter { $0 != ids[2] }),
         items: []))
     #expect(model.selection == MediaSelection([ids[0], ids[4]], activeID: ids[4]))
     // Nothing shows the new active one, but the details and the label need it.
@@ -615,8 +615,8 @@ func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
 
     model.selectAllItems(activating: nil)
     model.showFolderContents(FolderContents(
-        folder: contents.folder,
-        snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: staying),
+        folder: try #require(contents.folder),
+        snapshot: try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: staying),
         items: []))
     #expect(model.selection.itemIDs == Set(staying))
     #expect(contents.loadedItems.count == staying.count)

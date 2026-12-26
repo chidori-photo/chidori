@@ -56,6 +56,8 @@ final class HostedApp {
 
     let model: AppModel
     let window: PretendWindow
+    /// The view of the whole window.
+    private let content: NSView
     /// Shows the app again, with Reduce Motion on or off.
     private let show: (_ reducesMotion: Bool) -> Void
 
@@ -88,6 +90,7 @@ final class HostedApp {
         // Passes the title and the toolbar on to the window, which otherwise only
         // SwiftUI's own windows show.
         host.sceneBridgingOptions = .all
+        self.content = host
         window.contentView = host
         await settle()
         await resize(to: size)
@@ -102,6 +105,13 @@ final class HostedApp {
     func closeForGood() {
         close()
         window.contentView = nil
+    }
+
+    /// Opens it again after `closeForGood`, with the same views. A new `HostedApp` for the
+    /// same model does so with new ones.
+    func reopen() async {
+        window.contentView = content
+        await settle()
     }
 
     /// What turning Reduce Motion on or off in System Settings does to the window.
@@ -209,7 +219,7 @@ final class HostedApp {
                 volumeID: photo.volumeID,
                 folderID: photo.folderID,
                 kind: .photo,
-                path: try RelativePath("\(contents.folder.path.displayPath)/photo-\(number).jpg"),
+                path: try RelativePath("\(#require(contents.folder).path.displayPath)/photo-\(number).jpg"),
                 metadata: metadata ?? photo.metadata,
                 fileSize: 1,
                 modifiedAt: 1,
@@ -218,8 +228,8 @@ final class HostedApp {
             )
         }
         model.folderContents = OpenFolderContents(
-            folder: contents.folder,
-            snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: photos.map(\.id)),
+            folder: try #require(contents.folder),
+            snapshot: try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: photos.map(\.id)),
             loadedItems: LoadedMediaItems(photos)
         )
         model.selection = MediaSelection()
@@ -337,8 +347,8 @@ final class HostedApp {
     func waitForChosenSize() async {
         await waitUntil {
             self.window.layoutIfNeeded()
-            let cell = (try? self.grid())?.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))
-            return cell?.frame.width == self.model.gridRow.side + 8
+            let cell = (try? self.grid()).flatMap { Self.cell(0, of: $0) }
+            return cell?.width == self.model.gridRow.side + 8
         }
     }
 
@@ -471,8 +481,34 @@ final class HostedApp {
     /// Where a photo's whole cell is in the window, with its name.
     func cellFrame(ofItem index: Int, in view: NSCollectionView? = nil) throws -> NSRect {
         let view = try view ?? grid()
-        let cell = try #require(view.layoutAttributesForItem(at: IndexPath(item: index, section: 0)))
-        return view.convert(cell.frame, to: nil)
+        let cell = try #require(
+            Self.cell(index, of: view),
+            "\(view.accessibilityLabel() ?? "A view") has \(view.numberOfItems(inSection: 0)) photos")
+        return view.convert(cell, to: nil)
+    }
+
+    /// Where a cell is in its view, or nil if the view has fewer photos. AppKit would end the
+    /// test process then.
+    private static func cell(_ index: Int, of view: NSCollectionView) -> NSRect? {
+        guard index < view.numberOfItems(inSection: 0) else { return nil }
+        return view.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame
+    }
+
+    /// Fails unless this view has the keyboard. Then it names the view that has it and all that
+    /// show photos: SwiftUI decides when one that it replaced leaves the window.
+    func expectKeyboard(
+        in view: NSView, _ comment: String = "", sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        func name(_ view: NSResponder?) -> String {
+            guard let view = view as? NSView else { return view.map { "\(type(of: $0))" } ?? "nothing" }
+            let photos = (view as? NSCollectionView).map { ", \($0.numberOfItems(inSection: 0)) photos" } ?? ""
+            return "\(type(of: view)) \"\(view.accessibilityLabel() ?? "")\"\(photos)"
+        }
+        let photoViews = (views(ThumbnailCollectionView.self) + views(LoupePhotoView.self)).map(name)
+        #expect(
+            window.firstResponder === view,
+            "\(comment) \(name(window.firstResponder)) has the keyboard. In the window: \(photoViews)",
+            sourceLocation: sourceLocation)
     }
 
     func showsWholeCell(ofItem index: Int) throws -> Bool {

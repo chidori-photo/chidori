@@ -70,8 +70,8 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
 
     func shuffleInput(
         of population: Population, for configuration: ShuffleConfiguration,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationInput {
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationInput {
         let last = last
         let input = if let grouping = configuration.grouping {
             try ShuffleInput(
@@ -114,6 +114,12 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
     func chosenFolderIndexStateCounts() throws -> [IndexState: Int] { [:] }
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] { [] }
     func activeIndexJob() throws -> IndexJob? { nil }
+}
+
+extension AppModel {
+    func showFolderContents(_ loaded: FolderContents) {
+        showFolderContents(ReadPhotos(loaded))
+    }
 }
 
 /// The longest the main thread was busy without looking for new events, in ms of
@@ -279,7 +285,7 @@ struct Bench {
             loadedItemLimit: limit
         )
         model.environment = environment
-        model.selectedFolderID = 1
+        model.selectedSource = .folder(1)
         try show(model)
         let window = NSWindow(
             contentRect: NSRect(x: -20_000, y: -20_000, width: 1_440, height: 900),
@@ -325,7 +331,7 @@ struct Bench {
             update.measure {
                 for coordinator in coordinators {
                     coordinator.update(
-                        folderID: 1,
+                        source: .folder(1),
                         snapshot: snapshot,
                         snapshotRevision: model.folderSnapshotRevision,
                         loadedItems: loadedItems,
@@ -432,7 +438,7 @@ struct Bench {
                     + String(format: "%.1f | %.1f | %.0f |", blocks.sorted()[2], blocks.max() ?? 0, waits.sorted()[2]))
             }
             let balanced = ShuffleSettings(configuration: .stratified(by: .folder))
-            model.selectedFolderID = 1
+            model.selectedSource = .folder(1)
             for order in [FolderSortOrder.random, .filename] {
                 measure("sort order: \(FolderSortText.name(for: order))", before: {
                     // Back to the other one first, which isn't measured.
@@ -576,7 +582,7 @@ struct Bench {
         }
         let contents = try environment.getFolderContentsPage.execute(folderID: folder.id)
         let (model, window) = try open(environment, librarySnapshot, limit: 5_000) {
-            $0.selectedFolderID = folder.id
+            $0.selectedSource = .folder(folder.id)
             $0.showFolderContents(contents)
         }
         defer { window.close() }

@@ -379,6 +379,11 @@ struct KeywordMenuItems: View {
     let model: AppModel
 
     var body: some View {
+        items.disabled(model.isWindowClosed)
+    }
+
+    @ViewBuilder
+    private var items: some View {
         Button(KeywordText.addTitle(for: 1)) {
             SelectionMenuItems.unlessElsewhere(than: model.panels?.window) { model.goToKeywordField() }
         }

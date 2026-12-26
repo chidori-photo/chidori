@@ -74,11 +74,28 @@ struct SmartCollectionQuery {
 
     var layerCount: Int { layers.count }
 
+    /// Finds the IDs of the items, in the order of the table.
     var statement: (sql: String, arguments: StatementArguments) {
+        statement(selecting: "items.id")
+    }
+
+    /// Finds the items and reads something about each.
+    ///
+    /// - Parameters:
+    ///   - result: What to select, from `items` and whatever `joined` adds.
+    ///   - columns: The columns of the items that the other parameters read, apart from the
+    ///     ID. A layer passes on only those that it knows of.
+    ///   - joined: Other tables, each with `CROSS JOIN`, so that the items stay first.
+    ///   - order: What to sort by.
+    ///   - newerThan: Only items with a higher ID.
+    func statement(
+        selecting selected: String, columns: Set<String> = [], joining joined: String = "",
+        orderedBy order: String? = nil, newerThan itemID: Int64? = nil
+    ) -> (sql: String, arguments: StatementArguments) {
         // Each layer passes on only what those after it still read. From the last one back,
         // because that is where it is known.
         var passedOn: [[String]] = []
-        var needed = result.columns
+        var needed = result.columns.union(columns)
         for layer in layers.reversed() {
             needed.subtract(layer.map(\.name))
             // Sorted, because a set has no order of its own, and the same rules should
@@ -103,11 +120,13 @@ struct SmartCollectionQuery {
                 """)
             source = "layer\(number) AS items"
         }
+        let isNewer = itemID == nil ? "" : "items.id > ?\(arguments.count + 1) AND "
         let sql = """
             \(lists.isEmpty ? "" : "WITH RECURSIVE \(lists.joined(separator: ",\n"))")
-            SELECT items.id FROM \(source) WHERE \(result.sql)
+            SELECT \(selected) FROM \(source) \(joined) WHERE \(isNewer)\(result.sql)
+            \(order.map { "ORDER BY \($0)" } ?? "")
             """
-        return (sql, StatementArguments(arguments))
+        return (sql, StatementArguments(arguments + (itemID.map { [$0] } ?? [])))
     }
 
     private static func countUses(_ rule: CollectionRule, in counts: inout [Int64: Int]) {

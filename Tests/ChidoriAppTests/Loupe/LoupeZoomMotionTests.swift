@@ -129,7 +129,7 @@ private final class ZoomingApp {
                 contentFingerprint: nil)
         }
         app.model.folderContents = OpenFolderContents(
-            folder: contents.folder, snapshot: contents.snapshot, loadedItems: LoadedMediaItems(items))
+            folder: try #require(contents.folder), snapshot: contents.snapshot, loadedItems: LoadedMediaItems(items))
         await app.settle()
     }
 

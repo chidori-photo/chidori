@@ -828,6 +828,75 @@ extension WindowTests {
 }
 
 extension WindowTests {
+    /// The window would say it only once it is back.
+    @Test(.timeLimit(.minutes(5))) func backUpNowWithoutTheWindowSaysAtOnceThatItWorked() async throws {
+        let backups = try BackupApp()
+        defer { backups.remove() }
+        let model = backups.model
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        await model.start()
+        let app = await HostedApp(model)
+        app.closeForGood()
+        _ = await announcements.said(in: app)
+        await model.backUpCatalogFromMenu()
+        #expect(await announcements.said(in: app) == [CatalogBackupText.backedUp])
+        let next = await HostedApp(model)
+        defer { next.closeForGood() }
+        #expect(await announcements.said(in: next) == [])
+    }
+
+    /// What can answer while the window is closed. With an overdue backup, the window has the
+    /// same reason in other words.
+    enum AnswerWithoutWindow: CaseIterable {
+        case menu, menuWhenOverdue, settings, iCloudInSettings
+    }
+
+    @Test(.timeLimit(.minutes(5)), arguments: AnswerWithoutWindow.allCases)
+    func whyABackupFailedWithoutTheWindowIsSaidOnce(answer: AnswerWithoutWindow) async throws {
+        let backups = try BackupApp()
+        defer { backups.remove() }
+        let model = backups.model
+        if answer == .menuWhenOverdue {
+            backups.settings.saveHistory(CatalogBackupHistory(lastBackup: Date(timeIntervalSince1970: 1_799_000_000)))
+        }
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        await model.start()
+        await model.refreshCatalogBackupStatus()
+        let app = await HostedApp(model)
+        app.closeForGood()
+        _ = await announcements.said(in: app)
+        let settings = OffscreenWindow(BackupSettings(model: model))
+        defer { settings.close() }
+
+        if answer == .iCloudInSettings {
+            backups.iCloud.isSignedIn = false
+            #expect(settings.pressCheckBox("Also copy to iCloud Drive"))
+        } else {
+            backups.files.setFailure(.nasFull)
+            if answer == .settings {
+                #expect(settings.pressButton("Back Up Now"))
+            } else {
+                await model.backUpCatalogFromMenu()
+            }
+        }
+        var said: [String] = []
+        await waitUntil {
+            said += announcements.said()
+            return !said.isEmpty
+        }
+        let status = try #require(model.catalogBackupStatus)
+        let reason = answer == .iCloudInSettings
+            ? try #require(CatalogBackupText.iCloudProblem(status.iCloud)) : CatalogBackupText.failureText(.nasFull, status)
+        #expect(said == ["Problem: \(reason)"])
+        try #require(!model.catalogBackupProblems.isEmpty)
+
+        let next = await HostedApp(model)
+        defer { next.closeForGood() }
+        #expect(await announcements.said(in: next) == [])
+    }
+
     @Test(.timeLimit(.minutes(5))) func voiceOverSaysOnlyWhyTheBackupsAreNotShown() async throws {
         let backups = try BackupApp()
         defer { backups.remove() }

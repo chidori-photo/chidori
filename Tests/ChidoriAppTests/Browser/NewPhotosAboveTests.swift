@@ -34,7 +34,7 @@ private extension HostedApp {
 
     /// Lets a refresh find these photos.
     func refresh(_ itemIDs: [Int64]) async throws {
-        let folder = try #require(model.folderContents).folder
+        let folder = try #require(model.folderContents?.folder)
         model.showFolderContents(FolderContents(
             folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: itemIDs), items: []))
         await settle()
@@ -643,7 +643,7 @@ extension WindowTests {
         switch view {
         case .folder:
             let folder = try #require(model.folderList.rows.first {
-                $0.folder.id != contents.folder.id && $0.folder.indexState == .indexed
+                $0.folder.id != contents.folder?.id && $0.folder.indexState == .indexed
             }).folder
             model.showFolderContents(FolderContents(
                 folder: folder,

@@ -161,15 +161,24 @@ struct LibraryDetails: View {
                 }
             }
             if let contents = model.shownContents {
-                section("Open Folder") {
-                    Text(contents.folder.path.displayPath)
-                        .textSelection(.enabled)
-                    Text(LibrarySummaryText.folderDetails(
-                        mark: model.openFolderMark,
-                        label: contents.folder.colorLabel,
-                        items: LibrarySummaryText.itemsText(contents),
-                        includesSubfolders: contents.snapshot.population.includesSubfolders
-                    ))
+                switch contents.opened {
+                case .folder(let folder):
+                    section("Open Folder") {
+                        Text(folder.path.displayPath)
+                            .textSelection(.enabled)
+                        Text(LibrarySummaryText.folderDetails(
+                            mark: model.openFolderMark,
+                            label: folder.colorLabel,
+                            items: LibrarySummaryText.itemsText(contents),
+                            includesSubfolders: contents.snapshot.population.includesSubfolders
+                        ))
+                    }
+                case .collection(let collection):
+                    section("Open Smart Collection") {
+                        Text(model.collections.path(of: collection))
+                            .textSelection(.enabled)
+                        Text(LibrarySummaryText.itemsText(contents) ?? "")
+                    }
                 }
                 section("Selected Photo or Video") {
                     let item = model.selectedItem

@@ -201,7 +201,7 @@ extension WindowTests {
         try #require(stop != nil)
         #expect(app.window.firstResponder === stop)
         try await app.pressBackslash()
-        #expect(app.window.firstResponder === (try photos()))
+        app.expectKeyboard(in: try photos())
     }
 
     /// Also in Loupe view and with the bar hidden.
@@ -325,7 +325,7 @@ extension WindowTests {
         try await app.pressBackslash()
         #expect(try app.labelMenu().map(\.isEnabled) == Array(repeating: true, count: 6))
         #expect(isButtonEnabled("Red label", in: app.window) == true)
-        app.model.selectedFolderID = nil
+        app.model.selectedSource = nil
         await app.settle()
         #expect(isButtonEnabled("Red label", in: app.window) == false)
         // SwiftUI leaves the submenu itself enabled, so it can still be read.
@@ -410,7 +410,7 @@ extension WindowTests {
         await app.model.waitForFilter()
         await app.settle()
         #expect(app.numbers.count == 200)
-        #expect(app.window.firstResponder === (try app.grid()), "the keys work again")
+        app.expectKeyboard(in: try app.grid(), "The keys work again.")
     }
 
     @Test func aFilterInAPartlyIndexedFolderSaysThatPhotosMayBeLacking() async throws {
@@ -420,7 +420,7 @@ extension WindowTests {
         // Photos of a subfolder, although this folder isn't completely indexed.
         let contents = try #require(app.model.folderContents)
         app.model.setFolderContents(OpenFolderContents(
-            folder: contents.folder, snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: [1, 2]),
+            folder: try #require(contents.folder), snapshot: try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: [1, 2]),
             loadedItems: LoadedMediaItems()))
         app.model.probeFilter { _, _ in [] }
         await app.filter(labels: [.red])

@@ -8,11 +8,11 @@ import ChidoriServices
 /// ask for them, and those not used for longest are released again, so a long
 /// scroll doesn't fill the memory.
 extension AppModel {
-    /// Replaces the open folder or its order. The new revision makes the grid show the
+    /// Replaces the open folder or smart collection, or its order. The new revision makes the grid show the
     /// order and find the selection again.
     func setFolderContents(_ contents: OpenFolderContents?) {
         dropItemReads()
-        let isAnotherFolder = contents?.folder.id != folderContents?.folder.id
+        let isAnotherFolder = contents?.source != folderContents?.source
         if isAnotherFolder {
             endFilter()
         }
@@ -48,8 +48,8 @@ extension AppModel {
     /// folder of millions. Nothing shows them anymore, so they are soon released.
     ///
     /// With a filter, `showRefreshedFolder` does the rest.
-    func showFolderContents(_ loaded: FolderContents) {
-        if let previous = folderContents, previous.folder.id == loaded.folder.id, isFiltering {
+    func showFolderContents(_ loaded: ReadPhotos) {
+        if let previous = folderContents, previous.source == loaded.opened.source, isFiltering {
             showRefreshedFolder(loaded, in: previous)
             return
         }
@@ -61,7 +61,7 @@ extension AppModel {
         // If nobody looked into the subfolders, what is shown about them stays.
         var hasPhotosInSubfolders = loaded.hasPhotosInSubfolders
         let previousOrder = folderContents?.snapshot.itemIDs ?? []
-        if let previous = folderContents, previous.folder.id == loaded.folder.id {
+        if let previous = folderContents, previous.source == loaded.opened.source {
             loadedItems = previous.loadedItems
             loadedItems.markAllOutdated()
             hasPhotosInSubfolders = hasPhotosInSubfolders ?? previous.hasPhotosInSubfolders
@@ -70,8 +70,10 @@ extension AppModel {
             loadedItems = LoadedMediaItems()
         }
         setFolderContents(OpenFolderContents(
-            folder: loaded.folder,
+            opened: loaded.opened,
             snapshot: loaded.snapshot,
+            allItems: loaded.snapshot,
+            filter: MediaFilter(),
             loadedItems: loadedItems,
             hasPhotosInSubfolders: hasPhotosInSubfolders
         ))
@@ -103,6 +105,7 @@ extension AppModel {
         if !unavailableItemIDs.isEmpty {
             unavailableItemIDs.subtract(read.map(\.id))
         }
+        rememberChosenPhotos(among: goneIDs)
         for id in goneIDs {
             loadedItems.remove(id)
             invalidateThumbnail(for: id)
@@ -202,7 +205,7 @@ extension AppModel {
         let ids = selection.itemIDs.filter {
             $0 == selectedItemID || folderContents?.loadedItems[$0] != nil
         }
-        guard let folderID = folderContents?.folder.id, !ids.isEmpty else {
+        guard let source = folderContents?.source, !ids.isEmpty else {
             return
         }
         let generation = itemLoadGeneration
@@ -213,12 +216,10 @@ extension AppModel {
         // While this waited, another folder may have been opened, or a refresh may have
         // brought newer details. A photo may also have left the folder.
         guard generation == itemLoadGeneration, let current = folderContents,
-              current.folder.id == folderID else {
+              current.source == source else {
             return
         }
-        showReadItems((read ?? []).filter {
-            current.snapshot.population.includes($0, openFolder: current.folder)
-        })
+        showReadItems((read ?? []).filter(current.includes))
     }
 
     /// Whether an item should be read and no read of it is running. One that
@@ -239,7 +240,7 @@ extension AppModel {
         guard !requestIDs.isEmpty else {
             return
         }
-        let folderID = contents.folder.id
+        let source = contents.source
         let generation = itemLoadGeneration
         pendingItemLoads.formUnion(requestIDs)
         let service = environment.getMediaItems
@@ -266,15 +267,14 @@ extension AppModel {
             }
             self.pendingItemLoads.subtract(requestIDs)
             guard let current = self.folderContents,
-                  current.folder.id == folderID else {
+                  current.source == source else {
                 return
             }
             // An item that no longer needs reading got newer details while this
             // read was running, for example a color label. Keep those.
             let requested = requestIDs.filter { current.loadedItems.needsReading($0) }
             let validFetched = fetched.filter {
-                requested.contains($0.id)
-                    && current.snapshot.population.includes($0, openFolder: current.folder)
+                requested.contains($0.id) && current.includes($0)
             }
             let foundIDs = Set(validFetched.map(\.id))
             let goneIDs = requested.subtracting(foundIDs)

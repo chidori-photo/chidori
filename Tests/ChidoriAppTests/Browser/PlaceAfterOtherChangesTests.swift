@@ -28,9 +28,9 @@ extension WindowTests {
         choice.sortOrder = choice.sortOrder == .filename ? .captureDate : .filename
         model.use(choice)
         model.showFolderContents(FolderContents(
-            folder: contents.folder,
+            folder: try #require(contents.folder),
             snapshot: try MediaIDSnapshot(
-                folderID: contents.folder.id, itemIDs: contents.snapshot.itemIDs.reversed()),
+                folderID: try #require(contents.folder).id, itemIDs: contents.snapshot.itemIDs.reversed()),
             items: []))
         await app.settle()
         if hasActivePhoto {

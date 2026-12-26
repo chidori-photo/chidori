@@ -16,11 +16,15 @@ private let balanced = ShuffledBrowser.balanced
 extension ShuffledBrowser {
     /// Starts something that needs a new order, and returns once that is complete, but
     /// its first page isn't read yet. The returned function lets it go on and waits for it.
+    ///
+    /// - Parameter others: Reads that were held up before and go on as soon as this one is
+    ///   held up. Only for those that this action replaces, so that nobody waits for them.
     fileprivate func startUntilComplete(
-        _ action: @escaping @MainActor (AppModel) async -> Void
+        lettingGo others: [ReadGate] = [], _ action: @escaping @MainActor (AppModel) async -> Void
     ) async throws -> @MainActor () async -> Void {
         let gate = ReadGate()
-        pages.afterNextItemsRead { gate.pass() }
+        readGates.append(gate)
+        pages.afterNextItemsRead { gate.pass(insteadOf: others) }
         let model = model
         let task = Task { await action(model) }
         await waitUntil { gate.didEnter }
@@ -41,14 +45,14 @@ extension ShuffledBrowser {
     /// What the sort order, the settings and the switch in the window say.
     fileprivate func expectedOrder() async throws -> [Int64] {
         guard let order = model.folderSortOrder.stored else {
-            return try freshOrder(of: trip, model.shuffleSettings)
+            return try await freshOrder(of: trip, model.shuffleSettings)
         }
         return try await sortedOrder(of: trip, order, includesSubfolders: model.showsSubfolders)
     }
 
     /// Trip is shown the way the window says, and a photo that arrives appears.
     fileprivate func expectTripIsUpToDate() async throws {
-        #expect(model.folderContents?.folder.id == trip.id)
+        #expect(model.folderContents?.folder?.id == trip.id)
         #expect(model.selectedFolderID == trip.id)
         #expect(shown == (try await expectedOrder()))
         let (count, choice) = (shown.count, model.orderChoice)
@@ -98,6 +102,27 @@ struct GivenUpSessionTests {
         try await browser.expectTripIsUpToDate()
     }
 
+    /// In features/collections/open-a-smart-collection.feature.
+    @Test func aCanceledOrderOfASmartCollectionLeavesTheSwitchForSubfolders() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        let writer = try #require(browser.store.base as? any CatalogWriter)
+        let id = try writer.createSmartCollection(
+            named: CollectionName("Photos"), rules: RuleTree(.kind(.photo)), inFolder: nil).id
+        await model.readCollections()
+        await model.openCollection(id)
+        let finish = try await browser.startUntilComplete { await $0.setFolderSortOrder(.captureDate) }
+        let sorting = try await browser.startHeld { await $0.setFolderSortOrder(.dateAdded) }
+        await finish()
+        await model.cancelOrder()
+        browser.catalog.release()
+        await sorting.value
+        #expect(model.folderSortOrder == .captureDate, "that was complete, so it is shown after all")
+        #expect(model.showsSubfolders)
+        #expect(browser.shown.count == 23)
+    }
+
     /// The other folder's order was complete when I went back to the first one, and I
     /// cancel that too.
     @Test func whatISeeStaysUpToDateIfItsOwnFolderDoesNotOpenAgain() async throws {
@@ -125,8 +150,10 @@ struct GivenUpSessionTests {
     ) async throws -> @MainActor () async -> Void {
         let finishReshuffle = try await browser.startUntilComplete { await $0.reshuffleCurrentFolder() }
         let finishOther = try await browser.startUntilComplete { await $0.selectFolder(browser.other.id) }
-        let opening = try await browser.startHeld { await $0.selectFolder(browser.trip.id) }
+        // Opening Other has replaced it, so nothing depends on when it ends. Three reads that
+        // wait would be too many (`BlockedPoolThreads`).
         await finishReshuffle()
+        let opening = try await browser.startHeld { await $0.selectFolder(browser.trip.id) }
         await finishOther()
         return {
             await browser.model.cancelOrder()
@@ -146,7 +173,7 @@ struct GivenUpSessionTests {
         let changes = model.placeChanges.count
         await cancel()
         #expect(browser.savedSeed == ShuffleSeed(rawValue: 1_000))
-        #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
+        #expect(try await browser.shown == browser.freshOrder(of: browser.trip, .uniform))
         try #require(browser.shown != before)
         #expect(model.spokenText?.text == "New random order")
         #expect(model.placeChanges.photosCause(since: changes) == .order, "the grid goes to the active photo")
@@ -317,7 +344,9 @@ struct GivenUpSessionTests {
         browser.catalog.hold(refreshes: true)
         let refresh = Task { await model.refreshLibrary() }
         await waitUntil { browser.catalog.isHolding }
-        let finishSorting = try await browser.startUntilComplete { await $0.setFolderSortOrder(.filename) }
+        let finishSorting = try await browser.startUntilComplete(lettingGo: browser.readGates) {
+            await $0.setFolderSortOrder(.filename)
+        }
         browser.catalog.release()
         await refresh.value
         await model.orderRefreshTask?.value
@@ -340,7 +369,7 @@ struct GivenUpSessionTests {
         await model.selectFolder(browser.other.id)
         await finishSorting()
         await finish()
-        #expect(model.folderContents?.folder.id == browser.other.id)
+        #expect(model.folderContents?.folder?.id == browser.other.id)
         #expect(try await !browser.hasSession(includesSubfolders: true))
     }
 

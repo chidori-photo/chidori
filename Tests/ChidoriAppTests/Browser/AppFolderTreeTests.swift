@@ -137,8 +137,8 @@ private struct HeldIndexing {
     // The tree still shows what was known when indexing started.
     #expect(indexing.treeMarks == ["Indexing"])
     // The open folder has no photos of its own, so only its state changed.
-    await waitUntil { model.folderContents?.folder.indexState == .indexed }
-    #expect(model.folderContents?.folder.indexState == .indexed)
+    await waitUntil { model.folderContents?.folder?.indexState == .indexed }
+    #expect(model.folderContents?.folder?.indexState == .indexed)
     #expect(!model.isReadingOpenFolder)
     // A folder inside it is being read, although the tree doesn't show that one yet.
     #expect(model.openFolderMark == .indexing)

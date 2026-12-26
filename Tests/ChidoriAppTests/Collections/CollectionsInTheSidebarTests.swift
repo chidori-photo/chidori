@@ -132,7 +132,7 @@ private func choose(_ title: String, in items: some View) {
     #expect(saved.name?.text == "To Print")
     #expect(model.spokenText?.text == "Saved the smart collection “To Print”")
     #expect(try model.catalog.smartCollection(id: saved.id).rules.root == .all([
-        .folder(shown.folderID, includesSubfolders: false),
+        .folder(#require(shown.population.source.folderID), includesSubfolders: false),
         .keyword(rome, includesNested: true),
         .any([.label(nil), .label(.red)]),
     ]))
@@ -398,12 +398,11 @@ extension WindowTests {
         #expect(tree.maxY > app.window.contentLayoutRect.maxY)
     }
 
-    @Test func aSmartCollectionIsHighlightedAloneAndTheFolderStaysOpen() async throws {
+    @Test func oneSmartCollectionIsHighlightedAtATime() async throws {
         let model = PreviewFixtures.makeCollectionsModel()
         let app = await HostedApp(model)
         defer { app.close() }
         let list = try #require(app.collectionList())
-        let (folder, photos) = (model.selectedFolderIDs, model.folderContents?.snapshot)
         #expect(!list.allowsMultipleSelection)
         app.window.makeFirstResponder(list)
         list.selectRowIndexes([1], byExtendingSelection: false)
@@ -412,8 +411,6 @@ extension WindowTests {
         try await app.press(.down)
         #expect(model.collections.highlightedCollection?.name?.text == "To Print")
         #expect(list.selectedRowIndexes == [2])
-        #expect(try app.folderTree().selectedRowIndexes.count == 1)
-        #expect((model.selectedFolderIDs, model.folderContents?.snapshot) == (folder, photos))
     }
 
     @Test func theWindowAsksAndSaysWhatDidntWork() async throws {

@@ -86,18 +86,12 @@ extension AppModel {
         guard let environment else {
             return
         }
-        selectionGeneration += 1
-        labelError = nil
-        keywordError = nil
-        keywordNotice = nil
-        undoReport = nil
-        sortError = nil
-        mediaActionRevision += 1
-        mediaActionError = nil
+        beginOpening()
         selectedFolderIDs = selection ?? [folderID]
-        selectedFolderID = folderID
+        selectedSource = .folder(folderID)
+        collections.highlighted = nil
         let turnsOnSubfolders = pendingOrder?.turnsOnSubfolders == true
-        if await showOrder(of: folderID, requestedChoice, turnsOnSubfolders: turnsOnSubfolders) {
+        if await showOrder(of: .folder(folderID), requestedChoice, turnsOnSubfolders: turnsOnSubfolders) {
             // Before the check of the folder, which can wait for the NAS.
             if let seen, shows(seen.id, as: seen) {
                 // Until it is read, what the user saw stands in for it. `showReadItems` then
@@ -109,7 +103,22 @@ extension AppModel {
         }
     }
 
-    /// Brings a folder up to date that has just opened.
+    /// What was said about the photos from before no longer matters, and what still runs for
+    /// them doesn't count.
+    func beginOpening() {
+        selectionGeneration += 1
+        labelError = nil
+        keywordError = nil
+        keywordNotice = nil
+        undoReport = nil
+        sortError = nil
+        collections.error = nil
+        mediaActionRevision += 1
+        mediaActionError = nil
+    }
+
+    /// Brings a folder up to date that has just opened. A smart collection can have photos of
+    /// thousands of folders, so none is checked for it.
     func finishOpening(using environment: AppEnvironment) async {
         browserError = nil
         // At launch, this may be the first folder that could be read.
@@ -167,7 +176,7 @@ extension AppModel {
     ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
         let generation = loadGeneration
-        let savedState = savedState ?? (selectedFolderID == nil ? unfinishedLaunch?.savedState : nil)
+        let savedState = savedState ?? (selectedSource == nil ? unfinishedLaunch?.savedState : nil)
         let savedFolder = await runLoad(
             generation, using: environment, refreshing: refresh, clearBrowserError: clearBrowserError,
             restoring: savedState, isProgressPoll: isProgressPoll, isVolumeCheck: isVolumeCheck)
@@ -204,7 +213,7 @@ extension AppModel {
             labelsSetDuringLoad.removeAll()
             foldersLabeledDuringLoad.removeAll()
         }
-        let preferredSelection = selectedFolderID
+        let preferredSelection = selectedSource
         let selectionGenerationAtStart = selectionGeneration
         let previousList = folderList
         let listSnapshot = folderListSnapshot
@@ -215,9 +224,10 @@ extension AppModel {
         let reading = environment.indexer.progress?.readingFolderIDs ?? []
         let previousContents = folderContents
         // While a folder opens whose order takes a while, what is shown is another folder.
-        let choice = folderContents?.folder.id == selectedFolderID ? orderChoice : requestedChoice
+        let choice = folderContents?.source == selectedSource ? orderChoice : requestedChoice
         // Its own request reads its photos, and again if they change (`showPlainFolder`).
-        let plainOrder = pendingOrder?.opensFolder == true ? nil : choice.plainOrder
+        // For a smart collection, the load reads no photos.
+        let plainOrder = pendingOrder?.isOpening == true || choice.showsSubfolders ? nil : choice.sortOrder.stored
         let sortRevisionAtStart = sortRevision
         do {
             let workspace = try await Task.detached(priority: .userInitiated) {
@@ -275,7 +285,7 @@ extension AppModel {
             if readingFolderIDs != reading, isListCurrent || readingFolderIDs.isEmpty {
                 readingFolderIDs = reading
             }
-            let selectionStillCurrent = selectedFolderID == preferredSelection
+            let selectionStillCurrent = selectedSource == preferredSelection
                 && selectionGeneration == selectionGenerationAtStart
             guard let loadedList = workspace.folderList else {
                 // The folder list wasn't read: nothing changed, only the
@@ -291,6 +301,8 @@ extension AppModel {
                     } else if case .inSession(let folder, let hasPhotosInSubfolders) = workspace.contents {
                         await showFolderInSession(
                             folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
+                    } else if case .inCollection = workspace.contents {
+                        showCollectionAgain(refreshing: refresh)
                     }
                 }
                 return workspace.savedFolder
@@ -302,7 +314,7 @@ extension AppModel {
             folderListSnapshot = workspace.snapshot
             folderListReadAt = .now
             if workspace.snapshot.rootFolder == nil {
-                selectedFolderID = nil
+                selectedSource = nil
                 setFolderContents(nil)
                 browserError = nil
                 clearThumbnailState()
@@ -313,7 +325,7 @@ extension AppModel {
                 // stale read for an earlier folder must not mark a newer one.
                 if selectionStillCurrent {
                     setBrowserError(loadedError, folderID: workspace.failedSelection)
-                    selectedFolderID = workspace.selection
+                    selectedSource = workspace.selection
                     setFolderContents(nil)
                     clearThumbnailState()
                 }
@@ -323,8 +335,8 @@ extension AppModel {
             // the detail pane; apply the newer snapshot and rows but keep it.
             if selectionStillCurrent {
                 let targetSelection = workspace.selection
-                let folderChanged = folderContents?.folder.id != targetSelection
-                selectedFolderID = targetSelection
+                let folderChanged = folderContents?.source != targetSelection
+                selectedSource = targetSelection
                 if clearBrowserError {
                     browserError = nil
                 }
@@ -338,6 +350,8 @@ extension AppModel {
                 case .inSession(let folder, let hasPhotosInSubfolders):
                     await showFolderInSession(
                         folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
+                case .inCollection:
+                    showCollectionAgain(refreshing: refresh)
                 }
             }
             return workspace.savedFolder
@@ -349,7 +363,7 @@ extension AppModel {
             libraryState = .failed(.catalogReadFailed)
             folderList = FolderList()
             folderListSnapshot = nil
-            selectedFolderID = nil
+            selectedSource = nil
             setFolderContents(nil)
             browserError = nil
             clearThumbnailState()
@@ -368,11 +382,23 @@ extension AppModel {
             setFolderContents(nil)
             return
         }
-        showFolderContents(withLabelsSetDuringLoad(loaded))
+        showFolderContents(withLabelsSetDuringLoad(ReadPhotos(loaded)))
         if refresh.contains(.contents) {
             clearUnavailableThumbnailStates()
             // The sessions may have read the catalog before.
             refreshOrderAfterChanges()
         }
+    }
+
+    /// Reads the details of the open smart collection again after a check, indexing or a
+    /// refusal. The photos stay as they are, also those that no longer fit its rules.
+    ///
+    /// One that is still opening reads its photos itself.
+    private func showCollectionAgain(refreshing refresh: BrowserRefresh) {
+        guard refresh.contains(.contents), let contents = openContents else {
+            return
+        }
+        showFolderContents(ReadPhotos(opened: contents.opened, snapshot: contents.allItems, items: []))
+        clearUnavailableThumbnailStates()
     }
 }

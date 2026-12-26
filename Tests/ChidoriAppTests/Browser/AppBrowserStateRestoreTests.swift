@@ -144,7 +144,7 @@ private func savedState(
     let restored = makeBrowserStateModel(environment: library.environment, store: store)
     await restored.start()
     #expect(restored.selectedFolderID == library.photos.id)
-    #expect(restored.folderContents?.folder.id == library.photos.id)
+    #expect(restored.folderContents?.folder?.id == library.photos.id)
     #expect(restored.selectedItemID == b.id)
     #expect(restored.gridScrollRestore?.anchor == gridAnchor)
     #expect(restored.filmstripScrollRestore?.anchor == filmstripAnchor)
@@ -669,7 +669,7 @@ private func copyStateEnvironment(
 
         #expect(probe.folderListReads == 1)
         #expect(model.selectedFolderID == library.photos.id)
-        #expect(model.folderContents?.folder.id == library.photos.id)
+        #expect(model.folderContents?.folder?.id == library.photos.id)
         #expect(model.selectedItemID == b.id)
         #expect(model.gridScrollRestore?.anchor == gridAnchor)
         #expect(model.filmstripScrollRestore?.anchor == filmstripAnchor)
@@ -700,7 +700,7 @@ private func copyStateEnvironment(
 
         #expect(probe.folderListReads == 1)
         #expect(model.selectedFolderID == library.root.id)
-        #expect(model.folderContents?.folder.id == library.root.id)
+        #expect(model.folderContents?.folder?.id == library.root.id)
         #expect(model.browserError == nil)
         #expect(store.load() == nil)
     }
@@ -753,7 +753,7 @@ private func copyStateEnvironment(
     // The next load that works goes there.
     failingRoot.fails = false
     await model.refreshLibrary()
-    #expect(model.folderContents?.folder.id == library.photos.id)
+    #expect(model.folderContents?.folder?.id == library.photos.id)
     #expect(model.selectedItemID == b.id)
 }
 
@@ -801,7 +801,7 @@ private func launchWithUnreadableFolder(
     // What the button Try Again does.
     await model.loadFailedFolderAgain()
     #expect(model.browserError == nil)
-    #expect(model.folderContents?.folder.id == library.photos.id)
+    #expect(model.folderContents?.folder?.id == library.photos.id)
     #expect(model.selectedItemID == saved.selectedItemID)
     #expect(store.load()?.folderID == library.photos.id)
 }
@@ -816,7 +816,7 @@ private func launchWithUnreadableFolder(
     #expect(model.browserError == .loadFailed)
 
     await model.loadLibrary(using: environment, refreshing: .folderList)
-    #expect(model.folderContents?.folder.id == library.photos.id)
+    #expect(model.folderContents?.folder?.id == library.photos.id)
     #expect(model.selectedItemID == saved.selectedItemID)
     #expect(model.browserError == nil)
 }
@@ -835,7 +835,7 @@ private func launchWithUnreadableFolder(
 
     let goneID: Int64 = 999
     await model.selectFolder(goneID)
-    #expect(model.folderContents?.folder.id == library.root.id)
+    #expect(model.folderContents?.folder?.id == library.root.id)
     #expect(model.selectedItemID == saved.selectedItemID)
     #expect(model.browserError == .folderNotFound)
 }
@@ -847,7 +847,7 @@ private func launchWithUnreadableFolder(
     let (model, _, store, _) = try await launchWithUnreadableFolder(
         library, .folderNotFound(library.photos.id))
     #expect(model.selectedFolderID == library.root.id)
-    #expect(model.folderContents?.folder.id == library.root.id)
+    #expect(model.folderContents?.folder?.id == library.root.id)
     #expect(model.browserError == nil)
     #expect(store.load() == nil)
 }

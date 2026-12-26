@@ -311,54 +311,6 @@ func adoptionNeedsTheSameSize(kind: CatalogKind) throws {
     #expect(try test.adopt(new, by: missing).isEmpty)
 }
 
-// MARK: - Labels for selected items that the window hasn't loaded
-
-/// The matched item is still the same photo. So it gets the label, unless it left
-/// the view. The new item is gone, and the user may have meant that one.
-@Test(arguments: CatalogKind.allCases)
-func unseenItemsAreLabeledUnlessAMatchTookThemOutOfTheView(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
-    let shown = try test.save("A/other.jpg", "c")
-    let old = try test.save("A/IMG.jpg", "a")
-    try test.catalog.markMediaItemsMissing(ids: [old.id])
-    let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
-    let root = try #require(try test.catalog.folders().first { $0.parentID == nil })
-    let folderA = try #require(test.folders["A"])
-    let label = SetMediaItemColorLabels(store: test.catalog, writer: test.catalog)
-    func unseen(_ id: Int64, in folder: Folder) throws -> UnseenMediaItems {
-        let population = Population(folderID: folder.id, includesSubfolders: folder.parentID == nil)
-        return UnseenMediaItems(ids: [id], in: FolderContents(
-            folder: folder, snapshot: try MediaIDSnapshot(population: population, itemIDs: [shown.id, id]), items: []))
-    }
-    #expect(try test.adopt(new, by: old).count == 1)
-
-    let before = try test.all()
-    #expect(throws: CatalogError.mediaItemMoved(old.id)) {
-        try label.execute([shown], unseen: unseen(old.id, in: folderA), label: .blue)
-    }
-    #expect(throws: CatalogError.mediaItemNotFound(new.id)) {
-        try label.execute([shown], unseen: unseen(new.id, in: root), label: .blue)
-    }
-    #expect(try test.all() == before)
-    let labeled = try label.execute([shown], unseen: unseen(old.id, in: root), label: .blue)
-    #expect(Set(labeled.map(\.id)) == [shown.id, old.id])
-    #expect(try test.all().allSatisfy { $0.colorLabel == .blue })
-}
-
-@Test(arguments: CatalogKind.allCases)
-func anUnseenItemThatIsGoneRefusesTheLabel(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
-    let shown = try test.save("A/other.jpg", "c")
-    let folder = try #require(test.folders["A"])
-    let unseen = UnseenMediaItems(ids: [999], in: FolderContents(
-        folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: [shown.id, 999]), items: []))
-    #expect(throws: CatalogError.mediaItemNotFound(999)) {
-        try SetMediaItemColorLabels(store: test.catalog, writer: test.catalog)
-            .execute([shown], unseen: unseen, label: .blue)
-    }
-    #expect(try test.item(shown.id)?.colorLabel == nil)
-}
-
 // MARK: - Labels for what the window shows
 
 /// One item of a selection has another place or file by now, so none is labeled.

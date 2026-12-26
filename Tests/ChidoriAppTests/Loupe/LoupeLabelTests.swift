@@ -20,14 +20,20 @@ private extension LargeFolder {
     }
 
     /// Selects a photo whose details don't arrive before the gate opens.
-    func selectWhileLoading(_ itemID: Int64) async throws -> ReadGate {
+    ///
+    /// - Parameter keepsSelection: The photo is one of those selected, which all stay selected.
+    func selectWhileLoading(_ itemID: Int64, keepsSelection: Bool = false) async throws -> ReadGate {
         // Saving the selection reads the paths of its photos with the same probe.
         await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
         let gate = ReadGate()
         probe.afterNextItemsRead { gate.pass() }
         model.loadItemsIfNeeded(ids: [itemID])
         await waitUntil { gate.didEnter }
-        model.selectItem(itemID)
+        if keepsSelection {
+            model.chooseItem(itemID)
+        } else {
+            model.selectItem(itemID)
+        }
         try #require(model.selectedItem == nil && model.pendingItemLoads == [itemID])
         return gate
     }
@@ -62,6 +68,61 @@ func aLabelReachesThePhotoWhoseDetailsAreStillLoading(isLoupe: Bool) async throw
     await waitUntil { model.pendingItemLoads.isEmpty }
     #expect(model.selectedItemID == ids[6])
     #expect(model.selectedItem?.colorLabel == .red, "what was read before doesn't replace it")
+}
+
+/// More than can get a label or keyword at once, so nothing was read when I selected them.
+private let tooMany = (0...Int64(AppModel.labelLimit)).map { $0 + 1_000_000 }
+
+@MainActor
+@Test(arguments: ["a label", "a keyword"])
+func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: String) async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selection = MediaSelection(Set(ids + tooMany), activeID: ids[0])
+    model.openLoupe()
+    try #require(model.loupe != nil)
+    let gate = try await folder.selectWhileLoading(ids[6], keepsSelection: true)
+    let count = model.selection.count
+    if change == "a label" {
+        await model.chooseSelectedItemLabel(.red)
+        #expect(model.labelError == nil)
+        #expect(try folder.labeled(.red) == [6])
+    } else {
+        await model.addKeywords("Boats")
+        #expect(model.keywordError == nil && model.keywordsToConfirm == nil)
+        let keywords = folder.environment.photoKeywords
+        #expect(try ids.filter { try keywords.counts(ofSelection: [$0]).onAll.count == 1 } == [ids[6]])
+    }
+    #expect(model.selection.count == count)
+    gate.release()
+    await waitUntil { model.pendingItemLoads.isEmpty }
+}
+
+/// The photo left the folder for a moment, so the window forgot it. When it is back it is another
+/// one, but I still mean the one that I saw.
+@MainActor
+@Test func thePhotoInLoupeViewThatIsBackAsAnotherOneGetsNoLabelHoweverManyAreSelected() async throws {
+    let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    let item = browser.shown[0]
+    model.selection = MediaSelection(Set(browser.shown + tooMany), activeID: item)
+    model.openLoupe()
+    try #require(model.loupe != nil && model.selectedItem != nil)
+    model.folderContents?.loadedItems.markAllOutdated()
+    try browser.prepareMatch(of: item, showing: 2, in: browser.other).match()
+    model.loadItemsIfNeeded(ids: [item])
+    await waitUntil { model.selectedItem == nil }
+    // As a check does with another photo of the selection.
+    model.deselectItem(browser.shown[5])
+    try browser.prepareMatch(of: item, showing: 2, as: "back.jpg", in: browser.trip).match()
+
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == .itemMoved)
+    #expect(try browser.item(item).colorLabel == nil)
+    #expect(!model.selection.contains(item))
 }
 
 @MainActor

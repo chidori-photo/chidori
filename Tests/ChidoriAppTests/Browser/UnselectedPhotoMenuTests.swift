@@ -56,15 +56,15 @@ private extension HostedApp {
     /// because a menu is open.
     func show(_ ids: [Int64]) throws {
         let contents = try #require(model.folderContents)
-        let snapshot = try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: ids)
+        let snapshot = try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: ids)
         model.folderContents = OpenFolderContents(
-            folder: contents.folder, snapshot: snapshot,
+            folder: try #require(contents.folder), snapshot: snapshot,
             loadedItems: LoadedMediaItems(contents.items.filter { ids.contains($0.id) }))
         model.folderSnapshotRevision += 1
         for place in places {
             let view = try list(place)
             (view.dataSource as? ThumbnailGridView.Coordinator)?.update(
-                folderID: contents.folder.id, snapshot: snapshot, snapshotRevision: model.folderSnapshotRevision,
+                source: contents.source, snapshot: snapshot, snapshotRevision: model.folderSnapshotRevision,
                 loadedItems: try #require(model.folderContents).loadedItems, selection: model.selection,
                 accessibilityLabel: try #require(view.accessibilityLabel()))
             view.layoutSubtreeIfNeeded()
@@ -279,6 +279,30 @@ extension WindowTests {
         #expect(model.mediaActionMessage?.hasPrefix("“clip.mkv”: That photo or video has moved or changed.") == true)
         #expect(model.selection == selection)
     }
+}
+
+@MainActor
+@Test func theMenuOfAnUnselectedPhotoThatIsStillLoadingLabelsIt() async throws {
+    // Without it, an item of a menu does nothing.
+    _ = NSApplication.shared
+    let folder = try await LargeFolder(names: (0..<6).map { "\($0).jpg" })
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try #require(model.folderContents).snapshot.itemIDs
+    model.selectItem(ids[0])
+    let selection = model.selection
+    try #require(model.folderContents?.loadedItems[ids[5]] == nil)
+    let menu = model.makePhotoMenu(for: ids[5], nil)
+    menu.update()
+    let labels = try #require(menu.items.first?.submenu)
+    labels.update()
+    labels.performActionForItem(at: labels.indexOfItem(withTitle: "Green label"))
+    await waitUntil { model.labelError != nil || model.newestChange != nil }
+    await model.newestChange?.value
+    #expect(model.labelError == nil)
+    let items = try folder.environment.catalogStore.mediaItems(ids: ids)
+    #expect(items.filter { $0.colorLabel != nil }.map(\.id) == [ids[5]])
+    #expect(model.selection == selection)
 }
 
 /// An item can stand for another photo by the time of the choice, with the same ID.

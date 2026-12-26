@@ -63,7 +63,7 @@ private func assertIDSnapshotContract<C: CatalogStore & CatalogWriter & FolderTe
 
     let result = try GetFolderIDSnapshot(store: catalog).execute(folderID: root.id)
     #expect(result.folder.id == root.id)
-    #expect(result.snapshot.folderID == root.id)
+    #expect(result.snapshot.population.source == .folder(root.id))
     #expect(result.snapshot.itemIDs == expected)
 
     #expect(throws: CatalogError.folderNotFound(999_999)) {

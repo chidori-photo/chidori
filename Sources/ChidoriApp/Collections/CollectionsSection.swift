@@ -42,7 +42,7 @@ private struct CollectionsSection: View {
     private var highlighted: Binding<[CollectionRowID]> {
         Binding(
             get: { model.collections.highlighted.map { [$0] } ?? [] },
-            set: { model.collections.highlighted = $0.first }
+            set: { $0.first.map(model.chooseCollectionRow) }
         )
     }
 
@@ -76,6 +76,7 @@ private struct CollectionsSection: View {
                     selection: highlighted,
                     accessibilityLabel: "Collections",
                     menuItems: { model.collectionMenu(for: $0) },
+                    onChoose: { model.chooseCollectionRow($0) },
                     allowsSeveral: false,
                     fitsRows: true
                 )

@@ -83,7 +83,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 
 ## v0.2: Find and organize
 **Goal:** find and group what you've labeled.
-- Collections and smart collections ([decision 0023](decisions/0023-smart-collections.md)). The catalog can save smart collections in folders and find their photos. The window makes them of a filter, lists and deletes them; opening and editing them is missing.
+- Collections and smart collections ([decision 0023](decisions/0023-smart-collections.md)). The catalog can save smart collections in folders and find their photos. The window makes them of a filter, lists, opens and deletes them. Filtering an open one, bringing it up to date and editing are missing.
 - Filter bar (label, rating, keyword, capture date, text) for the whole library, reusing the smart-collection compiler.
 - Text search with FTS5.
 - Move keywords by dragging, and merge two of them.
@@ -170,6 +170,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - Random order and reshuffle, both in the grid's toolbar: [decision 0019](decisions/0019-shuffle-strategies.md), which replaced the stored keys of [decision 0008](decisions/0008-random-order.md).
 - Duplicate content and quick fingerprint matching: [decision 0009](decisions/0009-quick-content-hash.md).
 - Thumbnail files, cache index and cache keys: [decisions 0010–0012](decisions/0010-thumbnail-storage.md).
+- Closing the window doesn't quit chidori: indexing, checks and backups go on: [decision 0026](decisions/0026-running-without-a-window.md).
 - Explicit indexing scope, partial-coverage semantics, and indexing by group instead of all at once: [decision 0015](decisions/0015-index-scope.md).
 
 ### Open

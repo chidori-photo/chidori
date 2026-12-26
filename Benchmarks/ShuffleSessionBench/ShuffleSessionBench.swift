@@ -97,7 +97,7 @@ struct Bench {
         try await measureStart(name) { sessions in
             try await sessions.start(population, configuration: configuration)
         } read: { catalog in
-            _ = try catalog.shuffleInput(of: population, for: configuration, checkCancellation: {})
+            _ = try await catalog.shuffleInput(of: population, for: configuration, checkCancellation: {})
         }
     }
 

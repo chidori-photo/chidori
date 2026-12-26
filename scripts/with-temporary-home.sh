@@ -10,6 +10,9 @@
 # home itself. So a sandbox closes the real Library and Trash, and that service;
 # UserDefaults then keeps its values in memory. Child processes inherit all this.
 #
+# It also closes the service for alert sounds. macOS plays one for each key that nothing in a
+# test's window takes, and the user would think that it comes from the app in front.
+#
 # `red-first.sh` does the same on its own.
 set -euo pipefail
 
@@ -33,5 +36,7 @@ profile='
   (deny file-read* file-write*
     (subpath (string-append (param "HOME") "/Library"))
     (subpath (string-append (param "HOME") "/.Trash")))
-  (deny mach-lookup (global-name-prefix "com.apple.cfprefsd."))'
+  (deny mach-lookup
+    (global-name "com.apple.audio.SystemSoundServer-OSX")
+    (global-name-prefix "com.apple.cfprefsd."))'
 CFFIXED_USER_HOME="$home" sandbox-exec -D "HOME=$real" -p "$profile" "$@"
