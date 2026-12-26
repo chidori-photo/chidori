@@ -105,13 +105,17 @@ extension AppModel {
     ///
     /// Selecting photos that are in view reads nothing. Of a selection that grows, only
     /// the new ones are read, and of more than `labelLimit` none, because those can't
-    /// be changed anyway.
+    /// be changed anyway. Only the one in Loupe view can, and `photosToChange` reads it.
     func readUnseenSelectedItems() {
-        guard let environment, let contents = folderContents, selection.count <= Self.labelLimit else {
+        guard let environment, let contents = folderContents else {
             unseenSelection = UnseenSelection()
             return
         }
+        // Of too many as well: what a photo was still counts if it is shown in Loupe view.
         unseenSelection.keep(selection.itemIDs)
+        guard selection.count <= Self.labelLimit else {
+            return
+        }
         let missing = selection.itemIDs.filter {
             contents.loadedItems[$0] == nil && !unseenSelection.contains($0)
         }
@@ -160,6 +164,10 @@ extension AppModel {
 
     /// These photos as the user saw them, and the others as they were on selecting them.
     ///
+    /// Of some, neither is known: the photo in Loupe view if too many are selected to read them
+    /// all, and one that isn't selected and whose menu opened while it was loading. The window
+    /// never showed what they were, so they are read now.
+    ///
     /// - Parameter clicked: The only one, as it was when the user opened its menu.
     func photosToChange(_ target: MediaSelection, clicked: MediaItem? = nil) -> PhotosToChange {
         let itemIDs = target.itemIDs
@@ -168,9 +176,16 @@ extension AppModel {
         let seen = clicked.map { [$0] }
             ?? itemIDs.compactMap { unseenSelection.contains($0) ? nil : folderContents?.loadedItems[$0] }
         let others = itemIDs.subtracting(seen.map(\.id))
-        let unseen = unseenSelection.batches.compactMap { batch in
+        var unseen = unseenSelection.batches.compactMap { batch in
             let ids = batch.ids.intersection(others)
             return ids.isEmpty ? nil : UnseenSelection.Batch(ids: ids, read: batch.read)
+        }
+        // So many can't be changed anyway.
+        if itemIDs.count <= Self.labelLimit, let environment, let contents = folderContents {
+            let unknown = others.filter { !unseenSelection.contains($0) }
+            if !unknown.isEmpty {
+                unseen.append(.init(ids: unknown, read: readDetails(of: unknown, in: contents, using: environment)))
+            }
         }
         return PhotosToChange(itemIDs: itemIDs, seen: seen, unseen: unseen)
     }
@@ -207,8 +222,9 @@ extension AppModel {
             }
             return gone
         }.value
-        // One that couldn't be read stays as it was, so the next change is refused too.
-        unseenSelection.forget(Set(shown.map(\.id)))
+        // One that couldn't be read stays as it was, so the next change is refused too. So does
+        // one that has left the folder during the comparison.
+        unseenSelection.forget(contents.loadedItems.loadedIDs(among: Set(shown.map(\.id))))
         unseenSelection.add(Set(details.keys).intersection(selection.itemIDs), read)
         if !gone.isDisjoint(with: selection.itemIDs) {
             // In one step: each change of the selection goes through all of it.
