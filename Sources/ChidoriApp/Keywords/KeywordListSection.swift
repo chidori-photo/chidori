@@ -140,11 +140,10 @@ private struct KeywordNameAndCount: View {
         _ = contrast
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             // Always on one line: a new number could give the name another one, and all rows
-            // below would move. The tooltip has the whole name, and `HighlightedKeywordName` too.
+            // below would move. The tooltip has the whole name.
             Text(row.name)
                 .lineLimit(1)
-                // Names of trips and series often differ only at the end.
-                .truncationMode(.middle)
+                .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let count {
                 Text(count.formatted())
@@ -158,47 +157,6 @@ private struct KeywordNameAndCount: View {
         .accessibilityHidden(true)
         .help(KeywordText.tooltip(for: row, count: count))
     }
-}
-
-/// The whole name of the highlighted keyword, below the list. In its row it can be cut off, and
-/// without the mouse there is no tooltip.
-///
-/// It has room for two lines even while it is empty, so that the list keeps its size and no row
-/// moves. A longer name takes more, and the list scrolls if its row would be covered.
-struct HighlightedKeywordName: View {
-    let model: AppModel
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            // `lineLimit` doesn't keep the room while the text is empty.
-            Text(verbatim: "\n").hidden()
-            Text(model.keywordList.highlightedRow?.name ?? "")
-        }
-        // Never fewer lines than the name needs.
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .background(PanelMaterial())
-        .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in
-            // A moment later, because the list gets its new height only after this.
-            Task { model.keywordList.highlightRequest += 1 }
-        }
-        // VoiceOver reads the row.
-        .accessibilityHidden(true)
-    }
-}
-
-/// The background that a sidebar's list has, for what stands below one. SwiftUI's materials have
-/// another color, so this asks AppKit for it.
-private struct PanelMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .sidebar
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 /// The name of a keyword while it is edited, and below it why the keyword can't have it.
@@ -299,18 +257,6 @@ private struct KeywordRowButton: View {
         model.keywordList.setOpen(true, keyword.id)
         model.keywordList.photoCounts[keyword.id] = [1_234_567, 0, 348_141][number % 3]
     }
-    return RightPanel(model: model)
-        .frame(width: 240, height: 400)
-}
-
-#Preview("The whole name of the highlighted keyword") {
-    let model = PreviewFixtures.makeModel()
-    model.expandsKeywording = false
-    model.keywordTree = try? KeywordTree([
-        Keyword(id: 1, parentID: nil, name: KeywordName("2024-08-17 Summer holidays with the whole family")),
-    ])
-    model.keywordList.photoCounts = [1: 1_234_567]
-    model.keywordList.highlighted = 1
     return RightPanel(model: model)
         .frame(width: 240, height: 400)
 }

@@ -418,7 +418,7 @@ extension WindowTests {
         #expect(drawn.text(in: NSRect(x: mark.maxX, y: mark.minY, width: 24, height: mark.height)).pixels > 0)
     }
 
-    @Test func longNamesThatDifferAtTheEndStayApart() async throws {
+    @Test func aLongNameIsCutOffAtItsEnd() async throws {
         let (model, _) = try makeKeywordModel()
         let names = ["1", "W"].map { "2024-08-17 Summer holidays with the whole family \($0)" }
         try model.createKeywords(names.joined(separator: ","))
@@ -433,68 +433,7 @@ extension WindowTests {
             return drawn.text(in: NSRect(x: mark.maxX, y: mark.minY, width: end - mark.maxX, height: mark.height)).pixels
         }
         try #require(pixels.allSatisfy { $0 > 100 })
-        #expect(pixels[0] != pixels[1], "both look the same")
-    }
-
-    @Test(arguments: [longPath, "Places > \(Array(repeating: "Summer holidays", count: 9).joined(separator: " "))"])
-    func theHighlightedKeywordShowsItsWholeName(path: String) async throws {
-        let model = try await makeModel()
-        try model.createKeywords(path)
-        await model.readKeywordTree()
-        try model.show([path: 1_234_567])
-        func draw() async throws -> DrawnView {
-            try await DrawnView(RightPanel(model: model), width: RightPanel.width, height: 560, .aqua)
-        }
-        let before = try await draw()
-        defer { before.close() }
-        model.keywordList.highlighted = try model.keywordID(path)
-        let after = try await draw()
-        defer { after.close() }
-        for other in paths + [path] {
-            #expect(try after.frameInPanel(other) == before.frameInPanel(other), "\(other)")
-        }
-        // All of its letters are below the list, on as many lines as they need.
-        let rows = model.keywordList.rows
-        let end = try before.frameInPanel(try #require(rows.last).path).maxY + 4
-        let below = NSRect(x: 0, y: end, width: RightPanel.width, height: 560 - end)
-        #expect(before.text(in: below).pixels == 0)
-        #expect(after.background(in: below) == after.background(in: NSRect(x: 0, y: 0, width: 200, height: 10)))
-        let name = try #require(rows.first { $0.path == path }).name
-        let whole = try await DrawnView(Text(name).fixedSize(), width: 1_200, height: 40, .aqua)
-        defer { whole.close() }
-        let expected = Double(whole.text(in: NSRect(x: 0, y: 0, width: 1_200, height: 40)).pixels)
-        let shown = Double(after.text(in: below).pixels)
-        #expect(abs(shown / expected - 1) < 0.05, "\(shown) of \(expected) pixels")
-    }
-
-    /// - Parameter words: How often the name has the same words. Four of them need two lines
-    ///   below the list, and twelve need more.
-    @Test(arguments: [4, 12])
-    func theWholeNameNeitherHidesNorMovesTheLastRow(words: Int) async throws {
-        let (model, _) = try makeKeywordModel()
-        let last = "Z" + String(repeating: " holidays", count: words)
-        try model.createKeywords(((1...60).map { "K\($0)" } + [last]).joined(separator: ","))
-        model.expandsKeywordList = true
-        await model.readKeywordTree()
-        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
-        defer { app.close() }
-        model.goToKeywordList()
-        await waitUntil { app.isInKeywordList }
-        let id = try model.keywordID(last)
-        while model.keywordList.highlighted != id { try #require(model.moveInKeywordList(forward: true)) }
-        await app.settle()
-        let list = try app.panelList()
-        let place = list.visibleRect
-        try #require(place.minY > 500)
-        let row = list.rect(ofRow: list.numberOfRows - 1)
-        #expect(place.maxY >= row.maxY - 1, "\(place) \(row)")
-
-        // The list only gets room back from a name with more than two lines.
-        model.keywordList.highlighted = nil
-        await app.settle()
-        if words == 4 {
-            #expect(list.visibleRect == place)
-        }
+        #expect(pixels[0] == pixels[1], "the last letter shows")
     }
 
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])

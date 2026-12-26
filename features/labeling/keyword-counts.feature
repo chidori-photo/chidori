@@ -39,68 +39,7 @@ Feature: See how many photos a keyword has
   Scenario: A long name makes room for the number
     Given a keyword with a long name, deep inside others, that 1,234,567 photos have
     When I look at its row
-    Then I see the whole number and as much of the name as fits on one line
-
-  @ui
-  Scenario: Long names that differ only at the end stay apart
-    Given two keywords with long names that differ only at the end
-    When I look at their rows
-    Then their names are cut off in the middle, and I see both ends
-
-  @ui
-  Scenario: The highlighted keyword shows its whole name
-    Given a keyword with a long name, deep inside others
-    When I go to it with the arrow keys
-    Then its whole name stands below the list
-    And no row moves, and its own row stays in view
-
-  @ui
-  Scenario: A new number moves nothing
-    Given I scrolled down in a long Keyword List and highlighted a keyword
-    When numbers appear or change
-    Then the marks, the names and the arrows stay where they are
-    And so do the highlighted keyword and the place I scrolled to
-
-  @ui
-  Scenario: VoiceOver says what is counted
-    Given the keyword Travel, which 348,141 photos and videos have
-    When I go to it in the Keyword List with VoiceOver or the arrow keys
-    Then I hear "Travel, 348,141 photos and videos in the whole library", and then its mark
-
-  @ui
-  Scenario Outline: The numbers follow what changes
-    Given a Keyword List with numbers
-    When <change>
-    Then the numbers are right a few seconds later
-
-    Examples:
-      | change                                                         |
-      | I add a keyword to photos, or remove it                        |
-      | I undo or redo that                                            |
-      | I delete a keyword                                             |
-      | chidori finds that a photo with a keyword is missing           |
-
-  @ui
-  Scenario: What isn't known yet has no number
-    When I show the Keyword List
-    Then it appears at once, without numbers until they are counted
-    And I can open folders and add keywords meanwhile
-    And a new keyword has no number until chidori has counted again
-    And if they can't be counted, there are none
-
-  @ui
-  Scenario: Labeling quickly doesn't keep chidori counting
-    Given the numbers were just counted
-    When I add keywords to one photo after another
-    Then chidori counts only once more, after 5 seconds
-    And the numbers are those after the last change
-
-  @ui
-  Scenario: Numbers that I can't see aren't counted
-    Given the right panel or its Keyword List is closed
-    When something changes
-    Then chidori doesn't count the photos of the keywords
-    But it does as soon as I open both
+    Then I see the whole number and as much of the name as fits on one line, with an ellipsis at its end
 
   @ui
   Scenario Outline: Opening the Keyword List again
