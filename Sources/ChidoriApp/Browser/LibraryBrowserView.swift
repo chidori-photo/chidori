@@ -173,27 +173,6 @@ struct FolderContentsView: View {
     }
 }
 
-/// Stands in place of the photos if there are none.
-struct EmptyFolderText: View {
-    let model: AppModel
-    let contents: OpenFolderContents
-
-    var body: some View {
-        Text(text)
-            .font(.callout)
-            .padding(16)
-    }
-
-    private var text: String {
-        guard contents.folder.indexState == .indexed else {
-            return "No items indexed yet."
-        }
-        return contents.snapshot.population.includesSubfolders
-            ? "No supported media items in this folder or its indexed subfolders."
-            : "No supported media items in this folder."
-    }
-}
-
 #if DEBUG
 #Preview("Folder contents") {
     FolderContentsView(

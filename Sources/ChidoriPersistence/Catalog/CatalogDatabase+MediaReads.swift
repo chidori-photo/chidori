@@ -198,6 +198,28 @@ extension CatalogDatabase {
         return items
     }
 
+    public func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool {
+        do {
+            return try dbQueue.read { db in
+                try Bool.fetchOne(db, sql: Self.photosInSubfoldersSQL, arguments: [folderID, true]) ?? false
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Goes through the folders one by one and stops at the first photo, so it only takes
+    /// longer where there are none.
+    static let photosInSubfoldersSQL = """
+        \(insideSQL)
+        SELECT EXISTS (
+            SELECT 1 FROM inside
+            CROSS JOIN media_items AS items INDEXED BY idx_media_items_shuffle
+                ON items.folder_id = inside.folder_id
+            WHERE inside.folder_id <> ?1 AND items.is_missing = 0 AND items.kind <> 'unsupported'
+        )
+        """
+
     public func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int {
         do {
             let folders = try Self.json(folderIDs)

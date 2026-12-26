@@ -149,7 +149,11 @@ public extension CatalogStore {
 
     /// Default for lightweight fakes and test stores. The real catalog has an index for it.
     func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool {
-        false
+        let folders = try folders()
+        guard let path = folders.first(where: { $0.id == folderID })?.path else {
+            return false
+        }
+        return try photoAndVideoCount(inFolders: folders.filter { $0.path.isInside(path) }.map(\.id)) > 0
     }
 
     /// Default for lightweight fakes and test stores; the real catalog stores

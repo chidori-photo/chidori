@@ -269,8 +269,9 @@ extension AppModel {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
                         showReloadedContents(contents, refreshing: refresh)
-                    } else if case .inSession(let folder) = workspace.contents {
-                        await showFolderInSession(folder, refreshing: refresh)
+                    } else if case .inSession(let folder, let hasPhotosInSubfolders) = workspace.contents {
+                        await showFolderInSession(
+                            folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
                     }
                 }
                 return workspace.savedFolder
@@ -315,8 +316,9 @@ extension AppModel {
                     }
                 case .loaded(let loadedContents):
                     showReloadedContents(loadedContents, refreshing: refresh)
-                case .inSession(let folder):
-                    await showFolderInSession(folder, refreshing: refresh)
+                case .inSession(let folder, let hasPhotosInSubfolders):
+                    await showFolderInSession(
+                        folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
                 }
             }
             return workspace.savedFolder

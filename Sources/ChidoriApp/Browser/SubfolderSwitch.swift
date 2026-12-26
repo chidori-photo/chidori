@@ -16,7 +16,7 @@ struct SubfolderSwitch: View {
         .toggleStyle(FramedToggleStyle())
         .disabled(model.isUpdatingSort)
         .help(FolderSortText.showsSubfolders)
-        .accessibilityHint("Also shows the photos of all folders below the open one, in every folder.")
+        .accessibilityHint(FolderSortText.showsSubfoldersHint)
     }
 }
 

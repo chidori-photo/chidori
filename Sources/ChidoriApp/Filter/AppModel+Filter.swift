@@ -192,7 +192,8 @@ extension AppModel {
         previous.loadedItems.markAllOutdated()
         folderContents = OpenFolderContents(
             folder: loaded.folder, snapshot: previous.snapshot, allItems: loaded.snapshot,
-            filter: previous.filter, loadedItems: previous.loadedItems
+            filter: previous.filter, loadedItems: previous.loadedItems,
+            hasPhotosInSubfolders: loaded.hasPhotosInSubfolders
         )
         showReadItems(loaded.items)
         // Each new order and each replacement cancels only what was started before it. If
@@ -293,7 +294,7 @@ extension AppModel {
         let returnCause = contents.filter == filter ? new.returnCause : .filter
         folderContents = OpenFolderContents(
             folder: contents.folder, snapshot: found, allItems: contents.allItems, filter: filter,
-            loadedItems: contents.loadedItems
+            loadedItems: contents.loadedItems, hasPhotosInSubfolders: contents.hasPhotosInSubfolders
         )
         let hasOldOrder = placeChanges.nextCause != .refresh
         // Loading the same photos again would only cost time.

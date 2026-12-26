@@ -141,7 +141,7 @@ public struct FolderTreeMarks: Sendable {
     /// The mark of everything known inside the folder, without the folder itself. Nil if
     /// nothing is known to be inside.
     public func markOfSubfolders(of folder: Folder) -> FolderMark? {
-        nil
+        inside[folder.id].map(Self.mark(of:))
     }
 
     /// Whether anything in the folder is indexed.
@@ -186,7 +186,10 @@ public struct FolderTreeMarks: Sendable {
         if isBeingRead {
             return .indexing
         }
-        let contents = contents(of: folder)
+        return Self.mark(of: contents(of: folder))
+    }
+
+    private static func mark(of contents: Contents) -> FolderMark {
         let hasIndexed = !contents.isDisjoint(with: [.indexed, .waitingAgain])
         // If the job leaves something out, the folder won't be done after it.
         if !contents.contains(.notIndexed), !contents.isDisjoint(with: [.waiting, .waitingAgain]) {

@@ -64,7 +64,8 @@ extension AppModel {
         setFolderContents(OpenFolderContents(
             folder: loaded.folder,
             snapshot: loaded.snapshot,
-            loadedItems: loadedItems
+            loadedItems: loadedItems,
+            hasPhotosInSubfolders: loaded.hasPhotosInSubfolders
         ))
         showReadItems(loaded.items)
         updateSelection(from: previousOrder)
