@@ -130,12 +130,24 @@ final class PretendWindow: NSWindow {
 
 /// Fails the test that opens a window the user can see. He works on the same Mac, and windows
 /// that come and go there disturb him.
+///
+/// The window server has the last word: AppKit makes windows of its own, such as one for the
+/// glass of a sheet, which call themselves visible and are on no screen.
 @MainActor
 func forbidVisibleWindows() {
     for window in NSApplication.shared.windows
-    where window.isVisible && window.alphaValue > 0 && window.screen != nil {
+    where window.isVisible && window.alphaValue > 0 && window.screen != nil && isOnScreen(window) {
         Issue.record("The user can see \(type(of: window)) \"\(window.title)\". Use a PretendWindow, which nobody sees.")
     }
+}
+
+@MainActor
+private func isOnScreen(_ window: NSWindow) -> Bool {
+    guard window.windowNumber > 0,
+          let known = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(window.windowNumber)),
+          let info = (known as? [[String: Any]])?.first else { return false }
+    return info[kCGWindowIsOnscreen as String] as? Bool == true
+        && (info[kCGWindowAlpha as String] as? Double ?? 0) > 0
 }
 
 /// The pixels of a window. Positions are in points from its lower left corner, as in AppKit.
