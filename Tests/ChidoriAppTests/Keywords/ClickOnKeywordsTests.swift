@@ -206,10 +206,15 @@ extension WindowTests {
         #expect(app.window.firstResponder === (try app.grid()))
     }
 
-    /// The field has no view there. If the list scrolled to it, or showed all of a row that is
-    /// half in view, the second click would be on another row. The box of `Z > In` is below the
-    /// name of `Z`.
-    @Test func aDoubleClickFarDownTheListMovesAndChangesNothing() async throws {
+    /// The field has no view there. If the list showed all of a row that is half in view, the
+    /// second click would be on another row. The box of `Z > In` is below the name of `Z`.
+    ///
+    /// If the list went to the field and back, `Z` could get a new view, and SwiftUI ignores the
+    /// second click of a double-click on a view that didn't get the first. That happened nearly
+    /// always when I went straight to the end, and rarely once the list had shown other rows. So
+    /// this also looks at whether `Z` was ever out of view.
+    @Test(arguments: [false, true])
+    func aDoubleClickFarDownTheListMovesAndChangesNothing(afterOtherRows: Bool) async throws {
         let names = (1...300).map { "K\($0)" } + ["Z > In"]
         let app = try await openList(adding: names.joined(separator: ","), selecting: ["harbor.jpg"])
         defer { app.close() }
@@ -218,7 +223,7 @@ extension WindowTests {
         await app.settle()
         let list = try app.panelList()
         let clip = try #require(list.enclosingScrollView?.contentView)
-        for row in [list.numberOfRows - 1, 0, 150] {
+        for row in [list.numberOfRows - 1] + (afterOtherRows ? [0, 150] : []) {
             list.scrollRowToVisible(row)
             await app.settle()
         }
@@ -228,18 +233,59 @@ extension WindowTests {
         list.enclosingScrollView?.reflectScrolledClipView(clip)
         await app.settle()
         try #require(model.keywordList.field.field?.window == nil)
-        let place = clip.bounds.origin
+        // In the window, where the mouse is. The list can find out how high a row far above is
+        // and count anew from there, and nothing in view moves.
+        func placeOfZ() -> NSRect { list.convert(list.rect(ofRow: list.numberOfRows - 2), to: nil) }
+        let place = placeOfZ()
         var point = list.convert(NSPoint(x: 0, y: row.minY + 3), to: nil)
         point.x = try app.point(.name, of: "Z").x
+        var timesOutOfView = 0
+        clip.postsBoundsChangedNotifications = true
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: clip, queue: nil
+        ) { _ in
+            // AppKit scrolls on the main thread only.
+            MainActor.assumeIsolated {
+                if !list.visibleRect.intersects(list.rect(ofRow: list.numberOfRows - 2)) { timesOutOfView += 1 }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
         try await app.click(at: point, times: 2)
         #expect(app.highlightedPath == "Z" && app.isInKeywordList)
-        #expect(clip.bounds.origin == place)
+        #expect(timesOutOfView == 0)
+        #expect(placeOfZ() == place)
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[]])
         // The arrow keys go on from there, and scroll again.
         try await app.press(.down)
         #expect(app.highlightedPath == "Z > In")
         #expect(list.visibleRect.contains(list.rect(ofRow: list.numberOfRows - 1).insetBy(dx: 0, dy: 1)))
+    }
+
+    /// SwiftUI gives the list its new rows a moment after the model has them. A click can be
+    /// handled in between.
+    @Test(arguments: [true, false])
+    func aClickFindsTheFieldBeforeTheListHasItsNewRows(opens: Bool) async throws {
+        let names = (1...300).map { "K\($0)" } + (1...50).map { "Z > In\($0)" }
+        let app = try await openList(adding: names.joined(separator: ","), selecting: ["harbor.jpg"])
+        defer { app.close() }
+        let model = app.model
+        let parent = try model.keywordID("Z")
+        model.keywordList.setOpen(!opens, parent)
+        await app.settle()
+        let list = try app.panelList()
+        for row in [0, 200] {
+            list.scrollRowToVisible(row)
+            await app.settle()
+        }
+        try #require(model.keywordList.field.field?.window == nil)
+        let count = list.numberOfRows
+        model.keywordList.setOpen(opens, parent)
+        try #require(list.numberOfRows == count)
+        #expect(model.keywordList.field.takeKeyboard(
+            rowsBelow: model.keywordList.rows.count, inListOf: model.keywordField))
+        await app.settle()
+        #expect(app.isInKeywordList)
     }
 
     /// Keywording has so many keywords that the list begins below the window, and the user

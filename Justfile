@@ -60,14 +60,22 @@ test-scripts:
     @bash scripts/tests/with-temporary-home.test.sh
     @bash scripts/tests/test-summary.test.sh
     @bash scripts/tests/local-check.test.sh
+    @bash scripts/tests/merge.test.sh
     @bash scripts/tests/release.test.sh
     @bash scripts/tests/slot.test.sh
 
-# Push and open the pull request first.
-# Check a pull request's commit in a clean worktree and post the required `Local check` status to GitHub.
+# It judges the pushed or unpushed commit as `just merge` will, and changes nothing on GitHub.
+# Try a commit in a clean worktree before asking for a merge, and print the result.
 [group('Pull requests')]
 local-check rev="HEAD":
     @bash scripts/local-check.sh {{quote(rev)}}
+
+# It runs the check itself and posts the required `Merge check` status, so `just local-check` isn't needed before.
+# Test up to three finished pull requests together on top of main, once, and merge them in this order.
+[group('Pull requests')]
+[positional-arguments]
+merge +pulls:
+    @bash scripts/merge.sh "$@"
 
 # Verify the branch's first commit is a test: commit failing at runtime.
 [group('Pull requests')]
