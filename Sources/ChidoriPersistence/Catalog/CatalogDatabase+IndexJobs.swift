@@ -341,7 +341,7 @@ extension CatalogDatabase {
                     try updated.transitionIndexState(to: .indexing)
                     try Self.saveFolderIndexState(db, updated)
                 }
-                try job.transitionStatus(to: .running)
+                try job.start()
                 try db.execute(
                     sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
                     arguments: [job.status.rawValue, job.id]
@@ -378,7 +378,7 @@ extension CatalogDatabase {
                 }
                 var job = try Self.decodeValidatedIndexJob(db, row: row)
                 try Self.stopIndexingFolders(db, of: job, isAbandoned: false)
-                try job.transitionStatus(to: .interrupted)
+                try job.interrupt()
                 try db.execute(
                     sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
                     arguments: [job.status.rawValue, job.id]
@@ -452,16 +452,7 @@ extension CatalogDatabase {
                     return nil
                 }
                 var job = try Self.decodeValidatedIndexJob(db, row: row)
-                let folders = try Self.fetchFolders(db)
-                let covered = try job.coveredFolderIDs(in: folders)
-                var states: [Int64: IndexState] = [:]
-                for folder in folders {
-                    states[folder.id] = folder.indexState
-                }
-                guard !covered.contains(where: { states[$0] == .indexing }) else {
-                    throw CatalogError.indexScopeIncomplete
-                }
-                try job.transitionStatus(to: .completed)
+                try job.complete(in: Self.fetchFolders(db))
                 try db.execute(
                     sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
                     arguments: [job.status.rawValue, job.id]

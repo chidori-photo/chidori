@@ -123,7 +123,7 @@ extension FakeCatalog {
             try changed.transitionIndexState(to: .indexing)
             updatedFolders[folder.id] = changed
         }
-        try updatedJob.transitionStatus(to: .running)
+        try updatedJob.start()
         storedFolders = updatedFolders
         jobs[job.id] = updatedJob
         return updatedJob
@@ -139,7 +139,7 @@ extension FakeCatalog {
         }
         let updatedFolders = try foldersAfterStopping(job, isAbandoned: false)
         var updatedJob = job
-        try updatedJob.transitionStatus(to: .interrupted)
+        try updatedJob.interrupt()
         storedFolders = updatedFolders
         jobs[job.id] = updatedJob
         return updatedJob
@@ -178,22 +178,12 @@ extension FakeCatalog {
         guard running.count <= 1 else {
             throw CatalogError.invalidStoredData
         }
-        guard let job = running.first else {
+        guard var job = running.first else {
             return nil
         }
-        let folders = storedFolders.values.sorted { $0.id < $1.id }
-        let covered = try job.coveredFolderIDs(in: folders)
-        var states: [Int64: IndexState] = [:]
-        for folder in folders {
-            states[folder.id] = folder.indexState
-        }
-        guard !covered.contains(where: { states[$0] == .indexing }) else {
-            throw CatalogError.indexScopeIncomplete
-        }
-        var updatedJob = job
-        try updatedJob.transitionStatus(to: .completed)
-        jobs[job.id] = updatedJob
-        return updatedJob
+        try job.complete(in: folders())
+        jobs[job.id] = job
+        return job
     }
 
     func markFolderIndexed(folderID: Int64, checkedAt: Int64) throws -> Folder {
