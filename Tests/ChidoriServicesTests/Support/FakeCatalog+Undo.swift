@@ -54,13 +54,10 @@ extension FakeCatalog {
             var notMoved: [KeywordName] = []
             for move in change.moves.reversed() {
                 guard let keyword = storedKeywords[move.keywordID], keyword.parentID != move.before else { continue }
-                do {
-                    guard move.before.map({ storedKeywords[$0] != nil }) ?? true else {
-                        throw CatalogError.keywordNotFound(0)
-                    }
-                    try self.move(keyword, into: move.before)
+                let hasPlace = move.before.map { storedKeywords[$0] != nil } ?? true
+                if hasPlace, self.move(keyword, into: move.before) == nil {
                     moves.append(.init(keywordID: keyword.id, before: keyword.parentID, after: move.before))
-                } catch {
+                } else {
                     notMoved.append(keyword.name)
                 }
             }

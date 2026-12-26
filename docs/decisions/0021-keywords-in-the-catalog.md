@@ -211,6 +211,8 @@ The catalog remembers in memory what matches brought (`MatchHistory`), and numbe
 
 The domain type `KeywordName` enforces this, and `KeywordTree` the uniqueness. In SQLite, only the uniqueness and empty names are checked again.
 
+Before a move or a new name, the catalog reads the place and the compared name of every keyword and asks `KeywordTree`, all in the transaction that makes the change. That is [fast enough](../benchmarks/keywords.md) with 10,000 keywords. It doesn't ask a finished tree: one keyword that something else damaged would then keep all others from being changed.
+
 ### 6. Grid, large view and deleting
 
 - **In the grid a keyword goes to the whole selection, in the large view only to the photo shown,** even if more are selected. For the catalog, both are the same call with one or more photos. This keeps a keyword off photos the user can't see.

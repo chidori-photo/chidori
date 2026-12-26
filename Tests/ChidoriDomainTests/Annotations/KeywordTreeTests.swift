@@ -160,3 +160,77 @@ func suggestionsAreForTheNameBeingTyped(typed: String, expected: [Int64]) throws
     #expect(try tree.id(of: .new(path("Rome"), inside: nil)) == nil)
     #expect(try tree.id(of: .new(path("Italy > Pisa"), inside: nil)) == nil)
 }
+
+// MARK: - One move or new name
+
+private func checkMove(_ id: Int64, into parentID: Int64?, in keywords: [Keyword]) throws {
+    let moved = try #require(keywords.first { $0.id == id })
+    try KeywordTree.checkMove(of: moved, into: parentID, among: keywords.map(KeywordTree.Place.init))
+}
+
+private func checkRename(_ id: Int64, to name: String, in keywords: [Keyword]) throws {
+    let renamed = try #require(keywords.first { $0.id == id })
+    try KeywordTree.checkRename(
+        of: renamed, to: KeywordName(name), among: keywords.map(KeywordTree.Place.init))
+}
+
+@Test func aKeywordCannotGoIntoItselfOrOneInsideIt() throws {
+    let keywords = try makeTree().keywords
+    // Italy into Italy, Rome and Forum.
+    for target in [2, 1, 3] as [Int64] {
+        #expect(throws: CatalogError.invalidKeywordTree, "\(target)") { try checkMove(2, into: target, in: keywords) }
+    }
+    try checkMove(2, into: 5, in: keywords)
+    try checkMove(3, into: 2, in: keywords)
+    try checkMove(1, into: nil, in: keywords)
+}
+
+@Test func aKeywordCannotGoWhereItsNameIsTaken() throws {
+    let keywords = try makeTree().keywords + [keyword(9, "ROME"), keyword(10, "Cafe\u{301}", in: 5)]
+    #expect(throws: CatalogError.keywordNameTaken(by: 6)) { try checkMove(4, into: 5, in: keywords) }
+    #expect(throws: CatalogError.keywordNameTaken(by: 10)) { try checkMove(7, into: 5, in: keywords) }
+    #expect(throws: CatalogError.keywordNameTaken(by: 9)) { try checkMove(1, into: nil, in: keywords) }
+    // Where it is already, only it has the name.
+    try checkMove(4, into: 2, in: keywords)
+}
+
+/// Another name wouldn't help, so that isn't the reason to give.
+@Test func aPlaceInsideTheKeywordIsRefusedBeforeItsNameIsCompared() throws {
+    let keywords = try [keyword(1, "Japan"), keyword(2, "Kyoto", in: 1), keyword(3, "Japan", in: 2)]
+    #expect(throws: CatalogError.invalidKeywordTree) { try checkMove(1, into: 2, in: keywords) }
+}
+
+@Test func aNewNameHasToBeFreeInTheSamePlace() throws {
+    let keywords = try makeTree().keywords
+    #expect(throws: CatalogError.keywordNameTaken(by: 7)) { try checkRename(8, to: "CAFE\u{301}", in: keywords) }
+    #expect(throws: CatalogError.keywordNameTaken(by: 1)) { try checkRename(4, to: "ro\u{200D}me", in: keywords) }
+    // Another spelling of its own name, and a name that is only taken elsewhere.
+    try checkRename(7, to: "CAFE\u{301}", in: keywords)
+    try checkRename(6, to: "Rome", in: keywords)
+    try checkRename(8, to: "Rome", in: keywords)
+}
+
+/// Something else changed the catalog. Then `KeywordTree` can't be built, but keywords that have
+/// nothing to do with the damage can still be changed.
+@Test func damageElsewhereIsNoReasonToRefuse() throws {
+    let keywords = try [
+        keyword(1, "Loop", in: 2), keyword(2, "Knot", in: 1), keyword(3, "Lost", in: 99),
+        keyword(4, "Twin"), keyword(5, "Twin"), keyword(6, "Italy"), keyword(7, "Rome", in: 6),
+    ]
+    #expect(throws: CatalogError.invalidKeywordTree) { try KeywordTree(keywords) }
+    try checkRename(6, to: "Italia", in: keywords)
+    try checkMove(7, into: nil, in: keywords)
+    try checkMove(6, into: 3, in: keywords)
+    try checkMove(6, into: 1, in: keywords)
+    #expect(throws: CatalogError.invalidKeywordTree) { try checkMove(6, into: 7, in: keywords) }
+    // This ends the loop.
+    try checkMove(1, into: nil, in: keywords)
+    #expect(throws: CatalogError.invalidKeywordTree) { try checkMove(1, into: 2, in: keywords) }
+}
+
+/// SQLite compares bytes, but Swift calls both spellings of "café" equal.
+@Test func namesAreComparedAsTheCatalogComparesThem() throws {
+    let cafe = try keyword(1, "Café")
+    let places = [KeywordTree.Place(cafe), .init(id: 2, parentID: nil, comparedName: "cafe\u{301}")]
+    try KeywordTree.checkRename(of: cafe, to: KeywordName("CAFÉ"), among: places)
+}
