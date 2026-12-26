@@ -136,14 +136,15 @@ struct ShuffledLibrary {
     /// index job or rescan does. Returns its ID.
     @discardableResult
     func put(
-        _ name: String, in folder: Folder, captureDate: Int64? = nil, dateAdded: Int64 = 1
+        _ name: String, in folder: Folder, captureDate: Int64? = nil,
+        modifiedAt: Int64 = 1, dateAdded: Int64 = 1
     ) throws -> Int64 {
         let path = try RelativePath("\(folder.path.displayPath)/\(name)")
         try catalog.upsertMediaItems([
             try MediaItemDraft(
                 volumeID: folder.volumeID, folderID: folder.id, kind: .photo, path: path,
                 metadata: .photo(try PhotoMetadata(captureDate: captureDate)),
-                fileSize: 1, modifiedAt: 1, dateAdded: dateAdded),
+                fileSize: 1, modifiedAt: modifiedAt, dateAdded: dateAdded),
         ])
         return try #require(try catalog.mediaItems(inFolder: folder.id).first { $0.path == path }).id
     }

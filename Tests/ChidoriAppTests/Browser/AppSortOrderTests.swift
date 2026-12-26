@@ -16,6 +16,7 @@ private func makeSortStore() throws -> (FolderSortPreferenceStore, UserDefaults,
 @Test func folderSortTextNamesAndPreferenceStoreRoundTrip() throws {
     #expect(FolderSortText.name(for: .filename) == "Filename")
     #expect(FolderSortText.name(for: .captureDate) == "Capture Date")
+    #expect(FolderSortOrder(rawValue: "dateModified").map(FolderSortText.name) == "Date Modified")
     #expect(FolderSortText.name(for: .dateAdded) == "Date Added")
     #expect(FolderSortText.name(for: .random) == "Random")
 
@@ -24,6 +25,9 @@ private func makeSortStore() throws -> (FolderSortPreferenceStore, UserDefaults,
     #expect(store.load() == .filename)
     store.save(.dateAdded)
     #expect(store.load() == .dateAdded)
+    let dateModified = try #require(FolderSortOrder(rawValue: "dateModified"))
+    store.save(dateModified)
+    #expect(store.load() == dateModified)
     defaults.set("bogus", forKey: FolderSortPreferenceStore.defaultsKey)
     #expect(store.load() == .filename)
 }
