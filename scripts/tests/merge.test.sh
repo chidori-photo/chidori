@@ -138,7 +138,9 @@ fi
 if [[ -e status ]]; then exit "$(cat status)"; fi
 if [[ -e broken || (-e clash-a && -e clash-b) ]]; then echo "✘ Test aFails() failed"; exit 1; fi
 SH
-printf '#!/usr/bin/env bash\n[[ ! -e "$WORK/no-xcode" ]] && echo "Build version 27X1"\n' > "$work/bin/xcodebuild"
+printf '#!/usr/bin/env bash\n[[ ! -e "$WORK/no-xcode" ]] && echo "Build version $(cat "$WORK/xcode")"\n' > "$work/bin/xcodebuild"
+printf '#!/usr/bin/env bash\necho "Swift 6.4"\n' > "$work/bin/swift"
+for name in ffmpeg ffprobe; do printf '#!/usr/bin/env bash\nprintf "%s version 9.1\\nbuilt with clang\\n"\n' "$name" > "$work/bin/$name"; done
 printf '#!/usr/bin/env bash\n' > "$work/bin/shellcheck"
 printf '#!/usr/bin/env bash\n. "$(dirname "$0")/event"\nevent sleep\n' > "$work/bin/sleep"
 # It would keep the lock if it had it, so it notes whether it does.
@@ -147,7 +149,7 @@ cat > "$work/bin/caffeinate" <<'SH'
 if { : >&9; } 2>/dev/null; then lock=" with the lock"; fi
 echo "$*${lock:-}" >> "$WORK/caffeinate"
 SH
-chmod +x "$work/bin/"{gh,just,xcodebuild,shellcheck,sleep,caffeinate}
+chmod +x "$work/bin/"{gh,just,xcodebuild,swift,ffmpeg,ffprobe,shellcheck,sleep,caffeinate}
 export PATH="$work/bin:$PATH"
 
 # --- Setup ------------------------------------------------------------------
@@ -173,6 +175,7 @@ git commit --quiet -m base
 git push --quiet "$template/origin.git" main
 echo false > "$template/strict"
 echo success > "$template/nightly"
+echo 27X1 > "$template/xcode"
 echo "✔ Test run with 9 tests in 2 suites passed after 0.001 seconds." > "$template/log"
 touch "$template/calls" "$template/statuses"
 cd "$work"
@@ -850,6 +853,92 @@ called_by_git() {
   done
 }
 
+# --- The note for just release ------------------------------------------------
+
+# noted — whether the note is for main as it is now.
+noted() {
+  local tree
+  tree=$(git -C "$WORK/origin.git" rev-parse 'main^{tree}')
+  diff <(printf '%s\n' "$tree" "Build version 27X1" "Swift 6.4" "ffmpeg version 9.1" "ffprobe version 9.1") \
+    <(sed 1d "$CHIDORI_MERGE_DIR/passed") &&
+    [[ "$(head -n 1 "$CHIDORI_MERGE_DIR/passed")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]]
+}
+# not_noted NAME STATUS MERGED — the last run went like this and left no note.
+not_noted() {
+  local problems=""
+  if [[ $got != "$2" || "$(on_main)" != "$3" ]]; then problem "exit $got, on main: $(on_main)"; fi
+  if [[ -e "$CHIDORI_MERGE_DIR/passed" ]]; then problem "a note: $(cat "$CHIDORI_MERGE_DIR/passed")"; fi
+  verdict "no note: $1"
+}
+# two FILE [FILE] — a new start with a pull request for each.
+two() {
+  fresh
+  pull 1 "$1"
+  if (($# > 1)); then pull 2 "$2"; fi
+}
+note() {
+  two Sources/1
+  run 1
+  check "it notes the files that it tested, the tools, and when" noted
+  cp "$CHIDORI_MERGE_DIR/passed" "$WORK/before"
+  pull 2 docs/2.md
+  run 2
+  check "a merge of documents leaves the note as it is" cmp "$WORK/before" "$CHIDORI_MERGE_DIR/passed"
+  check "which is then for other files than main's" eval '! noted > "$WORK/difference"'
+
+  two Sources/1 scripts/2.sh
+  run 1 2
+  check "after several, the note is for main with all of them" noted
+  two Sources/1 broken
+  run 1 2
+  check "one is merged and the next fails by itself: the note is for main with the first" noted
+  # The tools are those that the check started with.
+  two Sources/1
+  at check-1 'echo 27X2 > "$WORK/xcode"'
+  run 1
+  check "a new Xcode during the check isn't the one in the note" noted
+
+  two docs/1.md
+  run 1
+  not_noted "documents only" 0 "1"
+  # The second round runs no check, and the first one's result isn't its own.
+  two Sources/1 docs/2.md
+  at merged-1 'push_main x'
+  run 1 2
+  not_noted "documents only, after a check whose merges main interrupted" 0 "1 other: x 2"
+  two Sources/1
+  echo '➜ Test one() skipped: "The display is asleep"' >> "$WORK/log"
+  run 1
+  not_noted "a test was skipped" 0 "1"
+  two Sources/1
+  echo "Build complete!" > "$WORK/log"
+  run 1
+  not_noted "nobody knows whether a test was skipped" 0 "1"
+  two broken
+  run 1
+  not_noted "the check failed" 1 ""
+  two Sources/1
+  at check-1 'push_pull 1'
+  run 1
+  not_noted "the check passed, but nothing was merged" 1 ""
+  two Sources/1
+  at merge-1 'push_main x'
+  run 1
+  not_noted "main isn't what was tested" 1 "other: x 1"
+  two Sources/1 Sources/2
+  at merge-2 'push_pull 2'
+  run 1 2
+  not_noted "main lacks one that was tested with it" 1 "1"
+  two Sources/1 Sources/2
+  at merged-1 'kill -KILL "$(cat "$WORK/pid")"'
+  run 1 2
+  not_noted "killed between two merges" 137 "1"
+  two Sources/1
+  at merged-1 'kill -TERM "$(cat "$WORK/pid")"'
+  run 1
+  not_noted "stopped before main was compared" 143 "1"
+}
+
 # --- Run --------------------------------------------------------------------
 
 for signal in TERM KILL; do
@@ -858,7 +947,7 @@ for signal in TERM KILL; do
   done
   wait
 done
-for group in together before left_out nightly skipped changes hesitation unanswered hanging called_twice called_by_git; do
+for group in together before left_out nightly skipped note changes hesitation unanswered hanging called_twice called_by_git; do
   in_background "$group" "$group"
 done
 wait

@@ -27,7 +27,7 @@ fi
 # in slot.sh, the lock belongs to the open file and ends with this process. A
 # second call refuses instead of waiting: the first may need an hour, and agents'
 # tools give up earlier.
-work=${CHIDORI_MERGE_DIR:-/tmp/chidori-merge-$UID}
+work=$merge_dir
 mkdir -p "$work"
 exec 9>>"$work/lock"
 if [[ -x /usr/bin/lockf ]]; then lock=(/usr/bin/lockf -s -t 0 9); else lock=(flock -n 9); fi
@@ -322,7 +322,7 @@ others_than() {
 # One round: test what is left on top of main, all or the first, and merge it.
 # Returns early when that changed what has to be tested; the next round does it.
 round() {
-  local pr batch="" top status dropped="" with passed from
+  local pr batch="" top status dropped="" with passed from used
   start_from_main
   for pr in $todo; do
     if ! ready "$pr"; then
@@ -362,6 +362,8 @@ round() {
   done
   if [[ -n $dropped ]]; then return 0; fi
 
+  # Before the check: if one is updated meanwhile, the note doesn't fit the new one.
+  used=$(tools) || true
   status=0
   with_checkout "$top" check_commit "$top" "$main" || status=$?
   if ((status > 1)); then die "$status" "$result"; fi
@@ -396,6 +398,12 @@ round() {
     untested="$untested #$pr"
   done
   untested=""
+  # Every merge() has compared main with what was tested, so release.sh needn't test
+  # it again. Moved into place, so that a killed run leaves no half of a note.
+  if [[ -n $complete ]]; then
+    { printf '%s\n' "$complete" "$(git rev-parse "$main^{tree}")" "$used" > "$tmp/passed" && mv -f "$tmp/passed" "$note"; } ||
+      say "can't write $note, so the next release runs just check"
+  fi
 }
 
 merge_all() {
