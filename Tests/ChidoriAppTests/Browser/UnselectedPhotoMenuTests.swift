@@ -281,6 +281,30 @@ extension WindowTests {
     }
 }
 
+@MainActor
+@Test func theMenuOfAnUnselectedPhotoThatIsStillLoadingLabelsIt() async throws {
+    // Without it, an item of a menu does nothing.
+    _ = NSApplication.shared
+    let folder = try await LargeFolder(names: (0..<6).map { "\($0).jpg" })
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try #require(model.folderContents).snapshot.itemIDs
+    model.selectItem(ids[0])
+    let selection = model.selection
+    try #require(model.folderContents?.loadedItems[ids[5]] == nil)
+    let menu = model.makePhotoMenu(for: ids[5], nil)
+    menu.update()
+    let labels = try #require(menu.items.first?.submenu)
+    labels.update()
+    labels.performActionForItem(at: labels.indexOfItem(withTitle: "Green label"))
+    await waitUntil { model.labelError != nil || model.newestChange != nil }
+    await model.newestChange?.value
+    #expect(model.labelError == nil)
+    let items = try folder.environment.catalogStore.mediaItems(ids: ids)
+    #expect(items.filter { $0.colorLabel != nil }.map(\.id) == [ids[5]])
+    #expect(model.selection == selection)
+}
+
 /// An item can stand for another photo by the time of the choice, with the same ID.
 @MainActor
 @Test func theMenuOfAPhotoThatIsAnotherOneByNowChangesNothing() async throws {

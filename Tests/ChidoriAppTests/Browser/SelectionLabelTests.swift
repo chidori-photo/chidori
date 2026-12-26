@@ -157,6 +157,55 @@ func anItemThatIsBackWithAnotherPhotoGetsNoLabel(wasLoaded: Bool) async throws {
     #expect(try browser.item(item).colorLabel == nil)
 }
 
+/// Holds up the first read of exactly these photos, whatever is read before.
+private func hold(_ gate: ReadGate, afterReading ids: [Int64], in store: BrowserReadProbe) {
+    store.afterNextItemsRead {
+        if store.itemReadIDs.last == ids {
+            gate.pass()
+        } else {
+            hold(gate, afterReading: ids, in: store)
+        }
+    }
+}
+
+/// After a refused label, the window compares what it has read again. One photo leaves the folder
+/// just then, and is back as another one later.
+@MainActor
+@Test func aPhotoThatLeavesWhileTheOthersAreComparedIsStillTheOneISaw() async throws {
+    let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    let (seen, unseen) = (browser.shown[0], browser.shown[6])
+    try browser.save(1, as: browser.item(unseen).displayName, in: browser.trip)
+    await model.refreshLibrary()
+    model.selectItem(seen)
+    model.toggleItem(unseen)
+    model.chooseItem(seen)
+    _ = await model.photosToChange.items()
+    try #require(model.selectedItem != nil && model.folderContents?.loadedItems[unseen] == nil)
+    // It is only moved, so the label is refused, but both stay selected.
+    try browser.prepareMatch(of: unseen, showing: 1).match()
+    let gate = ReadGate()
+    // The refresh before the comparison can read photos too.
+    hold(gate, afterReading: [unseen], in: browser.store)
+    let labeling = Task { await model.setSelectedItemLabel(.blue) }
+    await waitUntil { gate.didEnter }
+    model.folderContents?.loadedItems.markAllOutdated()
+    try browser.prepareMatch(of: seen, showing: 2, in: browser.other).match()
+    model.loadItemsIfNeeded(ids: [seen])
+    await waitUntil { model.selectedItem == nil }
+    gate.release()
+    await labeling.value
+    #expect(model.labelError == .itemsMoved)
+    try #require(model.selection.itemIDs == [seen, unseen])
+    try browser.prepareMatch(of: seen, showing: 2, as: "back.jpg", in: browser.trip).match()
+
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == .itemsMoved)
+    #expect(model.selection.itemIDs == [unseen])
+    #expect(try browser.labels().values.allSatisfy { $0 == nil })
+}
+
 /// The active photo is loaded, and one that I saw was replaced meanwhile.
 @MainActor
 @Test func oneChangedPhotoRefusesTheLabelForAll() async throws {
