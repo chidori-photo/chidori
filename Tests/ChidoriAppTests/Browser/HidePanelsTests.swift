@@ -178,9 +178,9 @@ extension WindowTests {
             let contents = try #require(model.folderContents)
             model.sortRevision += 1
             model.showFolderContents(FolderContents(
-                folder: contents.folder,
+                folder: try #require(contents.folder),
                 snapshot: try MediaIDSnapshot(
-                    folderID: contents.folder.id, itemIDs: contents.snapshot.itemIDs.reversed()),
+                    folderID: try #require(contents.folder).id, itemIDs: contents.snapshot.itemIDs.reversed()),
                 items: []))
             position = 198
         } else {

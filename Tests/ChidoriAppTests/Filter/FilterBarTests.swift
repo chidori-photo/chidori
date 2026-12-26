@@ -325,7 +325,7 @@ extension WindowTests {
         try await app.pressBackslash()
         #expect(try app.labelMenu().map(\.isEnabled) == Array(repeating: true, count: 6))
         #expect(isButtonEnabled("Red label", in: app.window) == true)
-        app.model.selectedFolderID = nil
+        app.model.selectedSource = nil
         await app.settle()
         #expect(isButtonEnabled("Red label", in: app.window) == false)
         // SwiftUI leaves the submenu itself enabled, so it can still be read.
@@ -420,7 +420,7 @@ extension WindowTests {
         // Photos of a subfolder, although this folder isn't completely indexed.
         let contents = try #require(app.model.folderContents)
         app.model.setFolderContents(OpenFolderContents(
-            folder: contents.folder, snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: [1, 2]),
+            folder: try #require(contents.folder), snapshot: try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: [1, 2]),
             loadedItems: LoadedMediaItems()))
         app.model.probeFilter { _, _ in [] }
         await app.filter(labels: [.red])

@@ -162,7 +162,7 @@ extension WindowTests {
         app.model.openLoupe()
         await waitUntil { app.largePhoto != nil }
         // As after a check, when all its photos were deleted on the NAS.
-        let folder = try #require(app.model.folderContents).folder
+        let folder = try #require(app.model.folderContents?.folder)
         app.model.showFolderContents(FolderContents(
             folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: []), items: []))
         #expect(app.model.loupe == nil)
@@ -173,9 +173,9 @@ extension WindowTests {
         defer { app.close() }
         let contents = try #require(app.model.folderContents)
         app.model.folderContents = OpenFolderContents(
-            folder: contents.folder,
+            folder: try #require(contents.folder),
             snapshot: try MediaIDSnapshot(
-                folderID: contents.folder.id, itemIDs: [3, 1, 5, 2, 4].map { 10_000 + $0 }),
+                folderID: try #require(contents.folder).id, itemIDs: [3, 1, 5, 2, 4].map { 10_000 + $0 }),
             loadedItems: contents.loadedItems
         )
         app.model.folderSnapshotRevision += 1
@@ -407,9 +407,9 @@ extension WindowTests {
 
         let contents = try #require(app.model.folderContents)
         app.model.folderContents = OpenFolderContents(
-            folder: contents.folder,
+            folder: try #require(contents.folder),
             snapshot: try MediaIDSnapshot(
-                folderID: contents.folder.id, itemIDs: [1, 2, 5, 9, 3, 4, 6, 7, 8].map { 10_000 + $0 }),
+                folderID: try #require(contents.folder).id, itemIDs: [1, 2, 5, 9, 3, 4, 6, 7, 8].map { 10_000 + $0 }),
             loadedItems: contents.loadedItems
         )
         app.model.folderSnapshotRevision += 1

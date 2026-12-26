@@ -112,8 +112,8 @@ public struct AppShellView: View {
             announceProblem(model.mediaActionMessage)
         }
         .onChange(of: ShownSelection(model: model)) { old, new in
-            // Opening another folder clears the selection, but that isn't news.
-            if old.folderID == new.folderID {
+            // Opening something else clears the selection, but that isn't news.
+            if old.source == new.source {
                 announce(model.selectionAnnouncement, isLast: true)
             }
         }
@@ -123,14 +123,14 @@ public struct AppShellView: View {
 
     /// `onChange` compares one value, so this puts both into one.
     private struct ShownSelection: Equatable {
-        let folderID: Int64?
+        let source: PhotoSource?
         let selection: MediaSelection
         /// Its details can arrive later than the photo, and VoiceOver reads them.
         let largeItemID: Int64?
 
         @MainActor
         init(model: AppModel) {
-            folderID = model.folderContents?.folder.id
+            source = model.folderContents?.source
             selection = model.selection
             largeItemID = model.loupe == nil ? nil : model.selectedItem?.id
         }
@@ -211,6 +211,9 @@ enum LibrarySummaryText {
     /// A short version of the status for the toolbar, below the folder's name.
     /// What is going on in the library comes first, and then how much of the open
     /// folder is indexed and how many items it shows.
+    ///
+    /// - Parameter missesFolders: Whether a smart collection is open and folders aren't
+    ///   completely indexed, so that it may lack photos.
     static func subtitle(
         coverage: IndexCoverage?,
         volume: VolumeAvailability,
@@ -219,6 +222,7 @@ enum LibrarySummaryText {
         check: FolderCheck?,
         progress: IndexProgress?,
         mark: FolderMark?,
+        missesFolders: Bool = false,
         items: String?,
         includesSubfolders: Bool
     ) -> String {
@@ -254,7 +258,7 @@ enum LibrarySummaryText {
             // Only the open folder, whose name is above this.
             return "Checking for changes"
         }
-        return [mark?.text, items, includesSubfolders ? "With subfolders" : nil]
+        return [mark?.text, missesFolders ? CollectionText.missesFolders : nil, items, includesSubfolders ? "With subfolders" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -263,9 +267,10 @@ enum LibrarySummaryText {
     /// nothing is known.
     static func itemsText(_ contents: OpenFolderContents) -> String? {
         let total = contents.allItems.count
-        let folder = contents.folder
-        // Nobody has looked into it yet, so it may not be empty.
-        let isKnown = total > 0 || folder.lastCheckedAt != nil || [.indexed, .stale].contains(folder.indexState)
+        // Nobody has looked into a folder yet, so it may not be empty.
+        let isKnown = total > 0 || contents.folder.map {
+            $0.lastCheckedAt != nil || [.indexed, .stale].contains($0.indexState)
+        } ?? true
         guard isKnown else {
             return nil
         }
@@ -639,7 +644,7 @@ private struct LibraryWorkspaceView: View {
                 }
             }
                 // macOS shows both in the toolbar.
-                .navigationTitle(AppBuild.current.windowTitle(folder: model.openFolder?.displayName))
+                .navigationTitle(AppBuild.current.windowTitle(folder: model.openName))
                 .navigationSubtitle(model.librarySubtitle)
                 .background(ReadableTitle())
                 .toolbar {

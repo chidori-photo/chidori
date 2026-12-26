@@ -81,8 +81,15 @@ extension AppModel {
         }
     }
 
+    /// Whether the switch for subfolders does anything. The rules of a smart collection say
+    /// themselves whether subfolders count.
+    var canShowSubfolders: Bool { openSource?.collectionID == nil }
+
     /// Shows the photos of the folders below each folder, or no longer.
     func setShowsSubfolders(_ shows: Bool) async {
+        guard canShowSubfolders else {
+            return
+        }
         var choice = requestedChoice
         choice.showsSubfolders = shows
         await change(to: choice)
@@ -95,7 +102,8 @@ extension AppModel {
     /// so a new seed.
     ///
     /// If they balance folders, they need the photos of subfolders, so this also turns
-    /// `showsSubfolders` on. It never turns it off.
+    /// `showsSubfolders` on. It never turns it off, and in a smart collection it leaves it as
+    /// it is.
     func applyShuffleSettings(_ change: ShuffleSettingsChange) async {
         // The settings always say which seed they show. If that one counts already, a
         // reshuffle that is running goes on.
@@ -105,7 +113,7 @@ extension AppModel {
         var choice = choiceWithoutPendingShuffle
         choice.sortOrder = .random
         choice.shuffleSettings = change.settings
-        let turnsOnSubfolders = change.settings.needsSubfolders && !choice.showsSubfolders
+        let turnsOnSubfolders = change.settings.needsSubfolders && !choice.showsSubfolders && canShowSubfolders
         if turnsOnSubfolders {
             choice.showsSubfolders = true
         }
@@ -115,7 +123,7 @@ extension AppModel {
     /// Gives the app a new seed and shows the open folder in random order. The others
     /// follow when they are opened.
     func reshuffleCurrentFolder() async {
-        guard openFolderID != nil else {
+        guard openSource != nil else {
             return
         }
         var choice = requestedChoice
@@ -136,12 +144,14 @@ extension AppModel {
     /// What the shuffle settings start with: the settings and the seed chosen last, even if
     /// their order isn't there yet. Nil if no folder is open.
     func makeShuffleSettingsDraft() async -> ShuffleSettingsDraft? {
-        guard let environment, openFolderID != nil else {
+        guard let environment, openSource != nil else {
             return nil
         }
         let seed = await environment.shuffle.sessions.requestedSeed
         return ShuffleSettingsDraft(
-            settings: requestedChoice.shuffleSettings, seed: seed, showsSubfolders: requestedChoice.showsSubfolders)
+            settings: requestedChoice.shuffleSettings, seed: seed,
+            // A smart collection has the photos of all folders anyway.
+            showsSubfolders: requestedChoice.showsSubfolders || !canShowSubfolders)
     }
 
     // MARK: - Showing it
@@ -169,7 +179,7 @@ extension AppModel {
         guard !isUpdatingSort else {
             return
         }
-        guard let environment, let folderID = openFolderID else {
+        guard let environment, let source = openSource else {
             // There is no order that has to be complete first.
             if case let .given(seed) = seed {
                 await environment?.shuffle.sessions.use(seed)
@@ -183,15 +193,16 @@ extension AppModel {
             sortError = nil
             return
         }
+        collections.error = nil
         // Another shuffle takes over the seed of a reshuffle.
         let isReshuffled = seed != .kept || choice.sortOrder == .random && pendingOrder?.hasNewSeed == true
-        if isStillShown(choice, in: folderID, seed: seed), await giveUpPendingOrder(using: environment) {
+        if isStillShown(choice, in: source, seed: seed), await giveUpPendingOrder(using: environment) {
             return
         }
         let before = orderChoice
-        let isOpening = folderContents?.folder.id != folderID
+        let isOpening = folderContents?.source != source
         let isShown = await showOrder(
-            of: folderID, choice, seed: seed, turnsOnSubfolders: turnsOnSubfolders)
+            of: source, choice, seed: seed, turnsOnSubfolders: turnsOnSubfolders)
         await finishLaunch(using: environment)
         guard isShown else {
             return
@@ -200,16 +211,16 @@ extension AppModel {
             say(FolderSortText.changed(from: before, to: choice, isReshuffled: isReshuffled))
         }
         if isOpening {
-            // `selectFolder` left this to the newest request.
+            // `selectFolder` or `openCollection` left this to the newest request.
             await finishOpening(using: environment)
         }
     }
 
     /// Whether the window still shows what the user goes back to, so that the pending
     /// order only has to be given up.
-    private func isStillShown(_ choice: OrderChoice, in folderID: Int64, seed: SeedChoice) -> Bool {
+    private func isStillShown(_ choice: OrderChoice, in source: PhotoSource, seed: SeedChoice) -> Bool {
         guard let pendingOrder, choice == orderChoice,
-              folderContents?.folder.id == folderID, isShownOrderCurrent else {
+              folderContents?.source == source, isShownOrderCurrent else {
             return false
         }
         return switch seed {

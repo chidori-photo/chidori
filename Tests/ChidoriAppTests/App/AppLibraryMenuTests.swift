@@ -306,7 +306,7 @@ private struct TreeLibrary {
 
     await model.selectFolders([a, c])
     #expect(model.selectedFolderID == a)
-    #expect(model.folderContents?.folder.id == a)
+    #expect(model.folderContents?.folder?.id == a)
     #expect(model.selectedFolderIDs == [a, c])
 
     // Opening a folder in another way selects only that one.
@@ -345,7 +345,7 @@ private struct TreeLibrary {
     let model = PreviewFixtures.makeModel()
     let folders = model.folderRows.map(\.folder.id)
     model.selectedFolderIDs = [folders[1], folders[2]]
-    model.selectedFolderID = folders[2]
+    model.selectedSource = .folder(folders[2])
     #expect(model.selectedFolderIDs == [folders[1], folders[2]])
     // Index Folder must not act on a folder other than the one the grid shows.
     // Loading the library, which follows, opens another one.
@@ -552,7 +552,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
 
     await model.setFolderLabel(.red, for: FolderLabelMenu(folders: folders()))
     #expect(folders().map(\.colorLabel) == [.red, .red, .red])
-    #expect(model.folderContents?.folder.colorLabel == .red)
+    #expect(model.folderContents?.folder?.colorLabel == .red)
     #expect(model.folderList.buildCount == before + 1)
     #expect(model.labelError == nil)
     #expect(model.folderList.settingColorLabel(.blue, of: [999]) === model.folderList, "not in the list")
@@ -574,7 +574,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     await model.setFolderLabel(.red, for: FolderLabelMenu(folders: folders))
     #expect(labels() == [.red, .red, nil])
     #expect(try ids.map { try library.environment.catalogStore.folder(id: $0)?.colorLabel } == [.red, .red, nil])
-    #expect(model.folderContents?.folder.colorLabel == .red)
+    #expect(model.folderContents?.folder?.colorLabel == .red)
     #expect(model.labelError == .folderNotFound)
     #expect(model.spokenText?.text.contains("2 of 4 folders") == true)
     #expect(model.folderList.buildCount == before + 1)

@@ -35,7 +35,7 @@ private func makeSortStore() throws -> (FolderSortPreferenceStore, UserDefaults,
 /// The uniform random order of folder 1 with the seed the app has now.
 private func shuffledOrder(_ environment: AppEnvironment) async throws -> [Int64] {
     let catalog = try #require(environment.catalogStore as? any ShuffleCatalog)
-    let read = try catalog.shuffleInput(
+    let read = try await catalog.shuffleInput(
         of: Population(folderID: 1), for: .uniform, checkCancellation: {})
     return try OrderingSession(
         of: Population(folderID: 1), read: read, configuration: .uniform,

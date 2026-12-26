@@ -89,6 +89,14 @@ Feature: Folder and media item color labels
     And I have to select it before I can label it
 
   @ui
+  Scenario: Labels never go to a photo that I didn't choose
+    Given I selected photos in a folder or a smart collection, some of which I never scrolled to
+    When other photos take the places of some of them and are then moved
+    And I scroll, refresh or select more, in any order, and choose a label
+    Then either all photos that I chose have the label, or none has it and I read why
+    And no other photo ever gets it
+
+  @ui
   Scenario: Opening another folder right after a refused label
     Given a refused label, after which the window reads the selected photos again
     When I open another folder before they are read
@@ -100,6 +108,7 @@ Feature: Folder and media item color labels
     When I label it, and go to the next photo right away
     Then the label is on the photo that was shown when I chose it
     And I don't read that it has moved
+    And in Loupe view, it doesn't matter how many photos are selected
 
   @ui
   Scenario: Labeling a selected photo that left the folder

@@ -14,8 +14,9 @@ private func contents(
 ) throws -> OpenFolderContents {
     let all = try MediaIDSnapshot(folderID: 1, itemIDs: (0..<count).map { Int64($0 + 1) })
     return OpenFolderContents(
-        folder: try Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: state,
-            lastCheckedAt: state == .indexed ? 1_000 : nil),
+        opened: .folder(try Folder(
+            id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: state,
+            lastCheckedAt: state == .indexed ? 1_000 : nil)),
         snapshot: found.map { all.keeping(Set(all.itemIDs.prefix($0))) } ?? all, allItems: all,
         filter: found == nil ? MediaFilter() : MediaFilter(labels: [.red]), loadedItems: LoadedMediaItems([]), hasPhotosInSubfolders: false)
 }
@@ -71,8 +72,8 @@ extension WindowTests {
         try app.splitView().setPosition(1_000, ofDividerAt: 0)
         let open = try #require(model.folderContents)
         model.folderContents = OpenFolderContents(
-            folder: open.folder,
-            snapshot: try MediaIDSnapshot(folderID: open.folder.id, itemIDs: (1...444_444).map(Int64.init)),
+            folder: try #require(open.folder),
+            snapshot: try MediaIDSnapshot(folderID: try #require(open.folder).id, itemIDs: (1...444_444).map(Int64.init)),
             loadedItems: open.loadedItems)
         await app.settle()
         #expect(app.window.subtitle == "Indexed · \(444_444.formatted()) items")
@@ -152,7 +153,7 @@ extension WindowTests {
         let shown = open.snapshot.itemIDs
         let last = try #require(shown.max())
         model.folderContents = OpenFolderContents(
-            folder: open.folder,
+            folder: try #require(open.folder),
             snapshot: try MediaIDSnapshot(
                 population: open.snapshot.population, itemIDs: Array(shown) + (1...100_000).map { last + $0 }),
             loadedItems: open.loadedItems)

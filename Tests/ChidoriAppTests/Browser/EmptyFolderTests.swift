@@ -120,7 +120,7 @@ func aRefreshFromBeforeAFolderOpenedKeepsItsText(order: FolderSortOrder, refresh
     let model = folders.model
     try await folders.open("Photos")
     let loaded = try await LibraryWorkspaceLoader.load(
-        using: folders.environment, preferredSelection: try folders.id("Deep"),
+        using: folders.environment, preferredSelection: .folder(try folders.id("Deep")),
         previousFolderList: model.folderList, folderListSnapshot: model.folderListSnapshot,
         postponingFolderList: false, previousContents: model.folderContents, plainOrder: nil,
         refreshing: refresh)
@@ -166,7 +166,7 @@ func aFolderThatLosesItsPhotosSaysWhereTheOthersAre(order: FolderSortOrder) asyn
     defer { folders.remove() }
     try await folders.open("Deep")
     await folders.model.setFolderLabel(.red, for: [try folders.id("Deep")])
-    #expect(folders.model.openContents?.folder.colorLabel == .red)
+    #expect(folders.model.openContents?.folder?.colorLabel == .red)
     #expect(folders.text == inSubfolders)
 }
 
@@ -182,7 +182,7 @@ func whatNobodyReadReplacesNothing(isFiltered: Bool) async throws {
     }
     let contents = try #require(folders.model.openContents)
     folders.model.showFolderContents(
-        FolderContents(folder: contents.folder, snapshot: contents.allItems, items: []))
+        FolderContents(folder: try #require(contents.folder), snapshot: contents.allItems, items: []))
     #expect(folders.text == inSubfolders)
 }
 
@@ -196,10 +196,11 @@ func aFolderWithPhotosIsNotChangedByWhatNobodyRead(plainOrder: StoredSortOrder?)
     try await folders.open("Photos")
     _ = try folders.environment.chooseIndexScope.execute(.folders([folders.id("Photos")]))
     let contents = try #require(folders.model.openContents)
-    let folder = try #require(try folders.probe.base.folder(id: contents.folder.id))
+    let openID = try #require(contents.folder).id
+    let folder = try #require(try folders.probe.base.folder(id: openID))
     try #require(folder.indexState == .indexing)
     let loaded = try await LibraryWorkspaceLoader.load(
-        using: folders.environment, preferredSelection: folder.id, previousFolderList: folders.model.folderList,
+        using: folders.environment, preferredSelection: .folder(folder.id), previousFolderList: folders.model.folderList,
         folderListSnapshot: try await folders.environment.getLibrarySnapshot.execute(),
         // It had none of its own when it was opened.
         postponingFolderList: false, previousContents: contents.with(folder, hasPhotosInSubfolders: true),
@@ -219,9 +220,9 @@ func aFolderWithPhotosIsNotChangedByWhatNobodyRead(plainOrder: StoredSortOrder?)
     let contents = try #require(folders.model.openContents)
     #expect(EmptyFolder(contents, in: folders.model).text == inSubfolders)
     let all = OpenFolderContents(
-        folder: contents.folder,
+        folder: try #require(contents.folder),
         snapshot: try MediaIDSnapshot(
-            population: Population(folderID: contents.folder.id, includesSubfolders: true), itemIDs: []),
+            population: Population(folderID: try #require(contents.folder).id, includesSubfolders: true), itemIDs: []),
         loadedItems: contents.loadedItems, hasPhotosInSubfolders: true)
     #expect(EmptyFolder(all, in: folders.model).text
         == "No photos or videos in this folder or its indexed subfolders.")

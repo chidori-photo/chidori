@@ -69,7 +69,7 @@ extension PreviewFixtures {
             return AnyView(
                 ThumbnailGridView(
                     model: model,
-                    folderID: contents.folder.id,
+                    source: contents.source,
                     snapshot: contents.snapshot,
                     snapshotRevision: 1,
                     loadedItems: contents.loadedItems,

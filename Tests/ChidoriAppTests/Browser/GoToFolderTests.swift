@@ -58,7 +58,7 @@ extension WindowTests {
         await app.settle()
 
         try app.choose("Go to Folder", in: try await app.menu(kind))
-        await waitUntil { model.openContents?.folder.id == browser.day.id }
+        await waitUntil { model.openContents?.folder?.id == browser.day.id }
         await app.settle()
         #expect(browser.shown == ids)
         #expect(model.filtering.chosen.isEmpty)
@@ -101,7 +101,7 @@ extension WindowTests {
         await waitUntil { model.sortError != nil }
         browser.catalog.setOrderFailure(nil)
         await waitUntil { model.openContents != nil }
-        #expect(model.openContents?.folder.id == browser.trip.id)
+        #expect(model.openContents?.folder?.id == browser.trip.id)
         #expect(browser.shown == shown)
         #expect(model.selection.itemIDs == selection.itemIDs && model.selectedItemID == day[0])
     }
@@ -123,12 +123,12 @@ extension WindowTests {
         contents.loadedItems.insert(item)
         if isGone {
             model.showFolderContents(FolderContents(
-                folder: contents.folder,
+                folder: try #require(contents.folder),
                 snapshot: contents.snapshot.keeping(Set(browser.shown).subtracting([photo])), items: []))
         }
         menu.performActionForItem(at: menu.indexOfItem(withTitle: "Go to Folder"))
-        await waitUntil { model.mediaActionError != nil || model.folderContents?.folder.id == browser.day.id }
-        #expect(model.openContents?.folder.id == browser.trip.id)
+        await waitUntil { model.mediaActionError != nil || model.folderContents?.folder?.id == browser.day.id }
+        #expect(model.openContents?.folder?.id == browser.trip.id)
         #expect(model.selection == selection)
         #expect(model.mediaActionMessage?.contains("has moved or changed") == true)
     }
@@ -144,7 +144,7 @@ extension WindowTests {
         let seen = try anotherPhoto(for: try browser.item(photo))
         try #require(model.folderContents).loadedItems.insert(seen)
         await model.goToFolder(of: seen)
-        #expect(model.openContents?.folder.id == browser.day.id)
+        #expect(model.openContents?.folder?.id == browser.day.id)
         await waitUntil { model.selection.isEmpty }
         #expect(model.selection.isEmpty)
     }

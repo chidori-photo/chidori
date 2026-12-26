@@ -34,22 +34,16 @@ private extension ShuffledBrowser {
 /// them, the labeled one leaves the view.
 @MainActor
 @Test(arguments: [true, false], [true, false])
-func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSaving: Bool) async throws {
+func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, wasRead: Bool) async throws {
     let browser = try await ShuffledBrowser(showsSubfolders: showsSubfolders)
     defer { browser.remove() }
     let model = browser.model
     let (old, _, match) = try await browser.prepareMatchOfUnseen()
     model.selectAllItems(activating: nil)
     try #require(model.selectedItem != nil)
-    if isWhileSaving {
-        // Saving the selection reads the paths of its photos with the same probe, and would
-        // use up the hook.
-        await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
-        // The unseen photos were just read, but nothing is written yet.
-        browser.items.afterNextItemsRead(match)
-    } else {
-        match()
-    }
+    // The details of the unseen photos, which are read when they are selected.
+    if wasRead { _ = await model.photosToChange.items() }
+    match()
 
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == .itemsMoved)
@@ -64,7 +58,8 @@ func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSa
     #expect(try browser.item(old).colorLabel == (showsSubfolders ? .blue : .red))
 }
 
-/// The item is another one after the match, but it stands for the same photo.
+/// The item is another one after the match, but it stands for the same photo. It has another place
+/// than when I selected it, so a label is refused once, as a keyword is.
 @MainActor
 @Test func aMissingPhotoThatIHaveNotSeenKeepsItsPlaceInTheSelection() async throws {
     let browser = try await ShuffledBrowser(showsSubfolders: true)
@@ -74,9 +69,14 @@ func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSa
     let active = try #require(browser.shown.first)
     model.selectItem(active)
     model.toggleItem(old)
+    _ = await model.photosToChange.items()
     match()
     await model.refreshLibrary()
     #expect(model.selection.itemIDs == [active, old])
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == .itemsMoved)
+    #expect(model.selection.itemIDs == [active, old])
+    #expect(try browser.item(old).colorLabel == .red)
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == nil)
     #expect(try browser.item(old).colorLabel == .blue)
@@ -119,6 +119,90 @@ func aReplacedPhotoThatIHaveSeenLeavesTheOthersSelected(isActive: Bool) async th
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == .itemsMoved)
     #expect(model.selection.itemIDs == Set(others))
+    #expect(try browser.labels().values.allSatisfy { $0 == nil })
+}
+
+/// The window forgets what it had loaded of an item once that has left the folder.
+@MainActor
+@Test(arguments: [true, false])
+func anItemThatIsBackWithAnotherPhotoGetsNoLabel(wasLoaded: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    let active = browser.shown[0]
+    let item = try #require(try browser.ids(in: browser.trip).last)
+    func load(_ isThere: @escaping (MediaItem?) -> Bool) async {
+        model.loadItemsIfNeeded(ids: [item])
+        await waitUntil { isThere(model.folderContents?.loadedItems[item]) }
+    }
+    if wasLoaded { await load { $0 != nil } }
+    model.selectItem(active)
+    model.toggleItem(item)
+    _ = await model.photosToChange.items()
+    try #require((model.folderContents?.loadedItems[item] != nil) == wasLoaded)
+    try browser.save(2, as: browser.item(item).displayName, in: browser.trip)
+    if !wasLoaded {
+        try browser.prepareMatch(of: item, showing: 2).match()
+        await load { $0?.fileSize == 2 }
+    }
+    // Reads what is loaded again, as after a check.
+    model.folderContents?.loadedItems.markAllOutdated()
+    try browser.prepareMatch(of: item, showing: 2, in: browser.other).match()
+    await load { $0 == nil }
+    try browser.prepareMatch(of: item, showing: 2, as: "back.jpg", in: browser.trip).match()
+
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == .itemsMoved)
+    #expect(model.selection.itemIDs == [active])
+    #expect(try browser.item(item).colorLabel == nil)
+}
+
+/// Holds up the first read of exactly these photos, whatever is read before.
+private func hold(_ gate: ReadGate, afterReading ids: [Int64], in store: BrowserReadProbe) {
+    store.afterNextItemsRead {
+        if store.itemReadIDs.last == ids {
+            gate.pass()
+        } else {
+            hold(gate, afterReading: ids, in: store)
+        }
+    }
+}
+
+/// After a refused label, the window compares what it has read again. One photo leaves the folder
+/// just then, and is back as another one later.
+@MainActor
+@Test func aPhotoThatLeavesWhileTheOthersAreComparedIsStillTheOneISaw() async throws {
+    let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    let (seen, unseen) = (browser.shown[0], browser.shown[6])
+    try browser.save(1, as: browser.item(unseen).displayName, in: browser.trip)
+    await model.refreshLibrary()
+    model.selectItem(seen)
+    model.toggleItem(unseen)
+    model.chooseItem(seen)
+    _ = await model.photosToChange.items()
+    try #require(model.selectedItem != nil && model.folderContents?.loadedItems[unseen] == nil)
+    // It is only moved, so the label is refused, but both stay selected.
+    try browser.prepareMatch(of: unseen, showing: 1).match()
+    let gate = ReadGate()
+    // The refresh before the comparison can read photos too.
+    hold(gate, afterReading: [unseen], in: browser.store)
+    let labeling = Task { await model.setSelectedItemLabel(.blue) }
+    await waitUntil { gate.didEnter }
+    model.folderContents?.loadedItems.markAllOutdated()
+    try browser.prepareMatch(of: seen, showing: 2, in: browser.other).match()
+    model.loadItemsIfNeeded(ids: [seen])
+    await waitUntil { model.selectedItem == nil }
+    gate.release()
+    await labeling.value
+    #expect(model.labelError == .itemsMoved)
+    try #require(model.selection.itemIDs == [seen, unseen])
+    try browser.prepareMatch(of: seen, showing: 2, as: "back.jpg", in: browser.trip).match()
+
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == .itemsMoved)
+    #expect(model.selection.itemIDs == [unseen])
     #expect(try browser.labels().values.allSatisfy { $0 == nil })
 }
 

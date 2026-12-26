@@ -76,11 +76,11 @@ private func openLibrary(
     defer { try? FileManager.default.removeItem(at: directory) }
     // They are indexed in the order of the tree, whatever order the picker returns.
     let (model, _) = try await openLibrary(in: directory, choosing: ["Trip", "Archive"])
-    #expect(model.folderContents?.folder.displayName == "Library")
+    #expect(model.folderContents?.folder?.displayName == "Library")
 
     await model.chooseFoldersToIndex()
     #expect(model.indexingError == nil)
-    #expect(model.folderContents?.folder.displayName == "Archive")
+    #expect(model.folderContents?.folder?.displayName == "Archive")
     #expect(model.folderContents?.items.map(\.displayName) == ["Archive.jpg"])
 }
 
@@ -137,7 +137,7 @@ private final class HeldLocationResolver: FolderLocationResolver, Sendable {
     await choosing.value
     #expect(model.indexingError == nil)
     #expect(model.folderRows.contains { $0.folder.displayName == "Trip" })
-    #expect(model.folderContents?.folder.id == rootID)
+    #expect(model.folderContents?.folder?.id == rootID)
 }
 
 @Test func pickerKeepsTheWayBackToTheRootOpen() {

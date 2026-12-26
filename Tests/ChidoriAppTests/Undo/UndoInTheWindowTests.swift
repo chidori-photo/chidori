@@ -444,11 +444,10 @@ func theNextChangeEndsTheMessageAboutAnUndo(fails: Bool) async throws {
     defer { browser.remove() }
     let model = browser.model
     let ids = [browser.shown[0], browser.shown[8]]
-    browser.select(ids)
-    await waitUntil { model.browserStatePendingKeyFetches.isEmpty && model.pendingItemLoads.isEmpty }
-    // Of the second photo only the ID is known, so labeling it reads it first.
+    // Of the second photo only the ID is known, so selecting it reads it, and the label waits.
     let gate = ReadGate()
-    browser.items.afterNextItemsRead { gate.pass() }
+    browser.store.afterNextItemsRead { gate.pass() }
+    browser.select(ids)
     let labeling = Task { await model.setSelectedItemLabel(.red) }
     await waitUntil { gate.didEnter }
     #expect(model.undoMenu == UndoMenu(undo: "", redo: ""), "it can be undone already")

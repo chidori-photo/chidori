@@ -146,10 +146,10 @@ extension AppModel {
             return
         }
         var openedAnotherFolder = selectionGeneration != launch.selectionGeneration
-        if case .found(let folderID) = launch.savedFolder, let selectedFolderID {
+        if case .found(let folderID) = launch.savedFolder, let selectedSource {
             // The user can also have opened the saved folder itself, for example with Try
             // Again. If it is gone by now, a library load opened the root folder.
-            openedAnotherFolder = selectedFolderID != folderID
+            openedAnotherFolder = selectedSource != .folder(folderID)
         }
         let isOnItsWay = pendingOrder != nil || endedLoadGeneration != loadGeneration
         let couldNotBeRead = folderListSnapshot == nil || browserError == .loadFailed
@@ -166,7 +166,7 @@ extension AppModel {
                 savedBrowserState = saved
             case .gone:
                 browserStateWriter.clear()
-            case .found(let folderID) where folderContents?.folder.id == folderID:
+            case .found(let folderID) where folderContents?.source == .folder(folderID):
                 if failedFolderID == folderID {
                     // It couldn't be read before, but is there now. A message about another
                     // folder, which the user tried to open, stays.

@@ -134,7 +134,7 @@ import ChidoriServices
     let contents = try #require(model.folderContents)
     let coordinator = ThumbnailGridView.Coordinator(model: model, isHorizontal: true)
     coordinator.update(
-        folderID: folder.id,
+        source: .folder(folder.id),
         snapshot: contents.snapshot,
         loadedItems: contents.loadedItems,
         selection: MediaSelection(),

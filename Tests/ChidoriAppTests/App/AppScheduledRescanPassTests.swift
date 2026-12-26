@@ -207,7 +207,7 @@ func openingFolderDuringScheduledRescanShowsChangesWithinOneFolder() async throw
     await waitUntil { hasher.isBlocked(on: 1) }
     #expect(hasher.isBlocked(on: 1))
     let opening = Task { await library.model.selectFolder(folderB.id) }
-    await waitUntil { library.model.folderContents?.folder.id == folderB.id }
+    await waitUntil { library.model.folderContents?.folder?.id == folderB.id }
     hasher.open(call: 1)
     await opening.value
     let names = library.model.folderContents?.items.map(\.displayName)

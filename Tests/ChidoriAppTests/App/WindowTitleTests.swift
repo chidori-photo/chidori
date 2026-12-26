@@ -69,7 +69,7 @@ private extension HostedApp {
     /// Opens a folder with this name instead.
     func renameFolder(to name: String) async throws {
         let contents = try #require(model.folderContents)
-        let folder = contents.folder
+        let folder = try #require(contents.folder)
         model.folderContents = OpenFolderContents(
             folder: try Folder(
                 id: folder.id, volumeID: folder.volumeID, parentID: folder.parentID,
@@ -155,7 +155,7 @@ extension WindowTests {
         let model = PreviewFixtures.makeModel()
         let contents = try #require(model.folderContents)
         model.folderContents = nil
-        model.selectedFolderID = nil
+        model.selectedSource = nil
         let app = await HostedApp(model)
         defer { app.close() }
         #expect(app.window.subtitle == "")
@@ -169,7 +169,7 @@ extension WindowTests {
             try #require(other.contentView).addSubview(toolbar)
         }
         model.folderContents = contents
-        model.selectedFolderID = contents.folder.id
+        model.selectedSource = .folder(try #require(contents.folder).id)
         await app.settle()
         let place = isFullScreen ? other.contentView : nil
         #expect(try app.titleField(app.window.subtitle, in: place).textColor == .labelColor)

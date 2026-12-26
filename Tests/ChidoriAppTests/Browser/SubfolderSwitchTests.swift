@@ -27,7 +27,7 @@ extension ShuffledBrowser {
 
     fileprivate func expectedOrder(_ order: FolderSortOrder, includesSubfolders: Bool) async throws -> [Int64] {
         guard let stored = order.stored else {
-            let read = try catalog.base.shuffleInput(
+            let read = try await catalog.base.shuffleInput(
                 of: Population(folderID: trip.id, includesSubfolders: includesSubfolders), for: .uniform,
                 checkCancellation: {})
             return try OrderingSession(
@@ -389,7 +389,7 @@ func sortedPhotosOfSubfoldersAppearWhileTheyAreIndexed(isPaused: Bool) async thr
     await turning.value
     browser.catalog.release()
     await opening.value
-    #expect(model.folderContents?.folder.id == browser.other.id)
+    #expect(model.folderContents?.folder?.id == browser.other.id)
     #expect(model.folderSortOrder == .dateAdded)
 
     // The folder on its own, before it is open.
@@ -399,7 +399,7 @@ func sortedPhotosOfSubfoldersAppearWhileTheyAreIndexed(isPaused: Bool) async thr
     await model.setShowsSubfolders(false)
     await slowOpening.value
     browser.catalog.release()
-    #expect(model.folderContents?.folder.id == browser.trip.id)
+    #expect(model.folderContents?.folder?.id == browser.trip.id)
     #expect(!model.showsSubfolders)
     #expect(Set(browser.shown).isSuperset(of: own))
     #expect(browser.shown.count == 13, "opening it also looked for new photos")

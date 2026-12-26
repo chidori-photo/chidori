@@ -1,8 +1,8 @@
 import ChidoriDomain
 import ChidoriServices
 
-/// The smart collections in the sidebar (decision 0023): making one of the filter, and deleting
-/// one.
+/// The smart collections in the sidebar (decision 0023): opening one, making one of the filter,
+/// and deleting one.
 extension AppModel {
     /// Reads them again. The list from before stays until then, and also if that fails.
     func readCollections() async {
@@ -22,14 +22,75 @@ extension AppModel {
         }
     }
 
+    // MARK: - Opening one
+
+    /// Opens a smart collection, as `selectFolder` does a folder: the list shows it at once,
+    /// the photos from before stay until its own are there, and the newest click counts.
+    ///
+    /// Its photos then stay as they are, also those that no longer fit its rules, until
+    /// something opens again.
+    func openCollection(_ id: Int64) async {
+        guard let environment else {
+            return
+        }
+        beginOpening()
+        switch folderContents?.source ?? selectedSource {
+        case .folder(let folderID): collections.folderBefore = folderID
+        case .collection: break
+        // A refresh couldn't read the open folder, or no folder was found yet.
+        case nil: collections.folderBefore = browserError == .loadFailed ? failedFolderID : nil
+        }
+        selectedSource = .collection(id)
+        collections.highlighted = .collection(id)
+        var choice = requestedChoice
+        if pendingOrder?.turnsOnSubfolders == true {
+            // A shuffle needed that in the folder, but not here.
+            choice.showsSubfolders = showsSubfolders
+        }
+        if await showOrder(of: .collection(id), choice) {
+            await finishOpening(using: environment)
+        }
+    }
+
+    /// What the user did to a row: went to it, clicked it or pressed Return on it.
+    ///
+    /// A collection folder only gets the highlight. A click on the open collection changes
+    /// nothing, because the photos would move.
+    func chooseCollectionRow(_ row: CollectionRowID) {
+        collections.highlighted = row
+        if case .collection(let id) = row, selectedSource != .collection(id) {
+            // AppKit says that a row is selected and right after that that it was clicked. A `Task`
+            // would only begin after both. This one runs up to its first `await` at once, and then
+            // the collection counts as chosen.
+            Task.immediate { await openCollection(id) }
+        }
+    }
+
+    /// What the window's title names.
+    var openName: String? { namedSource?.name }
+
+    /// Says why a smart collection couldn't be opened or sorted, and marks it in the list.
+    func show(
+        _ problem: CollectionProblem, as error: (String, CollectionProblem) -> CollectionActionError,
+        ofCollection id: Int64
+    ) {
+        collections.unopenable.insert(id)
+        showCollectionError(error(collections.name(of: id), problem))
+    }
+
+    func showCollectionError(_ error: CollectionActionError) {
+        collections.error = error
+        say(MessageKind.problem.spoken(error.userMessage))
+    }
+
     // MARK: - Saving the filter
 
-    var canSaveFilter: Bool { openContents != nil && !filtering.chosen.isEmpty }
+    var canSaveFilter: Bool { canFilter && !filtering.chosen.isEmpty }
 
     /// Asks for a name. The smart collection gets the folder and the filter that the window has
     /// now.
     func askToSaveFilter() {
-        guard canSaveFilter, let contents = openContents else {
+        guard canSaveFilter, let contents = openContents, let folder = contents.folder else {
             return
         }
         collections.error = nil
@@ -38,7 +99,7 @@ extension AppModel {
             collections.filterToSave = FilterToSave(
                 rules: try RuleTree(filtering.chosen, in: population),
                 text: CollectionText.madeOf(
-                    folder: contents.folder.displayName, includesSubfolders: population.includesSubfolders,
+                    folder: folder.displayName, includesSubfolders: population.includesSubfolders,
                     filter: FilterText.summary(filtering.chosen, in: filtering.keywords)))
         } catch {
             fail(.tooManyRules)
@@ -88,12 +149,23 @@ extension AppModel {
                 try await Task.detached(priority: .userInitiated) { try service.delete(collection.id) }.value
                 await model.readCollections()
                 model.say(CollectionText.deleted(name))
+                model.leaveDeletedCollection(collection.id)
             } catch CatalogError.smartCollectionInUse(let users) {
                 model.fail(.inUse(name: name, by: users.map { CollectionText.name($0.name) }))
             } catch {
                 model.fail(.notDeleted(name: name))
             }
         }
+    }
+
+    /// If this smart collection is open or opening, opens the folder from before.
+    private func leaveDeletedCollection(_ id: Int64) {
+        guard selectedSource == .collection(id), let folderID = collections.folderBefore
+                ?? currentSnapshot?.rootFolder?.id else {
+            return
+        }
+        // Not awaited by the change, because quitting waits for that.
+        Task { await selectFolder(folderID) }
     }
 
     /// The menu that a right-click in the list opens. Folders have none yet.
@@ -105,9 +177,8 @@ extension AppModel {
     }
 
     private func fail(_ error: CollectionActionError) {
-        collections.error = error
         // Otherwise nobody would read it.
         quitting?.hasOtherFailure = true
-        say(MessageKind.problem.spoken(error.userMessage))
+        showCollectionError(error)
     }
 }

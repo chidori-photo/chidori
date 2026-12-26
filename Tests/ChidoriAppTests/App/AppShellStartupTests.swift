@@ -328,8 +328,8 @@ import ChidoriServices
     #expect(model.folderRows.first?.folder.id == root.id)
     #expect(model.folderRows.first?.depth == 0)
     #expect(model.selectedFolderID == root.id)
-    #expect(model.folderContents?.folder.id == root.id)
-    #expect(model.folderContents?.folder.indexState == .notIndexed)
+    #expect(model.folderContents?.folder?.id == root.id)
+    #expect(model.folderContents?.folder?.indexState == .notIndexed)
     #expect(model.folderContents?.items.isEmpty == true)
     #expect(model.browserError == nil)
 }

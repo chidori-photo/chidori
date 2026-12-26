@@ -32,7 +32,7 @@ struct UndoTest {
         catalog = try #require(try kind.make() as? any CatalogStore & CatalogWriter & KeywordCatalog)
         keywords = PhotoKeywords(catalog: catalog, writer: catalog)
         changes = UndoableChanges(
-            store: catalog, keywords: catalog, writer: catalog, newlyAnnotated: newlyAnnotated.add)
+            keywords: catalog, writer: catalog, newlyAnnotated: newlyAnnotated.add)
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")

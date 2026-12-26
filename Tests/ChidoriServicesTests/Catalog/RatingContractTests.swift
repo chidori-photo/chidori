@@ -61,17 +61,6 @@ func ifOnePhotoIsAnotherOneNoRatingChanges(kind: CatalogKind, what: String) asyn
     #expect(await test.changes.state.undo == .rate(.stars(.two)))
 }
 
-/// Photos of the selection that nobody scrolled to.
-@Test(arguments: CatalogKind.allCases)
-func unseenPhotosAreRatedToo(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
-    let folder = try #require(try test.catalog.folder(id: test.root.id))
-    let contents = FolderContents(folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: [1, 2, 3]), items: [])
-    _ = try await test.changes.setRatings(
-        test.items(1), unseen: UnseenMediaItems(ids: [2, 3], in: contents), rating: .rejected)
-    #expect(try test.ratings() == [.rejected, .rejected, .rejected, .unrated])
-}
-
 @Test(arguments: CatalogKind.allCases, [Rating.rejected, .stars(.one)])
 func filesThatCannotBeShownGetNoRating(kind: CatalogKind, rating: Rating) async throws {
     let test = try UndoTest(kind)

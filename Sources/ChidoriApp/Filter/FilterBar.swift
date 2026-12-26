@@ -294,7 +294,7 @@ extension View {
     /// VoiceOver says how many photos another filter shows. A refresh isn't news.
     func announcesFilter(model: AppModel) -> some View {
         onChange(of: AnnouncedFilter(model.openContents)) { old, new in
-            if old.folderID == new.folderID, let contents = model.openContents {
+            if old.source == new.source, let contents = model.openContents {
                 Announcement.post(FilterText.announcement(contents))
             }
         }
@@ -308,11 +308,11 @@ extension View {
 
 /// `onChange` compares one value, so this puts both into one.
 private struct AnnouncedFilter: Equatable {
-    let folderID: Int64?
+    let source: PhotoSource?
     let filter: MediaFilter?
 
     init(_ contents: OpenFolderContents?) {
-        folderID = contents?.folder.id
+        source = contents?.source
         filter = contents?.filter
     }
 }

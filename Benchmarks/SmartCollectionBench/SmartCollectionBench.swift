@@ -7,6 +7,9 @@ import ChidoriPersistence
 // photos of a collection in the largest library, by label, keyword, capture date, folder
 // and path, and with other collections that it uses or leaves out?
 //
+// How long does it take to open one, in several orders? Set CHIDORI_OPENING_ONLY to measure
+// only that.
+//
 // It makes a catalog of its own in a temporary folder and removes it again, and
 // also what an interrupted run left there. It never opens the real one and never reads the
 // NAS.
@@ -88,6 +91,48 @@ private struct Bench {
         times.sort()
         let texts = [times[2], times[4]].map { String(format: "%.2f s", $0) }
         print("| \(name) | \(found) | \(texts[0]) | \(texts[1]) |")
+    }
+
+    /// Opening one: finding its items and bringing them into an order, which is all that the
+    /// window waits for apart from the first page.
+    func measureOpening(_ name: String, _ rule: CollectionRule) async throws {
+        guard case .collection(let id) = try save(rule) else { return }
+        func measure(_ order: String, _ read: () async throws -> Int) async throws {
+            let clock = ContinuousClock()
+            var times: [Double] = []
+            var found = 0
+            for _ in 0..<5 {
+                let start = clock.now
+                found = try await read()
+                times.append((clock.now - start) / .seconds(1))
+            }
+            times.sort()
+            let texts = [times[2], times[4]].map { String(format: "%.2f s", $0) }
+            print("| \(name) | \(order) | \(found) | \(texts[0]) | \(texts[1]) |")
+        }
+        for (text, order) in [("Filename", StoredSortOrder.filename), ("Capture date", .captureDate)] {
+            try await measure(text) {
+                try await catalog.sortedItemIDs(of: .collection(id), by: order).itemIDs.count
+            }
+        }
+        for (text, configuration) in [
+            ("Random", ShuffleConfiguration.uniform), ("Random, balanced by folder", .stratified(by: .folder)),
+        ] {
+            try await measure(text) {
+                let read = try await catalog.shuffleInput(
+                    of: .collection(id), for: configuration, checkCancellation: {})
+                return try OrderingSession(
+                    of: .collection(id), read: read, configuration: configuration,
+                    seed: ShuffleSeed(rawValue: 1)).snapshot.count
+            }
+        }
+    }
+
+    func runOpening() async throws {
+        print("| \(photoCount) photos | Order | Found | Median | Longest |\n|---|---|---:|---:|---:|")
+        try await measureOpening("Label", .label(.red))
+        try await measureOpening("Keyword with 1,000 nested ones", .keyword(1, includesNested: true))
+        try await measureOpening("No label", .label(nil))
     }
 
     func run() async throws {
@@ -173,6 +218,11 @@ struct SmartCollectionBench {
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("catalog.sqlite").path
         try fill(path)
-        try await Bench(catalog: CatalogDatabase(path: path)).run()
+        let bench = Bench(catalog: try CatalogDatabase(path: path))
+        if ProcessInfo.processInfo.environment["CHIDORI_OPENING_ONLY"] == nil {
+            try await bench.run()
+            print("")
+        }
+        try await bench.runOpening()
     }
 }

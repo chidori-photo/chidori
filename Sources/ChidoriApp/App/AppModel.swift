@@ -115,23 +115,28 @@ public final class AppModel {
     /// How many photos and videos each folder has with all its subfolders, by its ID. A folder
     /// about which nothing is known isn't in it, and before the first count none is.
     var photoCounts: [Int64: Int] = [:]
-    /// The folder that the user chose last. It is the open one once its photos are there
-    /// (`folderContents`, `openContents`).
-    var selectedFolderID: Int64? {
+    /// The folder or smart collection that the user chose last. It is the open one once its
+    /// photos are there (`folderContents`, `openContents`). Nil if neither is, so that a library
+    /// load opens a folder.
+    var selectedSource: PhotoSource? {
         didSet {
+            collections.requested = selectedSource?.collectionID
             if let selectedFolderID, selectedFolderIDs.contains(selectedFolderID) {
                 return
             }
             selectedFolderIDs = selectedFolderID.map { [$0] } ?? []
         }
     }
+    /// The folder among them, or nil also if it is a smart collection.
+    var selectedFolderID: Int64? { selectedSource?.folderID }
     /// The folders selected in the tree, from top to bottom. The open one is
-    /// always among them (`selectFolders`).
+    /// always among them (`selectFolders`). Without an open folder, there are none.
     var selectedFolderIDs: [Int64] = []
     /// Why the folder expanded last couldn't be listed. It stays until the user
     /// dismisses it or expands another one.
     var folderListingError: FolderListingError?
-    /// The folder whose photos are there. While another one opens, still the one from before.
+    /// The folder or smart collection whose photos are there. While another one opens, still the
+    /// one from before.
     var folderContents: OpenFolderContents?
     var browserError: BrowserError?
     /// The folder that `browserError` is about when it is `.loadFailed`. Another one

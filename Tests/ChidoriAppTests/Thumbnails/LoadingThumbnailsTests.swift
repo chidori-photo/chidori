@@ -283,7 +283,7 @@ func aRefreshDoesNotStartThumbnailsInViewAgain(layout: ThumbnailGridViewLayout, 
     let hidden = try #require(grid.shownItemIDs.first)
     let catalog = slow.folder.environment.catalogStore
     slow.model.probeFilter { _, population in
-        try Set(catalog.mediaItems(inFolder: population.folderID).map(\.id))
+        try Set(catalog.mediaItems(inFolder: #require(population.source.folderID)).map(\.id))
             .subtracting([hidden])
     }
     await slow.model.filter(labels: [nil])
@@ -320,7 +320,7 @@ func aRefreshDoesNotStartThumbnailsInViewAgain(layout: ThumbnailGridViewLayout, 
 
     gate.release()
     await opening.value
-    try #require(slow.model.folderContents?.folder.id == slow.folder.travel.id)
+    try #require(slow.model.folderContents?.folder?.id == slow.folder.travel.id)
     await slow.waitUntilLoading(in: grid, filmstrip)
     #expect(Set(slow.requests.keys).isDisjoint(with: before.keys))
     #expect(Set(slow.requests.keys) == Set(grid.shownItemIDs + filmstrip.shownItemIDs))

@@ -84,7 +84,7 @@ private let allNumbers = ["Library": 4, "Photos": 3, "Other": 1, "Empty": 0]
     let other = try library.id("Other")
     let opening = Task { await library.model.selectFolder(other) }
     await waitUntil { library.model.isRescanning }
-    library.model.selectedFolderID = try library.id("Empty")
+    library.model.selectedSource = .folder(try library.id("Empty"))
     library.decoder.release()
     await opening.value
     await library.finishCounting()

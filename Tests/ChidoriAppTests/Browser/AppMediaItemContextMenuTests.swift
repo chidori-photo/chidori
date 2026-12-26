@@ -49,7 +49,7 @@ private func contextMenuItem(
     ]
     let snapshot = try MediaIDSnapshot(folderID: 1, itemIDs: items.map(\.id))
     coordinator.update(
-        folderID: 1,
+        source: .folder(1),
         snapshot: snapshot,
         snapshotRevision: 1,
         loadedItems: LoadedMediaItems(items),
@@ -62,7 +62,7 @@ private func contextMenuItem(
             id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed,
             lastCheckedAt: 1_000),
         snapshot: snapshot, loadedItems: LoadedMediaItems(items))
-    model.selectedFolderID = 1
+    model.selectedSource = .folder(1)
 
     let expected = [
         ["Color Label", "Select and Add Keywords…", "-", "Reveal in Finder"],
@@ -94,12 +94,12 @@ private func contextMenuItem(
         snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: [video.id]),
         loadedItems: LoadedMediaItems([video]))
     coordinator.update(
-        folderID: 1, snapshot: contents.snapshot, snapshotRevision: 1, loadedItems: contents.loadedItems,
+        source: .folder(1), snapshot: contents.snapshot, snapshotRevision: 1, loadedItems: contents.loadedItems,
         selection: MediaSelection(), accessibilityLabel: "Items")
     model.folderContents = contents
     let titles = ["Color Label", "Select and Add Keywords…", "Reveal in Finder", "Open in External Player"]
     for (selected, gray) in [(Int64(2), titles), (1, [])] {
-        model.selectedFolderID = selected
+        model.selectedSource = .folder(selected)
         let menu = try #require(coordinator.makeContextMenu(for: IndexPath(item: 0, section: 0)))
         #expect(menuTitles(menu).filter { $0 != "-" } == titles)
         #expect(grayItems(menu) == Dictionary(uniqueKeysWithValues: gray.map { ($0, "A folder is still opening.") }))

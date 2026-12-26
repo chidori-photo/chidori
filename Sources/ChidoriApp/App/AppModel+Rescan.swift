@@ -272,7 +272,7 @@ extension AppModel {
         if changes.hasFolderChanges {
             refresh.insert(.folderList)
         }
-        let openFolderChanged = dependsOnSubfolders
+        let openFolderChanged = dependsOnOtherFolders
             ? !changes.isEmpty
             : selectedFolderID.map(changes.itemFolderIDs.contains) ?? false
         if openFolderChanged {
@@ -315,10 +315,10 @@ extension AppModel {
         // A folder the user has since left is read again when it is reopened.
         // The view may also include it as a subfolder. Comparing is cheap, so it
         // doesn't matter if it is another folder's.
-        if report.itemsChanged, selectedFolderID == report.folderID || dependsOnSubfolders {
+        if report.itemsChanged, selectedFolderID == report.folderID || dependsOnOtherFolders {
             refresh.insert(.contents)
         }
-        if !refresh.contains(.contents), folderContents?.folder.id == report.folderID {
+        if !refresh.contains(.contents), folderContents?.source == .folder(report.folderID) {
             // The rescan just reached the folder, so thumbnails that failed
             // earlier may load now. Reloading the contents does this as well.
             clearUnavailableThumbnailStates()

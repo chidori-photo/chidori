@@ -131,7 +131,7 @@ extension AppModel {
         using environment: AppEnvironment
     ) async {
         guard let contents = folderContents,
-              contents.folder.id == folderID else {
+              contents.source == .folder(folderID) else {
             return
         }
         let others = saved.otherSelectedItems ?? []
@@ -154,10 +154,10 @@ extension AppModel {
                 // selection or scroll state; leave the store untouched.
                 return
             }
-            // `selectedFolderID` changes as soon as a folder starts to open, and
+            // `selectedSource` changes as soon as a folder starts to open, and
             // `folderContents` once it is there.
-            guard selectedFolderID == folderID,
-                  folderContents?.folder.id == folderID else {
+            guard selectedSource == .folder(folderID),
+                  folderContents?.source == .folder(folderID) else {
                 return
             }
         }
@@ -264,8 +264,10 @@ extension AppModel {
         }
     }
 
+    /// Nil while a smart collection is in view: the next launch opens the folder from before,
+    /// so its place stays saved.
     private func currentBrowserState() -> PersistedBrowserState? {
-        guard let root = currentSnapshot?.rootFolder,
+        guard folderContents?.source.collectionID == nil, let root = currentSnapshot?.rootFolder,
               let status = currentSnapshot?.volumeStatus,
               // While another folder opens, the selection and the scroll positions are
               // still about this one.
