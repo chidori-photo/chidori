@@ -143,6 +143,29 @@ Feature: Scheduled rescans
     Then the window says so
     And the next check starts by itself a day later
 
+  @services @ui
+  Scenario Outline: A check without the tool for videos still checks everything else
+    Given the tool for videos is missing
+    And <videos> in one folder, and a photo deleted from another
+    When all folders are checked for changes
+    Then the deleted photo is shown as missing
+    And the videos are shown as unsupported files
+    And the window says once, at the end of the check, that the tool is missing
+    When the tool is back and the next daily check runs
+    Then the videos are shown with their details
+
+    Examples:
+      | videos                                      |
+      | new videos                                  |
+      | changed videos                              |
+      | videos that couldn't be read earlier either |
+
+  @services
+  Scenario: Without the tool for videos, a check goes on after the hashing limit as usual
+    Given the tool for videos is missing
+    When a check that found a new video reaches its hashing limit
+    Then another one starts a few minutes later
+
   @services
   Scenario: A scheduled rescan hashes at most 50,000 files and saves when it ran
     Given an indexed folder with more than 50,000 files lacking fingerprints

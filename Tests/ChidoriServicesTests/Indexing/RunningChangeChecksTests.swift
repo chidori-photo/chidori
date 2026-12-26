@@ -602,6 +602,59 @@ func aCheckThatFailsForAnotherReasonIsTriedAgainADayLater() async throws {
     #expect(await check.checks.dueCheck() != nil)
 }
 
+/// It has checked everything else, so only the videos wait for the next day.
+@Test(.timeLimit(.minutes(1)))
+func aCheckWithoutFFprobeSaysSoAtItsEnd() async throws {
+    let check = try await Check()
+    let nas = check.library.nas
+    nas.setVideoError(.toolUnavailable)
+    nas.addFile("Library/A/v.mov")
+    nas.addFile("Library/C/v.mov")
+    // Making way in between doesn't make it another check.
+    let running = try await check.start(holding: "b.jpg")
+    await check.checks.during(.openedFolder) {}
+    check.files.release()
+    check.pauses.endNext()
+    guard case .failed(let error) = await running.value else {
+        Issue.record("The check didn't say that ffprobe is missing")
+        return
+    }
+    #expect(error as? IndexingError == .imageDecoderUnavailable)
+    #expect(nas.takeVideoReads().paths == ["Library/A/v.mov"])
+    let found = check.events.received.compactMap { if case .found(let folderIDs) = $0 { folderIDs } else { nil } }
+    // `B` too, because the check made way while it read that one.
+    #expect(try found.reduce(into: []) { $0.formUnion($1) } == Set(["A", "B", "C"].map(check.folderID)))
+    #expect(check.events.received.last == .failed)
+    #expect(check.events.received.count { $0 == .failed } == 1)
+
+    #expect(try check.library.savedTime == CheckedLibrary.startTime + 2)
+    check.library.clock.advance(by: 24 * hour - 1)
+    #expect(await check.checks.dueCheck() == nil)
+    check.library.clock.advance(by: 1)
+    nas.setVideoError(nil)
+    #expect(isGotThrough(await check.start().value))
+    #expect(nas.takeVideoReads().paths == ["Library/A/v.mov", "Library/C/v.mov"])
+}
+
+/// The rest of the photos get their fingerprints as soon as with ffprobe.
+@Test(.timeLimit(.minutes(1)))
+func aCheckWithoutFFprobeThatReachedItsLimitIsContinuedSoon() async throws {
+    let check = try await Check(hashingLimit: 3)
+    check.library.nas.setVideoError(.toolUnavailable)
+    check.library.nas.addFile("Library/A/v.mov")
+    guard case .failed = await check.start().value else {
+        Issue.record("The check didn't say that ffprobe is missing")
+        return
+    }
+    #expect(check.files.takeNames() == ["a.jpg", "v.mov", "b.jpg"])
+    guard case .failed = await check.start().value else {
+        Issue.record("No check went on with the rest")
+        return
+    }
+    #expect(check.files.takeNames() == ["c.jpg"])
+    #expect(await check.checks.dueCheck() == nil)
+}
+
 // MARK: - A check of new photos
 
 /// The library after a check of all folders, with the new folder `New` an hour later.

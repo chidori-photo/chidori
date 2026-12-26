@@ -421,6 +421,12 @@ public final class AppModel {
     @ObservationIgnored var savedBrowserState: PersistedBrowserState?
     /// Set until the place from the last session is restored, or can't be anymore.
     @ObservationIgnored var unfinishedLaunch: UnfinishedLaunch?
+    /// Checks the folder shown at launch for changes. Nil until the launch is finished.
+    @ObservationIgnored var launchCheck: Task<Void, Never>?
+    /// The `selectionGeneration` whose folder was checked for changes last, or is about to
+    /// be. If the user chooses another sort order while the first folder loads, that choice
+    /// and the launch both show the folder, in any order. The first one checks it.
+    @ObservationIgnored var checkedSelectionGeneration: Int?
     @ObservationIgnored var isBrowserStateReady = false
     @ObservationIgnored var browserStateSaveTask: Task<Void, Never>?
     @ObservationIgnored var browserStateSaveGeneration = 0

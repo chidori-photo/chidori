@@ -39,6 +39,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     private var beforeHash: (@Sendable (String) throws -> Void)?
     private var afterReading: (@Sendable (String) -> Void)?
     private var unreadable: Set<String> = []
+    private var videoError: ImageDecodingError? = .unreadable
+    private var videoReads: [String] = []
+    private var connectionChecks = 0
     private var lookupTimeOffset: Int64 = 0
     private var unknownDetails: [String: UnknownDetail] = [:]
 
@@ -86,6 +89,20 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     func setUnreadable(_ path: String, _ isUnreadable: Bool = true) {
         lock.withLock {
             if isUnreadable { unreadable.insert(path) } else { unreadable.remove(path) }
+        }
+    }
+
+    /// Sets why no video can be read, or nil if all can. Without this, all are damaged.
+    func setVideoError(_ error: ImageDecodingError?) {
+        lock.withLock { videoError = error }
+    }
+
+    /// The videos that were tried to read since the last call, and how many connection
+    /// checks read a file.
+    func takeVideoReads() -> (paths: [String], connectionChecks: Int) {
+        lock.withLock {
+            defer { (videoReads, connectionChecks) = ([], 0) }
+            return (videoReads, connectionChecks)
         }
     }
 
@@ -277,6 +294,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     }
 
     func readFirstBytes(atPath path: String) -> UncachedReadResult {
+        lock.withLock { connectionChecks += 1 }
         guard lock.withLock({ isConnected }) else {
             return .failed
         }
@@ -297,7 +315,20 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     }
 
     func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
+        let relativePath = relative(path)
+        let error = lock.withLock {
+            videoReads.append(relativePath)
+            return videoError
+        }
+        if let error {
+            throw error
+        }
+        guard case .file = node(path) else {
+            throw ImageDecodingError.unreadable
+        }
+        return try VideoMetadata(
+            captureDate: 200, width: 640, height: 480, durationMilliseconds: 3_000, codec: "h264"
+        )
     }
 
     func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
