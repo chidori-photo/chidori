@@ -9,8 +9,8 @@ public struct RescanSchedule: Equatable, Sendable {
     public enum LastEnd: Equatable, Sendable {
         /// It finished, or there was none yet.
         case finished
-        /// It reached the hashing limit or lost the volume, so there is more to do.
-        case cutShort
+        /// It lost the volume, so there are folders left that it didn't look at.
+        case cutShort(startedAt: Int64)
         /// The user stopped it, or it failed in a way that trying again soon
         /// wouldn't help.
         case givenUp(at: Int64)
@@ -18,10 +18,12 @@ public struct RescanSchedule: Equatable, Sendable {
 
     public enum Check: Equatable, Sendable {
         case none
-        case allFolders
-        /// Only of folders with photos that were indexed after `since` and have no
-        /// fingerprint yet, if there are any.
-        case newPhotos(since: Int64)
+        /// Looking for changes in all folders. If an earlier check began with that and didn't
+        /// finish, `goingOnSince` is when: folders that were checked later are done.
+        case allFolders(goingOnSince: Int64?)
+        /// Only reading photos that have no fingerprint yet, if there are any, until all folders
+        /// are due again.
+        case fingerprints(until: Int64)
     }
 
     /// The time saved in the catalog, or nil if no check has finished yet.
@@ -37,16 +39,31 @@ public struct RescanSchedule: Equatable, Sendable {
 
     public func dueCheck(at now: Int64) -> Check {
         switch lastEnd {
-        case .cutShort:
-            return .allFolders
+        case .cutShort(let start):
+            return Self.allFolders(since: start, at: now)
         case .givenUp(let time):
-            return Self.isWithinADay(since: time, at: now) ? .none : .allFolders
+            return Self.isWithinADay(since: time, at: now) ? .none : dailyCheck(at: now)
         case .finished:
-            guard let lastRescanAt, Self.isWithinADay(since: lastRescanAt, at: now) else {
-                return .allFolders
+            if let lastRescanAt, Self.isWithinADay(since: lastRescanAt, at: now) {
+                return .fingerprints(until: lastRescanAt + Self.day)
             }
-            return .newPhotos(since: lastRescanAt)
+            return dailyCheck(at: now)
         }
+    }
+
+    /// No time is saved when a check begins. But only this one, or an index job, can have
+    /// looked at a folder since it became due, a day after the last one. It is finished once all
+    /// were looked at, however long that takes. Otherwise it might never be, if chidori is open
+    /// only shortly each day.
+    private func dailyCheck(at now: Int64) -> Check {
+        guard let lastRescanAt else { return .allFolders(goingOnSince: nil) }
+        let (start, overflows) = lastRescanAt.addingReportingOverflow(Self.day)
+        return overflows ? .allFolders(goingOnSince: nil) : Self.allFolders(since: start, at: now)
+    }
+
+    /// A start later than now can only come from a clock that was set back, so nothing is done.
+    private static func allFolders(since start: Int64, at now: Int64) -> Check {
+        .allFolders(goingOnSince: start > now ? nil : start)
     }
 
     private static func isWithinADay(since start: Int64, at now: Int64) -> Bool {

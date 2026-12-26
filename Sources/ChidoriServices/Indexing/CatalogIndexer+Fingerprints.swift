@@ -152,9 +152,13 @@ extension CatalogIndexer {
 
     // MARK: - In a scheduled rescan
 
+    /// How many folders to look through at once, so that a call that waits for this actor gets
+    /// its turn soon. More don't make it faster (docs/benchmarks/keywords.md).
+    static let folderSearchSize = 50
+
     /// Reads the fingerprints of items with a label or keywords before the rescan
     /// uses up its hashing limit for others. After giving way, it goes on with those
-    /// that still have none and weren't tried yet.
+    /// that still have none and weren't tried yet. Returns false once the limit is used up.
     ///
     /// It doesn't look for changes. If another file is there by now, the item gets no
     /// fingerprint, and the check of its folder finds that out.
@@ -163,27 +167,149 @@ extension CatalogIndexer {
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
-    ) async throws {
-        // In small steps, so that a call that waits for this actor gets its turn soon.
-        // More folders in each one don't make it faster (docs/benchmarks/keywords.md).
-        for start in stride(from: 0, to: folders.count, by: 50) {
+    ) async throws -> Bool {
+        for batch in batches(of: folders.map(\.id), size: Self.folderSearchSize) {
             try await giveWay(run)
-            let ids = try store.annotatedItemIDsWithoutFingerprint(
-                inFolders: folders[start..<min(start + 50, folders.count)].map(\.id)
-            )
-            for start in stride(from: 0, to: ids.count, by: batchSize) {
-                let items = try store.mediaItems(ids: Array(ids[start..<min(start + batchSize, ids.count)]))
-                for item in items where !rescan.failedPaths.contains(item.path.canonicalKey) {
-                    try checkCanContinue(run)
-                    try rescan.countHashAttempt()
-                    if let fingerprint = try await readFingerprint(of: item, connection: connection) {
-                        _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: item)
-                    } else {
-                        rescan.recordHashFailure(of: item.path.canonicalKey)
-                    }
+            guard try await fingerprint(
+                store.annotatedItemIDsWithoutFingerprint(inFolders: batch),
+                in: Set(batch), connection: connection, run: run, rescan: &rescan
+            ) else { return false }
+        }
+        return true
+    }
+
+    /// Reads the photos in `folders` that still have no fingerprint, up to the hashing limit or
+    /// until the daily check is due.
+    /// Like `fingerprintAnnotatedItems`, it looks for no changes and lists nothing.
+    ///
+    /// First come those that hold up a label, then those with the size of a missing photo that
+    /// one of them may be, or of a new one that waits to be compared with them. The others
+    /// follow in the order of the folders.
+    ///
+    /// - Parameter all: All folders, because a missing photo can be in any.
+    func fingerprintWhatIsLeft(
+        in folders: [Folder],
+        of all: [Folder],
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan
+    ) async throws {
+        guard try await readLeftOutTwins(connection: connection, run: run, rescan: &rescan),
+              try await fingerprintAnnotatedItems(in: folders, connection: connection, run: run, rescan: &rescan)
+        else { return }
+        var sizes = try await missingSizes(in: all, run: run)
+        var last: Int64 = 0
+        while let size = try store.nextFileSizeToMatch(after: last) {
+            try await giveWay(run)
+            sizes.insert(size)
+            last = size
+        }
+        guard try await fingerprintItems(
+            ofSizes: sizes, in: folders, connection: connection, run: run, rescan: &rescan
+        ) else { return }
+        let folderIDs = Set(folders.map(\.id))
+        for batch in batches(of: folders.map(\.id), size: Self.folderSearchSize) {
+            try await giveWay(run)
+            guard try await fingerprint(
+                store.itemIDsWithoutFingerprint(inFolders: batch),
+                in: folderIDs, connection: connection, run: run, rescan: &rescan
+            ) else { return }
+        }
+    }
+
+    /// Reads the photos without a fingerprint that may be one of the missing ones. A check of all
+    /// folders does this once it knows which are missing, so that it also recognizes those that
+    /// the user has seen in their new folder before. The hashing limit is the same.
+    func fingerprintPossibleMoves(
+        in folders: [Folder],
+        of all: [Folder],
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan
+    ) async throws {
+        _ = try await fingerprintItems(
+            ofSizes: missingSizes(in: all, run: run), in: folders, connection: connection, run: run, rescan: &rescan
+        )
+    }
+
+    /// Reads the photos in `folders` that have one of these sizes and no fingerprint. Returns false
+    /// once the limit is used up.
+    private func fingerprintItems(
+        ofSizes sizes: Set<Int64>,
+        in folders: [Folder],
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan
+    ) async throws -> Bool {
+        let folderIDs = Set(folders.map(\.id))
+        // 200 at once, because hundreds of thousands of photos can have the same size.
+        for batch in batches(of: sizes.sorted(), size: 200) {
+            try await giveWay(run)
+            guard try await fingerprint(
+                store.itemIDsWithoutFingerprint(fileSizes: batch),
+                in: folderIDs, connection: connection, run: run, rescan: &rescan
+            ) else { return false }
+        }
+        return true
+    }
+
+    /// The file sizes of the missing photos that a new one may be.
+    private func missingSizes(in folders: [Folder], run: RunToken) async throws -> Set<Int64> {
+        var sizes: Set<Int64> = []
+        // Missing folders too, because their photos may have moved.
+        for batch in batches(of: folders.map(\.id), size: Self.folderSearchSize) {
+            try await giveWay(run)
+            sizes.formUnion(try store.missingFileSizesToMatch(inFolders: batch))
+        }
+        return sizes
+    }
+
+    /// Whether `fingerprintWhatIsLeft` would find something to read after `previous`. Reads
+    /// only the catalog, and stops at the first photo. If there is none, that takes about a second
+    /// with 3,500,000 photos, in short steps (docs/benchmarks/move-matching.md).
+    func hasLeftToFingerprint(after previous: ScheduledRescan?) async throws -> Bool {
+        if previous?.twins?.toRead.isEmpty == false {
+            return true
+        }
+        let folderIDs = try foldersToRescan(among: store.folders()).map(\.id)
+        for batch in batches(of: folderIDs, size: Self.folderSearchSize) {
+            await Task.yield()
+            for ids in batches(of: try store.itemIDsWithoutFingerprint(inFolders: batch), size: batchSize) {
+                if try store.mediaItems(ids: ids).contains(where: { previous?.hasFailed($0) != true }) {
+                    return true
                 }
             }
         }
+        return false
+    }
+
+    /// Whether reading what is left may go on. It ends when the daily check is due.
+    func hasTimeToRead(_ rescan: ScheduledRescan) -> Bool {
+        rescan.readsUntil.map { clock.nowMilliseconds() < $0 } ?? true
+    }
+
+    /// Reads those of the items that are in `folderIDs` and weren't tried yet. Returns false once
+    /// the limit is used up, or the daily check is due.
+    func fingerprint(
+        _ ids: [Int64],
+        in folderIDs: Set<Int64>,
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan
+    ) async throws -> Bool {
+        for batch in batches(of: ids, size: batchSize) {
+            for item in try store.mediaItems(ids: batch)
+            where folderIDs.contains(item.folderID) && !rescan.hasFailed(item) {
+                try checkCanContinue(run)
+                guard hasTimeToRead(rescan), rescan.takeHashAttempt() else { return false }
+                if let fingerprint = try await readFingerprint(of: item, connection: connection) {
+                    _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: item)
+                } else {
+                    rescan.recordHashFailure(of: item)
+                }
+            }
+        }
+        return true
     }
 
     // MARK: - Both

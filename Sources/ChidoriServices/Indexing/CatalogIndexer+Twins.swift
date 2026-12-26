@@ -37,9 +37,7 @@ extension CatalogIndexer {
             try await giveWay(run)
             toRead.formUnion(try store.presentTwinIDs(ofMissingItems: batch, limit: .max))
         }
-        rescan.startReadingTwins(
-            ScheduledRescan.Twins(folderIDs: folderIDs, toRead: toRead, followedIDs: Set(missing))
-        )
+        rescan.twins = ScheduledRescan.Twins(folderIDs: folderIDs, toRead: toRead, followedIDs: Set(missing))
     }
 
     /// Returns the photos with a label or keywords that went missing during this check, and
@@ -58,6 +56,13 @@ extension CatalogIndexer {
         guard !rescan.hasReachedLimit, !rescan.hasLeftOutTwins else {
             return false
         }
+        // For example those in a folder that couldn't be listed. Some are gone by now.
+        for batch in batches(of: rescan.twins?.toRead.sorted() ?? [], size: batchSize) {
+            try await giveWay(run)
+            if try store.mediaItems(ids: batch).contains(where: { !$0.isMissing }) {
+                return false
+            }
+        }
         // Matching can still notice that a photo has left.
         return try await itemsToFollow(rescan, run: run).isEmpty
     }
@@ -66,10 +71,9 @@ extension CatalogIndexer {
         in folderIDs: [Int64], run: RunToken, _ read: ([Int64]) throws -> [Int64]
     ) async throws -> [Int64] {
         var ids: [Int64] = []
-        // As many folders at once as in `fingerprintAnnotatedItems`.
-        for start in stride(from: 0, to: folderIDs.count, by: 50) {
+        for batch in batches(of: folderIDs, size: Self.folderSearchSize) {
             try await giveWay(run)
-            ids += try read(Array(folderIDs[start..<min(start + 50, folderIDs.count)]))
+            ids += try read(batch)
         }
         return ids
     }

@@ -8,7 +8,7 @@ import ChidoriServices
 
 private let mountPrefix = "/Volumes/Test/"
 
-private func rescanEntry(_ name: String, size: Int64 = 100, modified: Int64 = 1_000) -> FileEntry {
+private func rescanEntry(_ name: String, size: Int64 = 100, modified: Int64 = 2_000) -> FileEntry {
     FileEntry(name: name, kind: .regularFile, fileSize: size, modifiedAt: modified)
 }
 
@@ -94,6 +94,8 @@ private struct RescanLibrary {
     let pauses = Pauses()
     let mountResolver = MutableMountResolver("/Volumes/Test")
 
+    /// The indexed photos have changed since they were indexed. So a check reads each of them for
+    /// its fingerprint, where a test can hold it up.
     init(
         listing: [String: [FileEntry]],
         indexed: [String],
@@ -103,7 +105,11 @@ private struct RescanLibrary {
         let fullListing = Dictionary(uniqueKeysWithValues: listing.map {
             (mountPrefix + $0.key, $0.value)
         })
-        let fileSystem = FakeFileSystem(fullListing)
+        let fileSystem = FakeFileSystem(fullListing.mapValues { entries in
+            entries.map {
+                FileEntry(name: $0.name, kind: $0.kind, fileSize: $0.fileSize, modifiedAt: $0.modifiedAt.map { $0 - 1_000 })
+            }
+        })
         self.fileSystem = fileSystem
         let openedEnvironment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
@@ -120,6 +126,7 @@ private struct RescanLibrary {
             })
             _ = try await openedEnvironment.indexer.runNextJob()
         }
+        for (path, entries) in fullListing { fileSystem.setListing(entries, at: path) }
         model = AppModel(
             openEnvironment: { openedEnvironment },
             folderPicker: FakeFolderPicker(),
@@ -411,6 +418,8 @@ func whatACheckFoundIsShownAfterTheOpenedFolder() async throws {
     let gate = AppTestGate()
     defer { gate.open() }
     let folderPath = library.absolute("Library/C")
+    // Nothing has changed there.
+    library.fileSystem.setListing([rescanEntry("c.jpg", modified: 1_000)], at: folderPath)
     library.fileSystem.setBeforeListing { if $0 == folderPath { gate.blockUntilOpen() } }
     let folder = try library.folder("Library/C").id
     let opening = Task { await model.selectFolder(folder) }
@@ -476,12 +485,16 @@ func aCheckThatFindsNothingReloadsNeitherTheGridNorTheFolderList() async throws 
     let library = try await makeThreeFolders(hasher)
     defer { library.remove() }
     await library.model.selectFolder(try library.folder("Library/A").id)
+    #expect(await library.model.rescanIndexedFolders())
+    try await library.environment.readPhotosThatAreLeft()
+    #expect(try library.hashedFolders() == ["A", "B", "C"])
     let revision = library.model.folderSnapshotRevision
     let listReadAt = library.model.folderListReadAt
+    library.fileSystem.resetCalls()
 
     #expect(await library.model.rescanIndexedFolders())
 
-    #expect(try library.hashedFolders() == ["A", "B", "C"])
+    #expect(!library.fileSystem.listedPaths.isEmpty)
     #expect(library.model.folderSnapshotRevision == revision)
     #expect(library.model.folderListReadAt == listReadAt)
 }
@@ -840,7 +853,8 @@ func whatACheckMatchedAtItsStartIsShownWhileItGoesOn() async throws {
     let folderA = try library.folder("Library/A")
     let folderB = try library.folder("Library/B")
     let original = try #require(try library.environment.catalogStore.mediaItems(inFolder: folderA.id).first)
-    library.setFiles([], in: "Library/A")
+    // The new one is what takes long.
+    library.fileSystem.setListing([rescanEntry("new.jpg", size: 300)], at: library.absolute("Library/A"))
     library.fileSystem.setListing(
         [rescanEntry("a.jpg"), rescanEntry("other.jpg", size: 200)],
         at: library.absolute("Library/B")

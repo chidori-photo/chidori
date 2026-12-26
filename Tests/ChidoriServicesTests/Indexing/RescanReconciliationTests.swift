@@ -37,8 +37,8 @@ import ChidoriServices
     #expect(report.newlyMissingItemCount == 0)
     #expect(report.adoptedRenameMoveCount == 0)
     #expect(hasher.calledPaths == [
-        rescanAbsolute("Library/2024/existing.jpg"),
         rescanAbsolute("Library/2024/new.jpg"),
+        rescanAbsolute("Library/2024/existing.jpg"),
     ])
 
     let items = try catalog.database.mediaItems(inFolder: catalog.folder.id)

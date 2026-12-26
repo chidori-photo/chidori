@@ -49,8 +49,14 @@ public final class AppModel {
     var isCheckingFolders: Bool { checkStatus != .idle }
     /// Whether the last check started by itself.
     var isCheckAutomatic = false
+    /// Whether it looks at folders, and doesn't only read photos without a fingerprint.
+    var isCheckLookingForChanges = true
     /// The check that is going on, or nil.
-    var folderCheck: FolderCheck? { isCheckingFolders ? (isCheckAutomatic ? .automatic : .user) : nil }
+    var folderCheck: FolderCheck? {
+        guard isCheckingFolders else { return nil }
+        guard isCheckLookingForChanges else { return .onlyReadingPhotos }
+        return isCheckAutomatic ? .automatic : .user
+    }
     /// Whether it is running now.
     var isScheduledRescanning: Bool { checkStatus == .running }
     /// Why indexing stopped or couldn't start. It stays until the user dismisses

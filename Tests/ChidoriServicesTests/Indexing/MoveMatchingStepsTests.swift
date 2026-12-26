@@ -332,7 +332,7 @@ private func readsOfMatching(
         if store.matchingReads.count == number { save() }
     }
     var rescan = ScheduledRescan()
-    if photo != .isNew { rescan.recordHashFailure(of: try RelativePath(moved).canonicalKey) }
+    if photo != .isNew { rescan.recordHashFailure(of: try library.item(moved)) }
     try await library.indexer(reading: store, batchSize: 2).matchLeftovers(&rescan)
 
     #expect(isSaved.withLock { $0 } == (number != nil))
@@ -388,7 +388,7 @@ private func aFingerprintSavedBetweenTwoReadsWaitsForTheNextTime(
         #expect(throws: Never.self) { try library.saveFingerprints("Library/New/2.jpg") }
     }
     var rescan = ScheduledRescan()
-    rescan.recordHashFailure(of: try RelativePath("Library/New/2.jpg").canonicalKey)
+    rescan.recordHashFailure(of: try library.item("Library/New/2.jpg"))
     try await library.indexer(reading: store, batchSize: 200).matchLeftovers(&rescan)
 
     #expect(try library.item("Library/New/2.jpg").contentFingerprint != nil)
@@ -435,7 +435,7 @@ func copiesStayNewIfAnotherOneGetsItsFingerprintBeforeTheyAreMarked(batchSize: I
         #expect(throws: Never.self) { try library.saveFingerprints(copies[2]) }
     }
     var rescan = ScheduledRescan()
-    rescan.recordHashFailure(of: try RelativePath(copies[2]).canonicalKey)
+    rescan.recordHashFailure(of: try library.item(copies[2]))
     try await library.indexer(reading: store, batchSize: batchSize).matchLeftovers(&rescan)
 
     #expect(try library.item(copies[2]).contentFingerprint != nil)

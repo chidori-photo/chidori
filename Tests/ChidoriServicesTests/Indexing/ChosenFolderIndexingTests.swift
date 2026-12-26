@@ -226,7 +226,8 @@ struct ChosenFolderIndexingTests {
             #expect(try library.folder(path).indexState == .indexed)
             #expect(try !library.folder(path).isMissing)
         }
-        #expect(store.foldersCallCount == 1)
+        // Once for looking for changes, and once for reading the photos that are left.
+        #expect(store.foldersCallCount == 2)
     }
 
     /// The folders are found again by opening the folder above them, or by a

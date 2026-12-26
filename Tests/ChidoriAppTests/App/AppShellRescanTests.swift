@@ -104,8 +104,10 @@ private func makeIndexedFolderEnvironment(
     await model.selectFolder(photos.id)
     #expect(hasher.calls == 0)
 
-    // First scheduled rescan backfills fingerprints for existing items.
+    // The first scheduled rescan leaves existing items to later.
     await model.rescanIndexedFolders()
+    #expect(hasher.calls == 0)
+    try await environment.readPhotosThatAreLeft()
     #expect(hasher.calls == 2)
     #expect(model.folderContents?.items.map(\.displayName) == ["keep.jpg", "old.jpg"])
 

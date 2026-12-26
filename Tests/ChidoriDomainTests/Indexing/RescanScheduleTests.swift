@@ -13,17 +13,27 @@ private func dueCheck(
 }
 
 @Test func aCheckOfAllFoldersIsDueAfterADayOrIfThereWasNone() {
-    #expect(dueCheck(lastRescanAt: nil) == .allFolders)
-    #expect(dueCheck(lastRescanAt: now - 24 * hour) == .allFolders)
+    #expect(dueCheck(lastRescanAt: nil) == .allFolders(goingOnSince: nil))
+    #expect(dueCheck(lastRescanAt: now - 24 * hour) == .allFolders(goingOnSince: now))
 }
 
-@Test func withinADayOnlyNewPhotosAreChecked() {
-    #expect(dueCheck(lastRescanAt: now - 24 * hour + 1) == .newPhotos(since: now - 24 * hour + 1))
-    #expect(dueCheck(lastRescanAt: now) == .newPhotos(since: now))
+@Test func withinADayOnlyPhotosWithoutFingerprintsAreRead() {
+    #expect(dueCheck(lastRescanAt: now - 24 * hour + 1) == .fingerprints(until: now + 1))
+    #expect(dueCheck(lastRescanAt: now) == .fingerprints(until: now + 24 * hour))
 }
 
-@Test func aCheckThatWasCutShortIsDueSoon() {
-    #expect(dueCheck(lastRescanAt: now - hour, lastEnd: .cutShort) == .allFolders)
+@Test func aCheckThatWasCutShortIsDueSoonAndGoesOn() {
+    let start = now - hour
+    #expect(dueCheck(lastRescanAt: now - 2 * hour, lastEnd: .cutShort(startedAt: start)) == .allFolders(goingOnSince: start))
+}
+
+/// Folders that were looked at since the check became due are done, also after quitting. If
+/// they had to be looked at again after a while, it might never finish.
+@Test func theDailyCheckGoesOnHoweverLongItTakes() {
+    #expect(dueCheck(lastRescanAt: now - 30 * hour) == .allFolders(goingOnSince: now - 6 * hour))
+    #expect(dueCheck(lastRescanAt: now - 1_000 * hour) == .allFolders(goingOnSince: now - 976 * hour))
+    #expect(dueCheck(lastRescanAt: now, lastEnd: .cutShort(startedAt: now - 1_000 * hour))
+        == .allFolders(goingOnSince: now - 1_000 * hour))
 }
 
 /// Whatever else would make it due.
@@ -34,13 +44,18 @@ func aCheckIStoppedIsDueADayLater(lastRescanAt: Int64?) {
     }
     #expect(check(stoppedAt: now) == .none)
     #expect(check(stoppedAt: now - 24 * hour + 1) == .none)
-    #expect(check(stoppedAt: now - 24 * hour) == .allFolders)
+    guard case .allFolders = check(stoppedAt: now - 24 * hour) else {
+        Issue.record("No check of all folders is due")
+        return
+    }
 }
 
 /// Only a clock that was set back since leaves such times. Waiting until it
 /// catches up could take years.
 @Test func aCheckIsDueIfTheSavedTimeIsInTheFuture() {
-    #expect(dueCheck(lastRescanAt: now + 1) == .allFolders)
-    #expect(dueCheck(lastRescanAt: now, lastEnd: .givenUp(at: now + 1)) == .allFolders)
-    #expect(dueCheck(lastRescanAt: .min) == .allFolders)
+    #expect(dueCheck(lastRescanAt: now + 1) == .allFolders(goingOnSince: nil))
+    #expect(dueCheck(lastRescanAt: .max) == .allFolders(goingOnSince: nil))
+    #expect(dueCheck(lastRescanAt: now, lastEnd: .givenUp(at: now + 1)) == .allFolders(goingOnSince: nil))
+    #expect(dueCheck(lastRescanAt: now, lastEnd: .cutShort(startedAt: now + 1)) == .allFolders(goingOnSince: nil))
+    #expect(dueCheck(lastRescanAt: .min) == .allFolders(goingOnSince: .min + 24 * hour))
 }

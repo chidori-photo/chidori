@@ -60,18 +60,42 @@ func aDueCheckStarts30SecondsAfterTheLaunchOrWithALookEvery5Minutes() async thro
     try await loop.pauses.waitForPause(1)
     #expect(loop.library.events.received.isEmpty)
     try await loop.look()
-    let events: [CheckEvents.Kind] = [
-        .started(isAutomatic: true), .ended(.gotThrough), .found([]), .over(.gotThrough),
-    ]
-    #expect(loop.library.events.received == events)
+    func events(found: Set<Int64>) -> [CheckEvents.Kind] {
+        [.started(isAutomatic: true), .ended(.gotThrough), .found(found), .over(.gotThrough)]
+    }
+    let first = events(found: [try loop.library.folder("A").id])
+    #expect(loop.library.events.received == first)
     #expect(try loop.library.savedTime == startTime)
 
     try await loop.look()
-    #expect(loop.library.events.received == events, "none is due")
+    #expect(loop.library.events.received == first, "none is due")
     loop.library.clock.advance(by: 24 * 60 * 60 * 1_000)
     try await loop.look()
-    #expect(loop.library.events.received == events + events)
+    #expect(loop.library.events.received == first + events(found: []))
     #expect(loop.pauses.lengths == [.seconds(30)] + Array(repeating: .seconds(5 * 60), count: 3))
+    await loop.close()
+}
+
+/// It doesn't wait until all photos are read, or for another look.
+@Test(.timeLimit(.minutes(1)))
+func theDailyCheckStartsWhenItIsDueAlsoWhilePhotosAreOnlyRead() async throws {
+    let loop = try await DueLoop()
+    let library = loop.library
+    try await loop.look()
+    let hour: Int64 = 60 * 60 * 1_000
+    library.clock.advance(by: hour)
+    try await library.index("New", ["1.jpg", "2.jpg"])
+    _ = library.files.takeNames()
+    library.files.hold("1.jpg")
+    loop.pauses.endNext()
+    try await library.files.waitUntilHeld()
+    library.clock.advance(by: 23 * hour)
+    library.files.release()
+    try await loop.pauses.waitForPause(3)
+    #expect(library.files.takeNames() == ["1.jpg"])
+    #expect(try library.savedTime == startTime + 24 * hour)
+    try await loop.look()
+    #expect(library.files.takeNames() == ["2.jpg"])
     await loop.close()
 }
 

@@ -607,11 +607,8 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private var reads: [MatchingRead] = []
     private var afterMatchingRead: (@Sendable (MatchingRead) -> Void)?
     private var savedTimeFailure: CatalogError?
-    private var newPhotoReadCount = 0
     private var beforeDueReadLookup: (@Sendable () -> Void)?
-
-    /// How often it was asked for folders with new photos.
-    var newPhotoReads: Int { lock.withLock { newPhotoReadCount } }
+    private var leftToReadReads = 0
 
     /// Makes reading the time of the last scheduled rescan fail, or work again.
     func failSavedTime(_ error: CatalogError?) {
@@ -636,9 +633,20 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         return try base.itemIDsWithDueRead(among: itemIDs)
     }
 
-    func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
-        lock.withLock { newPhotoReadCount += 1 }
-        return try base.folderIDsWithUnhashedItems(checkedAfter: start, upTo: end)
+    /// How often it was asked for the photos in some folders that have no fingerprint yet.
+    var leftToReadCount: Int { lock.withLock { leftToReadReads } }
+
+    func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
+        lock.withLock { leftToReadReads += 1 }
+        return try base.itemIDsWithoutFingerprint(inFolders: folderIDs)
+    }
+
+    func itemIDsWithoutFingerprint(fileSizes: [Int64]) throws -> [Int64] {
+        try base.itemIDsWithoutFingerprint(fileSizes: fileSizes)
+    }
+
+    func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {
+        try base.missingFileSizesToMatch(inFolders: folderIDs)
     }
 
     /// One read of the catalog for matching moved files.
