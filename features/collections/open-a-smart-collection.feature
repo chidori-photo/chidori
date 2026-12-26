@@ -63,6 +63,11 @@ Feature: Opening a smart collection
       When I click it, or press Return in the list
       Then it opens
 
+    @ui
+    Scenario: One click
+      When I click a smart collection
+      Then chidori looks for its photos only once
+
   Rule: Opening takes no longer than it has to
 
     @services @ui
@@ -86,7 +91,7 @@ Feature: Opening a smart collection
       When I open it
       Then what was open stays, with my selection
       And a message names the smart collection and the reason
-      And it has a triangle in the sidebar until it can be opened
+      And it has a triangle in the sidebar until it can be opened, but not after that
       And all others can be opened
 
       Examples:
@@ -99,6 +104,12 @@ Feature: Opening a smart collection
     Scenario: The catalog can't be read
       When I open a smart collection, and the catalog can't be read
       Then a message says so, and I can try again
+
+    @ui
+    Scenario: The folder from before couldn't be read either
+      Given I opened a folder that couldn't be read, so I see no photos
+      When I open a smart collection, and that fails or I cancel it
+      Then that folder is selected in the folder tree again, and chidori tries to open it once more
 
     @ui
     Scenario: Another order for a smart collection whose keyword was deleted
@@ -157,7 +168,7 @@ Feature: Opening a smart collection
     Scenario: The filter
       Given the filter bar is shown
       When I open a smart collection
-      Then the bar is gone, and I can't choose a filter
+      Then the bar is gone, and I can't choose a filter, also not in the Keyword List or the menu of a keyword
       And the bar is there again in the next folder, without a filter
 
     @ui
