@@ -35,7 +35,20 @@ Added on 2026-12-25 with [#588](https://github.com/chidori-photo/chidori/issues/
 - **Checked right after each launch,** besides the check of each copy, because labels given to a damaged catalog are lost when a backup is restored. It runs in the background, without a copy, and [slows nothing down](../benchmarks/catalog-check.md).
 - **What the last check found is remembered with the number that macOS gave the file.** So the danger is shown as soon as the library is, and a restored backup, which is another file, isn't called damaged.
 - **A damaged catalog still opens** if SQLite can read it, because most of the library works and there may be no backup. One that SQLite can't read isn't opened: chidori finds that out with a temporary copy, so the catalog's files stay as they are. The window then helps with restoring.
-- **chidori never repairs, replaces or deletes the catalog.** The user restores a backup.
+- **chidori never repairs, replaces or deletes the catalog.** The user restores a backup, or starts anew as below.
+
+### A catalog that is gone
+
+Added on 2026-12-26 with [#684](https://github.com/chidori-photo/chidori/issues/684).
+
+- **chidori never makes a new catalog by itself where there was one.** Before it opens the catalog, it looks at the file without changing anything, because SQLite makes an empty file a new database and deletes the changes that were left next to it. If the file is missing or has no catalog in it, the window says so and helps with restoring.
+- **What tells that there was a catalog:** chidori remembers in its settings on the Mac that there was a library. A chosen backup folder, a backup that was made and copies to iCloud Drive that are on count too, because each of them needs a library, and versions before this one remembered nothing else. An empty file, or SQLite's files without the catalog, are enough on their own to ask instead of starting as new, because the settings can be lost too.
+- **An interrupted first launch leaves an empty file as well.** If chidori remembers no catalog, the window says only that the file is empty, not that labels are gone.
+- **A file that is there but can't be looked at is an error,** never a new catalog: it could be empty.
+- **It never looks at the backup folder for that.** The NAS may be away, and the launch doesn't wait for it. If the catalog, its folder and the settings are all gone, as on a new Mac, chidori starts as new, also if there are copies in iCloud Drive.
+- **Starting anew is one button in that window.** It makes a new catalog. An empty file, with what is next to it, is moved to a folder `Set aside <time>` beside the new catalog. If a catalog is there again by then, such as a restored backup, that one opens, or the window says that it is damaged.
+- **`just release` looks in the same way** before SQLite opens the catalog for the backup, and installs nothing if there is none in the file.
+- **Only a release does this.** A development build has no backups, and its catalog is often reset by deleting it.
 
 ### A second place: iCloud Drive
 

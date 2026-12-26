@@ -20,6 +20,10 @@ private let unusedSeed: Set = ["shuffle_seed"]
 /// What migration 11 adds. `aCatalogOfRelease0_1_14KeepsEverything` checks that all of it is empty.
 private let addedForTwins: Set = ["missing_since", "last_full_rescan_at"]
 
+/// What migration 13 adds. `aCatalogOfRelease0_1_16KeepsEverythingAndHasNoRatings` checks that
+/// every photo is unrated.
+private let addedForRatings: Set = ["rating"]
+
 /// Every row of the tables that hold the library, as text, and the highest ID
 /// that each table ever gave out. Columns that a migration changes are left out.
 private func contents(_ db: Database, without columns: Set<String> = []) throws -> [String] {
@@ -29,7 +33,7 @@ private func contents(_ db: Database, without columns: Set<String> = []) throws 
     return try tables.flatMap { table in
         // `rowid` is SQLite's own number for a row, and gives a fixed order.
         try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY rowid").map { row in
-            "\(table): \(row.filter { !columns.contains($0.0) && !addedForTwins.contains($0.0) })"
+            "\(table): \(row.filter { !columns.union(addedForTwins).union(addedForRatings).contains($0.0) })"
         }
     }
 }
@@ -615,19 +619,21 @@ private let contentOfRelease0_1_15 = """
     VALUES (1, 'Red', 'red', 1, '{"label": "red"}'), (2, 'Both', 'both', NULL, '{"collection": 1}');
     """
 
+/// Every column of every table, also those that `contents` leaves out. Only the rating isn't there.
+private func everything(_ db: Database) throws -> [String] {
+    let tables = try String.fetchAll(db, sql: """
+        SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'grdb_migrations' ORDER BY name
+        """)
+    return try tables.flatMap { table in
+        try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { row in
+            "\(table): \(row.filter { !addedForRatings.contains($0.0) })"
+        }
+    }
+}
+
 @Test func aCatalogOfRelease0_1_15KeepsEverythingAndSortsByDateModified() throws {
     let old = try OldCatalog(catalogNumber: 11, content: contentOfRelease0_1_15 + keywordsOfRelease0_1)
     defer { old.remove() }
-    // Migration 12 adds only an index, so every column of every table stays, also those that
-    // `contents` leaves out.
-    func everything(_ db: Database) throws -> [String] {
-        let tables = try String.fetchAll(db, sql: """
-            SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'grdb_migrations' ORDER BY name
-            """)
-        return try tables.flatMap { table in
-            try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { "\(table): \($0)" }
-        }
-    }
     let before = try old.read(everything)
 
     let catalog = try CatalogDatabase(path: old.path)
@@ -637,6 +643,26 @@ private let contentOfRelease0_1_15 = """
     #expect(try catalog.mediaItems(ids: [1, 2, 3, 4]).map(\.colorLabel) == [.red, nil, .yellow, .blue])
     #expect(try catalog.activeIndexJob()?.status == .interrupted)
     #expect(try catalog.mediaItemIDs(inFolder: 2, sortedBy: .dateModified) == [2, 3, 1])
+}
+
+/// Release 0.1.16 has catalog number 11 too. Migration 13 adds a column to the photos and makes an
+/// index again, and everything else stays.
+@Test func aCatalogOfRelease0_1_16KeepsEverythingAndHasNoRatings() throws {
+    let old = try OldCatalog(catalogNumber: 11, content: contentOfRelease0_1_15 + keywordsOfRelease0_1)
+    defer { old.remove() }
+    let before = try old.read(everything)
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(try catalog.read(everything) == before)
+    try catalog.read(expectNewestAndSound)
+    let items = try catalog.mediaItems(ids: [1, 2, 3, 4])
+    #expect(items.map(\.rating) == [.unrated, .unrated, .unrated, .unrated])
+    #expect(items.map(\.colorLabel) == [.red, nil, .yellow, .blue])
+    // The app can write to them, also to missing ones.
+    _ = try catalog.setMediaItemRatings([items[1], items[2]], rating: .rejected)
+    #expect(try catalog.mediaItems(ids: [1, 2, 3, 4]).map(\.rating) == [.unrated, .rejected, .rejected, .unrated])
+    #expect(try catalog.read(everything) == before)
+    try catalog.read(expectNewestAndSound)
 }
 
 /// Copies the catalog's files right before every commit, as a crash at that
@@ -679,8 +705,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 10)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    #expect(crash.copies.count == 11)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))

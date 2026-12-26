@@ -102,7 +102,7 @@ private func measureSearch(_ path: String, _ name: String) throws {
     }
 }
 
-/// Times undoing a keyword and a label for all photos.
+/// Times rating all photos, and undoing a keyword, a label and a rating for them.
 private func measureUndo(
     _ catalog: CatalogDatabase, keywordID: Int64, _ shown: [MediaItem], _ name: String
 ) throws {
@@ -118,6 +118,10 @@ private func measureUndo(
     let choices = [KeywordChoice.existing(keywordID)]
     try undo("adding a keyword") { .keywords(try catalog.addKeywords(choices, to: shown)) }
     try undo("a label") { .colorLabels(try catalog.setMediaItemColorLabels(shown, label: .red).change) }
+    try undo("a rating") { .ratings(try catalog.setMediaItemRatings(shown, rating: .rejected).change) }
+    try measure("Rate, \(name)", before: { _ = try catalog.setMediaItemRatings(shown, rating: .unrated) }) {
+        _ = try catalog.setMediaItemRatings(shown, rating: .stars(.three))
+    }
     _ = try catalog.addKeywords(choices, to: shown)
     try undo("removing a keyword") { .keywords(try catalog.removeKeyword(keywordID, from: shown)) }
 }

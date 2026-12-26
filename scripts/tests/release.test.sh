@@ -110,6 +110,12 @@ chmod +x "$work/bin/"*
 printf '#!/usr/bin/env bash\necho "${CATALOG_NUMBER:-7}"\n' > "$work/products/CatalogNumber"
 chmod +x "$work/products/CatalogNumber"
 export PATH="$work/bin:$PATH"
+# Some tools run scripts in a shell of their own, whose commands come before those in
+# PATH. The script would then find the real home folder.
+if [[ "$(bash -c 'id -un')" != /../account ]]; then
+  echo "This shell ignores the fakes. Run just test-scripts instead." >&2
+  exit 1
+fi
 
 # --- Repository -------------------------------------------------------------
 
@@ -357,6 +363,47 @@ land
 rm -rf "$CHIDORI_RELEASE_SUPPORT/Chidori"
 refuses "an installed app without a catalog" "there is no catalog at $catalog" 0.0.2
 check "an installed app without a catalog: nothing is checked or built" eval '! called "just "'
+
+# The file is there, but the labels aren't in it. SQLite must not open it: it
+# would delete the changes left next to an empty file. So `snapshot`, which opens
+# it, can't be used here.
+bytes() { (cd "$CHIDORI_RELEASE_SUPPORT/Chidori" && find . -type f -exec cksum {} \; | sort); }
+left_alone() {
+  [[ $status != 0 && "$output" == *"$1"*"Restore a backup from the NAS"* && "$(bytes)" == "$before" ]] &&
+    ! called "just " && is_installed 0.0.1 && [[ ! -e "$releases" ]] &&
+    ! git show-ref --quiet refs/tags/v0.0.2 && nothing_left
+}
+for problem in "is empty" "has only SQLite's header" "has no migration" "is damaged"; do
+  start 0.0.1
+  land
+  rm -f "$catalog"*
+  text="the catalog at $catalog is empty"
+  case $problem in
+    "is empty") : > "$catalog" ;;
+    "has only SQLite's header") sqlite3 "$catalog" "PRAGMA journal_mode = WAL" >/dev/null ;;
+    "has no migration") sqlite3 "$catalog" "CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY)" ;;
+    "is damaged") head -c 8192 /dev/zero | tr '\0' x > "$catalog"; text="the catalog at $catalog can't be read" ;;
+  esac
+  echo "left over" > "$catalog-wal"
+  before=$(bytes)
+  run 0.0.2
+  check "the catalog $problem" left_alone "$text"
+done
+
+# The Mac stopped before SQLite moved the first changes into the catalog's file.
+start 0.0.1
+land
+sqlite3 "$catalog" "PRAGMA wal_checkpoint(TRUNCATE)" >/dev/null
+mkdir "$work/stopped"
+rm -f "$catalog"*
+sqlite3 "$catalog" "
+  PRAGMA journal_mode = WAL;
+  CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY);
+  INSERT INTO grdb_migrations VALUES ('v10_newest');" ".shell cp \"$catalog\" \"$catalog-wal\" \"$work/stopped/\"" >/dev/null
+rm -f "$catalog"*
+cp "$work/stopped/"* "$(dirname "$catalog")/"
+run 0.0.2
+check "a catalog that is still in SQLite's write-ahead log" eval '[[ $status == 0 ]] && is_installed 0.0.2'
 
 # The app ignores $HOME, so a catalog there isn't the one to back up. If the
 # release takes it anyway, it ends at the check.

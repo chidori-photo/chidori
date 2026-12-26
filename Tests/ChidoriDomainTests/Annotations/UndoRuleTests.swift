@@ -5,7 +5,7 @@ import ChidoriDomain
 private func item(
     size: Int64 = 100, modifiedAt: Int64 = 1_000, label: Label? = nil, canGetKeywords: Bool = true
 ) -> UndoRule.Item {
-    .init(fileSize: size, modifiedAt: modifiedAt, colorLabel: label, canGetKeywords: canGetKeywords)
+    .init(fileSize: size, modifiedAt: modifiedAt, colorLabel: label, rating: .unrated, canGetKeywords: canGetKeywords)
 }
 
 private func labeled(_ id: Int64, before: Label? = nil, after: Label? = .red) -> ColorLabelChange.Photo {
@@ -19,7 +19,7 @@ private func photo(_ id: Int64, _ keywordIDs: Int64...) -> KeywordChange.Photo {
 /// A match that brought item 1 this.
 private func match(_ label: Label?, _ keywordIDs: Int64...) -> MatchHistory {
     var matches = MatchHistory()
-    matches.add(toItem: 1, label: label, keywordIDs: keywordIDs)
+    matches.add(toItem: 1, label: label, rating: .unrated, keywordIDs: keywordIDs)
     return matches
 }
 

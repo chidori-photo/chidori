@@ -9,14 +9,16 @@ public struct UndoRule: Sendable {
         public let fileSize: Int64
         public let modifiedAt: Int64
         public let colorLabel: Label?
-        /// `MediaItem.canGetKeywords`. It only matters for counting: undo can put a keyword
-        /// back on any item.
+        public let rating: Rating
+        /// `MediaItem.canGetKeywords`, which is the same for ratings. It only matters for
+        /// counting: undo can put a keyword or rating back on any item.
         public let canGetKeywords: Bool
 
-        public init(fileSize: Int64, modifiedAt: Int64, colorLabel: Label?, canGetKeywords: Bool) {
+        public init(fileSize: Int64, modifiedAt: Int64, colorLabel: Label?, rating: Rating, canGetKeywords: Bool) {
             self.fileSize = fileSize
             self.modifiedAt = modifiedAt
             self.colorLabel = colorLabel
+            self.rating = rating
             self.canGetKeywords = canGetKeywords
         }
     }
@@ -43,7 +45,7 @@ public struct UndoRule: Sendable {
         public fileprivate(set) var restored: [Photo] = []
         /// By item ID. A photo that gets only some of its keywords back is in both.
         public fileprivate(set) var leftOut: [Int64: Reason] = [:]
-        /// How many of those can't get keywords. One whose item is gone isn't among them,
+        /// How many of those can't get keywords or ratings. One whose item is gone isn't among them,
         /// because nobody knows what it was.
         public fileprivate(set) var leftOutOtherCount = 0
     }
@@ -59,10 +61,22 @@ public struct UndoRule: Sendable {
 
     /// Each restored photo is the undo as a change of its own: it gets the label `after`.
     public func undo(_ change: ColorLabelChange) -> Answer<ColorLabelChange.Photo> {
+        undo(change, now: \.colorLabel, isFromMatch: matches.broughtLabel)
+    }
+
+    /// The same for ratings.
+    public func undo(_ change: RatingChange) -> Answer<RatingChange.Photo> {
+        undo(change, now: \.rating, isFromMatch: matches.broughtRating)
+    }
+
+    /// `now` is the path to a property. Swift lets it be called like a function of the item.
+    private func undo<Value>(
+        _ change: ValueChange<Value>, now: (Item) -> Value, isFromMatch: (_ itemID: Int64, _ matchCount: Int) -> Bool
+    ) -> Answer<ValueChange<Value>.Photo> {
         answer(for: change.photos) { photo, item in
             Self.decide(
-                now: item.colorLabel, before: photo.before, after: photo.after,
-                isFromMatch: matches.broughtLabel(toItem: photo.itemID, after: change.matchCount),
+                now: now(item), before: photo.before, after: photo.after,
+                isFromMatch: isFromMatch(photo.itemID, change.matchCount),
                 restored: .init(
                     itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt,
                     before: photo.after, after: photo.before
@@ -120,7 +134,7 @@ public struct UndoRule: Sendable {
         return answer
     }
 
-    /// For anything of which a photo has only one, such as its label.
+    /// For anything of which a photo has only one, such as its label or rating.
     private static func decide<Value: Equatable, Photo>(
         now: Value, before: Value, after: Value, isFromMatch: Bool, restored: Photo
     ) -> (restored: Photo?, reason: Reason?) {
