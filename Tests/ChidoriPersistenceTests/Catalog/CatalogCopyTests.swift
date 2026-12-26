@@ -174,6 +174,11 @@ func theCopyShowsOneMomentWhileTheCatalogIsWrittenTo() async throws {
 @Test func aRestoredCatalogIsAnotherFileInTheSamePlace() throws {
     let folder = try CatalogFolder()
     let before = try #require(folder.catalog.catalogFileID)
+    // Another size and date, but the same file.
+    try folder.catalog.dbQueue.writeWithoutTransaction { db in
+        try db.execute(sql: "CREATE TABLE more AS SELECT zeroblob(1000000) AS bytes")
+        try db.checkpoint(.truncate)
+    }
     #expect(try CatalogDatabase(path: folder.catalogURL.path).catalogFileID == before)
     _ = try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path)
     try folder.catalog.dbQueue.close()
