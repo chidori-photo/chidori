@@ -471,7 +471,7 @@ func settingsOpenedBeforeTheCatalogFillInOnceItIsReady() async throws {
     let model = AppModel(
         openEnvironment: {
             opening.blockUntilOpen()
-            return try open()
+            return try open {}
         },
         scheduledRescansEnabled: false
     )
@@ -682,7 +682,7 @@ extension WindowTests {
         }
         // Without the daily backup, which would come in between.
         let model = AppModel(
-            openEnvironment: backups.model.openEnvironment, scheduledRescansEnabled: false,
+            openEnvironment: { [open = backups.model.openEnvironment] in try open {} }, scheduledRescansEnabled: false,
             catalogBackupLaunchDelay: .seconds(86_400)
         )
         let announcements = RecordedAnnouncements()

@@ -12,9 +12,10 @@ extension AppModel {
         }
         hasStarted = true
         let opener = openEnvironment
+        Task { await pauseBeforeOpeningText() }
         do {
             let environment = try await Task.detached(priority: .userInitiated) {
-                try opener()
+                try opener {}
             }.value
             hadBackupPlaceAtLaunch = await environment.catalogBackups?.status().hasPlace ?? false
             // The thumbnail service starts with the limit that was saved when it

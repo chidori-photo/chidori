@@ -52,9 +52,12 @@ private func withoutLogFiles(_ paths: some Sequence<String>) -> Set<String> {
 /// Records a migration that no version of chidori has, as a newer one would.
 /// The app tests don't link GRDB, so this uses the SQLite C library directly.
 private func addUnknownMigration(toCatalogAt url: URL) {
+    execute("INSERT INTO grdb_migrations (identifier) VALUES ('v999_from_a_newer_version')", inCatalogAt: url)
+}
+
+private func execute(_ sql: String, inCatalogAt url: URL) {
     var connection: OpaquePointer?
     #expect(sqlite3_open(url.path, &connection) == SQLITE_OK)
-    let sql = "INSERT INTO grdb_migrations (identifier) VALUES ('v999_from_a_newer_version')"
     #expect(sqlite3_exec(connection, sql, nil, nil, nil) == SQLITE_OK)
     #expect(sqlite3_close(connection) == SQLITE_OK)
 }
@@ -181,6 +184,28 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
         makeFileManager: { TemporaryLibraryFileManager(library: library) })
     await model.start()
     #expect(await model.environment?.shuffle.sessions.seed == ShuffleSeed(rawValue: 3))
+}
+
+/// As the app itself opens it. `OpeningTextTests` has what the window makes of it.
+@MainActor
+@Test func theAppIsToldThatItsCatalogIsUpgraded() throws {
+    // As above.
+    try #require(AppBuild.current == .development)
+    let library = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let model = AppModel(makeFileManager: { TemporaryLibraryFileManager(library: library) })
+    let upgrades = OpenCounter()
+    _ = try model.openEnvironment { upgrades.increment() }
+    #expect(upgrades.value == 0, "a new catalog")
+    let url = try AppCatalogLocation.defaultDatabaseURL(
+        build: .development, fileManager: TemporaryLibraryFileManager(library: library))
+    // As before migration 12.
+    execute("""
+        DROP INDEX idx_media_items_folder_modified_at;
+        DELETE FROM grdb_migrations WHERE identifier = 'v12_sort_by_date_modified';
+        """, inCatalogAt: url)
+    _ = try model.openEnvironment { upgrades.increment() }
+    #expect(upgrades.value == 1)
 }
 
 @Test func onlyADevelopmentBuildSaysSoInItsWindowTitle() {

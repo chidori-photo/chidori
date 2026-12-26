@@ -174,7 +174,8 @@ struct AppEnvironment: Sendable {
         mediaItemActionPerformer: any MediaItemActionPerforming = SystemMediaItemActionPerformer(),
         backsUpCatalog: Bool = false,
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
         let directory = databaseURL.deletingLastPathComponent()
         do {
@@ -335,7 +336,8 @@ struct AppEnvironment: Sendable {
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
         shuffleSettingsStore: ShuffleSettingsStore,
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
-        fileManager: FileManager
+        fileManager: FileManager,
+        willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
         try open(
             databaseURL: AppCatalogLocation.defaultDatabaseURL(build: build, fileManager: fileManager),

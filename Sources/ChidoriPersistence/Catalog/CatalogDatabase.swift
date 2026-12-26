@@ -29,9 +29,13 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// Use `":memory:"` for an ephemeral test catalog. Opening an existing
     /// file again is idempotent because GRDB records applied migrations.
     ///
+    /// - Parameter willUpgrade: Called before the migrations of a catalog from an older
+    ///   version, which can take seconds. Not for a new catalog.
     /// - Throws: `CatalogError.unknownMigrations` if the catalog has
     ///   migrations this build doesn't know. Its files are then unchanged.
-    public init(path: String, clock: any CatalogClock = SystemCatalogClock()) throws {
+    public init(
+        path: String, clock: any CatalogClock = SystemCatalogClock(), willUpgrade: () -> Void = {}
+    ) throws {
         self.clock = clock
         try Self.refuseUnknownMigrations(inCatalogAt: path)
         var configuration = Configuration()

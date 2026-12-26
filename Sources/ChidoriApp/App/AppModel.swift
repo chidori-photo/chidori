@@ -21,9 +21,13 @@ public final class AppModel {
         case failed(AppStartupError)
     }
 
-    typealias Opener = @Sendable () throws -> AppEnvironment
+    /// Opens the catalog. If that one has to be upgraded, it calls the function it is given
+    /// right before.
+    typealias Opener = @Sendable (_ willUpgradeCatalog: @escaping @Sendable () -> Void) throws -> AppEnvironment
 
     var phase: Phase = .opening
+    /// What the window says while chidori opens, or nil in the first second.
+    var openingText: OpeningText?
     var libraryState: LibraryState = .loading
     var isAddingRootFolder = false
     var rootFolderError: RootFolderActionError?
@@ -390,7 +394,10 @@ public final class AppModel {
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
     // and @MainActor still serializes every mutation on the main actor.
-    let openEnvironment: Opener
+    /// A variable, so that a test can say that the catalog is being upgraded.
+    @ObservationIgnored var openEnvironment: Opener
+    /// Waits for a second. A start that is faster says nothing.
+    let pauseBeforeOpeningText: @Sendable () async -> Void
     let folderPicker: any FolderPicker
     let pollInterval: Duration
     /// How long the folder list may lag behind the progress counts while a job
@@ -568,7 +575,10 @@ public final class AppModel {
     /// this Mac share one `UserDefaults.standard`, so a test that saved a
     /// setting there would change the outcome of others.
     init(
-        openEnvironment: Opener? = nil,
+        openEnvironment: (@Sendable () throws -> AppEnvironment)? = nil,
+        pauseBeforeOpeningText: @escaping @Sendable () async -> Void = {
+            try? await Task.sleep(for: .seconds(1))
+        },
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
         pollInterval: Duration = .milliseconds(400),
         folderListInterval: Duration = .seconds(5),
@@ -595,13 +605,19 @@ public final class AppModel {
         catalogBackupCheckInterval: Duration = .seconds(5 * 60),
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }
     ) {
-        self.openEnvironment = openEnvironment ?? {
-            try AppEnvironment.openDefault(
-                thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
-                shuffleSettingsStore: shuffleSettingsStore,
-                catalogBackupSettings: catalogBackupSettings,
-                fileManager: makeFileManager()
-            )
+        self.pauseBeforeOpeningText = pauseBeforeOpeningText
+        if let openEnvironment {
+            self.openEnvironment = { _ in try openEnvironment() }
+        } else {
+            self.openEnvironment = { willUpgradeCatalog in
+                try AppEnvironment.openDefault(
+                    thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
+                    shuffleSettingsStore: shuffleSettingsStore,
+                    catalogBackupSettings: catalogBackupSettings,
+                    fileManager: makeFileManager(),
+                    willUpgradeCatalog: willUpgradeCatalog
+                )
+            }
         }
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
