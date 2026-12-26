@@ -281,6 +281,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var givenUpItems: Set<Int64> = []
     /// What ended the last action before it was done.
     private var lastEnding: Ending?
+    /// Whether the last action ended by itself, also if a file couldn't be looked up.
+    private var isOver = false
     /// The action that runs, for ending it.
     private var runningAction: Task<Void, any Error>?
     /// How many times the running action calls back before it is interrupted.
@@ -850,8 +852,9 @@ private final class RandomLibrary: @unchecked Sendable {
                       fileChanges[place] == changesAtCheckStart[place], !unknownPaths.contains(place),
                       let photo = version(of: twin)?.content else { continue }
                 twinsOfMissingPhotos += 1
-                if photo != file.content {
-                    problem = "nobody looks for item \(item.id) anymore, but photo \(file.content) at \(place) wasn't noticed"
+                if photo != file.content, file.content == version(of: item)?.content {
+                    problem = "nobody looks for item \(item.id) anymore, but its photo \(file.content) is at \(place), "
+                        + "where item \(twin.id) is photo \(photo)"
                 }
             }
         }
@@ -1592,7 +1595,7 @@ private final class RandomLibrary: @unchecked Sendable {
         let isDone = await goOnWithCheck(interrupted: interrupted, atListing: listing)
         if isDone, changes == replacements + twinChanges { expectInPlace(Set(marked.map(\.id)), stepBefore: stepBefore) }
         try expectFollowed(stepBefore: stepBefore)
-        guard isDone, let finished = check else { return }
+        guard isOver, let finished = check else { return }
         guard finished.looksForChanges else {
             check = nil
             return
@@ -1602,7 +1605,8 @@ private final class RandomLibrary: @unchecked Sendable {
         steps.append("read what is left")
         check = ScheduledRescan(readingWhatIsLeftAfter: finished, hashingLimit: limit)
         look()
-        if await goOnWithCheck(interrupted: interrupted) { check = nil }
+        _ = await goOnWithCheck(interrupted: interrupted)
+        if isOver { check = nil }
     }
 
     /// Starts a check of all folders, or goes on with the one that hasn't finished, as chidori does
@@ -1631,9 +1635,10 @@ private final class RandomLibrary: @unchecked Sendable {
             try await library.indexer.rescanScheduledFolders(&check)
         }
         guard let last = check else { return isDone }
+        if isOver, last.looksForChanges { checkStart = nil }
         switch lastEnding {
         case nil:
-            if last.looksForChanges { checkStart = nil }
+            break
         case .stop:
             // It made way. The next step goes on with the same one.
             checksGoneOn["making way", default: 0] += 1
@@ -1765,7 +1770,7 @@ private final class RandomLibrary: @unchecked Sendable {
             }
         }
         var isDone = unknownPath == nil
-        lastEnding = nil
+        (lastEnding, isOver) = (nil, true)
         // The first listing waits for the lock, so it finds the action.
         let task = lock.withLock {
             let task = Task { try await action() }
@@ -1776,7 +1781,7 @@ private final class RandomLibrary: @unchecked Sendable {
             try await task.value
         } catch {
             isDone = false
-            lastEnding = ending
+            (lastEnding, isOver) = (ending, false)
             if !interrupted { steps.append("  ended with \(error)") }
         }
         library.nas.setAfterListing(nil)

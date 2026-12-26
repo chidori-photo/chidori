@@ -259,6 +259,51 @@ func aCheckThatEndsEarlyOnceMoreStillReadsTheTwinOfAMissingPhoto(becauseOfAnOuta
     #expect(try twins.presentLabels("b") == [.red])
 }
 
+/// A file that turns out to be another photo is read twice. Between the two, the check made way,
+/// and took the twin for done.
+@Test func aCheckThatMakesWayWhileItReadsATwinReadsItAgain() async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    let library = twins.library
+    twins.rearrange("ab")
+    _ = try await library.rescan("Library/a", policy: .folderOpen)
+    library.nas.setBeforeHash { [reads = twins.reads] path in
+        reads.add(path)
+        if reads.paths.count == 2 { throw CancellationError() }
+    }
+    var check = ScheduledRescan()
+    await #expect(throws: CancellationError.self) { try await library.indexer.rescanScheduledFolders(&check) }
+    #expect(twins.reads.paths == [twins.path("b"), twins.path("b")])
+    library.nas.setBeforeHash(nil)
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try twins.presentLabels("b") == [.red])
+}
+
+/// The check had read the twin in `b`, because the blue photo of `c` was missing. During the
+/// outage, the red photo of `a` took its place.
+@Test func aCheckThatGoesOnAfterAnOutageReadsATwinAgainForAnotherMissingPhoto() async throws {
+    let twins = try await TwinLibrary("abc", labels: ["a": .red, "c": .blue])
+    let library = twins.library
+    library.nas.remove(twins.path("c"))
+    _ = try await library.rescan("Library/c", policy: .folderOpen)
+    let start = library.clock.nowMilliseconds()
+    library.clock.advance(by: 1)
+    try library.catalog.database.write { db in
+        try db.execute(sql: "UPDATE folders SET last_checked_at = last_checked_at - 1 WHERE display_name = 'b'")
+    }
+    library.nas.setAfterListing { [nas = library.nas] in if $0 != "Library/b" { nas.setConnected(false) } }
+    twins.recordReads()
+    var check = ScheduledRescan(goingOnSince: start)
+    await #expect(throws: IndexingError.self) { try await library.indexer.rescanScheduledFolders(&check) }
+    #expect(twins.reads.paths == [twins.path("b")])
+    library.nas.setAfterListing(nil)
+    library.nas.setConnected(true)
+    twins.rearrange("ab")
+    _ = try await library.rescan("Library/a", policy: .folderOpen)
+    check = ScheduledRescan(goingOnSince: start, with: check)
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try twins.presentLabels("b") == [.red])
+}
+
 /// Why a check can't read a twin with its folder.
 private enum TwinHindrance: CaseIterable {
     case folderCannotBeListed, anotherFileCannotBeLookedUp
@@ -288,6 +333,24 @@ private func aCheckThatCouldNotReadATwinIsNotComplete(_ hindrance: TwinHindrance
     check = ScheduledRescan()
     try await library.indexer.rescanScheduledFolders(&check)
     #expect(try twins.presentLabels("b") == [.red])
+}
+
+/// Otherwise it would list such a folder again after each folder that I open.
+@Test func aCheckThatGoesOnDoesNotListTheFolderOfATwinAgainThatItCouldNotRead() async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    let library = twins.library
+    twins.rearrange("ab")
+    _ = try await library.rescan("Library/a", policy: .folderOpen)
+    library.nas.failListing(of: "Library/b", .permissionDenied)
+    library.nas.addFile("Library/n/new.jpg", size: 300)
+    library.nas.setBeforeHash { if $0 == "Library/n/new.jpg" { throw CancellationError() } }
+    let listed = library.nas.listings.count
+    var check = ScheduledRescan()
+    await #expect(throws: CancellationError.self) { try await library.indexer.rescanScheduledFolders(&check) }
+    library.nas.setBeforeHash(nil)
+    try await library.indexer.rescanScheduledFolders(&check)
+    let folders = library.nas.listings.dropFirst(listed)
+    #expect(folders.count { $0 == "Library/n" } == 2 && folders.count { $0 == "Library/b" } == 1)
 }
 
 /// What happened to a twin that a check wanted to read.

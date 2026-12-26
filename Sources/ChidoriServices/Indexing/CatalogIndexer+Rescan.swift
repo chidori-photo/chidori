@@ -219,17 +219,18 @@ extension CatalogIndexer {
         var toCheck = known.filter { !rescan.isDone(with: $0, at: now) }
         // It goes on with the folders also if this uses up its limit.
         _ = try await fingerprintAnnotatedItems(in: toCheck, connection: connection, run: run, rescan: &rescan)
-        let isFirstPart = rescan.twins == nil
         try await findTwins(in: toCheck, missingIn: folders.map(\.id), run: run, rescan: &rescan)
-        if isFirstPart, toCheck.count < known.count {
-            // Before quitting, the check may have looked at the folder of a twin that it didn't
-            // know it had to read, because its photo went missing only afterwards.
+        if toCheck.count < known.count {
+            // The check may have looked at the folder of a twin before it knew that it had to read
+            // it, because its photo went missing only afterwards. Each part looks for them, because
+            // the one before may have ended before it got there.
             var twinFolderIDs: Set<Int64> = []
             for batch in batches(of: rescan.twins?.toRead.sorted() ?? [], size: batchSize) {
                 try await giveWay(run)
                 twinFolderIDs.formUnion(try store.mediaItems(ids: batch).map(\.folderID))
             }
             twinFolderIDs.subtract(toCheck.map(\.id))
+            twinFolderIDs.subtract(rescan.checkedFolderIDs)
             toCheck += known.filter { twinFolderIDs.contains($0.id) }
         }
         let returned = try await findAgain(missing, connection: connection, run: run, rescan: &rescan)
@@ -415,7 +416,7 @@ extension CatalogIndexer {
         var updatedKeys: Set<String> = []
         /// Items that became missing in this scan.
         var newlyMissingIDs: Set<Int64> = []
-        /// Whether the hashing limit kept a twin from being read again.
+        /// Whether a twin is left that has to be read again, for example because of the hashing limit.
         var hasUnreadTwins = false
     }
 
@@ -519,13 +520,18 @@ extension CatalogIndexer {
         var updatedKeys: Set<String> = []
         var drafts: [MediaItemDraft] = []
         drafts.reserveCapacity(min(batchSize, 1024))
-        var hasUnreadTwins = false
+        // Twins that are done once `drafts` are saved. If the check ends before that, the next
+        // part has to read them again.
+        var readTwinIDs: [Int64] = []
         func saveDrafts() throws {
             let batch = drafts
+            let twinIDs = readTwinIDs
             drafts.removeAll(keepingCapacity: true)
+            readTwinIDs = []
             if !batch.isEmpty {
                 try currentWriter(for: run).upsertMediaItems(batch)
             }
+            twinIDs.forEach { rescan.recordRead(ofTwin: $0) }
         }
         do {
             for disk in comparison.listedFiles {
@@ -551,7 +557,6 @@ extension CatalogIndexer {
                     if readsFingerprint { rescan.countRead() }
                 } else if twinID != nil {
                     readsFingerprint = rescan.takeHashAttempt()
-                    hasUnreadTwins = hasUnreadTwins || !readsFingerprint
                 } else {
                     // Of the files that didn't change, only labeled photos. The others are read
                     // afterwards (`fingerprintWhatIsLeft`), so that they don't hold up the check.
@@ -571,9 +576,6 @@ extension CatalogIndexer {
                 if readsFingerprint, reading.fingerprint == nil {
                     rescan.recordHashFailure(of: disk.path, size: disk.fileSize, modifiedAt: disk.modifiedAt)
                 }
-                if let twinID, readsFingerprint {
-                    rescan.recordRead(ofTwin: twinID)
-                }
                 if isUnchanged, reading.media == nil, let known,
                    KnownFile(known).isOtherPhoto(than: reading.fingerprint) {
                     // Its item needs its details. They have to be of the same file, so the
@@ -585,7 +587,16 @@ extension CatalogIndexer {
                         rescan: &rescan
                     )
                 }
+                let doneTwinID: Int64? = if let twinID {
+                    readsFingerprint ? twinID : nil
+                } else if isHashing, let present = comparison.presentItem(named: disk), !disk.isFile(of: present) {
+                    // Another file is there, which is read because it is new.
+                    present.id
+                } else {
+                    nil
+                }
                 if reading.fingerprint == nil, isInDoubt {
+                    if let doneTwinID { readTwinIDs.append(doneTwinID) }
                     continue
                 }
                 let owner = comparison.item(for: disk, fingerprint: reading.fingerprint)
@@ -601,6 +612,7 @@ extension CatalogIndexer {
                 if isUpdated || hasNewDetails {
                     drafts.append(try draft(for: disk, as: reading, owner: owner, in: folder))
                 }
+                if let doneTwinID { readTwinIDs.append(doneTwinID) }
                 if owner == nil {
                     addedKeys.insert(key)
                 } else if isUpdated {
@@ -634,7 +646,9 @@ extension CatalogIndexer {
             addedKeys: addedKeys,
             updatedKeys: updatedKeys,
             newlyMissingIDs: newlyMissingIDs,
-            hasUnreadTwins: hasUnreadTwins
+            hasUnreadTwins: comparison.items.contains {
+                !$0.isMissing && !newlyMissingIDs.contains($0.id) && rescan.twins?.toRead.contains($0.id) == true
+            }
         )
     }
 }

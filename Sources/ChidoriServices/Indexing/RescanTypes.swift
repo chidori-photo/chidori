@@ -70,8 +70,6 @@ public struct ScheduledRescan: Sendable {
     }
 
     var twins: Twins?
-    /// The twins it has read again, also in vain. One that continues this one reads the others.
-    private var readTwinIDs: Set<Int64> = []
 
     /// Whether it had to leave out a file because its limit was used up.
     public private(set) var hasReachedLimit = false
@@ -95,7 +93,8 @@ public struct ScheduledRescan: Sendable {
     ///
     /// If `start` isn't nil, it goes on with a check that began then: it leaves out the folders
     /// that were checked since. `previous` is what is still known about that one. What it
-    /// couldn't hash isn't tried again.
+    /// couldn't hash isn't tried again. But it looks for twins again: a photo that went missing
+    /// since can be in the place of one that was read before.
     public init(
         goingOnSince start: Int64? = nil,
         with previous: ScheduledRescan? = nil,
@@ -105,7 +104,6 @@ public struct ScheduledRescan: Sendable {
         self.hashingLimit = hashingLimit
         goingOnSince = start
         failedFiles = previous?.failedFiles ?? []
-        readTwinIDs = previous?.readTwinIDs ?? []
     }
 
     /// One that only reads what `previous` and those before it left. It matches once, at its end.
@@ -120,7 +118,6 @@ public struct ScheduledRescan: Sendable {
         self.hashingLimit = hashingLimit
         goingOnSince = nil
         failedFiles = previous?.failedFiles ?? []
-        readTwinIDs = previous?.readTwinIDs ?? []
         if let twins = previous?.twins, !twins.toRead.isEmpty { self.twins = twins }
         hasMatchedLeftovers = true
     }
@@ -175,15 +172,9 @@ public struct ScheduledRescan: Sendable {
         FailedFile(pathKey: path.canonicalKey, size: size, modifiedSecond: KnownFile.second(of: modifiedAt))
     }
 
-    mutating func startReadingTwins(_ twins: Twins) {
-        self.twins = twins
-        self.twins?.toRead.subtract(readTwinIDs)
-    }
-
     /// Remembers that a twin was read again, or can't be read.
     mutating func recordRead(ofTwin itemID: Int64) {
         twins?.toRead.remove(itemID)
-        readTwinIDs.insert(itemID)
     }
 
     /// Returns the changes that weren't shown yet, and forgets them.

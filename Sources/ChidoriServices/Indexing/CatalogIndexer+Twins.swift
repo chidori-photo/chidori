@@ -37,9 +37,7 @@ extension CatalogIndexer {
             try await giveWay(run)
             toRead.formUnion(try store.presentTwinIDs(ofMissingItems: batch, limit: .max))
         }
-        rescan.startReadingTwins(
-            ScheduledRescan.Twins(folderIDs: folderIDs, toRead: toRead, followedIDs: Set(missing))
-        )
+        rescan.twins = ScheduledRescan.Twins(folderIDs: folderIDs, toRead: toRead, followedIDs: Set(missing))
     }
 
     /// Returns the photos with a label or keywords that went missing during this check, and
@@ -57,6 +55,13 @@ extension CatalogIndexer {
     func isComplete(_ rescan: ScheduledRescan, run: RunToken) async throws -> Bool {
         guard !rescan.hasReachedLimit, !rescan.hasLeftOutTwins else {
             return false
+        }
+        // For example those in a folder that couldn't be listed. Some are gone by now.
+        for batch in batches(of: rescan.twins?.toRead.sorted() ?? [], size: batchSize) {
+            try await giveWay(run)
+            if try store.mediaItems(ids: batch).contains(where: { !$0.isMissing }) {
+                return false
+            }
         }
         // Matching can still notice that a photo has left.
         return try await itemsToFollow(rescan, run: run).isEmpty
