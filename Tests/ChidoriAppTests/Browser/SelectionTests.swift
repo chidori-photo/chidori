@@ -10,8 +10,10 @@ import ChidoriServices
 /// The whole app with this many photos. Their IDs start at 10,001, so the first
 /// photo of the grid is number 1.
 @MainActor
-private func openApp(photos: Int = 200, size: NSSize = NSSize(width: 1_440, height: 850)) async throws -> HostedApp {
-    let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
+private func openApp(
+    photos: Int = 200, size: NSSize = NSSize(width: 1_440, height: 850), scrollBars: NSScroller.Style? = nil
+) async throws -> HostedApp {
+    let app = await HostedApp(PreviewFixtures.makeModel(), size: size, scrollBars: scrollBars)
     try await app.showPhotos(photos)
     return app
 }
@@ -353,8 +355,9 @@ extension WindowTests {
         #expect(field.currentEditor()?.string == "", "the key is for the menu, not for the text")
     }
 
-    @Test func selectingAllDoesNotLoadOrScroll() async throws {
-        let app = try await openApp(photos: 10_000)
+    @Test(arguments: PreferredScrollBars.all)
+    func selectingAllDoesNotLoadOrScroll(scrollBars: NSScroller.Style) async throws {
+        let app = try await openApp(photos: 10_000, scrollBars: scrollBars)
         defer { app.close() }
         // Only the first ones are loaded.
         let contents = try #require(app.model.folderContents)

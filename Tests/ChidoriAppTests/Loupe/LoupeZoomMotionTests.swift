@@ -25,10 +25,13 @@ private final class ZoomingApp {
     ) async throws {
         loader = NumberedPhotoLoader(photoSize: photoSize)
         gate.map(loader.block)
-        app = await HostedApp(try makeLoupeModel(loader), size: NSSize(width: 760, height: 600))
+        // The photo has the same area whether the filmstrip has a permanent scroll bar or not.
+        let height = 600 + HostedApp.spaceForScrollBar(scrollBars)
+        app = await HostedApp(
+            try makeLoupeModel(loader), size: NSSize(width: 760, height: height), scrollBars: scrollBars)
         Motion.isReduced = { reducesMotion }
         do {
-            try await open(isGated: gate != nil, scrollBars: scrollBars)
+            try await open(isGated: gate != nil)
         } catch {
             // Nobody else can, because the test never gets this object.
             close()
@@ -36,7 +39,7 @@ private final class ZoomingApp {
         }
     }
 
-    private func open(isGated: Bool, scrollBars: NSScroller.Style) async throws {
+    private func open(isGated: Bool) async throws {
         app.window.isInFront = true
         try await app.showNumberedPhotos(20, size: loader.photoSize)
         for number in 1...3 {
@@ -49,7 +52,6 @@ private final class ZoomingApp {
         if !isGated {
             await waitUntil { self.app.sharpNumber == 1 }
         }
-        scrollView.scrollerStyle = scrollBars
         await app.settle()
         layer.speed = 0
         now = 0
@@ -551,9 +553,9 @@ extension WindowTests {
 
     /// The whole photo has a whole number of pixels, unlike the place that was worked out
     /// before it was there.
-    @Test(arguments: [portrait, panorama])
-    func theWholePhotoArrivesWhileItShrinksWithoutAJump(size: PixelSize) async throws {
-        let zooming = try await ZoomingApp(photoSize: size)
+    @Test(arguments: [portrait, panorama], PreferredScrollBars.all)
+    func theWholePhotoArrivesWhileItShrinksWithoutAJump(size: PixelSize, scrollBars: NSScroller.Style) async throws {
+        let zooming = try await ZoomingApp(photoSize: size, scrollBars: scrollBars)
         defer { zooming.close() }
         let app = zooming.app
         try await zooming.zoomWithKey()

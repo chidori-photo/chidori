@@ -11,9 +11,10 @@ private let windowSize = NSSize(width: 1_200, height: 850)
 
 @MainActor
 private func openApp(
-    _ loader: NumberedPhotoLoader = NumberedPhotoLoader(), photos: Int = 200, size: NSSize = windowSize
+    _ loader: NumberedPhotoLoader = NumberedPhotoLoader(), photos: Int = 200, size: NSSize = windowSize,
+    scrollBars: NSScroller.Style? = nil
 ) async throws -> HostedApp {
-    let app = await HostedApp(try makeLoupeModel(loader), size: size)
+    let app = await HostedApp(try makeLoupeModel(loader), size: size, scrollBars: scrollBars)
     try await app.showNumberedPhotos(photos)
     return app
 }
@@ -490,9 +491,12 @@ extension WindowTests {
         await waitUntil { photo.frame.size == enlarged }
     }
 
-    @Test func zoomingKeepsWhatIClickedUnderThePointer() async throws {
-        // Low enough that the zoomed photo is higher than its area and can be dragged.
-        let app = try await openApp(size: NSSize(width: 760, height: 600))
+    @Test(arguments: PreferredScrollBars.all)
+    func zoomingKeepsWhatIClickedUnderThePointer(scrollBars: NSScroller.Style) async throws {
+        // Low enough that the zoomed photo is higher than its area and can be dragged. The area
+        // is the same for either, or the click could leave less than 30 points to the photo's edge.
+        let height = 600 + HostedApp.spaceForScrollBar(scrollBars)
+        let app = try await openApp(size: NSSize(width: 760, height: height), scrollBars: scrollBars)
         defer { app.close() }
         try await app.openLoupe(at: 1)
         await waitUntil { app.sharpNumber == 1 }

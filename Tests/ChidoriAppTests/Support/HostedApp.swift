@@ -49,9 +49,16 @@ final class HostedApp {
     /// permanent scroll bar. GitHub's Mac always shows scroll bars, and in the same window
     /// fewer columns can fit there. For tests that count columns or points.
     static func size(width: Double, height: Double) -> NSSize {
-        let bar = NSScroller.preferredScrollerStyle == .legacy
+        NSSize(width: width + spaceForScrollBar(), height: height)
+    }
+
+    /// What a permanent scroll bar takes. The filmstrip is so much higher with one, and leaves
+    /// so much less to the photos above it.
+    ///
+    /// - Parameter scrollBars: Nil for those that this Mac shows.
+    static func spaceForScrollBar(_ scrollBars: NSScroller.Style? = nil) -> Double {
+        (scrollBars ?? NSScroller.preferredScrollerStyle) == .legacy
             ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        return NSSize(width: width + bar, height: height)
     }
 
     let model: AppModel
