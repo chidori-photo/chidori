@@ -1000,6 +1000,24 @@ extension ThumbnailGridView {
             return max(1, layout.layoutAttributesForElements(in: row).count)
         }
 
+        /// Scrolls the grid by what the bars leave of it, less one row, so that a row that was cut
+        /// off is whole then. Does nothing in the filmstrip.
+        ///
+        /// At once and not in an animation, which a held key would start again and again. For
+        /// AppKit it is the user's scrolling like any other: that notes the place and counts the
+        /// new photos above.
+        func scrollByPage(down: Bool) {
+            guard let scrollView, let grid = collectionView?.collectionViewLayout as? ThumbnailGridLayout else {
+                return
+            }
+            let height = Self.uncoveredRect(of: scrollView).height
+            // Where less than two rows have room, it goes on by one, but never past a photo.
+            let page = max(height - grid.rowHeight, min(height, grid.rowHeight))
+            let clip = scrollView.contentView
+            clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: down ? page : -page)).origin)
+            scrollView.reflectScrolledClipView(clip)
+        }
+
         /// Selects the whole view. Without an active photo, the first one that the
         /// user sees becomes it.
         func selectAll() {

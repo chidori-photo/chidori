@@ -18,9 +18,11 @@ extension AppModel {
         }
     }
 
+    /// The same with the last item and the end of the grid.
     func selectLastItem() {
         if let last = openContents?.snapshot.itemIDs.last {
             selectItem(last)
+            showEnd()
         }
     }
 
