@@ -41,7 +41,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var nextOrderReadFails = false
     private var folderListReadsFail = false
     private var dueReads: [Bool] = []
-    private var unhashedReads = 0
     private var labelReads: [Bool] = []
     private var labelGate: ReadGate?
 
@@ -53,9 +52,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
 
     /// Whether each read that decides if a check is due ran on the main thread.
     var dueReadsOnMainThread: [Bool] { lock.withLock { dueReads } }
-
-    /// How often the catalog was asked for folders with new photos.
-    var newPhotoReads: Int { lock.withLock { unhashedReads } }
 
     /// Whether each read of the labels of many photos ran on the main thread.
     var labelReadsOnMainThread: [Bool] { lock.withLock { labelReads } }
@@ -210,7 +206,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
         lock.withLock {
             dueReads.append(Thread.isMainThread)
-            unhashedReads += 1
         }
         return try base.folderIDsWithUnhashedItems(checkedAfter: start, upTo: end)
     }

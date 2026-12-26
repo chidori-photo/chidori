@@ -1,6 +1,7 @@
-// Covers when checks start by themselves in features/app/scheduled-rescans.feature.
-// `ChangeChecksTests` has the rules for which one is due, and
-// `RunningChangeChecksTests` those for running it.
+// Covers what the window does with checks that start by themselves in
+// features/app/scheduled-rescans.feature. `DueChangeChecksTests` has the rules for when they
+// start, `ChangeChecksTests` those for which one is due, and `RunningChangeChecksTests` those
+// for running it.
 import Foundation
 import Observation
 import Testing
@@ -8,8 +9,7 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-private let minute: Int64 = 60 * 1_000
-private let hour = 60 * minute
+private let day: Int64 = 24 * 60 * 60 * 1_000
 private let startTime: Int64 = 1_800_000_000_000
 
 private final class DueClock: CatalogClock, @unchecked Sendable {
@@ -116,13 +116,12 @@ private final class DueSession {
     let pauses = DuePauses()
     private let schedule: Task<Void, Never>
 
-    init(environment: AppEnvironment, hashingLimit: Int = 50_000) async {
+    init(environment: AppEnvironment) async {
         self.environment = environment
         let model = AppModel(
             openEnvironment: { environment },
             folderPicker: FakeFolderPicker(),
             pollInterval: .milliseconds(5),
-            rescanHashingLimit: hashingLimit,
             pauseBeforeDueCheck: { [pauses] in try await pauses.pause($0) },
             pauseBeforeContinuing: { try await Task.sleep(for: .milliseconds(5)) }
         )
@@ -141,7 +140,6 @@ private final class DueSession {
     }
 
     /// The same without waiting for the end.
-    @discardableResult
     func startLook() async -> Int {
         await waitUntil { [pauses] in !pauses.lengths.isEmpty }
         let count = pauses.lengths.count
@@ -194,8 +192,8 @@ private struct DueLibrary {
         )
     }
 
-    func launch(hashingLimit: Int = 50_000) async throws -> DueSession {
-        await DueSession(environment: try open(), hashingLimit: hashingLimit)
+    func launch() async throws -> DueSession {
+        await DueSession(environment: try open())
     }
 
     func setFiles(_ names: [String], in folder: String) {
@@ -246,143 +244,6 @@ private struct DueLibrary {
 
 @MainActor
 @Test(.timeLimit(.minutes(5)))
-func aCheckRunsEveryDayAlsoIfIQuitDaily() async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    try await library.finishCheck()
-
-    // Reopening chidori doesn't start one before the day is over.
-    for hours in [Int64(1), 22] {
-        library.clock.advance(by: hours * hour)
-        let session = try await library.launch()
-        await session.look()
-        await session.look()
-        #expect(!library.wasChecked())
-        await session.quit()
-    }
-
-    // It came due while chidori was closed.
-    library.clock.advance(by: 2 * hour)
-    let session = try await library.launch()
-    #expect(!library.wasChecked())
-    await session.look()
-    #expect(library.wasChecked())
-    // The first photos come first, and nothing here takes hours to notice.
-    let pauses = session.pauses.lengths
-    #expect(try #require(pauses.first) >= .seconds(10))
-    #expect(pauses.allSatisfy { $0 <= .seconds(5 * 60) })
-
-    // The next one comes due while it is open.
-    library.clock.advance(by: 24 * hour - 1)
-    await session.look()
-    #expect(!library.wasChecked())
-    library.clock.advance(by: 1)
-    await session.look()
-    #expect(library.wasChecked())
-    await session.look()
-    #expect(!library.wasChecked())
-    #expect(!library.fileSystem.listedOnMainThread)
-    await session.quit()
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func anotherMountPointStartsNoExtraCheck() async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    try await library.finishCheck()
-    library.mountResolver.setPath("/Volumes/Test-1")
-    library.fileSystem.setListing(
-        library.fileSystem.listing(at: "/Volumes/Test/Library/A"),
-        at: "/Volumes/Test-1/Library/A"
-    )
-    library.clock.advance(by: 23 * hour)
-    let session = try await library.launch()
-    await session.look()
-    #expect(!library.wasChecked())
-    library.clock.advance(by: hour)
-    await session.look()
-    #expect(library.wasChecked())
-    await session.quit()
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func aCheckThatIQuitDuringIsDueAgainAtTheNextLaunch() async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    let first = try await library.launch()
-    try await first.lookAndHold(library.hasher)
-    // It ends although the NAS doesn't answer.
-    await first.quit()
-    library.hasher.release()
-    #expect(try library.savedTime(first.environment) == nil)
-    _ = library.wasChecked()
-
-    let second = try await library.launch()
-    await second.look()
-    #expect(library.wasChecked())
-    #expect(try library.savedTime(second.environment) == startTime)
-    await second.quit()
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func aDueCheckWaitsForTheIndexJob() async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    let session = try await library.launch()
-    let model = session.model
-    let writer = try #require(session.environment.catalogStore as? any CatalogWriter)
-    let root = try #require(try session.environment.catalogStore.rootFolder())
-    let new = try writer.upsertFolder(
-        volumeID: root.volumeID, parentID: root.id,
-        path: try RelativePath("Library/New"), foundBy: .other
-    )
-    library.setFiles(["new.jpg"], in: "New")
-    let gate = AppTestGate()
-    defer { gate.open() }
-    library.fileSystem.setBeforeListing { if $0.hasSuffix("/New") { gate.blockUntilOpen() } }
-    library.fileSystem.resetCalls()
-    let indexing = Task { await model.indexFolders([new.id]) }
-    await waitUntil { model.isIndexing }
-
-    let looks = await session.startLook()
-    await waitUntil { session.pauses.lengths.count > looks || model.isCheckingFolders }
-    #expect(!model.isCheckingFolders)
-    #expect(!library.wasChecked())
-    #expect(library.hasher.takeNames().isEmpty)
-
-    gate.open()
-    await indexing.value
-    await session.look()
-    #expect(library.hasher.takeNames().sorted() == ["a.jpg", "new.jpg"])
-    await session.quit()
-}
-
-/// Also if I started the first one myself.
-@MainActor
-@Test(.timeLimit(.minutes(5)), arguments: [false, true])
-func aCheckAtItsHashingLimitGoesOnUntilEveryPhotoHasAFingerprint(startedByMe: Bool) async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    try await library.index("B", ["b1.jpg", "b2.jpg", "b3.jpg", "b4.jpg"], in: library.open())
-    let session = try await library.launch(hashingLimit: 2)
-    var counts: [Int] = []
-    if startedByMe {
-        #expect(await session.model.rescanIndexedFolders())
-        counts.append(library.hasher.takeNames().count)
-    }
-    while counts.count < 4 {
-        await session.look()
-        counts.append(library.hasher.takeNames().count)
-    }
-    #expect(counts == [2, 2, 1, 0])
-    await session.quit()
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(5)))
 func aDueCheckRunsOnceTheNASIsBack() async throws {
     let library = try await DueLibrary()
     defer { library.remove() }
@@ -402,55 +263,18 @@ func aDueCheckRunsOnceTheNASIsBack() async throws {
     await session.quit()
 }
 
-/// Also if I started it myself, or if it went on after the hashing limit. The saved
-/// time alone would let it wait for a day.
 @MainActor
 @Test(.timeLimit(.minutes(5)))
-func aCheckThatLosesTheNASIsTriedAgainSoon() async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    try await library.finishCheck()
-    let session = try await library.launch()
-    library.setFiles(["a.jpg", "a2.jpg"], in: "A")
-    library.hasher.setFails(true)
-    #expect(await !session.model.rescanIndexedFolders())
-    #expect(session.model.rescanError == .volumeDisconnected)
-    await session.look()
-    #expect(library.hasher.takeNames() == ["a2.jpg", "a2.jpg"])
-    #expect(session.model.rescanError == .volumeDisconnected)
-
-    library.hasher.setFails(false)
-    await session.look()
-    #expect(library.hasher.takeNames() == ["a2.jpg"])
-    #expect(session.model.rescanError == nil)
-    _ = library.wasChecked()
-    await session.look()
-    #expect(!library.wasChecked())
-    await session.quit()
-}
-
-/// Showing the same message every few minutes wouldn't help.
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func aCheckWithoutFFprobeSaysSoOnceADay() async throws {
+func theMessageThatFFprobeIsMissingGoesOnceALaterCheckWorks() async throws {
     let library = try await DueLibrary()
     defer { library.remove() }
     library.setFiles(["a.jpg", "a.mov"], in: "A")
     let session = try await library.launch()
-    library.fileSystem.resetCalls()
     await session.look()
-    #expect(library.wasChecked())
-    #expect(session.model.rescanError == .decoderUnavailable)
-    await session.look()
-    #expect(!library.wasChecked())
-    library.clock.advance(by: 24 * hour)
-    await session.look()
-    #expect(library.wasChecked())
     #expect(session.model.rescanError == .decoderUnavailable)
 
-    // The message goes once a later check works.
     library.setFiles(["a.jpg"], in: "A")
-    library.clock.advance(by: 24 * hour)
+    library.clock.advance(by: day)
     await session.look()
     #expect(session.model.rescanError == nil)
     await session.quit()
@@ -509,7 +333,6 @@ func lookingWhetherACheckIsDueNeverBlocksTheWindow() async throws {
     let session = await DueSession(environment: environment)
     await session.look()
     #expect(probe.dueReadsOnMainThread == [false, false])
-    #expect(probe.newPhotoReads == 1)
     await session.quit()
 }
 
@@ -564,7 +387,7 @@ func theMessageAboutAnOutageStaysUntilIDismissItAndIsNotRepeated() async throws 
     #expect(model.rescanError == nil)
     library.setFiles(["a.jpg", "a2.jpg"], in: "A")
     library.hasher.setFails(true)
-    library.clock.advance(by: 24 * hour)
+    library.clock.advance(by: day)
     await session.look()
     #expect(model.rescanError == .volumeDisconnected)
     await session.quit()
@@ -627,83 +450,6 @@ func aCheckThatLosesTheNASStartsNoIndexJobAfterIDismissedTheMessage() async thro
     await session.quit()
 }
 
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func chidoriLooks30SecondsAfterTheLaunchAndThenEvery5Minutes() async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    let session = try await library.launch()
-    await session.look()
-    #expect(library.wasChecked())
-    await session.look()
-    #expect(!library.wasChecked())
-    #expect(session.pauses.lengths == [.seconds(30), .seconds(5 * 60), .seconds(5 * 60)])
-    await session.quit()
-}
-
-/// For example because it has to be upgraded first.
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func aCatalogThatOpensLateIsCheckedWithTheNextLook() async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    let environment = try library.open()
-    library.fileSystem.resetCalls()
-    let pauses = DuePauses()
-    let model = AppModel(
-        openEnvironment: { environment }, folderPicker: FakeFolderPicker(),
-        pauseBeforeDueCheck: { try await pauses.pause($0) })
-    let schedule = Task { await model.runDueChecks() }
-    defer { schedule.cancel() }
-    pauses.endNext()
-    await waitUntil { pauses.lengths.count == 2 }
-    #expect(pauses.lengths == [.seconds(30), .seconds(5 * 60)])
-
-    await model.start()
-    #expect(!library.wasChecked())
-    pauses.endNext()
-    await waitUntil { pauses.lengths.count == 3 }
-    #expect(library.wasChecked())
-    schedule.cancel()
-    await schedule.value
-}
-
-/// It doesn't wait for that either, but starts with a later look.
-@MainActor
-@Test(.timeLimit(.minutes(5)), arguments: [false, true])
-func noDueCheckStartsWhileIOpenAFolderOrChooseSome(isChoosing: Bool) async throws {
-    let library = try await DueLibrary()
-    defer { library.remove() }
-    let session = try await library.launch()
-    let model = session.model
-    let folderID = try library.folder("A", in: session.environment).id
-    let gate = AppTestGate()
-    defer { gate.open() }
-    let work: Task<Void, Never>
-    if isChoosing {
-        // While chidori looks for the root folder, before the picker opens.
-        library.mountResolver.setBeforeLookup { gate.blockUntilOpen() }
-        work = Task { await model.chooseFoldersToIndex() }
-        await waitUntil { model.isChoosingIndexFolders }
-    } else {
-        library.fileSystem.setBeforeListing { if $0.hasSuffix("/A") { gate.blockUntilOpen() } }
-        work = Task { await model.selectFolder(folderID) }
-        await waitUntil { model.isRescanning }
-    }
-
-    let looks = await session.startLook()
-    await waitUntil { session.pauses.lengths.count > looks || model.isCheckingFolders }
-    #expect(!model.isCheckingFolders)
-
-    library.mountResolver.setBeforeLookup(nil)
-    gate.open()
-    await work.value
-    #expect(try library.savedTime(session.environment) == nil)
-    await session.look()
-    #expect(try library.savedTime(session.environment) == startTime)
-    await session.quit()
-}
-
 /// macOS may not have reported either.
 @MainActor
 @Test(.timeLimit(.minutes(5)))
@@ -750,7 +496,8 @@ func aDueCheckThatIStopIndexesNoNewFolder() async throws {
     await session.quit()
 }
 
-/// Reading a large folder list can take longer than the first pause.
+/// Reading a large folder list can take longer than the first pause. The loop even starts
+/// before the catalog is open.
 @MainActor
 @Test(.timeLimit(.minutes(5)))
 func noDueCheckStartsBeforeTheWindowShowsTheLibrary() async throws {
@@ -767,10 +514,11 @@ func noDueCheckStartsBeforeTheWindowShowsTheLibrary() async throws {
     let model = AppModel(
         openEnvironment: { opened }, folderPicker: FakeFolderPicker(),
         pauseBeforeDueCheck: { try await pauses.pause($0) })
-    let launch = Task { await model.start() }
-    await waitUntil { gate.didEnter }
     let schedule = Task { await model.runDueChecks() }
     defer { schedule.cancel() }
+    await waitUntil { pauses.lengths.count == 1 }
+    let launch = Task { await model.start() }
+    await waitUntil { gate.didEnter }
     pauses.endNext()
     await waitUntil { pauses.lengths.count == 2 || model.isCheckingFolders }
     #expect(!model.isCheckingFolders)
