@@ -91,9 +91,9 @@ extension WindowTests {
         }
     }
 
-    /// In a wide window, on both sides of the width at which the toolbar gets shorter texts, and
-    /// in the narrowest place.
-    @Test(arguments: [1_140, 520, 519, HostedApp.narrowestPhotos])
+    /// In a wide window, on both sides of the width from which the subfolder has a symbol, and in
+    /// the narrowest place, where the number leaves only a part of the subfolder's name.
+    @Test(arguments: [1_140, 700, 699, HostedApp.narrowestPhotos])
     func nothingInTheToolbarMovesWhenASelectionComesGrowsOrGoes(width: CGFloat) async throws {
         let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
         defer { browser.remove() }
@@ -104,7 +104,8 @@ extension WindowTests {
         let day = try browser.ids(in: browser.day)
         let inside = try #require(day.first)
         let outside = try #require(browser.shown.first { !day.contains($0) })
-        /// The left edges of the place of the active photo and of all controls.
+        /// The left edges of the place of the active photo and of all controls. Where the whole
+        /// name fits, its right edge too, or it could move within its place without its symbol.
         var edges: Set<[CGFloat]> = []
         /// The right edge of the number, which has the label menu behind it.
         var ends: Set<CGFloat> = []
@@ -128,7 +129,7 @@ extension WindowTests {
                 // Without names, because that of the label menu says what it is for.
                 let controls = try app.controls(
                     HostedApp.buttonRoles.union(["AXSlider", "AXCheckBox"]), inside: "Photo toolbar").values
-                edges.insert([place.minX] + controls.map(\.minX).sorted())
+                edges.insert([place.minX, width > HostedApp.narrowestPhotos ? place.maxX : 0] + controls.map(\.minX).sorted())
             }
         }
         #expect(edges.count == 1, "\(edges)")
