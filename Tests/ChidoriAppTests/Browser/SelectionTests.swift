@@ -433,7 +433,7 @@ extension WindowTests {
         _ = coordinator.makeContextMenu(for: IndexPath(item: 3, section: 0))
         #expect(app.selected == [1, 3] && app.active == 3)
         _ = coordinator.makeContextMenu(for: IndexPath(item: 5, section: 0))
-        #expect(app.selected == [5])
+        #expect(app.selected == [1, 3] && app.active == 3)
     }
 }
 

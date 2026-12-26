@@ -298,6 +298,7 @@ extension AppModel {
             folder: contents.folder, snapshot: found, allItems: contents.allItems, filter: filter,
             loadedItems: contents.loadedItems, hasPhotosInSubfolders: contents.hasPhotosInSubfolders
         )
+        endMediaItemActionIfPhotoIsGone()
         filtering.highestID = new.highestID
         if contents.filter != filter {
             forgetNewPhotos()
@@ -323,7 +324,6 @@ extension AppModel {
             selection = new.place.selection
             if isAnotherPhoto {
                 placeChanges.noteActivePhoto(by: .app)
-                endMediaItemAction()
             }
             recordBrowserStateChange()
         }

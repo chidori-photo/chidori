@@ -9,6 +9,8 @@ public enum MediaItemBrowserAction: String, CaseIterable, Hashable, Sendable {
 /// Typed failures for resolving or performing an action for a media item or a folder.
 public enum MediaItemActionError: Error, Equatable, Hashable, Sendable {
     case itemNotFound(Int64)
+    /// The user saw another photo, or one that is gone from the view.
+    case itemMoved
     case itemMissing
     case unsupportedAction(MediaKind)
     case volumeUnavailable

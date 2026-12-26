@@ -22,6 +22,14 @@ extension ThumbnailGridView {
         private var selection = MediaSelection()
         /// Where the active item is.
         private(set) var selectedIndexPath: IndexPath?
+        /// The photo that an open menu is about although it isn't selected.
+        private var outlinedID: Int64? {
+            didSet {
+                for cell in cells.allObjects {
+                    cell.isOutlinedForMenu = isOutlined(cell.representedItemID)
+                }
+            }
+        }
         /// Every cell that exists, also one that AppKit prepared outside the view.
         /// A `weak` table doesn't keep them alive.
         private let cells = NSHashTable<ThumbnailCollectionItem>.weakObjects()
@@ -1050,6 +1058,7 @@ extension ThumbnailGridView {
             // It is in view now, and goes on loading for as long as it is.
             prefetchedItemIDs.removeValue(forKey: indexPath.item)
             cell.selectionState = selectionState(of: itemID)
+            cell.isOutlinedForMenu = isOutlined(itemID)
             cell.onAccessibilityMenu = { [weak self] itemID in
                 self?.makeContextMenu(forItem: itemID)
             }
@@ -1128,8 +1137,9 @@ extension ThumbnailGridView {
         }
 
         /// Builds the item context menu for the row or cell under the pointer.
-        /// Right-clicking makes the item the active one, so the toolbar is about the
-        /// same one. If it was selected, the others stay selected.
+        ///
+        /// Right-clicking one of the selected items makes it the active one, so the toolbar is
+        /// about the same one. Any other item gets a menu of its own, and the selection stays.
         func makeContextMenu(for indexPath: IndexPath?) -> NSMenu? {
             guard let indexPath, indexPath.item < itemIDs.count else {
                 return nil
@@ -1138,8 +1148,40 @@ extension ThumbnailGridView {
         }
 
         private func makeContextMenu(forItem itemID: Int64) -> NSMenu {
-            click(itemID: itemID, modifiers: [])
-            return model.makePhotoMenu(for: itemID, loadedItems[itemID])
+            if model.selection.contains(itemID) {
+                click(itemID: itemID, modifiers: [])
+            }
+            return model.makePhotoMenu(for: itemID, loadedItems[itemID]) { [weak self] in
+                self?.select($0)
+            }
+        }
+
+        private func select(_ itemID: Int64) {
+            model.selectItem(itemID)
+            show(model.selection)
+        }
+
+        func menuWillOpen(_ menu: NSMenu) {
+            guard let photos = Self.photos(in: menu), !photos.areSelected else {
+                return
+            }
+            outlinedID = photos.selection.activeID
+            Announcement.post(photos.announcement)
+        }
+
+        func menuDidClose(_ menu: NSMenu) {
+            if Self.photos(in: menu) != nil {
+                outlinedID = nil
+            }
+        }
+
+        /// Nil for the submenu with the labels, which opens and closes while the menu is open.
+        private static func photos(in menu: NSMenu) -> PhotosInMenu? {
+            (menu as? NSHostingMenu<MediaItemMenuItems>)?.rootView.photos
+        }
+
+        private func isOutlined(_ itemID: Int64?) -> Bool {
+            itemID != nil && itemID == outlinedID
         }
 
         /// Scrolls the active photo into view, as little as needed, for a menu that a key opens.
