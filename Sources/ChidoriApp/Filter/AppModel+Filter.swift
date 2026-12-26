@@ -310,6 +310,9 @@ extension AppModel {
                 restoreScroll(new.place.anchors, because: returnCause)
             }
             folderSnapshotRevision += 1
+        } else {
+            // The grid doesn't look again, but the filter may hide photos that were just found.
+            newPhotos.show(found.itemIDs, highestOfAll: new.highestID)
         }
         filtering.replacements.removeAll()
         if filtering.failed == filter {

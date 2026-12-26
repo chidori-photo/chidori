@@ -17,8 +17,9 @@ struct NewPhotosAbove {
     /// The highest ID that the grid had when the view opened. All photos up to it are old. Nil
     /// until then.
     private var first: Int64?
-    /// The highest ID that chidori has found so far, also of photos that the filter hides. Only photos after it can be news in the
-    /// next one, besides those that are `unseen`.
+    /// The highest ID that chidori has found so far, also of photos that the filter hides.
+    /// After the next refresh, only photos after it can be news, besides those that are
+    /// `unseen`.
     private var highest: Int64 = 0
     /// One bit for each ID from `first` on. It is set if the photo is new and the user hasn't
     /// seen it. Building a `Set` of 500,000 IDs would take 80 ms.
