@@ -6,6 +6,7 @@ enum LibraryStatusControl: Hashable {
     case pause
     case resume
     case stopRescan
+    /// Takes the place of `stopRescan` while only photos are read.
     case stopReading
     case abandon
     case checkVolume
@@ -20,6 +21,9 @@ enum FolderCheck {
     case automatic
     /// chidori itself, but it looks at no folder. It reads photos that have no fingerprint yet.
     case onlyReadingPhotos
+
+    /// What ends it. The two differ in what they put off (`ChangeChecks.stop`).
+    var stop: LibraryStatusControl { self == .onlyReadingPhotos ? .stopReading : .stopRescan }
 }
 
 /// What the window says about the index, and which index actions it offers.
@@ -54,6 +58,7 @@ struct LibraryStatus: Equatable {
         check: FolderCheck? = nil
     ) {
         let job = coverage.activeJob
+        let stop = check.map { [$0.stop] } ?? []
         // Only one job can be active. An automatic one makes room for the user's.
         canStartIndexing = !isIndexing && volume != .unavailable && !coverage.hasUserJob
         // Only one job can be active, and resuming one leaves failed folders
@@ -69,7 +74,7 @@ struct LibraryStatus: Equatable {
             case .user, .automatic: "\(progressText). Checking for changes continues afterwards."
             case .onlyReadingPhotos: "\(progressText). Reading photos to recognize moves continues afterwards."
             }
-            controls = [.pause] + (check != nil ? [.stopRescan] : [])
+            controls = [.pause] + stop
             more = []
         } else if volume == .unavailable {
             text = switch job?.status {
@@ -91,7 +96,7 @@ struct LibraryStatus: Equatable {
             text = job.status == .running
                 ? "The last indexing run didn't finish. Resume continues it safely."
                 : coverageText
-            controls = [.resume, .abandon] + (check != nil ? [.stopRescan] : [])
+            controls = [.resume, .abandon] + stop
             // An automatic job makes room for the user's own. In the narrowest
             // window only the menu has space for starting one.
             let actions = LibraryIndexActions(coverage: coverage, selection: selection)
@@ -106,16 +111,13 @@ struct LibraryStatus: Equatable {
             default: "\(coverageText), checking for changes"
             }
             switch check {
-            case nil:
-                controls = [.start(actions.primary)]
-                more = actions.more
-            case .automatic, .onlyReadingPhotos:
+            case nil, .automatic, .onlyReadingPhotos:
                 // The user didn't start it, and it makes room for indexing. So the
                 // suggested next step stays.
-                controls = [.start(actions.primary), .stopRescan]
+                controls = [.start(actions.primary)] + stop
                 more = actions.more
             case .user:
-                controls = [.stopRescan]
+                controls = stop
                 more = [actions.primary] + actions.more
             }
         }

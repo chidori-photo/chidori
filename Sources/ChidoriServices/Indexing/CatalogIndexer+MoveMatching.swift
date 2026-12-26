@@ -330,13 +330,14 @@ extension CatalogIndexer {
     }
 
     /// Reads the twins that a check of all folders had to leave out at its limit, where their
-    /// folders weren't listed anymore. Returns false once the limit is used up. What turns out
+    /// folders weren't listed anymore. Returns false once it has to end. What turns out
     /// to be in their places is matched at the end of the rescan.
     func readLeftOutTwins(
         connection: RunConnection, run: RunToken, rescan: inout ScheduledRescan
     ) async throws -> Bool {
         for id in rescan.twins?.toRead.sorted() ?? [] {
             try await giveWay(run)
+            guard hasTimeToRead(rescan) else { return false }
             // `probePresentItem` counts the read.
             guard rescan.hashAttempts < rescan.hashingLimit else { return rescan.takeHashAttempt() }
             if let item = try store.mediaItems(ids: [id]).first, !item.isMissing {

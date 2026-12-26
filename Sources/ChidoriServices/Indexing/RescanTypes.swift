@@ -88,6 +88,8 @@ public struct ScheduledRescan: Sendable {
     public internal(set) var changes = FoundChanges()
     /// When the check began that this one goes on with, or nil if it starts anew.
     let goingOnSince: Int64?
+    /// When reading what is left has to end, because the daily check is due then.
+    let readsUntil: Int64?
 
     /// A rescan that looks for changes.
     ///
@@ -103,20 +105,23 @@ public struct ScheduledRescan: Sendable {
         looksForChanges = true
         self.hashingLimit = hashingLimit
         goingOnSince = start
+        readsUntil = nil
         failedFiles = previous?.failedFiles ?? []
     }
 
     /// One that only reads what `previous` and those before it left. It matches once, at its end.
     ///
     /// What the last one couldn't hash isn't tried again. Otherwise such files would use up the
-    /// limit each time, and rescans would never end.
+    /// limit each time, and rescans would never end. From `end` on, it reads nothing more.
     public init(
         readingWhatIsLeftAfter previous: ScheduledRescan?,
+        until end: Int64? = nil,
         hashingLimit: Int = Self.defaultHashingLimit
     ) {
         looksForChanges = false
         self.hashingLimit = hashingLimit
         goingOnSince = nil
+        readsUntil = end
         failedFiles = previous?.failedFiles ?? []
         if let twins = previous?.twins, !twins.toRead.isEmpty { self.twins = twins }
         hasMatchedLeftovers = true

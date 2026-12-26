@@ -178,7 +178,8 @@ extension CatalogIndexer {
         return true
     }
 
-    /// Reads the photos in `folders` that still have no fingerprint, up to the hashing limit.
+    /// Reads the photos in `folders` that still have no fingerprint, up to the hashing limit or
+    /// until the daily check is due.
     /// Like `fingerprintAnnotatedItems`, it looks for no changes and lists nothing.
     ///
     /// First come those that hold up a label, then those with the size of a missing photo that
@@ -278,8 +279,13 @@ extension CatalogIndexer {
         return false
     }
 
+    /// Whether reading what is left may go on. It ends when the daily check is due.
+    func hasTimeToRead(_ rescan: ScheduledRescan) -> Bool {
+        rescan.readsUntil.map { clock.nowMilliseconds() < $0 } ?? true
+    }
+
     /// Reads those of the items that are in `folderIDs` and weren't tried yet. Returns false once
-    /// the limit is used up.
+    /// the limit is used up, or the daily check is due.
     func fingerprint(
         _ ids: [Int64],
         in folderIDs: Set<Int64>,
@@ -291,7 +297,7 @@ extension CatalogIndexer {
             for item in try store.mediaItems(ids: batch)
             where folderIDs.contains(item.folderID) && !rescan.hasFailed(item) {
                 try checkCanContinue(run)
-                guard rescan.takeHashAttempt() else { return false }
+                guard hasTimeToRead(rescan), rescan.takeHashAttempt() else { return false }
                 if let fingerprint = try await readFingerprint(of: item, connection: connection) {
                     _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: item)
                 } else {

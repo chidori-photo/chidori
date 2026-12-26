@@ -93,8 +93,8 @@ extension AppModel {
                 // Only while there is something left.
                 return status.controls.contains(control) || status.more.contains(action)
             case .checkForChanges:
-                // Already checking; Stop ends that first.
-                return !isRescanning && !isCheckingFolders
+                // Already checking; Stop ends that first. Reading photos makes room by itself.
+                return !isRescanning && (folderCheck == nil || folderCheck == .onlyReadingPhotos)
                     && (status.controls.contains(control) || status.more.contains(action))
             }
         }
@@ -113,7 +113,7 @@ extension AppModel {
         case .pause:
             cancelIndexing()
         case .stopRescan, .stopReading:
-            Task { await changeChecks?.stop() }
+            Task { await changeChecks?.stop(onlyReading: control == .stopReading) }
         case .resume:
             Task { await resumeIndexing() }
         case .abandon:
@@ -163,7 +163,7 @@ extension AppModel {
             ],
             [
                 item(isResumable ? .resume : .pause, KeyboardShortcut("p", modifiers: [.command, .control])),
-                item(.stopRescan, KeyboardShortcut(".", modifiers: .command)),
+                item(folderCheck?.stop ?? .stopRescan, KeyboardShortcut(".", modifiers: .command)),
                 item(.abandon, KeyboardShortcut(.delete, modifiers: [.command, .shift])),
             ],
             [
@@ -315,7 +315,8 @@ extension LibraryStatusControl {
         switch self {
         case .pause: return "Pause Indexing"
         case .resume: return "Resume Indexing"
-        case .stopRescan, .stopReading: return "Stop Checking"
+        case .stopRescan: return "Stop Checking"
+        case .stopReading: return "Stop Reading Photos"
         case .abandon: return "Abandon Indexing…"
         case .checkVolume: return "Check Volume Again"
         case .retryFailed: return "Retry Failed Folders"
@@ -329,7 +330,8 @@ extension LibraryStatusControl {
         switch self {
         case .abandon: return "Stop for good and keep what is already indexed (⇧⌘⌫)"
         case .retryFailed: return "Try to index these folders again"
-        case .stopRescan, .stopReading: return "Stop checking folders and photos (⌘.)"
+        case .stopRescan: return "Stop checking folders and photos (⌘.)"
+        case .stopReading: return "Stop reading photos until folders are checked again (⌘.)"
         case .pause, .resume, .checkVolume, .start: return nil
         }
     }
@@ -340,7 +342,9 @@ extension LibraryStatusControl {
             return "Stops indexing so that you can resume it later."
         case .resume:
             return "Continues the queued or paused index job without changing its scope."
-        case .stopRescan, .stopReading:
+        case .stopReading:
+            return "Stops reading photos until folders are checked again. Fingerprints already saved stay."
+        case .stopRescan:
             return "Stops checking folders and photos. Folders stay as they are and fingerprints already saved stay."
         case .abandon:
             return "Removes the queued or paused index job so that you can index other folders. What is already indexed stays."

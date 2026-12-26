@@ -353,6 +353,22 @@ private func aCheckThatCouldNotReadATwinIsNotComplete(_ hindrance: TwinHindrance
     #expect(folders.count { $0 == "Library/n" } == 2 && folders.count { $0 == "Library/b" } == 1)
 }
 
+/// The daily check goes first, and begins with what this one leaves.
+@Test func readingWhatIsLeftEndsWhenTheDailyCheckIsDue() async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    let library = twins.library
+    library.nas.addFile("Library/n/new.jpg", size: 300)
+    var check = ScheduledRescan(hashingLimit: 0)
+    try await library.indexer.rescanScheduledFolders(&check)
+    twins.recordReads()
+    let now = library.clock.nowMilliseconds()
+    for (end, reads) in [(now, []), (now + 1, [twins.path("a"), "Library/n/new.jpg"])] {
+        var reading = ScheduledRescan(readingWhatIsLeftAfter: check, until: end)
+        try await library.indexer.rescanScheduledFolders(&reading)
+        #expect(twins.reads.takeAll() == reads)
+    }
+}
+
 /// What happened to a twin that a check wanted to read.
 private enum TwinFate: CaseIterable {
     case deleted, edited

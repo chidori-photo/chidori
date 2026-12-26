@@ -18,8 +18,8 @@ private func dueCheck(
 }
 
 @Test func withinADayOnlyPhotosWithoutFingerprintsAreRead() {
-    #expect(dueCheck(lastRescanAt: now - 24 * hour + 1) == .fingerprints)
-    #expect(dueCheck(lastRescanAt: now) == .fingerprints)
+    #expect(dueCheck(lastRescanAt: now - 24 * hour + 1) == .fingerprints(until: now + 1))
+    #expect(dueCheck(lastRescanAt: now) == .fingerprints(until: now + 24 * hour))
 }
 
 @Test func aCheckThatWasCutShortIsDueSoonAndGoesOn() {
