@@ -20,7 +20,7 @@ Hosted Macs can take many minutes to start and the free plan runs only a few at 
 3. runs `just test-scripts` and `just lint-scripts` when anything in `scripts/`, the `Justfile` or a file that they read (`AppBuild.swift`, the app icon, `.shellcheckrc`) differs from `main`, or when Git can't tell, because these scripts guard merges, releases and backups. This step has no time limit;
 4. runs the red-first check when the pull request carries the `behavior` label: the first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime. A crash (for example a `fatalError` stub) does not count. `just local-check` finds the label through the open pull request with this commit, and says so when it didn't run this step.
 
-A step that got no build slot (status 75), took too long (124) or was interrupted (130, 143) says nothing about the commit, and neither does an Xcode or ShellCheck that doesn't work on this Mac (69). That is no result, not a failure: `just merge` posts `error` instead of `failure` and stops.
+A step that got no build slot (status 75), took too long (124) or was interrupted (130, 143) says nothing about the commit, and neither does an Xcode or ShellCheck that doesn't work on this Mac (69). That is no result, not a failure: `just merge` posts `error` instead of `failure` and stops. A test that failed before the time was up is a failure, though, and running it again isn't the answer: `just check` then ends with 1 instead of 124.
 
 The status is only as honest as whoever posts it, because anyone with write access can post one: never post it by hand. The nightly `CI` run on `main` is the independent check.
 
@@ -50,7 +50,7 @@ If `main` moves meanwhile, it starts again once, and then stops. The last lines 
 
 ## Build slots
 
-The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. While a benchmark waits, no other command gets a slot, also one that has waited longer; those already running finish. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. In a terminal and on hosted CI nothing waits and there is no limit; `just merge` always waits and has the limits, because its output goes to a file.
+The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. While a benchmark waits, no other command gets a slot, also one that has waited longer; those already running finish. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. If it ran the tests, the output first names those that had failed and those still running; if any had failed, or a test process had crashed, the status is 1 instead. `just red-first` stays at 124, because its tests are meant to fail. In a terminal and on hosted CI nothing waits and there is no limit; `just merge` always waits and has the limits, because its output goes to a file.
 
 ## Additional checks
 

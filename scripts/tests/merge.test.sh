@@ -427,6 +427,14 @@ left_out() {
       "1: error just check" "2: error just check"
   done
 
+  # What slot.sh prints when the time is up.
+  fresh
+  pull 1 Sources/1 status=1
+  at check-1 'printf "%s\n" "Stopped after 900 seconds: just" "Failed before that: fails()" "Still running: hangs()"'
+  run 1
+  expect "the output names what failed and what ran when the time was up" 1 "" "check ffmpeg 0 1" \
+    "1: failure just check failed" "Failed before that: fails()" "Still running: hangs()"
+
   for change in "draft true draft" "base lower base" "state CLOSED closed" "title Wrong title"; do
     read -r file value text <<< "$change"
     fresh
