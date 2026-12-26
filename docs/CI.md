@@ -7,9 +7,11 @@ Every change lands through a pull request into `main` on GitHub (`chidori-photo/
 The `Protect main` ruleset requires:
 
 - **`Merge check`** — posted by `just merge`, run on the maintainer's Mac, and by nothing else. See below.
-- **`Pull request title`** — `.github/workflows/pr-title.yml`. The title must be a Conventional Commit; run `just check-pr-title "<title>"` locally.
+- **`Pull request title`** — `.github/workflows/pr-title.yml`. The title must be a Conventional Commit; run `just check-pr-title "<title>"` locally. Only GitHub Actions can post this one.
 
-Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked. `just merge` makes sure that what it merges was tested on the current `main`, so the ruleset's own rule for this, "Require branches to be up to date before merging", isn't needed ([#662](https://github.com/chidori-photo/chidori/issues/662)). While it is on, only one pull request can be merged per check. The maintainer, as the owner of the organization, can bypass all of this, for a day when a check itself is broken. Agents never do.
+Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked. `just merge` makes sure that what it merges was tested on the current `main`, so the ruleset's own rule for this, "Require branches to be up to date before merging", isn't needed ([#662](https://github.com/chidori-photo/chidori/issues/662)). While it is on, only one pull request can be merged per check. Auto-merge is off, because it would take any success, also one that a killed `just merge` left behind.
+
+Nobody can bypass these rules, also not the maintainer, whose account the agents use ([#725](https://github.com/chidori-photo/chidori/issues/725)). If a check itself is broken and the change that repairs it can't get in, the maintainer adds "Organization admin" to the bypass list of the ruleset `Protect main` in the repository's settings, merges that one pull request, and removes it again. An agent asks for that and never does it.
 
 ## Merge check
 
@@ -106,7 +108,8 @@ These come from the tested commit, so a pull request can loosen the check that j
 
 - the `Justfile`, which decides what `just check`, `just test-scripts` and `just lint-scripts` run;
 - `slot.sh`, `run-tests.sh`, `unfinished-tests.awk` and `with-temporary-home.sh`, through which the tests run there;
-- the script tests in `scripts/tests/`, and a `.shellcheckrc`, which can silence ShellCheck.
+- the script tests in `scripts/tests/`, and a `.shellcheckrc`, which can silence ShellCheck;
+- `.github/workflows/pr-title.yml`. `just merge` checks the title itself, with the script from `main`.
 
 ## Local commands
 
