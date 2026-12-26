@@ -271,6 +271,8 @@ extension WindowTests {
         try await app.click(at: app.point(.box, of: "Family"))
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Family"]])
+        // The photo's new keyword has a row of its own above the list, which moves down.
+        await app.settle()
         try await app.click(at: app.point(.beforeBox, of: "Italy"))
         #expect(model.keywordList.rows.map(\.path) == ["Family", "Italy"])
         try await app.click(at: app.point(.arrow, of: "Family"))
