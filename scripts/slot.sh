@@ -10,6 +10,8 @@
 # would keep taking the ones it needs. After SECONDS it stops the command, with
 # every process it started: ending `swift test` alone leaves its tests running. It
 # ends with 124 then, or with 1 if a test had failed before.
+# Commands run with a low priority, except benchmarks and what checks.sh starts with
+# CHIDORI_NICE=0: everybody waits for a merge, and on a busy Mac it ran out of time.
 # The Justfile calls this. In a terminal nothing waits, because that is the
 # maintainer; neither does a command that already runs in a slot, or hosted CI.
 set -uo pipefail
@@ -105,7 +107,7 @@ failed_tests() {
 }
 
 export CHIDORI_SLOT=held
-if [[ $all == yes ]]; then "$@" & else nice -n 10 "$@" & fi
+if [[ $all == yes ]]; then "$@" & else nice -n "${CHIDORI_NICE:-10}" "$@" & fi
 command=$!
 # Listed before anything ends: a process whose parent is gone can't be found.
 stop() {

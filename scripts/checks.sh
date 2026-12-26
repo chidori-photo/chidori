@@ -120,7 +120,7 @@ check_commit() {
     keep_display_on
     : > "$log"
     # A missing ffmpeg must fail the video tests, never skip them.
-    run_in "$1" env CHIDORI_REQUIRE_FFMPEG=1 CHIDORI_TEST_LOG="$log" just check || status=$?
+    run_in "$1" env CHIDORI_NICE=0 CHIDORI_REQUIRE_FFMPEG=1 CHIDORI_TEST_LOG="$log" just check || status=$?
     judge "$status" "just check" || return
     skipped=$(skipped_tests "$log") || skipped="skipped tests unknown"
     if [[ $skipped == *$'\n'* ]]; then echo "${skipped#*$'\n'}"; fi
@@ -143,6 +143,6 @@ red_first() {
   local status=0
   works xcodebuild -version || return
   keep_display_on
-  run_in "$1" bash "$slot" 900 bash "$tmp/red-first.sh" "$2" || status=$?
+  run_in "$1" env CHIDORI_NICE=0 bash "$slot" 900 bash "$tmp/red-first.sh" "$2" || status=$?
   judge "$status" red-first
 }
