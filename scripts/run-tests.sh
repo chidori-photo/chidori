@@ -20,8 +20,12 @@ for argument in "$@"; do
 done
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+# A caller that reads the log afterwards says where to keep it.
+log=${CHIDORI_TEST_LOG:-}
+if [[ -z $log ]]; then
+  log=$(mktemp)
+  trap 'rm -f "$log"' EXIT
+fi
 
 # On its own, because it keeps the real home, where SwiftPM has its caches.
 swift build --build-tests --force-resolved-versions

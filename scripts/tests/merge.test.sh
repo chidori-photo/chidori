@@ -125,6 +125,7 @@ cat > "$work/bin/just" <<'SH'
 #!/usr/bin/env bash
 . "$(dirname "$0")/event"
 echo "$1${CHIDORI_REQUIRE_FFMPEG:+ ffmpeg} $(ls Sources | paste -sd ' ' -)" >> "$WORK/calls"
+if [[ $1 == check && -e "$WORK/log" ]]; then cat "$WORK/log" > "$CHIDORI_TEST_LOG"; fi
 event "$1"
 if [[ -e status ]]; then exit "$(cat status)"; fi
 if [[ -e broken || (-e clash-a && -e clash-b) ]]; then echo "✘ Test aFails() failed"; exit 1; fi
@@ -132,7 +133,13 @@ SH
 printf '#!/usr/bin/env bash\n[[ ! -e "$WORK/no-xcode" ]] && echo "Build version 27X1"\n' > "$work/bin/xcodebuild"
 printf '#!/usr/bin/env bash\n' > "$work/bin/shellcheck"
 printf '#!/usr/bin/env bash\n. "$(dirname "$0")/event"\nevent sleep\n' > "$work/bin/sleep"
-chmod +x "$work/bin/"{gh,just,xcodebuild,shellcheck,sleep}
+# It would keep the lock if it had it, so it notes whether it does.
+cat > "$work/bin/caffeinate" <<'SH'
+#!/usr/bin/env bash
+if { : >&9; } 2>/dev/null; then lock=" with the lock"; fi
+echo "$*${lock:-}" >> "$WORK/caffeinate"
+SH
+chmod +x "$work/bin/"{gh,just,xcodebuild,shellcheck,sleep,caffeinate}
 export PATH="$work/bin:$PATH"
 
 # --- Setup ------------------------------------------------------------------
@@ -158,6 +165,7 @@ git commit --quiet -m base
 git push --quiet "$template/origin.git" main
 echo false > "$template/strict"
 echo success > "$template/nightly"
+echo "✔ Test run with 9 tests in 2 suites passed after 0.001 seconds." > "$template/log"
 touch "$template/calls" "$template/statuses"
 cd "$work"
 
@@ -302,7 +310,7 @@ Fixes #9'
   run 3 1 2
   expect "three, in the order given, with one check and red-first for each on its own" 0 "3 1 2" \
     "red-first 0 3 against base;red-first 0 1 against base;check ffmpeg 0 1 2 3" \
-    "3: success tested with #1 #2 on main $base: just check passed with Xcode 27X1; red-first passed" \
+    "3: success tested with #1 #2 on main $base: just check passed with Xcode 27X1, 0 tests skipped; red-first passed" \
     "2: success tested with #3 #1 on main $base: just check passed with Xcode 27X1"
   check "all are pending during the check" test "$(cat "$WORK/during")" = "pending pending pending"
   check "a head gets its success right before its merge" test \
@@ -459,7 +467,7 @@ left_out() {
   from=topic1 pull 2 "$long=other"
   run 1
   run 2
-  expect "a reason longer than GitHub allows" 1 "1" "" "2: error conflicts with main or an earlier one in longlong"
+  expect "a reason longer than GitHub allows" 1 "1" "" "2: error conflicts with main or an earlier one in ..."
 }
 
 # --- The nightly run ---------------------------------------------------------
@@ -481,6 +489,63 @@ nightly() {
   at nightly-1 'exit 1'
   run 1
   expect "without an answer about it, the merge goes on" 0 "1" "check ffmpeg 0 1" "WARNING: can't tell how the last nightly CI run ended"
+}
+
+# --- Skipped tests -----------------------------------------------------------
+
+skipped() {
+  fresh
+  pull 1 Sources/1
+  run 1
+  expect "no test was skipped" 0 "1" "check ffmpeg 0 1" "1: Xcode 27X1, 0 tests skipped"
+  check "the display stays on until the script ends, once and without the lock" test \
+    "$(cat "$WORK/caffeinate")" = "-d -w $(cat "$WORK/pid")"
+
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2 broken
+  run 1 2
+  check "also when it checks more than once" test "$(wc -l < "$WORK/caffeinate")" -eq 1
+
+  # Three pull requests, so that the status is as long as it gets.
+  fresh
+  for i in 1111 2222 3333; do
+    pull $i Sources/$i "scripts/$i.sh"
+    echo "$behavior" > "$WORK/pulls/$i/labels"
+  done
+  cat > "$WORK/log" <<'LOG'
+➜ Test titleFits() skipped: "macOS draws no windows while the display sleeps"
+➜ Test "The message can be read" skipped: "The display is asleep"
+✔ Test run with 9 tests in 2 suites passed after 0.001 seconds.
+➜ Test readsVideos() skipped: "ffmpeg is not installed"
+➜ Test readsMore() skipped: "ffmpeg is not installed"
+➜ Test later() skipped.
+✔ Test run with 7 tests in 2 suites passed after 0.001 seconds.
+LOG
+  run 1111 2222 3333
+  expect "the status and the output say how many were skipped, and why" 0 "1111 2222 3333" \
+    "red-first 0 1111 against base;red-first 0 2222 against base;red-first 0 3333 against base;check ffmpeg 0 1111 2222 3333;test-scripts 0 1111 2222 3333;lint-scripts 0 1111 2222 3333" \
+    "1111: 5 tests skipped (display asleep; ...); ..." \
+    "5 tests were skipped:" \
+    "macOS draws no windows while the display sleeps: titleFits()" \
+    'The display is asleep: "The message can be read"' \
+    "ffmpeg is not installed: readsVideos(), readsMore()" "no reason given: later()"
+
+  fresh
+  pull 1 Sources/1
+  echo '➜ Test one() skipped: "This Mac has no camera with a removable card"' >> "$WORK/log"
+  run 1
+  expect "one long reason is cut between two words" 0 "1" "check ffmpeg 0 1" "1: 1 test skipped (This Mac has no camera with a ...)" \
+    "This Mac has no camera with a removable card: one()"
+
+  for log in "" "Build complete!"; do
+    fresh
+    pull 1 Sources/1
+    if [[ -n $log ]]; then echo "$log" > "$WORK/log"; else rm "$WORK/log"; fi
+    run 1
+    expect "a log without a test run doesn't count as none skipped: \"$log\"" 0 "1" "check ffmpeg 0 1" \
+      "1: Xcode 27X1, skipped tests unknown"
+  done
 }
 
 # --- Changes during the check -----------------------------------------------
@@ -763,7 +828,7 @@ for signal in TERM KILL; do
   done
   wait
 done
-for group in together before left_out nightly changes hesitation unanswered hanging called_twice; do
+for group in together before left_out nightly skipped changes hesitation unanswered hanging called_twice; do
   in_background "$group" "$group"
 done
 wait
