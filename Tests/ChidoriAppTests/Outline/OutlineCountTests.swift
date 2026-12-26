@@ -193,9 +193,9 @@ extension WindowTests {
     /// The appearances of macOS for this can't be made while the setting is off, so only the
     /// setting is pretended.
     @Test func withIncreaseContrastTheNumberIsAsStrongAsTheName() throws {
-        let before = OutlineRowCellView.increasesContrast
-        defer { OutlineRowCellView.increasesContrast = before }
-        OutlineRowCellView.increasesContrast = { false }
+        let before = CountStyle.increasesContrast
+        defer { CountStyle.increasesContrast = before }
+        CountStyle.increasesContrast = { false }
         let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         cell.appearance = NSAppearance(named: .aqua)
         cell.configure(title: "Travel", count: OutlineCount(number: 5, spokenText: "5"), detail: nil)
@@ -203,7 +203,7 @@ extension WindowTests {
         #expect(number.textColor != name.textColor)
 
         // Turning the setting on changes the appearance of all views.
-        OutlineRowCellView.increasesContrast = { true }
+        CountStyle.increasesContrast = { true }
         cell.appearance = NSAppearance(named: .darkAqua)
         #expect(number.textColor == name.textColor)
         cell.backgroundStyle = .emphasized
@@ -211,7 +211,7 @@ extension WindowTests {
         cell.backgroundStyle = .normal
         #expect(number.textColor == name.textColor)
 
-        OutlineRowCellView.increasesContrast = { false }
+        CountStyle.increasesContrast = { false }
         cell.appearance = NSAppearance(named: .aqua)
         #expect(number.textColor != name.textColor)
     }
