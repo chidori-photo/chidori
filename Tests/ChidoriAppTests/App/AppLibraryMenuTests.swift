@@ -632,6 +632,50 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(titles.first == "Grid", "nothing comes before it, not even a line")
 }
 
+/// features/browsing/loupe-view.feature: The View menu says what I see.
+@MainActor
+@Test func theViewMenuChecksGridOrLoupe() async throws {
+    let model = PreviewFixtures.makeModel()
+    // The same menu all the time, as in the menu bar.
+    let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
+    func checked() -> [String] {
+        menu.update()
+        return menu.items.filter { ["Grid", "Loupe"].contains($0.title) && $0.state == .on }.map(\.title)
+    }
+    #expect(checked() == ["Grid"])
+    model.openLoupe()
+    try #require(model.loupe != nil)
+    // SwiftUI looks for changes only after this function has paused.
+    await waitUntilMainThreadIsIdle()
+    #expect(checked() == ["Loupe"])
+    model.closeLoupe()
+    await waitUntilMainThreadIsIdle()
+    #expect(checked() == ["Grid"])
+}
+
+/// macOS doesn't open the submenu of a gray item.
+@MainActor
+@Test func aSubmenuCanBeReadWhenNothingInItCanBeChosen() throws {
+    let model = PreviewFixtures.makeModel()
+    model.selection = MediaSelection()
+    model.selectedFolderIDs = []
+    model.folderContents = nil
+    try #require(model.openContents == nil)
+    let menus: [NSMenu] = [
+        NSHostingMenu(rootView: PhotoMenuItems(model: model)), NSHostingMenu(rootView: GridMenuItems(model: model)),
+        NSHostingMenu(rootView: LibraryMenuItems(model: model)),
+    ]
+    menus.forEach { $0.update() }
+    let withSubmenu = menus.flatMap(\.items).filter { $0.submenu != nil }
+    #expect(withSubmenu.map(\.title) == ["Color Label", "Sort By", "Filter by Color Label", "Folder Color Label"])
+    for item in withSubmenu {
+        #expect(item.isEnabled, "\(item.title) opens")
+        let submenu = try #require(item.submenu)
+        submenu.update()
+        #expect(submenu.items.count > 1 && !submenu.items.contains { $0.isEnabled && !$0.isSectionHeader }, "\(item.title)")
+    }
+}
+
 /// The shortcut in a tooltip is a text, so nothing else keeps it true.
 @MainActor
 @Test func tooltipsNameTheShortcutOfTheirMenuItem() {

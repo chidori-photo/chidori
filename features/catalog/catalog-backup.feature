@@ -14,7 +14,8 @@ Feature: Catalog backups
   Scenario: I haven't chosen a backup folder yet
     When I use chidori without choosing a backup folder
     Then no backup is made
-    And a message above the photos says that my labels aren't backed up and lets me choose a folder
+    And a message above the photos says that my keywords, color labels and everything else in the catalog aren't backed up, and lets me choose a folder
+    And the Settings window says the same
 
   @services @ui
   Scenario: I choose a folder that can't hold backups
@@ -199,7 +200,7 @@ Feature: Catalog backups
   Scenario Outline: The catalog can't be used, and chidori can't tell that it is damaged
     When I launch chidori and <problem>
     Then the window says what to check first
-    And it <offers> the buttons for restoring a backup
+    And it <offers> the buttons for restoring a backup, and so does the Settings window
 
     Examples:
       | problem                                     | offers        |
@@ -315,6 +316,46 @@ Feature: Catalog backups
     Then a backup is made and its time is shown
 
   @ui
+  Scenario Outline: The Settings window says at a glance whether the catalog is backed up
+    Given <moment>
+    When I open the Settings window
+    Then its part about backups begins with <status>, and VoiceOver reads that first
+
+    Examples:
+      | moment                                                      | status                                                          |
+      | every place has a backup                                    | when the catalog was last backed up in all of them              |
+      | a place has none yet, and nothing went wrong                | that there is none in that place yet, and that chidori makes it |
+      | I haven't chosen a backup folder                            | that problem                                                    |
+      | the volume with the backup folder isn't mounted             | that, with the symbol for a volume that is away                 |
+      | a backup failed in one place, or in both                    | the problem of each, with the symbol of a problem               |
+      | there has been no backup for days                           | how old the last one is                                         |
+      | the catalog is damaged                                      | that danger                                                     |
+      | the catalog can't be opened, or this is a development build | that the catalog isn't backed up                                |
+
+  @ui
+  Scenario Outline: The Settings window says when a backup was made as I would
+    Given the last backup was made <when>
+    When I open the Settings window
+    Then it says <words>
+    And the tooltip has the full date
+    And at midnight the words change, also while the window is open
+
+    Examples:
+      | when                      | words                   |
+      | today                     | today, and the time     |
+      | yesterday                 | yesterday, and the time |
+      | two to six days ago       | how many days ago       |
+      | earlier, or in the future | the full date           |
+
+  @ui
+  Scenario: I look at my backups while the catalog is fine
+    When I open the Settings window
+    Then it offers Show Backups in Finder and How to Restore
+    When I choose Show Backups in Finder without a backup, or while the volume isn't mounted
+    Then the Settings window says so
+    And it stops saying so once there is a new backup
+
+  @ui
   Scenario: I make a backup without opening the Settings window
     When I choose Back Up Now in the Library menu
     Then a backup is made
@@ -359,7 +400,7 @@ Feature: Catalog backups
     When I turn on copies to iCloud Drive in the Settings window
     Then a copy is made there at once, in the folder "Chidori Backups"
     And there is a new one for each day, and the same ones are kept as on the NAS
-    And the Settings window shows the last one and whether it is uploaded
+    And the Settings window shows the last one and whether it is uploaded, in one line
 
   @ui
   Scenario Outline: VoiceOver says why the first copy in iCloud Drive wasn't made
@@ -399,7 +440,7 @@ Feature: Catalog backups
   Scenario: I turn off copies in iCloud Drive
     When I turn off copies to iCloud Drive
     Then no more are made
-    And those that are there stay
+    And those that are there stay, which the Settings window says before, and VoiceOver afterwards
 
   @filesystem @services
   Scenario: I keep files of my own next to the copies in iCloud Drive

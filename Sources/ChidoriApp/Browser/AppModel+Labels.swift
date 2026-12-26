@@ -219,9 +219,9 @@ extension AppModel {
         }
     }
 
-    /// What choosing a label in a context menu does. If other photos are selected by now, the
-    /// title named other ones, so nothing changes. For a photo that wasn't selected, the
-    /// selection doesn't matter.
+    /// What choosing a label in a context menu or the open menu bar does. If other photos are
+    /// selected by now, the title named other ones, so nothing changes. For a photo that wasn't
+    /// selected, the selection doesn't matter.
     func chooseLabel(_ label: Label?, for photos: PhotosInMenu) async {
         guard photos.areSelected else {
             // An item can stand for another photo by now, which the catalog then refuses.

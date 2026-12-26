@@ -114,13 +114,13 @@ Feature: Folder and media item color labels
     Given I selected all photos of a folder, and most of them aren't loaded
     When I choose a color label
     Then all of them get it, whether I saw them or not
-    And the menu showed the label of the active one before
+    And the label menu in the toolbar showed the label of the active one before
 
   @services @ui
-  Scenario Outline: The check mark in the context menu of several photos
-    Given I selected several photos, and <their labels>
-    When I right-click one of them and open Color Label
-    Then <what is checked>
+  Scenario Outline: The check mark in the menus of several photos
+    Given I selected 40 photos, and <their labels>
+    When I right-click one of them, or open the Photo menu in the menu bar
+    Then the menu has Color Label for 40 Photos, and in it <what is checked>
     And the menu opens at once, also with 100,000 photos that I never scrolled to
 
     Examples:
@@ -128,6 +128,20 @@ Feature: Folder and media item color labels
       | all have the red label | Red label is checked        |
       | none has a label       | No label is checked         |
       | their labels differ    | nothing is checked          |
+
+  @ui
+  Scenario: The check mark in the Photo menu while I look at a large photo
+    Given several photos are selected and one of them is shown large
+    When I open the Photo menu in the menu bar
+    Then Color Label is only about that photo, and no number is there
+    And the label of that photo is checked
+
+  @ui
+  Scenario: Other photos are selected while the Photo menu is open
+    Given the open Photo menu offers Color Label for several photos
+    When other photos are selected by the time I choose a color label
+    Then no label changes, and I read that some of the photos have moved or changed
+    And no menu says about these photos which label the others had
 
   @ui
   Scenario: Labeling from the context menu of a photo

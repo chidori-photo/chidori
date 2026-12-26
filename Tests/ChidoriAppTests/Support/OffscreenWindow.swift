@@ -99,6 +99,22 @@ final class OffscreenWindow {
         return found
     }
 
+    /// The tooltips, which VoiceOver also knows as help.
+    func tooltips() -> [String] {
+        window.layoutIfNeeded()
+        var found: [String] = []
+        func collect(_ element: NSObject) {
+            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+            if element.responds(to: Selector(("accessibilityHelp"))),
+               let help = element.value(forKey: "accessibilityHelp") as? String, !help.isEmpty {
+                found.append(help)
+            }
+            (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).forEach(collect)
+        }
+        window.contentView.map(collect)
+        return found
+    }
+
     func close() {
         window.contentView = nil
         window.close()

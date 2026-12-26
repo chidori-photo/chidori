@@ -127,7 +127,7 @@ struct AppEnvironment: Sendable {
     let chooseIndexScope: ChooseIndexScope
     let chooseIndexSubtrees: ChooseIndexSubtrees
     let getIndexCoverage: GetIndexCoverage
-    let getVolumeStatus: GetVolumeStatus
+    var getVolumeStatus: GetVolumeStatus
     var getLibrarySnapshot: GetLibrarySnapshot
     var getLibraryFolders: GetLibraryFolders
     let listSubfolders: ListSubfolders

@@ -74,10 +74,10 @@ extension AppModel {
     /// Whether the window says that the catalog is damaged. It can be too damaged for a library.
     var isCatalogDamaged: Bool { catalogBackupStatus?.isCatalogDamaged == true }
 
-    /// Whether Show Backups in Finder can find any. Without a library, the user may never have
+    /// Whether Show Backups in Finder can find any. Without a catalog, the user may never have
     /// said where they are.
     var offersBackupsInFinder: Bool {
-        hasLibrary || catalogBackupStatus?.hasPlace ?? hadBackupPlaceAtLaunch
+        isCatalogOpen || catalogBackupStatus?.hasPlace ?? hadBackupPlaceAtLaunch
     }
 
     /// Looks for the backups with which the user can replace a catalog that couldn't be opened.
@@ -130,7 +130,7 @@ extension AppModel {
     }
 
     /// Turns the copies in iCloud Drive on, which makes the first one, or off.
-    /// Returns what VoiceOver says if that failed, or nil for nothing.
+    /// Returns what VoiceOver says if that failed or what stays, or nil for nothing.
     @discardableResult
     func setCopiesBackupsToICloud(_ isOn: Bool) async -> String? {
         guard let backups = environment?.catalogBackups else {
@@ -139,7 +139,7 @@ extension AppModel {
         await backups.setCopiesToICloud(isOn)
         catalogBackupStatus = await backups.status()
         guard isOn else {
-            return nil
+            return CatalogBackupText.iCloudTurnedOff
         }
         await backUpWhatIsDueAfterTheRunningBackup(backups)
         guard let status = catalogBackupStatus else {
@@ -212,8 +212,14 @@ extension AppModel {
         // A task of its own, so that closing the window doesn't cancel a backup
         // that has already started.
         let backup = Task {
+            let before = await backups.status().newestBackup
             let isBackedUp = await backups.backUp(onlyWhereDue: onlyWhereDue)
-            catalogBackupStatus = await backups.status()
+            let status = await backups.status()
+            if status.newestBackup != before {
+                // That was before there was this one.
+                backupsNotShown = nil
+            }
+            catalogBackupStatus = status
             isBackingUpCatalog = false
             return isBackedUp
         }

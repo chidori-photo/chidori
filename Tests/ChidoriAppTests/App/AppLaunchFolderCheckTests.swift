@@ -2,8 +2,8 @@
 import Foundation
 import Testing
 import ChidoriDomain
-import ChidoriServices
 @testable import ChidoriApp
+@testable import ChidoriServices
 
 private let tripPath = "\(ShuffledBrowser.library)/Trip"
 
@@ -155,7 +155,12 @@ struct AppLaunchFolderCheckTests {
         let gates = (volume: ReadGate(), page: ReadGate())
         defer { [gates.volume, gates.page].forEach { $0.release() } }
         browser.mount.setBeforeLookup { gates.volume.pass() }
-        let check = Task.immediate { await model.checkFolderShownAtLaunch(using: browser.environment) }
+        // Without a time limit. Otherwise the check goes on by itself with the last known path.
+        var environment = browser.environment
+        environment.getVolumeStatus = GetVolumeStatus(
+            store: environment.catalogStore, mountResolver: browser.mount, lookup: MountPathLookup(after: { _, _ in }))
+        let waiting = environment
+        let check = Task.immediate { await model.checkFolderShownAtLaunch(using: waiting) }
         await waitUntil { gates.volume.didEnter }
         // Only the check waits for the volume now.
         browser.mount.setBeforeLookup(nil)
