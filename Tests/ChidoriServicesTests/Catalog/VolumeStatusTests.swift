@@ -274,6 +274,76 @@ func answerThatComesTooLateIsUsedByTheNextRefresh() async throws {
     #expect(try await second.value.availability == .available)
 }
 
+/// Finds the volume first and tells it only later, like a slow lookup that began before a change.
+private final class LateMountResolver: VolumeMountResolver, @unchecked Sendable {
+    private let lock = NSLock()
+    private var path: String? = "/Volumes/Share"
+    let stall = StalledReads()
+
+    func setPath(_ path: String?) {
+        lock.withLock { self.path = path }
+    }
+
+    func mountPath(for volume: Volume) -> String? {
+        let found = lock.withLock { path }
+        try? stall.block()
+        return found
+    }
+}
+
+@Test(.timeLimit(.minutes(1)))
+func lookingAgainDoesNotTrustALookupFromBefore() async throws {
+    let database = try CatalogDatabase(path: ":memory:")
+    _ = try addRoot(to: database)
+    let resolver = LateMountResolver()
+    defer { resolver.stall.open() }
+    let lookup = MountPathLookup(after: { _, _ in })
+    let getStatus = GetVolumeStatus(store: database, mountResolver: resolver, lookup: lookup)
+
+    let before = Task { try await getStatus.execute() }
+    try await resolver.stall.waitForBlocked(1)
+    resolver.setPath(nil)
+    let again = Task { try await getStatus.lookAgain() }
+    while await lookup.waiters.count < 2 {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    resolver.stall.open()
+
+    #expect(try await before.value.availability == .available)
+    #expect(try await again.value == .unavailable)
+    // Refreshes use what it found.
+    #expect(try await getStatus.execute().availability == .unavailable)
+}
+
+/// `isKnown` says whether a lookup succeeded before. Then a refresh uses that answer.
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func lookingAgainWaitsForASlowAnswer(isKnown: Bool) async throws {
+    let database = try CatalogDatabase(path: ":memory:")
+    _ = try addRoot(to: database)
+    let stall = StalledReads()
+    defer { stall.open() }
+    let resolver = StallingMountResolver(stall: isKnown ? nil : stall)
+    // Every wait with a limit is over at once.
+    let lookup = MountPathLookup(after: { _, end in end() })
+    let getStatus = GetVolumeStatus(store: database, mountResolver: resolver, lookup: lookup)
+    if isKnown {
+        // The first one can give up too early.
+        while try await getStatus.execute().availability == .unavailable {}
+        while await lookup.isLookingUp {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        resolver.setStall(stall)
+        resolver.setPath(nil)
+    }
+
+    let again = Task { try await getStatus.lookAgain() }
+    try await stall.waitForBlocked(1)
+    // A refresh doesn't wait, and doesn't end the wait of the other one.
+    #expect(try await getStatus.execute().availability == (isKnown ? .available : .unavailable))
+    stall.open()
+    #expect(try await again.value == (isKnown ? .unavailable : .available))
+}
+
 final class WaitRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var waits: [DispatchTimeInterval] = []

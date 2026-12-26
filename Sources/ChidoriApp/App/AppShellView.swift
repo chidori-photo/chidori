@@ -87,7 +87,11 @@ public struct AppShellView: View {
         }
         .announcesBackups(model: model)
         .onChange(of: model.folderListingError) { _, error in
-            announceProblem(error?.userMessage)
+            if error?.reason == .volumeUnavailable {
+                announceVolume(error?.userMessage)
+            } else {
+                announceProblem(error?.userMessage)
+            }
         }
         .onChange(of: model.browserErrorSequence) { _, _ in
             announceProblem(model.browserError?.userMessage)

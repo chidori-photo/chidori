@@ -89,7 +89,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `BackupFileStore` | The temporary copy on the Mac and the files in the backup folder on the NAS | `SystemBackupFileStore` |
 | `ICloudCopyStore` | chidori's folder in iCloud Drive, and what macOS has uploaded from it | `SystemICloudCopyStore` |
 | `CatalogBackupSettingsStore` | The backup folder, whether iCloud copies are on, and when the last backup and iCloud copy were made | `UserDefaults`, in the app target |
-| `VolumeMonitor` | Mount, unmount and disconnect events for NAS volumes | `NSWorkspace` mount notifications |
+| `VolumeMonitor` | Reports that macOS mounted or unmounted a volume, as a hint to look at the volume status again (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeMonitor` |
 | `Clock` | Current time for date-added, cache access times and tests | System clock; fake clock in tests |
 
 ### Adapters — real implementations
@@ -107,7 +107,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `SystemVolumeConnection` | `VolumeConnection` using the mount table and `F_NOCACHE` reads |
 | `SystemBackupFileStore` | `BackupFileStore`; each call checks that it reaches the NAS and not a folder left at its mount path |
 | `SystemICloudCopyStore` | `ICloudCopyStore`; the folder is an ordinary one on the Mac, which macOS uploads |
-| `NSWorkspace` mount events | `VolumeMonitor` |
+| `SystemVolumeMonitor` | `VolumeMonitor` using the mount notifications of `NSWorkspace` |
 | In-memory fakes for tests | Every port, including a fake filesystem with crash injection and a fake clock |
 
 ## SwiftPM module map
@@ -262,7 +262,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Complete coverage | Everything the user chose is indexed and no index job is active. Folders the user never chose don't count, so coverage can be complete and partial at once. |
 | Message | A line above the photos about something that needs attention or has just happened, with buttons that deal with it. It has a kind, which decides its symbol and place: danger, volume away, problem, waiting, note or done ([DESIGN.md](../DESIGN.md)). |
 | Danger | The kind of message for labels that could be lost, so far only because the catalog is damaged. |
-| Volume | A storage location tracked by a stable ID; `GetVolumeStatus` reports whether its mount path currently resolves (`available`/`unavailable`). Mount path is session data; a future `VolumeMonitor` adds mount notifications. |
+| Volume | A storage location tracked by a stable ID; `GetVolumeStatus` reports whether its mount path currently resolves (`available`/`unavailable`). Mount path is session data. The app looks again when `VolumeMonitor` reports a change. |
 | Volume availability | Whether the catalog's root volume currently resolves to an absolute, usable mount path: `available` or `unavailable`. Distinct from folder index state and from a missing media file. |
 | Folder | A directory in the root-folder tree; subfolders can appear as tiles before media items in the grid. Unindexed folders are shown as Not indexed, not as empty folders. |
 | Known subfolders | Whether a folder's subfolders were ever listed, by expanding it or by indexing it. Until then the folder tree lets the user expand it, because nobody knows what is inside. |

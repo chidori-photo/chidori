@@ -68,6 +68,11 @@ public final class AppModel {
     /// Whether the volume was there when that was last known, or nil before that. Unlike
     /// `currentSnapshot`, it outlasts a failed read, so the next one repeats nothing.
     @ObservationIgnored var volumeAvailability: VolumeAvailability?
+    /// Tells when macOS mounted or unmounted a volume (`watchVolume`). Works for as long as
+    /// the model holds it.
+    @ObservationIgnored var volumeObserver: (any Sendable)?
+    /// What `lookAtVolume` found, until the library shows it.
+    @ObservationIgnored var foundVolume: VolumeAvailability?
     /// Goes up whenever VoiceOver should say `volumeAvailability`.
     var volumeNewsSequence = 0
     /// An action that waits for the user's confirmation, because it may read the
@@ -449,6 +454,7 @@ public final class AppModel {
         didSet {
             freeThumbnailsWhenMemoryIsShort()
             showFoundPhotos()
+            watchVolume()
             changeChecks = environment.map {
                 ChangeChecks(
                     store: $0.catalogStore, indexer: $0.indexer, clock: $0.clock,

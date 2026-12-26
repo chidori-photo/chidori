@@ -43,12 +43,13 @@ Not known: whether a listing can come back empty or cut short without an error, 
 
 **Where it runs.** Listings, reads and `statfs` can all block, so none of them runs on the main thread or Swift's shared thread pool.
 
-**Noticing changes.** Refresh the volume status on `didMount` and `didUnmount`, and whenever the check fails. Don't rely on `willUnmount`.
+**Noticing changes.** Refresh the volume status on `didMount` and `didUnmount`, and whenever the check fails. Don't rely on `willUnmount`. Such a notification is only a hint: the mount table decides, by server and share, so the volume can come back under another path. The lookup has to begin after the hint and has no time limit, because no second hint may come.
 
 ## Consequences
 
 - In a stall, a job shows the disconnect once a blocked call ends: after 30 s in the test, and after 60 s plus the check at most.
-- While the app is idle, a stall shows only when macOS unmounts the share, which took 55 s in the test.
+- While the app is idle, a stall shows only when macOS unmounts the share, which took 55 s in the test. If the NAS answers again before that, the status never changed.
+- "Available" means mounted, and not that the NAS answers. Whatever reads from the NAS once the volume is back still needs the connection check.
 - To simulate a stall, block ports 445 and 139 with a firewall rule on the Mac. Blocking only 445 lets the share come back over 139.
 - Not every call follows this yet. The mount lookups after choosing the library's root, folders to index or the backup folder still run on Swift's shared threads, without a time limit: one at a time, right after the choice. Reveal in Finder and Open in External Player find the volume and the file as decided here, but then call `NSWorkspace` on the main actor. Whether that waits for a stalled NAS isn't known. Both are tracked in [#395](https://github.com/chidori-photo/chidori/issues/395).
 - Sleep and wake get no special handling.

@@ -170,6 +170,36 @@ struct FakeVolumeConnection: VolumeConnection {
     }
 }
 
+/// Stands for macOS. It reports a change only when the test says so.
+final class FakeVolumeMonitor: VolumeMonitor, @unchecked Sendable {
+    private final class Observation: Sendable {
+        let onChange: @Sendable () -> Void
+
+        init(_ onChange: @escaping @Sendable () -> Void) {
+            self.onChange = onChange
+        }
+    }
+
+    private struct WeakObservation {
+        weak var observation: Observation?
+    }
+
+    private let lock = NSLock()
+    private var observations: [WeakObservation] = []
+
+    func observe(_ onChange: @escaping @Sendable () -> Void) -> any Sendable {
+        let observation = Observation(onChange)
+        lock.withLock { observations.append(WeakObservation(observation: observation)) }
+        return observation
+    }
+
+    var isObserved: Bool { lock.withLock { observations.contains { $0.observation != nil } } }
+
+    func reportChange() {
+        lock.withLock { observations.compactMap(\.observation) }.forEach { $0.onChange() }
+    }
+}
+
 extension ContentFingerprint {
     /// This fingerprint for a file of its size. For any other, it fails as
     /// `ContentHasher` requires.
@@ -320,6 +350,7 @@ func makeTestEnvironment(
     fileSystem: FakeFileSystem = FakeFileSystem([:]),
     decoder: any ImageDecoder = FakeDecoder(),
     mountResolver: any VolumeMountResolver = FakeMountResolver(path: "/Volumes/Test"),
+    volumeMonitor: any VolumeMonitor = FakeVolumeMonitor(),
     hasher: (any ContentHasher)? = nil,
     clock: any CatalogClock = FakeClock(value: 1_234),
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:]),
@@ -351,6 +382,7 @@ func makeTestEnvironment(
         decoder: decoder,
         mountResolver: mountResolver,
         connection: FakeVolumeConnection(mountResolver: mountResolver),
+        volumeMonitor: volumeMonitor,
         contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint),
         // A read that a test holds must not fail after a minute.
         indexingReader: NASReader(timeLimit: .never),
