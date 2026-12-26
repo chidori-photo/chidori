@@ -11,8 +11,17 @@ extension CatalogDatabase {
         capture_date, width, height,
         orientation, duration_ms, codec, file_size, modified_at,
         date_added, quick_hash, is_missing, is_provisional, color_label, other_name,
-        EXISTS (SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id) AS has_keywords
+        \(hasKeywordsSQL) AS has_keywords
         """
+
+    /// `MediaItem.isAnnotated` in SQL, the only place that has it. Whatever else the user can
+    /// add to an item later has to count in both. The query has to read `media_items` under
+    /// its own name, without an alias.
+    static let isAnnotatedSQL = "(color_label IS NOT NULL OR \(hasKeywordsSQL))"
+
+    /// `MediaItem.hasKeywords` in SQL. It needs the table's own name too.
+    private static let hasKeywordsSQL =
+        "EXISTS (SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id)"
 
     /// Decodes an item whose folder isn't known yet. It reads each folder only
     /// once and keeps it in `folders`, so pass the same dictionary for all items
