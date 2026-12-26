@@ -105,6 +105,7 @@ extension AppModel {
         if !unavailableItemIDs.isEmpty {
             unavailableItemIDs.subtract(read.map(\.id))
         }
+        rememberChosenPhotos(among: goneIDs)
         for id in goneIDs {
             loadedItems.remove(id)
             invalidateThumbnail(for: id)

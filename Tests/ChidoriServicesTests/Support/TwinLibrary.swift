@@ -133,7 +133,7 @@ final class TwinUser: Sendable {
         let box = Box()
         self.library = library
         changes = UndoableChanges(
-            store: library.catalog.database, keywords: library.catalog.database, writer: library.catalog.database,
+            keywords: library.catalog.database, writer: library.catalog.database,
             newlyAnnotated: { ids in box.ids.withLock { $0 += ids } }
         )
         takeIDs = { box.ids.withLock { ids in defer { ids = [] }; return ids } }

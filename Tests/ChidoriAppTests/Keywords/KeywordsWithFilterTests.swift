@@ -69,7 +69,7 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     #expect(model.keywordError == .notAdded(["Food"], .stillChanging))
     model.keywordError = nil
     let confirmed = KeywordsToConfirm(
-        edit: .add([question.options[0].keyword.choice]), names: ["Food"], photos: model.photosToKeyword,
+        edit: .add([question.options[0].keyword.choice]), names: ["Food"], photos: model.photosToChange,
         text: KeywordEntry.Typed(text: "Food"))
     model.confirmKeywords(confirmed)
     #expect(model.keywordError == .notAdded(["Food"], .stillChanging))

@@ -34,22 +34,16 @@ private extension ShuffledBrowser {
 /// them, the labeled one leaves the view.
 @MainActor
 @Test(arguments: [true, false], [true, false])
-func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSaving: Bool) async throws {
+func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, wasRead: Bool) async throws {
     let browser = try await ShuffledBrowser(showsSubfolders: showsSubfolders)
     defer { browser.remove() }
     let model = browser.model
     let (old, _, match) = try await browser.prepareMatchOfUnseen()
     model.selectAllItems(activating: nil)
     try #require(model.selectedItem != nil)
-    if isWhileSaving {
-        // Saving the selection reads the paths of its photos with the same probe, and would
-        // use up the hook.
-        await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
-        // The unseen photos were just read, but nothing is written yet.
-        browser.items.afterNextItemsRead(match)
-    } else {
-        match()
-    }
+    // The details of the unseen photos, which are read when they are selected.
+    if wasRead { _ = await model.photosToChange.items() }
+    match()
 
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == .itemsMoved)
@@ -64,7 +58,8 @@ func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSa
     #expect(try browser.item(old).colorLabel == (showsSubfolders ? .blue : .red))
 }
 
-/// The item is another one after the match, but it stands for the same photo.
+/// The item is another one after the match, but it stands for the same photo. It has another place
+/// than when I selected it, so a label is refused once, as a keyword is.
 @MainActor
 @Test func aMissingPhotoThatIHaveNotSeenKeepsItsPlaceInTheSelection() async throws {
     let browser = try await ShuffledBrowser(showsSubfolders: true)
@@ -74,9 +69,14 @@ func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSa
     let active = try #require(browser.shown.first)
     model.selectItem(active)
     model.toggleItem(old)
+    _ = await model.photosToChange.items()
     match()
     await model.refreshLibrary()
     #expect(model.selection.itemIDs == [active, old])
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == .itemsMoved)
+    #expect(model.selection.itemIDs == [active, old])
+    #expect(try browser.item(old).colorLabel == .red)
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == nil)
     #expect(try browser.item(old).colorLabel == .blue)
@@ -138,7 +138,7 @@ func anItemThatIsBackWithAnotherPhotoGetsNoLabel(wasLoaded: Bool) async throws {
     if wasLoaded { await load { $0 != nil } }
     model.selectItem(active)
     model.toggleItem(item)
-    _ = await model.photosToKeyword.items()
+    _ = await model.photosToChange.items()
     try #require((model.folderContents?.loadedItems[item] != nil) == wasLoaded)
     try browser.save(2, as: browser.item(item).displayName, in: browser.trip)
     if !wasLoaded {

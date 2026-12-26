@@ -119,68 +119,30 @@ extension AppModel {
     /// Labels these items and updates the loaded ones that the grid and the filmstrip
     /// show. Whatever the user selects meanwhile gets no label.
     ///
-    /// - Parameter seen: The only item, as the user saw it. Nil for the loaded ones as they are now.
-    private func setLabel(_ label: Label?, for target: MediaSelection, seen: MediaItem? = nil) async {
+    /// - Parameter clicked: See `photosToChange`.
+    private func setLabel(_ label: Label?, for target: MediaSelection, clicked: MediaItem? = nil) async {
         guard !target.isEmpty, let environment, canChangePhotos else {
             return
         }
-        let selected = target.itemIDs
-        guard selected.count <= Self.labelLimit else {
-            setLabelError(.tooManyItems(selected.count))
+        guard target.count <= Self.labelLimit else {
+            setLabelError(.tooManyItems(target.count))
             return
         }
         isUpdatingLabel = true
         defer { isUpdatingLabel = false }
-        guard let contents = folderContents else {
-            await afterEarlierChanges {
-                $0.failedChangeCount += 1
-                await $0.refuseLabel(of: selected.count, using: environment)
-            }.value
-            return
-        }
-        // A label is for the photos that the window shows, so their details go to the
-        // catalog too. Of the others it needs only the IDs, also of the active one: its
-        // details may still be on their way, but the user knows which photo it is.
-        let shown = seen.map { [$0] } ?? selected.compactMap { contents.loadedItems[$0] }
-        switch contents.opened {
-        case .folder(let folder):
-            let unseen = UnseenMediaItems(
-                ids: selected.subtracting(shown.map(\.id)),
-                in: FolderContents(folder: folder, snapshot: contents.snapshot, items: []))
-            await afterEarlierChanges {
-                await $0.setLabel(label, shown: shown, unseen: unseen, count: selected.count, using: environment)
-            }.value
-        case .collection:
-            // An item that stands for another photo by now has mostly left its folder. In a smart
-            // collection nothing tells that, so what was read on selecting it counts, as for
-            // keywords.
-            let photos = photosAsSelected(selected, seen: shown)
-            await afterEarlierChanges {
-                await $0.setLabel(
-                    label, shown: photos.items(), unseen: nil, count: selected.count, selected: photos,
-                    using: environment)
-            }.value
-        }
+        let photos = photosToChange(target, clicked: clicked)
+        await afterEarlierChanges { await $0.setLabel(label, for: photos, using: environment) }.value
     }
 
-    /// - Parameter photos: What was selected in a smart collection. If the label is refused, they
-    ///   count as the window shows them from then on.
-    private func setLabel(
-        _ label: Label?, shown: [MediaItem], unseen: UnseenMediaItems?, count: Int,
-        selected photos: PhotosToKeyword? = nil, using environment: AppEnvironment
-    ) async {
-        func refuse() async {
-            await refuseLabel(of: count, selected: photos, known: shown, using: environment)
-        }
-        // One was gone when it was selected.
-        guard unseen != nil || shown.count == count else {
-            failedChangeCount += 1
-            await refuse()
-            return
-        }
+    private func setLabel(_ label: Label?, for photos: PhotosToChange, using environment: AppEnvironment) async {
+        let items = await photos.items()
         do {
             let updated = try await changePhotos(using: environment) {
-                try $0.setColorLabels(shown, unseen: unseen, label: label)
+                // In here, so that it counts as a change that failed.
+                guard items.count == photos.count else {
+                    throw CatalogError.mediaItemNotFound(0)
+                }
+                return try $0.setColorLabels(items, label: label)
             }
             for item in updated {
                 labelsSetDuringLoad.updateValue(item.colorLabel, forKey: item.id)
@@ -192,19 +154,16 @@ extension AppModel {
             await filterAfterChange(.labels)
             // Only now, so that it is said together with what the filter selects.
             if undoState.isAfterEmptyChange {
-                reportEmptyChange(UndoText.alreadyLabeled(label, count))
+                reportEmptyChange(UndoText.alreadyLabeled(label, photos.count))
             } else {
-                say(ColorLabelText.changed(label, KeywordText.photos(count)))
+                say(ColorLabelText.changed(label, KeywordText.photos(photos.count)))
             }
-        } catch let error as CatalogError {
-            switch error {
-            case .mediaItemMoved, .mediaItemNotFound:
-                // Matching gave an item another place, or removed it because an
-                // older item belongs to this photo.
-                await refuse()
-            default:
-                setLabelError(.failed)
-            }
+        } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
+            // Matching gave an item another place, or removed it because an older item belongs to
+            // this photo. `isUpdatingLabel` stays set until the photos have been read again, so the
+            // next label is for what the window shows by then.
+            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
+            setLabelError(photos.count == 1 ? .itemMoved : .itemsMoved)
         } catch {
             setLabelError(.failed)
         }
@@ -246,7 +205,7 @@ extension AppModel {
     func chooseLabel(_ label: Label?, for photos: PhotosInMenu) async {
         guard photos.areSelected else {
             // An item can stand for another photo by now, which the catalog then refuses.
-            await setLabel(label, for: photos.selection, seen: photos.clicked)
+            await setLabel(label, for: photos.selection, clicked: photos.clicked)
             return
         }
         let photos = photos.selection
@@ -276,32 +235,6 @@ extension AppModel {
             return
         }
         await setLabel(confirmed.label, for: confirmed.selection)
-    }
-
-    /// Refuses a label because the window doesn't show a selected photo as it is
-    /// now, and shows that. An item that stands for another photo by then is
-    /// deselected (`showReadItems` and `updateSelection`).
-    ///
-    /// `isUpdatingLabel` stays set until the selected photos have been read again, so
-    /// the next label is for what the window shows by then.
-    ///
-    /// - Parameters:
-    ///   - photos: What was selected in a smart collection.
-    ///   - known: What those photos were then, as far as it is known.
-    private func refuseLabel(
-        of count: Int, selected photos: PhotosToKeyword? = nil, known: [MediaItem] = [],
-        using environment: AppEnvironment
-    ) async {
-        await unlessQuitting {
-            if let photos {
-                await $0.readRefusedItems(photos, known: known, using: environment)
-                return
-            }
-            await $0.loadLibrary(using: environment, refreshing: .everything)
-            await $0.readSelectedItems(using: environment)
-            await $0.waitForAnswer(to: $0.filtering.request)
-        }
-        setLabelError(count == 1 ? .itemMoved : .itemsMoved)
     }
 
     /// Returns contents that a library load read, with the color labels that

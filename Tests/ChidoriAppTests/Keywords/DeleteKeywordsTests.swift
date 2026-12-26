@@ -187,7 +187,7 @@ func theFilterLeavesOutADeletedKeyword(path: String) async throws {
     let (model, _) = try await makeModel()
     model.selectAllItems(activating: nil)
     model.keywordsToConfirm = KeywordsToConfirm(
-        edit: .add([.existing(1)]), names: ["Family"], photos: model.photosToKeyword, text: .init())
+        edit: .add([.existing(1)]), names: ["Family"], photos: model.photosToChange, text: .init())
     model.askToDeleteKeyword(try model.keywordID("Italy > Rome"))
     await model.newestChange?.value
     #expect(model.keywordList.deletion == nil && model.keywordsToConfirm != nil)

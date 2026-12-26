@@ -4,12 +4,10 @@ import ChidoriServices
 /// The details of selected photos that the window hasn't loaded, as they were when the
 /// photos were selected.
 ///
-/// A keyword goes only to photos that are still as the user chose them (decision 0021,
+/// A label or keyword goes only to photos that are still as the user chose them (decision 0021,
 /// section 2). For photos that nobody scrolled to, as after ⌘A, the window knows only
 /// the IDs, and an ID can stand for another photo later. So the details are read as soon
 /// as a photo is selected. Read right before the change, they would always fit.
-///
-/// A color label in a folder does without this (`UnseenMediaItems`): it reads them right before.
 struct UnseenSelection: Sendable {
     /// Reads details in the background. Once nobody can need them anymore, neither the
     /// selection nor a change that waits, it stops.
@@ -65,9 +63,12 @@ struct UnseenSelection: Sendable {
     }
 }
 
-/// The photos that a change of keywords goes to, as the user saw or selected them. Made
-/// the moment the user acts: whatever is selected afterwards gets no keyword.
-struct PhotosToKeyword: Sendable {
+/// The photos that a change of labels or keywords goes to, as the user saw or selected them. Made
+/// the moment the user acts: whatever is selected afterwards isn't changed.
+///
+/// `AppModel.photosToChange` is the one place that decides what a photo was, in folders and smart
+/// collections. The catalog then refuses the change if one is something else by now.
+struct PhotosToChange: Sendable {
     let itemIDs: Set<Int64>
     private let seen: [MediaItem]
     private let unseen: [UnseenSelection.Batch]
@@ -82,7 +83,7 @@ struct PhotosToKeyword: Sendable {
     }
 
     /// Their details, once those of the last ones are read. One that couldn't be found
-    /// when it was selected is missing, and then none of them may get a keyword.
+    /// when it was selected is missing, and then none of them may be changed.
     @concurrent func items() async -> [MediaItem] {
         var items = seen
         for batch in unseen {
@@ -104,7 +105,7 @@ extension AppModel {
     ///
     /// Selecting photos that are in view reads nothing. Of a selection that grows, only
     /// the new ones are read, and of more than `labelLimit` none, because those can't
-    /// get a keyword anyway.
+    /// be changed anyway.
     func readUnseenSelectedItems() {
         guard let environment, let contents = folderContents, selection.count <= Self.labelLimit else {
             unseenSelection = UnseenSelection()
@@ -118,6 +119,20 @@ extension AppModel {
             return
         }
         unseenSelection.add(missing, readDetails(of: missing, in: contents, using: environment))
+    }
+
+    /// Keeps what the window knows of selected photos whose details are about to go, because the
+    /// folder doesn't have them for the moment. They stay selected until the next refresh. By then
+    /// an item can be back and stand for another photo.
+    func rememberChosenPhotos(among itemIDs: Set<Int64>) {
+        var details: [Int64: MediaItem] = [:]
+        for id in itemIDs where selection.contains(id) && !unseenSelection.contains(id) {
+            details[id] = folderContents?.loadedItems[id]
+        }
+        guard !details.isEmpty else {
+            return
+        }
+        unseenSelection.add(Set(details.keys), UnseenSelection.Read(Task { [details] in details }))
     }
 
     private func readDetails(
@@ -141,21 +156,23 @@ extension AppModel {
     }
 
     /// The photos that a change is for if the user makes it now.
-    var photosToKeyword: PhotosToKeyword {
-        let itemIDs = itemsForKeywords
-        // What was read when a photo was selected counts, even if it is loaded by now.
-        let seen = itemIDs.compactMap { unseenSelection.contains($0) ? nil : folderContents?.loadedItems[$0] }
-        return photosAsSelected(itemIDs, seen: seen)
-    }
+    var photosToChange: PhotosToChange { photosToChange(itemsToLabel) }
 
     /// These photos as the user saw them, and the others as they were on selecting them.
-    func photosAsSelected(_ itemIDs: Set<Int64>, seen: [MediaItem]) -> PhotosToKeyword {
+    ///
+    /// - Parameter clicked: The only one, as it was when the user opened its menu.
+    func photosToChange(_ target: MediaSelection, clicked: MediaItem? = nil) -> PhotosToChange {
+        let itemIDs = target.itemIDs
+        // What was read when a photo was selected counts, even if it is loaded by now: its item can
+        // stand for another photo since, and nobody saw the first one.
+        let seen = clicked.map { [$0] }
+            ?? itemIDs.compactMap { unseenSelection.contains($0) ? nil : folderContents?.loadedItems[$0] }
         let others = itemIDs.subtracting(seen.map(\.id))
         let unseen = unseenSelection.batches.compactMap { batch in
             let ids = batch.ids.intersection(others)
             return ids.isEmpty ? nil : UnseenSelection.Batch(ids: ids, read: batch.read)
         }
-        return PhotosToKeyword(itemIDs: itemIDs, seen: seen, unseen: unseen)
+        return PhotosToChange(itemIDs: itemIDs, seen: seen, unseen: unseen)
     }
 
     /// Reads the photos again after a change to them was refused, and shows them. Those
@@ -164,7 +181,7 @@ extension AppModel {
     ///
     /// - Parameter known: What they were when the user chose them, as far as it is known.
     func readRefusedItems(
-        _ refused: PhotosToKeyword, known: [MediaItem], using environment: AppEnvironment
+        _ refused: PhotosToChange, known: [MediaItem], using environment: AppEnvironment
     ) async {
         let before = Dictionary(uniqueKeysWithValues: known.map { ($0.id, $0) })
         // Until they are compared, `unseenSelection` keeps the details from before. So a

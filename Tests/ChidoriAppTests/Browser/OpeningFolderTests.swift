@@ -157,7 +157,7 @@ extension WindowTests {
         defer { browser.remove() }
         let model = browser.model
         _ = browser.selectPhoto()
-        let refused = model.photosToKeyword
+        let refused = model.photosToChange
         let opening = try await browser.startOpening(browser.other)
         defer { opening.release() }
         await model.readRefusedItems(refused, known: [], using: browser.environment)
