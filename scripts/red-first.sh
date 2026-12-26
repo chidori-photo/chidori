@@ -52,6 +52,11 @@ if (($# > 1)); then
   exit 2
 fi
 
+# As in checks.sh, which explains it: when git calls this, its variables would make the
+# worktree below overwrite the caller's index, and the tests work in its repository.
+git_variables=$(git rev-parse --local-env-vars)
+unset $git_variables
+
 base="${1:-origin/main}"
 if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
   echo "Base ref not found: $base" >&2

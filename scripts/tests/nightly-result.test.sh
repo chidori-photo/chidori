@@ -3,6 +3,8 @@
 # files, through the script's own jq filters, and keeps the issues in one.
 # Usage: scripts/tests/nightly-result.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 script="$(cd "$(dirname "$0")/.." && pwd)/nightly-result.sh"
 work=$(mktemp -d)

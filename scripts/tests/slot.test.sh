@@ -2,6 +2,8 @@
 # Tests for scripts/slot.sh: how many commands run at once, and what is left
 # after one ends. Usage: scripts/tests/slot.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work=$(mktemp -d)
