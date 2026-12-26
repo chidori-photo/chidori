@@ -306,7 +306,7 @@ public final class AppModel {
         didSet {
             loupeDefaults?.set(showsRightPanel, forKey: Self.showsRightPanelKey)
             keywordNotice = nil
-            updateKeywordCounts()
+            keywordListMayHaveOpenedOrClosed()
         }
     }
     private static let showsRightPanelKey = "showsRightPanel"
@@ -326,7 +326,7 @@ public final class AppModel {
     var expandsKeywordList: Bool {
         didSet {
             loupeDefaults?.set(expandsKeywordList, forKey: Self.expandsKeywordListKey)
-            updateKeywordCounts()
+            keywordListMayHaveOpenedOrClosed()
         }
     }
     private static let expandsKeywordListKey = "expandsKeywordList"

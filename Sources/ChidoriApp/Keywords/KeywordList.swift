@@ -196,7 +196,7 @@ final class KeywordListState {
     /// Goes up when the user asks for the field, so that the panel scrolls to it.
     var fieldRequest = 0
     /// Goes up when the keyboard goes to a row, so that the panel scrolls to it. Not with a
-    /// click, which is on a row in view.
+    /// click, which is on a row in view. Also when a long name takes room from the list.
     var highlightRequest = 0
     @ObservationIgnored let field = KeywordFieldFocus()
 

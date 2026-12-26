@@ -9,23 +9,38 @@ extension AppModel {
         guard let count = environment?.countPhotosInFolders else {
             return
         }
-        folderCounting.update { [weak self] in
-            // After an error nothing is known anymore. Equal numbers update no view: `@Observable`
-            // compares them.
-            let counts = (try? await count.execute()) ?? [:]
+        // After an error nothing is known anymore.
+        folderCounting.update { (try? await count.execute()) ?? [:] } show: { [weak self] counts in
+            // Equal numbers update no view: `@Observable` compares them.
             self?.photoCounts = counts
         }
     }
 
-    /// The same for the Keyword List alone, because keywords have changed or the list was opened.
-    /// While nobody can see it, nothing is counted.
+    /// The same for the Keyword List alone, because keywords have changed. While nobody can see
+    /// it, nothing is counted, and the numbers from before are forgotten.
     func updateKeywordCounts() {
-        guard showsRightPanel, expandsKeywordList, let count = environment?.countPhotosOfKeywords else {
+        guard showsKeywordList else {
+            keywordCounting.stop()
+            keywordList.photoCounts = [:]
             return
         }
-        keywordCounting.update { [weak self] in
-            let counts = (try? await count.execute()) ?? [:]
+        guard let count = environment?.countPhotosOfKeywords else {
+            return
+        }
+        keywordCounting.update { (try? await count.execute()) ?? [:] } show: { [weak self] counts in
             self?.keywordList.photoCounts = counts
         }
     }
+
+    /// Call it when the Keyword List may have been opened or closed. Opening it counts at once.
+    /// Closing it keeps the numbers if they are up to date. The next change forgets them.
+    func keywordListMayHaveOpenedOrClosed() {
+        if !showsKeywordList, keywordCounting.isUpToDate {
+            keywordCounting.stop()
+        } else {
+            updateKeywordCounts()
+        }
+    }
+
+    private var showsKeywordList: Bool { showsRightPanel && expandsKeywordList }
 }

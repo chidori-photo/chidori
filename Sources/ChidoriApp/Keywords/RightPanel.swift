@@ -10,6 +10,17 @@ struct RightPanel: View {
     let model: AppModel
 
     var body: some View {
+        VStack(spacing: 0) {
+            sections
+            if model.expandsKeywordList {
+                Divider()
+                HighlightedKeywordName(model: model)
+            }
+        }
+        .modifier(KeywordReading(model: model))
+    }
+
+    private var sections: some View {
         // `@Bindable` makes bindings to the properties of an observable object.
         @Bindable var model = model
         // This reads nothing that changes with each selected photo or typed letter. SwiftUI
@@ -49,7 +60,6 @@ struct RightPanel: View {
         // Rows as high as those of the folder tree, with the usual size of text.
         .environment(\.sidebarRowSize, .small)
         .accessibilityLabel("Keywords")
-        .modifier(KeywordReading(model: model))
     }
 
     /// macOS draws the headings in a sidebar's list so pale that they are hard to read, with a
