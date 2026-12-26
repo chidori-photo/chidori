@@ -8,6 +8,13 @@
 # nothing about the commit.
 # shellcheck disable=SC2034,SC2154  # Those variables cross the files.
 
+# For what a hook or `git rebase --exec` calls, git sets GIT_DIR, GIT_INDEX_FILE and
+# more. With them, the checkout in a temporary worktree would overwrite the caller's
+# index, and the script tests that run there would change its settings (#748).
+# Without them git finds the repository, also a linked worktree, by the folder.
+git_variables=$(git rev-parse --local-env-vars)
+unset $git_variables
+
 # Like the Justfile, it comes from this checkout.
 slot="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/slot.sh"
 

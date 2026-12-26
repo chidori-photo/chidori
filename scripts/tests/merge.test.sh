@@ -5,6 +5,8 @@
 # are fakes too.
 # Usage: scripts/tests/merge.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 work=$(mktemp -d)
@@ -27,7 +29,8 @@ event() {
   echo "$count" > "$WORK/count.$1"
   if [[ -e "$WORK/on/$1-$count" ]]; then . "$WORK/on/$1-$count"; fi
 }
-origin() { git -C "$WORK/origin.git" "$@"; }
+# Like GitHub, it doesn't notice a GIT_DIR that the script was called with.
+origin() { git --git-dir="$WORK/origin.git" "$@"; }
 # push_main FILE — somebody else's commit on main.
 push_main() {
   local tree
@@ -127,6 +130,11 @@ cat > "$work/bin/just" <<'SH'
 echo "$1${CHIDORI_REQUIRE_FFMPEG:+ ffmpeg} $(ls Sources | paste -sd ' ' -)" >> "$WORK/calls"
 if [[ $1 == check && -e "$WORK/log" ]]; then cat "$WORK/log" > "$CHIDORI_TEST_LOG"; fi
 event "$1"
+# As the script tests do, in a repository of their own.
+if [[ $1 == test-scripts ]]; then
+  git init --quiet "$WORK/own"
+  git -C "$WORK/own" config user.name own
+fi
 if [[ -e status ]]; then exit "$(cat status)"; fi
 if [[ -e broken || (-e clash-a && -e clash-b) ]]; then echo "✘ Test aFails() failed"; exit 1; fi
 SH
@@ -828,6 +836,20 @@ called_twice() {
   expect "afterwards the second one runs" 0 "1 2" "check ffmpeg 0 1 2"
 }
 
+# --- Called by git -----------------------------------------------------------
+
+# Git sets GIT_DIR and more for what it calls.
+called_by_git() {
+  local caller
+  for caller in from_hook from_rebase; do
+    fresh
+    pull 1 scripts/1.sh
+    git worktree add --quiet -b linked "$WORK/linked" topic1
+    check "it leaves the repository alone when git calls it ($caller)" "$caller" "$WORK/linked" bash "$scripts/merge.sh" 1
+    check "and merges ($caller)" test "$(on_main)" = 1
+  done
+}
+
 # --- Run --------------------------------------------------------------------
 
 for signal in TERM KILL; do
@@ -836,7 +858,7 @@ for signal in TERM KILL; do
   done
   wait
 done
-for group in together before left_out nightly skipped changes hesitation unanswered hanging called_twice; do
+for group in together before left_out nightly skipped changes hesitation unanswered hanging called_twice called_by_git; do
   in_background "$group" "$group"
 done
 wait

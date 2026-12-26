@@ -3,6 +3,8 @@
 # check and the benchmarks run in it, with a fake `swift`. They look at nothing
 # in the real home. Usage: scripts/tests/with-temporary-home.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 wrapper="$root/scripts/with-temporary-home.sh"

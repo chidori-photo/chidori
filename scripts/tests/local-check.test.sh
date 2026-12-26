@@ -2,6 +2,8 @@
 # Tests for `just local-check`, in a throwaway repository with fake `gh`, `just`,
 # `xcodebuild` and `shellcheck` commands. Usage: scripts/tests/local-check.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 work=$(mktemp -d)
@@ -26,6 +28,11 @@ cat > "$work/bin/just" <<'JUST'
 #!/usr/bin/env bash
 echo "just $* ffmpeg=${CHIDORI_REQUIRE_FFMPEG:-}" >> "$WORK/calls"
 if [[ $1 == check ]]; then cat "$WORK/log" > "$CHIDORI_TEST_LOG"; fi
+# As the script tests do, in a repository of their own.
+if [[ $1 == test-scripts ]]; then
+  git init --quiet "$WORK/own"
+  git -C "$WORK/own" config user.name own
+fi
 if [[ -e status ]]; then exit "$(cat status)"; fi
 [[ ! -e broken && ! -e "broken-$1" && ! -e untracked ]]
 JUST
@@ -189,6 +196,20 @@ commit main scripts/later.sh
 git push --quiet origin topic:main
 commit main Sources/A.swift
 expect 0 "Xcode 27X1, 0 tests skipped; red-first" "$check" "only main changed the scripts"
+
+# Git sets GIT_DIR and more for what it calls. Each time in a new repository, so that
+# damage from the first doesn't hide that of the second.
+commit main scripts/new.sh
+for caller in from_hook from_rebase; do
+  cp -R "$work/repo" "$work/$caller"
+  git -C "$work/$caller" worktree add --quiet -b linked "$work/$caller.linked"
+  if "$caller" "$work/$caller.linked" bash "$scripts/local-check.sh"; then
+    echo "ok: it leaves the repository alone when git calls it ($caller)"
+  else
+    printf 'FAILED: it leaves the repository alone when git calls it (%s); output:\n%s\n' "$caller" "$(cat "$work/output")"
+    failures=$((failures + 1))
+  fi
+done
 
 if ((failures > 0)); then
   echo "$failures local-check test(s) failed" >&2

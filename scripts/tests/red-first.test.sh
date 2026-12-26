@@ -3,6 +3,8 @@
 # checks before it, in a throwaway repository with a fake `swift`. The logs are trimmed from real Swift 6.4
 # `swift test` runs. Usage: scripts/tests/red-first.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 script="$(cd "$(dirname "$0")/.." && pwd)/red-first.sh"
 work=$(mktemp -d)
@@ -68,6 +70,9 @@ cat > "$work/bin/swift" <<'SWIFT'
 #!/usr/bin/env bash
 if [[ $1 == build ]]; then [[ -z "${BUILD_FAILS:-}" ]]; exit; fi
 printf '%s\n' "$*" > "$WORK/arguments"
+# As a test may do, in a repository of its own.
+git init --quiet "$WORK/own"
+git -C "$WORK/own" config user.name own
 echo "✘ Test run with 1 test in 0 suites failed after 0.001 seconds with 1 issue."
 exit 1
 SWIFT
@@ -109,6 +114,24 @@ fi
 expect_branch 1 "First commit must be a test: commit" "implementation first" "feat: do it" "test: specify it"
 expect_branch 1 "No commits on this branch" "empty branch"
 BUILD_FAILS=1 expect_branch 1 "does not compile" "compile error" "test: specify it"
+
+# Git sets GIT_DIR and more for what it calls. Each time in a new repository, so that
+# damage from the first doesn't hide that of the second.
+git checkout --quiet -B topic main
+git commit --quiet --allow-empty -m "test: specify it"
+echo code > code
+git add code
+git commit --quiet -m "feat: do it"
+for caller in from_hook from_rebase; do
+  cp -R "$work/repo" "$work/$caller"
+  git -C "$work/$caller" worktree add --quiet -b linked "$work/$caller.linked"
+  if "$caller" "$work/$caller.linked" bash "$script" main; then
+    echo "ok: it leaves the repository alone when git calls it ($caller)"
+  else
+    printf 'FAILED: it leaves the repository alone when git calls it (%s); output:\n%s\n' "$caller" "$(cat "$work/output")"
+    failures=$((failures + 1))
+  fi
+done
 
 if ((failures > 0)); then
   echo "$failures red-first test(s) failed" >&2
