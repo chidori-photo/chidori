@@ -39,6 +39,9 @@ public protocol CatalogStore: Sendable {
     ) throws -> [Int64]
     /// Returns media items matching these catalog IDs.
     func mediaItems(ids: [Int64]) throws -> [MediaItem]
+    /// Returns the different color labels of these items, where nil stands for no label.
+    /// Unknown IDs are left out.
+    func colorLabels(ofItems itemIDs: Set<Int64>) throws -> Set<Label?>
     /// Returns the path of a random photo or video that isn't missing and whose
     /// file isn't empty, or nil if there is none.
     ///
@@ -352,6 +355,9 @@ public extension CatalogStore {
             }
             .map(\.id)
     }
+
+    /// Not there yet: this answer is wrong.
+    func colorLabels(ofItems itemIDs: Set<Int64>) throws -> Set<Label?> { [] }
 
     func mediaItems(ids: [Int64]) throws -> [MediaItem] {
         let wanted = Set(ids.filter { $0 > 0 })

@@ -25,19 +25,54 @@ Feature: Media item browser actions
   @ui
   Scenario: The Photo menu
     When I open the Photo menu in the menu bar
-    Then it has Color Label, and in a group below that Reveal in Finder and Open in External Player
+    Then it has Color Label, and in a group below that Go to Folder, Reveal in Finder and Open in External Player
     And nothing in it is about the list of keywords
 
   @ui
   Scenario Outline: The context menu of a photo or video
-    When I right-click a photo or video in <place>
-    Then I can choose Reveal in Finder, and for a video also Open in External Player
-    And it is the active one. If others are selected with it, they stay selected, or else it alone is
+    When I right-click <item> in the grid, the filmstrip or Loupe view
+    Then the menu has <items>, in this order
+    And no item shows a key
 
     Examples:
-      | place         |
-      | the grid      |
-      | the filmstrip |
+      | item                                      | items                                                                                                       |
+      | a photo                                   | Color Label, Add Keywords…, a line, Reveal in Finder                                                        |
+      | a video                                   | Color Label, Add Keywords…, a line, Reveal in Finder, Open in External Player                               |
+      | a video of a subfolder of the open folder | Color Label, Add Keywords…, a line, Go to Folder, Reveal in Finder, Open in External Player                 |
+      | an unsupported file                       | Color Label, a line, Reveal in Finder                                                                       |
+      | a missing photo                           | Color Label, Add Keywords…                                                                                  |
+
+  @ui
+  Scenario: The active photo after a right-click
+    When I right-click a photo in the grid or the filmstrip
+    Then it is the active one. If others are selected with it, they stay selected, or else it alone is
+
+  @ui
+  Scenario: The context menu of several photos
+    Given 3 selected photos and an unsupported file that is selected too
+    When I right-click one of them in the grid or the filmstrip
+    Then the menu starts with Color Label for 4 Photos and Add Keywords to 3 Photos…
+    And everything else in it is about the photo that I clicked
+    But in Loupe view, the menu is only about the photo shown, and no number is there
+
+  @ui
+  Scenario: Adding keywords from the context menu
+    Given the right panel is hidden
+    When I choose Add Keywords… in the context menu of a photo
+    Then the panel is there, and I can type in the field for adding keywords
+
+  @ui
+  Scenario: Going to the folder of a photo
+    Given I see the photos of a folder and its subfolders
+    When I choose Go to Folder for a photo of a subfolder, in its context menu or in the Photo menu
+    Then that folder is open and selected in the folder tree
+    And only that photo is selected, and it is in view
+    And no filter is on that could hide it
+
+  @ui
+  Scenario: The folder of the photo can't be opened
+    When I choose Go to Folder, and the folder can't be read
+    Then I still see the photos from before, and the same ones are selected
 
   @ui
   Scenario: A right-click beside the photos
@@ -53,15 +88,43 @@ Feature: Media item browser actions
     Then it is done for the video that I right-clicked
 
   @ui
-  Scenario: The context menu of a photo whose details are still loading
-    When I right-click it in the grid, the filmstrip or Loupe view
-    Then the menu has the same items, but none can be chosen
+  Scenario: Other photos are selected while a context menu is open
+    Given the context menu of 2 photos is open
+    When a check for changes changes which photos are selected, and I choose a color label
+    Then no photo gets a label, and I read that some of the photos have moved or changed
 
   @ui
-  Scenario: The context menu of the large photo without the mouse
-    Given a photo or a video is shown large
+  Scenario: The context menu of a photo whose details are still loading
+    When I right-click it in the grid, the filmstrip or Loupe view
+    Then I can label it and add keywords, as with the keys
+    And Reveal in Finder is gray and says that the details are still loading
+    And nothing is there that may not apply to the photo
+
+  @ui
+  Scenario Outline: What the context menu of a photo can't do now
+    Given <reason>
+    When I right-click a photo
+    Then <items> gray, and the tooltip says why
+
+    Examples:
+      | reason                                         | items                                 |
+      | another folder is opening                      | all items are                         |
+      | Reveal in Finder waits for the NAS             | Reveal in Finder is                   |
+      | an earlier color label is still being saved    | Color Label is                        |
+
+  @ui
+  Scenario Outline: The context menu of a photo without the mouse
+    Given a photo is active <where>
     When I press the key for context menus, such as Control-Return
-    Then its context menu opens
+    Then the context menu of the active photo opens beside it, also if I had scrolled it out of view
+    And without an active photo, none opens
+    And VoiceOver can open the menu of every photo
+
+    Examples:
+      | where            |
+      | in the grid      |
+      | in the filmstrip |
+      | in Loupe view    |
 
   @ui
   Scenario: The app performs item actions using the system performer

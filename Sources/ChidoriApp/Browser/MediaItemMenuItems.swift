@@ -34,3 +34,12 @@ struct MediaItemMenuItems: View {
         .disabled(item.map { !model.canPerformMediaItemAction(action, for: $0) } ?? true)
     }
 }
+
+extension AppModel {
+    /// The context menu for this photo.
+    ///
+    /// - Parameter item: Nil while its details are loading.
+    func makePhotoMenu(for itemID: Int64, _ item: MediaItem?) -> NSMenu {
+        NSHostingMenu(rootView: MediaItemMenuItems(model: self, item: item))
+    }
+}

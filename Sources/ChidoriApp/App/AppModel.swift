@@ -138,6 +138,9 @@ public final class AppModel {
             updateKeywordMarks()
         }
     }
+    /// Reads the labels of the selected photos for the context menu opened last. Tests wait
+    /// for it.
+    @ObservationIgnored var menuLabelRead: Task<Void, Never>?
     /// Goes up whenever `selection` may have changed. Comparing this number takes no time,
     /// however many items are selected.
     @ObservationIgnored private(set) var selectionRevision = 0

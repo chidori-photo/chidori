@@ -1,6 +1,7 @@
 // Scenarios: features/browsing/media-item-actions.feature and
 // features/browsing/opening-folders.feature
-import Foundation
+#if DEBUG
+import AppKit
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -37,7 +38,7 @@ private func contextMenuItem(
 }
 
 @MainActor
-@Test func contextMenuOffersActionsByItemKindAndMissingState() throws {
+@Test func theContextMenuHasOnlyWhatCanApply() throws {
     let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
     let coordinator = ThumbnailGridView.Coordinator(model: model, isHorizontal: false)
     let items = [
@@ -56,37 +57,33 @@ private func contextMenuItem(
         accessibilityLabel: "Items"
     )
 
-    let photoMenu = try #require(
-        coordinator.makeContextMenu(for: IndexPath(item: 0, section: 0))
-    )
-    #expect(photoMenu.items.map(\.title) == [
-        "Reveal in Finder", "Open in External Player",
-    ])
-    #expect(photoMenu.items.map(\.isEnabled) == [true, false])
-    #expect(model.selectedItemID == items[0].id)
+    model.folderContents = OpenFolderContents(
+        folder: Folder(
+            id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed),
+        snapshot: snapshot, loadedItems: LoadedMediaItems(items))
+    model.selectedFolderID = 1
 
-    let videoMenu = try #require(
-        coordinator.makeContextMenu(for: IndexPath(item: 1, section: 0))
-    )
-    #expect(videoMenu.items.map(\.isEnabled) == [true, true])
-
-    let unsupportedMenu = try #require(
-        coordinator.makeContextMenu(for: IndexPath(item: 2, section: 0))
-    )
-    #expect(unsupportedMenu.items.map(\.isEnabled) == [true, false])
-
-    let missingMenu = try #require(
-        coordinator.makeContextMenu(for: IndexPath(item: 3, section: 0))
-    )
-    #expect(missingMenu.items.map(\.isEnabled) == [false, false])
+    let expected = [
+        ["Color Label", "Add Keywords…", "-", "Reveal in Finder"],
+        ["Color Label", "Add Keywords…", "-", "Reveal in Finder", "Open in External Player"],
+        ["Color Label", "-", "Reveal in Finder"],
+        ["Color Label", "Add Keywords…"],
+    ]
+    for (index, titles) in expected.enumerated() {
+        let menu = try #require(coordinator.makeContextMenu(for: IndexPath(item: index, section: 0)))
+        #expect(menuTitles(menu) == titles)
+        #expect(grayItems(menu).isEmpty)
+        #expect(menu.items.allSatisfy { $0.keyEquivalent.isEmpty })
+        #expect(model.selectedItemID == items[index].id)
+    }
 
     #expect(coordinator.makeContextMenu(for: nil) == nil)
     #expect(coordinator.makeContextMenu(for: IndexPath(item: 9, section: 0)) == nil)
 }
 
-/// The photos in view are about to go, so the menu doesn't offer what would be ignored.
+/// The photos in view are about to go, so the menu says why nothing can be chosen.
 @MainActor
-@Test func contextMenuOffersNothingWhileAnotherFolderOpens() throws {
+@Test func theContextMenuIsGrayWhileAnotherFolderOpens() throws {
     let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
     let coordinator = ThumbnailGridView.Coordinator(model: model, isHorizontal: false)
     let video = try contextMenuItem(id: 2, name: "b.mkv", kind: .video)
@@ -99,9 +96,12 @@ private func contextMenuItem(
         folderID: 1, snapshot: contents.snapshot, snapshotRevision: 1, loadedItems: contents.loadedItems,
         selection: MediaSelection(), accessibilityLabel: "Items")
     model.folderContents = contents
-    for (selected, isEnabled) in [(Int64(1), true), (2, false)] {
+    let titles = ["Color Label", "Add Keywords…", "Reveal in Finder", "Open in External Player"]
+    for (selected, gray) in [(Int64(2), titles), (1, [])] {
         model.selectedFolderID = selected
         let menu = try #require(coordinator.makeContextMenu(for: IndexPath(item: 0, section: 0)))
-        #expect(menu.items.map(\.isEnabled) == [isEnabled, isEnabled])
+        #expect(menuTitles(menu).filter { $0 != "-" } == titles)
+        #expect(grayItems(menu) == Dictionary(uniqueKeysWithValues: gray.map { ($0, "A folder is still opening.") }))
     }
 }
+#endif
