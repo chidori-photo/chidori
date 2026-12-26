@@ -120,9 +120,20 @@ extension CatalogDatabase {
 
     /// The user gave these items something. `items` are as they were before. Call it at the end of
     /// the transaction, when nothing can refuse the change anymore.
-    func noteGiven(to items: [MediaItem], label: Label? = nil, keywordIDs: [Int64] = []) {
+    func noteGiven(to items: [MediaItem], label: Label? = nil) {
         dueReads.withLock { due in
-            for item in items { due.give(item, label: label, keywordIDs: keywordIDs) }
+            for item in items { due.give(item, label: label) }
+        }
+    }
+
+    /// The same for the keywords that `photos` really got. One that an item had already is older,
+    /// and stays with the photo that it was given to.
+    func noteGiven(to items: [MediaItem], _ photos: [KeywordChange.Photo]) {
+        let keywordIDs = Dictionary(uniqueKeysWithValues: photos.lazy.map { ($0.itemID, $0.keywordIDs) })
+        dueReads.withLock { due in
+            for item in items {
+                if let new = keywordIDs[item.id] { due.give(item, keywordIDs: new) }
+            }
         }
     }
 
