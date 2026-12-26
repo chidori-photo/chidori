@@ -110,7 +110,7 @@ These come from the tested commit, so a pull request can loosen the check that j
 
 ## Local commands
 
-[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. These check single parts of the merge gate:
+[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. While working, use `just quick`: it leaves out the app's tests, which take most of the time, except those in files that the branch changed. `just merge` runs them all. These check single parts of the merge gate:
 
 | Command | Does |
 |---|---|

@@ -51,6 +51,7 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 |---|---|
 | `just build` | Build (debug) |
 | `just test [--filter <regex>]` | Run the tests, or some of them |
+| `just quick` | The check while working: build, and run all tests but the app's, plus the app tests in files that the branch changed |
 | `just check` | Build, and run all Swift tests |
 | `just test-scripts` | Test the scripts in `scripts/` |
 | `just local-check` | Try a commit before asking for a merge: the check of `just merge` in a clean worktree. It only prints the result. Includes `just red-first` if the commit's open pull request has the `behavior` label |
