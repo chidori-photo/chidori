@@ -34,7 +34,8 @@ private struct Library {
         }
         var random = SplitMix64(seed: 7)
         func pick<Value>(_ values: [Value]) -> Value { values[Int(random.next() % UInt64(values.count))] }
-        for path in ids.keys.sorted() {
+        // Not in the order of the paths, or the IDs alone would sort equal names correctly.
+        for path in ids.keys.sorted().reversed() {
             for number in 0..<12 {
                 let date: Int64? = pick([nil, 0, 40_000_000_000, 90_000_000_000])
                 let isVideo = number.isMultiple(of: 5)
@@ -170,9 +171,11 @@ func openingASmartCollectionEndsInTheMiddleOfTheSearch(order: StoredSortOrder?) 
     }
     await #expect(throws: CancellationError.self) {
         _ = if let order {
-            try await library.sessions.start(.collection(id), sortedBy: order)
+            try await library.sessions.start(.collection(id), sortedBy: order).session.lastItemID
         } else {
-            try await library.sessions.start(.collection(id), configuration: .stratified(by: .folder))
+            // Nothing else looks whether it was canceled, as while no photo is found.
+            try await catalog.shuffleInput(
+                of: .collection(id), for: .stratified(by: .folder), checkCancellation: {}).lastItemID
         }
     }
 }

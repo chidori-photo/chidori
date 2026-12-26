@@ -98,6 +98,27 @@ struct GivenUpSessionTests {
         try await browser.expectTripIsUpToDate()
     }
 
+    /// In features/collections/open-a-smart-collection.feature.
+    @Test func aCanceledOrderOfASmartCollectionLeavesTheSwitchForSubfolders() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        let writer = try #require(browser.store.base as? any CatalogWriter)
+        let id = try writer.createSmartCollection(
+            named: CollectionName("Photos"), rules: RuleTree(.kind(.photo)), inFolder: nil).id
+        await model.readCollections()
+        await model.openCollection(id)
+        let finish = try await browser.startUntilComplete { await $0.setFolderSortOrder(.captureDate) }
+        let sorting = try await browser.startHeld { await $0.setFolderSortOrder(.dateAdded) }
+        await finish()
+        await model.cancelOrder()
+        browser.catalog.release()
+        await sorting.value
+        #expect(model.folderSortOrder == .captureDate, "that was complete, so it is shown after all")
+        #expect(model.showsSubfolders)
+        #expect(browser.shown.count == 23)
+    }
+
     /// The other folder's order was complete when I went back to the first one, and I
     /// cancel that too.
     @Test func whatISeeStaysUpToDateIfItsOwnFolderDoesNotOpenAgain() async throws {

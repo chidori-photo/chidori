@@ -63,12 +63,14 @@ func aPhotoInAMissingFolderIsNeverShuffled(grouping: ShuffleGrouping?) async thr
     }
     let configuration = grouping.map { ShuffleConfiguration.stratified(by: $0) } ?? .uniform
 
-    let input = try await database.shuffleInput(
-        of: Population(folderID: 3), for: configuration, checkCancellation: {}
-    ).input
+    let collection = try database.createSmartCollection(
+        named: CollectionName("Trip"), rules: RuleTree(.folder(3, includesSubfolders: false)), inFolder: nil)
 
-    #expect(input.itemIDs.isEmpty)
-    #expect(input.missingItemIDs.sorted() == [11, 12, 13])
+    for population in [Population(folderID: 3), .collection(collection.id)] {
+        let input = try await database.shuffleInput(of: population, for: configuration, checkCancellation: {}).input
+        #expect(input.itemIDs.isEmpty)
+        #expect(input.missingItemIDs.sorted() == [11, 12, 13])
+    }
 }
 
 @Test(arguments: [

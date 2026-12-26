@@ -171,7 +171,10 @@ extension WindowTests {
         model.selectItem(trip.last)
         await app.settle()
 
-        await model.openCollection(id)
+        let opening = try await browser.startHeld { await $0.openCollection(id) }
+        #expect(model.openContents == nil && model.isLeavingFolder, "the photos of the folder are about to go")
+        browser.catalog.release()
+        await opening.value
         await app.settle()
         #expect(model.openName == "Same")
         #expect(Set(browser.shown) == Set(trip))
@@ -435,6 +438,16 @@ extension WindowTests {
         #expect(model.selectedItemID == shown[1])
         #expect(model.openName == "Italy" && model.openContents != nil)
         #expect(model.collections.highlighted == .collection(id))
+        // A check that found nothing new in the folder tree.
+        try browser.writer.markMediaItemsMissing(ids: [shown[2]])
+        await model.loadLibrary(using: browser.environment, refreshing: .contents)
+        model.loadItemsIfNeeded(ids: shown)
+        await waitUntil { model.folderContents?.loadedItems[shown[2]]?.isMissing == true }
+        // Another click on it.
+        model.chooseCollectionRow(.collection(id))
+        await model.leaveTurns()
+        #expect(model.pendingOrder == nil)
+        #expect(browser.shown == shown)
 
         await model.selectFolder(browser.trip.id)
         await model.openCollection(id)
@@ -668,7 +681,8 @@ extension WindowTests {
         try browser.requireOpen("Italy")
         model.delete(try #require(model.collections.collection(best)))
         await model.newestChange?.value
-        #expect(model.openName == "Italy", "another one was deleted")
+        await model.leaveTurns()
+        #expect(model.openName == "Italy" && model.pendingOrder == nil, "another one was deleted")
         model.delete(try #require(model.collections.collection(id)))
         await model.newestChange?.value
         await waitUntil { model.openName == "Day" && model.openContents != nil }
