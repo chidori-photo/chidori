@@ -41,7 +41,7 @@ struct CatalogBackupSettingsView: View {
                     message(CatalogBackupText.failureText(failure, status))
                 }
                 if status.folder != nil {
-                    Text("Your labels are backed up to this folder once a day. The five newest backups are kept. Other files in the folder stay as they are.")
+                    Text("Your labels are backed up to this folder once a day. The five newest backups are kept, the one with the most labels and keywords, and the last one from before chidori counted them. Other files in the folder stay as they are.")
                         .font(.caption)
                 }
                 iCloud(status.iCloud)
@@ -75,7 +75,7 @@ struct CatalogBackupSettingsView: View {
                 message(problem)
             }
         }
-        Text("Keeps the five newest copies in the folder “Chidori Backups”, in case the Mac and the NAS are lost together. macOS uploads them.")
+        Text("Keeps the five newest copies, the one with the most labels and keywords, and the last one from before chidori counted them, in the folder “Chidori Backups”, in case the Mac and the NAS are lost together. macOS uploads them.")
             .font(.caption)
             .fixedSize(horizontal: false, vertical: true)
     }

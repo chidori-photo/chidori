@@ -45,7 +45,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `UndoableChanges` | Changes the labels, ratings and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
-| `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest. Finds the newest one for restoring, also if the catalog can't be opened. Checks the catalog itself for damage after each launch. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
+| `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest and the one with the most labels and keywords. Finds the newest one for restoring, also if the catalog can't be opened. Checks the catalog itself for damage after each launch. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
 | `Editing` | Automatic fixes, crop, rotate and flip stored non-destructively | v0.4 |
 
 ### Domain — pure, no I/O
@@ -235,7 +235,7 @@ System invariants span layers and are enforced by services, adapters and tests t
 | S3 | Disk changes are journaled: plan, journal, execute, commit; moves and renames stay on one volume; undo is planning the inverse (see D13–D14). | Planner/state-machine tests and fake-filesystem crash injection. |
 | S4 | The catalog is the source of truth for everything the user adds; the live catalog lives on the Mac's local SSD, never on the NAS; `CatalogWriter` is the single SQL writer. | Single write path, local-only storage rule and architecture tests. |
 | S5 | The UI never freezes on the NAS: no NAS or slow file I/O on the main thread; stalls and disconnects are detected and shown. | Main-actor/thread tests and fake slow/stalled filesystem tests. |
-| S6 | No cloud, account or network beyond the NAS, except for optional iCloud copies of the catalog backups, which macOS uploads; no offline browsing; catalog backups go to the NAS (which is itself backed up with rustic, decision [0005](decisions/0005-backup-destination.md)), run once a day, keep the five most recent versions (decision [0014](decisions/0014-backup-schedule-and-retention.md)), and a missed backup runs when the NAS is reachable again. | No cloud clients; network/storage boundary tests; backup/restore and retention tests. |
+| S6 | No cloud, account or network beyond the NAS, except for optional iCloud copies of the catalog backups, which macOS uploads; no offline browsing; catalog backups go to the NAS (which is itself backed up with rustic, decision [0005](decisions/0005-backup-destination.md)), run once a day, keep the five most recent versions and the one with the most labels and keywords (decision [0014](decisions/0014-backup-schedule-and-retention.md)), and a missed backup runs when the NAS is reachable again. | No cloud clients; network/storage boundary tests; backup/restore and retention tests. |
 | S7 | No rendered output files. | No image-rendering export path. |
 | S8 | Scope is fixed: macOS only, one user and one Mac, no camera tethering, no Lightroom Develop-style workspace or separate editing module. | Architecture/scope review; no feature outside the roadmap. |
 
@@ -269,7 +269,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Known subfolders | Whether a folder's subfolders were ever listed, by expanding it or by indexing it. Until then the folder tree lets the user expand it, because nobody knows what is inside. |
 | Folder location | A selected folder expressed as its containing volume identity plus a `RelativePath` from that volume's mount root; the display spelling is preserved. |
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
-| Catalog backup | A complete, checked copy of the catalog in the backup folder, named after its time and catalog number. |
+| Catalog backup | A complete, checked copy of the catalog in the backup folder, named after its time, its catalog number and how many labels and keywords it has. |
 | Backup folder | An existing folder on the NAS that the user chose for catalog backups, outside the library and possibly on another share. chidori never creates it and only removes files there that it made. |
 | iCloud copy | A copy of the catalog like a catalog backup, but in the folder "Chidori Backups" in iCloud Drive. Off until the user turns it on. |
 | Release | A version of chidori installed with `just release`. Only a release opens the real catalog, thumbnail cache and settings (decision [0018](decisions/0018-versions-and-releases.md)). |
