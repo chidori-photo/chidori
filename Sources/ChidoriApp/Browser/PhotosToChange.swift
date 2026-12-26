@@ -168,6 +168,10 @@ extension AppModel {
     /// all, and one that isn't selected and whose menu opened while it was loading. The window
     /// never showed what they were, so they are read now.
     ///
+    /// The first one may have been shown before and released since. If it became another photo
+    /// meanwhile, the label goes to that one, which Loupe view shows a moment later. Remembering
+    /// each photo shown would refuse labels for photos that were only moved.
+    ///
     /// - Parameter clicked: The only one, as it was when the user opened its menu.
     func photosToChange(_ target: MediaSelection, clicked: MediaItem? = nil) -> PhotosToChange {
         let itemIDs = target.itemIDs
