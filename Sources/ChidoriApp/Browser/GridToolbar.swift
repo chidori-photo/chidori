@@ -3,7 +3,7 @@ import ChidoriDomain
 import ChidoriServices
 
 /// The toolbar below the grid, as in Lightroom Classic's Library: whether the photos of
-/// subfolders are shown, how the photos are sorted and shuffled, how many are selected, the color label
+/// subfolders are shown, or in a smart collection Update, how the photos are sorted and shuffled, how many are selected, the color label
 /// of the active one, and the thumbnail size.
 ///
 /// It is one floating piece of glass, so the menus inside it have none of their
@@ -28,7 +28,11 @@ struct GridToolbar: View {
         let item = model.selectedItem
         return HStack(spacing: room.spacing) {
             // First, because its place never changes.
-            SubfolderSwitch(model: model)
+            if model.canShowSubfolders {
+                SubfolderSwitch(model: model)
+            } else {
+                UpdateCollectionButton(model: model)
+            }
             FolderSortMenu(model: model, showsWord: room.showsSortWord)
                 .fixedSize()
             if model.folderSortOrder == .random {

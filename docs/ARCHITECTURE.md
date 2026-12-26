@@ -252,7 +252,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Index scope | The part of the root folder queued for indexing: either the whole root ("Index everything") or selected folders and their descendants. Only selected scope is indexed; unselected folders remain Not indexed and can be queued later. |
 | Selected folders | The folders highlighted in the folder tree, one or several. Index Folder queues all of them as one index scope. |
 | Open folder | The one selected folder whose items the grid shows. It stays open while other folders are added to the selection. A folder or a smart collection is open, never both. |
-| Open smart collection | The one whose items the grid shows. They stay as they were when it was opened, also those that no longer fit its rules, until something is opened again. |
+| Open smart collection | The one whose items the grid shows. They stay as they were when it was opened, also those that no longer fit its rules, until something is opened again or the user updates it. |
+| Update | (v0.2) Said of an open smart collection: showing what its rules find now. Only the user does that. |
 | Source | What the items of a view come from: a folder or a smart collection. Their IDs can be equal, so a view is only the same one if the source is. |
 | Requested folder | The folder or smart collection that the user chose last. The sidebar shows it as selected at once, and it becomes the open one when its photos are there. Until then nothing is open: the photos of the one from before can still be seen, but nothing the user does is done to them. |
 | Chosen folder | A folder the user wants indexed, because it was in a queued index scope or was found inside a chosen folder later. chidori indexes new chosen folders by itself until they were completely indexed once. |

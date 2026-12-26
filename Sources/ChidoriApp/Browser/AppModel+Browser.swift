@@ -277,6 +277,9 @@ extension AppModel {
             }
             noteVolume(workspace.snapshot.volumeStatus?.availability, isAnswer: isVolumeCheck)
             pendingRefresh = []
+            if refresh.contains(.contents) || workspace.snapshot.coverage != currentSnapshot?.coverage {
+                collectionMayHaveChanged(byUser: false)
+            }
             currentSnapshot = workspace.snapshot
             if savedState != nil, workspace.folderList != nil {
                 unfinishedLaunch?.savedFolder = workspace.savedFolder

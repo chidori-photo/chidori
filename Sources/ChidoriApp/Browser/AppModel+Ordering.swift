@@ -146,6 +146,7 @@ extension AppModel {
             turnsOnSubfolders: turnsOnSubfolders,
             isOpening: folderContents?.source != source)
         pendingOrder = pending
+        collections.comparison.stop()
         isUpdatingSort = pending.plainOrder != nil && choice != orderChoice
         sortError = nil
         if orderProgress != nil {
@@ -340,6 +341,8 @@ extension AppModel {
         isUpdatingSort = false
         // `defer` runs after the value to return was read.
         defer { orderProgress = nil }
+        // The photos in view stay, or others were read that may be out of date already.
+        compareCollectionIfNeeded()
         return orderProgress
     }
 
@@ -371,6 +374,7 @@ extension AppModel {
         showFolderContents(withLabelsSetDuringLoad(ReadPhotos(
             opened: page.opened, snapshot: order.session.snapshot, items: page.items,
             hasPhotosInSubfolders: page.hasPhotosInSubfolders)))
+        collections.comparison.forgetChanges()
         if isOutdated {
             folderContents?.loadedItems.markAllOutdated()
         }
@@ -713,6 +717,7 @@ extension AppModel {
             say(FolderSortText.changed(
                 from: before, to: new, isReshuffled: newestOrder.session.seed != shownOrder?.session.seed))
         }
+        collections.comparison.forgetChanges()
         shownSeed = newestOrder.session.seed
         shownOrder = newestOrder
         shownOrderRevision = newestOrder.revision

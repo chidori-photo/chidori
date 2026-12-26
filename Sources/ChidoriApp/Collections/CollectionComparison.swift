@@ -3,33 +3,216 @@ import Observation
 import ChidoriDomain
 import ChidoriServices
 
-/// When the next comparison may begin.
+/// When the next comparison may begin. Its rules take up to two seconds with millions of
+/// photos, so quick labeling mustn't start one each time.
 struct ComparisonPace {
-    mutating func note(from start: ContinuousClock.Instant, to end: ContinuousClock.Instant) {}
+    /// So long nothing may change before one begins.
+    static let quiet = Duration.seconds(1)
+    /// How many times as long as a comparison took the pause after it is. The same as for a
+    /// sorted order while photos are being indexed (`OrderingSessions`).
+    private static let pauseFactor = 10
 
-    func pause(at now: ContinuousClock.Instant) -> Duration { .zero }
+    private var last: (duration: Duration, end: ContinuousClock.Instant)?
+
+    mutating func note(from start: ContinuousClock.Instant, to end: ContinuousClock.Instant) {
+        last = (start.duration(to: end), end)
+    }
+
+    /// How long to wait from now on.
+    func pause(at now: ContinuousClock.Instant) -> Duration {
+        guard let last else {
+            return Self.quiet
+        }
+        return max(Self.quiet, last.duration * Self.pauseFactor - last.end.duration(to: now))
+    }
 }
 
-/// Whether the photos of the open smart collection are still those that its rules find.
+/// Whether the photos of the open smart collection are still those that its rules find. It is
+/// worked out in the background, and moves no photo.
 @MainActor
 @Observable
 final class CollectionComparison {
     /// What Update would change, or nil if that is nothing or nobody knows yet.
     var changes: CollectionChanges?
-    /// Whether nothing may have changed since the photos in view were compared or read.
-    var isUpToDate: Bool { true }
+    /// Whether Update is working.
+    var isUpdating = false
+
+    /// Whether nothing may have changed since the photos in view were compared or read. Tests wait
+    /// for it.
+    var isUpToDate: Bool { !isNeeded && task == nil }
+
+    /// Whether something may have changed since the last comparison began, or since the photos
+    /// in view were read.
+    @ObservationIgnored fileprivate var isNeeded = false
+    /// Waits, or compares. Nil while there is nothing to do.
+    @ObservationIgnored fileprivate var task: Task<Void, Never>?
+    @ObservationIgnored fileprivate var isComparing = false
+    @ObservationIgnored fileprivate var pace = ComparisonPace()
+    /// What was said about the last one that failed, so that the same isn't said after each label.
+    @ObservationIgnored fileprivate var toldError: CollectionActionError?
     /// Waits before a comparison. A variable, so that a test doesn't have to.
     @ObservationIgnored var wait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
+    /// Stops what is going on, because other photos are about to be read. If something may have
+    /// changed, that is still known.
+    func stop() {
+        task?.cancel()
+        task = nil
+        if isComparing {
+            isComparing = false
+            isNeeded = true
+        }
+    }
+
+    /// Other photos are shown now, or the same ones after an update.
+    func forgetChanges() {
+        changes = nil
+        toldError = nil
+    }
 }
 
-/// Update for an open smart collection.
+/// Update for an open smart collection (decision 0023, section 8).
 extension AppModel {
+    private var comparison: CollectionComparison { collections.comparison }
+
     /// Whether Update would change something.
-    var canUpdateCollection: Bool { false }
+    var canUpdateCollection: Bool {
+        openContents?.source.collectionID != nil && comparison.changes != nil && !comparison.isUpdating
+    }
 
-    func updateCollection() async {}
+    /// Shows what the rules of the open smart collection find now: photos that no longer fit
+    /// leave, and new ones come. What was in view stays where it is.
+    func updateCollection() async {
+        guard canUpdateCollection, let environment, let contents = openContents,
+              case .collection(let id) = contents.source else {
+            return
+        }
+        collections.error = nil
+        comparison.toldError = nil
+        comparison.stop()
+        // What is read from here on is newer.
+        comparison.isNeeded = false
+        comparison.isUpdating = true
+        defer {
+            comparison.isUpdating = false
+            compareCollectionIfNeeded()
+        }
+        do {
+            let update = try await environment.shuffle.sessions.refresh(.update, of: contents.allItems.population)
+            // Something else may be open or opening by now.
+            guard pendingOrder == nil, openContents?.source == contents.source else {
+                return
+            }
+            if let update {
+                noteOrder(update)
+                showNewestOrder()
+                collections.unopenable.remove(id)
+                comparison.forgetChanges()
+            } else {
+                // Its session was closed for an order that couldn't be shown after all.
+                guard await showOrder(of: contents.source, orderChoice) else {
+                    return
+                }
+            }
+            say(CollectionText.updated(count: folderContents?.allItems.count ?? 0))
+        } catch {
+            comparison.isNeeded = true
+            if openContents?.source == contents.source {
+                showUpdateError(error, ofCollection: id, otherwise: CollectionActionError.couldNotUpdate)
+            }
+        }
+    }
 
-    func collectionMayHaveChanged(byUser: Bool) {}
+    /// Call it when the photos that a smart collection finds may be others: after a change of
+    /// labels, keywords or rules, and when indexing or a check found something.
+    ///
+    /// - Parameter byUser: Waits until the user has changed nothing for a moment. Indexing goes on
+    ///   for hours and would never leave such a moment.
+    func collectionMayHaveChanged(byUser: Bool) {
+        guard openSource?.collectionID != nil else {
+            return
+        }
+        comparison.isNeeded = true
+        if comparison.task == nil || byUser && !comparison.isComparing {
+            compareCollectionIfNeeded()
+        }
+    }
 
-    func compareCollectionAgain() {}
+    /// After an error.
+    func compareCollectionAgain() {
+        collections.error = nil
+        comparison.toldError = nil
+        collectionMayHaveChanged(byUser: true)
+    }
+
+    /// Compares after a pause, unless nothing has changed or an order is on its way.
+    func compareCollectionIfNeeded() {
+        guard comparison.isNeeded, !comparison.isComparing, pendingOrder == nil, !comparison.isUpdating else {
+            return
+        }
+        comparison.task?.cancel()
+        let (wait, pause) = (comparison.wait, comparison.pace.pause(at: .now))
+        comparison.task = Task { [weak self] in
+            try? await wait(pause)
+            if !Task.isCancelled {
+                await self?.compareCollection()
+            }
+        }
+    }
+
+    private func compareCollection() async {
+        guard let service = environment?.smartCollections, let contents = folderContents,
+              case .collection(let id) = contents.source else {
+            comparison.task = nil
+            comparison.isNeeded = false
+            return
+        }
+        comparison.isNeeded = false
+        comparison.isComparing = true
+        let start = ContinuousClock.now
+        let shown = contents.allItems.itemIDs
+        let result: Result<CollectionChanges, any Error>
+        do {
+            result = .success(try await service.changes(in: id, since: shown))
+        } catch {
+            result = .failure(error)
+        }
+        // Whoever canceled it reads other photos, and has taken care of the rest.
+        guard !Task.isCancelled else {
+            return
+        }
+        comparison.task = nil
+        comparison.isComparing = false
+        comparison.pace.note(from: start, to: .now)
+        switch result {
+        case .success(let changes):
+            let isNews = comparison.changes == nil && !changes.isEmpty
+            comparison.changes = changes.isEmpty ? nil : changes
+            comparison.toldError = nil
+            collections.unopenable.remove(id)
+            if isNews {
+                say(CollectionText.changes(changes))
+            }
+        case .failure(let error):
+            showUpdateError(error, ofCollection: id, otherwise: CollectionActionError.couldNotCompare)
+        }
+        compareCollectionIfNeeded()
+    }
+
+    /// The photos stay as they are, and a message says why, but only once for the same reason.
+    private func showUpdateError(
+        _ error: any Error, ofCollection id: Int64, otherwise: (String) -> CollectionActionError
+    ) {
+        let name = collections.name(of: id)
+        let problem = CollectionProblem(error, of: id)
+        let told = problem.map { CollectionActionError.notUpdated(name: name, $0) } ?? otherwise(name)
+        guard told != comparison.toldError else {
+            return
+        }
+        comparison.toldError = told
+        if problem != nil {
+            collections.unopenable.insert(id)
+        }
+        showCollectionError(told)
+    }
 }
