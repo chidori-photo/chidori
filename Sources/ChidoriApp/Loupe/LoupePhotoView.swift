@@ -37,6 +37,11 @@ struct LoupePhotoArea: NSViewRepresentable {
         view.scrollView.onLiveResize = onLiveResize
         view.scrollView.show(picture)
     }
+
+    /// As in `ThumbnailGridView`: once it is gone, nothing may find it in the window.
+    static func dismantleNSView(_ view: LoupeFocusFrame, coordinator: ()) {
+        view.removeFromSuperview()
+    }
 }
 
 /// The scroll view with a frame around it while the large photo has the keyboard. The room

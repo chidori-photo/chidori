@@ -30,7 +30,7 @@ private extension HostedApp {
 
     /// Shows the open folder with these photos, as a refresh does that finds them.
     func refresh(_ change: (inout [Int64]) -> Void) async throws {
-        let folder = try #require(model.folderContents).folder
+        let folder = try #require(model.folderContents?.folder)
         var itemIDs = itemIDs
         change(&itemIDs)
         model.showFolderContents(FolderContents(
@@ -64,8 +64,8 @@ private extension HostedApp {
         var itemIDs = contents.allItems.itemIDs
         change(&itemIDs)
         model.showFolderContents(FolderContents(
-            folder: contents.folder,
-            snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: itemIDs), items: []))
+            folder: try #require(contents.folder),
+            snapshot: try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: itemIDs), items: []))
         await model.waitForFilter()
         await settle()
     }

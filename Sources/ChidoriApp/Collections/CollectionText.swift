@@ -7,6 +7,12 @@ enum CollectionText {
     static let couldNotRead = "Couldn't read your smart collections."
     static let folderMark = OutlineMark(symbolName: nil, text: "Collection folder")
     static let collectionMark = OutlineMark(symbolName: nil, text: "Smart collection")
+    static let openMark = OutlineMark(symbolName: nil, text: "Smart collection, open")
+    static let unopenableMark = OutlineMark(
+        symbolName: "exclamationmark.triangle", text: "Smart collection, couldn't be opened", isProblem: true)
+    static let noPhotoFits = "No photo fits the rules of this collection."
+    /// In the subtitle, as the glossary asks for everything that spans folders.
+    static let missesFolders = "Not everything is indexed"
 
     static func name(_ name: CollectionName?) -> String {
         name?.text ?? "Unreadable name"
@@ -61,6 +67,40 @@ extension CollectionActionError {
             "Couldn't delete the smart collection “\(name)”. Try again."
         case .inUse(let name, let users):
             "The smart collection “\(name)” wasn't deleted, because the rules of \(users.map { "“\($0)”" }.formatted(.list(type: .and))) name it."
+        case .notOpened(let name, let problem):
+            "The smart collection “\(name)” wasn't opened, because \(problem.reason)."
+        case .couldNotBeOpened(let name, _):
+            "Couldn't open the smart collection “\(name)”. Try again."
+        case .notReordered(let name, let problem):
+            "The photos of “\(name)” stay in their order, because \(problem.reason)."
+        }
+    }
+}
+
+extension CollectionProblem {
+    /// The rest of a sentence that names the smart collection.
+    fileprivate var reason: String {
+        switch self {
+        case .targetsDeleted(let targets, let other):
+            (other.map { "the rules of “\($0)”, which it uses," } ?? "its rules")
+                + " name \(Self.deleted(targets))"
+        case .unreadable(let other):
+            "this version of chidori can't read "
+                + (other.map { "the rules of “\($0)”, which it uses" } ?? "its name or rules")
+        case .tooLarge: "it uses too many other smart collections"
+        case .gone: "it is no longer in the catalog"
+        }
+    }
+
+    private static func deleted(_ targets: [RuleTarget]) -> String {
+        let keywords = targets.count { if case .keyword = $0 { true } else { false } }
+        let folders = targets.count { if case .folder = $0 { true } else { false } }
+        return switch (keywords, folders) {
+        case (1, 0): "a deleted keyword"
+        case (_, 0): "deleted keywords"
+        case (0, 1): "a deleted folder"
+        case (0, _): "deleted folders"
+        default: "deleted keywords and folders"
         }
     }
 }

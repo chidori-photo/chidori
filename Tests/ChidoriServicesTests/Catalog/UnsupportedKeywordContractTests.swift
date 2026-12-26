@@ -15,7 +15,7 @@ private struct UnsupportedKeywordTest {
     init(_ kind: CatalogKind) throws {
         catalog = try #require(try kind.make() as? any CatalogStore & CatalogWriter & KeywordCatalog)
         keywords = PhotoKeywords(catalog: catalog, writer: catalog)
-        changes = UndoableChanges(store: catalog, keywords: catalog, writer: catalog, newlyAnnotated: { _ in })
+        changes = UndoableChanges(keywords: catalog, writer: catalog, newlyAnnotated: { _ in })
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")

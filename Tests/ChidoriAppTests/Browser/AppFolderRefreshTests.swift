@@ -49,7 +49,7 @@ private func refreshKeepsSelectionLoadedItemsAndThumbnails(_ refresh: Refresh) a
 
     let opening = Task { await folder.model.selectFolder(folder.photos.id) }
     await waitUntil {
-        folder.model.isRescanning && folder.model.folderContents?.folder.id == folder.photos.id
+        folder.model.isRescanning && folder.model.folderContents?.folder?.id == folder.photos.id
     }
     let selected = try await folder.scrollAndSelect("e.jpg")
     let thumbnails = folder.model.thumbnailStates
@@ -327,7 +327,7 @@ extension WindowTests {
         folder.pageProbe.setItemReadsFail(true)
         await model.selectFolder(folder.photos.id)
         #expect(model.browserError == .loadFailed)
-        #expect(model.folderContents?.folder.id == folder.travel.id)
+        #expect(model.folderContents?.folder?.id == folder.travel.id)
         // VoiceOver reads the same error again.
         let errors = model.browserErrorSequence
         await model.loadFailedFolderAgain()
@@ -340,7 +340,7 @@ extension WindowTests {
         try #require(window.pressButton("Try Again to Load the Folder"))
         await waitUntil { model.browserError == nil }
         #expect(model.browserError == nil)
-        #expect(model.folderContents?.folder.id == folder.photos.id)
+        #expect(model.folderContents?.folder?.id == folder.photos.id)
     }
 
     /// The same when no folder is shown, because the open one couldn't be loaded again.
@@ -359,7 +359,7 @@ extension WindowTests {
         try #require(window.pressButton("Try Again to Load the Folder"))
         await waitUntil { model.browserError == nil }
         #expect(model.browserError == nil)
-        #expect(model.folderContents?.folder.id == folder.photos.id)
+        #expect(model.folderContents?.folder?.id == folder.photos.id)
     }
 }
 
@@ -369,14 +369,14 @@ extension WindowTests {
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     let model = folder.model
-    model.selectedFolderID = 999_999
+    model.selectedSource = .folder(999_999)
     folder.pageProbe.setOrderReadsFail(true)
     await model.refreshLibrary()
     #expect(model.browserError == .loadFailed)
     folder.pageProbe.setOrderReadsFail(false)
     await model.loadFailedFolderAgain()
     #expect(model.browserError == nil)
-    #expect(model.folderContents?.folder.isRoot == true)
+    #expect(model.folderContents?.folder?.isRoot == true)
 }
 
 @MainActor
@@ -554,7 +554,7 @@ private func colorLabelSetWhileARefreshReadsThePhotoStays(_ refresh: Refresh) as
 
     let row = folder.model.folderRows.first { $0.folder.id == folder.photos.id }
     #expect(row?.folder.colorLabel == .red)
-    #expect(folder.model.folderContents?.folder.colorLabel == .red)
+    #expect(folder.model.folderContents?.folder?.colorLabel == .red)
 }
 
 @MainActor
@@ -572,7 +572,7 @@ private func colorLabelSetWhileARefreshReadsThePhotoStays(_ refresh: Refresh) as
     await folder.model.refreshLibrary()
 
     #expect(folder.item(selected.id)?.colorLabel == .green)
-    #expect(folder.model.folderContents?.folder.colorLabel == .green)
+    #expect(folder.model.folderContents?.folder?.colorLabel == .green)
 }
 
 @MainActor

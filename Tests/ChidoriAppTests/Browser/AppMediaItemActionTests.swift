@@ -599,8 +599,8 @@ private enum SelectionChange: CaseIterable {
             model.toggleItem(item.id)
         case .rescan:
             model.showFolderContents(FolderContents(
-                folder: contents.folder,
-                snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: rest),
+                folder: try #require(contents.folder),
+                snapshot: try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: rest),
                 items: rest.compactMap { contents.loadedItems[$0] }
             ))
         case .filter:
@@ -795,7 +795,7 @@ func aRefreshLooksAtThePhotoOfTheCommandAgain() async throws {
     let command = Task { await model.performMediaItemAction(.openVideoExternally, of: seen) }
     await waitUntil { files.hasStarted }
     #expect(model.isPerformingMediaItemAction)
-    model.showFolderContents(FolderContents(folder: contents.folder, snapshot: contents.snapshot, items: []))
+    model.showFolderContents(FolderContents(folder: try #require(contents.folder), snapshot: contents.snapshot, items: []))
     await waitUntil { !model.isPerformingMediaItemAction }
 
     files.end()

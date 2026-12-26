@@ -52,7 +52,7 @@ private func indexedFiveItemFolder() async throws -> (AppEnvironment, Folder, UR
     let collectionView = NSCollectionView()
     coordinator.collectionView = collectionView
     coordinator.update(
-        folderID: folder.id,
+        source: .folder(folder.id),
         snapshot: initial.snapshot,
         loadedItems: initial.loadedItems,
         selection: MediaSelection(),
@@ -202,7 +202,7 @@ private func withFailingMediaLookups(
     let collectionView = NSCollectionView()
     coordinator.collectionView = collectionView
     coordinator.update(
-        folderID: folder.id,
+        source: .folder(folder.id),
         snapshot: contents.snapshot,
         snapshotRevision: 1,
         loadedItems: items,
@@ -213,7 +213,7 @@ private func withFailingMediaLookups(
     #expect(coordinator.selectedIndexPath == IndexPath(item: 1, section: 0))
 
     coordinator.update(
-        folderID: folder.id,
+        source: .folder(folder.id),
         snapshot: reversed,
         snapshotRevision: 2,
         loadedItems: items,
@@ -268,7 +268,7 @@ private func readSelectedItems(of folder: LargeFolder, until gate: ReadGate) asy
     let gate = ReadGate()
     let reading = try await readSelectedItems(of: folder, until: gate)
     await model.selectFolder(folder.travel.id)
-    try #require(model.folderContents?.folder.id == folder.travel.id)
+    try #require(model.folderContents?.folder?.id == folder.travel.id)
     gate.release()
     await reading.value
     #expect(model.folderContents?.loadedItems.count == 0)

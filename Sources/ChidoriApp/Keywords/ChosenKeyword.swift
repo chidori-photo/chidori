@@ -210,7 +210,7 @@ struct ChosenKeywordMenuItems: View {
                 }
             }
         }
-        .keyboardShortcut("k", modifiers: .shift)
+        .keyboardShortcut(model.keyInWindow("k", .shift))
         Button("Choose Keyword for Shift-K…") {
             SelectionMenuItems.unlessElsewhere(than: model.panels?.window) { model.startChoosingKeyword() }
         }

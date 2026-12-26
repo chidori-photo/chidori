@@ -12,8 +12,7 @@ import ChidoriServices
 func filteringOnlyReadsThePhotosOfTheViewAndTheirOwnKeywords(
     filter: MediaFilter, includesSubfolders: Bool
 ) throws {
-    let population = Population(folderID: 1, includesSubfolders: includesSubfolders)
-    let query = CatalogDatabase.matchingItemIDs(filter, in: population)
+    let query = CatalogDatabase.matchingItemIDs(filter, inFolder: 1, includesSubfolders: includesSubfolders)
     // Newer versions of SQLite run an `EXISTS` as part of the join and say so. The
     // lookup is the same.
     let plan = try makeDatabase().read { try queryPlan($0, query.sql, arguments: query.arguments) }

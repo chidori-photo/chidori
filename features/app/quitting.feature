@@ -84,14 +84,16 @@ Feature: Quit chidori
     And it quits at once when I quit it again
 
   @ui
-  Scenario: Closing the window quits too
-    Given a change is still being saved
-    When I close the window
-    Then chidori quits once the change is in the catalog
+  Scenario: I quit without the window
+    Given I closed the window while a change was still being saved
+    When I quit chidori
+    Then it quits once the change is in the catalog
+    And my place in the library is kept
 
   @ui
-  Scenario: A change fails after I closed the window
+  Scenario: A change fails after I quit without the window
     Given I closed the window while a change was still being saved
+    And I quit chidori
     When that change fails or needs an answer
     Then the window opens again and shows the message or the question
 

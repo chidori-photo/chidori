@@ -307,7 +307,7 @@ struct AppEnvironment: Sendable {
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             undoableChanges: UndoableChanges(
-                store: database, keywords: database, writer: database,
+                keywords: database, writer: database,
                 // Only with a fingerprint do labels and keywords follow a photo that moves. A
                 // task of its own, so that no change waits for the indexer.
                 newlyAnnotated: { itemIDs in

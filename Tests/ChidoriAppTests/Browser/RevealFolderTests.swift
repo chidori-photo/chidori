@@ -91,7 +91,7 @@ extension WindowTests {
             try choose(try #require(menu.items.first { $0.title == "Reveal in Finder" }))
             #expect(model.selectedFolderIDs == open)
         case .menuBar:
-            model.selectedFolderID = videos
+            model.selectedSource = .folder(videos)
             model.folderContents = nil
             await app.settle()
             try choose(try model.libraryItem("Reveal Folder in Finder"))
@@ -157,7 +157,7 @@ extension WindowTests {
     #expect(busy.help == "chidori is still busy with another file or folder.")
     model.isPerformingMediaItemAction = false
 
-    model.selectedFolderID = try model.folderID("Library/Videos")
+    model.selectedSource = .folder(try model.folderID("Library/Videos"))
     try #require(model.isLeavingFolder)
     let opening = try #require(try model.revealItem("Library/Videos"))
     #expect(!opening.isEnabled)

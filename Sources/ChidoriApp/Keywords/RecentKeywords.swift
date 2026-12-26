@@ -143,7 +143,7 @@ struct RecentKeywordMenuItems: View {
                             model.addRecentKeyword(option)
                         }
                     }
-                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .option)
+                    .keyboardShortcut(model.keyInWindow(KeyEquivalent(Character("\(index + 1)")), .option))
                 }
             }
         }

@@ -236,9 +236,9 @@ extension WindowTests {
 
         let contents = try #require(app.model.folderContents)
         app.model.folderContents = OpenFolderContents(
-            folder: contents.folder,
+            folder: try #require(contents.folder),
             snapshot: try MediaIDSnapshot(
-                folderID: contents.folder.id, itemIDs: contents.snapshot.itemIDs.reversed()
+                folderID: try #require(contents.folder).id, itemIDs: contents.snapshot.itemIDs.reversed()
             ),
             loadedItems: contents.loadedItems
         )

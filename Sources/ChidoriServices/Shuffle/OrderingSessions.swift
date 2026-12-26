@@ -54,7 +54,8 @@ public struct OrderingUpdate: Sendable {
 ///   can't store or publish anything after a newer one, and the memory for
 ///   millions of items is needed only once.
 /// - A new seed counts for every folder, and only once an order with it is complete.
-/// - `refresh` never starts a session, and never holds one up.
+/// - `refresh` never starts a session, and never holds one up. It never changes that of a
+///   smart collection.
 /// - While photos are being indexed, a sorted order is read again only after a pause
 ///   that is much longer than the reading took. Otherwise a huge folder would keep
 ///   the disk and the processor busy all the time.
@@ -230,8 +231,10 @@ public actor OrderingSessions {
     /// Brings the current session up to date, and returns it. The revision only
     /// goes up if the order changed.
     ///
-    /// Does nothing and returns nil if there is no session or it has another
-    /// population. The user may have opened another folder since the refresh was
+    /// Does nothing and returns nil if there is no session, or it has another
+    /// population. So does one of a smart collection, which stays as it was opened: its
+    /// photos may no longer fit once the user labels them, and nothing is to move then.
+    /// The user may have opened another folder since the refresh was
     /// asked for, and that one may still be being indexed.
     ///
     /// If an order is still being worked out, this waits for it. If a newer
@@ -249,7 +252,8 @@ public actor OrderingSessions {
                 _ = await running.task.result
             }
             try Task.checkCancellation()
-            guard let current, current.session.population == population else { return nil }
+            guard let current, current.session.population == population,
+                  case .folder = population.source else { return nil }
             // A session that was requested later has read the catalog later too.
             if currentRequest > request { return current }
 
@@ -374,7 +378,7 @@ public actor OrderingSessions {
                 lastSorting: sorting)
         case let .shuffled(configuration, seed):
             outcome = Outcome(
-                session: try shuffledSession(start.population, configuration, seed, catalog))
+                session: try await shuffledSession(start.population, configuration, seed, catalog))
         }
         orderIsComplete()
         return outcome
@@ -420,7 +424,7 @@ public actor OrderingSessions {
                     checkCancellation: Task.checkCancellation)
             }
             if reason == .indexingEnded, result.session.needsBalancing {
-                result.session = try shuffledSession(session.population, configuration, seed, catalog)
+                result.session = try await shuffledSession(session.population, configuration, seed, catalog)
                 result.isChanged = true
             }
         }
@@ -445,10 +449,10 @@ public actor OrderingSessions {
         _ configuration: ShuffleConfiguration,
         _ seed: ShuffleSeed,
         _ catalog: any ShuffleCatalog
-    ) throws -> OrderingSession {
+    ) async throws -> OrderingSession {
         try OrderingSession(
             of: population,
-            read: catalog.shuffleInput(
+            read: await catalog.shuffleInput(
                 of: population, for: configuration, checkCancellation: Task.checkCancellation),
             configuration: configuration,
             seed: seed,

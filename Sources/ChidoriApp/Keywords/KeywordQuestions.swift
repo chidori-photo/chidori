@@ -9,7 +9,7 @@ struct TypedKeywordText: Sendable {
     /// What was in the field.
     let entry: KeywordEntry.Typed
     /// Nil while a keyword is chosen for ⇧K, which isn't about photos.
-    let photos: PhotosToKeyword?
+    let photos: PhotosToChange?
     /// Whether `chosen` can create a keyword whose name exists elsewhere by now.
     var asksAboutChosen = false
 
@@ -88,7 +88,7 @@ struct KeywordQuestions: Sendable {
         questions = Self.questions(read, text, tree, sizes)
     }
 
-    var photos: PhotosToKeyword? { text.photos }
+    var photos: PhotosToChange? { text.photos }
 
     /// The parts of the text that there are questions about, as typed.
     var names: [String] {

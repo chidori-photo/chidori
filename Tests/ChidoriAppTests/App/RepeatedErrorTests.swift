@@ -23,8 +23,8 @@ extension WindowTests {
         } else {
             // As when another build has changed the catalog.
             let contents = try #require(model.folderContents)
-            let folder = contents.folder
-            model.selectedFolderID = 999_999
+            let folder = try #require(contents.folder)
+            model.selectedSource = .folder(999_999)
             model.folderContents = OpenFolderContents(
                 folder: try Folder(
                     id: 999_999, volumeID: folder.volumeID, parentID: folder.parentID, path: folder.path,

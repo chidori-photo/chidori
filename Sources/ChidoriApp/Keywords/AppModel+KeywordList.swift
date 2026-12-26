@@ -59,7 +59,7 @@ extension AppModel {
             return nil
         }
         if hasLeftFolder {
-            return Self.folderIsOpening
+            return whatIsOpening
         }
         if itemsForKeywords.isEmpty {
             return KeywordText.selectFirst

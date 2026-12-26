@@ -13,6 +13,7 @@ final class AppTestGate: @unchecked Sendable {
     private let testName = Test.current?.name ?? "a test"
     private let threads: BlockedPoolThreads
     private var isOpen = false
+    private var blockedThreads = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
     init(threads: BlockedPoolThreads = .shared) {
@@ -39,8 +40,18 @@ final class AppTestGate: @unchecked Sendable {
     /// For fakes of ports that block their thread, such as `ImageDecoder`. A gate
     /// that a test never opens is reported, and then lets the thread go on.
     func blockUntilOpen() {
-        guard !lock.withLock({ isOpen }) else {
+        let isClosed = lock.withLock {
+            blockedThreads += isOpen ? 0 : 1
+            return !isOpen
+        }
+        guard isClosed else {
             return
+        }
+        defer {
+            lock.withLock {
+                blockedThreads -= 1
+                lock.broadcast()
+            }
         }
         threads.hold(for: testName) {
             let deadline = SuspendingClock.now + hangLimit
@@ -65,6 +76,17 @@ final class AppTestGate: @unchecked Sendable {
         lock.unlock()
         for waiter in pending {
             waiter.resume()
+        }
+    }
+
+    /// Opens it, and returns once no thread waits in `blockUntilOpen` anymore. Then the
+    /// caller may hold up one itself, without a moment in which both are held up.
+    func openAndLetGo() {
+        open()
+        lock.withLock {
+            while blockedThreads > 0 {
+                lock.wait()
+            }
         }
     }
 }

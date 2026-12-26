@@ -128,12 +128,13 @@ extension WindowTests {
         try app.scrollGrid(to: 6_000)
         await app.settle()
         var topmost = try app.photosInView().range.lowerBound
-        let folder = try #require(app.model.folderContents)
-        var itemIDs = folder.snapshot.itemIDs
+        let contents = try #require(app.model.folderContents)
+        let folder = try #require(contents.folder)
+        var itemIDs = contents.snapshot.itemIDs
         itemIDs.insert(contentsOf: 20_000..<20_012, at: topmost - 10)
         itemIDs.insert(contentsOf: 20_012..<20_015, at: 1)
         app.model.showFolderContents(FolderContents(
-            folder: folder.folder, snapshot: try MediaIDSnapshot(folderID: folder.folder.id, itemIDs: itemIDs),
+            folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: itemIDs),
             items: []))
         await app.settle()
         try #require(app.model.newPhotos.count == 15)

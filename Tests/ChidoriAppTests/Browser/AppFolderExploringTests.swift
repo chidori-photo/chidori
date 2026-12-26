@@ -129,7 +129,7 @@ private struct NewLibrary {
     await waitUntil { blocked.value == 1 }
     let workID = try library.id("Library/Work")
     await model.selectFolder(workID)
-    #expect(model.folderContents?.folder.id == workID)
+    #expect(model.folderContents?.folder?.id == workID)
     #expect(await model.listSubfolders(of: workID))
     #expect(library.fileSystem.listedPaths.last == libraryPath + "/Work")
 

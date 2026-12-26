@@ -22,7 +22,7 @@ struct FilmstripPane: View {
             Divider()
             ThumbnailGridView(
                 model: model,
-                folderID: contents.folder.id,
+                source: contents.source,
                 snapshot: contents.snapshot,
                 snapshotRevision: model.folderSnapshotRevision,
                 loadedItems: contents.loadedItems,

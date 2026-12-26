@@ -101,7 +101,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     model.showsRightPanel = true
     await model.readKeywords(of: model.itemsForKeywords)
     try #require(model.shownKeywords?.total == 3)
-    model.selectedFolderID = folder.travel.id
+    model.selectedSource = .folder(folder.travel.id)
     try #require(model.isLeavingFolder)
 
     #expect(menuTitles(model.makePhotoMenu(for: unsupported.id, unsupported)) == ["Color Label", "-", "Reveal in Finder"])
@@ -114,7 +114,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     let model = PreviewFixtures.makeModel()
     let probe = BrowserReadProbe(base: try #require(model.environment).catalogStore)
     model.environment?.catalogStore = probe
-    let folder = try #require(model.folderContents).folder
+    let folder = try #require(model.folderContents?.folder)
     let ids = (1...Int64(AppModel.labelLimit + 1)).map { $0 }
     model.folderContents = OpenFolderContents(
         folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: ids),

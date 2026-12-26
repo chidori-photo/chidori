@@ -637,9 +637,8 @@ private extension ShuffledBrowser {
 }
 
 extension WindowTests {
-    /// macOS asks to quit once the only window is closed. By then SwiftUI has canceled the
-    /// tasks that belong to the window.
-    @Test func closingTheWindowKeepsWaitingChangesUntilTheAppQuits() async throws {
+    /// SwiftUI has canceled the tasks that belong to the window by then.
+    @Test func quittingWithoutTheWindowSavesWaitingChangesAndThePlace() async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
         let app = await HostedApp(browser.model, size: HostedApp.smallest)

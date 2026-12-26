@@ -5,7 +5,7 @@ import SwiftUI
 /// identity, so a row keeps its box while its folder changes.
 final class OutlineNodeBox<ID: Hashable & Sendable> {
     let id: ID
-    let symbolName: String
+    fileprivate(set) var symbolName: String
     fileprivate(set) var title: String
     fileprivate(set) var mark: OutlineMark?
     fileprivate(set) var detail: OutlineDetail?
@@ -31,6 +31,7 @@ final class OutlineNodeBox<ID: Hashable & Sendable> {
 
     /// Takes over everything from the node except its children.
     fileprivate func update(from node: OutlineNodeSnapshot<ID>) {
+        symbolName = node.symbolName
         title = node.title
         mark = node.mark
         detail = node.detail
@@ -106,7 +107,7 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
             let oldNode = oldNodes[kept[nextKept]]
             nextKept += 1
             if oldNode.title != node.title || oldNode.mark != node.mark || oldNode.detail != node.detail
-                || oldNode.mayHaveChildren != node.mayHaveChildren {
+                || oldNode.mayHaveChildren != node.mayHaveChildren || oldNode.symbolName != node.symbolName {
                 changedNodes.append((box, node))
             }
             guard compare(
@@ -130,8 +131,8 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
     }
 }
 
-/// One node of the outline: its symbol, which is the same for all of its kind, a truncating
-/// title, and then an optional number, mark and detail.
+/// One node of the outline: its symbol, which is the same for all of its kind but can be filled,
+/// a truncating title, and then an optional number, mark and detail.
 @MainActor
 final class OutlineRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("OutlineRowCell")
@@ -387,6 +388,20 @@ final class OutlineScrollView: NSScrollView {
     }
 }
 
+/// Tells about the Return key, which a list doesn't use by itself.
+@MainActor
+private final class OutlineListView: NSOutlineView {
+    /// Returns false if nobody wants it.
+    var onReturn: (() -> Bool)?
+
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == "\r", onReturn?() == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
 /// Owns an `NSOutlineView` and maps stable-ID snapshots to its data source.
 ///
 /// Keeping this controller outside the SwiftUI wrapper makes expansion,
@@ -394,7 +409,7 @@ final class OutlineScrollView: NSScrollView {
 @MainActor
 final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     private let outlineScrollView = OutlineScrollView()
-    let outlineView = NSOutlineView()
+    let outlineView: NSOutlineView = OutlineListView()
 
     var scrollView: NSScrollView {
         outlineScrollView
@@ -402,6 +417,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     /// Gets the selected nodes from top to bottom.
     var onSelectionChange: (([ID]) -> Void)?
+    /// Gets a selected node that the user clicked or pressed Return on. That changes no
+    /// selection, so `onSelectionChange` doesn't.
+    var onChoose: ((ID) -> Void)?
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
     /// What VoiceOver and the tooltip say for a number, such as "12 photos and videos".
@@ -484,6 +502,13 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         outlineView.menu = menu
         outlineView.dataSource = self
         outlineView.delegate = self
+        outlineView.target = self
+        outlineView.action = #selector(choose)
+        (outlineView as? OutlineListView)?.onReturn = { [weak self] in
+            guard let self, onChoose != nil else { return false }
+            choose()
+            return true
+        }
 
         outlineScrollView.documentView = outlineView
         outlineScrollView.hasVerticalScroller = true
@@ -495,6 +520,15 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         outlineScrollView.borderType = .noBorder
         outlineScrollView.onLayout = { [weak self] in
             self?.fitColumnWidth()
+        }
+    }
+
+    @objc private func choose() {
+        let ids = selectedIDs
+        // A click on empty space or on a triangle is about no row that is selected.
+        let clicked = (outlineView.item(atRow: outlineView.clickedRow) as? OutlineNodeBox<ID>)?.id
+        if let id = ids.first, ids.count == 1, clicked == nil || clicked == id {
+            onChoose?(id)
         }
     }
 
@@ -1158,6 +1192,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var onExpand: ((ID) async -> Bool)?
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
+    /// See `OutlineTreeController.onChoose`.
+    var onChoose: ((ID) -> Void)?
     /// Whether the user can select more than one node.
     var allowsSeveral = true
     /// Whether the view is only as high as its rows, if it is offered more.
@@ -1204,6 +1240,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     private func wireCallbacks(_ controller: OutlineTreeController<ID>) {
         controller.onExpand = onExpand
         controller.menuItems = menuItems
+        controller.onChoose = onChoose
         controller.outlineView.allowsMultipleSelection = allowsSeveral
         controller.spokenCount = spokenCount
         let binding = selection

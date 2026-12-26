@@ -3,7 +3,7 @@ import ChidoriDomain
 
 @Test func IDSnapshotHoldsPositiveUniqueIDsInOrder() throws {
     let snapshot = try MediaIDSnapshot(folderID: 7, itemIDs: [9, 3, 5])
-    #expect(snapshot.folderID == 7)
+    #expect(snapshot.population.source == .folder(7))
     #expect(snapshot.itemIDs == [9, 3, 5])
     #expect(snapshot.count == 3)
     #expect(!snapshot.isEmpty)
@@ -39,7 +39,7 @@ import ChidoriDomain
         population: Population(folderID: 7, includesSubfolders: true), itemIDs: [9])
 
     #expect(own.population == Population(folderID: 7, includesSubfolders: false))
-    #expect(whole.folderID == 7)
+    #expect(whole.population.source == .folder(7))
     #expect(whole != own)
 }
 

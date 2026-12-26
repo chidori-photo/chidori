@@ -176,6 +176,21 @@ struct ThumbnailsAfterOutageTests {
         #expect(folder.model.volumeNewsSequence == news)
     }
 
+    /// The next window asks for its thumbnails anew, and until then nobody misses any.
+    @Test func withoutTheWindowNoConnectionChecksAreMade() async throws {
+        let folder = try await OutageFolder()
+        defer { folder.remove() }
+        await folder.unmount()
+        folder.grid.scroll(toOffset: 2_000)
+        await folder.waitUntilShownFailed()
+        await waitUntil { folder.pauses.startedCount == 1 }
+
+        folder.model.windowDidClose()
+        folder.pauses.end()
+        await waitUntil { folder.model.recovery == nil || folder.pauses.startedCount > 1 }
+        #expect(folder.model.recovery == nil)
+    }
+
     @Test func theVolumeGoesAndComesBackWithoutAReport() async throws {
         let folder = try await OutageFolder()
         defer { folder.remove() }

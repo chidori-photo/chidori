@@ -115,8 +115,8 @@ private extension HostedApp {
         var itemIDs = contents.snapshot.itemIDs
         change(&itemIDs)
         model.folderContents = OpenFolderContents(
-            folder: contents.folder,
-            snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: itemIDs),
+            folder: try #require(contents.folder),
+            snapshot: try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: itemIDs),
             loadedItems: contents.loadedItems)
         model.folderSnapshotRevision += 1
     }
@@ -419,10 +419,10 @@ extension WindowTests {
         let contents = try #require(app.model.folderContents)
         try await app.scrollStrip(to: strip.frame.width - strip.visibleRect.width)
         let fewer = try MediaIDSnapshot(
-            folderID: contents.folder.id, itemIDs: Array(contents.snapshot.itemIDs.prefix(20)))
+            folderID: try #require(contents.folder).id, itemIDs: Array(contents.snapshot.itemIDs.prefix(20)))
         for side in [72.0, 80] {
             coordinator.update(
-                folderID: contents.folder.id, snapshot: fewer, snapshotRevision: -1,
+                source: contents.source, snapshot: fewer, snapshotRevision: -1,
                 loadedItems: contents.loadedItems, selection: app.model.selection,
                 thumbnailSize: side, accessibilityLabel: "Filmstrip")
         }

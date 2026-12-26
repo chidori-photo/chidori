@@ -25,7 +25,7 @@ extension WindowTests {
         let contents = try #require(PreviewFixtures.makeModel().folderContents)
         func show(_ state: IndexState, _ failure: FolderFailure?) throws -> AppModel {
             let model = PreviewFixtures.makeFailedFoldersModel()
-            let folder = contents.folder
+            let folder = try #require(contents.folder)
             model.folderContents = OpenFolderContents(
                 folder: try Folder(
                     id: folder.id,

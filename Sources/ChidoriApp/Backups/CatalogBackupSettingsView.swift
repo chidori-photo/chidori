@@ -127,7 +127,7 @@ struct CatalogBackupSettingsView: View {
                     Task {
                         if let news = await model.setCopiesBackupsToICloud(isOn) {
                             // The library window can say the same at this moment.
-                            Announcement.post(news, model.isCatalogDamaged ? .first : .middle)
+                            model.sayAboutBackups(news)
                         }
                     }
                 }
@@ -286,7 +286,7 @@ struct CatalogBackupButton: View {
         SlowButton(title: "Back Up Now", isRunning: model.isBackingUpCatalog, progress: "Backing up the catalog") {
             if let result = await model.backUpCatalogNow() {
                 // The library window can say the same at this moment.
-                Announcement.post(result, model.isCatalogDamaged ? .first : .middle)
+                model.sayAboutBackups(result)
             }
         }
         .disabled(!model.hasLibrary)

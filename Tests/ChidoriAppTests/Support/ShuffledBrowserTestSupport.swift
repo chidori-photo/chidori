@@ -78,10 +78,10 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     func shuffleInput(
         of population: Population,
         for configuration: ShuffleConfiguration,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationInput {
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationInput {
         if let failure = nextFailure() { throw failure }
-        let read = try base.shuffleInput(
+        let read = try await base.shuffleInput(
             of: population, for: configuration, checkCancellation: checkCancellation)
         lock.withLock { orders += 1 }
         try wait(while: { lock.withLock { holdsOrders } }, checkCancellation: checkCancellation)
@@ -148,6 +148,9 @@ final class ShuffledBrowser {
     let directory: URL
     let fileSystem: FakeFileSystem
     let lateGate = AppTestGate()
+    /// `remove` opens them. Otherwise a test that fails while it holds up reads would take
+    /// their threads from the tests after it.
+    var readGates: [ReadGate] = []
     let mount = MutableMountResolver("/Volumes/Test")
     let sortStore: FolderSortPreferenceStore
     /// Its first seed is 500.
@@ -234,7 +237,7 @@ final class ShuffledBrowser {
         environment.getFolderContentsPage = GetFolderContentsPage(store: pages, pageSize: 2)
         let items = BrowserReadProbe(base: database)
         environment.undoableChanges = UndoableChanges(
-            store: items, keywords: database, writer: database, newlyAnnotated: { _ in })
+            keywords: database, writer: database, newlyAnnotated: { _ in })
         environment.getMediaItems = GetMediaItems(store: items)
         return (environment, catalog, store, pages, items)
     }
@@ -283,10 +286,10 @@ final class ShuffledBrowser {
 
     /// The random order that the catalog as it is now gives for a folder with the saved
     /// seed, with subfolders if the switch is on.
-    func freshOrder(of folder: Folder, _ settings: ShuffleSettings) throws -> [Int64] {
+    func freshOrder(of folder: Folder, _ settings: ShuffleSettings) async throws -> [Int64] {
         let population = Population(
             folderID: folder.id, includesSubfolders: model.showsSubfolders)
-        let read = try catalog.base.shuffleInput(
+        let read = try await catalog.base.shuffleInput(
             of: population, for: settings.configuration, checkCancellation: {})
         return try OrderingSession(
             of: population, read: read, configuration: settings.configuration,
@@ -354,6 +357,7 @@ final class ShuffledBrowser {
     func remove() {
         catalog.release()
         lateGate.open()
+        readGates.forEach { $0.release() }
         try? FileManager.default.removeItem(at: directory)
     }
 }
@@ -389,14 +393,18 @@ extension ShuffledBrowser {
             isProvisional: isProvisional)])
     }
 
-    /// Marks an item missing and saves its photo `number` as a new one in Day. Returns
-    /// the new item, and what a check does once it recognizes the photo.
-    func prepareMatch(of itemID: Int64, showing number: Int64) throws -> (new: Int64, match: @Sendable () -> Void) {
+    /// Marks an item missing and saves its photo `number` as a new one in another folder, or else
+    /// in Day under the same name. Returns the new item, and what a check does once it recognizes
+    /// the photo.
+    func prepareMatch(
+        of itemID: Int64, showing number: Int64, as newName: String? = nil, in folder: Folder? = nil
+    ) throws -> (new: Int64, match: @Sendable () -> Void) {
         let old = try item(itemID)
+        let (name, folder) = (newName ?? old.displayName, folder ?? day)
         let writer = try writer
         try writer.markMediaItemsMissing(ids: [itemID])
-        try save(number, as: old.displayName, in: day, isProvisional: true)
-        let found = try #require(try ids(in: day).map { try item($0) }.first { $0.displayName == old.displayName })
+        try save(number, as: name, in: folder, isProvisional: true)
+        let found = try #require(try ids(in: folder).map { try item($0) }.first { $0.displayName == name })
         let adoption = RenameMoveAdoption(
             item: try MediaItem(
                 id: old.id, volumeID: old.volumeID, folderID: found.folderID, kind: found.kind,

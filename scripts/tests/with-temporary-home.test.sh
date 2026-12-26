@@ -83,6 +83,22 @@ bash "$wrapper" bash -c 'note direct; exit 7' 2>/dev/null || status=$?
 in_temporary_home direct "a command that fails"
 check "the exit status is the command's" test "$status" -eq 7
 
+# macOS plays its alert sound for a key that nothing in a window takes. Asks for the service
+# that plays it, and makes no sound.
+if [[ $sandbox == yes ]]; then
+  cat > "$work/sound.c" <<'C'
+#include <servers/bootstrap.h>
+int main(void) {
+  mach_port_t port;
+  return bootstrap_look_up(bootstrap_port, "com.apple.audio.SystemSoundServer-OSX", &port) != 0;
+}
+C
+  cc -o "$work/bin/can-play-sounds" "$work/sound.c"
+  # Otherwise the next one would also pass if macOS had renamed the service.
+  check "sounds can be played outside" can-play-sounds
+  check "a command can't play alert sounds" test "$(bash "$wrapper" can-play-sounds && echo yes || echo no)" = no
+fi
+
 reset
 CHIDORI_SLOT=held bash "$root/scripts/run-tests.sh" >/dev/null 2>&1 || true
 in_temporary_home test "just test"

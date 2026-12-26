@@ -142,8 +142,8 @@ struct LibraryMessages: View {
             OrderProgressView(model: model, progress: progress)
                 .containerValue(\.messageKind, .waiting)
         }
-        if let contents = model.shownContents {
-            FolderNotices(model: model, snapshot: snapshot, contents: contents)
+        if let contents = model.shownContents, let folder = contents.folder {
+            FolderNotices(model: model, snapshot: snapshot, contents: contents, folder: folder)
         }
         if model.filterMayLackPhotos {
             LibraryMessage(.note, FilterText.mayLackPhotos)
@@ -249,6 +249,10 @@ struct LibraryMessages: View {
         }
         if let error = model.collections.error {
             LibraryMessage(.problem, error.userMessage) {
+                if case .couldNotBeOpened(_, let id) = error {
+                    Button("Try Again") { Task { await model.openCollection(id) } }
+                        .accessibilityLabel("Try Again to Open the Smart Collection")
+                }
                 dismissButton("Dismiss Smart Collection Message") { model.collections.error = nil }
             }
         }
@@ -354,9 +358,10 @@ private struct FolderNotices: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
     let contents: OpenFolderContents
+    /// The same as in `contents`.
+    let folder: Folder
 
     var body: some View {
-        let folder = contents.folder
         if folder.isMissing {
             LibraryMessage(.problem, LibrarySummaryText.missingFolderText)
         } else {
@@ -398,11 +403,10 @@ private struct FolderNotices: View {
 
     /// The job indexes the folder without being asked.
     private var isToBeFound: Bool {
-        model.folderList.marks.isToBeFound(contents.folder)
+        model.folderList.marks.isToBeFound(folder)
     }
 
     private var notice: (kind: MessageKind, text: String)? {
-        let folder = contents.folder
         return switch folder.indexState {
         case .notIndexed where isToBeFound:
             (.waiting, LibrarySummaryText.indexingText(isBeingRead: false))
@@ -424,13 +428,13 @@ private struct FolderNotices: View {
     /// Why the folder can't be indexed right now, if it needs to be.
     private var waitText: String? {
         guard canIndex, !isToBeFound, let coverage = snapshot.coverage,
-              contents.folder.failure != nil || [.notIndexed, .stale].contains(contents.folder.indexState),
+              folder.failure != nil || [.notIndexed, .stale].contains(folder.indexState),
               coverage.hasUserJob || (coverage.hasActiveJob && model.isIndexing) else {
             return nil
         }
         return LibrarySummaryText.waitForJobText(
             isIndexing: model.isIndexing,
-            hasFailed: contents.folder.failure != nil
+            hasFailed: folder.failure != nil
         )
     }
 }

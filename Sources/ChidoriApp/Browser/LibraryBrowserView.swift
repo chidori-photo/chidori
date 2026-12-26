@@ -2,8 +2,8 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// What the window shows of the open folder: the messages, the photos with
-/// their toolbar, and the filmstrip. A folder that isn't indexed says so
+/// What the window shows of the open folder or smart collection: the messages, the photos
+/// with their toolbar, and the filmstrip. A folder that isn't indexed says so
 /// instead of looking empty.
 struct FolderContentsView: View {
     let model: AppModel
@@ -44,9 +44,9 @@ struct FolderContentsView: View {
         Group {
             if let contents = model.shownContents {
                 photos(contents, height: height)
-                    // Each folder gets views of its own, so none begins where the last
+                    // Each folder and smart collection gets views of its own, so none begins where the last
                     // one was scrolled to.
-                    .id(contents.folder.id)
+                    .id(contents.source)
             } else if let progress = model.orderProgress {
                 // Another folder is opening. Canceling goes back to the one before.
                 OrderProgressView(model: model, progress: progress)
@@ -73,15 +73,18 @@ struct FolderContentsView: View {
     /// is one without items that is missing or couldn't be read. Any of them may
     /// still show items of subfolders. That a filter hides them all doesn't matter here.
     static func showsItems(of contents: OpenFolderContents) -> Bool {
-        if contents.folder.isMissing || contents.folder.failure != nil || showsOnlySubfolders(contents) {
+        guard let folder = contents.folder else {
+            return true
+        }
+        if folder.isMissing || folder.failure != nil || showsOnlySubfolders(contents) {
             return !contents.allItems.isEmpty
         }
-        return contents.folder.indexState != .notIndexed
+        return folder.indexState != .notIndexed
     }
 
     /// Whether the folder isn't indexed itself, but items of its subfolders are shown.
     static func showsOnlySubfolders(_ contents: OpenFolderContents) -> Bool {
-        contents.folder.indexState == .notIndexed
+        contents.folder?.indexState == .notIndexed
             && contents.snapshot.population.includesSubfolders
             && !contents.allItems.isEmpty
     }
@@ -157,12 +160,12 @@ struct FolderContentsView: View {
     ) -> some View {
         ThumbnailGridView(
             model: model,
-            folderID: contents.folder.id,
+            source: contents.source,
             snapshot: contents.snapshot,
             snapshotRevision: model.folderSnapshotRevision,
             loadedItems: contents.loadedItems,
             unavailableItemIDs: model.unavailableItemIDs,
-            accessibilityLabel: "Items in \(contents.folder.displayName)"
+            accessibilityLabel: "Items in \(contents.opened.name)"
                 + (contents.snapshot.population.includesSubfolders ? " and its subfolders" : ""),
             selection: model.selection,
             layout: .grid,

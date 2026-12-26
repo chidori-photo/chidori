@@ -27,8 +27,13 @@ struct GridMenuItems: View {
     private static let f8 = KeyEquivalent("\u{F70B}")
 
     var body: some View {
-        // Never disabled, as Deselect Active Photo in the Edit menu, which has a key
-        // without ⌘ too. The same goes for the four items after these.
+        items.disabled(model.isWindowClosed)
+    }
+
+    @ViewBuilder
+    private var items: some View {
+        // In the window never disabled, as Deselect Active Photo in the Edit menu, which has
+        // a key without ⌘ too. The same goes for the four items after these.
         //
         // Choosing the one that is checked changes nothing, so what the check mark would become
         // (`_`) doesn't matter.
@@ -36,16 +41,16 @@ struct GridMenuItems: View {
             get: { model.loupe == nil },
             set: { _ in SelectionMenuItems.ifForPhotos { model.closeLoupe() } }
         ))
-        .keyboardShortcut("g", modifiers: [])
+        .keyboardShortcut(model.keyInWindow("g"))
         Toggle("Loupe", isOn: Binding(
             get: { model.loupe != nil },
             set: { _ in SelectionMenuItems.ifForPhotos { model.openLoupe() } }
         ))
-        .keyboardShortcut("e", modifiers: [])
+        .keyboardShortcut(model.keyInWindow("e"))
         Button(model.isLoupeZoomed ? "Zoom to Fit" : "Zoom to 100%") {
             SelectionMenuItems.ifForPhotos { model.toggleLoupeZoom() }
         }
-        .keyboardShortcut("z", modifiers: [])
+        .keyboardShortcut(model.keyInWindow("z"))
         Toggle("Enlarge Small Photos", isOn: Binding(
             get: { model.enlargesSmallPhotos }, set: { model.enlargesSmallPhotos = $0 }
         ))
@@ -53,10 +58,10 @@ struct GridMenuItems: View {
         OtherPhotoMenuItems(model: model)
         Divider()
         Toggle(FolderSortText.showsSubfolders, isOn: Binding(
-            get: { model.showsSubfolders },
+            get: { model.showsSubfolders && model.canShowSubfolders },
             set: { shows in Task { await model.setShowsSubfolders(shows) } }
         ))
-        .disabled(model.openContents == nil || model.isUpdatingSort)
+        .disabled(model.openContents == nil || model.isUpdatingSort || !model.canShowSubfolders)
         Menu("Sort By") {
             FolderSortMenuItems(model: model)
         }
@@ -94,19 +99,19 @@ private struct OtherPhotoMenuItems: View {
         Button("Previous Photo") {
             step(forward: false)
         }
-        .keyboardShortcut(.leftArrow, modifiers: [])
+        .keyboardShortcut(model.keyInWindow(.leftArrow))
         Button("Next Photo") {
             step(forward: true)
         }
-        .keyboardShortcut(.rightArrow, modifiers: [])
+        .keyboardShortcut(model.keyInWindow(.rightArrow))
         Button("First Photo") {
             SelectionMenuItems.ifForPhotos { model.selectFirstItem() }
         }
-        .keyboardShortcut(.home, modifiers: [])
+        .keyboardShortcut(model.keyInWindow(.home))
         Button("Last Photo") {
             SelectionMenuItems.ifForPhotos { model.selectLastItem() }
         }
-        .keyboardShortcut(.end, modifiers: [])
+        .keyboardShortcut(model.keyInWindow(.end))
     }
 
     private func step(forward: Bool) {
