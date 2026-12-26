@@ -27,6 +27,7 @@ public struct MediaItem: Hashable, Sendable {
     public private(set) var isMissing: Bool
     public private(set) var isProvisional: Bool
     public private(set) var colorLabel: Label?
+    public private(set) var rating: Rating
     /// Whether the item has any keywords. Which ones only `KeywordCatalog` says,
     /// because nothing that handles many items needs to know.
     public private(set) var hasKeywords: Bool
@@ -48,6 +49,7 @@ public struct MediaItem: Hashable, Sendable {
         isMissing: Bool = false,
         isProvisional: Bool = false,
         colorLabel: Label? = nil,
+        rating: Rating = .unrated,
         hasKeywords: Bool = false,
         otherName: String? = nil
     ) throws {
@@ -71,11 +73,12 @@ public struct MediaItem: Hashable, Sendable {
         self.isMissing = isMissing
         self.isProvisional = isProvisional
         self.colorLabel = colorLabel
+        self.rating = rating
         self.hasKeywords = hasKeywords
         self.otherName = otherName
     }
 
-    /// Whether the user gave the item a color label or keywords. It then stands for
+    /// Whether the user gave the item a color label, a rating or keywords. It then stands for
     /// one photo for good (decision 0017, section 8). Whatever else the user can add
     /// to an item later has to count here too, in the same rule in SQL
     /// (`CatalogDatabase.isAnnotatedSQL`), and in `withAnnotations(of:)` and `takingOver(_:)`.
@@ -86,6 +89,17 @@ public struct MediaItem: Hashable, Sendable {
     /// Whether the user can give the item keywords. It can still have some if not: a photo
     /// that can't be decoded for a while is stored as unsupported and keeps its own.
     public var canGetKeywords: Bool { kind.canGetKeywords }
+
+    /// Whether the user can rate or reject the item. As with keywords, one that can't have a
+    /// rating can still have one from before.
+    public var canGetRating: Bool { kind != .unsupported }
+
+    /// Returns a copy with this rating.
+    public func withRating(_ rating: Rating) -> MediaItem {
+        var copy = self
+        copy.rating = rating
+        return copy
+    }
 
     /// Returns a copy carrying the supplied color label; nil clears it.
     public func withColorLabel(_ label: Label?) -> MediaItem {
@@ -126,7 +140,7 @@ public struct MediaItem: Hashable, Sendable {
     }
 
     /// Whether this item, as the catalog has it now, is still where `shown` says,
-    /// with the same file. If not, a label or keyword meant for `shown` could end up on
+    /// with the same file. If not, a label, rating or keyword meant for `shown` could end up on
     /// another photo. Everything else may differ, such as the spelling of the
     /// name, so that a change to an unchanged photo is never refused.
     public func isStillInPlace(_ shown: MediaItem) -> Bool {
@@ -141,7 +155,7 @@ public struct MediaItem: Hashable, Sendable {
     /// It keeps its ID, volume and date added, and what the user gave either of the two. It
     /// is an ordinary item afterwards, because its photo is known.
     ///
-    /// Returns nil if the two have different labels: then both stay as they are.
+    /// Returns nil if the two have different labels or ratings: then both stay as they are.
     public func takingOver(_ newItem: MediaItem) -> MediaItem? {
         guard canTakeOverLabel(of: newItem) else {
             return nil

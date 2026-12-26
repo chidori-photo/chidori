@@ -4,10 +4,10 @@ import ChidoriDomain
 
 @Test func onlyChangesBeforeAMatchAskWhatItBrought() {
     var matches = MatchHistory()
-    matches.add(toItem: 1, label: nil, keywordIDs: [])
+    matches.add(toItem: 1, label: nil, rating: .unrated, keywordIDs: [])
     #expect(matches.count == 0)
-    matches.add(toItem: 1, label: .red, keywordIDs: [5])
-    matches.add(toItem: 2, label: nil, keywordIDs: [6])
+    matches.add(toItem: 1, label: .red, rating: .unrated, keywordIDs: [5])
+    matches.add(toItem: 2, label: nil, rating: .unrated, keywordIDs: [6])
     #expect(matches.count == 2)
     #expect(matches.broughtLabel(toItem: 1, after: 0))
     #expect(!matches.broughtLabel(toItem: 1, after: 1))

@@ -1,6 +1,6 @@
 import ChidoriDomain
 
-/// Changes the labels and keywords of photos and the keywords themselves, and undoes and redoes that
+/// Changes the labels, ratings and keywords of photos and the keywords themselves, and undoes and redoes that
 /// (decision 0021, section 4).
 ///
 /// The window makes every such change here, because only these can be undone. An actor
@@ -13,13 +13,14 @@ import ChidoriDomain
 /// when a change is undone.
 public actor UndoableChanges {
     private let labels: SetMediaItemColorLabels
+    private let store: any CatalogStore
     private let keywords: PhotoKeywords
     private let writer: any CatalogWriter
     private let newlyAnnotated: @Sendable (_ itemIDs: [Int64]) -> Void
     private var history = UndoHistory()
 
     /// - Parameter newlyAnnotated: Called after each change, undo and redo that gave photos a
-    ///   label or keyword, with those photos. They need a fingerprint now, so that it follows
+    ///   label, rating or keyword, with those photos. They need a fingerprint now, so that it follows
     ///   them when they are moved (decision 0017, section 8). It is called in this actor, so
     ///   it has to return at once.
     public init(
@@ -27,6 +28,7 @@ public actor UndoableChanges {
         newlyAnnotated: @escaping @Sendable (_ itemIDs: [Int64]) -> Void
     ) {
         labels = SetMediaItemColorLabels(store: store, writer: writer)
+        self.store = store
         self.keywords = PhotoKeywords(catalog: keywords, writer: writer)
         self.writer = writer
         self.newlyAnnotated = newlyAnnotated
@@ -43,6 +45,18 @@ public actor UndoableChanges {
         let (items, change) = try labels.change(shown, unseen: unseen, label: label)
         record(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, .colorLabels(change))
         return items
+    }
+
+    /// Rates or rejects photos, or removes their ratings: all of them or none
+    /// (`CatalogWriter.setMediaItemRatings`). `shown` and `unseen` are as for labels.
+    ///
+    /// Unsupported files get no rating. The change says how many were left out.
+    public func setRatings(
+        _ shown: [MediaItem], unseen: UnseenMediaItems? = nil, rating: Rating
+    ) throws -> (items: [MediaItem], change: RatingChange) {
+        let result = try writer.setMediaItemRatings(shown + (unseen?.read(from: store) ?? []), rating: rating)
+        record(.rate(rating), .ratings(result.change))
+        return result
     }
 
     /// Adds keywords like `PhotoKeywords.add`. What it moves for that is part of the same step.

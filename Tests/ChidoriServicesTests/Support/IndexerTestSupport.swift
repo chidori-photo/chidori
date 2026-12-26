@@ -522,6 +522,12 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.setMediaItemColorLabels(shown, label: label)
     }
 
+    func setMediaItemRatings(
+        _ shown: [MediaItem], rating: Rating
+    ) throws -> (items: [MediaItem], change: RatingChange) {
+        try base.setMediaItemRatings(shown, rating: rating)
+    }
+
     func addKeywords(
         _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
     ) throws -> KeywordChange {

@@ -115,7 +115,7 @@ struct SmartCollectionQuery {
         case .all(let rules), .any(let rules): for rule in rules { countUses(rule, in: &counts) }
         case .not(let rule): countUses(rule, in: &counts)
         case .collection(let id): counts[id, default: 0] += 1
-        case .label, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: break
+        case .label, .rejected, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: break
         }
     }
 
@@ -281,6 +281,8 @@ struct SmartCollectionQuery {
         case .label(let label):
             // `IS` also compares with NULL, which stands for no label.
             return Condition(sql: "(items.color_label IS \(argument(label?.rawValue)))", columns: ["color_label"])
+        case .rejected:
+            return Condition(sql: "(0)")
         case .kind(let kind):
             return Condition(sql: "(items.kind = \(argument(kind.rawValue)))", columns: ["kind"])
         case .captured(let range):

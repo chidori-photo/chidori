@@ -2,13 +2,14 @@ import GRDB
 import ChidoriDomain
 import ChidoriServices
 
-/// Undoing changes to labels and keywords (decision 0021, section 4).
+/// Undoing changes to labels, ratings and keywords (decision 0021, section 4).
 extension CatalogDatabase {
     public func undo(_ change: AnnotationChange) throws -> UndoneChange {
         do {
             return try dbQueue.write { db in
                 switch change {
                 case .colorLabels(let change): try undo(db, change)
+                case .ratings: throw CatalogError.storageFailure
                 case .keywords(let change): try undo(db, change)
                 case .rename(let rename): try Self.undo(db, rename)
                 }
@@ -151,7 +152,7 @@ extension CatalogDatabase {
                 return label
             }
             items[row[0]] = UndoRule.Item(
-                fileSize: row[1], modifiedAt: row[2], colorLabel: label,
+                fileSize: row[1], modifiedAt: row[2], colorLabel: label, rating: .unrated,
                 canGetKeywords: MediaKind(rawValue: row[4])?.canGetKeywords != false
             )
         }

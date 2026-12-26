@@ -144,7 +144,7 @@ extension FakeCatalog: SmartCollectionCatalog {
         case .all(let rules), .any(let rules): rules.flatMap(namedCollections)
         case .not(let rule): namedCollections(rule)
         case .collection(let id): [id]
-        case .label, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: []
+        case .label, .rejected, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: []
         }
     }
 
@@ -156,6 +156,7 @@ extension FakeCatalog: SmartCollectionCatalog {
         case .any(let rules): return rules.contains { holds($0, for: item) }
         case .not(let rule): return !holds(rule, for: item)
         case .label(let label): return item.colorLabel == label
+        case .rejected: return item.rating == .rejected
         case .noKeyword: return keywordIDs.isEmpty
         case .keyword(let id, includesNested: false): return keywordIDs.contains(id)
         case .keyword(let id, includesNested: true):

@@ -49,6 +49,8 @@ struct StoredRule: Codable {
                 guard let label = Label(rawValue: name) else { throw CatalogError.invalidRuleTree }
                 return label
             })
+        case ["rejected"]:
+            rule = .rejected
         case ["keyword"]:
             guard try values.decodeNil(forKey: "keyword") else { throw CatalogError.invalidRuleTree }
             rule = .noKeyword
@@ -89,6 +91,7 @@ struct StoredRule: Codable {
         case .not(let rule): try values.encode(StoredRule(rule), forKey: "not")
         // `encode` writes nil as null, unlike `encodeIfPresent`.
         case .label(let label): try values.encode(label?.rawValue, forKey: "label")
+        case .rejected: try values.encodeNil(forKey: "rejected")
         case .noKeyword: try values.encodeNil(forKey: "keyword")
         case .keyword(let id, let includesNested):
             try values.encode(id, forKey: "keyword")

@@ -168,6 +168,7 @@ extension CatalogDatabase {
                 isMissing: isMissingRaw == 1,
                 isProvisional: isProvisionalRaw == 1,
                 colorLabel: colorLabel,
+                rating: .unrated,
                 hasKeywords: row["has_keywords"],
                 otherName: row["other_name"]
             )

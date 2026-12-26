@@ -24,6 +24,23 @@ public struct UnseenMediaItems: Sendable {
         self.ids = ids
         self.contents = contents
     }
+
+    /// Reads the items as they are now. The writer compares them once more, so
+    /// whatever changes after this is noticed there.
+    ///
+    /// An ID is enough to know what the user meant. When matching gives a missing item
+    /// a new place, it is still the same photo, and the new item it replaces is gone
+    /// from the catalog.
+    func read(from store: any CatalogStore) throws -> [MediaItem] {
+        let items = try GetMediaItems(store: store).execute(ids: Array(ids))
+        for item in items where !contents.snapshot.population.includes(item, openFolder: contents.folder) {
+            throw CatalogError.mediaItemMoved(item.id)
+        }
+        if items.count < ids.count, let gone = ids.subtracting(items.map(\.id)).first {
+            throw CatalogError.mediaItemNotFound(gone)
+        }
+        return items
+    }
 }
 
 /// Use case that sets or clears the color labels of a batch of media items.
@@ -51,24 +68,6 @@ public struct SetMediaItemColorLabels: Sendable {
     func change(
         _ shown: [MediaItem], unseen: UnseenMediaItems?, label: Label?
     ) throws -> (items: [MediaItem], change: ColorLabelChange) {
-        try writer.setMediaItemColorLabels(shown + (unseen.map(read) ?? []), label: label)
-    }
-
-    /// Reads the items as they are now. The writer compares them once more, so
-    /// whatever changes after this is noticed there.
-    ///
-    /// An ID is enough to know what the user meant. When matching gives a missing item
-    /// a new place, it is still the same photo, and the new item it replaces is gone
-    /// from the catalog.
-    private func read(_ unseen: UnseenMediaItems) throws -> [MediaItem] {
-        let contents = unseen.contents
-        let items = try GetMediaItems(store: store).execute(ids: Array(unseen.ids))
-        for item in items where !contents.snapshot.population.includes(item, openFolder: contents.folder) {
-            throw CatalogError.mediaItemMoved(item.id)
-        }
-        if items.count < unseen.ids.count, let gone = unseen.ids.subtracting(items.map(\.id)).first {
-            throw CatalogError.mediaItemNotFound(gone)
-        }
-        return items
+        try writer.setMediaItemColorLabels(shown + (unseen?.read(from: store) ?? []), label: label)
     }
 }
