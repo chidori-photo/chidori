@@ -29,13 +29,18 @@ struct GridMenuItems: View {
     var body: some View {
         // Never disabled, as Deselect Active Photo in the Edit menu, which has a key
         // without ⌘ too. The same goes for the four items after these.
-        Button("Grid") {
-            SelectionMenuItems.ifForPhotos { model.closeLoupe() }
-        }
+        //
+        // Choosing the one that is checked changes nothing, so what the check mark would become
+        // (`_`) doesn't matter.
+        Toggle("Grid", isOn: Binding(
+            get: { model.loupe == nil },
+            set: { _ in SelectionMenuItems.ifForPhotos { model.closeLoupe() } }
+        ))
         .keyboardShortcut("g", modifiers: [])
-        Button("Loupe") {
-            SelectionMenuItems.ifForPhotos { model.openLoupe() }
-        }
+        Toggle("Loupe", isOn: Binding(
+            get: { model.loupe != nil },
+            set: { _ in SelectionMenuItems.ifForPhotos { model.openLoupe() } }
+        ))
         .keyboardShortcut("e", modifiers: [])
         Button(model.isLoupeZoomed ? "Zoom to Fit" : "Zoom to 100%") {
             SelectionMenuItems.ifForPhotos { model.toggleLoupeZoom() }

@@ -281,6 +281,9 @@ extension AppModel {
 extension CatalogBackupStatus {
     /// Whether there is somewhere to back up: a folder on the NAS or iCloud Drive.
     var hasPlace: Bool { folder != nil || iCloud.isOn }
+
+    /// When chidori made the newest backup, in either place.
+    var newestBackup: Date? { [lastBackup, iCloud.lastCopy].compactMap(\.self).max() }
 }
 
 /// A menu that sets the color label of one or several folders.

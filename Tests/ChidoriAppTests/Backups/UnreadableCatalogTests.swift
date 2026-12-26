@@ -81,7 +81,7 @@ extension WindowTests {
         let settings = OffscreenWindow(BackupSettings(model: model))
         defer { settings.close() }
         #expect(window.spokenNames(.staticText) == ["Can't open chidori", text])
-        #expect(settings.spokenNames(.staticText) == [text, CatalogBackupText.catalogNotOpened])
+        #expect(settings.spokenNames(.staticText) == [text, "Problem: \(CatalogBackupText.catalogNotOpened)"])
         #expect(window.spokenNames(.button) == buttons)
         #expect(settings.spokenNames(.button) == buttons)
         #expect(try !isBackUpNowInMenuEnabled(model))
@@ -117,13 +117,15 @@ extension WindowTests {
         let text = "Can't open chidori. \(error.userMessage)"
         #expect(window.spokenNames(.staticText) == [text])
         #expect(window.spokenNames(.button) == (offersRestoring ? restoreButtons : []))
-        #expect(settings.spokenNames(.staticText) == [CatalogBackupText.catalogNotOpened])
+        #expect(settings.spokenNames(.staticText) == ["Problem: \(CatalogBackupText.catalogNotOpened)"])
+        #expect(settings.spokenNames(.button) == (offersRestoring ? restoreButtons : []))
 
         guard offersRestoring else { return }
         try FileManager.default.removeItem(atPath: app.backup)
         try #require(window.pressButton("Show Backups in Finder"))
         await waitUntil { window.spokenNames(.staticText).count > 1 }
         #expect(window.spokenNames(.staticText) == [text, "No backup was found."])
+        #expect(settings.spokenNames(.staticText).last == "Problem: No backup was found.")
     }
 
     /// The library is in the catalog, which could be opened.

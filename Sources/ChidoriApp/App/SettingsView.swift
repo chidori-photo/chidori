@@ -3,6 +3,8 @@ import ChidoriServices
 
 /// The Settings window.
 public struct SettingsView: View {
+    static let width: CGFloat = 420
+
     let model: AppModel
 
     public init(model: AppModel) {
@@ -15,7 +17,7 @@ public struct SettingsView: View {
             CatalogBackupSettingsView(model: model)
         }
         .formStyle(.grouped)
-        .frame(width: 420)
+        .frame(width: Self.width)
     }
 }
 

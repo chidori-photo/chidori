@@ -26,20 +26,14 @@ public struct MediaItemCommands: Commands {
     }
 }
 
-/// The menu bar's items for the selected photo, as a view so that tests can make a menu of it.
+/// The menu bar's items for the selected photos, as a view so that tests can make a menu of it.
 struct PhotoMenuItems: View {
     let model: AppModel
 
     var body: some View {
-        Menu(ColorLabelText.menuTitle(for: 1)) {
-            let current = model.selectedItem?.colorLabel
-            ColorLabelMenuItems(isChecked: { $0 == current }) { label in
-                // Starts now, so that no key can change the photo before.
-                Task.immediate { await model.chooseSelectedItemLabel(label) }
-            }
-        }
-        // Also while the details of the photo are on their way.
-        .disabled(!model.canLabelSelectedItem)
+        PhotoLabelMenu(model: model, count: model.itemsToLabel.count, photos: model.photosInMenuBar)
+            // Also while the details of the photo are on their way.
+            .disabled(!model.canLabelSelectedItem)
         Divider()
         Button(AppModel.goToFolderTitle) {
             if let item = model.selectedItem {

@@ -13,9 +13,26 @@ public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
     /// the test process.
     var reply: @MainActor (Bool) -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: $0) }
 
+    /// The menu bar. A variable, because a test process has none.
+    var menuBar: @MainActor () -> NSMenu? = { NSApplication.shared.mainMenu }
+
     /// Brings the window to the front, or opens it again if it was closed. `Chidori` sets it,
     /// because only SwiftUI can do that.
     public var showWindow: @MainActor () -> Void = {}
+
+    public override init() {
+        super.init()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(menuDidOpen), name: NSMenu.didBeginTrackingNotification, object: nil)
+    }
+
+    /// AppKit says this once when the user opens the menu bar, before any of its menus is
+    /// there, and also for every other menu.
+    @objc private func menuDidOpen(_ notification: Notification) {
+        if let menu = notification.object as? NSMenu, menu === menuBar() {
+            model?.menuBarDidOpen()
+        }
+    }
 
     /// Here and not in a `.task` of the window's view, because SwiftUI cancels that when the
     /// window closes.

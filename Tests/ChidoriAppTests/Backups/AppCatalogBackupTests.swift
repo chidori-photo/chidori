@@ -346,7 +346,7 @@ func closingTheWindowLetsARunningBackupFinish() async throws {
     await app.model.refreshCatalogBackupStatus()
 
     #expect(app.model.catalogBackupNotice
-        == "Your labels aren't backed up yet. Choose a folder on the NAS for the backups.")
+        == "Your keywords, color labels and everything else in the catalog aren't backed up yet. Choose a folder on the volume for the backups.")
     // Canceling the picker changes nothing.
     await app.model.chooseBackupFolder()
     #expect(app.model.backupFolderError == nil)
@@ -486,9 +486,10 @@ func onlyABackupThatWasMadeIsAnnounced() async throws {
 /// assistive apps in a window that is never shown.
 struct BackupSettings: View {
     let model: AppModel
+    var now: () -> Date = { .now }
 
     var body: some View {
-        VStack { CatalogBackupSettingsView(model: model) }
+        VStack { CatalogBackupSettingsView(model: model, now: now) }
     }
 }
 
@@ -509,7 +510,7 @@ func settingsOpenedBeforeTheCatalogFillInOnceItIsReady() async throws {
     let start = Task { await model.start() }
     let window = OffscreenWindow(BackupSettings(model: model))
     defer { window.close() }
-    #expect(window.spokenNames(.staticText).contains("The catalog isn't open yet."))
+    #expect(window.spokenNames(.staticText) == ["The catalog isn't open yet."])
 
     opening.open()
     await start.value
@@ -526,12 +527,13 @@ func settingsOpenedBeforeTheCatalogFillInOnceItIsReady() async throws {
     let window = OffscreenWindow(BackupSettings(model: model))
     defer { window.close() }
 
-    #expect(window.spokenNames(.staticText).contains("The catalog couldn't be opened, so it isn't backed up."))
+    #expect(window.spokenNames(.staticText) == ["Problem: The catalog couldn't be opened, so it isn't backed up."])
 }
 
 private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
 
-/// In both places, because each has buttons of its own.
+/// In the message and in the settings, because each has buttons of its own. The settings have
+/// them always.
 @MainActor
 @Test func aDamagedCatalogOffersRestoringInsteadOfAnotherBackup() async throws {
     let app = try BackupApp()
@@ -547,7 +549,7 @@ private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
     defer { window.close() }
     await model.refreshCatalogBackupStatus()
     await waitUntil { window.spokenNames(.button).contains("Back Up Now") }
-    #expect(restoreButtons.allSatisfy { !window.spokenNames(.button).contains($0) })
+    #expect(window.spokenNames(.button).filter(restoreButtons.contains) == restoreButtons, "only in Settings")
 
     var status = try #require(model.catalogBackupStatus)
     for (failure, iCloudFailure) in [
@@ -559,7 +561,7 @@ private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
         status.failure = failure
         status.iCloud = ICloudCopyStatus(isOn: iCloudFailure != nil, failure: iCloudFailure)
         model.catalogBackupStatus = status
-        await waitUntil { window.spokenNames(.button).contains(restoreButtons[0]) }
+        await waitUntil { !window.spokenNames(.button).contains("Back Up Now") }
         let names = window.spokenNames(.button)
         try #require(names.contains(restoreButtons[0]))
         for name in restoreButtons {
@@ -584,12 +586,16 @@ private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
     await model.showBackups()
     #expect(shown.isEmpty)
     #expect(model.backupsNotShown == "No backup was found.")
-
-    #expect(await model.backUpCatalog())
+    await model.refreshCatalogBackupStatus()
     model.catalogBackupStatus?.failure = .noPermission
     #expect(model.catalogBackupNotice?.contains("No backup was found.") == false, "only a damaged catalog needs it")
     model.catalogBackupStatus?.isCatalogDamaged = true
     #expect(model.catalogBackupNotice?.contains("No backup was found.") == true)
+
+    #expect(await model.backUpCatalog())
+    #expect(model.backupsNotShown == nil, "now there is one")
+    model.backupsNotShown = "No backup was found."
+    model.catalogBackupStatus?.isCatalogDamaged = true
     await model.showBackups()
     let backup = try #require(shown.first)
     #expect(shown.count == 1)
@@ -603,6 +609,39 @@ private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
     model.backupsNotShown = "About the folder before."
     await model.chooseBackupFolder()
     #expect(model.backupsNotShown == nil)
+}
+
+/// The status says what is wrong. This says why Finder shows nothing, until there is something.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func theSettingsSayWhyFinderShowsNoBackupUntilThereIsOne() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    let model = app.model
+    await model.start()
+    // It would find that this catalog is fine.
+    await model.catalogCheck?.value
+    await model.refreshCatalogBackupStatus()
+    var shown: [String] = []
+    model.showFileInFinder = { shown.append($0) }
+    let window = OffscreenWindow(BackupSettings(model: model))
+    defer { window.close() }
+
+    try #require(window.pressButton("Show Backups in Finder"))
+    let reason = "Problem: No backup was found."
+    await waitUntil { window.spokenNames(.staticText).contains(reason) }
+    #expect(window.spokenNames(.staticText).contains(reason))
+    app.files.setFailure(.nasFull)
+    #expect(await !model.backUpCatalog())
+    #expect(model.backupsNotShown == "No backup was found.", "there still is none")
+
+    app.files.setFailure(nil)
+    #expect(await model.backUpCatalog())
+    await waitUntil { !window.spokenNames(.staticText).contains(reason) }
+    #expect(!window.spokenNames(.staticText).contains(reason))
+    try #require(window.pressButton("Show Backups in Finder"))
+    await waitUntil { !shown.isEmpty }
+    #expect(shown.count == 1)
 }
 
 @Test func aDamagedCatalogIsReportedOnceWithTheNewestBackup() throws {
@@ -911,7 +950,6 @@ extension WindowTests {
     model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
     model.backupFolderError = .notOnNAS
     let notice = try #require(model.catalogBackupNotice)
-    let failure = CatalogBackupText.failureText(.notConnected, PreviewFixtures.overdueCatalogBackupStatus)
     let refusal = BackupFolderActionError.notOnNAS.userMessage
     let bar = OffscreenWindow(LibraryMessages(
         model: model, snapshot: try #require(model.currentSnapshot)
@@ -922,7 +960,7 @@ extension WindowTests {
 
     #expect(notice != refusal)
     #expect(bar.spokenNames(.staticText).filter { ["Problem: \(notice)", "Problem: \(refusal)"].contains($0) }.count == 2)
-    #expect(settings.spokenNames(.staticText).filter { [failure, refusal].contains($0) }.count == 2)
+    #expect(settings.spokenNames(.staticText).filter { ["Problem: \(notice)", "Problem: \(refusal)"].contains($0) }.count == 2)
     for window in [bar, settings] {
         #expect(window.spokenNames(.button).filter { $0.contains("Backup Folder") } == ["Choose Backup Folder…"])
     }
@@ -1107,7 +1145,7 @@ private let iCloudFolder = "icloud/\(SystemICloudCopyStore.folderName)"
     #expect(app.backupCount(in: iCloudFolder) == 2)
     #expect(app.backupCount() == 2)
 
-    await model.setCopiesBackupsToICloud(false)
+    #expect(await model.setCopiesBackupsToICloud(false) == "Copies that are already in iCloud Drive stay.")
     #expect(model.catalogBackupStatus?.iCloud == ICloudCopyStatus())
     #expect(app.backupCount(in: iCloudFolder) == 2)
 }
@@ -1130,7 +1168,8 @@ func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
     let reason = "The catalog couldn't be copied to iCloud Drive. iCloud Drive is off on this Mac. Turn it on in System Settings, or turn off the copies in chidori's Settings."
     try #require(model.catalogBackupNotice == reason)
     #expect(failure == "Problem: \(reason)")
-    await waitUntil { window.spokenNames(.staticText).contains(reason) }
+    await waitUntil { window.spokenNames(.staticText).first == "Problem: \(reason)" }
+    #expect(window.spokenNames(.staticText).first == "Problem: \(reason)")
     #expect(app.backupCount() == 1)
     #expect(await model.backUpCatalogNow() == "Problem: \(reason)")
 }
@@ -1154,7 +1193,7 @@ func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
     #expect(both.contains("enough space on the NAS") && both.contains("couldn't be copied to iCloud Drive"))
     // Without a folder on the NAS, the labels aren't without any backup.
     #expect(notice(ICloudCopyStatus(isOn: true, lastCopy: now, upload: .done), folder: nil)
-        == "Your labels are only copied to iCloud Drive. Choose a folder on the NAS for the backups too.")
+        == "Your keywords, color labels and everything else in the catalog are only copied to iCloud Drive. Choose a folder on the volume for the backups too.")
 }
 
 @Test func theICloudCopiesAreRememberedInTheSettings() throws {

@@ -193,6 +193,12 @@ Feature: The library window
       And after them come the items for going to another photo, those for which photos I see and how, those for the filter and those for the panels, with a line between these groups
 
     @ui
+    Scenario: Reading a submenu that is off
+      Given nothing is selected and no folder is open
+      Then I can still open Color Label, Sort By, Filter by Color Label and Folder Color Label in the menu bar
+      And everything in them is gray
+
+    @ui
     Scenario: The Help menu
       When I open the Help menu
       Then I can search the menus there
