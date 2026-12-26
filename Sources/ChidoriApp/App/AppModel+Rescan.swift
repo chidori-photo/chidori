@@ -159,7 +159,7 @@ extension AppModel {
             if let report {
                 await showChanges(in: report, using: environment)
             } else {
-                // The rescan didn't finish, so the folder may be stale and
+                // The rescan didn't finish, or ffprobe is missing. The folder may be stale, and
                 // some of its changes may already be in the catalog.
                 await loadLibrary(using: environment, refreshing: .everything)
             }

@@ -303,7 +303,13 @@ import ChidoriServices
     #expect(AppModel.IndexingActionError.volumeDisconnected.userMessage.contains("Reconnect"))
     #expect(AppModel.IndexingActionError.volumeUnavailable.userMessage.contains("Mount it"))
     #expect(AppModel.IndexingActionError.folderLocation(.volumeNotMounted).userMessage.contains("Mount it"))
-    #expect(AppModel.IndexingActionError.decoderUnavailable.userMessage.contains("tools"))
+    for message in [
+        AppModel.IndexingActionError.decoderUnavailable.userMessage,
+        AppModel.RescanActionError.decoderUnavailable.userMessage,
+    ] {
+        #expect(message.contains("ffprobe is missing"))
+        #expect(message.contains("Homebrew"))
+    }
 }
 
 @MainActor
