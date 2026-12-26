@@ -2,8 +2,18 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// What the context menu of a photo or video offers. The grid
-/// makes the same menu for its cells, and the Photo menu has more.
+extension MediaItemBrowserAction {
+    /// What menus and buttons call it.
+    var title: String {
+        switch self {
+        case .revealInFinder: "Reveal in Finder"
+        case .openVideoExternally: "Open in External Player"
+        }
+    }
+}
+
+/// What the context menu of a photo or video offers in the grid, the filmstrip and Loupe
+/// view. The Photo menu has more.
 struct MediaItemMenuItems: View {
     let model: AppModel
     /// Stays the one that was clicked, whatever is selected by the time of the choice.
@@ -11,12 +21,12 @@ struct MediaItemMenuItems: View {
     let item: MediaItem?
 
     var body: some View {
-        button("Reveal in Finder", .revealInFinder)
-        button("Open in External Player", .openVideoExternally)
+        button(.revealInFinder)
+        button(.openVideoExternally)
     }
 
-    private func button(_ title: String, _ action: MediaItemBrowserAction) -> some View {
-        Button(title) {
+    private func button(_ action: MediaItemBrowserAction) -> some View {
+        Button(action.title) {
             if let item {
                 Task { await model.performMediaItemAction(action, forItemID: item.id) }
             }

@@ -94,6 +94,33 @@ Feature: Folder rescan for external changes
     Then it is read once and still shown as an unsupported file
 
   @services
+  Scenario Outline: Videos keep what they have while the tool for videos is missing
+    Given a video with <what it has>
+    And the tool for videos is missing
+    When <change> and a scheduled rescan runs
+    Then the video still has <what it has>
+
+    Examples:
+      | what it has                   | change                                   |
+      | a color label and a keyword   | another program saves it again unchanged |
+      | a color label                 | it is moved to another folder            |
+      | a color label                 | it swaps places with another video       |
+      | its details, such as length   | it stays as it is                        |
+      | its details, such as length   | it was missing and comes back unchanged  |
+
+  @services @ui
+  Scenario: Opening a folder without the tool for videos shows its new videos
+    Given the tool for videos is missing
+    And an indexed folder got new videos and photos outside chidori
+    When I open the folder
+    Then I see the photos, and the videos as unsupported files
+    And a message says that the tool is missing
+    When I open the folder again
+    Then no message appears
+    When the tool is back and the next daily check runs
+    Then the videos are shown with their details
+
+  @services
   Scenario Outline: One damaged file isn't a disconnect
     Given a file whose content can't be read
     And the NAS <answers>

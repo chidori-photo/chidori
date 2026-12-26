@@ -346,7 +346,7 @@ private func messageHeight(_ model: AppModel) throws -> CGFloat {
         defer { window.close() }
         return window.spokenNames(.staticText)
     }
-    let wait = LibrarySummaryText.waitForJobText(isIndexing: false, hasFailed: false)
+    let wait = "Note: " + LibrarySummaryText.waitForJobText(isIndexing: false, hasFailed: false)
     #expect(try texts(PreviewFixtures.makeNotIndexedModel(job: .interrupted)).contains(wait))
     #expect(try !texts(PreviewFixtures.makeDisconnectedModel()).contains(wait))
 }
@@ -391,22 +391,22 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
     func isShown(_ message: String) -> Bool { window.spokenNames(.staticText).contains(message) }
 
     model.labelError = .failed
-    #expect(isShown(AppModel.LabelActionError.failed.userMessage))
+    #expect(isShown("Problem: \(AppModel.LabelActionError.failed.userMessage)"))
     #expect(window.pressButton("Dismiss Label Message"))
     #expect(model.labelError == nil)
 
     model.sortError = .notChanged(.sorting)
-    #expect(isShown(AppModel.SortActionError.notChanged(.sorting).userMessage))
+    #expect(isShown("Problem: \(AppModel.SortActionError.notChanged(.sorting).userMessage)"))
     #expect(window.pressButton("Dismiss Sort Message"))
     #expect(model.sortError == nil)
 
     model.browserError = .folderNotFound
-    #expect(isShown(AppModel.BrowserError.folderNotFound.userMessage))
+    #expect(isShown("Problem: \(AppModel.BrowserError.folderNotFound.userMessage)"))
     #expect(window.pressButton("Dismiss Folder Message"))
     #expect(model.browserError == nil)
 
     model.rootFolderError = .rootAlreadyExists
-    #expect(isShown(AppModel.RootFolderActionError.rootAlreadyExists.userMessage))
+    #expect(isShown("Note: \(AppModel.RootFolderActionError.rootAlreadyExists.userMessage)"))
     #expect(window.pressButton("Dismiss Root Folder Message"))
     #expect(model.rootFolderError == nil)
 }
@@ -420,9 +420,9 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
         return window.spokenNames(.staticText)
     }
     #expect(try texts(PreviewFixtures.makeNotIndexedModel(volume: .unavailable))
-        == [LibrarySummaryText.volumeText(.unavailable), "Not indexed yet."])
+        == [LibrarySummaryText.volumeText(.unavailable), "Note: Not indexed yet."])
     #expect(try texts(PreviewFixtures.makeNotIndexedModel(volume: .unavailable, job: .interrupted))
-        == ["Indexing is paused. Mount the volume in Finder to resume it.", "Not indexed yet."])
+        == ["Indexing is paused. Mount the volume in Finder to resume it.", "Note: Not indexed yet."])
     #expect(try texts(PreviewFixtures.makeNotIndexedModel()).contains { $0.contains("Choose folders to index") })
 
     #expect(LibrarySummaryText.staleText(wasFinished: false, canIndex: false) == "Partly indexed.")
@@ -439,7 +439,7 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
         rootFolder: snapshot.rootFolder, coverage: snapshot.coverage,
         volumeStatus: VolumeStatus(volumeID: status.volumeID, identity: status.identity, availability: .unavailable)
     )
-    #expect(try messageWindow(failed).spokenNames(.button) == ["Show Details", "Check Volume Again"])
+    #expect(try messageWindow(failed).spokenNames(.button) == ["Check Volume Again", "Show Details"])
     #expect(try !texts(failed).contains { $0.contains("try again") })
 }
 

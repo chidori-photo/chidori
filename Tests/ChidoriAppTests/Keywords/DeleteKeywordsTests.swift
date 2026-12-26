@@ -94,7 +94,7 @@ private extension AppModel {
     #expect(try model.savedKeywords(of: ["beach.jpg", "harbor.jpg"]) == [["Family", "Italy > Rome"], ["Italy > Rome"]])
     #expect(model.recentKeywords.map(\.path) == ["Italy > Rome"])
     #expect(model.undoReport?.text == "Undid “Delete Keyword” for 2 photos and videos.")
-    #expect(model.undoReport?.isProblem == false)
+    #expect(model.undoReport?.kind == .done)
 }
 
 /// Both for the keyword itself and for the one it is in.
@@ -155,7 +155,7 @@ func theFilterLeavesOutADeletedKeyword(path: String) async throws {
     #expect(model.shownPaths == ["Family", "Italy", "Italy 2", "Italy 2 > Rome"])
     #expect(model.undoReport == UndoReport(
         text: "Undid “Delete Keyword” for 1 photo or video. “Italy” is called “Italy 2” now, because another keyword has its name.",
-        isShown: true, isProblem: true))
+        isShown: true, kind: .problem))
 }
 
 @MainActor

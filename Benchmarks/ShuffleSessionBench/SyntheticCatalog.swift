@@ -6,7 +6,7 @@ import ChidoriPersistence
 /// A made-up catalog. The production code makes the schema; the rows are written
 /// with SQL, because indexing millions of files one by one would take hours.
 struct SyntheticCatalog {
-    static let folderCount = 50_000
+    static let folderCount = measuresPhotoCounts ? 40_000 : 50_000
     /// Each folder has up to 12 subfolders, so there are five levels.
     private static let subfoldersPerFolder = 12
 

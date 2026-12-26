@@ -72,8 +72,7 @@ private final class DueHasher: ContentHasher, @unchecked Sendable {
     }
 }
 
-/// Reads videos only while ffprobe is there, so that a check can fail although
-/// the NAS is fine.
+/// Reads photos, but finds no ffprobe for videos.
 private final class DueDecoder: ImageDecoder, @unchecked Sendable {
     func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
@@ -429,11 +428,10 @@ func aCheckThatLosesTheNASIsTriedAgainSoon() async throws {
     await session.quit()
 }
 
-/// Without ffprobe, a check fails at the first new video. Showing the same message
-/// every few minutes wouldn't help.
+/// Showing the same message every few minutes wouldn't help.
 @MainActor
 @Test(.timeLimit(.minutes(5)))
-func aCheckThatFailsForAnotherReasonIsTriedAgainADayLater() async throws {
+func aCheckWithoutFFprobeSaysSoOnceADay() async throws {
     let library = try await DueLibrary()
     defer { library.remove() }
     library.setFiles(["a.jpg", "a.mov"], in: "A")
@@ -459,22 +457,42 @@ func aCheckThatFailsForAnotherReasonIsTriedAgainADayLater() async throws {
 
 /// Everything is read again then. Here the folder that was being checked is out of date.
 @MainActor
-@Test(.timeLimit(.minutes(5)), arguments: [false, true])
-func theWindowShowsWhatACheckThatFailedChanged(isOutage: Bool) async throws {
+@Test(.timeLimit(.minutes(5)))
+func theWindowShowsWhatACheckThatFailedChanged() async throws {
     let library = try await DueLibrary()
     defer { library.remove() }
     let session = try await library.launch()
     let model = session.model
     await model.selectFolder(try library.folder("A", in: session.environment).id)
     #expect(model.folderContents?.folder.indexState == .indexed)
-    if isOutage {
-        library.hasher.setFails(true)
-    } else {
-        library.setFiles(["a.jpg", "a.mov"], in: "A")
-    }
-    #expect(await model.rescanIndexedFolders() == !isOutage)
-    #expect(model.rescanError == (isOutage ? .volumeDisconnected : .decoderUnavailable))
+    library.hasher.setFails(true)
+    #expect(await !model.rescanIndexedFolders())
+    #expect(model.rescanError == .volumeDisconnected)
     #expect(model.folderContents?.folder.indexState == .stale)
+    await session.quit()
+}
+
+/// The folder is up to date then, also if I opened it.
+@MainActor
+@Test(.timeLimit(.minutes(5)), arguments: [false, true])
+func theWindowShowsNewVideosWithoutFFprobe(byOpeningTheFolder: Bool) async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    let session = try await library.launch()
+    let model = session.model
+    let folderID = try library.folder("A", in: session.environment).id
+    if !byOpeningTheFolder { await model.selectFolder(folderID) }
+    library.setFiles(["a.jpg", "a.mov"], in: "A")
+    if byOpeningTheFolder {
+        await model.selectFolder(folderID)
+    } else {
+        #expect(await model.rescanIndexedFolders())
+    }
+    #expect(model.rescanError == .decoderUnavailable)
+    #expect(model.folderContents?.folder.indexState == .indexed)
+    let items = try session.environment.catalogStore.mediaItems(inFolder: folderID)
+    #expect(items.map(\.kind) == [.photo, .unsupported])
+    #expect(model.folderContents?.snapshot.itemIDs.count == 2)
     await session.quit()
 }
 

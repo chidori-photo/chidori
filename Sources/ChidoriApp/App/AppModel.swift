@@ -92,6 +92,9 @@ public final class AppModel {
     /// follows `folderList` and not `indexProgress`: a folder that is done would
     /// otherwise look as if it still waited, until the list is read again.
     var readingFolderIDs: [Int64] = []
+    /// How many photos and videos each folder has with all its subfolders, by its ID. A folder
+    /// about which nothing is known isn't in it, and before the first count none is.
+    var photoCounts: [Int64: Int] = [:]
     /// The folder that the user chose last. It is the open one once its photos are there
     /// (`folderContents`, `openContents`).
     var selectedFolderID: Int64? {
@@ -226,7 +229,7 @@ public final class AppModel {
     /// What the last undo or redo did, or that a change did nothing and so can't be undone.
     /// Until the user dismisses it or goes on.
     var undoReport: UndoReport? {
-        didSet { if let undoReport, undoReport.isProblem { quitting?.undoProblem = undoReport } }
+        didSet { if let undoReport, undoReport.kind == .problem { quitting?.undoProblem = undoReport } }
     }
     var undoReportSequence = 0
     var folderSortOrder: FolderSortOrder = .filename
@@ -351,7 +354,7 @@ public final class AppModel {
     /// were left out, which the panel doesn't say. It stays
     /// until the next change. Selecting a photo doesn't end it, because the photos would
     /// move while the user clicks on one.
-    var keywordNotice: String?
+    var keywordNotice: KeywordNotice?
     /// The keyword that ⇧K adds or removes. A new one is created when it is added first.
     var chosenKeywordSetting: ChosenKeyword? {
         didSet {
@@ -404,8 +407,9 @@ public final class AppModel {
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
     @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
-    /// How long an order may take before its progress is shown.
-    let orderProgressDelay: Duration
+    /// How long an order may take before its progress is shown. A variable, so that a test
+    /// can choose which of its orders are slow.
+    @ObservationIgnored var orderProgressDelay: Duration
     /// Where `enlargesSmallPhotos` and which panels are shown is saved, or nil to keep
     /// it in memory.
     @ObservationIgnored let loupeDefaults: UserDefaults?
@@ -415,6 +419,12 @@ public final class AppModel {
     @ObservationIgnored var savedBrowserState: PersistedBrowserState?
     /// Set until the place from the last session is restored, or can't be anymore.
     @ObservationIgnored var unfinishedLaunch: UnfinishedLaunch?
+    /// Checks the folder shown at launch for changes. Nil until the launch is finished.
+    @ObservationIgnored var launchCheck: Task<Void, Never>?
+    /// The `selectionGeneration` whose folder was checked for changes last, or is about to
+    /// be. If the user chooses another sort order while the first folder loads, that choice
+    /// and the launch both show the folder, in any order. The first one checks it.
+    @ObservationIgnored var checkedSelectionGeneration: Int?
     @ObservationIgnored var isBrowserStateReady = false
     @ObservationIgnored var browserStateSaveTask: Task<Void, Never>?
     @ObservationIgnored var browserStateSaveGeneration = 0
@@ -451,6 +461,10 @@ public final class AppModel {
     @ObservationIgnored var loadGeneration = 0
     /// The newest load that has ended. Until it is `loadGeneration`, one is running.
     @ObservationIgnored var endedLoadGeneration = 0
+    /// Counts, pauses, and counts again if something has changed (`updatePhotoCounts`).
+    @ObservationIgnored var photoCountTask: Task<Void, Never>?
+    /// Whether something may have changed since the newest count began.
+    @ObservationIgnored var needsPhotoCount = false
     /// What library loads were asked to refresh and haven't shown yet. If a newer
     /// load replaces one, it takes this over, so that no change is lost.
     @ObservationIgnored var pendingRefresh: BrowserRefresh = []
@@ -468,6 +482,8 @@ public final class AppModel {
     @ObservationIgnored var pendingFolderOpenRescanID: Int64?
     /// Waits a moment before a check that made way looks whether it can go on.
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
+    /// Waits after each count of the photos (`updatePhotoCounts`).
+    @ObservationIgnored let pauseBetweenPhotoCounts: @Sendable () async throws -> Void
     /// Waits before it looks whether a check of all folders is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
     /// Whether the user dismissed the message about an outage that isn't over yet.
@@ -580,6 +596,9 @@ public final class AppModel {
         pauseBeforeContinuing: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: ChangeChecks.pauseLength)
         },
+        pauseBetweenPhotoCounts: @escaping @Sendable () async throws -> Void = {
+            try await Task.sleep(for: .seconds(5))
+        },
         thumbnailMemoryByteLimit: Int64 = 512 << 20,
         thumbnailMemoryCountLimit: Int = 4096,
         loadedItemLimit: Int = 5_000,
@@ -610,6 +629,7 @@ public final class AppModel {
         self.rescanHashingLimit = rescanHashingLimit
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
+        self.pauseBetweenPhotoCounts = pauseBetweenPhotoCounts
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
         self.catalogBackupCheckInterval = catalogBackupCheckInterval
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore

@@ -18,6 +18,10 @@ extension CatalogIndexer {
     /// Missing subfolders that are listed again come back, and those that were
     /// completely indexed before are rescanned as well, unless they wait for the
     /// active index job.
+    ///
+    /// Without ffprobe, new and changed videos are saved as unsupported. If there were
+    /// any, this throws `IndexingError.imageDecoderUnavailable` once everything is done,
+    /// and the folder stays indexed.
     public func rescanFolder(
         _ folderID: Int64,
         policy: RescanPolicy = .folderOpen
@@ -85,14 +89,13 @@ extension CatalogIndexer {
             run: run,
             rescan: &rescan
         )
-        guard policy == .scheduled else {
-            return result.report
+        var report = result.report
+        if policy == .scheduled {
+            let summary = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
+            report = adjustedReport(result, for: folder.id, to: summary)
         }
-        return adjustedReport(
-            result,
-            for: folder.id,
-            to: try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
-        )
+        try requireFFprobe(for: rescan)
+        return report
     }
 
     /// Adjusts a folder rescan report for identities that whole-library
@@ -148,6 +151,10 @@ extension CatalogIndexer {
     ///
     /// If `rescan` is only for new photos, it checks only their folders, looks for
     /// no missing ones, reads no twins again before matching and saves no time.
+    ///
+    /// Without ffprobe, it saves the videos it has to read as unsupported. If there were
+    /// any, it throws `IndexingError.imageDecoderUnavailable` once everything is done, also
+    /// after saving the time.
     public func rescanScheduledFolders(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
         let folders = try store.folders()
@@ -200,15 +207,15 @@ extension CatalogIndexer {
         }
         _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
         try checkCanContinue(run)
-        guard !rescan.isOnlyForNewPhotos else {
-            return
+        if !rescan.isOnlyForNewPhotos {
+            let isComplete = try await isComplete(rescan, run: run)
+            try currentWriter(for: run).recordScheduledRescan(
+                volumeID: connection.volume.id,
+                at: clock.nowMilliseconds(),
+                isComplete: isComplete
+            )
         }
-        let isComplete = try await isComplete(rescan, run: run)
-        try currentWriter(for: run).recordScheduledRescan(
-            volumeID: connection.volume.id,
-            at: clock.nowMilliseconds(),
-            isComplete: isComplete
-        )
+        try requireFFprobe(for: rescan)
     }
 
     /// Runs only the matching that `rescanScheduledFolders` starts with, so that the
@@ -540,7 +547,8 @@ extension CatalogIndexer {
                     in: folder,
                     connection: connection,
                     readsMedia: !isUnchanged || failedBefore,
-                    readsFingerprint: readsFingerprint
+                    readsFingerprint: readsFingerprint,
+                    rescan: &rescan
                 )
                 if readsFingerprint, reading.fingerprint == nil {
                     rescan.recordHashFailure(of: key)
@@ -555,7 +563,8 @@ extension CatalogIndexer {
                     rescan.countRead()
                     await forgetPictures(known)
                     reading = try await read(
-                        disk, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
+                        disk, in: folder, connection: connection, readsMedia: true, readsFingerprint: true,
+                        rescan: &rescan
                     )
                 }
                 if reading.fingerprint == nil, isInDoubt {

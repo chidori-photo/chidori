@@ -300,7 +300,7 @@ extension View {
         }
         .onChange(of: model.filtering.failed) { _, failed in
             if failed != nil, let text = model.filterFailureText {
-                Announcement.post(text)
+                Announcement.post(MessageKind.problem.spoken(text))
             }
         }
     }

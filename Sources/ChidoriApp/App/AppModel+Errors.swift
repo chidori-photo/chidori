@@ -10,6 +10,9 @@ extension AppModel {
         case rootAlreadyExists
         case failed
 
+        var kind: MessageKind { self == .rootAlreadyExists ? .note : .problem }
+        var spokenMessage: String { kind.spoken(userMessage) }
+
         var userMessage: String {
             switch self {
             case .folderLocation(.volumeRootSelected):
@@ -44,6 +47,10 @@ extension AppModel {
         case busy
         case failed
 
+        /// What the user wants is happening already, or only later if they ask again.
+        var kind: MessageKind { self == .jobAlreadyActive ? .note : .problem }
+        var spokenMessage: String { kind.spoken(userMessage) }
+
         var userMessage: String {
             switch self {
             case .volumeUnavailable:
@@ -65,7 +72,7 @@ extension AppModel {
             case .folderLocation(.unsupportedVolume):
                 return "This volume can't be used. Choose folders on the root folder's SMB share or local Mac volume."
             case .decoderUnavailable:
-                return "Photo metadata tools aren't available. Check the chidori install, then resume indexing."
+                return "Videos can't be read because ffprobe is missing. Install FFmpeg with Homebrew, then resume indexing."
             case .interruptionFailed:
                 return "chidori couldn't pause indexing safely. Reopen the app and check coverage before continuing."
             case .jobAlreadyActive:
@@ -105,7 +112,7 @@ extension AppModel {
             case .volumeDisconnected:
                 return "The volume disconnected while checking for changes. Reconnect it in Finder, then try again."
             case .decoderUnavailable:
-                return "Photo metadata tools aren't available. Check the chidori install, then try again."
+                return "Some videos couldn't be read because ffprobe is missing. Install FFmpeg with Homebrew, then choose Check for Changes."
             case .failed:
                 return "Couldn't check folders for changes. Check that the folder is still available, then try again."
             }
