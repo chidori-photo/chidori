@@ -645,6 +645,7 @@ private struct LibraryWorkspaceView: View {
         }
         .confirmsIndexActions(model: model)
         .confirmsLabels(model: model)
+        .movesKeywords(model: model)
         .confirmsKeywords(model: model)
         .confirmsKeywordDeletion(model: model)
         .background(PhotoUndo(model: model))

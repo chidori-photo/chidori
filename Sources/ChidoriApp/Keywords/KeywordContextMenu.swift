@@ -29,6 +29,7 @@ struct KeywordContextMenu: View {
             .help(model.whyKeywordMarkIsOff(keywordID) ?? "")
             Divider()
             Button(KeywordText.rename(name)) { model.startRenamingKeyword(keywordID) }
+            Button(KeywordText.moveTitle(name)) { model.startMovingKeyword(keywordID) }
             Divider()
             Button(KeywordText.delete(name), role: .destructive) { model.askToDeleteKeyword(keywordID) }
         }

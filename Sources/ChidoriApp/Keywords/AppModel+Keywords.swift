@@ -289,7 +289,7 @@ enum KeywordText {
     }
 
     /// A message, and what is said about the keyword that is highlighted now.
-    private static func said(_ message: String, _ highlighted: String?) -> String {
+    static func said(_ message: String, _ highlighted: String?) -> String {
         highlighted.map { "\(message). \($0)" } ?? message
     }
 
@@ -335,6 +335,7 @@ enum KeywordText {
 
     // The menu bar and the context menu have the same titles.
     static func rename(_ name: String) -> String { "Rename “\(name)”…" }
+    static func moveTitle(_ name: String) -> String { "Move “\(name)”…" }
     static func delete(_ name: String) -> String { "Delete “\(name)”…" }
 
     /// The title of the item that adds a keyword or takes it away.

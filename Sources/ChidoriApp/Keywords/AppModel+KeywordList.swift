@@ -172,7 +172,7 @@ extension AppModel {
     ///
     /// - Returns: What VoiceOver says about it, or nil if it isn't highlighted. It belongs in
     ///   the message about the change before, because the window says only the last of several.
-    private func highlightKeyword(_ keywordID: Int64?) -> String? {
+    func highlightKeyword(_ keywordID: Int64?) -> String? {
         guard let keywordID, let spoken = spokenRow(keywordID) else {
             return nil
         }
@@ -330,7 +330,7 @@ extension AppModel {
                 (tree: try keywords.all(), size: try keywords.deletionSize(of: keywordID))
             }.value
             let names = read.tree.path(of: keywordID).map(\.name.text)
-            guard keywordsToConfirm == nil, keywordList.deletion == nil else {
+            guard keywordsToConfirm == nil, keywordList.deletion == nil, keywordList.moving == nil else {
                 // Pressing ⌘⌫ twice asks the same twice.
                 if keywordList.deletion?.keywordID != keywordID {
                     setKeywordError(.questionWasOpen(names.suffix(1)))

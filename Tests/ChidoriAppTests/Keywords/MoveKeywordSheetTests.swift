@@ -138,6 +138,8 @@ func aPlaceThatAKeywordCannotGetSaysWhy(path: String, typed: String, target: Str
     let (before, undo) = (try model.allPaths, model.undoState)
     try model.startMoving(path)
     model.typeKeywordTarget(typed)
+    // Not the next one that it could go into, which Return would take.
+    if !typed.isEmpty { #expect(model.keywordList.moving?.highlighted?.path == target) }
     try model.goToTarget(target)
     #expect(model.keywordList.moving?.problem == reason)
     #expect(model.keywordList.moving?.spoken?.hasSuffix(". \(reason)") == true)
@@ -290,7 +292,9 @@ func aPlaceThatAKeywordCannotGetSaysWhy(path: String, typed: String, target: Str
 @Test func whileAMoveIsAskedAboutNothingElseIs() async throws {
     let (model, _) = try await makeModel()
     let (rome, family) = (try model.keywordID("Italy > Rome"), try model.keywordID("Family"))
+    model.filtering.isChoosingKeywords = true
     try model.startMoving("Italy > Rome")
+    #expect(!model.filtering.isChoosingKeywords, "the popover would be in front of the sheet")
     #expect(model.keywordList.isAsking, "Return in the list is meant for the sheet")
     model.startMovingKeyword(family)
     #expect(model.keywordList.moving?.keywordID == rome)
@@ -455,6 +459,10 @@ extension WindowTests {
         try model.startMoving("Italy > Rome")
         let sheet = try await app.moveSheet()
         try app.type("fam", in: sheet)
+        // Holding down the key that opened the sheet from the menu.
+        try app.pressAnywhere("\r", in: sheet, isRepeat: true)
+        await app.settle()
+        #expect(app.window.attachedSheet === sheet)
         try await app.press(.escape, in: sheet)
         await app.waitUntilMoved()
         #expect(try model.allPaths == before)
