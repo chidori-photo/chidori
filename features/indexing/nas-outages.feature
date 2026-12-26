@@ -99,6 +99,13 @@ Feature: NAS outages during indexing
     And once the NAS answers again, I can resume indexing until it completes
 
   @services
+  Scenario: Checking again and again whether the NAS is back
+    Given the NAS doesn't answer
+    When chidori checks the connection several times
+    Then only one read is left waiting for the NAS
+    And the next check passes once the NAS answers
+
+  @services
   Scenario: Disconnect during metadata decoding interrupts without a false unsupported item
     Given a folder listing succeeds and the volume unmounts during photo decoding
     When the indexer runs the next job

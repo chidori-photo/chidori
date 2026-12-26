@@ -163,6 +163,7 @@ private func copyEnvironment(
 @Test func mediaItemActionMessagesArePlainAndSpecific() {
     let messages: [MediaItemActionError: String] = [
         .itemNotFound(1): "That media item is no longer in the catalog.",
+        .itemMoved: "That photo or video has moved or changed. Check it and try again.",
         .itemMissing: "This media item is marked missing. Refresh the folder to check again.",
         .unsupportedAction(.photo): "This action isn't available for this kind of item.",
         .volumeUnavailable: "The volume isn't mounted. Mount it in Finder, then try again.",
@@ -326,7 +327,7 @@ private func copyEnvironment(
     model.selectItem(library.photo.id)
 
     let first = Task {
-        await model.performMediaItemAction(.revealInFinder, forItemID: library.photo.id)
+        await model.performMediaItemAction(.revealInFinder, of: library.photo)
     }
     await waitUntil { performer.startedCount == 1 }
     #expect(model.isPerformingMediaItemAction)
@@ -335,7 +336,7 @@ private func copyEnvironment(
     // would wait for `resume` like the first, so the test doesn't wait for it.
     var isSecondOver = false
     Task {
-        await model.performMediaItemAction(.revealInFinder, forItemID: library.photo.id)
+        await model.performMediaItemAction(.revealInFinder, of: library.photo)
         isSecondOver = true
     }
     await waitUntil { isSecondOver || performer.startedCount == 2 }
@@ -349,7 +350,7 @@ private func copyEnvironment(
 
     // A failure arriving after the selection changed is dropped.
     let second = Task {
-        await model.performMediaItemAction(.revealInFinder, forItemID: library.photo.id)
+        await model.performMediaItemAction(.revealInFinder, of: library.photo)
     }
     await waitUntil { performer.startedCount == 2 }
     model.selectItem(library.video.id)
@@ -653,4 +654,170 @@ private func commandEndsWhenItsPhotoIsNotActiveAnymore(change: SelectionChange) 
     await command.value
     #expect(performer.performed.isEmpty)
     #expect(model.mediaActionError == nil)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)), arguments: [SelectionChange.rescan, .filter])
+private func commandFromTheMenuOfAnUnselectedPhotoGoesOnWithoutTheActiveOne(change: SelectionChange) async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+    model.selectItem(library.photo.id)
+
+    let command = Task { await model.performMediaItemAction(.revealInFinder, of: library.video) }
+    await waitUntil { files.hasStarted }
+    try await change.remove(library.photo, in: model)
+    #expect(!model.selection.contains(library.photo.id))
+    #expect(model.isPerformingMediaItemAction)
+
+    files.end()
+    await command.value
+    #expect(performer.performed.map(\.item.id) == [library.video.id])
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)))
+func commandFromTheMenuOfAnUnselectedPhotoGoesOnWhenItIsSelected() async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+    model.selectItem(library.photo.id)
+
+    let command = Task { await model.performMediaItemAction(.revealInFinder, of: library.video) }
+    await waitUntil { files.hasStarted }
+    model.selectItem(library.video.id)
+    #expect(model.isPerformingMediaItemAction)
+    files.end()
+    await command.value
+    #expect(performer.performed.map(\.item.id) == [library.video.id])
+}
+
+/// Whether the photo of a command is selected, and whether the window still has its details.
+private enum CommandPhoto: CaseIterable {
+    case selected, unselected, unselectedAndReleased
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)), arguments: [SelectionChange.rescan, .filter])
+private func commandFromTheMenuOfAnUnselectedPhotoEndsWhenThatIsGone(change: SelectionChange) async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+    model.selectItem(library.photo.id)
+
+    let command = Task { await model.performMediaItemAction(.revealInFinder, of: library.video) }
+    await waitUntil { files.hasStarted }
+    try await change.remove(library.video, in: model)
+    #expect(model.selection == MediaSelection(library.photo.id))
+    #expect(!model.isPerformingMediaItemAction)
+
+    files.end()
+    await command.value
+    #expect(performer.performed.isEmpty)
+    #expect(model.mediaActionError == nil)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)), arguments: CommandPhoto.allCases)
+private func commandEndsWhenItsItemStandsForAnotherPhoto(photo: CommandPhoto) async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+    model.selectItem(photo == .selected ? library.video.id : library.photo.id)
+
+    let command = Task { await model.performMediaItemAction(.openVideoExternally, of: library.video) }
+    await waitUntil { files.hasStarted }
+    model.showReadItems([library.video])
+    #expect(model.isPerformingMediaItemAction, "read again, and still the same photo")
+    if photo == .unselectedAndReleased {
+        model.folderContents?.loadedItems.remove(library.video.id)
+    }
+    model.showReadItems([try anotherPhoto(for: library.video)])
+    #expect(!model.isPerformingMediaItemAction)
+
+    files.end()
+    await command.value
+    #expect(performer.performed.isEmpty)
+    #expect(model.mediaActionError == nil)
+}
+
+/// The app then takes the active photo out of the selection, which isn't what the user did.
+@MainActor
+@Test(.timeLimit(.minutes(4)))
+func commandFromTheMenuOfAnUnselectedPhotoGoesOnWhenTheActiveOneIsAnotherPhoto() async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+    model.selectItem(library.photo.id)
+
+    let command = Task { await model.performMediaItemAction(.revealInFinder, of: library.video) }
+    await waitUntil { files.hasStarted }
+    model.showReadItems([library.photo])
+    model.showReadItems([try anotherPhoto(for: library.photo)])
+    #expect(model.selection.isEmpty)
+    #expect(model.isPerformingMediaItemAction)
+
+    files.end()
+    await command.value
+    #expect(performer.performed.map(\.item.id) == [library.video.id])
+}
+
+/// No cell shows the photo, so only the command can want to know what its item stands for.
+@MainActor
+@Test(.timeLimit(.minutes(4)))
+func aRefreshLooksAtThePhotoOfTheCommandAgain() async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+    model.selectItem(library.photo.id)
+    let contents = try #require(model.folderContents)
+    let seen = try anotherPhoto(for: library.video)
+    contents.loadedItems.insert(seen)
+
+    let command = Task { await model.performMediaItemAction(.openVideoExternally, of: seen) }
+    await waitUntil { files.hasStarted }
+    #expect(model.isPerformingMediaItemAction)
+    model.showFolderContents(FolderContents(folder: contents.folder, snapshot: contents.snapshot, items: []))
+    await waitUntil { !model.isPerformingMediaItemAction }
+
+    files.end()
+    await command.value
+    #expect(performer.performed.isEmpty)
+}
+
+/// The catalog knows it already, and the window doesn't yet.
+@MainActor
+@Test(arguments: [true, false])
+func aCommandNeverOpensTheFileOfAnotherPhoto(isSelected: Bool) async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let model = library.model
+    let seen = try anotherPhoto(for: library.video)
+    try #require(model.folderContents).loadedItems.insert(seen)
+    model.selectItem(isSelected ? seen.id : library.photo.id)
+
+    await model.performMediaItemAction(.openVideoExternally, of: isSelected ? nil : seen)
+    #expect(performer.performed.isEmpty)
+    #expect(model.mediaActionMessage
+        == "“\(seen.displayName)”: That photo or video has moved or changed. Check it and try again.")
+    #expect(!model.isPerformingMediaItemAction)
 }

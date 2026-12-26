@@ -245,6 +245,12 @@ public struct Folder: Hashable, Sendable {
         lastCheckedAt == nil
     }
 
+    /// Whether a rescan may read the folder. One that was never completely indexed is always
+    /// left to an index job, so a rescan never indexes anything the user didn't choose.
+    public var canBeRescanned: Bool {
+        !isMissing && !wasNeverFinished && (indexState == .indexed || indexState == .stale)
+    }
+
     /// Whether the folder isn't indexed and the user can change that by choosing it. That
     /// doesn't help if it couldn't be read, and one that waits for a job is chosen already.
     /// One that may have changed is checked without being chosen again.

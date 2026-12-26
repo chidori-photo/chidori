@@ -32,13 +32,30 @@ private final class ThumbnailSquareView: NSImageView {
     }
 }
 
+/// The dashed line in the space around a photo while a menu is about it. AppKit draws it
+/// again in the right color when the appearance changes.
+private final class MenuOutlineView: NSView {
+    private static let lineWidth: CGFloat = 2
+    /// How far it reaches beyond the photo. A point is left between the two.
+    static let reach = lineWidth + 1
+
+    override func draw(_ dirtyRect: NSRect) {
+        let line = NSBezierPath(rect: bounds.insetBy(dx: Self.lineWidth / 2, dy: Self.lineWidth / 2))
+        line.lineWidth = Self.lineWidth
+        line.setLineDash([6, 4], count: 2, phase: 0)
+        NSColor.labelColor.setStroke()
+        line.stroke()
+    }
+}
+
 /// The whole cell, as VoiceOver sees it.
 private final class ThumbnailCellView: NSView {
     var onPress: (() -> Void)?
     var makeMenu: (() -> NSMenu?)?
 
     override func accessibilityPerformShowMenu() -> Bool {
-        openForVoiceOver(makeMenu?())
+        // As after a right-click, the collection view learns that it opens and closes.
+        openForVoiceOver(makeMenu?(), tellingTo: superview)
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -88,6 +105,38 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
                 updateCaption()
             }
         }
+    }
+
+    /// Whether an open menu is about this photo although it isn't selected.
+    var isOutlinedForMenu: Bool {
+        get { menuOutline != nil }
+        set {
+            guard newValue != isOutlinedForMenu else {
+                return
+            }
+            if newValue {
+                showMenuOutline()
+            } else {
+                menuOutline?.removeFromSuperview()
+                menuOutline = nil
+            }
+        }
+    }
+
+    /// Only there while it is shown, which is seldom.
+    private var menuOutline: MenuOutlineView?
+
+    private func showMenuOutline() {
+        let outline = MenuOutlineView()
+        outline.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(outline)
+        NSLayoutConstraint.activate([
+            outline.centerXAnchor.constraint(equalTo: thumbnailView.centerXAnchor),
+            outline.centerYAnchor.constraint(equalTo: thumbnailView.centerYAnchor),
+            outline.widthAnchor.constraint(equalTo: thumbnailView.widthAnchor, constant: 2 * MenuOutlineView.reach),
+            outline.heightAnchor.constraint(equalTo: thumbnailView.heightAnchor, constant: 2 * MenuOutlineView.reach),
+        ])
+        menuOutline = outline
     }
 
     private func updateSelectionAppearance() {

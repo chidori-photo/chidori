@@ -41,6 +41,25 @@ extension CatalogIndexer {
         return RunConnection(volume: volume, mount: mount)
     }
 
+    /// Whether the NAS answers: the connection check without any file or folder in doubt.
+    ///
+    /// It has a thread of its own. However often it is repeated during a stall, only one read
+    /// is left behind, and the others wait for that one until their time limit.
+    public func isConnected() async -> Bool {
+        do {
+            guard let root = try store.rootFolder(), let folder = try store.folder(id: root.id),
+                  let volume = try store.volume(id: root.volumeID) else {
+                return false
+            }
+            let run = try await Self.connect(
+                to: volume, for: root.id, connection: connection, reader: repeatedCheckReader)
+            _ = try await checkConnection(run, after: folder, absence: Absence(), using: repeatedCheckReader)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// What a listing no longer shows, and what it still does. A connection
     /// check must not read a file that may be gone.
     struct Absence: Sendable {
@@ -76,7 +95,8 @@ extension CatalogIndexer {
                 after: folder,
                 // A file inside the root folder does as well: if it can be
                 // read, the NAS answers.
-                absence: absence ?? Absence(folders: folder.isRoot ? [] : [folder])
+                absence: absence ?? Absence(folders: folder.isRoot ? [] : [folder]),
+                using: reader
             )
         } catch NASReadError.timedOut {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
@@ -92,7 +112,8 @@ extension CatalogIndexer {
     private func checkConnection(
         _ run: RunConnection,
         after folder: Folder,
-        absence: Absence
+        absence: Absence,
+        using reader: NASReader
     ) async throws -> RelativePath? {
         let connection = self.connection
         let disconnected = IndexingError.volumeDisconnected(folderID: folder.id)

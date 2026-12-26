@@ -37,9 +37,8 @@ extension AppModel {
     /// Remembers whether the volume is there, and lets VoiceOver say it if that is news
     /// or the answer to a check.
     ///
-    /// Every way of noticing that the volume is back comes through here, so what has to
-    /// happen then belongs here: failed thumbnails (#142) and folders that were opened
-    /// during the outage (#113, #635).
+    /// Every way of noticing that the volume is back comes through here. What it kept from
+    /// loading still waits for a connection check (`recoverOnce`).
     private func noteVolume(_ availability: VolumeAvailability?, isAnswer: Bool) {
         guard let availability else {
             return
@@ -48,6 +47,9 @@ extension AppModel {
         let isNews = availability != volumeAvailability
             && !(volumeAvailability == nil && availability == .available)
         volumeAvailability = availability
+        if isNews, availability == .available {
+            noteVolumeIsBack()
+        }
         if isNews || isAnswer {
             volumeNewsSequence += 1
         }
@@ -76,9 +78,10 @@ extension AppModel {
     /// selected again.
     /// - Parameter selection: All folders that are selected in the tree then, or nil
     ///   for only this one.
-    /// - Parameter itemID: A photo to select there, if it is still in the folder.
+    /// - Parameter seen: A photo to select there, as the user saw it, unless it is gone from the
+    ///   folder or its item stands for another one by then.
     func selectFolder(
-        _ folderID: Int64, among selection: [Int64]? = nil, activating itemID: Int64? = nil
+        _ folderID: Int64, among selection: [Int64]? = nil, activating seen: MediaItem? = nil
     ) async {
         guard let environment else {
             return
@@ -96,8 +99,11 @@ extension AppModel {
         let turnsOnSubfolders = pendingOrder?.turnsOnSubfolders == true
         if await showOrder(of: folderID, requestedChoice, turnsOnSubfolders: turnsOnSubfolders) {
             // Before the check of the folder, which can wait for the NAS.
-            if let itemID, folderContents?.snapshot.itemIDs.contains(itemID) == true {
-                selectItem(itemID)
+            if let seen, shows(seen.id, as: seen) {
+                // Until it is read, what the user saw stands in for it. `showReadItems` then
+                // notices if it is another photo.
+                openContents?.loadedItems.insertUntilRead(seen)
+                selectItem(seen.id)
             }
             await finishOpening(using: environment)
         }
@@ -109,7 +115,7 @@ extension AppModel {
         // At launch, this may be the first folder that could be read.
         await finishLaunch(using: environment)
         if checkedSelectionGeneration != selectionGeneration,
-           let folder = folderContents?.folder, folder.indexState == .indexed {
+           let folder = folderContents?.folder, canCheckWhenOpened(folder) {
             checkedSelectionGeneration = selectionGeneration
             await rescanFolderOnOpen(folder.id, using: environment)
         }

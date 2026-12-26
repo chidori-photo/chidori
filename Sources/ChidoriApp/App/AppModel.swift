@@ -535,11 +535,17 @@ public final class AppModel {
     /// it can be older than `currentSnapshot`.
     @ObservationIgnored var folderListSnapshot: LibrarySnapshot?
     @ObservationIgnored var folderListReadAt = ContinuousClock.now
-    @ObservationIgnored var pendingFolderOpenRescanID: Int64?
+    /// The newest check of an opened folder that waits for the one that runs.
+    @ObservationIgnored var pendingOpenedFolderCheck: OpenedFolderCheck?
     /// Waits a moment before a check that made way looks whether it can go on.
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
     /// Waits before `ChangeChecks` looks whether a check is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
+    /// Waits between two connection checks while the NAS is away (`recoverOnce`).
+    @ObservationIgnored let pauseBetweenConnectionChecks: @Sendable () async throws -> Void
+    /// Makes up for what an outage kept from loading. Nil while there is nothing to make up for.
+    @ObservationIgnored var recovery: Task<Void, Never>?
+    @ObservationIgnored var outage = OutageLosses()
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
@@ -589,10 +595,10 @@ public final class AppModel {
     /// Asks each grid and filmstrip which items it shows now. Asking when it
     /// matters is safer than keeping a list that every scroll has to update.
     @ObservationIgnored var visibleItemIDsByView: [UUID: @MainActor () -> [Int64]] = [:]
-    /// Changes when another photo becomes active, a folder is opened, or the library is
+    /// Changes when the user makes another photo active, a folder is opened, or the library is
     /// refreshed or cleared, but not when only the other selected photos change. That ends a Reveal in Finder or Open
     /// in External Player that still waits for the NAS, so that the next photo or folder can have
-    /// one at once.
+    /// one at once. It also ends when its photo is gone (`endMediaItemActionIfPhotoIsGone`).
     @ObservationIgnored var mediaActionRevision = 0 {
         didSet {
             mediaActionLookup?.cancel()
@@ -601,8 +607,9 @@ public final class AppModel {
     }
     /// Finds the file or folder for the newest of these commands.
     @ObservationIgnored var mediaActionLookup: Task<MediaActionTarget, any Error>?
-    /// Whether the newest of these commands is about a folder.
-    @ObservationIgnored var isRevealingFolder = false
+    /// The photo or video that the newest of these commands is about, as the user saw it. Nil
+    /// for a folder.
+    @ObservationIgnored var mediaActionItem: MediaItem?
     var hasStarted = false
     /// How many bytes of decoded thumbnails to keep, for the grid, the filmstrip and Loupe
     /// view together.
@@ -655,6 +662,9 @@ public final class AppModel {
         pauseBetweenPhotoCounts: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: .seconds(5))
         },
+        pauseBetweenConnectionChecks: @escaping @Sendable () async throws -> Void = {
+            try await Task.sleep(for: .seconds(30))
+        },
         thumbnailMemoryByteLimit: Int64 = 512 << 20,
         thumbnailMemoryCountLimit: Int = 4096,
         loadedItemLimit: Int = 5_000,
@@ -694,6 +704,7 @@ public final class AppModel {
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.folderCounting = PacedCount(pause: pauseBetweenPhotoCounts)
         self.keywordCounting = PacedCount(pause: pauseBetweenPhotoCounts)
+        self.pauseBetweenConnectionChecks = pauseBetweenConnectionChecks
         self.makeBackupsWithoutCatalog = makeBackupsWithoutCatalog ?? { isDamaged in
             AppBuild.current.backsUpCatalog
                 ? AppEnvironment.makeCatalogBackups(of: nil, isDamaged: isDamaged, settings: catalogBackupSettings)

@@ -67,7 +67,11 @@ extension AppModel {
             }
             // A message about the photo before stays. If it went away now, the photos
             // would move while the user clicks on one.
-            mediaActionRevision += 1
+            //
+            // A command from the menu of an unselected photo goes on if that is selected now.
+            if byUser, mediaActionItem == nil || mediaActionItem?.id != selection.activeID {
+                mediaActionRevision += 1
+            }
         }
         recordBrowserStateChange()
     }
@@ -91,7 +95,6 @@ extension AppModel {
             showReadItems([], removing: folderContents?.loadedItems.loadedIDs(among: gone) ?? [])
             if selection.activeID != activeBefore {
                 placeChanges.noteActivePhoto(by: .app)
-                endMediaItemAction()
             }
             recordBrowserStateChange()
         }

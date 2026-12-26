@@ -132,7 +132,9 @@ Feature: Folder and media item color labels
   @ui
   Scenario: Labeling from the context menu of a photo
     Given I selected several photos
-    When I choose a color label in the context menu of one of them
+    When I choose a color label in the context menu of a photo that isn't selected
+    Then only that photo gets it, and Undo gives it its former label back
+    When I choose a color label in the context menu of one of the selected ones
     Then all of them get it, and Undo gives each its former label back
     And with many photos, I am asked first
     But in Loupe view, only the photo shown gets it
