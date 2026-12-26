@@ -89,7 +89,7 @@ private func status(
     #expect(paused.controls == [.resume, .abandon])
     #expect(paused.more.isEmpty)
     #expect(paused.text == "2 of 3 chosen folders indexed, indexing paused")
-    // Even if nothing is left except the root folder, whose files nobody has seen.
+    // Even if nothing is left.
     let almostDone = status(try coverage(notIndexed: 0, job: .interrupted))
     #expect(almostDone.text == "2 of 2 chosen folders indexed, indexing paused")
 }

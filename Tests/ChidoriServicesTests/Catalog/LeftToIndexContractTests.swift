@@ -65,14 +65,17 @@ private struct LeftLibrary {
     func state(of folder: Int64) throws -> IndexState? { try catalog.folder(id: folder)?.indexState }
 }
 
+/// Whether anything is directly in it is known only once it is indexed.
 @Test(arguments: CatalogKind.allCases)
 func theTopFolderIsNeverLeftToChoose(kind: CatalogKind) throws {
     let library = try LeftLibrary(kind)
-    #expect(try library.left == .nothing)
-    let photo = try library.storePhoto(in: library.root.id, "Library/a.jpg")
     #expect(try library.left == .onlyDirectlyInRoot(name: "Library"))
-    try library.catalog.markMediaItemsMissing(ids: [photo.id])
-    #expect(try library.left == .nothing)
+    // An abandoned job stored a part of it.
+    try library.begin(.everything)
+    _ = try library.storePhoto(in: library.root.id, "Library/a.jpg")
+    try library.abandon()
+    #expect(try library.state(of: library.root.id) == .stale)
+    #expect(try library.left == .onlyDirectlyInRoot(name: "Library"))
     try library.finish(.everything)
     #expect(try library.left == .nothing)
 }
@@ -100,7 +103,7 @@ func aFolderThatWasNeverFinishedIsLeftToChoose(kind: CatalogKind) throws {
     #expect(try library.state(of: work.id) == .stale)
     #expect(try library.left == .folders)
     _ = try library.catalog.markFolderMissing(folderID: work.id)
-    #expect(try library.left == .nothing)
+    #expect(try library.left == .onlyDirectlyInRoot(name: "Library"))
 }
 
 @Test(arguments: CatalogKind.allCases)
@@ -110,15 +113,13 @@ func aFolderWithAProblemIsNotLeftToChoose(kind: CatalogKind) throws {
     _ = try library.catalog.markFolderStale(folderID: library.travel.id)
     #expect(try library.left == .onlyProblems)
     try library.finish(.folders([library.travel.id]))
-    #expect(try library.left == .nothing)
+    #expect(try library.left == .onlyDirectlyInRoot(name: "Library"))
 
     let locked = try library.add("Locked")
     try library.begin(.folders([locked.id]))
     _ = try library.catalog.recordFolderFailure(folderID: locked.id, failure: .permissionDenied)
     _ = try library.catalog.completeActiveIndexJob()
-    #expect(try library.left == .onlyProblems)
-    // It would be wrong to say that only these are left.
-    _ = try library.storePhoto(in: library.root.id, "Library/a.jpg")
+    // It would be wrong to say that only the photos in the top folder are left.
     #expect(try library.left == .onlyProblems)
 }
 
@@ -132,10 +133,8 @@ func aTopFolderWithAProblemIsNotCalledIndexed(kind: CatalogKind) throws {
     #expect(try library.left == .onlyProblems)
     try library.finish(.everything)
     #expect(try library.left == .nothing)
-    // It was read completely, and is empty.
+    // It was read completely, but may have changed.
     _ = try library.catalog.markFolderStale(folderID: library.root.id)
-    #expect(try library.left == .nothing)
-    _ = try library.storePhoto(in: library.root.id, "Library/a.jpg")
     #expect(try library.left == .onlyProblems)
 }
 
@@ -146,7 +145,7 @@ func aNewLibraryIsNotIndexed(kind: CatalogKind) throws {
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")))
     #expect(try catalog.indexCoverage()?.left == .folders)
-    // Nothing is in it, but nothing is indexed either.
+    // No folder is in it.
     _ = try catalog.addSubfolders([], to: root.id)
-    #expect(try catalog.indexCoverage()?.left == .onlyProblems)
+    #expect(try catalog.indexCoverage()?.left == .onlyDirectlyInRoot(name: "Library"))
 }

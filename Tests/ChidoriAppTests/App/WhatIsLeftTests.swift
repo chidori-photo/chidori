@@ -75,16 +75,25 @@ private struct Library {
         return window.spokenNames(.button)
     }
 
+    func details() throws -> String {
+        LibrarySummaryText.coverageDetails(try #require(model.currentSnapshot?.coverage))
+    }
+
     func remove() {
         try? FileManager.default.removeItem(at: directory)
     }
 }
 
-/// The user never chooses the top folder itself, and it has no photos of its own.
+/// The user never chooses the top folder itself. So chidori can't know whether photos are directly
+/// in it until Index Remaining has read it.
 @MainActor
-@Test func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre() async throws {
+@Test(arguments: [false, true])
+func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre(hasOwnPhoto: Bool) async throws {
     let library = try await Library()
     defer { library.remove() }
+    if hasOwnPhoto {
+        library.fileSystem.setListing([folder("Travel"), folder("Work"), file("own.jpg")], at: root)
+    }
     try await library.expandTopFolder()
     try await library.index("Travel")
     #expect(library.message
@@ -93,37 +102,25 @@ private struct Library {
     #expect(try library.messageButtons() == ["Choose Folders…", "Dismiss Indexing Message"])
 
     try await library.index("Work")
-    #expect(library.message == "Your whole library is indexed: 3 folders with 3 photos and videos.")
+    #expect(library.message == "“Work” is indexed: 1 photo or video."
+        + " Photos directly in “Library”, if there are any, aren't indexed yet.")
     #expect(library.suggested == .start(.checkForChanges))
     #expect(library.model.libraryStatus?.highlightedControl == nil)
-    #expect(try library.messageButtons() == ["Dismiss Indexing Message"])
-    // The details say the same.
-    #expect(library.model.libraryStatus?.text == "Your whole library is indexed (3 folders)")
-    let coverage = try #require(library.model.currentSnapshot?.coverage)
-    #expect(LibrarySummaryText.coverageDetails(coverage)
-        == "Indexed 3 · Indexing or waiting 0 · Stale 0 · Not indexed 0 · Remaining 0")
-}
-
-/// An earlier job got only a part of them.
-@MainActor
-@Test func onlyThePhotosInTheTopFolderCanBeLeft() async throws {
-    let library = try await Library()
-    defer { library.remove() }
-    try await library.expandTopFolder()
-    try library.storePhoto(in: library.known("Library"))
-    library.fileSystem.setListing([folder("Travel"), folder("Work"), file("early.jpg")], at: root)
-    try await library.index("Travel")
-    try await library.index("Work")
-    #expect(library.message == "“Work” is indexed: 1 photo or video."
-        + " Only the photos directly in “Library” aren't indexed yet.")
-    #expect(library.suggested == .start(.checkForChanges))
     #expect(try library.messageButtons() == ["Index Remaining…", "Dismiss Indexing Message"])
     #expect(library.model.canPerform(.start(.indexRemaining)))
+    // The details don't say more than that.
     #expect(library.model.libraryStatus?.text == "Everything you chose is indexed (3 folders)")
+    #expect(try library.details()
+        == "Indexed 3 · Indexing or waiting 0 · Stale 0 · Not indexed 1 · Remaining 1")
 
     await library.model.indexRemaining()
-    #expect(library.message == "Your whole library is indexed: 4 folders with 4 photos and videos.")
+    #expect(library.message
+        == "Your whole library is indexed: 4 folders with \(hasOwnPhoto ? 4 : 3) photos and videos.")
     #expect(library.suggested == .start(.checkForChanges))
+    #expect(try library.messageButtons() == ["Dismiss Indexing Message"])
+    #expect(library.model.libraryStatus?.text == "Your whole library is indexed (4 folders)")
+    #expect(try library.details()
+        == "Indexed 4 · Indexing or waiting 0 · Stale 0 · Not indexed 0 · Remaining 0")
 }
 
 /// The user chose Travel in the file dialog and never expanded the top folder. So chidori
@@ -179,7 +176,7 @@ private struct Library {
     #expect(library.model.finishedIndexing?.indexed?.photoAndVideoCount == 2)
     #expect(library.model.photoCounts[travel] == 2)
 
-    try await library.index("Work")
+    await library.model.indexRemaining()
     await waitUntil { library.model.photoCountTask == nil }
     #expect(library.model.finishedIndexing?.indexed?.photoAndVideoCount == 3)
     #expect(library.model.photoCounts[try library.known("Library").id] == 3)

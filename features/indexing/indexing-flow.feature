@@ -54,7 +54,8 @@ Feature: Start and control indexing
 
   @domain @services @persistence @ui
   Scenario Outline: What is left to index
-    The root folder can't be chosen, so it never counts as a folder that is left.
+    The root folder can't be chosen, so it never counts as a folder that is left. Until it is
+    indexed itself, nobody knows whether photos are directly in it.
 
     Given I indexed the last folder that I wanted, and <rest>
     When indexing is done
@@ -65,11 +66,17 @@ Feature: Start and control indexing
 
     Examples:
       | rest                                                        | says                                                                  | button           | suggested         |
-      | nothing is left, and nothing is known to be directly in the root folder | says that my whole library is indexed                     | only Dismiss     | Check for Changes |
-      | only photos directly in the root folder aren't indexed      | says that only the photos directly in “Library” aren't indexed yet    | Index Remaining… | Check for Changes |
+      | nothing is left, and the root folder is indexed too         | says that my whole library is indexed                                 | only Dismiss     | Check for Changes |
+      | only the root folder itself was never completely indexed    | says that photos directly in “Library”, if any, aren't indexed yet    | Index Remaining… | Check for Changes |
       | another folder was never completely indexed, or I abandoned it | says that other folders aren't indexed yet                         | Choose Folders…  | Choose Folders…   |
       | nobody has looked yet which folders are in the root folder  | says that other folders aren't indexed yet                            | Choose Folders…  | Choose Folders…   |
       | the others couldn't be read or may have changed             | says nothing about them                                               | only Dismiss     | Check for Changes |
+
+  @ui
+  Scenario: Index Remaining completes the library
+    Given only the root folder itself was never completely indexed
+    When I choose Index Remaining
+    Then I read that my whole library is indexed, whether photos were directly in it or not
 
   @ui
   Scenario: Pausing isn't shown as done
