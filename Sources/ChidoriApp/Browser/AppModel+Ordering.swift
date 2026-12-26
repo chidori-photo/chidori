@@ -347,6 +347,9 @@ extension AppModel {
         // A refresh may have added photos while the first page was read.
         let order = newestOrder?.session.population == update.session.population
             ? newestOrder ?? update : update
+        if case .collection(let collection) = page.opened {
+            collections.unopenable.remove(collection.id)
+        }
         let isOutdated = pendingOrder?.isOutdated == true
         let hasNewSeed = pendingOrder?.hasNewSeed == true
         var choice = choice(of: order.session)
@@ -498,9 +501,14 @@ extension AppModel {
     private func goBack(
         fromCollection id: Int64, after error: any Error, using environment: AppEnvironment
     ) async {
-        // Without photos from before, the load below opens the folder from the last session, or
-        // else the root folder.
-        selectedSource = folderContents?.source
+        if let shown = folderContents {
+            selectedSource = shown.source
+        } else {
+            // The folder that couldn't be read before. The load below tries it again, and says so if
+            // that fails too.
+            selectedSource = collections.folderBefore.map(PhotoSource.folder)
+            browserError = nil
+        }
         collections.highlightOpenOne()
         if !(error is CancellationError) {
             if let problem = CollectionProblem(error, of: id) {
@@ -510,8 +518,9 @@ extension AppModel {
             }
         }
         _ = await returnToShownOrder()
-        // Whatever changed in the meantime wasn't shown.
-        await loadLibrary(using: environment, refreshing: .contents)
+        // Whatever changed in the meantime wasn't shown. If no folder is selected, only a load of
+        // the whole tree opens one: that from the last session, or else the root folder.
+        await loadLibrary(using: environment, refreshing: selectedSource == nil ? .everything : .contents)
     }
 
     /// Whether the sessions still have the order that is shown, or the window shows a

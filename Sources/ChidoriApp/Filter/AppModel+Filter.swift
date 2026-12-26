@@ -11,6 +11,10 @@ extension AppModel {
     /// Whether the photos in view can be filtered. In a smart collection that is still missing.
     var canFilter: Bool { openContents?.folder != nil }
 
+    /// Whether the controls for that in view are enabled. They stay so for a moment while
+    /// something else opens (`hasLeftFolder`).
+    var enablesFilter: Bool { shownContents?.folder != nil }
+
     // MARK: - What the user does
 
     func toggleFilterBar() {

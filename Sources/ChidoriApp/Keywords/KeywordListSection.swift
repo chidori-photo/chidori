@@ -48,7 +48,7 @@ private struct KeywordListField: View {
         KeywordTextField(
             text: list.text,
             label: KeywordText.listFieldName,
-            help: KeywordText.listFieldHelp,
+            help: KeywordText.listFieldHelp(offersFilter: model.enablesFilter),
             focus: list.field,
             isSearch: true,
             onChange: { list.text = $0 },
@@ -215,7 +215,7 @@ private struct KeywordFilterButton: View {
         KeywordRowButton(symbol: isOn ? "arrow.right.circle.fill" : "arrow.right") {
             model.filterByKeyword(row.keywordID)
         }
-        .disabled(model.hasLeftFolder)
+        .disabled(!model.enablesFilter)
         .onTapGesture {}
         .imageScale(isOn ? .medium : .small)
         .help("Show only photos with \(row.path) (Option-Return)")
