@@ -568,19 +568,17 @@ extension CatalogDatabase {
 
     /// Registers a discovered child folder idempotently.
     ///
-    /// If `(volume, canonical path)` already exists, it keeps its state, so
-    /// indexing never resets a folder. If it was missing, it no longer is. An
-    /// index job passes `.indexing`, and then also indexes a folder that came
-    /// back or is `notIndexed`, unless it failed. Otherwise this inserts a new
-    /// child with `indexState`, which is chosen if its parent is. Parent
-    /// existence, same-volume membership, direct child path shape and that the
-    /// parent isn't missing are validated before anything is saved.
+    /// If `(volume, canonical path)` already exists, `Folder.markFound` decides
+    /// whether its state changes. Otherwise this inserts a new child, which is
+    /// chosen if its parent is. Parent existence, same-volume membership, direct
+    /// child path shape and that the parent isn't missing are validated before
+    /// anything is saved.
     public func upsertFolder(
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
         otherName: String?,
-        indexState: IndexState
+        foundBy finder: FolderFinder
     ) throws -> Folder {
         do {
             return try dbQueue.write { db in
@@ -590,7 +588,7 @@ extension CatalogDatabase {
                     parentID: parentID,
                     path: path,
                     otherName: otherName,
-                    indexState: indexState
+                    foundBy: finder
                 )
             }
         } catch let error as CatalogError {
@@ -641,7 +639,7 @@ extension CatalogDatabase {
                         parentID: folderID,
                         path: subfolder.path,
                         otherName: subfolder.otherName,
-                        indexState: .notIndexed
+                        foundBy: .other
                     )
                 }
                 return FolderWithSubfolders(
@@ -663,7 +661,7 @@ extension CatalogDatabase {
         parentID: Int64?,
         path: RelativePath,
         otherName: String? = nil,
-        indexState: IndexState
+        foundBy finder: FolderFinder
     ) throws -> Folder {
         if let row = try Row.fetchOne(
             db,
@@ -687,13 +685,7 @@ extension CatalogDatabase {
                 try saveFolderNames(db, existing, isRespelled: isRespelled)
             }
             let known = existing
-            existing.markFound()
-            let isIndexedNow = indexState == .indexing
-                && (known.isMissing || existing.indexState == .notIndexed)
-                && existing.failure == nil
-            if isIndexedNow {
-                try existing.transitionIndexState(to: .indexing)
-            }
+            try existing.markFound(by: finder)
             if existing != known {
                 try saveFolderIndexState(db, existing)
             }
@@ -715,7 +707,7 @@ extension CatalogDatabase {
                 path.displayPath,
                 path.canonicalKey,
                 otherName,
-                indexState.rawValue,
+                finder.stateOfNewFolder.rawValue,
                 parent.isChosen,
             ]
         )
@@ -724,7 +716,7 @@ extension CatalogDatabase {
             volumeID: volumeID,
             parentID: parentID,
             path: path,
-            indexState: indexState,
+            indexState: finder.stateOfNewFolder,
             otherName: otherName,
             isChosen: parent.isChosen
         )

@@ -13,18 +13,13 @@ private struct SortFixture {
 }
 
 private func makeSortFixture(
-    _ catalog: any CatalogStore & CatalogWriter
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
 ) throws -> SortFixture {
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
     )
-    let child = try catalog.upsertFolder(
-        volumeID: root.volumeID,
-        parentID: root.id,
-        path: try RelativePath("Library/Other"),
-        indexState: .indexed
-    )
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/Other", indexState: .indexed)
     let drafts: [MediaItemDraft] = [
         try MediaItemDraft(
             volumeID: root.volumeID,
@@ -88,7 +83,7 @@ private func makeSortFixture(
     )
 }
 
-private func assertSortContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+private func assertSortContract(_ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding) throws {
     let fixture = try makeSortFixture(catalog)
     let ids = fixture.rootItemIDs
     #expect(ids.count == 4)

@@ -321,12 +321,12 @@ extension CatalogIndexer {
         let fileKeys = comparison.fileKeys
         var changedFolders = 0
         for (key, folder) in pairedFolders where !folderKeys.contains(key) {
-            // `.notIndexed` never changes the state of a known folder.
+            // This leaves the state of a known folder as it is.
             _ = try currentWriter(for: run).upsertFolder(
                 volumeID: folder.volumeID,
                 parentID: folder.parentID,
                 path: folder.path,
-                indexState: .notIndexed
+                foundBy: .other
             )
             changedFolders += 1
         }

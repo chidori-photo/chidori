@@ -13,14 +13,13 @@ private func addRoot(to catalog: CatalogDatabase, path: String = "Library") thro
 private func addFolder(
     to catalog: CatalogDatabase,
     parent: Folder,
-    path: String,
-    state: IndexState = .notIndexed
+    path: String
 ) throws -> Folder {
     try catalog.upsertFolder(
         volumeID: parent.volumeID,
         parentID: parent.id,
         path: try RelativePath(path),
-        indexState: state
+        foundBy: .other
     )
 }
 

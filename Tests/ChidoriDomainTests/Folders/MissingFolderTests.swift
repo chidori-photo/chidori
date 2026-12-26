@@ -40,7 +40,7 @@ func missingFolderIsNeitherIndexedNorIndexing(
     #expect(folder.colorLabel == .red)
     #expect(folder.otherName == nil)
 
-    folder.markFound()
+    try folder.markFound(by: .other)
     #expect(!folder.isMissing)
     #expect(folder.indexState == expected)
 }
@@ -68,6 +68,6 @@ func missingFolderIsNeitherIndexedNorIndexing(
     #expect(throws: Never.self) { try folder.checkContentsCanBePresent() }
     try folder.markMissing(hasItems: true)
     #expect(throws: CatalogError.folderMissing(folder.id)) { try folder.checkContentsCanBePresent() }
-    folder.markFound()
+    try folder.markFound(by: .other)
     #expect(throws: Never.self) { try folder.checkContentsCanBePresent() }
 }

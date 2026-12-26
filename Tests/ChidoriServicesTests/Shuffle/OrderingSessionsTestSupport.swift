@@ -93,8 +93,7 @@ struct ShuffledLibrary {
             rootPath: try RelativePath("Library")))
         func folder(_ path: String, in parentID: Int64) throws -> Folder {
             try catalog.upsertFolder(
-                volumeID: root.volumeID, parentID: parentID, path: try RelativePath(path),
-                indexState: .indexed)
+                volumeID: root.volumeID, parentID: parentID, path: try RelativePath(path), foundBy: .other)
         }
         trip = try folder("Library/Trip", in: root.id)
         day = try folder("Library/Trip/Day", in: trip.id)

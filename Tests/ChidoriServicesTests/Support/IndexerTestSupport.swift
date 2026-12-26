@@ -455,7 +455,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         parentID: Int64?,
         path: RelativePath,
         otherName: String?,
-        indexState: IndexState
+        foundBy finder: FolderFinder
     ) throws -> Folder {
         try countWrite()
         return try base.upsertFolder(
@@ -463,7 +463,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
             parentID: parentID,
             path: path,
             otherName: otherName,
-            indexState: indexState
+            foundBy: finder
         )
     }
 

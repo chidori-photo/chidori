@@ -103,7 +103,7 @@ struct CheckedLibrary {
         }
         let folder = try catalog.database.upsertFolder(
             volumeID: catalog.root.volumeID, parentID: catalog.root.id,
-            path: try RelativePath("Library/" + name), indexState: .notIndexed
+            path: try RelativePath("Library/" + name), foundBy: .other
         )
         _ = try queueFolders(catalog, [folder.id])
         _ = try await indexer.runNextJob()

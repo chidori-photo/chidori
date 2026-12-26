@@ -12,7 +12,7 @@ extension FakeCatalog {
         parentID: Int64?,
         path: RelativePath,
         otherName: String?,
-        indexState: IndexState
+        foundBy finder: FolderFinder
     ) throws -> Folder {
         if var existing = storedFolders.values.first(where: {
             $0.volumeID == volumeID && $0.path.canonicalKey == path.canonicalKey
@@ -28,16 +28,7 @@ extension FakeCatalog {
                 storedFolders[existing.id] = existing
                 try respellEverything(below: existing)
             }
-            // Existing discovery is idempotent and never resets index state,
-            // but an index job also indexes a folder that was only listed or
-            // came back.
-            let cameBack = existing.isMissing
-            existing.markFound()
-            if indexState == .indexing,
-               cameBack || existing.indexState == .notIndexed,
-               existing.failure == nil {
-                try existing.transitionIndexState(to: .indexing)
-            }
+            try existing.markFound(by: finder)
             storedFolders[existing.id] = existing
             return existing
         }
@@ -47,7 +38,7 @@ extension FakeCatalog {
             volumeID: volumeID,
             parentID: parentID,
             path: path,
-            indexState: indexState,
+            indexState: finder.stateOfNewFolder,
             otherName: otherName,
             isChosen: parent.isChosen
         )
@@ -80,7 +71,7 @@ extension FakeCatalog {
                     parentID: folderID,
                     path: subfolder.path,
                     otherName: subfolder.otherName,
-                    indexState: .notIndexed
+                    foundBy: .other
                 )
             }
         } catch {

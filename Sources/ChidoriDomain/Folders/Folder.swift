@@ -94,15 +94,19 @@ public struct Folder: Hashable, Sendable {
     /// Applies a legal index-state transition. Starting or finishing indexing
     /// also clears an earlier failure.
     /// - Throws: `CatalogError.invalidIndexTransition` when the transition is
-    ///   not allowed, leaving `indexState` unchanged.
+    ///   not allowed, and `CatalogError.folderMissing` when a missing folder
+    ///   would be `indexing` or `indexed`. The folder doesn't change then.
     public mutating func transitionIndexState(to next: IndexState) throws {
         guard indexState.canTransition(to: next) else {
             throw CatalogError.invalidIndexTransition(from: indexState, to: next)
         }
-        indexState = next
         if next == .indexing || next == .indexed {
+            guard !isMissing else {
+                throw CatalogError.folderMissing(id)
+            }
             failure = nil
         }
+        indexState = next
     }
 
     /// Records that indexing finished the folder at `time`.
@@ -173,10 +177,17 @@ public struct Folder: Hashable, Sendable {
         }
     }
 
-    /// Records that the folder is on the NAS again. The one it is in has to be there too
-    /// (`checkContentsCanBePresent`).
-    public mutating func markFound() {
+    /// Records that the folder is on the NAS, also if it was missing. The one it is in has to be
+    /// there too (`checkContentsCanBePresent`).
+    ///
+    /// It keeps its state, so finding it never resets it. But an index job also indexes a folder
+    /// that came back or was only listed before, unless it failed.
+    public mutating func markFound(by finder: FolderFinder) throws {
+        let cameBack = isMissing
         isMissing = false
+        if finder == .indexJob, cameBack || indexState == .notIndexed, failure == nil {
+            try transitionIndexState(to: .indexing)
+        }
     }
 
     /// Records that the user wants this folder indexed.

@@ -779,9 +779,10 @@ struct LoadedItemsBench {
             guard let writer = base.catalogStore as? any CatalogWriter,
                   let root = try base.catalogStore.rootFolder() else { return }
             for count in [10_000, 100_000] {
-                let folder = try writer.upsertFolder(
+                let found = try writer.upsertFolder(
                     volumeID: root.volumeID, parentID: root.id,
-                    path: try RelativePath("Library/Photos \(count)"), indexState: .indexed)
+                    path: try RelativePath("Library/Photos \(count)"), foundBy: .indexJob)
+                let folder = try writer.markFolderIndexed(folderID: found.id, checkedAt: 1_000)
                 try Bench.measureLabels(count: count, in: folder, base, librarySnapshot)
             }
         }

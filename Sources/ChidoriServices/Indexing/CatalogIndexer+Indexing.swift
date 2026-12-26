@@ -28,7 +28,7 @@ extension CatalogIndexer {
                 parentID: folder.id,
                 path: listed.path,
                 otherName: listed.otherName,
-                indexState: isInScope ? .indexing : .notIndexed
+                foundBy: isInScope ? .indexJob : .other
             )
             discoveredFolders.append(child)
         }

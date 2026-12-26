@@ -58,7 +58,7 @@ extension FakeCatalog {
                     volumeID: volumeID,
                     parentID: parent.id,
                     path: item.path,
-                    indexState: .notIndexed
+                    foundBy: .other
                 )
             }
             var ids: [Int64] = []

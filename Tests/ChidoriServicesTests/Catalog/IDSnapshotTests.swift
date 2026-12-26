@@ -31,16 +31,11 @@ private func snapshotDraft(
     )
 }
 
-private func assertIDSnapshotContract<C: CatalogStore & CatalogWriter>(
+private func assertIDSnapshotContract<C: CatalogStore & CatalogWriter & FolderTestSeeding>(
     _ catalog: C
 ) throws {
     let root = try addSnapshotCatalogRoot(catalog)
-    let child = try catalog.upsertFolder(
-        volumeID: root.volumeID,
-        parentID: root.id,
-        path: try RelativePath("Library/Child"),
-        indexState: .indexed
-    )
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/Child", indexState: .indexed)
     let rootFolder = Folder(
         id: root.id,
         volumeID: root.volumeID,

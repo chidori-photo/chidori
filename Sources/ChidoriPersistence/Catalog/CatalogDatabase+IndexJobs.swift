@@ -151,7 +151,7 @@ extension CatalogDatabase {
                         volumeID: volumeID,
                         parentID: parent.id,
                         path: item.path,
-                        indexState: .notIndexed
+                        foundBy: .other
                     )
                 }
                 let folders = try Self.fetchFolders(db)
