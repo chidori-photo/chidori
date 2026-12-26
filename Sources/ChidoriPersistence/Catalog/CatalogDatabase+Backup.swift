@@ -5,7 +5,7 @@ import ChidoriServices
 
 /// Copies the open catalog for a backup.
 extension CatalogDatabase: CatalogCopier {
-    public func copyCatalog(toFileAtPath path: String) throws -> Int {
+    public func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog {
         try copyCatalog(toFileAtPath: path, beforeCopyEnds: nil)
     }
 
@@ -15,7 +15,7 @@ extension CatalogDatabase: CatalogCopier {
         toFileAtPath path: String,
         preparingCopy: @escaping @Sendable (Database) throws -> Void = { _ in },
         beforeCopyEnds: ((DatabaseBackupProgress) -> Void)? = nil
-    ) throws -> Int {
+    ) throws -> CopiedCatalog {
         do {
             var configuration = Configuration()
             configuration.prepareDatabase(preparingCopy)
@@ -24,14 +24,17 @@ extension CatalogDatabase: CatalogCopier {
             // it sees the catalog as it was at one moment, while the app goes on
             // writing to it.
             try dbQueue.backup(to: copy, progress: beforeCopyEnds)
-            try copy.writeWithoutTransaction(Self.finishCopy)
+            let annotationCount = try copy.writeWithoutTransaction { db in
+                try Self.finishCopy(db)
+                return try Self.annotationCount(db)
+            }
             try copy.close()
             // macOS's SQLite can leave these behind although they no longer mean
             // anything (scripts/release.sh deals with the same).
             for suffix in ["-wal", "-shm"] where FileManager.default.fileExists(atPath: path + suffix) {
                 try FileManager.default.removeItem(atPath: path + suffix)
             }
-            return Self.catalogNumber
+            return CopiedCatalog(catalogNumber: Self.catalogNumber, annotationCount: annotationCount)
         } catch {
             throw Self.backupError(error)
         }
@@ -70,6 +73,16 @@ extension CatalogDatabase: CatalogCopier {
               try migrator.appliedIdentifiers(db) == Set(migrator.migrations) else {
             throw CatalogBackupError.catalogDamaged
         }
+    }
+
+    /// How many labels, ratings and keywords the user has added. Also reads the whole table of photos.
+    private static func annotationCount(_ db: Database) throws -> Int {
+        try Int.fetchOne(db, sql: """
+            SELECT (SELECT COALESCE(SUM((color_label IS NOT NULL) + (rating <> 0)), 0) FROM media_items)
+                + (SELECT COUNT(*) FROM folders WHERE color_label IS NOT NULL)
+                + (SELECT COUNT(*) FROM keywords)
+                + (SELECT COUNT(*) FROM media_item_keywords)
+            """) ?? 0
     }
 
     /// Makes the copy a single file and checks it.

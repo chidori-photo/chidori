@@ -100,7 +100,7 @@ public enum BackupFolderError: Error, Equatable, Sendable {
 /// 2. Send it to the backup folder under a name that says it is unfinished.
 /// 3. Read it back from the NAS and compare checksums.
 /// 4. Rename it.
-/// 5. Remove backups that are no longer among the newest five.
+/// 5. Remove the backups that are no longer needed (`CatalogBackupName.outdated`).
 ///
 /// The copy in iCloud Drive needs no steps 2 to 4, because it appears in one step.
 ///
@@ -434,7 +434,7 @@ public actor CatalogBackups {
         to folder: MountedBackupFolder,
         besides backups: [CatalogBackupName]
     ) async throws -> Date {
-        let name = CatalogBackupName(time: copy.time, catalogNumber: copy.catalogNumber, notUsedIn: backups)
+        let name = copy.name(notUsedIn: backups)
         let unfinished = name.unfinishedFileName(id: UUID())
         do {
             let sent = try await checksum { offset, count in
@@ -572,7 +572,13 @@ public actor CatalogBackups {
     private struct PreparedCopy {
         let path: String
         let time: Date
-        let catalogNumber: Int
+        let content: CopiedCatalog
+
+        func name(notUsedIn backups: [CatalogBackupName]) -> CatalogBackupName {
+            CatalogBackupName(
+                time: time, catalogNumber: content.catalogNumber, annotationCount: content.annotationCount,
+                notUsedIn: backups)
+        }
     }
 
     /// Copies the catalog to a temporary file and checks it, once per backup.
@@ -588,8 +594,8 @@ public actor CatalogBackups {
             temporaryFolder = folder
             let path = folder + "/catalog.sqlite"
             let time = now
-            let number = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
-            let copy = PreparedCopy(path: path, time: time, catalogNumber: number)
+            let content = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
+            let copy = PreparedCopy(path: path, time: time, content: content)
             prepared = .success(copy)
             noteCheck(isDamaged: false)
             return copy
@@ -647,7 +653,7 @@ public actor CatalogBackups {
         let existing = Self.copies(among: try await iCloud { try $0.files() })
         let backups = existing.map(\.name)
         let copy = try await preparedCopy()
-        let name = CatalogBackupName(time: copy.time, catalogNumber: copy.catalogNumber, notUsedIn: backups)
+        let name = copy.name(notUsedIn: backups)
         try await iCloud { try $0.add(fileAtPath: copy.path, as: name.fileName) }
         // While uploads fail, new copies must not push out the last one that is
         // really in iCloud.

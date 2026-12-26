@@ -56,13 +56,45 @@ Feature: Catalog backups
     Given a library on the NAS and a backup folder
     When I use chidori for several days without quitting it
     Then there is a new backup for each day in the backup folder
-    And only the five newest backups are kept
+    And only the five newest backups are kept while the catalog doesn't lose any labels or keywords
 
   @services
   Scenario: The NAS was away when a backup was due
     Given the NAS isn't connected and a backup is due
     When the NAS is back
     Then the backup is made within minutes
+
+  @domain @services
+  Scenario Outline: The catalog has fewer labels, ratings and keywords than before
+    Given older backups of a catalog with <before> labels and keywords
+    And the catalog has <now> of them now, for example because I started with an empty one
+    When chidori makes more than five new backups, on the NAS and in iCloud Drive
+    Then besides the five newest, <what stays>
+
+    Examples:
+      | before | now | what stays                              |
+      | 100    | 0   | the newest of the older backups stays   |
+      | 100    | 99  | the newest of the older backups stays   |
+      | 1      | 0   | the newest of the older backups stays   |
+      | 100    | 100 | no older one stays                      |
+      | 100    | 101 | no older one stays                      |
+
+  @domain
+  Scenario: The catalog loses labels and keywords again and again
+    When I remove many at once several times, or a few are lost every day
+    Then besides the five newest backups, only the newest of those with the most is kept
+
+  @domain @services
+  Scenario: A backup from before chidori counted labels and keywords
+    Given backups whose names don't say how many labels, ratings and keywords they have
+    When chidori makes more than five new backups
+    Then the newest of those without the number stays until I delete it
+    And there are never more than seven backups in the folder
+
+  @domain @persistence
+  Scenario: I see how much is in a backup
+    When chidori makes a backup
+    Then its file name says how many labels, ratings and keywords it has
 
   @services @persistence
   Scenario: I go on labeling during a backup
@@ -273,7 +305,7 @@ Feature: Catalog backups
     Given backups with a time in the future
     When chidori makes a new backup
     Then the new backup is kept
-    And those with a time in the future are the first to be removed
+    And those with a time in the future are the first to be removed, except the one with the most labels, ratings and keywords
 
   @ui
   Scenario: I see the last backup and make one myself
@@ -326,7 +358,7 @@ Feature: Catalog backups
   Scenario: I turn on copies in iCloud Drive
     When I turn on copies to iCloud Drive in the Settings window
     Then a copy is made there at once, in the folder "Chidori Backups"
-    And there is a new one for each day, and only the five newest are kept
+    And there is a new one for each day, and the same ones are kept as on the NAS
     And the Settings window shows the last one and whether it is uploaded
 
   @ui
