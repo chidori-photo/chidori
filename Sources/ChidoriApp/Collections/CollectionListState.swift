@@ -54,6 +54,8 @@ final class CollectionListState {
     /// The smart collection that the user is asked about before it is deleted.
     var toDelete: CollectionReference?
     var error: CollectionActionError?
+    /// Whether the photos of the open one still fit.
+    let comparison = CollectionComparison()
 
     /// Without any, the sidebar has only the folder tree.
     var isShown: Bool { !nodes.isEmpty || couldNotRead }
@@ -137,6 +139,11 @@ enum CollectionActionError: Error, Equatable {
     case couldNotBeOpened(name: String, id: Int64)
     /// It is open, but couldn't be shown in another order.
     case notReordered(name: String, CollectionProblem)
+    /// It is open, but what fits its rules now can't be found.
+    case notUpdated(name: String, CollectionProblem)
+    /// Trying again may help with these two.
+    case couldNotUpdate(name: String)
+    case couldNotCompare(name: String)
 }
 
 /// What is wrong with a smart collection, so that its photos can't be found.

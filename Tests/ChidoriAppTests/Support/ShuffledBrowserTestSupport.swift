@@ -380,7 +380,7 @@ private final class SeedCounter: @unchecked Sendable {
 
 /// What a check does to the catalog, step by step.
 extension ShuffledBrowser {
-    private var writer: any CatalogWriter {
+    var writer: any CatalogWriter {
         get throws { try #require(store.base as? any CatalogWriter) }
     }
 

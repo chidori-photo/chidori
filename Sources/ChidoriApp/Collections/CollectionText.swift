@@ -26,6 +26,17 @@ enum CollectionText {
     static func saved(_ name: String) -> String { "Saved the smart collection “\(name)”" }
     static func deleted(_ name: String) -> String { "Deleted the smart collection “\(name)”" }
 
+    static let update = "Update Collection"
+    static let nothingToUpdate = "All photos fit the rules, and no others do."
+
+    /// What Update would change.
+    static func changes(_ changes: CollectionChanges) -> String { "" }
+
+    /// What VoiceOver says once they are there.
+    static func updated(count: Int) -> String {
+        "Updated the collection, \(FilterText.photos(count))"
+    }
+
     static func question(_ name: String) -> String { "Delete the smart collection “\(name)”?" }
     static let questionDetails = "This deletes only its rules, and no photo. You can't undo it."
 
@@ -73,6 +84,12 @@ extension CollectionActionError {
             "Couldn't open the smart collection “\(name)”. Try again."
         case .notReordered(let name, let problem):
             "The photos of “\(name)” stay in their order, because \(problem.reason)."
+        case .notUpdated(let name, let problem):
+            "The photos of “\(name)” stay as they are, because \(problem.reason)."
+        case .couldNotUpdate(let name):
+            "Couldn't update the smart collection “\(name)”. Try again."
+        case .couldNotCompare(let name):
+            "Couldn't find out whether the photos of “\(name)” still fit its rules."
         }
     }
 }

@@ -27,6 +27,8 @@ public enum OrderingRefresh: Hashable, Sendable {
     /// and balances the whole order again if indexing added items: those found by
     /// `whileIndexing`, and those that only this comparison finds.
     case indexingEnded
+    /// The user wants to see what a smart collection finds now.
+    case update
 }
 
 /// An ordering session as it was at one moment.

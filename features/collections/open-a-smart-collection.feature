@@ -133,6 +133,50 @@ Feature: Opening a smart collection
       When the library is refreshed, or folders are being indexed
       Then the smart collection stays open, and no folder opens in its place
 
+  Rule: I decide when the photos of an open smart collection change
+
+    @domain @services @ui
+    Scenario: Update tells what it would do
+      Given an open smart collection whose photos all fit
+      Then Update Collection is gray, in the toolbar and in the View menu
+      When I change labels, keywords, or the rules of a collection that it uses
+      Then no photo moves, and a moment later Update Collection can be chosen
+      And its tooltip says "3 photos no longer fit, 12 new ones do", and VoiceOver says it once
+      And once I take my changes back, it is gray again
+
+    @services @ui
+    Scenario: Updating
+      Given photos of an open smart collection no longer fit, and others do
+      When I choose Update Collection
+      Then those that no longer fit are gone, and the new ones are there in my sort order
+      And in random order, the others keep their order and the new ones follow at the end
+      And the photo in view stays where it is, and my selection stays without what is gone
+      And Update Collection is gray, and the photos have the keyboard
+
+    @ui
+    Scenario: Indexing or a check finds photos that fit
+      Given a smart collection is open
+      When folders are indexed or checked
+      Then its photos stay, and Update Collection says how many new ones fit
+
+    @ui
+    Scenario: Labeling quickly
+      When I label photos of a smart collection one after another
+      Then chidori only looks for what fits after I have paused for a second
+      And if looking takes long, it pauses ten times as long before it looks again
+
+    @ui
+    Scenario: What fits can't be found
+      Given a smart collection is open
+      When a keyword that its rules name is deleted, or the catalog can't be read
+      Then the photos stay as they are, and a message says why, but not again after each label
+
+    @services @ui
+    Scenario: Something else opens during an update
+      Given an update that takes a while
+      When I open a folder
+      Then the update ends, and the folder opens
+
   Rule: I can do with its photos what I can do in a folder
 
     @ui
@@ -160,7 +204,7 @@ Feature: Opening a smart collection
     Scenario: The switch for subfolders
       Given Show Photos in Subfolders is on or off
       When a smart collection is open
-      Then the switch is gray, also in the View menu
+      Then Update Collection is in its place in the toolbar, and the switch is gray in the View menu
       And no shuffle settings turn it on
       And folders still have it as it was
 
