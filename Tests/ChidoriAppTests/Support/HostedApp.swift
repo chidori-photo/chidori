@@ -49,21 +49,35 @@ final class HostedApp {
     /// permanent scroll bar. GitHub's Mac always shows scroll bars, and in the same window
     /// fewer columns can fit there. For tests that count columns or points.
     static func size(width: Double, height: Double) -> NSSize {
-        let bar = NSScroller.preferredScrollerStyle == .legacy
+        NSSize(width: width + spaceForScrollBar(), height: height)
+    }
+
+    /// What a permanent scroll bar takes. The filmstrip is so much higher with one, and leaves
+    /// so much less to the photos above it.
+    ///
+    /// - Parameter scrollBars: Nil for those that this Mac shows.
+    static func spaceForScrollBar(_ scrollBars: NSScroller.Style? = nil) -> Double {
+        (scrollBars ?? NSScroller.preferredScrollerStyle) == .legacy
             ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        return NSSize(width: width + bar, height: height)
     }
 
     let model: AppModel
     let window: PretendWindow
     /// The view of the whole window.
     private let content: NSView
+    /// Which scroll bars macOS shows while the window is open.
+    private let scrollBars: NSScroller.Style?
     /// Shows the app again, with Reduce Motion on or off.
     private let show: (_ reducesMotion: Bool) -> Void
 
-    /// - Parameter size: The size of the window below its toolbar.
-    init(_ model: AppModel, size: NSSize = HostedApp.smallest) async {
+    /// - Parameters:
+    ///   - size: The size of the window below its toolbar.
+    ///   - scrollBars: Which ones macOS shows until the window is closed. Nil for those that
+    ///     this Mac shows.
+    init(_ model: AppModel, size: NSSize = HostedApp.smallest, scrollBars: NSScroller.Style? = nil) async {
         self.model = model
+        self.scrollBars = scrollBars
+        PreferredScrollBars.style = scrollBars
         // Messages are at their place at once, unless a test looks at how they get there.
         Motion.timeScale = (0, 0)
         window = PretendWindow(
@@ -98,6 +112,7 @@ final class HostedApp {
 
     func close() {
         window.close()
+        PreferredScrollBars.style = nil
     }
 
     /// Closes it as the user does. SwiftUI's own window then lets go of its views, which
@@ -110,6 +125,7 @@ final class HostedApp {
     /// Opens it again after `closeForGood`, with the same views. A new `HostedApp` for the
     /// same model does so with new ones.
     func reopen() async {
+        PreferredScrollBars.style = scrollBars
         window.contentView = content
         await settle()
     }
@@ -546,13 +562,21 @@ final class HostedApp {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
+    /// Whether at least half of a cell can be seen. The grid counts from the top and the window
+    /// from the bottom, so a cell whose middle is exactly at the upper edge is in view, and one
+    /// whose middle is at the lower edge isn't.
+    static func isHalf(_ cell: NSRect, in uncovered: NSRect) -> Bool {
+        cell.midX >= uncovered.minX && cell.midX < uncovered.maxX
+            && cell.midY > uncovered.minY && cell.midY <= uncovered.maxY
+    }
+
     /// The photos that are at least half in view, and how far below the window's
     /// toolbar or the messages the first one is.
     func photosInView() throws -> (range: ClosedRange<Int>, distance: CGFloat) {
         let uncovered = try uncoveredGridFrame()
         let photos = try grid().indexPathsForVisibleItems().map(\.item).sorted().filter { index in
             let cell = try cellFrame(ofItem: index)
-            return uncovered.contains(NSPoint(x: cell.midX, y: cell.midY))
+            return Self.isHalf(cell, in: uncovered)
         }
         let first = try #require(photos.first)
         let last = try #require(photos.last)

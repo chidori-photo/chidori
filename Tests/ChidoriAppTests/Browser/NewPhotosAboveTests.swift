@@ -336,7 +336,7 @@ extension WindowTests {
         try await app.scrollGrid(by: app.uncoveredGridFrame().midY - app.cellFrame(ofItem: index).minY)
         let uncovered = try app.uncoveredGridFrame()
         for cell in try app.grid().indexPathsForVisibleItems().map({ try app.cellFrame(ofItem: $0.item) }) {
-            try #require(!uncovered.contains(NSPoint(x: cell.midX, y: cell.midY)), "\(cell) in \(uncovered)")
+            try #require(!HostedApp.isHalf(cell, in: uncovered), "\(cell) in \(uncovered)")
         }
         let shown = ShownNumbers(app.model)
         try await app.show(4_988...5_300)
