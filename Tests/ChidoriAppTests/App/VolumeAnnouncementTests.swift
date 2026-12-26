@@ -118,8 +118,9 @@ extension WindowTests {
         let volume = try await WatchedVolume()
         defer { volume.close() }
         let model = volume.model
-        // chidori looks for changes only in a folder that is indexed.
-        await model.indexEverything()
+        // chidori looks for changes only in a folder that is indexed, and reads the subfolders
+        // only of one that isn't.
+        if action != .expandFolder { await model.indexEverything() }
         _ = await volume.said()
 
         volume.set(.unavailable)
