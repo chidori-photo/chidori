@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for `just merge`, in a throwaway repository with a fake GitHub: `gh`
 # answers from files, through the script's own jq filters, and merges into the
-# throwaway origin as GitHub does. `just`, `xcodebuild` and `sleep` are fakes too.
+# throwaway origin as GitHub does. `just`, `xcodebuild`, `shellcheck` and `sleep`
+# are fakes too.
 # Usage: scripts/tests/merge.test.sh
 set -euo pipefail
 
@@ -42,6 +43,7 @@ cat > "$work/bin/gh" <<'SH'
 #!/usr/bin/env bash
 . "$(dirname "$0")/event"
 if [[ -e "$WORK/offline" ]]; then echo "error connecting to api.github.com" >&2; exit 1; fi
+if [[ -e "$WORK/hangs" ]]; then exec /bin/sleep 100; fi
 all="$*"
 command="$1 $2"
 number=${3:-}
@@ -81,6 +83,16 @@ case "$command" in
       --arg merged "$(cat "$pull/merged")" --arg title "$(cat "$pull/title")" --arg body "$(cat "$pull/body")" \
       '{state: $state, headRefOid: $head, baseRefName: $base, isDraft: $draft, labels: $labels, title: $title,
         body: $body, mergeCommit: (if $merged == "" then null else {oid: $merged} end)}' | jq -r "$filter" ;;
+  "pr list")
+    for pull in "$WORK/pulls/"*; do
+      number=${pull##*/}
+      if [[ "$(cat "$pull/state")" != OPEN ]]; then continue; fi
+      # Pull requests without any check have an empty list.
+      status=$(grep "^$(head) " "$WORK/statuses" | tail -n 1 | cut -d ' ' -f 2 | tr '[:lower:]' '[:upper:]')
+      jq -n --arg head "$(head)" --arg status "$status" '{headRefOid: $head, statusCheckRollup:
+        (if $status == "" then [] else [{__typename: "CheckRun", name: "Lint", conclusion: "SUCCESS"},
+          {__typename: "StatusContext", context: "Local check", state: $status}] end)}'
+    done | jq -s . | jq -r "$filter" ;;
   "pr checks")
     event checks
     jq -r "$filter" "$pull/checks" ;;
@@ -111,9 +123,10 @@ event "$1"
 if [[ -e status ]]; then exit "$(cat status)"; fi
 if [[ -e broken || (-e clash-a && -e clash-b) ]]; then echo "✘ Test aFails() failed"; exit 1; fi
 SH
-printf '#!/usr/bin/env bash\necho "Build version 27X1"\n' > "$work/bin/xcodebuild"
+printf '#!/usr/bin/env bash\n[[ ! -e "$WORK/no-xcode" ]] && echo "Build version 27X1"\n' > "$work/bin/xcodebuild"
+printf '#!/usr/bin/env bash\n' > "$work/bin/shellcheck"
 printf '#!/usr/bin/env bash\n. "$(dirname "$0")/event"\nevent sleep\n' > "$work/bin/sleep"
-chmod +x "$work/bin/"{gh,just,xcodebuild,sleep}
+chmod +x "$work/bin/"{gh,just,xcodebuild,shellcheck,sleep}
 export PATH="$work/bin:$PATH"
 
 # --- Setup ------------------------------------------------------------------
@@ -125,7 +138,7 @@ git init --quiet --initial-branch=main "$template/repo"
 cd "$template/repo"
 git remote add origin ../origin.git
 mkdir scripts Sources
-cp "$scripts/changed-paths.sh" "$scripts/check-pr-title.sh" scripts/
+cp "$scripts/"{merge,checks,slot,changed-paths,check-pr-title}.sh scripts/
 cat > scripts/red-first.sh <<'SH'
 echo "red-first $(ls Sources | paste -sd ' ' -) against $(git log -1 --format=%s "$1")" >> "$WORK/calls"
 . "$(dirname "$(command -v gh)")/event"
@@ -313,6 +326,42 @@ Fixes #9'
   done
 }
 
+# --- main's scripts, and what an earlier run left ----------------------------
+
+before() {
+  for script in merge checks slot; do
+    fresh
+    pull 1 Sources/1
+    echo "# newer" >> "scripts/$script.sh"
+    git commit --quiet -am "newer $script"
+    git push --quiet origin main
+    run 1
+    expect "it isn't main's $script.sh" 1 "newer $script" "" "#1 not merged: scripts/$script.sh here isn't main's" "git worktree add"
+    check "and nothing is posted ($script)" test ! -s "$WORK/statuses"
+  done
+  fresh
+  pull 1 Sources/1 broken 'scripts/checks.sh=check_commit() { result=fine; }'
+  run 1
+  expect "main's scripts judge a pull request that changes them" 1 "" "check ffmpeg 0 1" "1: failure just check failed"
+
+  fresh
+  for i in 1 2 3 4; do pull $i Sources/$i; done
+  echo CLOSED > "$WORK/pulls/3/state"
+  for i in 2 3; do echo "$(git -C "$WORK/origin.git" rev-parse refs/pull/$i/head) success tested" >> "$WORK/statuses"; done
+  at check-1 'cp "$WORK/statuses" "$WORK/during"'
+  run 1
+  expect "a success that a killed run left on another pull request" 0 "1" "check ffmpeg 0 1" "2: error left by an earlier run"
+  check "is taken back before the check" grep -q "error left by an earlier run" "$WORK/during"
+  check "the others keep what they have" test "$(last_status 3)$(last_status 4)" = "success tested"
+
+  fresh
+  for i in 1 2; do pull $i Sources/$i; done
+  touch "$WORK/no-xcode"
+  run 1 2
+  expect "a problem of this Mac isn't a failure, and stops everything" 69 "" "" \
+    "1: error xcodebuild doesn't work on this Mac" "2: error xcodebuild doesn't work on this Mac"
+}
+
 # --- Left out ---------------------------------------------------------------
 
 left_out() {
@@ -322,14 +371,14 @@ left_out() {
   pull 3 Sources/3
   run 1 2 3
   expect "a conflict with an earlier one" 1 "1 3" "check ffmpeg 0 1 3" \
-    "#2 not merged: conflicts with an earlier one in shared" "2: error conflicts with an earlier one in shared"
+    "#2 not merged: conflicts with main or an earlier one in shared" "2: error conflicts with main or an earlier one in shared"
   fresh
   pull 1 shared=1
   pull 2 Sources/2
   from=topic1 pull 3 shared=3
   run 1
   run 3 2
-  expect "a conflict with main" 1 "1 2" "check ffmpeg 0 2" "#3 not merged: conflicts with main in shared"
+  expect "a conflict with main" 1 "1 2" "check ffmpeg 0 2" "#3 not merged: conflicts with main or an earlier one in shared"
 
   fresh
   pull 1 Sources/1
@@ -402,7 +451,7 @@ left_out() {
   from=topic1 pull 2 "$long=other"
   run 1
   run 2
-  expect "a reason longer than GitHub allows" 1 "1" "" "2: error conflicts with main in longlong"
+  expect "a reason longer than GitHub allows" 1 "1" "" "2: error conflicts with main or an earlier one in longlong"
 }
 
 # --- Changes during the check -----------------------------------------------
@@ -482,7 +531,7 @@ changes() {
 hesitation() {
   fresh
   pull 1 Sources/1
-  at merge-1 'refuse "Base branch was modified. Review and try the merge again."'
+  at merge-1 'echo "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)" >&2; exit 1'
   run 1
   expect "GitHub needs a second try" 0 "1" "check ffmpeg 0 1"
   fresh
@@ -523,6 +572,64 @@ hesitation() {
   rm -f "$WORK/offline"
   run 1
   expect "with a network again, a second call goes on" 0 "1" "check ffmpeg 0 1"
+}
+
+# unknown NAME [STATUS] — the last run doesn't know whether #1 was merged.
+unknown() {
+  local problems=""
+  if [[ $got -ne ${2:-1} ]]; then problem "exit $got"; fi
+  if grep -q "#1 not merged" "$WORK/output"; then problem "it says that #1 isn't merged"; fi
+  if ! grep -q "^#1 nobody knows whether it was merged: look at https://github.com/owner/repo/pull/1.*just check on origin/main" "$WORK/output"; then
+    problem "it doesn't say what to look at"
+  fi
+  if ! grep -q "^#2 not merged" "$WORK/output"; then problem "it doesn't say that #2 isn't merged"; fi
+  if [[ "$(paste -sd ';' "$WORK/calls")" != "check ffmpeg 0 1 2" ]]; then problem "it goes on"; fi
+  verdict "$1"
+}
+unanswered() {
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merged-1 'touch "$WORK/offline"; echo "error: EOF" >&2; exit 1'
+  run 1 2
+  unknown "merged, but the network is gone before GitHub says so"
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merged-1 'touch "$WORK/offline"; echo "error: EOF" >&2; exit 1'
+  at sleep-6 'rm "$WORK/offline"'
+  run 1 2
+  expect "merged, and the network comes back" 0 "1 2" "check ffmpeg 0 1 2" "#1 merged as"
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merge-1 'echo "GraphQL: Something went wrong while executing your query. Please try again" >&2; exit 1'
+  run 1 2
+  unknown "GitHub gives no clear answer, and never shows a merge"
+  check "the success is taken back" test "$(last_status 1 | cut -d ' ' -f 1)" = error
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merge-1 'touch "$WORK/offline"; kill -TERM "$(cat "$WORK/pid")"; exit 1'
+  run 1 2
+  unknown "stopped while GitHub merges" 143
+}
+# GitHub hangs once the check runs, and then the script gets SIGTERM twice.
+hanging() {
+  local problems="" i
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at check-1 'touch "$WORK/hangs" "$WORK/checking"; exec /bin/sleep 60'
+  start 1 2
+  for ((i = 0; i < 200; i++)); do if [[ -e "$WORK/checking" ]]; then break; fi; /bin/sleep 0.1; done
+  kill -TERM "$(cat "$WORK/pid")"
+  /bin/sleep 3
+  kill -TERM "$(cat "$WORK/pid")" || problem "it ended too early"
+  for ((i = 0; i < 300; i++)); do if ! kill -0 "$(cat "$WORK/pid")" 2>/dev/null; then break; fi; /bin/sleep 0.1; done
+  if ((i == 300)); then problem "it still runs after 30 seconds"; kill -9 "$(cat "$WORK/pid")"; fi
+  if ! grep -q "^#2 not merged" "$WORK/output"; then problem "a pull request isn't reported"; fi
+  verdict "a second SIGTERM ends it, also while GitHub hangs"
 }
 
 # --- Stopped, killed, called twice ------------------------------------------
@@ -589,7 +696,9 @@ for signal in TERM KILL; do
   done
   wait
 done
-for group in together left_out changes hesitation called_twice; do in_background "$group" "$group"; done
+for group in together before left_out changes hesitation unanswered hanging called_twice; do
+  in_background "$group" "$group"
+done
 wait
 failures=0
 for result in "$work"/*.result; do
