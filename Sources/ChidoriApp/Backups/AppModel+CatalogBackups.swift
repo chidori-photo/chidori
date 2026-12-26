@@ -82,6 +82,13 @@ extension AppModel {
 
     /// Looks for the backups with which the user can replace a catalog that couldn't be opened.
     func findBackups(after error: AppStartupError) async {
+        guard error.offersRestoring else {
+            return
+        }
+        let isDamaged = error == .catalogDamaged
+        backupsWithoutCatalog = makeBackupsWithoutCatalog(isDamaged)
+        catalogBackupStatus = await backupsWithoutCatalog?.status()
+            ?? (isDamaged ? CatalogBackupStatus(folder: nil, isCatalogDamaged: true) : nil)
     }
 
     /// What the window says about backups while the catalog is fine, one text for each place.

@@ -107,7 +107,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// Whether an error of SQLite means that the catalog's file is damaged or no catalog at all.
     /// Others can pass, such as a locked file, a full disk or a missing permission.
     public static func meansDamage(_ error: any Error) -> Bool {
-        false
+        [.SQLITE_CORRUPT, .SQLITE_NOTADB].contains((error as? DatabaseError)?.resultCode)
     }
 
     /// Internal adapter-test hooks. Production callers go through the

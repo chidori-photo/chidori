@@ -185,6 +185,7 @@ public actor CatalogBackups {
         self.clock = clock
         self.reader = reader
         self.partSize = partSize
+        self.isCatalogDamaged = isCatalogDamaged ? true : nil
     }
 
     private var now: Date {
@@ -381,7 +382,11 @@ public actor CatalogBackups {
         do {
             return try library()
         } catch {
-            failure = (.catalogNotCopied, now)
+            let isDamaged = error as? CatalogError == .damaged
+            if isDamaged {
+                noteCheck(isDamaged: true)
+            }
+            failure = (isDamaged ? .catalogDamaged : .catalogNotCopied, now)
             return nil
         }
     }

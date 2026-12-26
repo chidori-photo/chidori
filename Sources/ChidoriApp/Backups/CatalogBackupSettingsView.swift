@@ -7,10 +7,9 @@ struct CatalogBackupSettingsView: View {
 
     var body: some View {
         Section("Catalog Backup") {
-            if let status = model.catalogBackupStatus {
-                if status.isCatalogDamaged {
-                    LibraryMessage(.danger, model.damageNotice(status)) { RestoreBackupButtons(model: model) }
-                }
+            DamagedCatalogMessage(model: model)
+            // It can also be there to find the backups of a catalog that couldn't be opened.
+            if let status = model.catalogBackupStatus, !model.couldNotOpenCatalog {
                 if let folder = status.folder {
                     let text = CatalogBackupText.folder(folder)
                     LabeledContent("Folder") {
@@ -121,12 +120,32 @@ struct CatalogBackupNoticeButtons: View {
     }
 }
 
-/// What helps when the catalog is damaged, in the message and in the Settings window.
-private struct RestoreBackupButtons: View {
+/// Says that the catalog is damaged, if it is, in the Settings window and where the library
+/// would be.
+struct DamagedCatalogMessage: View {
+    let model: AppModel
+
+    var body: some View {
+        if let status = model.catalogBackupStatus, status.isCatalogDamaged {
+            LibraryMessage(.danger, model.damageNotice(status)) { RestoreBackupButtons(model: model) }
+        }
+    }
+}
+
+/// What helps when the catalog is damaged or can't be used.
+struct RestoreBackupButtons: View {
     let model: AppModel
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        if model.offersBackupsInFinder {
+            showBackups
+        }
+        Button("How to Restore") { openURL(CatalogBackupText.restoreSteps) }
+            .accessibilityHint("Opens the steps in the browser.")
+    }
+
+    private var showBackups: some View {
         Button {
             Task {
                 await model.showBackups()
@@ -150,8 +169,6 @@ private struct RestoreBackupButtons: View {
                     .accessibilityLabel("Looking for the backups")
             }
         }
-        Button("How to Restore") { openURL(CatalogBackupText.restoreSteps) }
-            .accessibilityHint("Opens the steps in the browser.")
     }
 }
 
