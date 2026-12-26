@@ -314,6 +314,9 @@ struct FolderLabelMenu: Equatable {
 }
 
 extension LibraryStatusControl {
+    /// Whether it asks something in the window, or is about what is selected there.
+    var needsWindow: Bool { false }
+
     var title: String {
         switch self {
         case .pause: return "Pause Indexing"

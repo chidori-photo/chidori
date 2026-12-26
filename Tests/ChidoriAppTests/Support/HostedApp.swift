@@ -56,6 +56,8 @@ final class HostedApp {
 
     let model: AppModel
     let window: PretendWindow
+    /// The view of the whole window.
+    private let content: NSView
     /// Shows the app again, with Reduce Motion on or off.
     private let show: (_ reducesMotion: Bool) -> Void
 
@@ -88,6 +90,7 @@ final class HostedApp {
         // Passes the title and the toolbar on to the window, which otherwise only
         // SwiftUI's own windows show.
         host.sceneBridgingOptions = .all
+        self.content = host
         window.contentView = host
         await settle()
         await resize(to: size)
@@ -102,6 +105,13 @@ final class HostedApp {
     func closeForGood() {
         close()
         window.contentView = nil
+    }
+
+    /// Opens it again after `closeForGood`, with the same views. A new `HostedApp` for the
+    /// same model does so with new ones.
+    func reopen() async {
+        window.contentView = content
+        await settle()
     }
 
     /// What turning Reduce Motion on or off in System Settings does to the window.
