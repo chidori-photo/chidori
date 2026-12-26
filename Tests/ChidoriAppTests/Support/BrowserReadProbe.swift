@@ -16,6 +16,13 @@ final class ReadGate: @unchecked Sendable {
         gate.blockUntilOpen()
     }
 
+    /// The same, but first lets the reads go on that wait at other gates. A Mac with three
+    /// cores has threads for two that wait, so a third one has to take the place of another.
+    func pass(insteadOf others: [ReadGate]) {
+        others.forEach { $0.gate.openAndLetGo() }
+        pass()
+    }
+
     func release() {
         gate.open()
     }

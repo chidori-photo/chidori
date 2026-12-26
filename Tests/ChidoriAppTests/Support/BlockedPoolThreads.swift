@@ -14,9 +14,9 @@ import Testing
 ///
 /// `@unchecked Sendable` tells the compiler that `lock` protects `blocked`.
 final class BlockedPoolThreads: @unchecked Sendable {
-    /// At least three, because a few tests hold up that many by themselves. GitHub's Mac has
-    /// only three cores, but runs one test at a time.
-    static let shared = BlockedPoolThreads(limit: max(3, ProcessInfo.processInfo.activeProcessorCount - 1))
+    /// Two on GitHub's Mac, which has three cores and runs one test at a time. So no test may
+    /// hold up more by itself (`ReadGate.pass(insteadOf:)`).
+    static let shared = BlockedPoolThreads(limit: ProcessInfo.processInfo.activeProcessorCount - 1)
 
     private let limit: Int
     private let lock = NSLock()
