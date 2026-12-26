@@ -68,7 +68,7 @@ private final class WatchedVolume {
 
 extension WindowTests {
     enum TryWithoutTheVolume: CaseIterable {
-        case indexEverything, openFolder
+        case indexEverything, openFolder, expandFolder
     }
 
     @Test(arguments: [false, true])
@@ -130,6 +130,11 @@ extension WindowTests {
         case .openFolder:
             await model.selectFolder(try #require(model.selectedFolderID))
             #expect(model.rescanError == .volumeUnavailable)
+        case .expandFolder:
+            #expect(await model.listSubfolders(of: try #require(model.selectedFolderID)) == false)
+            #expect(model.folderListingError?.reason == .volumeUnavailable)
+            // The window hears of the volume a moment later.
+            await waitUntil { model.currentSnapshot?.volumeStatus?.availability == .unavailable }
         }
         let said = await volume.said()
         #expect(said.count == 1)
