@@ -46,11 +46,15 @@ extension ThumbnailGridView {
         private var seenChanges = 0
         private var unavailableItemIDs: Set<Int64> = []
         private var accessibilityLabel = ""
+        /// Whether the app scrolls or lays out the grid, which isn't the user's scrolling. That can
+        /// happen inside each other: in a wider window a message has fewer lines, and while `cover`
+        /// lays the grid out for that, `keepPhotosInView` scrolls it for the new width. So what
+        /// runs inside puts back the value that it found.
         private var isApplyingScrollRestore = false
         /// The noted place that the model wants shown, and the last one that this view showed.
         private var scrollRestore: BrowserScrollRestore?
         private var lastScrollRestoreToken: Int?
-        /// How wide the photos' area was when the last scroll anchor was noted or
+        /// How wide the rows were (`rowWidth`) when the last scroll anchor was noted or
         /// applied. With another width, the photos are in other rows.
         private var anchoredWidth: CGFloat = 0
         /// Where the noted photo was found last.
@@ -323,6 +327,14 @@ extension ThumbnailGridView {
             scrollRestore.map { $0.token != lastScrollRestoreToken } ?? false
         }
 
+        /// How wide the rows of the grid are, or the view of the filmstrip. A permanent scroll bar
+        /// that comes or goes changes the width of the view but not of the rows, which always
+        /// leave room for one. So the photos stay in their rows and needn't go anywhere.
+        private var rowWidth: CGFloat {
+            let width = scrollView?.contentView.bounds.width ?? 0
+            return (collectionView?.collectionViewLayout as? ThumbnailGridLayout)?.rowWidth(in: width) ?? width
+        }
+
         /// Remembers which photo is at the top, unless the width just changed. Then
         /// `keepPhotosInView` still needs the photo from before.
         ///
@@ -333,7 +345,7 @@ extension ThumbnailGridView {
             guard !hasPendingScrollRestore, !itemIDs.isEmpty, let scrollView else {
                 return
             }
-            let width = scrollView.contentView.bounds.width
+            let width = rowWidth
             var before = barsAtPlace
             if let limits = gridLimits,
                isScrolled || barsAtOtherPlace != nil || !limits.wasAllowed(at: scrollView.contentView.bounds.minY) {
@@ -364,26 +376,27 @@ extension ThumbnailGridView {
             guard layout == .grid, !hasPendingScrollRestore, let scrollView, let collectionView else {
                 return
             }
-            let width = scrollView.contentView.bounds.width
+            let width = rowWidth
             guard width > 0, width != anchoredWidth else {
                 return
             }
             let isFirstWidth = anchoredWidth == 0
-            // Set first, because scrolling can show or hide a scroll bar. That
-            // changes the width once more and comes back here.
+            // Set first, because scrolling can change the width of the view and come back here.
             anchoredWidth = width
             // The first width of a new view moves nothing.
             guard !isFirstWidth else {
                 return
             }
             // What AppKit scrolls on the way isn't the user's doing.
+            let wasApplying = isApplyingScrollRestore
             isApplyingScrollRestore = true
             // Its layout goes by its own width, which AppKit changes only later.
-            collectionView.setFrameSize(NSSize(width: width, height: collectionView.frame.height))
+            collectionView.setFrameSize(
+                NSSize(width: scrollView.contentView.bounds.width, height: collectionView.frame.height))
             collectionView.collectionViewLayout?.invalidateLayout()
             let change = PlaceChange(isAnotherSize: true)
             go(to: PlaceAfterChange.place(after: change, from: placeBefore(change), to: placeNow))
-            isApplyingScrollRestore = false
+            isApplyingScrollRestore = wasApplying
         }
 
         // MARK: - Where the photos are after a change
@@ -488,8 +501,9 @@ extension ThumbnailGridView {
             _ collectionView: NSCollectionView, _ scrollView: NSScrollView
         ) {
             // What AppKit scrolls on the way isn't the user's doing.
+            let wasApplying = isApplyingScrollRestore
             isApplyingScrollRestore = true
-            defer { isApplyingScrollRestore = false }
+            defer { isApplyingScrollRestore = wasApplying }
             collectionView.layoutSubtreeIfNeeded()
             guard let cell = collectionView.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else {
                 return
@@ -711,7 +725,7 @@ extension ThumbnailGridView {
                 guard scroll(to: inPlace(restore.anchor), ofItem: index, in: collectionView, scrollView) else {
                     return
                 }
-                anchoredWidth = scrollView.contentView.bounds.width
+                anchoredWidth = rowWidth
             }
             lastScrollRestoreToken = restore.token
             consumeRestoreInModel(token: restore.token)
@@ -746,11 +760,12 @@ extension ThumbnailGridView {
                 insets: scrollView.contentInsets,
                 gridLimits: gridLimits
             )
+            let wasApplying = isApplyingScrollRestore
             isApplyingScrollRestore = true
             Self.growToContent(collectionView, in: clip)
             clip.scroll(to: origin)
             scrollView.reflectScrolledClipView(clip)
-            isApplyingScrollRestore = false
+            isApplyingScrollRestore = wasApplying
             // The clip view can clamp against a document view whose frame has
             // not caught up with the collection layout yet. A restore only consumes
             // its token once the scroll actually landed; otherwise it retries when

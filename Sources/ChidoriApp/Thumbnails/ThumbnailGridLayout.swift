@@ -41,7 +41,7 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
         itemCount = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
         width = nextWidth ?? collectionView.bounds.width
         nextWidth = nil
-        let rowWidth = width - spaceForScrollBar
+        let rowWidth = rowWidth(in: width)
         row = ThumbnailGridMetrics.gridRow(width: rowWidth, requested: requestedSide)
         onRowWidth?(rowWidth)
     }
@@ -94,15 +94,15 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
         return super.invalidationContext(forBoundsChange: newBounds)
     }
 
-    /// What a permanent scroll bar will take once there is one. Without this, the bar
-    /// would make the thumbnails smaller, all of them could then fit without the bar,
-    /// and it would come and go without end.
-    private var spaceForScrollBar: Double {
+    /// How wide the rows are while the grid is this wide: less what a permanent scroll bar
+    /// will take once there is one. Without this, the bar would make the thumbnails smaller,
+    /// all of them could then fit without the bar, and it would come and go without end.
+    func rowWidth(in width: CGFloat) -> CGFloat {
         guard let scrollView = collectionView?.enclosingScrollView,
               scrollView.scrollerStyle == .legacy else {
-            return 0
+            return width
         }
         let bar = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
-        return max(0, bar - (scrollView.bounds.width - width))
+        return max(0, width - max(0, bar - (scrollView.bounds.width - width)))
     }
 }
