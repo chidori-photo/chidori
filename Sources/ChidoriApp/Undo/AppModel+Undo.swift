@@ -12,11 +12,16 @@ extension AppModel {
     @discardableResult
     func afterEarlierChanges(_ change: @escaping @MainActor (AppModel) async -> Void) -> Task<Void, Never> {
         let earlier = newestChange
+        if runningChangeCount == 0 {
+            // Some failures are told at once, without a change that runs.
+            toldFailureCount = failedChangeCount
+        }
         runningChangeCount += 1
         let task = Task {
             await earlier?.value
             await change(self)
             runningChangeCount -= 1
+            toldFailureCount = failedChangeCount
         }
         newestChange = task
         return task
@@ -76,6 +81,7 @@ extension AppModel {
         let (failures, emptyChanges) = (failedChangeCount, emptyChangeCount)
         return afterEarlierChanges {
             if $0.failedChangeCount != failures {
+                $0.quitting?.hasOtherFailure = true
                 $0.report(UndoReport(text: UndoText.nothingDone(direction), isShown: true, isProblem: true))
             } else if $0.emptyChangeCount != emptyChanges {
                 $0.report(UndoReport(text: UndoText.nothingToTakeBack(direction), isShown: true, isProblem: true))

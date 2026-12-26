@@ -28,7 +28,7 @@ Feature: The toolbar below the photos
     @ui
     Scenario: The sort menu is short
       When I open the sort menu in the toolbar
-      Then it has only the four sort orders
+      Then it has only the five sort orders
       But the View menu still has the presets, the shuffle settings and Reshuffle too
 
     @ui
