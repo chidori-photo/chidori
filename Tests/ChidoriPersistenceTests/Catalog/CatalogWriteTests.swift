@@ -146,7 +146,7 @@ import ChidoriServices
             volumeID: root.volumeID,
             parentID: root.id,
             path: try RelativePath(path),
-            indexState: .notIndexed
+            foundBy: .other
         ).id
     }
     let scope = try IndexScope.folders([ids[0]])
@@ -211,7 +211,7 @@ import ChidoriServices
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/2024"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     let path = try RelativePath("Library/2024/photo.jpg")
     let hash = String(repeating: "a", count: 64)

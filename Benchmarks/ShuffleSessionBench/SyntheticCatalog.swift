@@ -37,7 +37,7 @@ struct SyntheticCatalog {
                 try db.execute(
                     sql: """
                         INSERT INTO folders (volume_id, parent_id, display_name, display_path,
-                            canonical_key, index_state) VALUES (1, ?, ?, ?, ?, 'indexed')
+                            canonical_key, index_state, last_checked_at) VALUES (1, ?, ?, ?, ?, 'indexed', 1)
                         """,
                     arguments: [parent, name, paths[id], paths[id]])
             }

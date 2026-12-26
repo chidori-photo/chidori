@@ -43,19 +43,19 @@ private func assertCoverageContract(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/Indexing"),
-        indexState: .indexing
+        foundBy: .indexJob
     )
     _ = try catalog.upsertFolder(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/NotIndexed"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     let indexed = try catalog.upsertFolder(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/Indexed"),
-        indexState: .indexing
+        foundBy: .indexJob
     )
     _ = try catalog.markFolderIndexed(folderID: indexed.id, checkedAt: 1_000)
     _ = try catalog.seedFolder(

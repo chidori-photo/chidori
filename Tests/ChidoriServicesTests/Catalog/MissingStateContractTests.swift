@@ -43,13 +43,13 @@ private func assertMissingStateContract(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/2024"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     let otherFolder = try catalog.upsertFolder(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/Other"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     try catalog.upsertMediaItems([
         try makeMissingDraft(volumeID: root.volumeID, folderID: child.id, path: "Library/2024/a.jpg"),
@@ -324,7 +324,7 @@ private func assertMissingStateContract(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/StaleTarget"),
-        indexState: .indexing
+        foundBy: .indexJob
     )
     _ = try catalog.markFolderIndexed(folderID: staleTarget.id, checkedAt: 1_000)
     let staled = try catalog.markFolderStale(folderID: staleTarget.id)
@@ -333,7 +333,7 @@ private func assertMissingStateContract(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/NotYet"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     #expect(throws: CatalogError.invalidIndexTransition(from: .notIndexed, to: .stale)) {
         _ = try catalog.markFolderStale(folderID: notIndexed.id)

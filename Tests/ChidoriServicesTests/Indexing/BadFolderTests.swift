@@ -105,7 +105,7 @@ struct BadFolderTests {
                     volumeID: catalog.root.volumeID,
                     parentID: catalog.root.id,
                     path: RelativePath("Library/New"),
-                    indexState: .notIndexed
+                    foundBy: .other
                 )
             }
         }
@@ -439,12 +439,7 @@ struct BadFolderTests {
 
     /// Adds a folder to the catalog, as if an earlier job had found it.
     private func addFolder(_ path: String, in parentID: Int64, _ state: IndexState) throws -> Folder {
-        try catalog.database.upsertFolder(
-            volumeID: catalog.root.volumeID,
-            parentID: parentID,
-            path: try RelativePath(path),
-            indexState: state
-        )
+        try catalog.database.seedFolder(parentID: parentID, path: path, indexState: state)
     }
 
     private func folder(_ name: String) throws -> Folder {

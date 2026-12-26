@@ -210,7 +210,7 @@ private struct IndexedLibrary {
 }
 
 @Test func missingFolderNamesItsColorLabelInTheTree() throws {
-    let folder = Folder(
+    let folder = try Folder(
         id: 2,
         volumeID: 1,
         parentID: 1,

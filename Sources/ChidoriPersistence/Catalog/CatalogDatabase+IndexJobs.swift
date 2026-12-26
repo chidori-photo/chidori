@@ -151,7 +151,7 @@ extension CatalogDatabase {
                         volumeID: volumeID,
                         parentID: parent.id,
                         path: item.path,
-                        indexState: .notIndexed
+                        foundBy: .other
                     )
                 }
                 let folders = try Self.fetchFolders(db)
@@ -228,53 +228,25 @@ extension CatalogDatabase {
         ) else {
             throw CatalogError.rootFolderNotFound
         }
-        // Recompute scope coverage from the transaction's folder tree and
-        // reject any plan that does not match it exactly.
-        let folders = try fetchFolders(db)
-        try plan.validate(for: scope, rootID: rootID, folders: folders)
-
-        // `validate` has checked that every selected folder exists.
+        // This refuses a plan that doesn't fit the folders as they are in this transaction.
+        // Afterwards, every folder that the job names exists.
+        let changed = try plan.foldersAfterQueuing(
+            for: scope, rootID: rootID, folders: fetchFolders(db)
+        )
         let job = try insertIndexJob(db, rootID: rootID, scope: scope, isAutomatic: false)
-
-        for change in plan.changes {
-            guard let row = try Row.fetchOne(
-                db,
-                sql: "SELECT index_state FROM folders WHERE id = ? LIMIT 1",
-                arguments: [change.folderID]
-            ) else {
-                throw CatalogError.folderNotFound(change.folderID)
-            }
-            let currentRaw: String = row["index_state"]
-            guard let current = IndexState(rawValue: currentRaw) else {
-                throw CatalogError.invalidStoredData
-            }
-            guard current == change.from else {
-                throw CatalogError.indexStateConflict(
-                    folderID: change.folderID,
-                    expected: change.from,
-                    actual: current
-                )
-            }
-            // A new job tries every folder again, so an earlier failure goes.
-            try db.execute(
-                sql: "UPDATE folders SET index_state = ?, failure = NULL WHERE id = ?",
-                arguments: [change.to.rawValue, change.folderID]
-            )
-        }
-        // The job leaves out missing folders, but they are chosen too.
-        let chosen = try scope.folderIDsWithMissing(rootID: rootID, folders: folders)
-        for folder in folders where chosen.contains(folder.id) && !folder.isChosen {
-            try db.execute(sql: "UPDATE folders SET is_chosen = 1 WHERE id = ?", arguments: [folder.id])
+        for folder in changed {
+            try saveFolderIndexState(db, folder)
         }
         return job
     }
 
     /// Finds out whether any folder may need an automatic job. This runs whenever
-    /// a folder is opened, so it doesn't read all folders.
+    /// a folder is opened, so it doesn't read all folders. An indexed folder that
+    /// was never checked is read as stale (`decodeFolder`).
     static let waitingFoldersSQL = """
         SELECT 1 FROM folders
         WHERE is_chosen = 1 AND is_missing = 0
-          AND index_state IN ('notIndexed', 'stale') AND last_checked_at IS NULL
+          AND index_state IN ('notIndexed', 'stale', 'indexed') AND last_checked_at IS NULL
           AND failure IS NULL
         LIMIT 1
         """
@@ -313,7 +285,7 @@ extension CatalogDatabase {
                 let job = try Self.insertIndexJob(db, rootID: rootID, scope: scope, isAutomatic: true)
                 let queued = try job.folderIDsToResume(in: folders)
                 for var folder in folders where queued.contains(folder.id) {
-                    try folder.transitionIndexState(to: .indexing)
+                    try folder.startIndexing()
                     try Self.saveFolderIndexState(db, folder)
                 }
                 return job
@@ -367,10 +339,10 @@ extension CatalogDatabase {
                 let resumed = try job.folderIDsToResume(in: folders)
                 for folder in folders where resumed.contains(folder.id) {
                     var updated = folder
-                    try updated.transitionIndexState(to: .indexing)
+                    try updated.startIndexing()
                     try Self.saveFolderIndexState(db, updated)
                 }
-                try job.transitionStatus(to: .running)
+                try job.start()
                 try db.execute(
                     sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
                     arguments: [job.status.rawValue, job.id]
@@ -407,7 +379,7 @@ extension CatalogDatabase {
                 }
                 var job = try Self.decodeValidatedIndexJob(db, row: row)
                 try Self.stopIndexingFolders(db, of: job, isAbandoned: false)
-                try job.transitionStatus(to: .interrupted)
+                try job.interrupt()
                 try db.execute(
                     sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
                     arguments: [job.status.rawValue, job.id]
@@ -481,16 +453,7 @@ extension CatalogDatabase {
                     return nil
                 }
                 var job = try Self.decodeValidatedIndexJob(db, row: row)
-                let folders = try Self.fetchFolders(db)
-                let covered = try job.coveredFolderIDs(in: folders)
-                var states: [Int64: IndexState] = [:]
-                for folder in folders {
-                    states[folder.id] = folder.indexState
-                }
-                guard !covered.contains(where: { states[$0] == .indexing }) else {
-                    throw CatalogError.indexScopeIncomplete
-                }
-                try job.transitionStatus(to: .completed)
+                try job.complete(in: Self.fetchFolders(db))
                 try db.execute(
                     sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
                     arguments: [job.status.rawValue, job.id]

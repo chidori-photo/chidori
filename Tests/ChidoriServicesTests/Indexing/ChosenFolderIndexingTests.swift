@@ -37,7 +37,7 @@ private struct Library {
             volumeID: catalog.root.volumeID,
             parentID: catalog.root.id,
             path: try RelativePath(path),
-            indexState: .notIndexed
+            foundBy: .other
         )
     }
 
@@ -118,7 +118,7 @@ struct ChosenFolderIndexingTests {
             volumeID: new.volumeID,
             parentID: new.id,
             path: try RelativePath("Library/A/New/Sub"),
-            indexState: .notIndexed
+            foundBy: .other
         )
         try library.choose(sub.id)
         #expect(try await library.indexer.abandonJob())
@@ -277,7 +277,7 @@ struct ChosenFolderIndexingTests {
             volumeID: new.volumeID,
             parentID: new.id,
             path: try RelativePath("Library/A/New/Sub"),
-            indexState: .notIndexed
+            foundBy: .other
         )
         try library.choose(sub.id)
         _ = try await library.indexer.runNextJob()

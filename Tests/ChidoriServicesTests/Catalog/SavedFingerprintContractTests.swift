@@ -20,7 +20,7 @@ private struct Shelf {
         folders = try ["A", "B"].map {
             try catalog.upsertFolder(
                 volumeID: root.volumeID, parentID: root.id,
-                path: try RelativePath("Library/" + $0), indexState: .indexing
+                path: try RelativePath("Library/" + $0), foundBy: .indexJob
             )
         }
     }

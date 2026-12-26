@@ -462,7 +462,7 @@ extension CatalogIndexer {
                 parentID: folder.id,
                 path: entry.path,
                 otherName: entry.otherName,
-                indexState: .notIndexed
+                foundBy: .other
             )
             rescan.changes.hasFolderChanges = true
             if existing == nil {

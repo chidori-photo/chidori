@@ -23,33 +23,13 @@ extension FakeCatalog {
         guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
             throw CatalogError.rootFolderNotFound
         }
-        let folders = storedFolders.values.sorted { $0.id < $1.id }
-        try plan.validate(for: scope, rootID: root.id, folders: folders)
-
-        var updated = storedFolders
-        for change in plan.changes {
-            guard let current = updated[change.folderID] else {
-                throw CatalogError.folderNotFound(change.folderID)
-            }
-            guard current.indexState == change.from else {
-                throw CatalogError.indexStateConflict(
-                    folderID: change.folderID,
-                    expected: change.from,
-                    actual: current.indexState
-                )
-            }
-            var folder = current
-            try folder.transitionIndexState(to: change.to)
-            updated[change.folderID] = folder
-        }
-
-        for id in try scope.folderIDsWithMissing(rootID: root.id, folders: folders) {
-            updated[id]?.choose()
-        }
+        let changed = try plan.foldersAfterQueuing(for: scope, rootID: root.id, folders: folders())
 
         let job = IndexJob(id: nextJobID, rootID: root.id, scope: scope, status: .queued)
         nextJobID += 1
-        storedFolders = updated
+        for folder in changed {
+            storedFolders[folder.id] = folder
+        }
         jobs[job.id] = job
         return job
     }
@@ -78,7 +58,7 @@ extension FakeCatalog {
                     volumeID: volumeID,
                     parentID: parent.id,
                     path: item.path,
-                    indexState: .notIndexed
+                    foundBy: .other
                 )
             }
             var ids: [Int64] = []
@@ -111,7 +91,7 @@ extension FakeCatalog {
         let job = IndexJob(id: nextJobID, rootID: 1, scope: scope, status: .queued, isAutomatic: true)
         nextJobID += 1
         for id in try job.folderIDsToResume(in: folders()) {
-            try storedFolders[id]?.transitionIndexState(to: .indexing)
+            try storedFolders[id]?.startIndexing()
         }
         jobs[job.id] = job
         return job
@@ -140,10 +120,10 @@ extension FakeCatalog {
         var updatedFolders = storedFolders
         for folder in folders where resumed.contains(folder.id) {
             var changed = folder
-            try changed.transitionIndexState(to: .indexing)
+            try changed.startIndexing()
             updatedFolders[folder.id] = changed
         }
-        try updatedJob.transitionStatus(to: .running)
+        try updatedJob.start()
         storedFolders = updatedFolders
         jobs[job.id] = updatedJob
         return updatedJob
@@ -159,7 +139,7 @@ extension FakeCatalog {
         }
         let updatedFolders = try foldersAfterStopping(job, isAbandoned: false)
         var updatedJob = job
-        try updatedJob.transitionStatus(to: .interrupted)
+        try updatedJob.interrupt()
         storedFolders = updatedFolders
         jobs[job.id] = updatedJob
         return updatedJob
@@ -198,22 +178,12 @@ extension FakeCatalog {
         guard running.count <= 1 else {
             throw CatalogError.invalidStoredData
         }
-        guard let job = running.first else {
+        guard var job = running.first else {
             return nil
         }
-        let folders = storedFolders.values.sorted { $0.id < $1.id }
-        let covered = try job.coveredFolderIDs(in: folders)
-        var states: [Int64: IndexState] = [:]
-        for folder in folders {
-            states[folder.id] = folder.indexState
-        }
-        guard !covered.contains(where: { states[$0] == .indexing }) else {
-            throw CatalogError.indexScopeIncomplete
-        }
-        var updatedJob = job
-        try updatedJob.transitionStatus(to: .completed)
-        jobs[job.id] = updatedJob
-        return updatedJob
+        try job.complete(in: folders())
+        jobs[job.id] = job
+        return job
     }
 
     func markFolderIndexed(folderID: Int64, checkedAt: Int64) throws -> Folder {

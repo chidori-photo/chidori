@@ -136,8 +136,9 @@ extension WindowTests {
     @Test func nothingCanBeChosenWhileTheDetailsAreLoading() throws {
         let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
         let contents = OpenFolderContents(
-            folder: Folder(
-                id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed),
+            folder: try Folder(
+                id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed,
+                lastCheckedAt: 1_000),
             snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: [7]), loadedItems: LoadedMediaItems())
         model.folderContents = contents
         model.selectedFolderID = 1

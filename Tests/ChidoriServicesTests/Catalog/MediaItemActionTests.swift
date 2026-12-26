@@ -223,7 +223,7 @@ private func assertActionResolutionContract(
 private func assertFolderResolutionContract(_ catalog: any CatalogStore & CatalogWriter) async throws {
     let root = try #require(try catalog.folder(id: makeActionFixture(catalog).photo.folderID))
     let folderID = try catalog.upsertFolder(
-        volumeID: root.volumeID, parentID: root.id, path: RelativePath("Library/Trip"), indexState: .notIndexed
+        volumeID: root.volumeID, parentID: root.id, path: RelativePath("Library/Trip"), foundBy: .other
     ).id
     func resolver(
         mountPath: String? = "/Volumes/Test", probe: any MediaItemFileProbing

@@ -252,7 +252,7 @@ private struct TreeLibrary {
 @Test func rootFolderIsIndexedAsFarAsNeeded() throws {
     func list(_ rootState: IndexState, _ insideState: IndexState) throws -> FolderList {
         func folder(_ id: Int64, _ path: String, in parentID: Int64?, _ state: IndexState) throws -> Folder {
-            Folder(
+            try Folder(
                 id: id, volumeID: 1, parentID: parentID, path: try RelativePath(path),
                 indexState: state, lastCheckedAt: state == .indexed ? 1_000 : nil
             )
@@ -532,7 +532,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(model.selectionLabelMenu.isChecked(.red))
 
     // The first failure stops it, so its message isn't replaced.
-    let gone = Folder(id: 999, volumeID: 1, parentID: nil, path: try RelativePath("Gone"), indexState: .notIndexed)
+    let gone = try Folder(id: 999, volumeID: 1, parentID: 1, path: try RelativePath("Gone"), indexState: .notIndexed)
     let known = model.folderList.known([try library.id("Library/B")])
     await model.setFolderLabel(.green, for: FolderLabelMenu(folders: [gone] + known))
     #expect(model.labelError == .folderNotFound)
@@ -566,7 +566,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     let ids = try ["Library/A", "Library/B", "Library/C"].map(library.id)
     await model.selectFolder(ids[1])
     func labels() -> [ChidoriDomain.Label?] { model.folderList.known(ids).map(\.colorLabel) }
-    let gone = Folder(id: 999, volumeID: 1, parentID: nil, path: try RelativePath("Gone"), indexState: .notIndexed)
+    let gone = try Folder(id: 999, volumeID: 1, parentID: 1, path: try RelativePath("Gone"), indexState: .notIndexed)
     var folders = model.folderList.known(ids)
     folders.insert(gone, at: 2)
     let before = model.folderList.buildCount

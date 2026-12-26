@@ -107,7 +107,7 @@ extension CatalogDatabase {
     private static let isPresent = "is_missing = 0"
     /// Repeats the condition of `idx_folders_chosen`, so SQLite reads only that
     /// index.
-    private static let isChosenAndPresent = "is_chosen = 1 AND is_missing = 0"
+    static let isChosenAndPresent = "is_chosen = 1 AND is_missing = 0"
 
     private func countFolders(where condition: String) throws -> [IndexState: Int] {
         do {
@@ -119,31 +119,33 @@ extension CatalogDatabase {
         }
     }
 
-    /// `condition` becomes part of the SQL, so it must be fixed text.
+    /// Reads only the index if `condition` is that of `idx_folders_chosen`. It becomes part of the
+    /// SQL, so it must be fixed text.
+    static func countFoldersSQL(where condition: String) -> String {
+        // `COUNT` of a column leaves out the rows where that is NULL.
+        """
+        SELECT index_state, COUNT(*) AS folder_count, COUNT(last_checked_at) AS checked_count
+        FROM folders
+        WHERE \(condition)
+        GROUP BY index_state
+        """
+    }
+
     private static func countFolders(
         _ db: Database, where condition: String
     ) throws -> [IndexState: Int] {
-        let rows = try Row.fetchAll(
-            db,
-            sql: """
-                SELECT index_state, COUNT(*) AS folder_count
-                FROM folders
-                WHERE \(condition)
-                GROUP BY index_state
-                """
-        )
         var counts: [IndexState: Int] = [:]
-        for row in rows {
-            let stateValue: DatabaseValue = row["index_state"]
-            let countValue: DatabaseValue = row["folder_count"]
-            guard let rawState = String.fromDatabaseValue(stateValue),
-                  let state = IndexState(rawValue: rawState),
-                  let count = Int.fromDatabaseValue(countValue),
-                  count >= 0,
-                  counts[state] == nil else {
+        for row in try Row.fetchAll(db, sql: countFoldersSQL(where: condition)) {
+            guard let state = IndexState(rawValue: row["index_state"]) else {
                 throw CatalogError.invalidStoredData
             }
-            counts[state] = count
+            let count: Int = row["folder_count"]
+            let checkedCount: Int = row["checked_count"]
+            // `decodeFolder` reads those that were never checked as stale.
+            let uncheckedCount = state == .indexed ? count - checkedCount : 0
+            for (state, count) in [(state, count - uncheckedCount), (.stale, uncheckedCount)] where count > 0 {
+                counts[state, default: 0] += count
+            }
         }
         return counts
     }
@@ -308,16 +310,11 @@ extension CatalogDatabase {
             throw CatalogError.invalidStoredData
         }
         // Stored columns must already be canonical and self-consistent; never
-        // silently repair malformed data read from the catalog. The schema fixes
-        // the root folder to id 1 with no parent.
-        guard id > 0,
-              volumeID > 0,
-              path.displayPath == displayPath,
+        // silently repair malformed data read from the catalog.
+        guard path.displayPath == displayPath,
               path.canonicalKey == canonicalKey,
               displayName == path.lastComponent,
-              (parentID == nil) == (id == 1),
-              parentID.map({ $0 > 0 && $0 != id }) ?? true,
-              let indexState = IndexState(rawValue: stateRaw) else {
+              var indexState = IndexState(rawValue: stateRaw) else {
             throw CatalogError.invalidStoredData
         }
         let colorLabel: Label?
@@ -338,20 +335,31 @@ extension CatalogDatabase {
         } else {
             failure = nil
         }
-        return Folder(
-            id: id,
-            volumeID: volumeID,
-            parentID: parentID,
-            path: path,
-            indexState: indexState,
-            colorLabel: colorLabel,
-            lastCheckedAt: lastCheckedAt,
-            failure: failure,
-            isMissing: isMissing,
-            otherName: otherName,
-            isChosen: isChosen,
-            subfoldersKnown: subfoldersKnown
-        )
+        // No `CHECK` refuses an indexed folder that was never checked, but nobody knows whether
+        // the catalog has everything in it. As a stale one it is indexed again, and the library
+        // stays readable.
+        if indexState == .indexed, lastCheckedAt == nil, failure == nil, !isMissing {
+            indexState = .stale
+        }
+        do {
+            return try Folder(
+                id: id,
+                volumeID: volumeID,
+                parentID: parentID,
+                path: path,
+                indexState: indexState,
+                colorLabel: colorLabel,
+                lastCheckedAt: lastCheckedAt,
+                failure: failure,
+                isMissing: isMissing,
+                otherName: otherName,
+                isChosen: isChosen,
+                subfoldersKnown: subfoldersKnown
+            )
+        } catch {
+            // Facts that contradict each other.
+            throw CatalogError.invalidStoredData
+        }
     }
 
     /// Marks a folder completely indexed at `checkedAt`.
@@ -485,7 +493,7 @@ extension CatalogDatabase {
     /// Marks a folder stale through the legal state table (for example after
     /// a failed rescan or detected external change).
     public func markFolderStale(folderID: Int64) throws -> Folder {
-        try changeFolder(folderID: folderID) { try $0.transitionIndexState(to: .stale) }
+        try changeFolder(folderID: folderID) { try $0.markStale() }
     }
 
     /// Loads one folder, applies a change that the domain validates, and saves
@@ -568,19 +576,17 @@ extension CatalogDatabase {
 
     /// Registers a discovered child folder idempotently.
     ///
-    /// If `(volume, canonical path)` already exists, it keeps its state, so
-    /// indexing never resets a folder. If it was missing, it no longer is. An
-    /// index job passes `.indexing`, and then also indexes a folder that came
-    /// back or is `notIndexed`, unless it failed. Otherwise this inserts a new
-    /// child with `indexState`, which is chosen if its parent is. Parent
-    /// existence, same-volume membership, direct child path shape and that the
-    /// parent isn't missing are validated before anything is saved.
+    /// If `(volume, canonical path)` already exists, `Folder.markFound` decides
+    /// whether its state changes. Otherwise this inserts a new child, which is
+    /// chosen if its parent is. Parent existence, same-volume membership, direct
+    /// child path shape and that the parent isn't missing are validated before
+    /// anything is saved.
     public func upsertFolder(
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
         otherName: String?,
-        indexState: IndexState
+        foundBy finder: FolderFinder
     ) throws -> Folder {
         do {
             return try dbQueue.write { db in
@@ -590,7 +596,7 @@ extension CatalogDatabase {
                     parentID: parentID,
                     path: path,
                     otherName: otherName,
-                    indexState: indexState
+                    foundBy: finder
                 )
             }
         } catch let error as CatalogError {
@@ -641,7 +647,7 @@ extension CatalogDatabase {
                         parentID: folderID,
                         path: subfolder.path,
                         otherName: subfolder.otherName,
-                        indexState: .notIndexed
+                        foundBy: .other
                     )
                 }
                 return FolderWithSubfolders(
@@ -663,7 +669,7 @@ extension CatalogDatabase {
         parentID: Int64?,
         path: RelativePath,
         otherName: String? = nil,
-        indexState: IndexState
+        foundBy finder: FolderFinder
     ) throws -> Folder {
         if let row = try Row.fetchOne(
             db,
@@ -687,13 +693,7 @@ extension CatalogDatabase {
                 try saveFolderNames(db, existing, isRespelled: isRespelled)
             }
             let known = existing
-            existing.markFound()
-            let isIndexedNow = indexState == .indexing
-                && (known.isMissing || existing.indexState == .notIndexed)
-                && existing.failure == nil
-            if isIndexedNow {
-                try existing.transitionIndexState(to: .indexing)
-            }
+            try existing.markFound(by: finder)
             if existing != known {
                 try saveFolderIndexState(db, existing)
             }
@@ -715,16 +715,16 @@ extension CatalogDatabase {
                 path.displayPath,
                 path.canonicalKey,
                 otherName,
-                indexState.rawValue,
+                finder.stateOfNewFolder.rawValue,
                 parent.isChosen,
             ]
         )
-        return Folder(
+        return try Folder(
             id: db.lastInsertedRowID,
             volumeID: volumeID,
             parentID: parentID,
             path: path,
-            indexState: indexState,
+            indexState: finder.stateOfNewFolder,
             otherName: otherName,
             isChosen: parent.isChosen
         )

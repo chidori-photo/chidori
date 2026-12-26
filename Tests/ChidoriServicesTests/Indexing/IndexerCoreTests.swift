@@ -128,13 +128,13 @@ import ChidoriServices
         volumeID: catalog.root.volumeID,
         parentID: catalog.root.id,
         path: try RelativePath("Library/Selected"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     let sibling = try catalog.database.upsertFolder(
         volumeID: catalog.root.volumeID,
         parentID: catalog.root.id,
         path: try RelativePath("Library/Sibling"),
-        indexState: .notIndexed
+        foundBy: .other
     )
     let fileSystem = TestFileSystem()
     let decoder = TestDecoder()

@@ -3,12 +3,13 @@ import Testing
 import ChidoriDomain
 
 private func folder(_ state: IndexState, isMissing: Bool = false, subfoldersKnown: Bool = false) throws -> Folder {
-    Folder(
+    try Folder(
         id: 2,
         volumeID: 1,
         parentID: 1,
         path: try RelativePath("Library/Trip"),
         indexState: state,
+        lastCheckedAt: state == .indexed ? 5 : nil,
         isMissing: isMissing,
         subfoldersKnown: subfoldersKnown
     )
