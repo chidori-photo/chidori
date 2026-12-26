@@ -63,13 +63,21 @@ expect rejected "nonzero exit without a failing test" 1 <<'LOG'
 error: could not run the tests
 LOG
 
-# The fake `swift build` fails when BUILD_FAILS is set; the fake `swift test`
-# reports one failed test.
+# The fake `swift build` fails when BUILD_FAILS is set. The fake `swift test` writes the
+# IDs of the tests that the filters choose to $WORK/ran, one for each file with tests,
+# in the form that the real one has, and reports one failed test.
 mkdir "$work/bin"
 cat > "$work/bin/swift" <<'SWIFT'
 #!/usr/bin/env bash
 if [[ $1 == build ]]; then [[ -z "${BUILD_FAILS:-}" ]]; exit; fi
 printf '%s\n' "$*" > "$WORK/arguments"
+filters=()
+while (($# > 0)); do
+  if [[ $1 == --filter ]]; then filters+=(-e "$2"); shift; fi
+  shift
+done
+grep -rl '@Test' Tests | sort | sed -E 's#^Tests/([^/]+)/(.*/)?([^/]+)$#\1.Suite/works()/\3:3:6#' |
+  grep -E "${filters[@]:-.}" > "$WORK/ran"
 # As a test may do, in a repository of its own.
 git init --quiet "$WORK/own"
 git -C "$WORK/own" config user.name own
@@ -86,15 +94,38 @@ cd "$work/repo"
 git config user.name test
 git config user.email test@example.invalid
 git config commit.gpgsign false
-git commit --quiet --allow-empty -m "feat: base"
+# with_tests FILE... — writes test files, each different from all before.
+with_tests() {
+  local file
+  for file in "$@"; do
+    mkdir -p "$(dirname "$file")"
+    printf '@Suite struct Suite {\n  // %s\n  @Test func works() {}\n}\n' "$((++written))" > "$file"
+  done
+}
+written=0
+with_tests Tests/{App,Core}Tests/Undo/UndoTests.swift Tests/AppTests/{ManyUndo,Undo+Labels,Old,Moved}Tests.swift
+echo "struct Window {}" > Tests/AppTests/Window.swift
+git add .
+git commit --quiet -m "feat: base"
 
 # expect_branch STATUS MESSAGE NAME [SUBJECT...] — runs the script on a branch
-# with one empty commit per subject and checks its exit status and output.
+# with one commit per subject, each with a new test, and checks its exit status and
+# output.
 expect_branch() {
-  local want=$1 message=$2 name=$3 subject output got=0
+  local want=$1 message=$2 name=$3 subject
   shift 3
   git checkout --quiet -B topic main
-  for subject in "$@"; do git commit --quiet --allow-empty -m "$subject"; done
+  for subject in "$@"; do
+    with_tests Tests/AppTests/NewTests.swift
+    git add .
+    git commit --quiet -m "$subject"
+  done
+  expect_check "$want" "$message" "$name"
+}
+# expect_check STATUS MESSAGE NAME — runs the script on the current branch.
+expect_check() {
+  local want=$1 message=$2 name=$3 output got=0
+  rm -f "$work/ran"
   output=$(bash "$script" main 2>&1) || got=$?
   if [[ $got == "$want" && $output == *"$message"* ]]; then
     echo "ok: $name"
@@ -105,7 +136,7 @@ expect_branch() {
 }
 
 expect_branch 0 "Red confirmed" "failing test: commit first" "test: specify it" "feat: do it"
-if grep -Eq -- "^test .*--experimental-maximum-parallelization-width 4$" "$work/arguments"; then
+if grep -Eq -- "^test .*--experimental-maximum-parallelization-width 4 " "$work/arguments"; then
   echo "ok: only a few tests run at once"
 else
   echo "FAILED: only a few tests run at once; swift got: $(cat "$work/arguments")"
@@ -115,10 +146,46 @@ expect_branch 1 "First commit must be a test: commit" "implementation first" "fe
 expect_branch 1 "No commits on this branch" "empty branch"
 BUILD_FAILS=1 expect_branch 1 "does not compile" "compile error" "test: specify it"
 
+git checkout --quiet -B topic main
+with_tests Tests/AppTests/Undo/UndoTests.swift Tests/AppTests/Undo+LabelsTests.swift
+echo "struct Window { let width = 1 }" > Tests/AppTests/Window.swift
+git rm --quiet Tests/AppTests/OldTests.swift
+git mv Tests/AppTests/MovedTests.swift Tests/AppTests/PlacedTests.swift
+git add .
+git commit --quiet -m "test: specify it"
+with_tests Tests/AppTests/ManyUndoTests.swift
+git commit --quiet --all -m "feat: do it"
+expect_check 0 "Red confirmed" "several test files"
+if diff - "$work/ran" <<'IDS'; then
+AppTests.Suite/works()/PlacedTests.swift:3:6
+AppTests.Suite/works()/Undo+LabelsTests.swift:3:6
+AppTests.Suite/works()/UndoTests.swift:3:6
+IDS
+  echo "ok: only the tests in the first commit's files run"
+else
+  echo "FAILED: only the tests in the first commit's files run"
+  failures=$((failures + 1))
+fi
+
+# Tests in a later commit don't make up for it.
+git checkout --quiet -B topic main
+echo "struct Window { let width = 1 }" > Tests/AppTests/Window.swift
+git rm --quiet Tests/AppTests/OldTests.swift
+git commit --quiet --all -m "test: prepare it"
+with_tests Tests/AppTests/ManyUndoTests.swift
+git commit --quiet --all -m "test: specify it"
+expect_check 1 "changes no file with tests" "only test support"
+if [[ -e "$work/ran" ]]; then
+  echo "FAILED: without a test file nothing runs"
+  failures=$((failures + 1))
+fi
+
 # Git sets GIT_DIR and more for what it calls. Each time in a new repository, so that
 # damage from the first doesn't hide that of the second.
 git checkout --quiet -B topic main
-git commit --quiet --allow-empty -m "test: specify it"
+with_tests Tests/AppTests/NewTests.swift
+git add .
+git commit --quiet -m "test: specify it"
 echo code > code
 git add code
 git commit --quiet -m "feat: do it"
