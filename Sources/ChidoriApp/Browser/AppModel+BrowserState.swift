@@ -86,6 +86,10 @@ extension AppModel {
 
     /// Clears a one-shot scroll restore token after a grid applied it.
     func consumeScrollRestore(token: Int, for layout: ThumbnailGridViewLayout) {
+        // The grid of the closed window can still be there for a while. The next one needs it.
+        guard !isWindowClosed else {
+            return
+        }
         switch layout {
         case .grid:
             if gridScrollRestore?.token == token {

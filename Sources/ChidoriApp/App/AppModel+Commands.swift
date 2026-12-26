@@ -190,6 +190,11 @@ extension AppModel {
         guard let result = await backUpCatalogNow() else {
             return
         }
+        guard !isWindowClosed else {
+            // It would only say it once it is back.
+            sayAboutBackups(result)
+            return
+        }
         // The window says a new message above the photos itself (`AppShellView`), and that
         // has the reason for a failure too, though not always in the same words.
         // It leaves out what it said before.
@@ -314,6 +319,14 @@ struct FolderLabelMenu: Equatable {
 }
 
 extension LibraryStatusControl {
+    /// Whether it asks something in the window, or is about what is selected there.
+    var needsWindow: Bool {
+        switch self {
+        case .pause, .resume, .stopRescan, .stopReading, .checkVolume, .retryFailed, .start(.checkForChanges): false
+        case .abandon, .start: true
+        }
+    }
+
     var title: String {
         switch self {
         case .pause: return "Pause Indexing"

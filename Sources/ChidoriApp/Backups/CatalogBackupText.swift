@@ -78,6 +78,15 @@ enum CatalogBackupText {
         [folderNotice(status, now: now), iCloudNotice(status.iCloud, now: now)].compactMap(\.self)
     }
 
+    /// The part of `problems` that this text gives the reason for. If a backup is overdue, the
+    /// rest of the words differ.
+    static func problems(_ status: CatalogBackupStatus, saidIn text: String) -> [String] {
+        [
+            (status.failure.map { advice(for: $0, status) }, folderNotice(status, now: nil)),
+            (iCloudProblem(status.iCloud), iCloudNotice(status.iCloud, now: nil)),
+        ].compactMap { reason, notice in reason.map(text.contains) == true ? notice : nil }
+    }
+
     /// Why the newest backup failed in either place, or nil if it didn't.
     static func failures(_ status: CatalogBackupStatus) -> String? {
         status.isCatalogDamaged
