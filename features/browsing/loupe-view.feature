@@ -18,6 +18,17 @@ Feature: Loupe view
         | choose Loupe in the View menu  |
 
     @ui
+    Scenario Outline: The View menu says what I see
+      Given I see <what>
+      When I open the View menu
+      Then <item> has a check mark, and <the other> has none
+
+      Examples:
+        | what          | item  | the other |
+        | the grid      | Grid  | Loupe     |
+        | a large photo | Loupe | Grid      |
+
+    @ui
     Scenario: Opening it without a selection
       Given nothing is selected and I scrolled into a folder
       When I open Loupe view

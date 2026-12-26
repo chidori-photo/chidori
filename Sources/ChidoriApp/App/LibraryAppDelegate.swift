@@ -10,6 +10,9 @@ public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
     /// the test process.
     var reply: @MainActor (Bool) -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: $0) }
 
+    /// The menu bar. A variable, because a test process has none.
+    var menuBar: @MainActor () -> NSMenu? = { NSApplication.shared.mainMenu }
+
     /// Brings the window to the front, or opens it again if it was closed. `Chidori` sets it,
     /// because only SwiftUI can do that.
     public var showWindow: @MainActor () -> Void = {}

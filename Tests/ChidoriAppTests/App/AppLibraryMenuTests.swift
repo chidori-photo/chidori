@@ -632,6 +632,27 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(titles.first == "Grid", "nothing comes before it, not even a line")
 }
 
+/// features/browsing/loupe-view.feature: The View menu says what I see.
+@MainActor
+@Test func theViewMenuChecksGridOrLoupe() async throws {
+    let model = PreviewFixtures.makeModel()
+    // The same menu all the time, as in the menu bar.
+    let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
+    func checked() -> [String] {
+        menu.update()
+        return menu.items.filter { ["Grid", "Loupe"].contains($0.title) && $0.state == .on }.map(\.title)
+    }
+    #expect(checked() == ["Grid"])
+    model.openLoupe()
+    try #require(model.loupe != nil)
+    // SwiftUI looks for changes only after this function has paused.
+    await waitUntilMainThreadIsIdle()
+    #expect(checked() == ["Loupe"])
+    model.closeLoupe()
+    await waitUntilMainThreadIsIdle()
+    #expect(checked() == ["Grid"])
+}
+
 /// The shortcut in a tooltip is a text, so nothing else keeps it true.
 @MainActor
 @Test func tooltipsNameTheShortcutOfTheirMenuItem() {
