@@ -60,6 +60,8 @@ struct OutlineDetail: Equatable, Sendable, ExpressibleByStringLiteral {
 /// the controller preserve expansion and selection across reloads.
 struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
     let id: ID
+    /// The name of the SF Symbol before the title. A node never gets another one.
+    let symbolName: String
     let title: String
     let mark: OutlineMark?
     let detail: OutlineDetail?
@@ -70,6 +72,7 @@ struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
 
     init(
         id: ID,
+        symbolName: String = "folder",
         title: String,
         mark: OutlineMark? = nil,
         detail: OutlineDetail?,
@@ -77,6 +80,7 @@ struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
         children: [OutlineNodeSnapshot<ID>]
     ) {
         self.id = id
+        self.symbolName = symbolName
         self.title = title
         self.mark = mark
         self.detail = detail
@@ -102,6 +106,7 @@ struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
 struct OutlineFlatRow<ID: Hashable & Sendable>: Equatable {
     let id: ID
     let parentID: ID?
+    let symbolName: String
     let title: String
     let mark: OutlineMark?
     let detail: OutlineDetail?
@@ -110,6 +115,7 @@ struct OutlineFlatRow<ID: Hashable & Sendable>: Equatable {
     init(
         id: ID,
         parentID: ID?,
+        symbolName: String = "folder",
         title: String,
         mark: OutlineMark? = nil,
         detail: OutlineDetail?,
@@ -117,6 +123,7 @@ struct OutlineFlatRow<ID: Hashable & Sendable>: Equatable {
     ) {
         self.id = id
         self.parentID = parentID
+        self.symbolName = symbolName
         self.title = title
         self.mark = mark
         self.detail = detail
@@ -172,6 +179,7 @@ extension OutlineNodeSnapshot {
             let children = (childrenByParent[row.id] ?? []).compactMap(build)
             let node = OutlineNodeSnapshot(
                 id: row.id,
+                symbolName: row.symbolName,
                 title: row.title,
                 mark: row.mark,
                 detail: row.detail,

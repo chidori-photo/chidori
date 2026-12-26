@@ -1,6 +1,6 @@
 # 0023: Smart collections
 
-- **Status:** Accepted for the catalog — 2026-12-24. Nothing in the app uses it yet, and what the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
+- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them and delete one, but not open or edit one yet. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
 - **Date:** 2026-12-24
 - **Decides:** which rules a smart collection can have, how they are stored, what keeps collections that use each other sound, and how folders hold them ([#300](https://github.com/chidori-photo/chidori/issues/300), [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path, and [#469](https://github.com/chidori-photo/chidori/issues/469) for folders; domain invariants D15 and D20).
 
