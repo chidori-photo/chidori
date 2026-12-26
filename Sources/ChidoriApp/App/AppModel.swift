@@ -535,10 +535,11 @@ public final class AppModel {
     @ObservationIgnored let pauseBetweenPhotoCounts: @Sendable () async throws -> Void
     /// Waits before `ChangeChecks` looks whether a check is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
-    /// Waits between two connection checks while the NAS is away (`recover`).
+    /// Waits between two connection checks while the NAS is away (`recoverOnce`).
     @ObservationIgnored let pauseBetweenConnectionChecks: @Sendable () async throws -> Void
     /// Makes up for what an outage kept from loading. Nil while there is nothing to make up for.
     @ObservationIgnored var recovery: Task<Void, Never>?
+    @ObservationIgnored var outage = OutageLosses()
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]

@@ -26,6 +26,32 @@ struct StalledReadTests {
         catalog = try makeCatalog()
     }
 
+    // MARK: - Checking again and again whether the NAS is back
+
+    @Test func repeatedConnectionChecksLeaveOneReadBehind() async throws {
+        let stall = StalledReads()
+        defer { stall.open() }
+        connection.setBeforeMountLookup { try? stall.block() }
+        let limit = ManualTimeLimit()
+        let indexer = CatalogIndexer(
+            store: catalog.database, writer: catalog.database, fileSystem: fileSystem, decoder: stall,
+            connection: connection, contentHasher: NoopContentHasher(), clock: FixedClock(value: 5_000),
+            randomSeed: 7,
+            repeatedCheckReader: NASReader(maxReads: 1, maxThreads: 1) { limit.schedule($0) })
+
+        for number in 1...3 {
+            let check = Task { await indexer.isConnected() }
+            try await waitUntil { limit.waitingCount > 0 }
+            limit.pass()
+            #expect(await !check.value, "\(number)")
+        }
+        #expect(stall.blockedCount == 1)
+
+        stall.open()
+        try await waitUntil { stall.allEnded }
+        #expect(await indexer.isConnected())
+    }
+
     // MARK: - Pause
 
     @Test(arguments: BlockedCall.allCases)

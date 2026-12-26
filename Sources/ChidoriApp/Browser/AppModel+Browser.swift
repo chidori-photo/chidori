@@ -37,9 +37,8 @@ extension AppModel {
     /// Remembers whether the volume is there, and lets VoiceOver say it if that is news
     /// or the answer to a check.
     ///
-    /// Every way of noticing that the volume is back comes through here, so what has to
-    /// happen then belongs here: failed thumbnails (#142) and folders that were opened
-    /// during the outage (#113, #635).
+    /// Every way of noticing that the volume is back comes through here. What it kept from
+    /// loading still waits for a connection check (`recoverOnce`).
     private func noteVolume(_ availability: VolumeAvailability?, isAnswer: Bool) {
         guard let availability else {
             return
@@ -48,6 +47,9 @@ extension AppModel {
         let isNews = availability != volumeAvailability
             && !(volumeAvailability == nil && availability == .available)
         volumeAvailability = availability
+        if isNews, availability == .available {
+            noteVolumeIsBack()
+        }
         if isNews || isAnswer {
             volumeNewsSequence += 1
         }

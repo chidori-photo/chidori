@@ -158,6 +158,8 @@ public actor CatalogIndexer {
     /// Shared by index jobs and rescans. Its `maxReads` is also how many files
     /// of a folder an index job reads at once.
     let reader: NASReader
+    /// For `isConnected` alone.
+    let repeatedCheckReader: NASReader
     let batchSize: Int
     /// Chooses files for connection checks.
     var checkFileGenerator: SplitMix64
@@ -207,6 +209,7 @@ public actor CatalogIndexer {
         randomSeed: UInt64,
         batchSize: Int = 200,
         reader: NASReader = NASReader(),
+        repeatedCheckReader: NASReader = NASReader(maxReads: 1, maxThreads: 1),
         forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
     ) {
         self.store = store
@@ -217,6 +220,7 @@ public actor CatalogIndexer {
         self.contentHasher = contentHasher
         self.clock = clock
         self.reader = reader
+        self.repeatedCheckReader = repeatedCheckReader
         self.batchSize = max(1, batchSize)
         self.checkFileGenerator = SplitMix64(seed: randomSeed)
         self.forgetPictures = forgetPictures
