@@ -26,6 +26,13 @@ final class OutlineMark: Equatable, Sendable {
     }
 }
 
+/// A number at the end of a node's row, before its mark.
+struct OutlineCount: Equatable, Sendable {
+    let number: Int
+    /// What VoiceOver and the tooltip say, which also names what is counted.
+    let spokenText: String
+}
+
 /// A short text at the end of a node's row, with an optional dot before it.
 ///
 /// `ExpressibleByStringLiteral` lets callers write a plain text in quotes instead.
