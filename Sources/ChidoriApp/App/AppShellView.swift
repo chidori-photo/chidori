@@ -182,6 +182,9 @@ enum LibrarySummaryText {
     /// Measures what the user chose to index, not the whole library, because it
     /// is indexed in groups of folders (decision 0015).
     static func coverageText(_ coverage: IndexCoverage) -> String {
+        if coverage.left == .nothing, !coverage.hasActiveJob {
+            return "Your whole library is indexed (\(foldersText(coverage.indexedFolderCount)))"
+        }
         let chosen = coverage.chosenFolderCount
         if coverage.isComplete {
             return "Everything you chose is indexed (\(foldersText(chosen)))"
@@ -278,7 +281,17 @@ enum LibrarySummaryText {
     }
 
     static func coverageDetails(_ coverage: IndexCoverage) -> String {
-        "Indexed \(coverage.indexedFolderCount) · Indexing or waiting \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
+        // The root folder may not be indexed because there is nothing directly in it. That
+        // must not look as if something was left.
+        let isDone = coverage.left == .nothing
+        func text(_ name: String, _ count: Int) -> String { "\(name) \(isDone ? 0 : count)" }
+        return [
+            "Indexed \(coverage.indexedFolderCount)",
+            text("Indexing or waiting", coverage.indexingFolderCount),
+            text("Stale", coverage.staleFolderCount),
+            text("Not indexed", coverage.notIndexedFolderCount),
+            text("Remaining", coverage.remainingFolderCount),
+        ].joined(separator: " · ")
     }
 
     /// A resumed job counts only what an earlier run left.
@@ -295,22 +308,27 @@ enum LibrarySummaryText {
             return "Indexing is done."
         }
         let folders = foldersText(indexed.folderCount)
-        let media = indexed.photoAndVideoCount == 0
-            ? "without photos or videos"
-            : "with \(mediaText(indexed.photoAndVideoCount))"
-        if indexed.isWholeLibrary {
-            return "Your whole library is indexed: \(folders) \(media)."
+        let hasMedia = indexed.photoAndVideoCount > 0
+        let media = mediaText(indexed.photoAndVideoCount)
+        let contents = hasMedia ? "\(folders) with \(media)" : "\(folders) without photos or videos"
+        if indexed.left == .nothing {
+            return "Your whole library is indexed: \(contents)."
         }
+        // Then the names say how many folders there are.
+        let hasOnlyNamed = !indexed.hasSubfolders && indexed.folderCount == indexed.names.count
         let names = namesText(indexed)
         let text = if indexed.folderCount == 0 {
             "Indexing is done, but \(names) couldn't be read."
         } else {
             "\(names) \(indexed.names.count == 1 && !indexed.hasSubfolders ? "is" : "are") indexed"
                 + (indexed.hasUnreadable ? " as far as they could be read" : "")
-                // Three folders without subfolders would be counted twice.
-                + (names == folders ? ", \(media)." : ": \(folders) \(media).")
+                + (!hasOnlyNamed ? ": \(contents)." : hasMedia ? ": \(media)." : ", without photos or videos.")
         }
-        return indexed.leavesOthers ? "\(text) Other folders aren't indexed yet." : text
+        return switch indexed.left {
+        case .folders: "\(text) Other folders aren't indexed yet."
+        case .onlyDirectlyInRoot(let name): "\(text) Only the photos directly in “\(name)” aren't indexed yet."
+        case .nothing, .onlyProblems: text
+        }
     }
 
     /// Two names at most, because the message has to stay short.

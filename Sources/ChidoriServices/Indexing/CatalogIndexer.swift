@@ -518,8 +518,10 @@ public actor CatalogIndexer {
                 processedFolderCount: processedFolders,
                 indexedMediaCount: mediaCount,
                 // The job is done, even if this can't be read. Then the message says only that.
-                indexed: try? IndexedFolders(of: completed, in: store.folders()) {
-                    try store.photoAndVideoCount(inFolders: $0)
+                indexed: try? store.indexCoverage().map { coverage in
+                    try IndexedFolders(of: completed, in: store.folders(), left: coverage.left) {
+                        try store.photoAndVideoCount(inFolders: $0)
+                    }
                 }
             )
         } catch {

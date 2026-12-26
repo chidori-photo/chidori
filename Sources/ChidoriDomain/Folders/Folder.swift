@@ -198,6 +198,18 @@ public struct Folder: Hashable, Sendable {
         isChosen && lastCheckedAt == nil
     }
 
+    /// Whether indexing never got to the end of the folder.
+    public var wasNeverFinished: Bool {
+        indexState != .indexed && lastCheckedAt == nil
+    }
+
+    /// Whether the folder isn't indexed and the user can change that by choosing it. That
+    /// doesn't help if it couldn't be read, and one that waits for a job is chosen already.
+    /// One that may have changed is checked without being chosen again.
+    public var isLeftToChoose: Bool {
+        !isRoot && !isMissing && failure == nil && wasNeverFinished && indexState != .indexing
+    }
+
     /// Records that the folder's subfolders were listed.
     /// - Throws: `CatalogError.invalidFolder` for a missing folder.
     public mutating func markSubfoldersKnown() throws {

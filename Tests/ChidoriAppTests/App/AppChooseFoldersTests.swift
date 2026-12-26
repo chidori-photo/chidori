@@ -167,6 +167,7 @@ private final class HeldLocationResolver: FolderLocationResolver, Sendable {
     #expect(position("/Volumes/Other/Library/Trip") == .outside)
 }
 
+/// Without folders that couldn't be read, all that aren't indexed can be chosen.
 private func coverage(indexed: Int, stale: Int = 0, notIndexed: Int = 0) throws -> IndexCoverage {
     try IndexCoverage(
         rootID: 1,
@@ -174,7 +175,8 @@ private func coverage(indexed: Int, stale: Int = 0, notIndexed: Int = 0) throws 
         indexingFolderCount: 0,
         staleFolderCount: stale,
         notIndexedFolderCount: notIndexed,
-        activeJob: nil
+        activeJob: nil,
+        left: notIndexed > 0 ? .folders : stale > 0 ? .onlyProblems : .nothing
     )
 }
 

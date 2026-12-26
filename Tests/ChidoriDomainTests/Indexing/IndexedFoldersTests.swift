@@ -13,12 +13,14 @@ private func folder(
 }
 
 /// Each folder has as many photos as its ID says.
-private func indexed(_ scope: IndexScope, _ folders: [Folder], isAutomatic: Bool = false) throws -> IndexedFolders {
-    let job = IndexJob(id: 1, rootID: 1, scope: scope, status: .completed, isAutomatic: isAutomatic)
-    return try IndexedFolders(of: job, in: folders) { Int($0.reduce(0, +)) }
+private func indexed(
+    _ scope: IndexScope, _ folders: [Folder], left: LeftToIndex = .folders
+) throws -> IndexedFolders {
+    let job = IndexJob(id: 1, rootID: 1, scope: scope, status: .completed)
+    return try IndexedFolders(of: job, in: folders, left: left) { Int($0.reduce(0, +)) }
 }
 
-@Test func anIndexedFolderIsNamedWithItsSubfoldersAndWhatIsLeft() throws {
+@Test func anIndexedFolderIsNamedWithItsSubfolders() throws {
     let folders = [
         try folder(1, "Library", in: nil, .notIndexed),
         try folder(2, "Library/Travel", in: 1, .indexed),
@@ -27,9 +29,9 @@ private func indexed(_ scope: IndexScope, _ folders: [Folder], isAutomatic: Bool
         try folder(5, "Library/Work", in: 1, .indexed),
     ]
     #expect(try indexed(.folders([2]), folders) == IndexedFolders(
-        names: ["Travel"], hasSubfolders: true, leavesOthers: true, folderCount: 2, photoAndVideoCount: 5))
+        names: ["Travel"], hasSubfolders: true, left: .folders, folderCount: 2, photoAndVideoCount: 5))
     #expect(try indexed(.folders([5]), folders) == IndexedFolders(
-        names: ["Work"], leavesOthers: true, folderCount: 1, photoAndVideoCount: 5))
+        names: ["Work"], left: .folders, folderCount: 1, photoAndVideoCount: 5))
 }
 
 @Test func foldersInsideOthersAreNotNamedAndTheRestIsInTheOrderOfTheTree() throws {
@@ -46,16 +48,15 @@ private func indexed(_ scope: IndexScope, _ folders: [Folder], isAutomatic: Bool
 }
 
 /// Whichever folders the last job was about.
-@Test func onceNothingIsLeftItIsTheWholeLibrary() throws {
+@Test func onceNothingIsLeftTheNumbersAreForTheWholeLibrary() throws {
     let folders = [
         try folder(1, "Library", in: nil, .indexed),
         try folder(2, "Library/Travel", in: 1, .indexed),
         try folder(3, "Library/Gone", in: 1, .notIndexed, isMissing: true),
     ]
     for scope in [IndexScope.everything, try .folders([2])] {
-        let result = try indexed(scope, folders)
-        #expect(result.isWholeLibrary)
-        #expect(!result.leavesOthers)
+        let result = try indexed(scope, folders, left: .nothing)
+        #expect(result.left == .nothing)
         #expect(result.folderCount == 2)
         #expect(result.photoAndVideoCount == 3)
     }
@@ -70,28 +71,10 @@ private func indexed(_ scope: IndexScope, _ folders: [Folder], isAutomatic: Bool
     ]
     let travel = try indexed(.folders([2]), folders)
     #expect(travel.hasUnreadable)
-    #expect(!travel.isWholeLibrary)
     #expect(travel.folderCount == 1)
     #expect(travel.photoAndVideoCount == 2)
-    // Choosing Locked again wouldn't help.
-    let work = try indexed(.folders([4]), folders)
-    #expect(!work.hasUnreadable)
-    #expect(!work.isWholeLibrary)
-    #expect(!work.leavesOthers)
+    #expect(try !indexed(.folders([4]), folders).hasUnreadable)
     #expect(try indexed(.folders([3]), folders).folderCount == 0)
-}
-
-/// A folder that is stale because of a change was indexed, but one that indexing never
-/// finished wasn't.
-@Test func onlyFoldersThatWereNeverFinishedAreLeft() throws {
-    var changed = try folder(3, "Library/Work", in: 1, .indexed)
-    try changed.transitionIndexState(to: .stale)
-    let root = try folder(1, "Library", in: nil, .indexed)
-    let travel = try folder(2, "Library/Travel", in: 1, .indexed)
-    let result = try indexed(.folders([2]), [root, travel, changed])
-    #expect(!result.leavesOthers)
-    #expect(!result.isWholeLibrary)
-    #expect(try indexed(.folders([2]), [root, travel, folder(3, "Library/Work", in: 1, .stale)]).leavesOthers)
 }
 
 /// The volume had it when the job was queued.

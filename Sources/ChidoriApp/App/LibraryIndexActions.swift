@@ -37,7 +37,7 @@ struct LibraryIndexActions: Equatable {
         let check: LibraryIndexAction? = coverage.canCheckForChanges ? .checkForChanges : nil
         // Actions that ask first are those for the whole library.
         let suggested = selection.flatMap { $0.indexesWhatIsLeft && !$0.needsConfirmation ? $0 : nil }
-        let primary = suggested ?? (coverage.hasFoldersToChoose ? nil : check) ?? .chooseFolders
+        let primary = suggested ?? (coverage.left == .folders ? nil : check) ?? .chooseFolders
         let hasRemaining = coverage.notIndexedFolderCount + coverage.staleFolderCount > 0
         let everything: [LibraryIndexAction] = switch (coverage.indexedFolderCount > 0, hasRemaining) {
         case (false, _): [.indexEverything]

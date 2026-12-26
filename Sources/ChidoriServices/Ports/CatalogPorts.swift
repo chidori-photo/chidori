@@ -126,17 +126,20 @@ public extension CatalogStore {
     /// Default for lightweight fakes and test stores. The real catalog reads all
     /// of it in one transaction.
     func indexCoverage() throws -> IndexCoverage? {
-        guard let root = try rootFolder() else {
+        let folders = try folders()
+        guard let root = folders.first(where: \.isRoot) else {
             return nil
         }
         return try IndexCoverage(
-            rootID: root.id,
+            root: root,
             folderCounts: folderIndexStateCounts(),
             activeJob: activeIndexJob(),
             failedFolders: failedFolders(),
             nameConflicts: nameConflicts(),
             hasMissingFolders: hasMissingFolders(),
-            chosenFolderCounts: chosenFolderIndexStateCounts()
+            chosenFolderCounts: chosenFolderIndexStateCounts(),
+            hasFoldersToChoose: folders.contains(where: \.isLeftToChoose),
+            rootHasItems: mediaItems(inFolder: root.id).contains { !$0.isMissing }
         )
     }
 

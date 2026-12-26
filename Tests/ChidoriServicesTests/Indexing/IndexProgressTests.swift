@@ -105,7 +105,7 @@ struct IndexProgressTests {
         let report = try #require(try await indexer.runNextJob())
         #expect(report.processedFolderCount == 1)
         #expect(report.indexed == IndexedFolders(
-            names: ["Travel"], hasSubfolders: true, leavesOthers: true, folderCount: 2, photoAndVideoCount: 3))
+            names: ["Travel"], hasSubfolders: true, left: .folders, folderCount: 2, photoAndVideoCount: 3))
     }
 
     /// Storing a read file happens a moment after its read ended.

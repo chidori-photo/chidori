@@ -159,7 +159,8 @@ private struct MismatchedJobStore: CatalogStore {
     }
 
     func folders() throws -> [Folder] {
-        []
+        [Folder(
+            id: rootID, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .notIndexed)]
     }
 
     func folderIndexStateCounts() throws -> [IndexState: Int] {

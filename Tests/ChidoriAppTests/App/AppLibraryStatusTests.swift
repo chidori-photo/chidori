@@ -25,7 +25,8 @@ private func coverage(
             IndexJob(id: 1, rootID: 1, scope: .everything, status: $0, isAutomatic: isAutomatic)
         },
         failedFolders: failedFolders,
-        chosenFolderCounts: [.indexed: indexed, .notIndexed: notIndexed]
+        chosenFolderCounts: [.indexed: indexed, .notIndexed: notIndexed],
+        left: notIndexed > failedFolders.count ? .folders : notIndexed > 0 ? .onlyProblems : .nothing
     )
 }
 
@@ -141,7 +142,7 @@ func automaticJobDoesNotKeepMeFromStartingMyOwn(job: IndexJobStatus) throws {
 
 private func report(
     _ folders: Int, _ media: Int, of names: [String] = ["Travel"], hasSubfolders: Bool = false,
-    hasUnreadable: Bool = false, isWholeLibrary: Bool = false, leavesOthers: Bool = false
+    hasUnreadable: Bool = false, left: LeftToIndex = .onlyProblems
 ) -> IndexingReport {
     IndexingReport(
         jobID: 1,
@@ -150,7 +151,7 @@ private func report(
         indexedMediaCount: 90,
         indexed: IndexedFolders(
             names: names, hasSubfolders: hasSubfolders, hasUnreadable: hasUnreadable,
-            isWholeLibrary: isWholeLibrary, leavesOthers: leavesOthers,
+            left: left,
             folderCount: folders, photoAndVideoCount: media)
     )
 }
@@ -167,8 +168,8 @@ private func report(
         )
     }
     #expect(announcement(true) == "Indexing started")
-    #expect(announcement(false, finished: report(2, 5, leavesOthers: true))
-        == LibrarySummaryText.finishedText(report(2, 5, leavesOthers: true)))
+    #expect(announcement(false, finished: report(2, 5, left: .folders))
+        == LibrarySummaryText.finishedText(report(2, 5, left: .folders)))
     #expect(announcement(false, job: .interrupted) == "Indexing paused")
     #expect(announcement(false, job: .queued) == "Indexing queued")
     #expect(announcement(false, hasError: true, job: .interrupted) == nil)
@@ -178,7 +179,7 @@ private func report(
 @Test func finishedTextNamesWhatIsIndexedAndWhatIsLeft() {
     func text(_ report: IndexingReport) -> String { LibrarySummaryText.finishedText(report) }
     let (folders, media) = (9_000.formatted(), 400_000.formatted())
-    #expect(text(report(9_000, 400_000, hasSubfolders: true, leavesOthers: true))
+    #expect(text(report(9_000, 400_000, hasSubfolders: true, left: .folders))
         == "“Travel” and its subfolders are indexed: \(folders) folders with \(media) photos and videos. "
             + "Other folders aren't indexed yet.")
     // What was just named isn't counted again.
@@ -192,7 +193,7 @@ private func report(
     #expect(text(report(3, 2, of: ["A", "B", "C"])) == "3 folders are indexed: 2 photos and videos.")
     #expect(text(report(7, 2, of: ["A", "B", "C"], hasSubfolders: true))
         == "3 folders and their subfolders are indexed: 7 folders with 2 photos and videos.")
-    #expect(text(report(9_000, 400_000, of: ["Library"], hasSubfolders: true, isWholeLibrary: true))
+    #expect(text(report(9_000, 400_000, of: ["Library"], hasSubfolders: true, left: .nothing))
         == "Your whole library is indexed: \(folders) folders with \(media) photos and videos.")
 }
 
@@ -202,7 +203,7 @@ private func report(
         == "“Travel” and its subfolders are indexed as far as they could be read: 2 folders with 5 photos and videos.")
     #expect(text(report(1, 5, of: ["Family", "Travel"], hasUnreadable: true))
         == "“Family” and “Travel” are indexed as far as they could be read: 1 folder with 5 photos and videos.")
-    #expect(text(report(0, 0, hasUnreadable: true, leavesOthers: true))
+    #expect(text(report(0, 0, hasUnreadable: true, left: .folders))
         == "Indexing is done, but “Travel” couldn't be read. Other folders aren't indexed yet.")
     // The catalog couldn't be read again.
     #expect(text(IndexingReport(jobID: 1, processedFolderCount: 1, indexedMediaCount: 1)) == "Indexing is done.")
@@ -212,7 +213,7 @@ private func report(
 @Test func theMessageLetsMeChooseMoreFoldersOnlyIfSomeAreLeft() throws {
     let model = PreviewFixtures.makeModel()
     for isLeft in [true, false] {
-        model.finishedIndexing = report(1, 1, isWholeLibrary: !isLeft, leavesOthers: isLeft)
+        model.finishedIndexing = report(1, 1, left: isLeft ? .folders : .nothing)
         let window = try messageWindow(model)
         defer { window.close() }
         #expect(window.spokenNames(.button)
