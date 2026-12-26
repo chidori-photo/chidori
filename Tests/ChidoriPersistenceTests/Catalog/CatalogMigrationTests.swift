@@ -690,3 +690,20 @@ private final class CrashCopies: TransactionObserver {
         try expectUpgrade(of: copy, keeping: before)
     }
 }
+
+/// The window says so while chidori opens.
+@Test func onlyACatalogOfAnOlderVersionIsUpgraded() throws {
+    let old = try OldCatalog(catalogNumber: CatalogDatabase.catalogNumber - 1, content: "")
+    defer { old.remove() }
+    /// Whether the upgrade was still to be done each time it was announced.
+    func announced(whenOpening path: String) throws -> [Bool] {
+        var isToBeDone: [Bool] = []
+        _ = try CatalogDatabase(path: path) {
+            isToBeDone.append((try? old.read(CatalogDatabase.migrator.hasCompletedMigrations)) == false)
+        }
+        return isToBeDone
+    }
+    #expect(try announced(whenOpening: old.path) == [true])
+    #expect(try announced(whenOpening: old.path) == [], "it is up to date now")
+    #expect(try announced(whenOpening: old.directory.appendingPathComponent("new.sqlite").path) == [])
+}

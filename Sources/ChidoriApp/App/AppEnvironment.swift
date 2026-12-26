@@ -176,7 +176,8 @@ struct AppEnvironment: Sendable {
         mediaItemActionPerformer: any MediaItemActionPerforming = SystemMediaItemActionPerformer(),
         backsUpCatalog: Bool = false,
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
         let directory = databaseURL.deletingLastPathComponent()
         do {
@@ -190,7 +191,7 @@ struct AppEnvironment: Sendable {
 
         let database: CatalogDatabase
         do {
-            database = try CatalogDatabase(path: databaseURL.path, clock: clock)
+            database = try CatalogDatabase(path: databaseURL.path, clock: clock, willUpgrade: willUpgradeCatalog)
         } catch CatalogError.unknownMigrations {
             throw AppStartupError.catalogHasUnknownChanges
         } catch {
@@ -338,7 +339,8 @@ struct AppEnvironment: Sendable {
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
         shuffleSettingsStore: ShuffleSettingsStore,
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
-        fileManager: FileManager
+        fileManager: FileManager,
+        willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
         try open(
             databaseURL: AppCatalogLocation.defaultDatabaseURL(build: build, fileManager: fileManager),
@@ -350,7 +352,8 @@ struct AppEnvironment: Sendable {
             shuffleSettingsStore: shuffleSettingsStore,
             backsUpCatalog: build.backsUpCatalog,
             catalogBackupSettings: catalogBackupSettings,
-            fileManager: fileManager
+            fileManager: fileManager,
+            willUpgradeCatalog: willUpgradeCatalog
         )
     }
 }
