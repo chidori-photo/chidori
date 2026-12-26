@@ -170,6 +170,9 @@ final class KeywordListState {
     private(set) var rows: [KeywordListRow] = []
     /// Nil while it isn't known what the photos have, or if there are none.
     var marks: KeywordMarks?
+    /// How many photos and videos have each keyword or one inside it, by its ID. Before the
+    /// first count, and after one that failed, there are none.
+    var photoCounts: [Int64: Int] = [:]
     /// The keyword that Return and the arrow keys are about.
     var highlighted: Int64?
     /// Only keywords with this in their name are shown, with those they are in.

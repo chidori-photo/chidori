@@ -40,4 +40,9 @@ extension CatalogDatabase: PhotoCountCatalog {
              WHERE folder_id = folders.id AND is_missing = 0 AND kind <> 'unsupported') AS item_count
         FROM folders ORDER BY id
         """
+
+    public func photoCountsOfKeywords() async throws -> [Int64: Int] { [:] }
+
+    static let uncountedItemsSQL = "SELECT 1"
+    static let keywordsByItemSQL = "SELECT 1"
 }

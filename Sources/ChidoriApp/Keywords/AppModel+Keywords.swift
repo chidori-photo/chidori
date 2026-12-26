@@ -85,6 +85,9 @@ enum KeywordText {
         count == 1 ? "1 photo or video" : "\(count.formatted()) photos and videos"
     }
 
+    /// For the name and the number in a row of the Keyword List, which can cut off the name.
+    static func tooltip(for row: KeywordListRow, count: Int?) -> String { row.path }
+
     /// - Parameter others: How many of them are unsupported files, which aren't photos or videos.
     static func photos(_ count: Int, others: Int) -> String { others == 0 ? photos(count) : files(count) }
 

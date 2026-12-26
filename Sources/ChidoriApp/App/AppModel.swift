@@ -479,6 +479,8 @@ public final class AppModel {
     @ObservationIgnored var photoCountTask: Task<Void, Never>?
     /// Whether something may have changed since the newest count began.
     @ObservationIgnored var needsPhotoCount = false
+    /// Counts for the Keyword List.
+    @ObservationIgnored let keywordCounting = PacedCount()
     /// What library loads were asked to refresh and haven't shown yet. If a newer
     /// load replaces one, it takes this over, so that no change is lost.
     @ObservationIgnored var pendingRefresh: BrowserRefresh = []
