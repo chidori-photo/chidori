@@ -310,6 +310,10 @@ public final class AppModel {
     }
     /// The filter of the open folder and its bar.
     let filtering = FilterState()
+    /// The smart collections in the sidebar.
+    let collections = CollectionListState()
+    /// Whether the sidebar shows more of them than the heading.
+    var expandsCollections = true
     /// Whether Loupe view enlarges photos that are smaller than the view. It does unless
     /// the user turns that off, as Fit does in Lightroom Classic and Apple Photos.
     var enlargesSmallPhotos: Bool {

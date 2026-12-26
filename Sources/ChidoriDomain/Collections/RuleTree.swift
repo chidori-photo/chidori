@@ -116,3 +116,12 @@ public struct RuleTree: Hashable, Sendable {
         })
     }
 }
+
+public extension RuleTree {
+    /// Rules that find what a filter shows of a population.
+    ///
+    /// Not done yet: the filter is left out.
+    init(_ filter: MediaFilter, in population: Population) throws {
+        try self.init(.folder(population.folderID, includesSubfolders: population.includesSubfolders))
+    }
+}

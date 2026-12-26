@@ -1,4 +1,5 @@
-// Covers which photos are found in features/collections/smart-collections.feature.
+// Covers which photos are found in features/collections/smart-collections.feature, and that a
+// saved filter finds the same in features/collections/collections-in-the-sidebar.feature.
 import Foundation
 import GRDB
 import Testing
@@ -7,6 +8,7 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & KeywordCatalog & SmartCollectionCatalog
+    & FilterCatalog
 
 /// Items are named by letters, so that a test can say which of them it expects:
 ///
@@ -519,4 +521,28 @@ private struct TwinLibraries {
     }
     // Otherwise it would compare hardly anything.
     #expect(some > 500 && loops > 50 && gone > 50 && inUse > 30, "\(some), \(loops), \(gone), \(inUse)")
+}
+
+@Test(arguments: CatalogKind.allCases, [false, true])
+func aSavedFilterFindsWhatTheFilterShows(kind: CatalogKind, includesSubfolders: Bool) async throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let ids = try ["Italy", "Rome", "Family"].map { try #require(library.keywords[$0]) }
+    let population = Population(folderID: library.trip, includesSubfolders: includesSubfolders)
+    // Red alone would also find the photo in the folder above.
+    let cases: [(MediaFilter, String)] = [
+        (MediaFilter(keywordIDs: [ids[0]]), includesSubfolders ? "abcf" : "abc"),
+        (MediaFilter(keywordIDs: [ids[1], ids[2]]), "c"),
+        (MediaFilter(labels: [.red]), "c"),
+        (MediaFilter(labels: [.red, .blue]), "cv"),
+        (MediaFilter(labels: [nil, .blue]), includesSubfolders ? "abfguv" : "abuv"),
+        (MediaFilter(keywordIDs: [ids[0]], labels: [nil]), includesSubfolders ? "abf" : "ab"),
+    ]
+    for (number, (filter, expected)) in cases.enumerated() {
+        let saved = try SmartCollections(catalog: catalog, writer: catalog)
+            .save(RuleTree(filter, in: population), as: CollectionName("Filter \(number)"))
+        #expect(try await library.items(saved) == expected, "\(filter)")
+        #expect(try await catalog.itemIDs(matching: filter, in: population)
+            == Set(catalog.itemIDs(inSmartCollection: saved.id)), "\(filter)")
+    }
 }
