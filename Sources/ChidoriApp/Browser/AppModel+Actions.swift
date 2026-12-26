@@ -50,15 +50,7 @@ extension AppModel {
         _ action: MediaItemBrowserAction,
         for item: MediaItem
     ) -> Bool {
-        guard !isPerformingMediaItemAction, !isLeavingFolder, !item.isMissing else {
-            return false
-        }
-        switch action {
-        case .revealInFinder:
-            return true
-        case .openVideoExternally:
-            return item.kind == .video
-        }
+        whyMediaActionIsOff == nil && action.applies(to: item)
     }
 
     /// - Parameter forItemID: The media item to use instead of the active one.
@@ -84,10 +76,26 @@ extension AppModel {
         return folder
     }
 
+    static let goToFolderTitle = "Go to Folder"
+
+    /// The folder of a photo in view, unless it is the open one.
+    func folderToGoTo(for item: MediaItem) -> Folder? {
+        item.folderID == folderContents?.folder.id ? nil : folderList.known([item.folderID]).first
+    }
+
+    /// Opens the folder of a photo and shows it there. Like any folder that opens, it has no
+    /// filter that could hide the photo.
+    func goToFolder(of item: MediaItem) async {
+        guard !isLeavingFolder, let folder = folderToGoTo(for: item) else {
+            return
+        }
+        await selectFolder(folder.id, activating: item.id)
+    }
+
     static let folderIsOpening = "A folder is still opening."
 
-    /// Why no folder can be revealed for the moment, or nil if one can.
-    var whyRevealingIsOff: String? {
+    /// Why nothing can be shown in Finder or opened for the moment, or nil if it can.
+    var whyMediaActionIsOff: String? {
         if isPerformingMediaItemAction {
             return "chidori is still busy with another file or folder."
         }
@@ -95,7 +103,7 @@ extension AppModel {
     }
 
     func canRevealFolder(_ folderIDs: [Int64]) -> Bool {
-        whyRevealingIsOff == nil && folderToReveal(among: folderIDs) != nil
+        whyMediaActionIsOff == nil && folderToReveal(among: folderIDs) != nil
     }
 
     /// Shows a folder of the tree in Finder.
@@ -179,5 +187,16 @@ extension AppModel {
 
     func dismissMediaActionError() {
         mediaActionError = nil
+    }
+}
+
+extension MediaItemBrowserAction {
+    /// Whether the action makes sense for this item at all. It can still be off for a moment
+    /// (`AppModel.whyMediaActionIsOff`).
+    func applies(to item: MediaItem) -> Bool {
+        switch self {
+        case .revealInFinder: !item.isMissing
+        case .openVideoExternally: !item.isMissing && item.kind == .video
+        }
     }
 }

@@ -132,14 +132,19 @@ public final class AppModel {
         didSet {
             // Without `oldValue`, which would copy up to a million IDs for each change.
             selectionRevision += 1
-            readUnseenSelectedItems()
+            if !keepsSelectedItems {
+                readUnseenSelectedItems()
+            }
             endKeywordQuestionsForOtherPhotos()
             updateShownRecentKeywords()
             updateKeywordMarks()
         }
     }
-    /// Reads the labels of the selected photos for the context menu opened last. Tests wait
-    /// for it.
+    /// Set while only another one of the selected items becomes active. Going through all of
+    /// them for that would hold up each right-click.
+    @ObservationIgnored var keepsSelectedItems = false
+    /// Reads the labels of the selected photos for the context menu opened last
+    /// (`PhotosInMenu`). Tests wait for it.
     @ObservationIgnored var menuLabelRead: Task<Void, Never>?
     /// Goes up whenever `selection` may have changed. Comparing this number takes no time,
     /// however many items are selected.

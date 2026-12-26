@@ -52,6 +52,29 @@ final class LoadedMediaItems {
         entries.keys(among: ids)
     }
 
+    /// What a menu says about many items, found out in one pass through them.
+    struct Summary {
+        /// The different labels of those that are loaded, where nil stands for no label.
+        var labels: Set<Label?> = []
+        /// How many of those can't get keywords.
+        var countWithoutKeywords = 0
+        /// Whether all of them are loaded.
+        var isComplete = true
+    }
+
+    func summary(of ids: Set<Int64>) -> Summary {
+        var summary = Summary()
+        for id in ids {
+            guard let item = entries[id]?.item else {
+                summary.isComplete = false
+                continue
+            }
+            summary.labels.insert(item.colorLabel)
+            summary.countWithoutKeywords += item.canGetKeywords ? 0 : 1
+        }
+        return summary
+    }
+
     /// Whether the item has to be read from the catalog: it isn't loaded, or was
     /// loaded before the last refresh and may have changed since.
     func needsReading(_ id: Int64) -> Bool {

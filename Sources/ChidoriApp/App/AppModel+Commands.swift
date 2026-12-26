@@ -235,7 +235,7 @@ extension AppModel {
         }
         if let folder = folderToReveal(among: folderIDs) {
             items.append(OutlineMenuItem(
-                title: "Reveal in Finder", isEnabled: whyRevealingIsOff == nil, help: whyRevealingIsOff
+                title: "Reveal in Finder", isEnabled: whyMediaActionIsOff == nil, help: whyMediaActionIsOff
             ) { [weak self] in
                 Task { await self?.revealFolder(folder.id) }
             })

@@ -367,7 +367,7 @@ struct KeywordMenuItems: View {
     let model: AppModel
 
     var body: some View {
-        Button("Add Keywords…") {
+        Button(KeywordText.addTitle(for: 1)) {
             SelectionMenuItems.unlessElsewhere(than: model.panels?.window) { model.goToKeywordField() }
         }
         .keyboardShortcut("k", modifiers: .command)

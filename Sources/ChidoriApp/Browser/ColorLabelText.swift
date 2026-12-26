@@ -21,6 +21,11 @@ enum ColorLabelText {
     /// Everything a label menu offers, starting with no label.
     static let choices: [ChidoriDomain.Label?] = [nil] + ChidoriDomain.Label.allCases
 
+    /// The title of the menu that labels photos. A single one goes without saying.
+    static func menuTitle(for photoCount: Int) -> String {
+        photoCount > 1 ? "Color Label for \(photoCount.formatted()) Photos" : "Color Label"
+    }
+
     static func labelText(for label: ChidoriDomain.Label?) -> String {
         guard let label else {
             return "No label"

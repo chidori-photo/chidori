@@ -356,8 +356,9 @@ public extension CatalogStore {
             .map(\.id)
     }
 
-    /// Not there yet: this answer is wrong.
-    func colorLabels(ofItems itemIDs: Set<Int64>) throws -> Set<Label?> { [] }
+    func colorLabels(ofItems itemIDs: Set<Int64>) throws -> Set<Label?> {
+        Set(try mediaItems(ids: Array(itemIDs)).map(\.colorLabel))
+    }
 
     func mediaItems(ids: [Int64]) throws -> [MediaItem] {
         let wanted = Set(ids.filter { $0 > 0 })

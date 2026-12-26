@@ -74,6 +74,12 @@ enum KeywordText {
     /// Why the user can't add any. The same words wherever that is off.
     static let cantGetKeywords = "Files that chidori can't show can't get keywords."
     static let fieldName = "Add Keywords"
+
+    /// The title of the menu item that goes to the field. A single photo goes without saying.
+    static func addTitle(for photoCount: Int) -> String {
+        photoCount > 1 ? "\(fieldName) to \(photoCount.formatted()) Photos…" : "\(fieldName)…"
+    }
+
     static let fieldHelp = "Separate keywords with commas. Italy > Rome puts Rome inside Italy."
     static let listFieldName = "Find Keywords"
     static let listFieldHelp = "The arrow keys go through the keywords. Return adds one or removes it, Option-Return filters by it."

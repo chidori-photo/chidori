@@ -16,6 +16,8 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     weak var coordinator: ThumbnailGridView.Coordinator?
     /// Whether it gets the keyboard as soon as it is in the window.
     var takesKeyboard = false
+    /// Where the key for context menus opens one: at the active photo.
+    private var menuAnchor = NSRect.zero
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -59,6 +61,17 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     }
 
     // MARK: - Keys
+
+    /// The key for context menus. AppKit opens the menu where `selectionAnchorRect` is.
+    override func showContextMenuForSelection(_ sender: Any?) {
+        // Without an active photo, no photo is at this place, so no menu opens.
+        menuAnchor = coordinator?.showActiveCell() ?? .zero
+        super.showContextMenuForSelection(sender)
+    }
+
+    /// AppKit asks every view for it by this name, but only `NSViewContentSelectionInfo` declares
+    /// it. The answer of `NSCollectionView` is about its own selection, which stays empty.
+    @objc var selectionAnchorRect: NSRect { menuAnchor }
 
     override func keyDown(with event: NSEvent) {
         if coordinator?.performPhotoKey(event) != true {

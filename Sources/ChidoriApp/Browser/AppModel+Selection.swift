@@ -24,6 +24,8 @@ extension AppModel {
 
     /// Makes a selected item the active one, or selects only this one.
     func chooseItem(_ itemID: Int64) {
+        keepsSelectedItems = selection.contains(itemID)
+        defer { keepsSelectedItems = false }
         changeSelection { selection, _ in selection.choose(itemID) }
     }
 

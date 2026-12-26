@@ -1,0 +1,53 @@
+import Observation
+import ChidoriDomain
+
+/// The photos that a context menu is about, and what it says about them.
+///
+/// Up to 100,000 can be selected, so this goes through them once, when the menu opens, and not
+/// for each item. It never waits for the catalog: the labels of photos that nobody scrolled
+/// to are read in the background, and the check mark appears once they are known.
+@MainActor
+@Observable
+final class PhotosInMenu {
+    let selection: MediaSelection
+    /// The photo that was clicked, whatever is active by the time of the choice. Nil while its
+    /// details are loading.
+    let clicked: MediaItem?
+    /// How many of them can get keywords, as far as the window knows. 0 if none can.
+    let keywordCount: Int
+    /// The different labels that they have now, where nil stands for no label. Empty while
+    /// that isn't known.
+    private var labels: Set<Label?> = []
+
+    var count: Int { selection.count }
+
+    /// Whether all of them have this label.
+    func isChecked(_ label: Label?) -> Bool { labels == [label] }
+
+    init(_ selection: MediaSelection, clicked: MediaItem?, in model: AppModel) {
+        self.selection = selection
+        self.clicked = clicked
+        // More can get neither a label nor keywords. Choosing one says so.
+        guard selection.count <= AppModel.labelLimit, let loaded = model.folderContents?.loadedItems else {
+            keywordCount = selection.count
+            return
+        }
+        let summary = loaded.summary(of: selection.itemIDs)
+        if model.showsRightPanel, let shown = model.shownKeywords, shown.entries != nil {
+            // The panel has asked the catalog, also about photos that aren't loaded.
+            keywordCount = shown.canAdd ? shown.total : 0
+        } else {
+            keywordCount = selection.count - summary.countWithoutKeywords
+        }
+        if summary.isComplete || summary.labels.count > 1 {
+            labels = summary.labels
+        } else if let store = model.environment?.catalogStore {
+            let itemIDs = selection.itemIDs
+            model.menuLabelRead = Task {
+                let read = Task.detached(priority: .userInitiated) { try store.colorLabels(ofItems: itemIDs) }
+                // Without an answer, no label is checked.
+                labels = (try? await read.value) ?? []
+            }
+        }
+    }
+}
