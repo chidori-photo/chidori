@@ -138,6 +138,12 @@ public struct FolderTreeMarks: Sendable {
         return found
     }
 
+    /// The mark of everything known inside the folder, without the folder itself. Nil if
+    /// nothing is known to be inside.
+    public func markOfSubfolders(of folder: Folder) -> FolderMark? {
+        nil
+    }
+
     /// Whether anything in the folder is indexed.
     public func hasIndexed(in folder: Folder) -> Bool {
         contents(of: folder).contains(.indexed)

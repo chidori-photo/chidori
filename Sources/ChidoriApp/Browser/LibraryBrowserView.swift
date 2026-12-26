@@ -136,7 +136,7 @@ struct FolderContentsView: View {
         } else if contents.snapshot.isEmpty, !contents.filter.isEmpty, !contents.allItems.isEmpty {
             NothingFoundView(model: model)
         } else if contents.snapshot.isEmpty {
-            EmptyFolderText(contents: contents)
+            EmptyFolderText(model: model, contents: contents)
         } else if model.loupe != nil {
             // Between the toolbars, so that nothing covers the photo.
             LoupeView(model: model, contents: contents)
@@ -175,6 +175,7 @@ struct FolderContentsView: View {
 
 /// Stands in place of the photos if there are none.
 struct EmptyFolderText: View {
+    let model: AppModel
     let contents: OpenFolderContents
 
     var body: some View {

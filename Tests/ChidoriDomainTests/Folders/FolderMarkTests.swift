@@ -234,3 +234,28 @@ private struct Tree {
     let indexed = tree.folders.filter { marks.hasIndexed(in: $0) }.map(\.path.displayPath)
     #expect(indexed == ["L", "L/Done", "L/Partly", "L/Partly/Sub", "L/Bad"])
 }
+
+/// The text of a folder without photos needs it (features/browsing/subfolders.feature).
+@Test func theSubfoldersHaveAMarkWithoutTheFolderItself() throws {
+    var tree = Tree()
+    try tree.add("L", .indexed)
+    try tree.add("L/Nothing", .indexed)
+    try tree.add("L/None", .indexed)
+    try tree.add("L/None/New", .notIndexed)
+    try tree.add("L/Some", .indexed)
+    try tree.add("L/Some/New", .notIndexed)
+    try tree.add("L/Some/Done", .indexed)
+    try tree.add("L/Waits", .indexed)
+    try tree.add("L/Waits/New", .indexing)
+    try tree.add("L/Top", .notIndexed)
+    try tree.add("L/Top/Done", .indexed)
+    let marks = FolderTreeMarks(parentFirst: tree.folders)
+    func mark(_ path: String) throws -> FolderMark? {
+        marks.markOfSubfolders(of: try #require(tree.folders.first { $0.path.displayPath == path }))
+    }
+    #expect(try mark("L/Nothing") == nil)
+    #expect(try mark("L/None") == .notIndexed)
+    #expect(try mark("L/Some") == .partlyIndexed)
+    #expect(try mark("L/Waits") == .waiting(.nothing))
+    #expect(try mark("L/Top") == .indexed)
+}

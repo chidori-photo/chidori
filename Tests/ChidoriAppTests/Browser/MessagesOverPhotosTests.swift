@@ -93,22 +93,6 @@ private extension HostedApp {
         return content.hitTest(content.superview?.convert(point, from: nil) ?? point)
     }
 
-    /// Goes to a button as Tab does with Keyboard Navigation on. That is a setting of the
-    /// whole Mac, so this looks for the button itself.
-    func focusButton(_ name: String) async throws {
-        // SwiftUI has a view for each control that Tab goes to, but only once macOS has looked
-        // for the next one.
-        window.selectNextKeyView(nil)
-        await settle()
-        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
-        for view in all(try #require(window.contentView)) where "\(type(of: view))".contains("KeyViewProxy") {
-            window.makeFirstResponder(view)
-            await settle()
-            if try focusedButtons().keys.contains(name) { return }
-        }
-        try #require(try focusedButtons().keys.contains(name))
-    }
-
     var showsAnyBar: Bool {
         get throws { try barsEnd() < window.contentLayoutRect.maxY }
     }
@@ -1070,7 +1054,7 @@ extension WindowTests {
         BarChange.filterRow.apply(to: model)
         await app.settle()
         let texts = try app.controls(["AXStaticText"]) { $0.value(forKey: "accessibilityValue") as? String ?? "" }
-        let text = try #require(texts.first { $0.key.hasPrefix("No supported media items") })
+        let text = try #require(texts.first { $0.key.hasPrefix("No photos or videos") })
         #expect(try app.window.convertFromScreen(text.value).maxY <= app.barsEnd())
     }
 

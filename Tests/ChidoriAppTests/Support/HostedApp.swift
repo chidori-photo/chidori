@@ -214,6 +214,22 @@ final class HostedApp {
         await settle()
     }
 
+    /// Goes to a button as Tab does with Keyboard Navigation on. That is a setting of the
+    /// whole Mac, so this looks for the button itself.
+    func focusButton(_ name: String) async throws {
+        // SwiftUI has a view for each control that Tab goes to, but only once macOS has looked
+        // for the next one.
+        window.selectNextKeyView(nil)
+        await settle()
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        for view in all(try #require(window.contentView)) where "\(type(of: view))".contains("KeyViewProxy") {
+            window.makeFirstResponder(view)
+            await settle()
+            if try focusedButtons().keys.contains(name) { return }
+        }
+        try #require(try focusedButtons().keys.contains(name))
+    }
+
     // MARK: - Views
 
     func views<V: NSView>(_ type: V.Type, in view: NSView? = nil) -> [V] {

@@ -32,6 +32,9 @@ public protocol CatalogStore: Sendable {
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
     /// Returns how many photos and videos that aren't missing are directly in these folders.
     func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int
+    /// Returns whether there is a photo or video that isn't missing in the folder's
+    /// subfolders, at any depth. It stops at the first one.
+    func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool
     /// Returns item IDs in a folder ordered by canonical path then ID.
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64]
     /// Returns item IDs in a folder ordered by the requested sort order.
@@ -142,6 +145,11 @@ public extension CatalogStore {
         try folderIDs.reduce(0) { count, folderID in
             try count + mediaItems(inFolder: folderID).count { !$0.isMissing && $0.kind != .unsupported }
         }
+    }
+
+    /// Default for lightweight fakes and test stores. The real catalog has an index for it.
+    func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool {
+        false
     }
 
     /// Default for lightweight fakes and test stores; the real catalog stores
