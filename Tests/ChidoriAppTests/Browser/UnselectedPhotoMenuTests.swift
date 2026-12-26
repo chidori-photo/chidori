@@ -89,7 +89,7 @@ extension WindowTests {
         defer { app.close() }
         let selection = app.model.selection
         let menu = try app.menu(of: "clip.mkv", in: place)
-        #expect(menuTitles(menu) == ["Color Label", "Select and Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
+        #expect(menuTitles(menu) == ["Color Label", "Rating", "Select and Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
         #expect(checkedItems(in: "Color Label", of: menu) == ["Purple label"])
         #expect(app.model.selection == selection)
         await app.settle()

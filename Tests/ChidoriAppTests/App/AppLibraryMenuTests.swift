@@ -603,7 +603,10 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(selection.count == 3)
     shortcuts += selection
     let photo = shortcutsInMenu(PhotoMenuItems(model: model))
-    #expect(Set(photo) == Set(MediaItemCommands.shortcuts.values))
+    let ratings = shortcutsInMenu(PhotoRatingMenu(model: model, count: nil, photos: nil, isInMenuBar: true))
+    #expect(ratings.count == 14, "0 to 5 and X, each also with Shift")
+    #expect(Set(photo) == Set(MediaItemCommands.shortcuts.values).union(ratings))
+    shortcuts += ratings
     // Delete has a key only then.
     await model.readKeywordTree()
     _ = model.moveInKeywordList(forward: true)
@@ -668,8 +671,9 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     ]
     menus.forEach { $0.update() }
     let withSubmenu = menus.flatMap(\.items).filter { $0.submenu != nil }
-    #expect(withSubmenu.map(\.title) == ["Color Label", "Sort By", "Filter by Color Label", "Folder Color Label"])
-    for item in withSubmenu {
+    #expect(withSubmenu.map(\.title) == ["Color Label", "Rating", "Sort By", "Filter by Color Label", "Folder Color Label"])
+    // The items for ratings have keys without ⌘, which a menu takes even while they are gray.
+    for item in withSubmenu where item.title != "Rating" {
         #expect(item.isEnabled, "\(item.title) opens")
         let submenu = try #require(item.submenu)
         submenu.update()

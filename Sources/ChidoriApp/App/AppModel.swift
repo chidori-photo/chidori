@@ -248,6 +248,9 @@ public final class AppModel {
     var isUpdatingLabel = false
     /// The label for many photos that the user is asked about.
     var labelToConfirm: LabelToConfirm?
+    var ratingError: RatingActionError?
+    /// The rating for many photos that the user is asked about.
+    var ratingToConfirm: RatingToConfirm?
     /// What `UndoableChanges` can undo and redo now.
     var undoState = UndoHistory.State()
     /// How many changes to the labels and keywords of photos run or wait.

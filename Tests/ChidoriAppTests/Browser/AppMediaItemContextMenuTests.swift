@@ -65,10 +65,10 @@ private func contextMenuItem(
     model.selectedFolderID = 1
 
     let expected = [
-        ["Color Label", "Select and Add Keywords…", "-", "Reveal in Finder"],
-        ["Color Label", "Select and Add Keywords…", "-", "Reveal in Finder", "Open in External Player"],
+        ["Color Label", "Rating", "Select and Add Keywords…", "-", "Reveal in Finder"],
+        ["Color Label", "Rating", "Select and Add Keywords…", "-", "Reveal in Finder", "Open in External Player"],
         ["Color Label", "-", "Reveal in Finder"],
-        ["Color Label", "Select and Add Keywords…"],
+        ["Color Label", "Rating", "Select and Add Keywords…"],
     ]
     for (index, titles) in expected.enumerated() {
         let menu = try #require(coordinator.makeContextMenu(for: IndexPath(item: index, section: 0)))
@@ -97,7 +97,7 @@ private func contextMenuItem(
         folderID: 1, snapshot: contents.snapshot, snapshotRevision: 1, loadedItems: contents.loadedItems,
         selection: MediaSelection(), accessibilityLabel: "Items")
     model.folderContents = contents
-    let titles = ["Color Label", "Select and Add Keywords…", "Reveal in Finder", "Open in External Player"]
+    let titles = ["Color Label", "Rating", "Select and Add Keywords…", "Reveal in Finder", "Open in External Player"]
     for (selected, gray) in [(Int64(2), titles), (1, [])] {
         model.selectedFolderID = selected
         let menu = try #require(coordinator.makeContextMenu(for: IndexPath(item: 0, section: 0)))

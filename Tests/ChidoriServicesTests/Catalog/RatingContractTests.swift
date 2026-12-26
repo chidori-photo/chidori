@@ -212,3 +212,20 @@ func theCatalogFindsRatedPhotosAsAnnotated(kind: CatalogKind, rating: Rating) as
     try test.catalog.markMediaItemsMissing(ids: [1])
     #expect(try test.catalog.missingItemIDsToFollow(inFolders: [test.root.id]) == [1])
 }
+
+/// Scenario: The ratings of many photos are found at once, in features/labeling/rate-with-one-key.feature.
+@Test(arguments: CatalogKind.allCases)
+func theDifferentRatingsOfSeveralItemsAreFound(kind: CatalogKind) async throws {
+    let test = try UndoTest(kind)
+    let store = test.catalog
+    try await test.rate(.rejected, 1)
+    try await test.rate(.stars(.four), 2)
+    #expect(try store.ratings(ofItems: [1, 2]) == [.rejected, .stars(.four)])
+    #expect(try store.ratings(ofItems: [1, 3, 99]) == [.rejected, .unrated])
+    #expect(try store.ratings(ofItems: []).isEmpty)
+    // Only what it has from before counts.
+    try test.save(2, as: .unsupported)
+    try test.save(3, as: .unsupported)
+    #expect(try store.ratings(ofItems: [2, 3]) == [.stars(.four)])
+    #expect(try store.ratings(ofItems: [3]).isEmpty)
+}
