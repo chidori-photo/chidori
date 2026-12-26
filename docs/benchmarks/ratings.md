@@ -36,3 +36,18 @@ In the same catalog, debug build, four runs each:
 | Undo that | 0.17 to 0.18 s |
 
 `just bench-keywords` times both in a release build.
+
+## Rating in the window
+
+Measured on 2026-12-26 with `CHIDORI_LABELS_ONLY=1 just bench-loaded-items` for [#541](https://github.com/chidori-photo/chidori/issues/541): release build, all photos of a folder in a real, temporary catalog on the SSD, of which 512 were loaded. Three runs each, until the catalog and the window have the change. The question before so many photos is answered at once. Meanwhile, another thread read 40 photos at a time, as scrolling does.
+
+| Photos | Change | Median / longest | Main thread busy at once | Longest read meanwhile |
+|---:|---|---:|---:|---:|
+| 10,000 | Color label, to compare | 205 / 210 ms | 12 ms | 0.5 ms |
+| 10,000 | Rating | 77 / 87 ms | 12 ms | 0.4 ms |
+| 10,000 | Filter by rating | 23 / 49 ms | 46 ms | 0.5 ms |
+| 100,000 | Color label, to compare | 2.2 / 2.2 s | 41 ms | 0.6 ms |
+| 100,000 | Rating | 0.87 / 0.92 s | 43 ms | 0.8 ms |
+| 100,000 | Filter by rating | 33 / 63 ms | 45 ms | 0.6 ms |
+
+So one key rates 10,000 photos well within the second that the [roadmap](../ROADMAP.md) asks for, and the filter then finds them.
