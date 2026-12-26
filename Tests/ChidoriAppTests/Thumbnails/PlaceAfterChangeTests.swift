@@ -164,10 +164,10 @@ func atTheStartNewPhotosAreShown(layout: ThumbnailGridViewLayout, change: PlaceC
         PretendView(layout: layout, order: hundred, activeID: activeID)
             .place(after: change, order: new, activeID: now)
     }
-    #expect(place(activeID: nil, now: nil) == .stay)
-    #expect(place(activeID: 80, now: 80) == .stay)
-    #expect(place(activeID: 3, now: nil) == .stay)
-    #expect(place(activeID: 3, now: 80) == .stay)
+    #expect(place(activeID: nil, now: nil) == .start)
+    #expect(place(activeID: 80, now: 80) == .start)
+    #expect(place(activeID: 3, now: nil) == .start)
+    #expect(place(activeID: 3, now: 80) == .start)
     // Only the active photo in view keeps its place.
     #expect(place(activeID: 3, now: 3) == .keep(4, distance: layout == .grid ? 200 : 250))
 }
@@ -293,7 +293,7 @@ func aViewReturnsToItsNotedPhoto(cause: ReturnCause, activeIndex: Int?) {
         let place = view.place(after: change, order: order, activeID: .some(active))
         // There, only the active photo stays. Otherwise the view shows new ones that come first.
         if view.origin == 0, !left.contains(where: { $0.itemID == active }) {
-            #expect(place == .stay, "step \(step)")
+            #expect(place == (order.first == view.order.first ? .stay : .start), "step \(step)")
             continue
         }
         guard !left.isEmpty else {

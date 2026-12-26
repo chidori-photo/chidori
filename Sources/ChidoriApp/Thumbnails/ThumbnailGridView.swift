@@ -33,8 +33,12 @@ struct ThumbnailGridView: NSViewRepresentable {
     let thumbnailSize: Double
     let accessibilityLabel: String
     let scrollRestore: BrowserScrollRestore?
-    /// How much a bar covers at the lower edge.
-    let coveredHeight: Double
+    /// How much the messages and the filter row cover at the upper edge.
+    let coveredAtTop: Double
+    /// How much taller the grid is, because the filmstrip gave way to them.
+    let gainedAtBottom: Double
+    /// How much the grid's toolbar covers at the lower edge.
+    let coveredAtBottom: Double
 
     init(
         model: AppModel,
@@ -48,7 +52,9 @@ struct ThumbnailGridView: NSViewRepresentable {
         layout: ThumbnailGridViewLayout = .grid,
         thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
         scrollRestore: BrowserScrollRestore? = nil,
-        coveredHeight: Double = 0
+        coveredAtTop: Double = 0,
+        gainedAtBottom: Double = 0,
+        coveredAtBottom: Double = 0
     ) {
         self.model = model
         self.folderID = folderID
@@ -63,7 +69,9 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.thumbnailSize = thumbnailSize
         self.accessibilityLabel = accessibilityLabel
         self.scrollRestore = scrollRestore
-        self.coveredHeight = coveredHeight
+        self.coveredAtTop = coveredAtTop
+        self.gainedAtBottom = gainedAtBottom
+        self.coveredAtBottom = coveredAtBottom
     }
 
     func makeCoordinator() -> Coordinator {
@@ -103,14 +111,19 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.onTile = { [weak coordinator = context.coordinator] in
             coordinator?.scrollViewDidTile()
         }
+        scrollView.onInsetsChange = { [weak coordinator = context.coordinator] in
+            coordinator?.scrollViewDidMakeRoom()
+        }
         scrollView.hasVerticalScroller = layout == .grid
         scrollView.hasHorizontalScroller = layout == .filmstrip
         scrollView.autohidesScrollers = true
+        scrollView.contentView = ThumbnailClipView()
         scrollView.drawsBackground = false
         scrollView.documentView = collectionView
         // The scroll view makes room for the window's toolbar by itself, but
         // doesn't know about SwiftUI's bars. With this it treats both alike.
-        scrollView.additionalSafeAreaInsets.bottom = coveredHeight
+        // `updateNSView`, which follows, adds what changes at the upper edge.
+        scrollView.additionalSafeAreaInsets.bottom = coveredAtBottom
         context.coordinator.collectionView = collectionView
         context.coordinator.observeScroll(in: scrollView)
         collectionView.coordinator = context.coordinator
@@ -130,6 +143,7 @@ struct ThumbnailGridView: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.cover(coveredAtTop, gainedAtBottom: gainedAtBottom)
         context.coordinator.update(
             folderID: folderID,
             snapshot: snapshot,

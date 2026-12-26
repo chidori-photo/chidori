@@ -141,7 +141,7 @@ extension WindowTests {
             for (name, frame) in try app.focusedButtons() {
                 reached.insert(name)
                 let button = app.window.convertFromScreen(frame)
-                #expect(button.minY >= (try app.gridFrame().maxY), "\(name)")
+                #expect(button.minY >= (try app.barsEnd()), "\(name)")
                 #expect(button.maxY <= app.window.contentLayoutRect.maxY, "\(name)")
             }
         }

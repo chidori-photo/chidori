@@ -84,12 +84,14 @@ extension AppModel {
         return folder
     }
 
+    static let folderIsOpening = "A folder is still opening."
+
     /// Why no folder can be revealed for the moment, or nil if one can.
     var whyRevealingIsOff: String? {
         if isPerformingMediaItemAction {
             return "chidori is still busy with another file or folder."
         }
-        return isLeavingFolder ? "A folder is still opening." : nil
+        return isLeavingFolder ? Self.folderIsOpening : nil
     }
 
     func canRevealFolder(_ folderIDs: [Int64]) -> Bool {

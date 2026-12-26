@@ -64,7 +64,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
         case .selectionChanged:
             "The selection changed before you confirmed. Check it and try again."
         case .keywordsChanged:
-            "The keywords changed before you answered. Check them and add it again."
+            "The keywords changed before you answered. Check them and try again."
         case .stillChanging:
             "chidori was still looking for the photos that fit the filter. Try again."
         case .noChosenKeyword:
@@ -462,6 +462,21 @@ extension AppModel {
         }
     }
 
+    /// What a menu item does whose title named these photos, and whether it adds the keyword or
+    /// takes it away. If either is different by now, nothing changes: the user meant what the
+    /// title said.
+    func changeKeyword(_ keywordID: Int64, isRemoving: Bool, of itemIDs: Set<Int64>) {
+        let edit: KeywordEdit = isRemoving ? .remove(keywordID) : .add([.existing(keywordID)])
+        let isSelectionSame = itemIDs == itemsForKeywords
+        guard isSelectionSame, isRemoving == (keywordList.marks?.mark(of: keywordID) == .onAll) else {
+            failToMake(
+                KeywordsToConfirm(edit: edit, names: keywordNames(of: edit), photos: photosToKeyword, text: .init()),
+                isSelectionSame ? .keywordsChanged : .selectionChanged)
+            return
+        }
+        changeSelectedKeyword(edit)
+    }
+
     /// The keyword of the selection that the arrow keys chose in the empty field.
     var highlightedKeyword: SelectionKeywords.Entry? {
         // Typing clears it, and so does selecting other photos.
@@ -640,11 +655,11 @@ extension AppModel {
             keywordRevision += 1
             return .success(changed)
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
-            await readRefusedItems(photos, known: items, using: environment)
+            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
             return .failure(photos.count == 1 ? .itemMoved : .itemsMoved)
         } catch CatalogError.noItemCanGetKeywords {
             // The window took one of them for a photo. Now it shows what they are.
-            await readRefusedItems(photos, known: items, using: environment)
+            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
             return .failure(.cantGetKeywords)
         } catch is KeywordsChanged {
             keywordRevision += 1
@@ -694,7 +709,7 @@ extension AppModel {
     /// still names what failed before, until the user makes the next change.
     func sayNotChanged(added: String? = nil, removed: String? = nil, _ error: KeywordActionError) {
         var (allAdded, allRemoved): ([String], [String]) = ([], [])
-        if case .notChanged(let added, let removed, _) = keywordError {
+        if case .notChanged(let added, let removed, _) = keywordError ?? quitting?.keywordError {
             (allAdded, allRemoved) = (added, removed)
         }
         // The same one again is named once, as the last.

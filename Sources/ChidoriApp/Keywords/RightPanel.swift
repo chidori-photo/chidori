@@ -74,8 +74,11 @@ private extension View {
 ///
 /// A modifier is a view around another one. What only its own `body` reads doesn't update
 /// that one.
-private struct KeywordReading: ViewModifier {
+struct KeywordReading: ViewModifier {
     let model: AppModel
+    /// Whether it is for the panel. The filter bar needs them too, for the menus of its
+    /// keywords, but only while there is no panel that reads them.
+    var isForPanel = true
 
     /// What the keywords are read again for.
     private struct Request: Equatable {
@@ -88,15 +91,17 @@ private struct KeywordReading: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let request = Request(
+        let request = isForPanel || !model.showsRightPanel ? Request(
             itemIDs: model.itemsForKeywords,
             revision: model.folderSnapshotRevision,
             keywordRevision: model.keywordRevision,
             retries: model.keywordRetries
-        )
+        ) : nil
         // Another request cancels the one before.
         content.task(id: request) {
-            await model.readKeywords(of: request.itemIDs)
+            if let request {
+                await model.readKeywords(of: request.itemIDs)
+            }
         }
     }
 }
@@ -119,7 +124,7 @@ private struct PanelScrolling: ViewModifier {
                 // The arrow keys can have gone far down from it.
                 scrolling.scrollTo(KeywordListSection.fieldID)
             }
-            .onChange(of: list.renamedID) { _, id in
+            .onChange(of: list.renamedID, initial: true) { _, id in
                 if let row = list.rows.first(where: { $0.keywordID == id }) {
                     scrolling.scrollTo(row.id)
                 }
@@ -163,50 +168,53 @@ private struct KeywordingRows: View {
 
     private func rows(_ entries: [SelectionKeywords.Entry], of shown: SelectionKeywords) -> some View {
         let total = shown.total
-        // One row of the list, whose rows would be twice as far apart.
-        return VStack(alignment: .leading, spacing: 0) {
+        return Group {
             if shown.itemIDs.count > 1 {
                 Text(KeywordText.keywords(of: shown))
                     .font(.callout)
                     .monospacedDigit()
-                    .padding(.bottom, 3)
             }
             if entries.isEmpty {
                 Text(KeywordText.noKeywords)
             }
             ForEach(entries) { entry in
-                let isHighlighted = entry.id == model.highlightedKeyword?.id
-                // A number has room beside the path. Words go below it.
-                let layout = entry.count == 0
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    layout {
-                        path(entry.names)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if let share = KeywordText.share(entry.count, of: total) {
-                            Text(share)
-                                .font(.callout)
-                                .monospacedDigit()
-                                // The path makes room, never the number.
-                                .fixedSize()
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(KeywordText.spoken(entry, in: shown))
-                    .accessibilityAddTraits(isHighlighted ? .isSelected : [])
-                    if entry.count < total {
-                        button("plus.circle", KeywordText.complete(entry, total), key: "Return", isAdding: true) {
-                            model.changeSelectedKeyword(.add([.existing(entry.id)]))
-                        }
-                    }
-                    button("minus.circle", KeywordText.remove(entry), key: "Delete") {
-                        model.changeSelectedKeyword(.remove(entry.id))
-                    }
-                }
-                .keywordRow(isHighlighted: isHighlighted)
+                row(entry, total, of: shown)
             }
         }
+    }
+
+    private func row(_ entry: SelectionKeywords.Entry, _ total: Int, of shown: SelectionKeywords) -> some View {
+        let isHighlighted = entry.id == model.highlightedKeyword?.id
+        // A number has room beside the path. Words go below it.
+        let layout = entry.count == 0
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return HStack(alignment: .firstTextBaseline, spacing: 2) {
+            layout {
+                path(entry.names)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let share = KeywordText.share(entry.count, of: total) {
+                    Text(share)
+                        .font(.callout)
+                        .monospacedDigit()
+                        // The path makes room, never the number.
+                        .fixedSize()
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(KeywordText.spoken(entry, in: shown))
+            .accessibilityAddTraits(isHighlighted ? .isSelected : [])
+            if entry.count < total {
+                button("plus.circle", KeywordText.complete(entry, total), key: "Return", isAdding: true) {
+                    model.changeSelectedKeyword(.add([.existing(entry.id)]))
+                }
+            }
+            button("minus.circle", KeywordText.remove(entry), key: "Delete") {
+                model.changeSelectedKeyword(.remove(entry.id))
+            }
+        }
+        .keywordRow(isHighlighted: isHighlighted)
+        .keywordListRow(model: model, keywordID: entry.id)
     }
 
     /// The name of a keyword after those it is in, as in `Italy > Rome`. Its own name is bold,
