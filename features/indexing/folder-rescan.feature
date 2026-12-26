@@ -80,15 +80,15 @@ Feature: Folder rescan for external changes
   @services
   Scenario Outline: Only a failure of the folder itself makes it stale
     Given an indexed folder
-    When <rescan> of it ends because <reason>
+    When a rescan ends because <reason>, whether I opened the folder or all are checked
     Then the folder is <state>, and nothing in it is lost
 
     Examples:
-      | rescan           | reason                      | state         |
-      | any rescan       | the volume isn't mounted    | still indexed |
-      | any rescan       | the NAS doesn't answer      | still indexed |
-      | any rescan       | it is stopped               | still indexed |
-      | any rescan       | the folder can't be read    | stale         |
+      | reason                   | state         |
+      | the volume isn't mounted | still indexed |
+      | the NAS doesn't answer   | still indexed |
+      | it is stopped            | still indexed |
+      | the folder can't be read | stale         |
 
   @services
   Scenario: A photo that couldn't be read is tried again

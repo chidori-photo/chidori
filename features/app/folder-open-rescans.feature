@@ -90,10 +90,10 @@ Feature: Rescan a folder when it is opened
     And my selection stays, and photos that are damaged aren't read again
 
     Examples:
-      | outage                                        |
-      | the volume is gone, and I see that            |
+      | outage                                         |
+      | the volume is gone, and I see that             |
       | the volume is gone, but chidori hasn't seen it |
-      | the NAS doesn't answer, but stays mounted     |
+      | the NAS doesn't answer, but stays mounted      |
 
   @ui
   Scenario: Only the open folder is checked after an outage
@@ -121,9 +121,9 @@ Feature: Rescan a folder when it is opened
     And no rescan error is reported
 
     Examples:
-      | interruption                                  | state   |
-      | its folder-open rescan is cancelled           | indexed |
-      | the folder became stale before it was checked | stale   |
+      | interruption                                   | state              |
+      | its folder-open rescan is cancelled            | indexed            |
+      | I queued it for indexing before it was checked | waiting to be read |
 
   @ui
   Scenario Outline: A photo added while chidori was closed appears after launch

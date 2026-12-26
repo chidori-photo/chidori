@@ -109,15 +109,25 @@ extension AppModel {
 
     /// Checks the folder shown at launch like one that the user opens.
     ///
-    /// But if the volume isn't there, it does nothing: the rescan would only mark the
-    /// folder stale.
+    /// But if the volume isn't there, it waits for it: the rescan would only end with a message
+    /// that the user didn't cause.
     func checkFolderShownAtLaunch(using environment: AppEnvironment) async {
-        guard let folder = folderContents?.folder, folder.indexState == .indexed,
-              // `currentSnapshot` can be from before a long wait for the first photos.
-              (try? await environment.getVolumeStatus.execute())?.availability == .available else {
+        guard let folder = folderContents?.folder, canCheckWhenOpened(folder) else {
+            return
+        }
+        // `currentSnapshot` can be from before a long wait for the first photos.
+        guard (try? await environment.getVolumeStatus.execute())?.availability == .available else {
+            noteUncheckedFolder(folder.id)
             return
         }
         await rescanFolderOnOpen(folder.id, using: environment)
+    }
+
+    /// Whether opening this folder checks it. While a job is paused, a stale one may be waiting
+    /// for it, and finding that out takes reading all folders.
+    func canCheckWhenOpened(_ folder: Folder) -> Bool {
+        folder.canBeRescanned
+            && (folder.indexState == .indexed || currentSnapshot?.coverage?.activeJob == nil)
     }
 
     /// Rescans one indexed folder after it is opened, without hashing, and
@@ -126,7 +136,12 @@ extension AppModel {
     /// If another rescan is already running, the newest folder request is
     /// remembered and handled when that rescan finishes. Afterwards, new
     /// folders inside chosen ones are indexed, without waiting for that.
+    ///
+    /// If the NAS is away, the folder is checked once it is back (`recoverOnce`).
     func rescanFolderOnOpen(_ folderID: Int64, using environment: AppEnvironment) async {
+        if currentSnapshot?.volumeStatus?.availability == .unavailable {
+            noteUncheckedFolder(folderID)
+        }
         guard canRescanOpenedFolder else {
             return
         }
@@ -176,10 +191,14 @@ extension AppModel {
             } catch {
                 mappedError = mapRescanError(error)
             }
+            if mappedError?.isVolumeAvailabilityError == true {
+                noteUncheckedFolder(currentID)
+            }
             if let report {
+                outage.folderTriedAgain = nil
                 await showChanges(in: report, using: environment)
             } else {
-                // The rescan didn't finish, or ffprobe is missing. The folder may be stale, and
+                // The rescan didn't finish, or ffprobe is missing. The folder may be stale now, and
                 // some of its changes may already be in the catalog.
                 await loadLibrary(using: environment, refreshing: .everything)
             }
@@ -251,7 +270,7 @@ extension AppModel {
         using environment: AppEnvironment
     ) async {
         var refresh: BrowserRefresh = []
-        if report.subfoldersChanged {
+        if report.subfoldersChanged || report.becameIndexed {
             refresh.insert(.folderList)
         }
         // A folder the user has since left is read again when it is reopened.

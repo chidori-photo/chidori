@@ -149,6 +149,18 @@ struct FolderAfterOutageTests {
         #expect(library.fileSystem.listedPaths == [OutageLibrary.otherPath, OutageLibrary.photosPath])
     }
 
+    @Test func aFolderThatILeftForOneThatIsNotIndexedIsNotChecked() async throws {
+        let library = try await OutageLibrary()
+        defer { library.remove() }
+        await library.begin(.noticed)
+        await library.model.selectFolder(library.photos.id)
+        await library.model.selectFolder(try #require(library.photos.parentID))
+        library.fileSystem.resetCalls()
+
+        try await library.end(.noticed)
+        #expect(library.fileSystem.listedPaths.isEmpty)
+    }
+
     @Test func theCheckDoesNotReadADamagedPhotoAgain() async throws {
         let library = try await OutageLibrary()
         defer { library.remove() }

@@ -308,18 +308,19 @@ private struct OpenedLibrary {
 @Test func folderThatChangedStateWhileOpeningShowsItsCurrentState() async throws {
     let library = try await OpenedLibrary()
     defer { library.remove() }
-    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
-    let photosID = library.photos.id
-    // The items are read while the folder is indexed; it turns stale before
+    let location = FolderLocation(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+        relativePath: library.photos.path)
+    // The items are read while the folder is indexed; it is queued for indexing before
     // the rescan starts, which then fails with an index-state conflict.
-    library.probe.afterNextItemIDsRead {
-        _ = try? writer.markFolderStale(folderID: photosID)
+    library.probe.afterNextItemIDsRead { [chooseFolders = library.environment.chooseIndexSubtrees] in
+        _ = try? chooseFolders.execute([location])
     }
 
     _ = await library.open(library.photos)
 
-    #expect(library.row("Library/Photos")?.indexState == .stale)
-    #expect(library.model.folderContents?.folder.indexState == .stale)
+    #expect(library.row("Library/Photos")?.indexState == .indexing)
+    #expect(library.model.folderContents?.folder.indexState == .indexing)
     #expect(library.model.rescanError == nil)
 }
 

@@ -227,7 +227,13 @@ extension AppModel {
 
     /// Makes failed thumbnails retryable after an explicit refresh or remount
     /// while leaving already loaded thumbnails and selection intact.
+    ///
+    /// The check of a folder after an outage leaves them alone: those that failed because of
+    /// the outage can load again by then, and the others failed because of their photo.
     func clearUnavailableThumbnailStates() {
+        guard !outage.isCheckingFolder else {
+            return
+        }
         for (itemID, state) in thumbnailStates where state == .unavailable {
             thumbnailStates.removeValue(forKey: itemID)
         }

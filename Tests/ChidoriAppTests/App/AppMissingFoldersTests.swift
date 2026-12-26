@@ -112,22 +112,26 @@ private struct IndexedLibrary {
     #expect(try library.environment.catalogStore.mediaItems(inFolder: trip.id).map(\.isMissing) == [false])
 }
 
-/// Reading the root folder failed here, so it waits for Retry and nothing lists
-/// it.
+/// The folder is found before the root folder is listed, which would bring it back too.
 @MainActor
 @Test func scheduledRescanLooksForMissingFoldersByItself() async throws {
     let library = try await IndexedLibrary()
     defer { library.remove() }
     library.deleteFolders()
     await library.model.rescanIndexedFolders()
-    let catalog = try #require(library.environment.catalogStore as? any CatalogWriter)
-    _ = try catalog.recordFolderFailure(folderID: 1, failure: .permissionDenied)
 
     library.restoreFolders()
-    library.fileSystem.resetCalls()
+    let catalog = library.environment.catalogStore
+    let tripID = try library.folder("Library/Trip").id
+    let foundBefore = OpenCounter()
+    library.fileSystem.setBeforeListing { path in
+        if path == libraryPath, (try? catalog.folder(id: tripID))?.isMissing == false {
+            foundBefore.increment()
+        }
+    }
     #expect(await library.model.rescanIndexedFolders())
 
-    #expect(!library.fileSystem.listedPaths.contains(libraryPath))
+    #expect(foundBefore.value == 1)
     #expect(library.tree.contains("Trip, Indexed"))
     #expect(library.tree.contains("Day, Indexed"))
 }
