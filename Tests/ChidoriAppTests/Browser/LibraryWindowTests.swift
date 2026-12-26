@@ -53,7 +53,7 @@ extension WindowTests {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
         #expect(app.window.title.hasPrefix("Photos"))
-        #expect(app.window.subtitle == "Indexed")
+        #expect(app.window.subtitle == "Indexed · \(try #require(app.model.folderContents).snapshot.count) items")
         app.model.isRescanning = true
         await app.settle()
         #expect(app.window.subtitle == "Checking for changes")

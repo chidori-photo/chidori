@@ -60,7 +60,7 @@ private extension HostedApp {
     }
 
     func expectReadableStatus(_ moment: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
-        let status = try titleField("Indexed")
+        let status = try titleField(window.subtitle)
         #expect(status.textColor == .labelColor, "\(moment)", sourceLocation: sourceLocation)
         #expect(status.allowsExpansionToolTips, "\(moment)", sourceLocation: sourceLocation)
         #expect(try titleField(window.title).allowsExpansionToolTips, "\(moment)", sourceLocation: sourceLocation)
@@ -141,7 +141,7 @@ extension WindowTests {
     @Test func theStatusHasTheColorOfAllText() async throws {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
-        #expect(try app.titleField("Indexed").textColor == .labelColor)
+        #expect(try app.titleField(app.window.subtitle).textColor == .labelColor)
         app.model.isRescanning = true
         await app.settle()
         #expect(try app.titleField("Checking for changes").textColor == .labelColor)
@@ -172,7 +172,7 @@ extension WindowTests {
         model.selectedFolderID = contents.folder.id
         await app.settle()
         let place = isFullScreen ? other.contentView : nil
-        #expect(try app.titleField("Indexed", in: place).textColor == .labelColor)
+        #expect(try app.titleField(app.window.subtitle, in: place).textColor == .labelColor)
     }
 
     /// macOS makes new texts for the toolbar when it comes back, in its own gray.
@@ -199,7 +199,7 @@ extension WindowTests {
         app.window.appearance = NSAppearance(named: appearance)
         app.window.isInFront = true
         try await app.hideAndShowToolbar()
-        let status = try app.titleFrame("Indexed")
+        let status = try app.titleFrame(app.window.subtitle)
         let contrast = try await app.window.picture(showing: [status]).contrast(in: status)
         #expect(contrast >= 4.5, "\(contrast)")
     }
@@ -210,7 +210,7 @@ extension WindowTests {
     func theStatusStaysReadableAfterFullScreen(change: Notification.Name) async throws {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
-        let status = try app.titleField("Indexed")
+        let status = try app.titleField(app.window.subtitle)
         status.textColor = .secondaryLabelColor
         status.allowsExpansionToolTips = false
         NotificationCenter.default.post(name: change, object: app.window)
@@ -224,7 +224,7 @@ extension WindowTests {
         defer { app.close() }
         let field = NSTextField(string: "")
         field.textColor = .systemRed
-        try #require(try app.titleField("Indexed").superview).superview?.addSubview(field)
+        try #require(try app.titleField(app.window.subtitle).superview).superview?.addSubview(field)
         app.window.title = ""
         app.window.subtitle = ""
         await app.settle()

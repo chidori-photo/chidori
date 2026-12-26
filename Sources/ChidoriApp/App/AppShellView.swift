@@ -223,6 +223,7 @@ enum LibrarySummaryText {
         isRescanning: Bool,
         progress: IndexProgress?,
         mark: FolderMark?,
+        items: String? = nil,
         includesSubfolders: Bool
     ) -> String {
         if isIndexing {
@@ -252,9 +253,14 @@ enum LibrarySummaryText {
             .compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// How many items the open view shows, of how many if a filter hides some.
+    static func itemsText(_ contents: OpenFolderContents) -> String? {
+        nil
+    }
+
     /// The open folder's state, label and whether photos of subfolders are shown.
     static func folderDetails(
-        mark: FolderMark?, label: ChidoriDomain.Label?, includesSubfolders: Bool
+        mark: FolderMark?, label: ChidoriDomain.Label?, items: String? = nil, includesSubfolders: Bool
     ) -> String {
         [
             mark?.text,

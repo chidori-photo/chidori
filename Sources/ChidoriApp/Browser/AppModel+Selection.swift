@@ -115,6 +115,10 @@ enum SelectionText {
         "\(count.formatted()) selected"
     }
 
+    static func count(_ count: Int, of total: Int) -> String {
+        self.count(count)
+    }
+
     /// - Parameter activeName: The name of the active item, or nil while it loads.
     static func announcement(_ selection: MediaSelection, activeName: String?) -> String {
         guard !selection.isEmpty else {
