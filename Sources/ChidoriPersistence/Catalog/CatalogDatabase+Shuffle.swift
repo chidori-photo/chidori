@@ -198,6 +198,7 @@ extension CatalogDatabase: ShuffleCatalog {
         let date = switch order {
         case .filename: ""
         case .captureDate: "items.capture_date DESC, "
+        case .dateModified: "items.modified_at DESC, "
         case .dateAdded: "items.date_added DESC, "
         }
         let sql = """

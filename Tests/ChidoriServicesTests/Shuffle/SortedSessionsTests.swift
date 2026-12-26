@@ -64,10 +64,11 @@ private func makeTimedSessions(
 private func fill(_ library: ShuffledLibrary) throws {
     for (number, name) in ["b.jpg", "a.jpg", "c.jpg", "d.jpg"].enumerated() {
         try library.put(
-            name, in: library.trip, captureDate: Int64(100 * number), dateAdded: Int64(10 - number))
+            name, in: library.trip, captureDate: Int64(100 * number),
+            modifiedAt: Int64(800 - 100 * number), dateAdded: Int64(10 - number))
         try library.put(
             name, in: library.day, captureDate: number == 3 ? nil : Int64(100 * number + 50),
-            dateAdded: Int64(number))
+            modifiedAt: Int64(850 - 100 * number), dateAdded: Int64(number))
     }
 }
 
@@ -116,6 +117,24 @@ func aPhotoMovesWhenItsCaptureDateChanges(reason: OrderingRefresh) async throws 
     let update = try #require(try await library.sessions.refresh(reason, of: library.whole))
 
     #expect(update.itemIDs == [last] + shown.itemIDs.dropLast())
+    #expect(update.revision == shown.revision + 1)
+}
+
+@Test(arguments: [OrderingRefresh.afterChanges, .indexingEnded])
+func aPhotoMovesWhenItsModificationDateChanges(reason: OrderingRefresh) async throws {
+    let library = try ShuffledLibrary()
+    let first = try library.put("a.jpg", in: library.trip, modifiedAt: 1_000)
+    let second = try library.put("b.jpg", in: library.trip, modifiedAt: 2_000)
+    let inDay = try library.put("c.jpg", in: library.day, modifiedAt: 3_000)
+    let moved = try library.put("d.jpg", in: library.day, modifiedAt: 1_500)
+    let shown = try await library.sessions.start(library.whole, sortedBy: .dateModified)
+    #expect(shown.itemIDs == [inDay, second, moved, first])
+
+    // Its file changed, so it moves to the top of the whole order, across subfolders.
+    #expect(try library.put("d.jpg", in: library.day, modifiedAt: 9_000) == moved)
+    let update = try #require(try await library.sessions.refresh(reason, of: library.whole))
+
+    #expect(update.itemIDs == [moved, inDay, second, first])
     #expect(update.revision == shown.revision + 1)
 }
 
