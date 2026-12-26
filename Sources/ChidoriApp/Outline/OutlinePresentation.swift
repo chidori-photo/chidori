@@ -129,13 +129,14 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
 }
 
 /// One folder of the outline: a folder symbol, which is the same in every row, a truncating
-/// title, an optional mark and an optional detail.
+/// title, and then an optional number, mark and detail.
 @MainActor
 final class OutlineRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("OutlineRowCell")
 
     private struct Content: Equatable {
         let title: String
+        let count: OutlineCount?
         let mark: OutlineMark?
         let detail: OutlineDetail?
         let isLoading: Bool
@@ -148,6 +149,7 @@ final class OutlineRowCellView: NSTableCellView {
     private var content: Content?
     private let titleField = NSTextField(labelWithString: "")
     private let detailField = NSTextField(labelWithString: "")
+    private let countField = NSTextField(labelWithString: "")
     private let dotView = NSImageView()
     // Both are 0 without a dot, so that the title gets the space.
     private lazy var dotWidth = dotView.widthAnchor.constraint(equalToConstant: 0)
@@ -155,6 +157,8 @@ final class OutlineRowCellView: NSTableCellView {
     // The same for the mark.
     private lazy var markWidth = markView.widthAnchor.constraint(equalToConstant: 0)
     private lazy var markGap = dotView.leadingAnchor.constraint(equalTo: markView.trailingAnchor)
+    // Without a number, the empty field takes no room by itself.
+    private lazy var countGap = markView.leadingAnchor.constraint(equalTo: countField.trailingAnchor)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -180,6 +184,14 @@ final class OutlineRowCellView: NSTableCellView {
         detailField.maximumNumberOfLines = 1
         detailField.setContentCompressionResistancePriority(.required, for: .horizontal)
         detailField.setContentHuggingPriority(.required, for: .horizontal)
+        countField.translatesAutoresizingMaskIntoConstraints = false
+        // Digits of the same width, so that a new number doesn't shake.
+        countField.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        countField.alignment = .right
+        countField.maximumNumberOfLines = 1
+        // The title is cut off first.
+        countField.setContentCompressionResistancePriority(.required, for: .horizontal)
+        countField.setContentHuggingPriority(.required, for: .horizontal)
 
         dotView.translatesAutoresizingMaskIntoConstraints = false
         dotView.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
@@ -193,7 +205,7 @@ final class OutlineRowCellView: NSTableCellView {
 
         // The row's own label says all of it in words, "Red label" instead of "Red".
         // VoiceOver doesn't read these views but the cell inside each.
-        for part in [iconView, titleField, markView, dotView, detailField] {
+        for part in [iconView, titleField, markView, dotView, detailField, countField] {
             part.cell?.setAccessibilityElement(false)
         }
 
@@ -202,6 +214,7 @@ final class OutlineRowCellView: NSTableCellView {
         addSubview(markView)
         addSubview(dotView)
         addSubview(detailField)
+        addSubview(countField)
         NSLayoutConstraint.activate([
             iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -219,7 +232,9 @@ final class OutlineRowCellView: NSTableCellView {
             markView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
             markView.centerYAnchor.constraint(equalTo: centerYAnchor),
             markGap,
-            titleField.trailingAnchor.constraint(lessThanOrEqualTo: markView.leadingAnchor, constant: -6),
+            countField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            countGap,
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: countField.leadingAnchor, constant: -6),
         ])
     }
 
@@ -234,7 +249,9 @@ final class OutlineRowCellView: NSTableCellView {
         detailField.isHidden ? nil : detailField.stringValue
     }
 
-    var countText: String? { nil }
+    var countText: String? {
+        countField.isHidden ? nil : countField.stringValue
+    }
 
     /// - Parameter isLoading: Whether the row's children are being looked for.
     func configure(
@@ -244,7 +261,7 @@ final class OutlineRowCellView: NSTableCellView {
         detail: OutlineDetail?,
         isLoading: Bool = false
     ) {
-        let content = Content(title: title, mark: mark, detail: detail, isLoading: isLoading)
+        let content = Content(title: title, count: count, mark: mark, detail: detail, isLoading: isLoading)
         guard content != self.content else {
             return
         }
@@ -252,6 +269,9 @@ final class OutlineRowCellView: NSTableCellView {
         titleField.stringValue = title
         let shownDetail = isLoading ? "Loading…" : detail?.text ?? ""
         show(mark, besideDetail: !shownDetail.isEmpty)
+        countField.stringValue = count.map { $0.number.formatted() } ?? ""
+        countField.isHidden = count == nil
+        countGap.constant = count != nil && (symbolName != nil || !shownDetail.isEmpty) ? 4 : 0
         let dotColor = isLoading ? nil : detail?.dotColor
         dotView.contentTintColor = dotColor
         dotView.isHidden = dotColor == nil
@@ -259,10 +279,11 @@ final class OutlineRowCellView: NSTableCellView {
         dotGap.constant = dotColor == nil ? 0 : 3
         detailField.stringValue = shownDetail
         detailField.isHidden = shownDetail.isEmpty
-        toolTip = mark?.text
-        setAccessibilityLabel(OutlineNodeSnapshot<Int>.accessibilityLabel(
-            of: [title, mark?.text, detail?.spokenText, isLoading ? "loading subfolders" : nil]
-        ))
+        // The whole name too, because a narrow row cuts it off.
+        toolTip = [title, count?.spokenText, mark?.text].compactMap { $0 }.joined(separator: "\n")
+        setAccessibilityLabel(OutlineNodeSnapshot<Int>.accessibilityLabel(of: [
+            title, count?.spokenText, mark?.text, detail?.spokenText, isLoading ? "loading subfolders" : nil,
+        ]))
     }
 
     private func show(_ mark: OutlineMark?, besideDetail: Bool) {
@@ -272,17 +293,29 @@ final class OutlineRowCellView: NSTableCellView {
         }
         markWidth.constant = symbolName == nil ? 0 : OutlinePresentationMetrics.symbolSize
         markGap.constant = symbolName != nil && besideDetail ? 2 : 0
-        colorMark()
+        updateColors()
     }
 
     /// AppKit sets it when the row is selected or not anymore. It changes the colors of texts
     /// and plain symbols by itself, but not one that was chosen.
     override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { colorMark() }
+        didSet { updateColors() }
     }
 
-    /// Without a color, macOS draws a symbol in gray.
-    private func colorMark() {
+    /// Gray, but dark enough for small text, unlike the secondary color. macOS asks for it again
+    /// when the appearance changes.
+    private static let countColor = NSColor(name: nil) { appearance in
+        var color = NSColor.labelColor
+        appearance.performAsCurrentDrawingAppearance {
+            color = NSColor.labelColor.usingColorSpace(.sRGB) ?? color
+        }
+        return color.withAlphaComponent(0.65)
+    }
+
+    private func updateColors() {
+        // Gray would be hard to read on the strong color of a selected row.
+        countField.textColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : Self.countColor
+        // Without a color, macOS draws a symbol in gray.
         markView.contentTintColor = if content?.mark?.isProblem == true {
             backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .labelColor
         } else {
@@ -371,6 +404,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     var onSelectionChange: (([ID]) -> Void)?
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
+    /// What VoiceOver and the tooltip say for a number, such as "12 photos and videos".
+    var spokenCount: (Int) -> String = { $0.formatted() }
     /// Finds the children of a node that the user expanded. Returns false if that
     /// failed, so that the user can expand the node again.
     var onExpand: ((ID) async -> Bool)?
@@ -397,6 +432,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private var lastNodes: [OutlineNodeSnapshot<ID>] = []
     /// See `setReplacedMarks`.
     private var replacedMarks: [ID: OutlineMark] = [:]
+    /// See `setCounts`.
+    private var counts: [ID: Int] = [:]
     /// How deep the rows reach that were shown since the last reload, for their
     /// width. Folders inside a collapsed one don't count until it is expanded.
     private var maxDepth = 0 {
@@ -540,10 +577,16 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         restoreBindingSelectionIfNeeded()
     }
 
-    var spokenCount: (Int) -> String = { $0.formatted() }
-
-    /// Shows these numbers in the rows.
-    func setCounts(_ counts: [ID: Int]) {}
+    /// Shows these numbers in the rows. They aren't part of the nodes, because they change on
+    /// their own: a new one only changes the text of a row in view, however many nodes there are.
+    func setCounts(_ counts: [ID: Int]) {
+        // Takes no time for the same dictionary as before, which SwiftUI often passes.
+        guard self.counts != counts else {
+            return
+        }
+        self.counts = counts
+        refreshVisibleCells()
+    }
 
     /// Shows other marks than those of the nodes, for the few that change more often than
     /// the tree. Only looks at the rows in view, however many nodes there are.
@@ -725,6 +768,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private func configure(_ cell: OutlineRowCellView, for box: OutlineNodeBox<ID>) {
         cell.configure(
             title: box.title,
+            count: counts[box.id].map { OutlineCount(number: $0, spokenText: spokenCount($0)) },
             mark: replacedMarks[box.id] ?? box.mark,
             detail: box.detail,
             isLoading: loadingTasks[box.id] != nil
@@ -1095,6 +1139,9 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     let nodes: [OutlineNodeSnapshot<ID>]
     /// See `OutlineTreeController.setReplacedMarks`.
     var replacedMarks: [ID: OutlineMark] = [:]
+    /// See `OutlineTreeController.setCounts`.
+    var counts: [ID: Int] = [:]
+    var spokenCount: (Int) -> String = { $0.formatted() }
     /// The selected nodes from top to bottom.
     let selection: Binding<[ID]>
     let accessibilityLabel: String
@@ -1114,6 +1161,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
         controller.setReplacedMarks(replacedMarks)
+        controller.setCounts(counts)
         controller.syncSelectionFromBinding(selection.wrappedValue)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
         return controller.scrollView
@@ -1124,6 +1172,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
         controller.setReplacedMarks(replacedMarks)
+        controller.setCounts(counts)
         controller.syncSelectionFromBinding(selection.wrappedValue)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
     }
@@ -1136,6 +1185,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     private func wireCallbacks(_ controller: OutlineTreeController<ID>) {
         controller.onExpand = onExpand
         controller.menuItems = menuItems
+        controller.spokenCount = spokenCount
         let binding = selection
         controller.onSelectionChange = { ids in
             if binding.wrappedValue != ids {

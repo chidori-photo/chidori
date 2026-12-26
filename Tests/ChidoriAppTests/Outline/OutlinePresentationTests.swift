@@ -484,7 +484,8 @@ func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bo
         cell.layoutSubtreeIfNeeded()
         // Where the parts of the row are in the pane.
         let frames = cell.subviews.map { $0.convert($0.bounds, to: controller.scrollView) }
-        try #require(frames.count == 5)
+        // The last one is for the number, which these rows don't have.
+        try #require(frames.count == 6)
         let (folder, title, markFrame, dot, label) = (frames[0], frames[1], frames[2], frames[3], frames[4])
         #expect(folder.minX >= 0)
         #expect(folder.maxX <= title.minX)

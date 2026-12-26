@@ -103,6 +103,30 @@ extension WindowTests {
         }
     }
 
+    /// The sidebar as wide as when chidori opens, and a folder six levels below the root folder
+    /// with everything that a row can have.
+    @Test func aDeepRowStillHasAPartOfItsName() throws {
+        let long = "2024-08-17 Summer holidays with the whole family"
+        var nodes: [Node] = []
+        for depth in (0...6).reversed() {
+            nodes = [Node(
+                id: depth, title: long, mark: FolderMark.partlyIndexed.outlineMark,
+                detail: ColorLabelText.outlineDetail(for: .purple), children: nodes)]
+        }
+        let controller = makeController(nodes, height: 400)
+        for depth in 0...6 { controller.setExpanded(true, for: depth) }
+        controller.scrollView.layoutSubtreeIfNeeded()
+        controller.setCounts(Dictionary(uniqueKeysWithValues: (0...6).map { ($0, 1_234) }))
+        #expect(controller.outlineView.frame.width == controller.scrollView.contentSize.width, "no sideways scrolling")
+        let cell = try controller.cell(6)
+        for text in [1_234.formatted(), "Purple"] {
+            let field = try field(text, in: cell)
+            #expect(field.frame.width >= field.intrinsicContentSize.width, "\(text)")
+        }
+        let name = try field(long, in: cell).frame
+        #expect(name.width >= 24, "\(name.width) points")
+    }
+
     @Test func aNewNumberMovesNothing() throws {
         let nodes = [node(0, "Library", children: (1...3_000).map { id in
             node(id, children: id == 1_000 ? [node(10_000)] : [])

@@ -15,7 +15,10 @@ public struct PhotoCount: Equatable, Sendable {
     ) {
         self.folderID = folderID
         self.parentID = parentID
-        count = nil
+        // All folders of a job are `indexing` from the start, long before it reads them. Its
+        // first photos tell that it has begun with one.
+        let isKnown = wasChecked || indexState == .indexed || indexState == .stale || itemCount > 0
+        count = isKnown && !isMissing ? itemCount : nil
     }
 
     /// The photos and videos of each folder and everything inside it, by the ID of the folder.
@@ -23,6 +26,18 @@ public struct PhotoCount: Equatable, Sendable {
     ///
     /// - Parameter folders: The tree, with every folder after the one it is in.
     public static func totals(parentFirst folders: some BidirectionalCollection<PhotoCount>) -> [Int64: Int] {
-        [:]
+        var totals: [Int64: Int] = [:]
+        totals.reserveCapacity(folders.count)
+        // Backward, everything inside a folder comes before the folder itself, so one pass
+        // is enough.
+        for folder in folders.reversed() {
+            if let count = folder.count {
+                totals[folder.folderID, default: 0] += count
+            }
+            if let parentID = folder.parentID, let total = totals[folder.folderID] {
+                totals[parentID, default: 0] += total
+            }
+        }
+        return totals
     }
 }

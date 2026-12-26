@@ -156,6 +156,7 @@ extension AppModel {
             endedLoadGeneration = generation
             // At launch, this may be what the place from the last session waited for.
             await finishLaunch(using: environment)
+            updatePhotoCounts()
         }
         return savedFolder
     }
