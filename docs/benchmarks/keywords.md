@@ -34,6 +34,14 @@ Since then, an undo reads all its photos with one query instead of one or two fo
 | Delete it with all that is nested | 1.9 s | 1.9 s |
 | Undo that | 1.9 s | 1.9 s |
 
+Since [#487](https://github.com/chidori-photo/chidori/issues/487), each move and each new name reads the places of all keywords, so that `KeywordTree` can decide. Before, SQL looked only at those concerned. Both versions were measured on 2026-12-25 in small catalogs with 10,000 photos, twice each, while other builds may have run. Moving gives the keyword to one photo that has it already. Highest median:
+
+| A keyword with 1,000 or more nested ones | 2,000 keywords before | 2,000 now | 10,000 before | 10,000 now |
+|---|---:|---:|---:|---:|
+| Rename it | 0.1 ms | 0.2 ms | 0.1 ms | 0.7 ms |
+| Move it | 0.6 ms | 0.5 ms | 0.7 ms | 1.4 ms |
+| Undo that | 0.7 ms | 0.5 ms | 1.2 ms | 1.8 ms |
+
 | Other | Median |
 |---|---:|
 | Load all 2,000 keywords | 6 ms |

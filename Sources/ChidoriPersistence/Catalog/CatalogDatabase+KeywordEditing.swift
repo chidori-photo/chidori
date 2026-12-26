@@ -25,9 +25,7 @@ extension CatalogDatabase {
     public func renameKeyword(_ keywordID: Int64, to name: KeywordName) throws -> KeywordRename {
         try writeKeywords { db in
             let keyword = try Self.fetchKeyword(db, id: keywordID)
-            if let other = try Self.rename(db, keyword, to: name) {
-                throw CatalogError.keywordNameTaken(by: other)
-            }
+            if let refusal = try Self.rename(db, keyword, to: name) { throw refusal }
             return KeywordRename(keywordID: keywordID, before: keyword.name, after: name)
         }
     }
@@ -54,11 +52,16 @@ extension CatalogDatabase {
         }
     }
 
-    /// Changes the name, or returns the ID of the other keyword in the same place that
-    /// already has it.
-    static func rename(_ db: Database, _ keyword: Keyword, to name: KeywordName) throws -> Int64? {
-        if let other = try keywordID(db, named: name, inside: keyword.parentID), other != keyword.id {
-            return other
+    /// Changes the name if `KeywordTree` allows it.
+    ///
+    /// - Returns: Nil if the keyword has it now, or why it can't. Then nothing has changed.
+    ///   Undo goes on without it, so this isn't thrown.
+    static func rename(_ db: Database, _ keyword: Keyword, to name: KeywordName) throws -> CatalogError? {
+        let places = try fetchKeywordPlaces(db)
+        do throws(CatalogError) {
+            try KeywordTree.checkRename(of: keyword, to: name, among: places)
+        } catch {
+            return error
         }
         try db.execute(
             sql: "UPDATE keywords SET name = ?, canonical_name = ? WHERE id = ?",
@@ -67,21 +70,30 @@ extension CatalogDatabase {
         return nil
     }
 
-    /// Puts a keyword into another one, or at the top. Its photos and what is nested in it
-    /// aren't touched.
+    /// Puts a keyword into another one, or at the top, if `KeywordTree` allows it. Its photos
+    /// and what is nested in it aren't touched.
     ///
-    /// - Returns: Nil if it is there now, or why it can't be. Then nothing has changed.
+    /// - Returns: Nil if it is there now, or why it can't be, as in `rename`.
     static func move(_ db: Database, _ keyword: Keyword, into parentID: Int64?) throws -> CatalogError? {
-        // The trigger `prevent_keyword_cycle` refuses it too, but undo has to go on without it.
-        let isInside = try Bool.fetchOne(
-            db, sql: "\(branchSQL) SELECT EXISTS(SELECT 1 FROM branch WHERE id = ?)", arguments: [keyword.id, parentID]
-        ) ?? false
-        guard !isInside else { return .invalidKeywordTree }
-        if let other = try keywordID(db, named: keyword.name, inside: parentID), other != keyword.id {
-            return .keywordNameTaken(by: other)
+        let places = try fetchKeywordPlaces(db)
+        do throws(CatalogError) {
+            try KeywordTree.checkMove(of: keyword, into: parentID, among: places)
+        } catch {
+            return error
         }
         try db.execute(sql: "UPDATE keywords SET parent_id = ? WHERE id = ?", arguments: [parentID, keyword.id])
         return nil
+    }
+
+    /// Reads what the rules need of every keyword. The names aren't decoded: one that can't be
+    /// read would refuse every change.
+    private static func fetchKeywordPlaces(_ db: Database) throws -> [KeywordTree.Place] {
+        var places: [KeywordTree.Place] = []
+        let rows = try Row.fetchCursor(db, sql: "SELECT id, parent_id, canonical_name FROM keywords")
+        while let row = try rows.next() {
+            places.append(KeywordTree.Place(id: row[0], parentID: row[1], comparedName: row[2]))
+        }
+        return places
     }
 
     /// A keyword and everything nested in it.
