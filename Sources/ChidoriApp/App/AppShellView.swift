@@ -618,7 +618,7 @@ private struct LibraryWorkspaceView: View {
         // Gives the window a system sidebar, with a button in the toolbar that
         // hides it. The edge between the columns can be dragged.
         NavigationSplitView {
-            LibraryFolderListView(model: model)
+            LibrarySidebar(model: model)
                 .navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 300)
         } detail: {
             HStack(spacing: 0) {
@@ -647,6 +647,7 @@ private struct LibraryWorkspaceView: View {
         .confirmsLabels(model: model)
         .confirmsKeywords(model: model)
         .confirmsKeywordDeletion(model: model)
+        .asksAboutCollections(model: model)
         .background(PhotoUndo(model: model))
         .task(id: model.keywordRevision) { await model.readKeywordTree() }
         .showsShuffleSettings(model: model)

@@ -313,7 +313,12 @@ public final class AppModel {
     /// The smart collections in the sidebar.
     let collections = CollectionListState()
     /// Whether the sidebar shows more of them than the heading.
-    var expandsCollections = true
+    var expandsCollections: Bool {
+        didSet {
+            loupeDefaults?.set(expandsCollections, forKey: Self.expandsCollectionsKey)
+        }
+    }
+    private static let expandsCollectionsKey = "expandsCollections"
     /// Whether Loupe view enlarges photos that are smaller than the view. It does unless
     /// the user turns that off, as Fit does in Lightroom Classic and Apple Photos.
     var enlargesSmallPhotos: Bool {
@@ -738,6 +743,7 @@ public final class AppModel {
         self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
         self.expandsRecentKeywords = loupeDefaults?.object(forKey: Self.expandsRecentKeywordsKey) as? Bool ?? true
         self.expandsKeywordList = loupeDefaults?.object(forKey: Self.expandsKeywordListKey) as? Bool ?? true
+        self.expandsCollections = loupeDefaults?.object(forKey: Self.expandsCollectionsKey) as? Bool ?? true
         self.recentKeywordIDs = loupeDefaults?.array(forKey: Self.recentKeywordsKey) as? [Int64] ?? []
         self.chosenKeywordSetting = (loupeDefaults?.object(forKey: Self.chosenKeywordKey) as? Int64)
             .map { ChosenKeyword(.existing($0)) }

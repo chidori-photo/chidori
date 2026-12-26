@@ -1,12 +1,31 @@
 import ChidoriDomain
 
-/// Use cases for the smart collections in the sidebar (decision 0023). Not done yet.
+/// Use cases for the smart collections in the sidebar (decision 0023).
 public struct SmartCollections: Sendable {
-    public init(catalog: any SmartCollectionCatalog, writer: any CatalogWriter) {}
+    private let catalog: any SmartCollectionCatalog
+    private let writer: any CatalogWriter
 
-    public func tree() throws -> CollectionTree { throw CatalogError.storageFailure }
-    public func save(_ rules: RuleTree, as name: CollectionName) throws -> SmartCollection {
-        throw CatalogError.storageFailure
+    public init(catalog: any SmartCollectionCatalog, writer: any CatalogWriter) {
+        self.catalog = catalog
+        self.writer = writer
     }
-    public func delete(_ id: Int64) throws { throw CatalogError.storageFailure }
+
+    /// All collection folders and smart collections, as they are inside each other.
+    public func tree() throws -> CollectionTree {
+        try catalog.collectionTree()
+    }
+
+    /// Saves a new smart collection at the top level.
+    ///
+    /// Throws `CatalogError.keywordNotFound` or `folderNotFound` if its rules name something that
+    /// is gone, and `collectionNameTaken`.
+    public func save(_ rules: RuleTree, as name: CollectionName) throws -> SmartCollection {
+        try writer.createSmartCollection(named: name, rules: rules)
+    }
+
+    /// Deletes a smart collection, but none of its photos. Throws
+    /// `CatalogError.smartCollectionInUse` while the rules of others name it.
+    public func delete(_ id: Int64) throws {
+        try writer.deleteSmartCollection(id)
+    }
 }

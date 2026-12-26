@@ -120,8 +120,13 @@ public struct RuleTree: Hashable, Sendable {
 public extension RuleTree {
     /// Rules that find what a filter shows of a population.
     ///
-    /// Not done yet: the filter is left out.
+    /// - Throws: `CatalogError.invalidRuleTree` if the filter has too many keywords.
     init(_ filter: MediaFilter, in population: Population) throws {
-        try self.init(.folder(population.folderID, includesSubfolders: population.includesSubfolders))
+        // In the same order each time. Sets have none.
+        let keywords = filter.keywordIDs.sorted().map { CollectionRule.keyword($0, includesNested: true) }
+        let labels = ([nil] + Label.allCases).filter(filter.labels.contains).map(CollectionRule.label)
+        try self.init(.all(
+            [.folder(population.folderID, includesSubfolders: population.includesSubfolders)]
+                + keywords + (labels.isEmpty ? [] : [.any(labels)])))
     }
 }

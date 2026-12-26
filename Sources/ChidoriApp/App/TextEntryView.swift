@@ -5,6 +5,8 @@ import SwiftUI
 /// not to the settings behind it.
 struct TextEntryView: View {
     let title: String
+    /// What the text is for, if the title doesn't say it all.
+    let note: String?
     let label: String
     /// The button that takes over the text.
     let action: String
@@ -17,6 +19,7 @@ struct TextEntryView: View {
 
     init(
         title: String,
+        note: String? = nil,
         label: String,
         text: String,
         action: String,
@@ -25,6 +28,7 @@ struct TextEntryView: View {
         onCancel: @escaping () -> Void
     ) {
         self.title = title
+        self.note = note
         self.label = label
         self.action = action
         self.problem = problem
@@ -39,6 +43,11 @@ struct TextEntryView: View {
             Text(title)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
+            if let note {
+                Text(note)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             TextField(label, text: $text)
                 .monospacedDigit()
                 .accessibilityLabel(label)

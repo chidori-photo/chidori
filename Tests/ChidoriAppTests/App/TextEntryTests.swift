@@ -1,4 +1,5 @@
-// Scenario: A seed that can't be used in features/browsing/shuffle-settings.feature.
+// Scenarios: a seed that can't be used in features/browsing/shuffle-settings.feature, and a name
+// that can't be used in features/collections/collections-in-the-sidebar.feature.
 #if DEBUG
 import AppKit
 import SwiftUI

@@ -247,6 +247,11 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Keyword Change Message") { model.keywordNotice = nil }
             }
         }
+        if let error = model.collections.error {
+            LibraryMessage(.problem, error.userMessage) {
+                dismissButton("Dismiss Smart Collection Message") { model.collections.error = nil }
+            }
+        }
         if let report = model.undoReport, report.isShown {
             LibraryMessage(report.kind, report.text) {
                 dismissButton("Dismiss Undo Message") { model.undoReport = nil }

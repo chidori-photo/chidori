@@ -26,8 +26,19 @@ enum CollectionText {
     /// Why a new smart collection can't have this name at the top level, or nil if it can.
     ///
     /// - Parameter tree: Nil if it couldn't be read. Then the catalog decides when saving.
-    /// Not done yet: every name is fine.
-    static func problem(withName typed: String, in tree: CollectionTree?) -> String? { nil }
+    static func problem(withName typed: String, in tree: CollectionTree?) -> String? {
+        do {
+            let name = try CollectionName(typed)
+            try tree?.checkNew(name, inFolder: nil)
+            return nil
+        } catch CatalogError.collectionNameTaken(by: .folder(let folder)) {
+            return "There is already a collection folder named “\(name(folder.name))”."
+        } catch CatalogError.collectionNameTaken(by: .collection(let collection)) {
+            return "There is already a smart collection named “\(name(collection.name))”."
+        } catch {
+            return "Enter a name."
+        }
+    }
 }
 
 extension CollectionActionError {

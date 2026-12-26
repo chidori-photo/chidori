@@ -30,5 +30,9 @@ struct FilterMenuItems: View {
             model.clearFilter()
         }
         .disabled(model.openContents == nil || model.filtering.chosen.isEmpty)
+        Button(CollectionText.saveFilter) {
+            model.askToSaveFilter()
+        }
+        .disabled(!model.canSaveFilter)
     }
 }

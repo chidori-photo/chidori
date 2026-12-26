@@ -20,6 +20,7 @@ final class CollectionListState {
     /// All of them as they were read last, or nil before that.
     var tree: CollectionTree? {
         didSet {
+            nodes = Self.nodes(of: tree, reusing: nodes)
             if case .collection(let id) = highlighted, collection(id) == nil {
                 highlighted = nil
             }
@@ -46,6 +47,29 @@ final class CollectionListState {
 
     func collection(_ id: Int64) -> CollectionReference? {
         tree?.collections.first { $0.id == id }
+    }
+
+    /// Folders first, and both in the order that Finder would sort them.
+    private static func nodes(
+        of tree: CollectionTree?, reusing previous: [OutlineNodeSnapshot<CollectionRowID>]
+    ) -> [OutlineNodeSnapshot<CollectionRowID>] {
+        func sorted(_ rows: [OutlineFlatRow<CollectionRowID>]) -> [OutlineFlatRow<CollectionRowID>] {
+            rows.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+        let folders = (tree?.folders ?? []).map { folder in
+            OutlineFlatRow(
+                id: CollectionRowID.folder(folder.id), parentID: folder.parentID.map(CollectionRowID.folder),
+                symbolName: "archivebox", title: CollectionText.name(folder.name),
+                mark: CollectionText.folderMark, detail: nil)
+        }
+        let collections = (tree?.collections ?? []).map { collection in
+            OutlineFlatRow(
+                id: CollectionRowID.collection(collection.id),
+                parentID: collection.folderID.map(CollectionRowID.folder),
+                symbolName: "gearshape", title: CollectionText.name(collection.name),
+                mark: CollectionText.collectionMark, detail: nil)
+        }
+        return OutlineNodeSnapshot.makeTree(from: sorted(folders) + sorted(collections), reusing: previous)
     }
 }
 
