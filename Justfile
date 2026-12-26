@@ -60,6 +60,7 @@ test-scripts:
     @bash scripts/tests/with-temporary-home.test.sh
     @bash scripts/tests/test-summary.test.sh
     @bash scripts/tests/local-check.test.sh
+    @bash scripts/tests/merge.test.sh
     @bash scripts/tests/release.test.sh
     @bash scripts/tests/slot.test.sh
 

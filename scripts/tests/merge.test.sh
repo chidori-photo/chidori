@@ -1,0 +1,606 @@
+#!/usr/bin/env bash
+# Tests for `just merge`, in a throwaway repository with a fake GitHub: `gh`
+# answers from files, through the script's own jq filters, and merges into the
+# throwaway origin as GitHub does. `just`, `xcodebuild` and `sleep` are fakes too.
+# Usage: scripts/tests/merge.test.sh
+set -euo pipefail
+
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# The red-first check runs through slot.sh, which must not wait for a real slot.
+export CHIDORI_SLOT=held LC_ALL=C
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
+unset CHIDORI_REQUIRE_FFMPEG
+
+# --- Fakes ------------------------------------------------------------------
+
+mkdir "$work/bin"
+# event NAME — runs the file on/NAME-COUNT, so that a test can change something
+# or kill the script at that moment.
+cat > "$work/bin/event" <<'SH'
+event() {
+  local count
+  count=$(($(cat "$WORK/count.$1" 2>/dev/null || echo 0) + 1))
+  echo "$count" > "$WORK/count.$1"
+  if [[ -e "$WORK/on/$1-$count" ]]; then . "$WORK/on/$1-$count"; fi
+}
+origin() { git -C "$WORK/origin.git" "$@"; }
+# push_main FILE — somebody else's commit on main.
+push_main() {
+  local tree
+  tree=$( (origin ls-tree main; printf '100644 blob %s\t%s\n' "$(echo "$1" | origin hash-object -w --stdin)" "$1") | origin mktree)
+  origin update-ref refs/heads/main "$(origin commit-tree "$tree" -p main -m "other: $1")"
+}
+# push_pull PR — a new commit on a pull request.
+push_pull() {
+  origin update-ref "refs/pull/$1/head" "$(origin commit-tree "refs/pull/$1/head^{tree}" -p "refs/pull/$1/head" -m more)"
+}
+SH
+cat > "$work/bin/gh" <<'SH'
+#!/usr/bin/env bash
+. "$(dirname "$0")/event"
+if [[ -e "$WORK/offline" ]]; then echo "error connecting to api.github.com" >&2; exit 1; fi
+all="$*"
+command="$1 $2"
+number=${3:-}
+pull="$WORK/pulls/$number"
+head() { origin rev-parse "refs/pull/$number/head"; }
+refuse() { printf 'hint: something for agents\nX Pull request #%s is not mergeable: %s\n' "$number" "$1" >&2; exit 1; }
+filter="" matched="" subject="" body="" sha="" posted="" description=""
+while (($# > 0)); do
+  case $1 in
+    --jq) filter=$2 ;;
+    --match-head-commit) matched=$2 ;;
+    --subject) subject=$2 ;;
+    --body) body=$2 ;;
+    */statuses/*) sha=${1##*/} ;;
+    state=*) posted=${1#*=} ;;
+    description=*) description=${1#*=} ;;
+  esac
+  shift
+done
+case "$command" in
+  "repo view") echo owner/repo ;;
+  "api repos/owner/repo/rules/branches/main")
+    jq -n --argjson strict "$(cat "$WORK/strict")" \
+      '[{type: "deletion"}, {type: "required_status_checks", parameters: {strict_required_status_checks_policy: $strict}}]' |
+      jq -r "$filter" ;;
+  "api --silent")
+    event post
+    # GitHub accepts at most 140 characters.
+    if ((${#description} > 140)) || [[ "$all" != *"context=Local check"* ]]; then echo "HTTP 422" >&2; exit 1; fi
+    echo "$sha $posted $description" >> "$WORK/statuses"
+    event posted ;;
+  "pr view")
+    event view
+    [[ -d "$pull" ]] || exit 1
+    jq -n --arg state "$(cat "$pull/state")" --arg head "$(head)" --arg base "$(cat "$pull/base")" \
+      --argjson draft "$(cat "$pull/draft")" --argjson labels "$(cat "$pull/labels")" \
+      --arg merged "$(cat "$pull/merged")" --arg title "$(cat "$pull/title")" --arg body "$(cat "$pull/body")" \
+      '{state: $state, headRefOid: $head, baseRefName: $base, isDraft: $draft, labels: $labels, title: $title,
+        body: $body, mergeCommit: (if $merged == "" then null else {oid: $merged} end)}' | jq -r "$filter" ;;
+  "pr checks")
+    event checks
+    jq -r "$filter" "$pull/checks" ;;
+  "pr merge")
+    event merge
+    [[ "$all" == *" --squash "* && "$all" != *--admin* && "$all" != *--auto* ]] || refuse "wrong options"
+    [[ "$(cat "$pull/state")" == OPEN ]] || refuse "it isn't open"
+    [[ "$(head)" == "$matched" ]] || refuse "Head branch was modified"
+    grep "^$matched " "$WORK/statuses" | tail -n 1 | grep -q "^$matched success" || refuse "the base branch policy prohibits the merge."
+    if [[ "$(cat "$WORK/strict")" == true ]] && ! origin merge-base --is-ancestor main "$matched"; then
+      refuse "the head branch is not up to date with the base branch."
+    fi
+    tree=$(origin merge-tree --write-tree main "$matched") || refuse "conflict"
+    new=$(printf '%s\n\n%s\n' "$subject" "$body" | origin commit-tree "$tree" -p main)
+    origin update-ref refs/heads/main "$new"
+    echo MERGED > "$pull/state"
+    echo "$new" > "$pull/merged"
+    event merged ;;
+  *) echo "unexpected: gh $all" >> "$WORK/unexpected"; exit 1 ;;
+esac
+SH
+# The checks fail when the tree holds a file "broken", or both halves of a clash.
+cat > "$work/bin/just" <<'SH'
+#!/usr/bin/env bash
+. "$(dirname "$0")/event"
+echo "$1${CHIDORI_REQUIRE_FFMPEG:+ ffmpeg} $(ls Sources | paste -sd ' ' -)" >> "$WORK/calls"
+event "$1"
+if [[ -e status ]]; then exit "$(cat status)"; fi
+if [[ -e broken || (-e clash-a && -e clash-b) ]]; then echo "✘ Test aFails() failed"; exit 1; fi
+SH
+printf '#!/usr/bin/env bash\necho "Build version 27X1"\n' > "$work/bin/xcodebuild"
+printf '#!/usr/bin/env bash\n. "$(dirname "$0")/event"\nevent sleep\n' > "$work/bin/sleep"
+chmod +x "$work/bin/"{gh,just,xcodebuild,sleep}
+export PATH="$work/bin:$PATH"
+
+# --- Setup ------------------------------------------------------------------
+
+template="$work/template"
+mkdir -p "$template"/{pulls,on}
+git init --quiet --bare --initial-branch=main "$template/origin.git"
+git init --quiet --initial-branch=main "$template/repo"
+cd "$template/repo"
+git remote add origin ../origin.git
+mkdir scripts Sources
+cp "$scripts/changed-paths.sh" "$scripts/check-pr-title.sh" scripts/
+cat > scripts/red-first.sh <<'SH'
+echo "red-first $(ls Sources | paste -sd ' ' -) against $(git log -1 --format=%s "$1")" >> "$WORK/calls"
+. "$(dirname "$(command -v gh)")/event"
+event red
+if [[ -e red-status ]]; then exit "$(cat red-status)"; fi
+SH
+echo 0 > Sources/0
+echo 0 > shared
+git add .
+git commit --quiet -m base
+git push --quiet "$template/origin.git" main
+echo false > "$template/strict"
+touch "$template/calls" "$template/statuses"
+cd "$work"
+
+# fresh — forgets the last test's repository and pull requests.
+fresh() {
+  cd "$work"
+  rm -rf "$WORK"
+  cp -R "$template" "$WORK"
+  cd "$WORK/repo"
+}
+# pull PR FILE[=CONTENT]... — opens a pull request, from $from or main.
+pull() {
+  local number=$1 file
+  shift
+  git checkout --quiet -B "topic$number" "${from:-main}"
+  for file in "$@"; do
+    mkdir -p "$(dirname "${file%%=*}")"
+    echo "${file#*=}" > "${file%%=*}"
+    git add -- "${file%%=*}"
+  done
+  git commit --quiet -m "commit of $number"
+  git push --quiet origin "HEAD:refs/pull/$number/head"
+  git checkout --quiet main
+  mkdir "$WORK/pulls/$number"
+  cd "$WORK/pulls/$number"
+  echo OPEN > state
+  echo main > base
+  echo false > draft
+  echo '[{"name":"ci"}]' > labels
+  echo "feat: add \"$number\" & more" > title
+  printf '## What changes\r\n\r\nThing %s.\r\n\r\nFixes #9\r\n\r\n## Checks\r\n\r\n- [x] secret\r\n' "$number" > body
+  echo '[{"name":"Pull request title","bucket":"pass"},{"name":"Lint","bucket":"skipping"},{"name":"Local check","bucket":"fail"}]' > checks
+  : > merged
+  cd "$WORK/repo"
+}
+behavior='[{"name":"m3"},{"name":"behavior"}]'
+# at EVENT CODE — runs code in a fake at that moment.
+at() { echo "$2" > "$WORK/on/$1"; }
+# The script's own process: the fakes kill it through this file.
+start() {
+  bash "$scripts/merge.sh" "$@" > "$WORK/output" 2>&1 &
+  echo $! > "$WORK/pid"
+}
+run() {
+  : > "$WORK/calls"
+  got=0
+  start "$@"
+  wait "$(cat "$WORK/pid")" 2>/dev/null || got=$?
+}
+
+# --- Checks -----------------------------------------------------------------
+
+last_status() {
+  local head
+  head=$(git -C "$WORK/origin.git" rev-parse "refs/pull/$1/head")
+  sed -n "s/^$head //p" "$WORK/statuses" | tail -n 1
+}
+on_main() { git -C "$WORK/origin.git" log --reverse --format=%s main | sed '1d; s/.*(#\(.*\))$/\1/' | paste -sd ' ' -; }
+problem() { problems="$problems
+  $1"; }
+# After every run: nothing is left over, and only merged heads carry a success.
+look_for_leftovers() {
+  local dir number status
+  if [[ $(git worktree list | wc -l) -ne 1 ]]; then problem "a worktree is left"; fi
+  if [[ -n "$(git for-each-ref refs/just-merge)" ]]; then problem "a ref is left"; fi
+  if [[ -n "$(find "$WORK/merge" -name 'run.*' 2>/dev/null)" ]]; then problem "a temporary folder is left"; fi
+  if [[ -e "$WORK/unexpected" ]]; then problem "$(cat "$WORK/unexpected")"; fi
+  for dir in "$WORK/pulls/"*; do
+    number=${dir##*/}
+    status=$(last_status "$number")
+    case "$(cat "$dir/state") $status" in
+      "MERGED success "* | "OPEN " | "OPEN error "* | "OPEN failure "* | "CLOSED "*) ;;
+      *) problem "#$number is $(cat "$dir/state") with the status \"$status\"" ;;
+    esac
+  done
+}
+# expect NAME STATUS MERGED CALLS [TEXT]... — checks the last run: its exit
+# status, what is on main, what was checked, and texts of its output. A text
+# "N: TEXT" is looked for in the last status of pull request N instead.
+expect() {
+  local name=$1 want=$2 merged=$3 calls=$4 text problems=""
+  shift 4
+  if [[ $got != "$want" ]]; then problem "exit $got, not $want"; fi
+  if [[ "$(on_main)" != "$merged" ]]; then problem "on main: $(on_main)"; fi
+  if [[ "$(paste -sd ';' "$WORK/calls")" != "$calls" ]]; then problem "calls: $(paste -sd ';' "$WORK/calls")"; fi
+  for text in "$@"; do
+    if [[ "$text" =~ ^([0-9]+):\ (.*)$ ]]; then
+      if [[ "$(last_status "${BASH_REMATCH[1]}")" != *"${BASH_REMATCH[2]}"* ]]; then
+        problem "status of #${BASH_REMATCH[1]}: $(last_status "${BASH_REMATCH[1]}")"
+      fi
+    elif ! grep -Fq -- "$text" "$WORK/output"; then problem "the output lacks: $text"; fi
+  done
+  look_for_leftovers
+  verdict "$name"
+}
+verdict() {
+  if [[ -z "$problems" ]]; then echo "ok: $1"; else
+    printf 'FAILED: %s:%s\n--- output\n%s\n---\n' "$1" "$problems" "$(cat "$WORK/output")"
+  fi
+}
+# check NAME COMMAND...
+check() {
+  local problems=""
+  if ! "${@:2}"; then problem "not true: ${*:2}"; fi
+  verdict "$1"
+}
+# in_background NAME COMMAND... — runs tests in a folder of their own, so that
+# many can run at the same time. The last line shows that none is missing.
+in_background() {
+  export WORK="$work/$1" CHIDORI_MERGE_DIR="$work/$1/merge"
+  { "${@:2}"; echo "end of $1"; } > "$work/$1.result" 2>&1 &
+}
+main_commit() { git -C "$WORK/origin.git" log -1 --format=%h --abbrev=7 "main$1"; }
+
+# --- One, two and three -----------------------------------------------------
+
+together() {
+  fresh
+  pull 1 Sources/1
+  base=$(main_commit "")
+  run 1
+  expect "one pull request" 0 "1" "check ffmpeg 0 1" "#1 merged as $(main_commit "")" \
+    "1: success tested on main $base: just check passed with Xcode 27X1"
+  check "the squashed commit is GitHub's title, with the body up to the checks" test \
+    "$(git -C "$WORK/origin.git" log -1 --format=%B main)" = 'feat: add "1" & more (#1)
+
+## What changes
+
+Thing 1.
+
+Fixes #9'
+  check "it was pending meanwhile" grep -q "pending" "$WORK/statuses"
+  run 1
+  expect "one that is already merged" 0 "1" "" "#1 merged already"
+
+  fresh
+  for i in 1 2 3; do pull $i Sources/$i; done
+  echo "$behavior" > "$WORK/pulls/1/labels"
+  echo "$behavior" > "$WORK/pulls/3/labels"
+  at check-1 'cut -d " " -f 2 "$WORK/statuses" | paste -sd " " - > "$WORK/during"'
+  base=$(main_commit "")
+  run 3 1 2
+  expect "three, in the order given, with one check and red-first for each on its own" 0 "3 1 2" \
+    "red-first 0 3 against base;red-first 0 1 against base;check ffmpeg 0 1 2 3" \
+    "3: success tested with #1 #2 on main $base: just check passed with Xcode 27X1; red-first passed" \
+    "2: success tested with #3 #1 on main $base: just check passed with Xcode 27X1"
+  check "all are pending during the check" test "$(cat "$WORK/during")" = "pending pending pending"
+  check "a head gets its success right before its merge" test \
+    "$(cut -d ' ' -f 2 "$WORK/statuses" | paste -sd ' ' -)" = "pending pending pending success success success"
+
+  fresh
+  pull 1 docs/a.md
+  pull 2 features/b.feature
+  run 1 2
+  expect "docs only" 0 "1 2" "" "1: docs only, no build"
+  fresh
+  pull 1 docs/a.md
+  pull 2 scripts/b.sh
+  run 1 2
+  expect "docs beside a script: the whole is judged" 0 "1 2" \
+    "check ffmpeg 0;test-scripts 0;lint-scripts 0" "1: scripts tested and linted"
+
+  fresh
+  pull 1 Sources/1
+  git -C "$WORK/origin.git" update-ref refs/heads/main "$(git -C "$WORK/origin.git" commit-tree 'main^{tree}' -p main -m 'other: x')"
+  run 1
+  expect "a branch behind main is tested on top of it" 0 "other: x 1" "check ffmpeg 0 1" "#1 merged"
+
+  for arguments in "" "1 2 3 4" "1 1" "x" "0"; do
+    # shellcheck disable=SC2086
+    run $arguments
+    check "refuses the arguments \"$arguments\"" test "$got" -eq 2
+  done
+}
+
+# --- Left out ---------------------------------------------------------------
+
+left_out() {
+  fresh
+  pull 1 Sources/1 shared=1
+  pull 2 Sources/2 shared=2
+  pull 3 Sources/3
+  run 1 2 3
+  expect "a conflict with an earlier one" 1 "1 3" "check ffmpeg 0 1 3" \
+    "#2 not merged: conflicts with an earlier one in shared" "2: error conflicts with an earlier one in shared"
+  fresh
+  pull 1 shared=1
+  pull 2 Sources/2
+  from=topic1 pull 3 shared=3
+  run 1
+  run 3 2
+  expect "a conflict with main" 1 "1 2" "check ffmpeg 0 2" "#3 not merged: conflicts with main in shared"
+
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2 broken
+  pull 3 Sources/3
+  run 1 2 3
+  expect "a red tree with one guilty" 1 "1 3" \
+    "check ffmpeg 0 1 2 3;check ffmpeg 0 1;check ffmpeg 0 1 2;check ffmpeg 0 1 3" \
+    "#2 not merged: just check failed" "2: failure just check failed" "✘ Test aFails() failed"
+  check "the failure of the whole is an error for each head" test \
+    "$(grep -c " error just check failed together with" "$WORK/statuses")" -eq 3
+  fresh
+  pull 1 clash-a
+  pull 2 clash-b
+  run 1 2
+  expect "two that only fail together" 1 "1" "check ffmpeg 0;check ffmpeg 0;check ffmpeg 0" "2: failure"
+
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2 red-status=1
+  echo "$behavior" > "$WORK/pulls/2/labels"
+  run 1 2
+  expect "red-first failing for one" 1 "1" "red-first 0 2 against base;check ffmpeg 0 1" "2: failure red-first failed"
+  for status in 75 124 143; do
+    fresh
+    pull 1 Sources/1 "status=$status"
+    pull 2 Sources/2
+    run 1 2
+    expect "a check without a result says nothing about the heads ($status)" "$status" "" "check ffmpeg 0 1 2" \
+      "1: error just check" "2: error just check"
+  done
+
+  for change in "draft true draft" "base lower base" "state CLOSED closed" "title Wrong title"; do
+    read -r file value text <<< "$change"
+    fresh
+    pull 1 Sources/1
+    pull 2 Sources/2
+    echo "$value" > "$WORK/pulls/1/$file"
+    run 1 2
+    expect "not ready from the start: $file" 1 "2" "check ffmpeg 0 2" "$text"
+  done
+  fresh
+  pull 1 Sources/1
+  echo '[{"name":"Pull request title","bucket":"pass"},{"name":"Workflow lint","bucket":"fail"}]' > "$WORK/pulls/1/checks"
+  run 1
+  expect "another check is red" 1 "" "" "these checks failed: Workflow lint"
+  for checks in '[{"name":"Lint","bucket":"pass"}]' '[{"name":"Pull request title","bucket":"pending"}]'; do
+    fresh
+    pull 1 Sources/1
+    echo "$checks" > "$WORK/pulls/1/checks"
+    run 1
+    expect "a title check that never comes: $checks" 1 "" "check ffmpeg 0 1" "its other checks aren't done"
+  done
+  fresh
+  pull 1 docs/1.md
+  cp "$WORK/pulls/1/checks" "$WORK/green"
+  echo '[]' > "$WORK/pulls/1/checks"
+  at sleep-2 'cp "$WORK/green" "$WORK/pulls/1/checks"'
+  run 1
+  expect "waits for a check that still runs" 0 "1" ""
+
+  fresh
+  pull 1 Sources/1
+  run 1 7
+  expect "a pull request that doesn't exist" 1 "" "" "Can't read #7"
+
+  fresh
+  long=$(printf 'long%.0s' {1..50})
+  pull 1 "$long"
+  from=topic1 pull 2 "$long=other"
+  run 1
+  run 2
+  expect "a reason longer than GitHub allows" 1 "1" "" "2: error conflicts with main in longlong"
+}
+
+# --- Changes during the check -----------------------------------------------
+
+changes() {
+  for change in \
+    'push_pull 1|new commits' \
+    "echo '$behavior' > \"\$WORK/pulls/1/labels\"|label" \
+    'echo "Wrong title" > "$WORK/pulls/1/title"|title' \
+    'echo "[{\"name\":\"Pull request title\",\"bucket\":\"fail\"}]" > "$WORK/pulls/1/checks"|Pull request title' \
+    'echo true > "$WORK/pulls/1/draft"|draft' \
+    'echo lower > "$WORK/pulls/1/base"|base'; do
+    fresh
+    pull 1 Sources/1
+    pull 2 Sources/2
+    at check-1 "${change%|*}"
+    run 1 2
+    if [[ $change == push_pull* ]]; then
+      check "the tested head doesn't stay pending" grep -q "error it has new commits" "$WORK/statuses"
+    fi
+    expect "changed during the check: ${change##*|}" 1 "2" "check ffmpeg 0 1 2;check ffmpeg 0 2" "#1 not merged" "${change##*|}"
+  done
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merged-1 'push_pull 2'
+  run 1 2
+  expect "a head that changes between the merges leaves a main that nobody tested" 1 "1" "check ffmpeg 0 1 2" \
+    "main now holds #1 without the others it was tested with"
+
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at check-1 'push_pull 2'
+  run 1 2
+  expect "when a later one changed, the first isn't merged without a check of its own" 1 "1" \
+    "check ffmpeg 0 1 2;check ffmpeg 0 1" "#2 not merged: it has new commits"
+
+  fresh
+  pull 1 Sources/1
+  at merge-1 'push_pull 1'
+  run 1
+  expect "a head that changes at the last moment" 1 "" "check ffmpeg 0 1" "#1 not merged: it has new commits"
+
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at check-1 'push_main x'
+  run 1 2
+  expect "main moved once" 0 "other: x 1 2" "check ffmpeg 0 1 2;check ffmpeg 0 1 2" "main moved"
+  fresh
+  pull 1 Sources/1
+  echo "$behavior" > "$WORK/pulls/1/labels"
+  at check-1 'push_main x'
+  at check-2 'push_main y'
+  run 1
+  expect "main moved twice" 1 "other: x other: y" \
+    "red-first 0 1 against base;check ffmpeg 0 1;check ffmpeg 0 1" "main moved twice" "1: error main moved twice"
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merged-1 'push_main x'
+  run 1 2
+  expect "main moved between the merges" 0 "1 other: x 2" "check ffmpeg 0 1 2;check ffmpeg 0 1 2"
+
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merge-1 'push_main x'
+  run 1 2
+  expect "a tree that differs after the merge" 1 "other: x 1" "check ffmpeg 0 1 2" \
+    "isn't what was tested" "#2 not merged"
+}
+
+# --- GitHub hesitates or refuses --------------------------------------------
+
+hesitation() {
+  fresh
+  pull 1 Sources/1
+  at merge-1 'refuse "Base branch was modified. Review and try the merge again."'
+  run 1
+  expect "GitHub needs a second try" 0 "1" "check ffmpeg 0 1"
+  fresh
+  pull 1 Sources/1
+  at merged-1 'echo OPEN > "$pull/state"; echo "error: EOF" >&2; exit 1'
+  at sleep-1 'echo MERGED > "$WORK/pulls/1/state"'
+  run 1
+  expect "the answer to the merge got lost" 0 "1" "check ffmpeg 0 1" "#1 merged as"
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at merged-1 'echo OPEN > "$pull/state"'
+  at sleep-2 'echo MERGED > "$WORK/pulls/1/state"'
+  run 1 2
+  expect "GitHub shows the merge late" 0 "1 2" "check ffmpeg 0 1 2"
+  fresh
+  pull 1 Sources/1
+  for i in 1 2 3 4 5 6 7 8 9; do at merge-$i 'refuse "a conversation is unresolved"'; done
+  run 1
+  expect "GitHub refuses" 1 "" "check ffmpeg 0 1" "GitHub refused: X Pull request #1 is not mergeable: a conversation" "1: error GitHub refused"
+
+  fresh
+  echo true > "$WORK/strict"
+  pull 1 Sources/1
+  pull 2 Sources/2
+  run 1 2
+  expect "the ruleset still wants branches up to date" 1 "1" "check ffmpeg 0 1" \
+    "#2 not merged: it is behind main, and GitHub still requires branches to be up to date"
+
+  fresh
+  pull 1 Sources/1
+  at check-1 'touch "$WORK/offline"'
+  run 1
+  problems=""
+  if [[ $got -eq 0 || -n "$(on_main)" ]]; then problem "exit $got, on main: $(on_main)"; fi
+  if ! grep -q "^#1 .*GitHub doesn't answer" "$WORK/output"; then problem "it doesn't say why"; fi
+  verdict "without a network nothing is merged"
+  rm -f "$WORK/offline"
+  run 1
+  expect "with a network again, a second call goes on" 0 "1" "check ffmpeg 0 1"
+}
+
+# --- Stopped, killed, called twice ------------------------------------------
+
+# stopped SIGNAL MOMENT — kills the script at that moment, and calls it again.
+stopped() {
+  local signal=$1 moment=$2 code problems="" child="" i
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  echo "$behavior" > "$WORK/pulls/1/labels"
+  code="kill -$signal \"\$(cat \"\$WORK/pid\")\""
+  # These would run for minutes: SIGTERM must reach them too.
+  if [[ $moment == red-1 || $moment == check-1 ]]; then
+    code="echo \$\$ > \"\$WORK/child\"; $code; exec /bin/sleep 60"
+  fi
+  at "$moment" "$code"
+  run 1 2
+  if [[ $got -lt 128 ]]; then problem "exit $got"; fi
+  if [[ -e "$WORK/child" ]]; then child=$(cat "$WORK/child"); fi
+  if [[ $signal == TERM ]]; then
+    look_for_leftovers
+    if [[ -n $child ]] && kill -0 "$child" 2>/dev/null; then problem "the check still runs"; fi
+    if ! grep -q "^#1 " "$WORK/output" || ! grep -q "^#2 " "$WORK/output"; then problem "a pull request isn't reported"; fi
+  fi
+  rm -f "$WORK/on/"*
+  # After SIGKILL, a request to merge that is under way keeps the lock until it
+  # ends. A check that nobody stopped must not.
+  for ((i = 0; i < 100; i++)); do
+    run 1 2
+    if [[ $got -ne 75 ]]; then break; fi
+    /bin/sleep 0.1
+  done
+  if [[ $got -ne 0 || "$(on_main)" != "1 2" ]]; then problem "second call: exit $got, on main: $(on_main)"; fi
+  look_for_leftovers
+  if [[ -n $child ]]; then kill "$child" 2>/dev/null || true; fi
+  verdict "SIG$signal at $moment, and called again"
+}
+called_twice() {
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  at check-1 'touch "$WORK/checking"; while [[ ! -e "$WORK/go" ]]; do /bin/sleep 0.1; done'
+  start 1
+  first=$(cat "$WORK/pid")
+  for ((i = 0; i < 200; i++)); do if [[ -e "$WORK/checking" ]]; then break; fi; /bin/sleep 0.1; done
+  second=0
+  said=$(bash "$scripts/merge.sh" 2 2>&1) || second=$?
+  check "a second call at the same time refuses" test "$second" -eq 75
+  check "it says who runs" grep -Eq "process $first.*#1" <<< "$said"
+  touch "$WORK/go"
+  got=0
+  wait "$first" || got=$?
+  expect "the first call isn't disturbed" 0 "1" "check ffmpeg 0 1"
+  run 2
+  expect "afterwards the second one runs" 0 "1 2" "check ffmpeg 0 1 2"
+}
+
+# --- Run --------------------------------------------------------------------
+
+for signal in TERM KILL; do
+  for moment in view-1 post-1 posted-1 posted-2 red-1 check-1 checks-4 posted-3 merge-1 merged-1 posted-4 merge-2 merged-2; do
+    in_background "$signal-$moment" stopped "$signal" "$moment"
+  done
+  wait
+done
+for group in together left_out changes hesitation called_twice; do in_background "$group" "$group"; done
+wait
+failures=0
+for result in "$work"/*.result; do
+  sed '$ { /^end of /d; }' "$result"
+  failures=$((failures + $(grep -c "^FAILED" "$result" || true)))
+  if [[ "$(tail -n 1 "$result")" != "end of "* ]]; then
+    echo "FAILED: $(basename "$result" .result) stopped in the middle"
+    failures=$((failures + 1))
+  fi
+done
+if ((failures > 0)); then
+  echo "$failures merge test(s) failed" >&2
+  exit 1
+fi
