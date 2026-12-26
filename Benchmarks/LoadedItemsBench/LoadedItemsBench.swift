@@ -9,6 +9,7 @@
 // separated by commas, and CHIDORI_RANDOM_ORDER_ONLY to 1 to measure only that.
 // CHIDORI_FILMSTRIP_ONLY set to 1 measures only dragging the filmstrip's edge.
 // CHIDORI_THUMBNAILS_ONLY set to 1 measures only screens of new thumbnails and their memory.
+// CHIDORI_LABELS_ONLY set to 1 measures only labels and ratings for all photos of a folder.
 // CHIDORI_NO_THUMBNAILS set to 1 shows no thumbnails, to see what they add.
 //
 // `@testable import` reaches the app's internal types. A release build only
@@ -558,7 +559,7 @@ struct Bench {
                      sorted[sorted.count / 2], sorted[sorted.count * 95 / 100], sorted[sorted.count - 1]))
     }
 
-    /// Labels all photos of a folder in a real catalog, of which only the first page
+    /// Labels and rates all photos of a folder in a real catalog, of which only the first page
     /// is loaded. Meanwhile, another thread reads photos as scrolling does.
     static func measureLabels(
         count: Int, in folder: Folder, _ environment: AppEnvironment, _ librarySnapshot: LibrarySnapshot
@@ -584,43 +585,62 @@ struct Bench {
         runLoop(for: 0.5)
         let ids = Array(contents.snapshot.itemIDs.suffix(40))
         let block = LongestBlock()
-        var waits: [Double] = [], blocks: [Double] = [], reads: [Double] = []
-        for label in [ChidoriDomain.Label.red, .green, nil] {
-            var isDone = false
-            let store = environment.catalogStore
-            let reading = Task.detached {
-                var longest = 0.0
-                while !Task.isCancelled {
-                    let start = DispatchTime.now().uptimeNanoseconds
-                    _ = try store.mediaItems(ids: ids)
-                    longest = max(longest, Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
-                    try? await Task.sleep(for: .milliseconds(5))
+        /// Prints how long a change takes until the catalog and the window have it.
+        func measure<Value>(_ name: String, _ values: [Value], _ change: @escaping @MainActor (Value) async -> Void) {
+            var waits: [Double] = [], blocks: [Double] = [], reads: [Double] = []
+            for value in values {
+                var isDone = false
+                let store = environment.catalogStore
+                let reading = Task.detached {
+                    var longest = 0.0
+                    while !Task.isCancelled {
+                        let start = DispatchTime.now().uptimeNanoseconds
+                        _ = try store.mediaItems(ids: ids)
+                        longest = max(longest, Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+                        try? await Task.sleep(for: .milliseconds(5))
+                    }
+                    return longest
                 }
-                return longest
-            }
-            let start = DispatchTime.now().uptimeNanoseconds
-            block.watch {
+                let start = DispatchTime.now().uptimeNanoseconds
+                block.watch {
+                    Task {
+                        await change(value)
+                        waits.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+                        isDone = true
+                    }
+                    while !isDone { runLoop(for: 0.01) }
+                    runLoop(for: 0.2)
+                }
+                blocks.append(block.longest)
+                reading.cancel()
+                var isRead = false
                 Task {
-                    await model.setSelectedItemLabel(label)
-                    waits.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
-                    isDone = true
+                    reads.append((try? await reading.value) ?? .infinity)
+                    isRead = true
                 }
-                while !isDone { runLoop(for: 0.01) }
-                runLoop(for: 0.2)
+                while !isRead { runLoop(for: 0.01) }
             }
-            blocks.append(block.longest)
-            reading.cancel()
-            var isRead = false
-            Task {
-                reads.append((try? await reading.value) ?? .infinity)
-                isRead = true
-            }
-            while !isRead { runLoop(for: 0.01) }
-            guard model.labelError == nil else { fatalError("not labeled") }
+            print("| \(count) | \(name) | " + String(
+                format: "%.0f | %.0f | %.1f | %.1f |",
+                waits.sorted()[1], waits.max() ?? 0, blocks.max() ?? 0, reads.max() ?? 0))
         }
-        print("| \(count) | " + String(
-            format: "%.0f | %.0f | %.1f | %.1f |",
-            waits.sorted()[1], waits.max() ?? 0, blocks.max() ?? 0, reads.max() ?? 0))
+        measure("Label", [ChidoriDomain.Label.red, .green, nil]) { await model.setSelectedItemLabel($0) }
+        guard model.labelError == nil else { fatalError("not labeled") }
+        // Including the question for so many photos, which is answered at once.
+        measure("Rating", [Rating.rejected, .stars(.three), .rejected]) { rating in
+            model.rateSelectedPhotos(rating)
+            await model.newestChange?.value
+            guard let question = model.ratingToConfirm else { fatalError("not asked") }
+            model.ratingToConfirm = nil
+            model.confirmRating(question)
+            await model.newestChange?.value
+        }
+        guard model.ratingError == nil else { fatalError("not rated") }
+        measure("Filter by rating", [RatingFilter.rejected, .notRejected, .rejected]) { filter in
+            model.setFilter(MediaFilter(rating: filter))
+            await model.filtering.search?.value
+            guard model.folderContents?.snapshot.count == (filter == .rejected ? count : 0) else { fatalError("not found") }
+        }
     }
 
     /// Scrolls to one screen of new photos after the other, and waits each time until all of
@@ -775,9 +795,12 @@ struct LoadedItemsBench {
                 try Bench(count: count, environment: environment, librarySnapshot: librarySnapshot)
                     .measureSelection()
             }
-            print("\nA label for all photos of a folder, in ms (3 runs each).\n")
-            print("| Photos | Median | Longest | Main thread busy at once (CPU) | Longest read of 40 photos meanwhile |")
-            print("|---:|---:|---:|---:|---:|")
+            try printLabels()
+        }
+        func printLabels() throws {
+            print("\nA change to all photos of a folder, in ms (3 runs each).\n")
+            print("| Photos | Change | Median | Longest | Main thread busy at once (CPU) | Longest read of 40 photos meanwhile |")
+            print("|---:|---|---:|---:|---:|---:|")
             guard let writer = base.catalogStore as? any CatalogWriter,
                   let root = try base.catalogStore.rootFolder() else { return }
             for count in [10_000, 100_000] {
@@ -813,6 +836,10 @@ struct LoadedItemsBench {
         }
         if ProcessInfo.processInfo.environment["CHIDORI_FILMSTRIP_ONLY"] != nil {
             try printFilmstripDrag()
+            return
+        }
+        if ProcessInfo.processInfo.environment["CHIDORI_LABELS_ONLY"] != nil {
+            try printLabels()
             return
         }
         if ProcessInfo.processInfo.environment["CHIDORI_SELECTION_ONLY"] != nil {
