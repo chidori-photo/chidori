@@ -114,7 +114,6 @@ extension AppModel {
     func endFilter() {
         filtering.search?.cancel()
         filtering.search = nil
-        filtering.searched = nil
         filtering.failed = nil
         filtering.isChoosingKeywords = false
         if !filtering.chosen.isEmpty {
@@ -266,8 +265,8 @@ extension AppModel {
     private struct NewPlace: Sendable {
         let place: Place
         let isSameOrder: Bool
-        /// Whether the folder has other photos than at the last answer.
-        let isAfterRefresh: Bool
+        /// Among all photos that were searched.
+        let highestID: Int64
         /// Set if the active photo, or one that tells where a view is, is still in the folder
         /// but doesn't fit the filter. Only the user does that, with another label or
         /// keyword. A refresh finds new photos, or doesn't find some anymore.
@@ -281,8 +280,7 @@ extension AppModel {
         repeat {
             before = Place(selection: selection, anchors: browserScrollAnchors)
             new = await Self.place(
-                before, from: folderContents?.snapshot, to: found, in: all, searched: filtering.searched,
-                replacements: filtering.replacements)
+                before, from: folderContents?.snapshot, to: found, in: all, replacements: filtering.replacements)
             filtering.whilePlacing?()
             guard !Task.isCancelled else {
                 return
@@ -299,7 +297,7 @@ extension AppModel {
             folder: contents.folder, snapshot: found, allItems: contents.allItems, filter: filter,
             loadedItems: contents.loadedItems
         )
-        filtering.searched = filter.isEmpty ? nil : all
+        filtering.highestID = new.highestID
         if contents.filter != filter {
             forgetNewPhotos()
         }
@@ -310,9 +308,6 @@ extension AppModel {
             // the views stay where they are.
             if !hasOldOrder, let returnCause, browserScrollAnchors == before.anchors {
                 restoreScroll(new.place.anchors, because: returnCause)
-            }
-            if contents.filter != filter || !new.isAfterRefresh {
-                placeChanges.expectPhotos(because: .filter)
             }
             folderSnapshotRevision += 1
         }
@@ -363,7 +358,7 @@ extension AppModel {
     @concurrent
     private nonisolated static func place(
         _ old: Place, from shown: MediaIDSnapshot?, to found: MediaIDSnapshot, in all: MediaIDSnapshot,
-        searched: MediaIDSnapshot?, replacements: [Int64: Int64]
+        replacements: [Int64: Int64]
     ) async -> NewPlace {
         var new = old
         var hidesPlace = false
@@ -386,7 +381,7 @@ extension AppModel {
         }
         let isAnotherPhoto = new.selection.activeID != old.selection.activeID
         return NewPlace(
-            place: new, isSameOrder: shown == found.itemIDs, isAfterRefresh: searched != all,
+            place: new, isSameOrder: shown == found.itemIDs, highestID: all.itemIDs.max() ?? 0,
             returnCause: !hidesPlace ? nil : isAnotherPhoto ? .activePhotoHidden : .notedPhotoHidden)
     }
 

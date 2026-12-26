@@ -30,7 +30,6 @@ extension AppModel {
             // gone either, or the grid would have noted its place then.
             browserScrollAnchors[.grid] = startAnchor
             barsAtGridAnchor = BarsOverGrid()
-            newPhotos.note(topmost: 0, seenChanges: placeChanges.count)
         }
         loupe = LoupeState()
     }

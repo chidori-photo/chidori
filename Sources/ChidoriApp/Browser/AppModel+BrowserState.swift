@@ -62,9 +62,13 @@ extension AppModel {
         }
     }
 
-    /// The photos in view are those of another folder or filter.
+    /// The view shows another folder, order or filter, or photos of subfolders come or go. What
+    /// a refresh finds from now on is new, also while Loupe view is open and there is no grid.
     func forgetNewPhotos() {
         newPhotos = NewPhotosAbove()
+        if let contents = folderContents {
+            newPhotos.show(contents.snapshot.itemIDs, highestOfAll: filtering.highestID)
+        }
         newPhotosAbove = 0
     }
 

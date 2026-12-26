@@ -52,7 +52,7 @@ private struct PretendView {
             from: PlaceAfterChange.Before(
                 // A set has no order either.
                 layout: layout, order: order, activeID: activeID, photos: photosInView.reversed(),
-                middle: Self.length / 2, notedIndex: notedIndex),
+                middle: Self.length / 2, isAtStart: origin <= 0, notedIndex: notedIndex),
             to: PlaceAfterChange.Now(
                 order: now, activeID: active, activeIndex: active.flatMap(now.firstIndex),
                 isLoupeOpen: isLoupeOpen, isReturning: isReturning))
@@ -155,17 +155,31 @@ func aRefreshLooksOnlyNearby(layout: ThumbnailGridViewLayout) {
     #expect(scrolledView(.grid).place(after: refresh, order: after) == .stay, "a refresh looks for none")
 }
 
-@Test(arguments: both, [refresh, subfolders])
-func atTheStartThePhotosStayToo(layout: ThumbnailGridViewLayout, change: PlaceChange) {
+@Test(arguments: both)
+func atTheStartARefreshKeepsThePhotosToo(layout: ThumbnailGridViewLayout) {
     let new = [200, 201] + hundred
     func place(activeID: Int64?, now: Int64?) -> Place {
         PretendView(layout: layout, order: hundred, activeID: activeID)
-            .place(after: change, order: new, activeID: now)
+            .place(after: refresh, order: new, activeID: now)
     }
     let kept = layout == .grid ? Place.keep(2, distance: 0) : .keep(4, distance: 250)
     #expect(place(activeID: nil, now: nil) == kept)
     #expect(place(activeID: 80, now: 80) == kept)
     #expect(place(activeID: 2, now: 2) == .keep(3, distance: layout == .grid ? 100 : 150))
+}
+
+/// The user has asked for them, and sees those that come first.
+@Test(arguments: both, [nil, 2] as [Int64?])
+func atTheStartTheSwitchForSubfoldersStaysThere(layout: ThumbnailGridViewLayout, activeID: Int64?) {
+    var view = PretendView(layout: layout, order: hundred, activeID: activeID)
+    let new = [200, 201] + hundred
+    #expect(view.place(after: subfolders, order: new) == .stay)
+    // Loupe view still shows the large photo, and the filmstrip is about that one.
+    view.isLoupeOpen = true
+    #expect(view.place(after: subfolders, order: new) != .stay)
+    view.isLoupeOpen = false
+    view.origin = 1
+    #expect(view.place(after: subfolders, order: new) != .stay)
 }
 
 // MARK: - What the user does
@@ -286,6 +300,10 @@ func aViewReturnsToItsNotedPhoto(cause: ReturnCause, activeIndex: Int?) {
             photos: Bool.random(using: &random) ? .refresh : .subfolders,
             activePhoto: active == view.activeID ? nil : .app)
         let place = view.place(after: change, order: order, activeID: .some(active))
+        if change.photos == .subfolders, view.origin == 0 {
+            #expect(place == .stay, "step \(step)")
+            continue
+        }
         guard !left.isEmpty else {
             #expect(place == .stay || change.photos == .subfolders, "step \(step)")
             continue

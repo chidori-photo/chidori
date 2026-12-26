@@ -317,6 +317,33 @@ extension WindowTests {
         #expect(await announcements.said(in: app) == ["12 new photos above"])
     }
 
+    /// Two rows of large thumbnails are in view there, each less than half, so none tells where I
+    /// am.
+    @Test func theButtonStaysInALowWindow() async throws {
+        let app = try await HostedApp.open(size: HostedApp.smallest)
+        defer { app.close() }
+        app.model.thumbnailSize = ThumbnailGridMetrics.maximumSide
+        await app.waitForChosenSize()
+        app.model.sortError = .notChanged(.sorting)
+        app.model.rescanError = .volumeDisconnected
+        app.model.mediaActionError = .fileNotFound
+        app.model.mediaActionErrorItemName = String(repeating: "a long name ", count: 20) + ".jpg"
+        app.model.filtering.showsBar = true
+        await app.settle()
+        try app.scrollGrid(to: 9_000)
+        await app.settle()
+        let index = try #require(try app.grid().indexPathsForVisibleItems().map(\.item).min())
+        try await app.scrollGrid(by: app.uncoveredGridFrame().midY - app.cellFrame(ofItem: index).minY)
+        let uncovered = try app.uncoveredGridFrame()
+        for cell in try app.grid().indexPathsForVisibleItems().map({ try app.cellFrame(ofItem: $0.item) }) {
+            try #require(!uncovered.contains(NSPoint(x: cell.midX, y: cell.midY)), "\(cell) in \(uncovered)")
+        }
+        let shown = ShownNumbers(app.model)
+        try await app.show(4_988...5_300)
+        try await app.show(4_983...5_300)
+        #expect(shown.numbers == [12, 17])
+    }
+
     /// The number is exact whatever happens in whatever order. The test finds it out by looking
     /// at each photo.
     @Test(arguments: 1...16 as ClosedRange<UInt64>)
@@ -731,6 +758,37 @@ extension WindowTests {
         let topmost = try app.photosInView().range.lowerBound
         try #require(topmost > 1 && topmost <= 3 * columns)
         #expect(try app.newPhotosText() == "\(topmost) new photos above")
+    }
+
+    /// What was there when I chose it isn't new, although there was no grid to show it.
+    @Test(arguments: [false, true])
+    func inLoupeViewAnotherFilterOrOrderBeginsAnew(isFilter: Bool) async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        let model = app.model
+        try app.scrollGrid(to: 4_000)
+        await app.settle()
+        try await app.click(app.photosInView().range.lowerBound + 1, in: app.grid())
+        model.openLoupe()
+        await app.settle()
+        try await app.refresh((4_900...5_300).map(itemID))
+        if isFilter {
+            model.probeFilter { [model] _, _ in Set(await model.folderContents?.allItems.itemIDs ?? []) }
+            await model.filter(labels: [nil])
+        } else {
+            var choice = model.orderChoice
+            choice.sortOrder = choice.sortOrder == .filename ? .captureDate : .filename
+            model.use(choice)
+            try await app.refresh((4_900...5_300).map(itemID))
+        }
+        await app.settle()
+        try await app.refresh((4_888...5_300).map(itemID))
+        await model.waitForFilter()
+        await app.settle()
+        model.closeLoupe()
+        await waitUntil { app.largePhoto == nil }
+        await app.settle()
+        #expect(try app.newPhotosText() == "12 new photos above")
     }
 
     /// A grid that nobody scrolled has noted no place. Its first photo isn't the first anymore.

@@ -159,7 +159,12 @@ public final class AppModel {
     var unavailableItemIDs: Set<Int64> = []
     /// Goes up when the grid and the filmstrip have to show their photos again.
     var folderSnapshotRevision: Int = 0 {
-        didSet { placeChanges.notePhotos() }
+        didSet {
+            if placeChanges.nextCause != .refresh {
+                forgetNewPhotos()
+            }
+            placeChanges.notePhotos()
+        }
     }
     var thumbnailCacheSettings: ThumbnailCacheSettings
     /// Read when the settings open and after a change there. It isn't kept up to date otherwise.

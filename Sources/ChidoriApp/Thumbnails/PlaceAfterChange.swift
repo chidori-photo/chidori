@@ -5,8 +5,6 @@ import Foundation
 enum PhotosCause: Comparable, Sendable {
     /// A refresh, indexing or a check found new photos, or doesn't find some anymore.
     case refresh
-    /// The filter finds others: the user chose another one, or changed a label or keyword.
-    case filter
     /// The photos of subfolders come or go. The user has asked for that and waits for it.
     case subfolders
     /// The user chose another order.
@@ -59,8 +57,9 @@ struct PlaceChange: Equatable {
 /// Decides where the grid or the filmstrip is after a change: which photo stays where it was,
 /// or which one comes into view. The view only measures before the change, and scrolls after it.
 ///
-/// Only the user moves the photos: by opening a folder, choosing an order or a filter, or
-/// selecting a photo. Whatever else changes leaves the ones in view where they are.
+/// Only the user moves the photos: by opening a folder, choosing an order or a filter,
+/// selecting a photo, or asking for those of subfolders at the start. Whatever else changes
+/// leaves the ones in view where they are.
 enum PlaceAfterChange {
     /// Where a view goes.
     enum Place: Equatable {
@@ -92,6 +91,8 @@ enum PlaceAfterChange {
         var photos: [Photo] = []
         /// The middle of the view, as a distance.
         var middle = 0.0
+        /// Whether the user is at the very start.
+        var isAtStart = false
         /// The index of the photo that was at the top when the user scrolled the grid last.
         var notedIndex: Int?
 
@@ -137,8 +138,13 @@ enum PlaceAfterChange {
                 ? before.notedIndex.map(Place.noted) ?? .stay
                 : kept(before.candidates, in: now, searchingAll: false) ?? .stay
         }
-        let candidates = before.candidates
         let isSwitch = change.photos == .subfolders
+        // The user has asked for these photos, and sees those that come first. The filmstrip of
+        // Loupe view still has the large one.
+        if isSwitch, before.isAtStart, !now.isLoupeOpen {
+            return .stay
+        }
+        let candidates = before.candidates
         return kept(candidates, in: now, searchingAll: isSwitch)
             ?? (isSwitch ? nearest(to: candidates, before, now) : nil)
             ?? .stay
@@ -158,7 +164,7 @@ enum PlaceAfterChange {
     /// Whether `place` needs to know what was in view.
     static func keepsPhotos(after change: PlaceChange, in layout: ThumbnailGridViewLayout) -> Bool {
         switch change.photos {
-        case .refresh, .filter, .subfolders: true
+        case .refresh, .subfolders: true
         case nil: change.isAnotherSize
         // Another size moves the photos in the filmstrip, whatever else happens.
         case .order, .newView: change.isAnotherSize && layout == .filmstrip
@@ -255,7 +261,6 @@ struct PlaceChanges {
     /// find its photos, and refreshes that come meanwhile don't change the reason.
     private(set) var nextCause = PhotosCause.refresh
     // The numbers of the last changes.
-    private var filter = 0
     private var order = 0
     private var subfolders = 0
     private var activeByUser = 0
@@ -272,7 +277,6 @@ struct PlaceChanges {
         switch nextCause {
         case .order: order = count
         case .subfolders: subfolders = count
-        case .filter: filter = count
         case .refresh, .newView: break
         }
         nextCause = .refresh
@@ -288,7 +292,7 @@ struct PlaceChanges {
 
     /// Why the photos are others than after the first `seen` changes.
     func photosCause(since seen: Int) -> PhotosCause {
-        order > seen ? .order : subfolders > seen ? .subfolders : filter > seen ? .filter : .refresh
+        order > seen ? .order : subfolders > seen ? .subfolders : .refresh
     }
 
     /// Who chose the active photo, if it is another one than after the first `seen` changes.
