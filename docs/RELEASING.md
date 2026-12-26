@@ -117,7 +117,7 @@ Follow the steps above, with these differences:
 
 ### If the catalog is missing or empty
 
-If chidori had a catalog and its file is missing or empty, it doesn't make a new one. The window says so, with the time of the newest backup if it knows one. Nothing was changed, so first check whether the folder `Chidori` in `~/Library/Application Support` was only moved. Otherwise restore a backup with the steps above.
+If chidori had a catalog and its file is missing or empty, it doesn't make a new one. The window says so, with the time of the newest backup if it knows one. Nothing was changed, so first check whether the folder `Chidori` in `~/Library/Application Support` was only moved. Otherwise restore a backup with the steps above. `just release` also stops then, before it builds or installs anything.
 
 If chidori remembers no catalog, the window only says that the file is empty. That is so after a first launch that was interrupted, and then you can start with an empty catalog. If you have used chidori before, restore a backup.
 
