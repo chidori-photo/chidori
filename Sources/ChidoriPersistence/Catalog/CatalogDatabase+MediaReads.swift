@@ -208,8 +208,9 @@ extension CatalogDatabase {
         }
     }
 
-    /// Goes through the folders one by one and stops at the first photo, so it only takes
-    /// longer where there are none.
+    /// Goes through the folders one by one and stops at the first photo. It takes longest where
+    /// there are none, or only after many unsupported files, which are in the same index: up to
+    /// a quarter of a second for 40,000 folders with 3.5 million files.
     static let photosInSubfoldersSQL = """
         \(insideSQL)
         SELECT EXISTS (

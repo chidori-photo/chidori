@@ -193,7 +193,7 @@ extension AppModel {
         folderContents = OpenFolderContents(
             folder: loaded.folder, snapshot: previous.snapshot, allItems: loaded.snapshot,
             filter: previous.filter, loadedItems: previous.loadedItems,
-            hasPhotosInSubfolders: loaded.hasPhotosInSubfolders
+            hasPhotosInSubfolders: loaded.hasPhotosInSubfolders ?? previous.hasPhotosInSubfolders
         )
         showReadItems(loaded.items)
         // Each new order and each replacement cancels only what was started before it. If

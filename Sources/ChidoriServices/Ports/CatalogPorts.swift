@@ -159,6 +159,15 @@ public extension CatalogStore {
         return try photoAndVideoCount(inFolders: folders.filter { $0.path.isInside(path) }.map(\.id)) > 0
     }
 
+    /// Whether there are photos in the subfolders of a folder that has none itself. Nil if it
+    /// was never read, because then its text only says that.
+    ///
+    /// The numbers in the folder tree would tell too, but not when the folder opens: they come
+    /// some time after the library, and after each change.
+    func photosInSubfolders(ofEmpty folder: Folder) throws -> Bool? {
+        folder.wasNeverFinished ? nil : try hasPhotosInSubfolders(of: folder.id)
+    }
+
     /// Default for lightweight fakes and test stores; the real catalog stores
     /// the time with the volume.
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {

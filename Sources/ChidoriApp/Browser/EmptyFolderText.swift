@@ -11,22 +11,24 @@ enum EmptyFolder: Equatable {
     /// `subfolders` is how much of what is inside it is indexed, or nil if nothing is.
     case noPhotos(subfolders: FolderMark?, showsSubfolders: Bool)
 
-    init(_ contents: OpenFolderContents, marks: FolderTreeMarks) {
-        let folder = contents.folder
-        if folder.indexState != .indexed, folder.lastCheckedAt == nil {
-            self = .notReadYet
-        } else if contents.hasPhotosInSubfolders {
-            self = .photosInSubfolders
-        } else {
-            self = .noPhotos(
-                subfolders: marks.markOfSubfolders(of: folder),
-                showsSubfolders: contents.snapshot.population.includesSubfolders)
-        }
-    }
-
     @MainActor
     init(_ contents: OpenFolderContents, in model: AppModel) {
-        self.init(contents, marks: model.folderList.marks)
+        let folder = contents.folder
+        let showsSubfolders = contents.snapshot.population.includesSubfolders
+        if folder.wasNeverFinished {
+            self = .notReadYet
+        } else if contents.hasPhotosInSubfolders == true, !showsSubfolders {
+            self = .photosInSubfolders
+        } else {
+            let mark = model.folderList.marks.markOfSubfolders(of: folder)
+            let subfolders: FolderMark? = switch mark {
+            // The job is paused, and nobody knows when it goes on.
+            case .waiting(.nothing) where !model.isIndexing: .notIndexed
+            case .waiting(.some) where !model.isIndexing: .partlyIndexed
+            default: mark
+            }
+            self = .noPhotos(subfolders: subfolders, showsSubfolders: showsSubfolders)
+        }
     }
 
     /// Whether Index Folder would find more, and nothing does it already.

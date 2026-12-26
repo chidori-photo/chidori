@@ -474,9 +474,10 @@ extension AppModel {
     // MARK: - Changes to the shown order
 
     /// Shows a folder whose photos a library load found to be new or changed. The
-    /// load doesn't know the order, because that comes from the session.
+    /// load doesn't know the order, because that comes from the session. If it didn't look into
+    /// the subfolders, `hasPhotosInSubfolders` is nil, and what is shown about them stays.
     func showFolderInSession(
-        _ loaded: Folder, hasPhotosInSubfolders: Bool, refreshing refresh: BrowserRefresh
+        _ loaded: Folder, hasPhotosInSubfolders: Bool?, refreshing refresh: BrowserRefresh
     ) async {
         let folder = withLabelSetDuringLoad(loaded)
         let isShown = folderContents?.folder.id == folder.id
@@ -519,7 +520,8 @@ extension AppModel {
                 clearUnavailableThumbnailStates()
             }
             await refreshOrderAfterChanges()?.value
-        } else if folder != contents.folder || hasPhotosInSubfolders != contents.hasPhotosInSubfolders {
+        } else if folder != contents.folder
+            || ![nil, contents.hasPhotosInSubfolders].contains(hasPhotosInSubfolders) {
             folderContents = contents.with(folder, hasPhotosInSubfolders: hasPhotosInSubfolders)
             // The job may go on for hours with other folders. With subfolders
             // included, only its end tells that no more photos come.

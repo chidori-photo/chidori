@@ -130,6 +130,8 @@ func aRefreshFromBeforeAFolderOpenedKeepsItsText(order: FolderSortOrder, refresh
         Issue.record("The refresh didn't leave the photos to the request that opens the folder.")
         return
     }
+    // Even if it is right, it can be older than what the folder has read itself.
+    #expect(hasPhotosInSubfolders == nil)
     await model.showFolderInSession(folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
     #expect(folders.text == inSubfolders)
 }
@@ -156,6 +158,56 @@ func aFolderThatLosesItsPhotosSaysWhereTheOthersAre(order: FolderSortOrder) asyn
     await folders.model.loadLibrary(using: environment, refreshing: .contents)
     await waitUntil { folders.model.openContents?.snapshot.isEmpty == true }
     #expect(folders.text == inSubfolders)
+}
+
+@MainActor
+@Test func aColorLabelDoesNotChangeTheText() async throws {
+    let folders = try await EmptyFolders()
+    defer { folders.remove() }
+    try await folders.open("Deep")
+    await folders.model.setFolderLabel(.red, for: [try folders.id("Deep")])
+    #expect(folders.model.openContents?.folder.colorLabel == .red)
+    #expect(folders.text == inSubfolders)
+}
+
+/// As when the order of the open folder could be worked out, but its first page couldn't be read.
+@MainActor
+@Test(arguments: [false, true])
+func whatNobodyReadReplacesNothing(isFiltered: Bool) async throws {
+    let folders = try await EmptyFolders()
+    defer { folders.remove() }
+    try await folders.open("Deep")
+    if isFiltered {
+        await folders.model.filter(labels: [.red])
+    }
+    let contents = try #require(folders.model.openContents)
+    folders.model.showFolderContents(
+        FolderContents(folder: contents.folder, snapshot: contents.allItems, items: []))
+    #expect(folders.text == inSubfolders)
+}
+
+/// The window asks several times per second while the open folder is being indexed. Its photos
+/// would be shown anew each time.
+@MainActor
+@Test(arguments: [StoredSortOrder.filename, nil])
+func aFolderWithPhotosIsNotChangedByWhatNobodyRead(plainOrder: StoredSortOrder?) async throws {
+    let folders = try await EmptyFolders()
+    defer { folders.remove() }
+    try await folders.open("Photos")
+    _ = try folders.environment.chooseIndexScope.execute(.folders([folders.id("Photos")]))
+    let contents = try #require(folders.model.openContents)
+    let folder = try #require(try folders.probe.base.folder(id: contents.folder.id))
+    try #require(folder.indexState == .indexing)
+    let loaded = try await LibraryWorkspaceLoader.load(
+        using: folders.environment, preferredSelection: folder.id, previousFolderList: folders.model.folderList,
+        folderListSnapshot: try await folders.environment.getLibrarySnapshot.execute(),
+        // It had none of its own when it was opened.
+        postponingFolderList: false, previousContents: contents.with(folder, hasPhotosInSubfolders: true),
+        plainOrder: plainOrder, refreshing: [])
+    guard case .unchanged = loaded.contents else {
+        Issue.record("The folder is read again.")
+        return
+    }
 }
 
 /// The answer for the folder on its own must not be shown for the folder with its subfolders.

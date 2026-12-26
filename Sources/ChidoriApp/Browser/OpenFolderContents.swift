@@ -20,13 +20,14 @@ struct OpenFolderContents: Sendable {
     /// Shared, not copied: a refresh replaces the folder and the order and keeps
     /// this object.
     let loadedItems: LoadedMediaItems
-    /// See `FolderContents`. The catalog is asked for it whenever the folder is read.
-    let hasPhotosInSubfolders: Bool
+    /// What was read last (`FolderContents`). It can be from before the subfolders were shown
+    /// or the folder had photos, so only `EmptyFolder` uses it. Nil if nobody looked yet.
+    let hasPhotosInSubfolders: Bool?
 
     /// Without a filter.
     init(
         folder: Folder, snapshot: MediaIDSnapshot, loadedItems: LoadedMediaItems,
-        hasPhotosInSubfolders: Bool = false
+        hasPhotosInSubfolders: Bool? = nil
     ) {
         self.init(
             folder: folder, snapshot: snapshot, allItems: snapshot, filter: MediaFilter(),
@@ -36,7 +37,7 @@ struct OpenFolderContents: Sendable {
 
     init(
         folder: Folder, snapshot: MediaIDSnapshot, allItems: MediaIDSnapshot, filter: MediaFilter,
-        loadedItems: LoadedMediaItems, hasPhotosInSubfolders: Bool
+        loadedItems: LoadedMediaItems, hasPhotosInSubfolders: Bool?
     ) {
         self.folder = folder
         self.snapshot = snapshot
@@ -47,7 +48,7 @@ struct OpenFolderContents: Sendable {
     }
 
     /// The same photos after the folder's label or state changed, or what is in its
-    /// subfolders.
+    /// subfolders. If nobody looked there, that stays.
     func with(_ folder: Folder, hasPhotosInSubfolders: Bool? = nil) -> OpenFolderContents {
         OpenFolderContents(
             folder: folder, snapshot: snapshot, allItems: allItems, filter: filter,

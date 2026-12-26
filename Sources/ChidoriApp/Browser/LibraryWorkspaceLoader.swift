@@ -28,7 +28,8 @@ enum LibraryWorkspaceLoader {
         case loaded(FolderContents?)
         /// The folder is new or may have changed, but its order comes from its
         /// ordering session, or from the request that opens it, and not from this load.
-        case inSession(Folder, hasPhotosInSubfolders: Bool)
+        /// `hasPhotosInSubfolders` is nil if this load didn't look (`FolderContents`).
+        case inSession(Folder, hasPhotosInSubfolders: Bool?)
     }
 
     /// What a load found out about the folder saved at the end of the last
@@ -92,14 +93,17 @@ enum LibraryWorkspaceLoader {
         restoring savedState: PersistedBrowserState? = nil
     ) async throws -> LoadedWorkspace {
         /// The same as `GetFolderContentsPage` finds, for a folder that is open already.
-        /// An order with subfolders doesn't use it.
-        func looksIntoSubfolders(of folderID: Int64) throws -> Bool {
-            guard previousContents?.folder.id == folderID, let previousContents,
+        /// An order with subfolders doesn't use it, and a folder that is still opening finds it
+        /// by itself. If the open one has photos, they may be gone by now.
+        func photosInSubfolders(of folder: Folder) throws -> Bool? {
+            let catalog = environment.catalogStore
+            guard previousContents?.folder.id == folder.id, let previousContents,
                   !previousContents.snapshot.population.includesSubfolders,
-                  previousContents.allItems.isEmpty || refresh.contains(.contents) else {
-                return false
+                  try previousContents.allItems.isEmpty
+                      || refresh.contains(.contents) && catalog.photoAndVideoCount(inFolders: [folder.id]) == 0 else {
+                return nil
             }
-            return try environment.catalogStore.hasPhotosInSubfolders(of: folderID)
+            return try catalog.photosInSubfolders(ofEmpty: folder)
         }
         let snapshot = try await environment.getLibrarySnapshot.execute()
         guard snapshot.rootFolder != nil else {
@@ -131,9 +135,9 @@ enum LibraryWorkspaceLoader {
                     guard let folder = try environment.catalogStore.folder(id: preferredSelection) else {
                         throw CatalogError.folderNotFound(preferredSelection)
                     }
-                    let hasPhotosInSubfolders = try looksIntoSubfolders(of: folder.id)
+                    let hasPhotosInSubfolders = try photosInSubfolders(of: folder)
                     let isUnchanged = !refresh.contains(.contents) && folder == previousContents?.folder
-                        && hasPhotosInSubfolders == previousContents?.hasPhotosInSubfolders
+                        && [nil, previousContents?.hasPhotosInSubfolders].contains(hasPhotosInSubfolders)
                     return LoadedWorkspace(
                         snapshot: snapshot,
                         folderList: nil,
@@ -152,7 +156,7 @@ enum LibraryWorkspaceLoader {
                    previousContents.folder == contents.folder,
                    previousContents.allItems.itemIDs.count
                        == contents.snapshot.itemIDs.count,
-                   previousContents.hasPhotosInSubfolders == contents.hasPhotosInSubfolders {
+                   [nil, previousContents.hasPhotosInSubfolders].contains(contents.hasPhotosInSubfolders) {
                     return LoadedWorkspace(
                         snapshot: snapshot,
                         folderList: nil,
@@ -233,7 +237,7 @@ enum LibraryWorkspaceLoader {
                 folderList: folderList,
                 selection: selection,
                 contents: .inSession(
-                    selectedFolder, hasPhotosInSubfolders: try looksIntoSubfolders(of: selectedFolder.id)),
+                    selectedFolder, hasPhotosInSubfolders: try photosInSubfolders(of: selectedFolder)),
                 browserError: nil,
                 savedFolder: savedFolder
             )
