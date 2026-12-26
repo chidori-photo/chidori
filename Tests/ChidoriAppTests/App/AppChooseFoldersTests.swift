@@ -167,6 +167,7 @@ private final class HeldLocationResolver: FolderLocationResolver, Sendable {
     #expect(position("/Volumes/Other/Library/Trip") == .outside)
 }
 
+/// Without folders that couldn't be read, all that aren't indexed can be chosen.
 private func coverage(indexed: Int, stale: Int = 0, notIndexed: Int = 0) throws -> IndexCoverage {
     try IndexCoverage(
         rootID: 1,
@@ -174,7 +175,8 @@ private func coverage(indexed: Int, stale: Int = 0, notIndexed: Int = 0) throws 
         indexingFolderCount: 0,
         staleFolderCount: stale,
         notIndexedFolderCount: notIndexed,
-        activeJob: nil
+        activeJob: nil,
+        left: notIndexed > 0 ? .folders : stale > 0 ? .onlyProblems : .nothing
     )
 }
 
@@ -191,8 +193,12 @@ private func coverage(indexed: Int, stale: Int = 0, notIndexed: Int = 0) throws 
     #expect(partialLeft.primary == left)
     #expect(partialLeft.more == [.chooseFolders, .checkForChanges, .indexRemaining, .reindexEverything])
     let partialDone = LibraryIndexActions(coverage: partial, selection: done)
-    #expect(partialDone.primary == .checkForChanges)
-    #expect(partialDone.more == [.chooseFolders, .indexRemaining, .reindexEverything])
+    // Other folders are left.
+    #expect(partialDone.primary == .chooseFolders)
+    #expect(partialDone.more == [.checkForChanges, .indexRemaining, .reindexEverything])
+    // chidori checks those that may have changed by itself, so nothing is left to choose.
+    let changed = LibraryIndexActions(coverage: try coverage(indexed: 3, stale: 1), selection: done)
+    #expect(changed.primary == .checkForChanges)
 
     let complete = LibraryIndexActions(coverage: try coverage(indexed: 5), selection: done)
     #expect(complete.primary == .checkForChanges)
@@ -210,8 +216,8 @@ private func coverage(indexed: Int, stale: Int = 0, notIndexed: Int = 0) throws 
     let partial = LibraryIndexActions(
         coverage: try coverage(indexed: 1, notIndexed: 3), selection: .indexRemaining
     )
-    #expect(partial.primary == .checkForChanges)
-    #expect(partial.more == [.chooseFolders, .indexRemaining, .reindexEverything])
+    #expect(partial.primary == .chooseFolders)
+    #expect(partial.more == [.checkForChanges, .indexRemaining, .reindexEverything])
 }
 
 @Test func choosingFoldersIsSuggestedWhenOnlyAMissingFolderIsSelected() throws {

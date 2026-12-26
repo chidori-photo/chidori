@@ -112,7 +112,7 @@ private struct DamagedCatalogCopier: CatalogCopier {
     var gate: AppTestGate?
     let catalogFileID: UInt64? = 7
 
-    func copyCatalog(toFileAtPath path: String) throws -> Int { throw CatalogBackupError.catalogDamaged }
+    func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog { throw CatalogBackupError.catalogDamaged }
     func checkCatalog() throws {
         gate?.blockUntilOpen()
         if let check { throw check }
@@ -1017,12 +1017,15 @@ private func backupFolder() throws -> FolderLocation {
     store.saveHistory(history)
     #expect(store.loadDamagedCatalog() == nil)
     store.saveDamagedCatalog(7)
+    #expect(!store.loadHadLibrary())
+    store.saveHadLibrary()
 
     let reopened = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
     #expect(try reopened.loadFolder() == backupFolder())
     #expect(reopened.loadFolder()?.relativePath.displayPath == "some/Folder")
     #expect(reopened.loadHistory() == history)
     #expect(reopened.loadDamagedCatalog() == 7)
+    #expect(reopened.loadHadLibrary())
     reopened.saveDamagedCatalog(nil)
     #expect(store.loadDamagedCatalog() == nil)
 }

@@ -20,6 +20,8 @@ enum FolderSortText {
 
     /// The switch in the toolbar and the View menu.
     static let showsSubfolders = "Show Photos in Subfolders"
+    static let showsSubfoldersHint =
+        "Also shows the photos of all folders below the open one, in every folder."
 
     /// In the details of the open folder.
     static let includesSubfolders = "Includes photos from subfolders"

@@ -128,6 +128,31 @@ Feature: Scheduled rescans
     But if I reopen chidori, a check starts soon, because this one is still due
 
   @ui
+  Scenario Outline: A check that started by itself leaves the suggested button alone
+    Given <selected>
+    When chidori starts to check for changes by itself
+    Then the toolbar still suggests <button>
+    And Stop Checking is in the toolbar's menu and in the details
+
+    Examples:
+      | selected                                                  | button                                    |
+      | something I selected is left to index                     | Index Folder                              |
+      | what I selected is indexed, but other folders aren't      | Choose Folders…                           |
+      | the whole library is indexed                              | Check for Changes, which is off meanwhile |
+
+  @ui
+  Scenario: I can stop my own check in the toolbar
+    When I choose Check for Changes
+    Then the toolbar shows Stop Checking
+    And what it suggested before is in its menu
+
+  @ui
+  Scenario: The status says what is being checked
+    When all indexed folders are checked for changes
+    Then the status in the toolbar says so, also in the smallest window
+    But when only the folder I opened is checked, it doesn't mention others
+
+  @ui
   Scenario: A NAS that keeps disconnecting doesn't repeat its message
     Given a check that lost the NAS and says so
     Then the message stays while the window refreshes and further checks fail

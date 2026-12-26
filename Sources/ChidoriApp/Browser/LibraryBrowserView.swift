@@ -136,7 +136,7 @@ struct FolderContentsView: View {
         } else if contents.snapshot.isEmpty, !contents.filter.isEmpty, !contents.allItems.isEmpty {
             NothingFoundView(model: model)
         } else if contents.snapshot.isEmpty {
-            EmptyFolderText(contents: contents)
+            EmptyFolderText(model: model, contents: contents)
         } else if model.loupe != nil {
             // Between the toolbars, so that nothing covers the photo.
             LoupeView(model: model, contents: contents)
@@ -172,26 +172,6 @@ struct FolderContentsView: View {
             gainedAtBottom: gainedAtBottom,
             coveredAtBottom: ThumbnailGridMetrics.gridToolbarHeight
         )
-    }
-}
-
-/// Stands in place of the photos if there are none.
-struct EmptyFolderText: View {
-    let contents: OpenFolderContents
-
-    var body: some View {
-        Text(text)
-            .font(.callout)
-            .padding(16)
-    }
-
-    private var text: String {
-        guard contents.folder.indexState == .indexed else {
-            return "No items indexed yet."
-        }
-        return contents.snapshot.population.includesSubfolders
-            ? "No supported media items in this folder or its indexed subfolders."
-            : "No supported media items in this folder."
     }
 }
 

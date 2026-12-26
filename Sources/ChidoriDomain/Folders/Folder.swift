@@ -237,7 +237,19 @@ public struct Folder: Hashable, Sendable {
 
     /// Whether the user wants this folder indexed and that was never finished.
     public var needsFirstIndexing: Bool {
-        isChosen && lastCheckedAt == nil
+        isChosen && wasNeverFinished
+    }
+
+    /// Whether indexing never got to the end of the folder.
+    public var wasNeverFinished: Bool {
+        lastCheckedAt == nil
+    }
+
+    /// Whether the folder isn't indexed and the user can change that by choosing it. That
+    /// doesn't help if it couldn't be read, and one that waits for a job is chosen already.
+    /// One that may have changed is checked without being chosen again.
+    public var isLeftToChoose: Bool {
+        !isRoot && !isMissing && failure == nil && wasNeverFinished && indexState != .indexing
     }
 
     /// Records that the folder's subfolders were listed.

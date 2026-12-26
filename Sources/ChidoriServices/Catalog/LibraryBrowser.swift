@@ -110,11 +110,17 @@ public struct FolderContents: Equatable, Sendable {
     public let folder: Folder
     public let snapshot: MediaIDSnapshot
     public let items: [MediaItem]
+    /// Whether the subfolders have photos or videos. Nil if nobody looked, because only the
+    /// text for an empty folder says so (`CatalogStore.photosInSubfolders(ofEmpty:)`).
+    public let hasPhotosInSubfolders: Bool?
 
-    public init(folder: Folder, snapshot: MediaIDSnapshot, items: [MediaItem]) {
+    public init(
+        folder: Folder, snapshot: MediaIDSnapshot, items: [MediaItem], hasPhotosInSubfolders: Bool? = nil
+    ) {
         self.folder = folder
         self.snapshot = snapshot
         self.items = items
+        self.hasPhotosInSubfolders = hasPhotosInSubfolders
     }
 }
 
@@ -229,7 +235,11 @@ public struct GetFolderContentsPage: Sendable {
         let items = try GetMediaItems(store: store).execute(ids: pageIDs).filter {
             snapshot.population.includes($0, openFolder: folder)
         }
-        return FolderContents(folder: folder, snapshot: snapshot, items: items)
+        // Read together with the folder, so that its text is right from the first moment.
+        let looksInside = snapshot.isEmpty && !snapshot.population.includesSubfolders
+        return FolderContents(
+            folder: folder, snapshot: snapshot, items: items,
+            hasPhotosInSubfolders: looksInside ? try store.photosInSubfolders(ofEmpty: folder) : nil)
     }
 }
 

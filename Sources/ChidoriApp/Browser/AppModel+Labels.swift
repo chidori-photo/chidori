@@ -282,7 +282,8 @@ extension AppModel {
                     return item
                 }
                 return item.withColorLabel(label)
-            }
+            },
+            hasPhotosInSubfolders: contents.hasPhotosInSubfolders
         )
     }
 

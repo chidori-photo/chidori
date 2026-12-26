@@ -130,7 +130,7 @@ final class InterceptedCopier: CatalogCopier, @unchecked Sendable {
         lock.withLock { self.interception = interception }
     }
 
-    func copyCatalog(toFileAtPath path: String) throws -> Int {
+    func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog {
         try lock.withLock { interception }?()
         return try catalog.copyCatalog(toFileAtPath: path)
     }
@@ -173,6 +173,7 @@ final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendabl
     private var history = CatalogBackupHistory()
     private var iCloudCopies = ICloudCopyHistory()
     private var damagedCatalog: UInt64?
+    private var hadLibrary = false
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
@@ -182,6 +183,8 @@ final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendabl
     func saveICloudCopies(_ history: ICloudCopyHistory) { lock.withLock { iCloudCopies = history } }
     func loadDamagedCatalog() -> UInt64? { lock.withLock { damagedCatalog } }
     func saveDamagedCatalog(_ fileID: UInt64?) { lock.withLock { damagedCatalog = fileID } }
+    func loadHadLibrary() -> Bool { lock.withLock { hadLibrary } }
+    func saveHadLibrary() { lock.withLock { hadLibrary = true } }
 }
 
 /// The real folder in a temporary iCloud Drive, whose uploads a test decides.

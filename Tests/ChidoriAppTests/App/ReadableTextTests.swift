@@ -235,7 +235,7 @@ extension WindowTests {
         // On its own, because glass is beside it in the window, and only the window server
         // can draw what is with glass.
         let empty = PreviewFixtures.makeModel(selection: .emptyFolder)
-        try await check(EmptyFolderText(contents: try #require(empty.openContents)), expecting: "No supported")
+        try await check(EmptyFolderText(model: empty, contents: try #require(empty.openContents)), expecting: "No photos")
         let broken = PreviewFixtures.makeFailureModel()
         broken.phase = .ready(try #require(settings.environment))
         try await check(LibraryFolderListView(model: broken), expecting: "No folders yet")

@@ -8,7 +8,11 @@ extension CatalogDatabase {
     /// Reads the catalog's single root folder, if one has been added.
     public func rootFolder() throws -> RootFolder? {
         do {
-            return try dbQueue.read { try Self.fetchRootFolder($0) }
+            return try dbQueue.read { db in
+                try Self.fetchRoot(db).map {
+                    RootFolder(id: $0.id, volumeID: $0.volumeID, path: $0.path, indexState: $0.indexState)
+                }
+            }
         } catch let error as CatalogError {
             throw error
         } catch {
@@ -16,39 +20,39 @@ extension CatalogDatabase {
         }
     }
 
-    private static func fetchRootFolder(_ db: Database) throws -> RootFolder? {
-        let row = try Row.fetchOne(
+    private static func fetchRoot(_ db: Database) throws -> Folder? {
+        try Row.fetchOne(
             db,
             sql: "SELECT \(folderColumns) FROM folders WHERE parent_id IS NULL LIMIT 1"
-        )
-        guard let row else {
-            return nil
-        }
-        let folder = try decodeFolder(row)
-        return RootFolder(
-            id: folder.id,
-            volumeID: folder.volumeID,
-            path: folder.path,
-            indexState: folder.indexState
-        )
+        ).map { try decodeFolder($0) }
     }
+
+    /// `Folder.isLeftToChoose` in SQL, which stops at the first such folder.
+    private static let hasFoldersToChooseSQL = """
+        SELECT EXISTS (
+            SELECT 1 FROM folders
+            WHERE parent_id IS NOT NULL AND is_missing = 0 AND failure IS NULL
+                AND last_checked_at IS NULL AND index_state <> 'indexing'
+        )
+        """
 
     /// Reads everything in one transaction, so what indexing writes meanwhile is
     /// either in all of it or in none.
     public func indexCoverage() throws -> IndexCoverage? {
         do {
             return try dbQueue.read { db in
-                guard let root = try Self.fetchRootFolder(db) else {
+                guard let root = try Self.fetchRoot(db) else {
                     return nil
                 }
                 return try IndexCoverage(
-                    rootID: root.id,
+                    root: root,
                     folderCounts: Self.countFolders(db, where: Self.isPresent),
                     activeJob: Self.fetchActiveIndexJob(db),
                     failedFolders: Self.fetchFailedFolders(db),
                     nameConflicts: Self.fetchNameConflicts(db),
                     hasMissingFolders: Self.hasMissingFolders(db),
-                    chosenFolderCounts: Self.countFolders(db, where: Self.isChosenAndPresent)
+                    chosenFolderCounts: Self.countFolders(db, where: Self.isChosenAndPresent),
+                    hasFoldersToChoose: Bool.fetchOne(db, sql: Self.hasFoldersToChooseSQL) ?? false
                 )
             }
         } catch let error as CatalogError {

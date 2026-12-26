@@ -57,13 +57,45 @@ Feature: Catalog backups
     Given a library on the NAS and a backup folder
     When I use chidori for several days without quitting it
     Then there is a new backup for each day in the backup folder
-    And only the five newest backups are kept
+    And only the five newest backups are kept while the catalog doesn't lose any labels or keywords
 
   @services
   Scenario: The NAS was away when a backup was due
     Given the NAS isn't connected and a backup is due
     When the NAS is back
     Then the backup is made within minutes
+
+  @domain @services
+  Scenario Outline: The catalog has fewer labels, ratings and keywords than before
+    Given older backups of a catalog with <before> labels and keywords
+    And the catalog has <now> of them now, for example because I started with an empty one
+    When chidori makes more than five new backups, on the NAS and in iCloud Drive
+    Then besides the five newest, <what stays>
+
+    Examples:
+      | before | now | what stays                              |
+      | 100    | 0   | the newest of the older backups stays   |
+      | 100    | 99  | the newest of the older backups stays   |
+      | 1      | 0   | the newest of the older backups stays   |
+      | 100    | 100 | no older one stays                      |
+      | 100    | 101 | no older one stays                      |
+
+  @domain
+  Scenario: The catalog loses labels and keywords again and again
+    When I remove many at once several times, or a few are lost every day
+    Then besides the five newest backups, only the newest of those with the most is kept
+
+  @domain @services
+  Scenario: A backup from before chidori counted labels and keywords
+    Given backups whose names don't say how many labels, ratings and keywords they have
+    When chidori makes more than five new backups
+    Then the newest of those without the number stays until I delete it
+    And there are never more than seven backups in the folder
+
+  @domain @persistence
+  Scenario: I see how much is in a backup
+    When chidori makes a backup
+    Then its file name says how many labels, ratings and keywords it has
 
   @services @persistence
   Scenario: I go on labeling during a backup
@@ -176,6 +208,73 @@ Feature: Catalog backups
       | the library can't be read from the catalog  | offers        |
       | a newer version has changed the catalog     | doesn't offer |
 
+  @persistence @ui
+  Scenario Outline: The catalog is gone when I launch chidori
+    Given I had a library, and <the file>
+    When I launch chidori
+    Then the window says so, with the time when chidori made the newest backup, if it knows one
+    And it offers the buttons for restoring a backup, and one to start with an empty catalog
+    And nothing is created, changed or removed
+
+    Examples:
+      | the file                                                     |
+      | the file of the catalog is missing                           |
+      | the whole folder of the catalog is missing                   |
+      | only the changes that SQLite kept next to the file are left  |
+      | the file of the catalog is empty                             |
+      | the file of the catalog has no catalog in it                 |
+
+  @services @ui
+  Scenario Outline: chidori knows that there was a catalog
+    Given the file of the catalog is missing
+    And <what chidori remembers>
+    And the NAS isn't connected
+    When I launch chidori
+    Then the window says at once that the catalog is missing, without looking for the NAS
+
+    Examples:
+      | what chidori remembers                    |
+      | I had a library, but never a backup       |
+      | I chose a backup folder                   |
+      | chidori made a backup                     |
+      | copies to iCloud Drive are on             |
+
+  @ui
+  Scenario: I launch chidori for the first time
+    Given chidori has never had a catalog on this Mac
+    When I launch it
+    Then it asks for my photo library and says nothing about backups
+
+  @persistence @ui
+  Scenario: The first launch was interrupted
+    Given chidori quit before it had written anything to its new catalog
+    And it remembers no catalog on this Mac
+    When I launch it again
+    Then the window says that the file is empty, but not that labels or keywords are gone
+    And it offers a button to start with an empty catalog, and one with the steps for restoring a backup
+
+  @persistence @ui
+  Scenario: The file of the catalog can't be looked at
+    Given the file of the catalog is there, but chidori can't read it, for example because it may not
+    When I launch chidori
+    Then the window says that the catalog can't be read
+    And nothing is created, changed or removed
+
+  @persistence @ui
+  Scenario: I start with an empty catalog
+    Given the window says that the catalog is missing or empty
+    When I choose Start with an Empty Catalog
+    Then chidori asks for my photo library, also after I open it again
+    And an empty file and what was next to it are in a folder beside the new catalog, unchanged
+
+  @persistence @ui
+  Scenario: I restored a backup before I chose to start with an empty catalog
+    Given the window says that the catalog is missing
+    And I have put a backup in its place meanwhile
+    When I choose Start with an Empty Catalog
+    Then the restored catalog opens
+    But if that one is damaged, the window says so and leaves it as it is
+
   @services @ui
   Scenario Outline: The backups of a damaged catalog can't be reached
     Given the catalog is damaged and <problem>
@@ -207,7 +306,7 @@ Feature: Catalog backups
     Given backups with a time in the future
     When chidori makes a new backup
     Then the new backup is kept
-    And those with a time in the future are the first to be removed
+    And those with a time in the future are the first to be removed, except the one with the most labels, ratings and keywords
 
   @ui
   Scenario: I see the last backup and make one myself
@@ -300,7 +399,7 @@ Feature: Catalog backups
   Scenario: I turn on copies in iCloud Drive
     When I turn on copies to iCloud Drive in the Settings window
     Then a copy is made there at once, in the folder "Chidori Backups"
-    And there is a new one for each day, and only the five newest are kept
+    And there is a new one for each day, and the same ones are kept as on the NAS
     And the Settings window shows the last one and whether it is uploaded, in one line
 
   @ui

@@ -141,6 +141,9 @@ private func makeModel(_ status: CatalogBackupStatus) -> AppModel {
     defer { window.close() }
     let texts = window.spokenNames(.staticText)
     #expect(texts.contains { $0.contains("keywords, color labels and everything else in the catalog") })
+    #expect(
+        texts.filter { $0.contains("five newest") && $0.contains("the one with the most labels, ratings and keywords") }.count == 2,
+        "in both places")
     #expect(texts.contains { $0.contains("Turning this off keeps the existing copies.") })
     #expect(!texts.contains { $0.contains("Your labels") })
 }

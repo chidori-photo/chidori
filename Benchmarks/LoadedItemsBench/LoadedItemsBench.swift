@@ -465,7 +465,7 @@ struct Bench {
                 await $0.refreshOrder(.indexingEnded)?.value
             }
             measure("after a rescan, 200 new", before: { photos.add(200) }) {
-                await $0.showFolderInSession(folder, refreshing: .contents)
+                await $0.showFolderInSession(folder, hasPhotosInSubfolders: false, refreshing: .contents)
             }
         }
     }

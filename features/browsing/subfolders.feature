@@ -247,3 +247,81 @@ Feature: Photos in subfolders
       Given the photos are shuffled with the preset Balanced Folders
       When I turn the switch off
       Then I see only the folder's own photos, and the preset is still chosen
+
+  Rule: A folder without photos of its own says where they are
+
+    @ui
+    Scenario: The photos are in the subfolders
+      Given an indexed folder without photos or videos of its own, but its subfolders have some
+      When I open it
+      Then I read "The photos are in the subfolders." where the photos would be
+      And Show Photos in Subfolders is a button there
+      When I press it
+      Then I see the photos of the subfolders
+      And the switch is on, in other folders too
+
+    @ui
+    Scenario Outline: Some subfolders aren't indexed yet
+      Given an indexed folder without photos, whose indexed subfolders have none either
+      And <subfolders> indexed yet
+      When I open it
+      Then I read that there are no photos or videos in this folder, and that <subfolders> indexed yet
+      And I can index the folder there
+
+      Examples:
+        | subfolders                       |
+        | its subfolders aren't            |
+        | some of its subfolders aren't    |
+
+    @ui
+    Scenario: The subfolders are being indexed
+      Given an indexed folder without photos, whose subfolders a job is indexing
+      When I open it
+      Then I read that its subfolders are still being indexed, without a button
+      But while the job is paused, I read that its subfolders aren't indexed yet
+
+    @ui
+    Scenario Outline: There are no photos
+      Given a folder without photos or videos, and everything in it is indexed
+      When I open it with Show Photos in Subfolders <state>
+      Then I read "<text>"
+
+      Examples:
+        | state | text                                                          |
+        | off   | No photos or videos in this folder.                           |
+        | on    | No photos or videos in this folder or its indexed subfolders. |
+
+    @services @persistence
+    Scenario Outline: What counts as photos in the subfolders
+      Given a folder whose subfolders have only <files>
+      Then its photos are <where>
+
+      Examples:
+        | files                                   | where                 |
+        | a photo or a video, however far down    | in the subfolders     |
+        | unsupported files                       | not in the subfolders |
+        | photos that are missing                 | not in the subfolders |
+
+    @ui
+    Scenario: The text is right from the first moment
+      When I open a folder without photos
+      Then the photos from before stay until I read where its photos are, and that text doesn't change
+      And it doesn't change either when a refresh ends that began before the folder opened
+      And VoiceOver reads it
+
+    @ui
+    Scenario: The photos of the open folder move into a subfolder
+      Given the open folder has photos of its own
+      When a refresh finds that all of them are in one of its subfolders now
+      Then I read that the photos are in the subfolders
+
+    @ui
+    Scenario: The text follows what happens in the subfolders
+      Given I read that there are no photos in the open folder
+      When indexing or a check for changes finds the first photo in one of its subfolders
+      Then I read that the photos are in the subfolders
+
+    @ui
+    Scenario: A filter that hides everything keeps its own text
+      Given the open folder has photos, and a filter hides them all
+      Then I read that no photo here fits the filter, and nothing about subfolders

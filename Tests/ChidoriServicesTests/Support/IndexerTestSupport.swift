@@ -522,6 +522,12 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.setMediaItemColorLabels(shown, label: label)
     }
 
+    func setMediaItemRatings(
+        _ shown: [MediaItem], rating: Rating
+    ) throws -> (items: [MediaItem], change: RatingChange) {
+        try base.setMediaItemRatings(shown, rating: rating)
+    }
+
     func addKeywords(
         _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
     ) throws -> KeywordChange {
@@ -679,6 +685,10 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
 
     func rootFolder() throws -> RootFolder? {
         try base.rootFolder()
+    }
+
+    func indexCoverage() throws -> IndexCoverage? {
+        try base.indexCoverage()
     }
 
     func volume(matching identity: VolumeIdentity) throws -> Volume? {

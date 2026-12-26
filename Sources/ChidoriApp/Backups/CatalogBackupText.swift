@@ -154,6 +154,21 @@ enum CatalogBackupText {
             + (status.newestBackup.map { " chidori made it on \(dateText($0))." } ?? "")
     }
 
+    /// Why chidori can't start. If the catalog is gone, also what to do about it, with the time
+    /// of the newest backup if it is known.
+    static func startupMessage(_ error: AppStartupError, _ status: CatalogBackupStatus?) -> String {
+        guard error.isCatalogGone else {
+            return error.userMessage
+        }
+        guard let newest = status?.newestBackup else {
+            return "\(error.userMessage) If you have a backup, restore it to get them back."
+        }
+        return "\(error.userMessage) Restore the newest backup to get them back. chidori made it on \(dateText(newest))."
+    }
+
+    /// Next to the button that does it.
+    static let startingAnew = "Or start with a new catalog without labels and keywords, and choose your photo library. Nothing is deleted: anything left of an earlier catalog is moved to a folder beside the new one."
+
     /// Why Finder doesn't show the newest backup, or may not, or nil if it does. In the past
     /// tense, because it stays while the user mounts the volume.
     static func notShown(_ newest: NewestBackup, _ status: CatalogBackupStatus) -> String? {

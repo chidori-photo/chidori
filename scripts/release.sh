@@ -170,11 +170,38 @@ fi
 if [[ -n "$installed" && -e "$releases/$installed/Chidori.app" ]]; then
   die "There is already a chidori $installed at $releases/$installed. Remove that copy first; the installed one will be kept there."
 fi
+# Print what is wrong with the catalog's file, or nothing. It looks at a copy, as
+# the app does: SQLite makes an empty file a new database and then deletes the
+# changes left next to it.
+catalog_problem() {
+  local copy="$tmp/look/catalog.sqlite" suffix
+  if [[ ! -e "$catalog" ]]; then echo "there is no catalog at $catalog"; return; fi
+  mkdir -p "$tmp/look"
+  rm -f "$copy"*
+  for suffix in "" -wal -journal; do
+    if [[ -n "$suffix" && ! -e "$catalog$suffix" ]]; then continue; fi
+    # -c shares the blocks on the disk instead of copying them. Only macOS has it.
+    if ! cp -c "$catalog$suffix" "$copy$suffix" 2>/dev/null && ! cp "$catalog$suffix" "$copy$suffix"; then
+      echo "the catalog at $catalog can't be read"
+      return
+    fi
+  done
+  if ! query "$copy" "SELECT count(*) FROM sqlite_master" >/dev/null; then
+    echo "the catalog at $catalog can't be read"
+  # Without the table this is an error, and without a migration in it nothing.
+  elif [[ -z "$(catalog_number "$copy" 2>/dev/null)" ]]; then
+    echo "the catalog at $catalog is empty"
+  fi
+}
+
 # Looking in the wrong place, or a lost catalog, must not pass for a new one: the
 # new version could change the real catalog without a backup.
 require_catalog() {
-  if [[ -n "$installed" && ! -e "$catalog" ]]; then
-    die "chidori $installed is installed, but there is no catalog at $catalog. Nothing was installed. If you have never opened chidori, open it once, quit it and start again. Otherwise don't open it: see \"Restore a backup from the NAS\" in docs/RELEASING.md."
+  local problem
+  if [[ -z "$installed" ]]; then return; fi
+  problem=$(catalog_problem)
+  if [[ -n "$problem" ]]; then
+    die "chidori $installed is installed, but $problem. Nothing was installed. If you have never opened chidori, open it once, quit it and start again. Otherwise don't open it: see \"Restore a backup from the NAS\" in docs/RELEASING.md."
   fi
 }
 require_catalog

@@ -114,7 +114,7 @@ struct CatalogBackupSettingsView: View {
             }
         } footer: {
             if status.folder != nil {
-                explanation("The five newest backups are kept in this folder on the volume. Other files in it stay as they are.")
+                explanation("The five newest backups and the one with the most labels, ratings and keywords are kept in this folder on the volume. Other files in it stay as they are.")
             }
         }
     }
@@ -137,7 +137,7 @@ struct CatalogBackupSettingsView: View {
                 date("Last copy", CatalogBackupText.lastICloudCopy(status, now: now), status.lastCopy)
             }
         } footer: {
-            explanation("The five newest copies are kept in the folder “Chidori Backups”, in case the Mac and the volume are lost together. macOS uploads them. Turning this off keeps the existing copies.")
+            explanation("The five newest copies and the one with the most labels, ratings and keywords are kept in the folder “Chidori Backups”, in case the Mac and the volume are lost together. macOS uploads them. Turning this off keeps the existing copies.")
         }
     }
 
