@@ -135,6 +135,7 @@ Feature: Opening a smart collection
       Given I selected all photos of a smart collection without scrolling to them
       When one of its items stands for another photo by now, and I choose a label
       Then none gets it, and a message says why
+      And that is also so if I scrolled to that item meanwhile
 
     @ui
     Scenario: The folder of a photo
