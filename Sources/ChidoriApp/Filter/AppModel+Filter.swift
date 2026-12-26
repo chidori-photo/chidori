@@ -160,19 +160,21 @@ extension AppModel {
 
     /// Every change to labels or keywords of photos ends with this, inside
     /// `afterEarlierChanges`. Returns once the view shows what fits now, or a message says
-    /// that it couldn't be found out.
+    /// that it couldn't be found out, or at once if the user has chosen to quit.
     func filterAfterChange(_ change: FilteredChange) async {
         // The window goes back to the filter in view if the search for the chosen one fails.
         guard change.matters(to: filtering.chosen)
                 || folderContents.map({ change.matters(to: $0.filter) }) == true else {
             return
         }
-        filterAgain()
-        let request = filtering.request
-        if change == .keywords {
-            await loadFilterKeywords()
+        await unlessQuitting {
+            $0.filterAgain()
+            let request = $0.filtering.request
+            if change == .keywords {
+                await $0.loadFilterKeywords()
+            }
+            await $0.waitForAnswer(to: request)
         }
-        await waitForAnswer(to: request)
     }
 
     /// Returns once the view shows the answer to this request or a newer one.

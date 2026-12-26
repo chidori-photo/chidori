@@ -212,7 +212,8 @@ extension AppModel {
                         isChecked: labels.isChecked(label),
                         image: label?.swatch
                     ) { [weak self] in
-                        Task { await self?.setFolderLabel(label, for: labels) }
+                        // At once, so that quitting right after it waits for it.
+                        Task.immediate { await self?.setFolderLabel(label, for: labels) }
                     }
                 }
             ),
