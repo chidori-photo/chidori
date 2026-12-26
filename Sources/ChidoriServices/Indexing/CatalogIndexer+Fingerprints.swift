@@ -145,7 +145,7 @@ extension CatalogIndexer {
             return
         }
         try writerWithoutRun.upsertMediaItems([draft(for: listed, as: reading, owner: nil, in: folder)])
-        var changes = ScheduledRescan.Changes()
+        var changes = FoundChanges()
         changes.itemFolderIDs = [folder.id]
         sendFoundPhotos.yield(changes)
     }

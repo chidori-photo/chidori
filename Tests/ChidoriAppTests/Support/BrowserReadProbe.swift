@@ -41,8 +41,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var nextOrderReadFails = false
     private var folderListReadsFail = false
     private var dueReads: [Bool] = []
-    private var duePriorities: [TaskPriority?] = []
-    private var unhashedReads = 0
     private var subfolderSearches: [Int64] = []
     private var labelReads: [Bool] = []
     private var labelGate: ReadGate?
@@ -55,13 +53,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
 
     /// Whether each read that decides if a check is due ran on the main thread.
     var dueReadsOnMainThread: [Bool] { lock.withLock { dueReads } }
-
-    /// The priority that the task of each of these reads was started with. Unlike the
-    /// current one, it doesn't rise while something more urgent waits for the task.
-    var dueReadPriorities: [TaskPriority?] { lock.withLock { duePriorities } }
-
-    /// How often the catalog was asked for folders with new photos.
-    var newPhotoReads: Int { lock.withLock { unhashedReads } }
 
     /// The folders in whose subfolders photos were looked for.
     var searchedFolderIDs: [Int64] { lock.withLock { subfolderSearches } }
@@ -226,7 +217,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
         lock.withLock {
             dueReads.append(Thread.isMainThread)
-            duePriorities.append(Task.basePriority)
         }
         return try base.lastScheduledRescanAt(volumeID: volumeID)
     }
@@ -234,8 +224,6 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
         lock.withLock {
             dueReads.append(Thread.isMainThread)
-            duePriorities.append(Task.basePriority)
-            unhashedReads += 1
         }
         return try base.folderIDsWithUnhashedItems(checkedAfter: start, upTo: end)
     }

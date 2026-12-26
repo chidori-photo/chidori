@@ -436,8 +436,6 @@ public final class AppModel {
     /// runs. Reading all folders takes much longer than counting them.
     let folderListInterval: Duration
     let scheduledRescansEnabled: Bool
-    /// How many files one check for changes may hash, whoever starts it.
-    let rescanHashingLimit: Int
     let makeBackupsWithoutCatalog: @Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?
     /// Puts a new catalog in the place of one that is missing or empty.
     let makeNewCatalog: @Sendable () throws -> Void
@@ -495,7 +493,7 @@ public final class AppModel {
             changeChecks = environment.map {
                 ChangeChecks(
                     store: $0.catalogStore, indexer: $0.indexer, clock: $0.clock,
-                    hashingLimit: rescanHashingLimit, pauseBeforeContinuing: pauseBeforeContinuing
+                    pauseBeforeContinuing: pauseBeforeContinuing
                 ) { [weak self] event in
                     await self?.showCheck(event)
                 }
@@ -504,8 +502,8 @@ public final class AppModel {
     }
     /// Listens to what reading labeled photos finds out (`showFoundPhotos`).
     @ObservationIgnored var foundPhotosTask: Task<Void, Never>?
-    /// Runs the checks for changes and knows which one is due. There is one as soon as
-    /// there is an environment.
+    /// Runs the checks for changes, also those that are due. There is one as soon as there
+    /// is an environment.
     @ObservationIgnored private(set) var changeChecks: ChangeChecks?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
@@ -535,7 +533,7 @@ public final class AppModel {
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
     /// Waits after each count of the photos (`updatePhotoCounts`).
     @ObservationIgnored let pauseBetweenPhotoCounts: @Sendable () async throws -> Void
-    /// Waits before it looks whether a check of all folders is due.
+    /// Waits before `ChangeChecks` looks whether a check is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false
@@ -643,7 +641,6 @@ public final class AppModel {
         pollInterval: Duration = .milliseconds(400),
         folderListInterval: Duration = .seconds(5),
         scheduledRescansEnabled: Bool = true,
-        rescanHashingLimit: Int = ScheduledRescan.defaultHashingLimit,
         pauseBeforeDueCheck: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
@@ -688,7 +685,6 @@ public final class AppModel {
         self.pollInterval = pollInterval
         self.folderListInterval = folderListInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled
-        self.rescanHashingLimit = rescanHashingLimit
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.pauseBetweenPhotoCounts = pauseBetweenPhotoCounts
