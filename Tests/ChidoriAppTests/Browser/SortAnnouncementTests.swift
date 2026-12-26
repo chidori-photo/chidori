@@ -67,6 +67,8 @@ extension WindowTests {
         let shuffle = Task { await model.setFolderSortOrder(.random) }
         await waitUntil { model.orderProgress == .shuffling && browser.catalog.isHolding }
         #expect(await announcements.said(in: app) == [OrderProgress.shuffling.text])
+        // The order that replaces it isn't slow, however busy the Mac is.
+        model.orderProgressDelay = .seconds(3_600)
         switch end {
         case .finishes: browser.catalog.release()
         case .isCanceled: await model.cancelOrder()

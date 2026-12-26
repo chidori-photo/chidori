@@ -404,8 +404,9 @@ public final class AppModel {
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
     @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
-    /// How long an order may take before its progress is shown.
-    let orderProgressDelay: Duration
+    /// How long an order may take before its progress is shown. A variable, so that a test
+    /// can choose which of its orders are slow.
+    @ObservationIgnored var orderProgressDelay: Duration
     /// Where `enlargesSmallPhotos` and which panels are shown is saved, or nil to keep
     /// it in memory.
     @ObservationIgnored let loupeDefaults: UserDefaults?
