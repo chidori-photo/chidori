@@ -54,6 +54,7 @@ hurry=""      # set by a second signal: don't ask GitHub any more
 child=""
 logs=0
 repo=""
+nightly=""    # how the last CI run on main ended
 
 say() { echo "just merge: $*"; }
 # die STATUS REASON — ends the run; finish() tells the pull requests that are left.
@@ -128,6 +129,8 @@ finish() {
     failed=1
     say "main now holds$untested without the others it was tested with: $recheck, and tell the maintainer if it fails."
   fi
+  # Again, because few read the first lines after a long run.
+  if [[ $nightly == WARNING* ]]; then say "$nightly"; fi
   for pr in "$@"; do echo "#$pr ${outcome[$pr]}"; done
   if ((code == 0)); then code=$failed; fi
   exit "$code"
@@ -163,7 +166,7 @@ start_from_main() {
     git show "$main:scripts/$script" | cmp -s - "${slot%/*}/$script" ||
       die 1 "scripts/$script here isn't main's. In the main checkout: git fetch origin && git worktree add --detach worktrees/main origin/main, or, if that worktree exists, git -C worktrees/main switch --detach origin/main; call it again there"
   done
-  copy_from "$main" changed-paths.sh red-first.sh check-pr-title.sh || die 1 "can't read main's scripts"
+  copy_from "$main" changed-paths.sh red-first.sh check-pr-title.sh nightly-result.sh || die 1 "can't read main's scripts"
 }
 # A run that was killed right before a merge leaves a success behind, with which
 # GitHub would merge without this script. Nothing else runs now, so none is valid.
@@ -396,6 +399,9 @@ merge_all() {
   trap 'interrupted 130' INT
   repo=$(gh repo view "$(git remote get-url origin)" --json nameWithOwner --jq .nameWithOwner) || die 1 "GitHub doesn't answer"
   start_from_main
+  # It never refuses because of this: what fixes main has to be merged too.
+  nightly=$(bash "$tmp/nightly-result.sh" "$repo" 9>&-) || nightly="WARNING: can't tell how the last nightly CI run ended"
+  say "$nightly"
   attempt 3 take_back || die 1 "can't take back what an earlier run left on GitHub"
   # While the ruleset wants branches up to date, only one can be merged per check,
   # and testing several would leave a main that was never tested.

@@ -1,0 +1,49 @@
+# Keeps one issue open while the CI run on main fails, so that somebody notices.
+# scripts/nightly-result.sh opens it, adds to it, and closes it after a run that
+# passes. Every other end counts as a failure, also a run that GitHub canceled
+# before it began. If this workflow fails itself, `just merge` says so, because it
+# compares the last run with the issue (docs/CI.md).
+#
+# `workflow_run` runs this file as it is on `main`. Nothing here checks out or runs
+# the CI run's code: the sparse checkout is `main`'s script, and only the run's
+# number reaches it.
+name: Nightly result
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- reads the run and writes an issue; never checks out or runs the run's code
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# One at a time, or two could each open an issue. GitHub drops one that waits when
+# another comes; that one then reports the run that ended last.
+concurrency:
+  group: nightly-result
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Report the nightly result
+    if: github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # read how the run ended
+      contents: read # check out main's script
+      issues: write # open the issue, add to it and close it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            scripts/nightly-result.sh
+          sparse-checkout-cone-mode: false
+      - name: Open, extend or close the issue
+        run: bash scripts/nightly-result.sh "$REPO" "$RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
