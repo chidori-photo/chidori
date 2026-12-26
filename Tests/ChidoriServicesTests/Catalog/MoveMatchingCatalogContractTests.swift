@@ -8,7 +8,7 @@ import ChidoriServices
 /// Two folders, and photos whose size, time and capture date follow from their
 /// content: photo "a" is the same file everywhere.
 private struct MatchCatalog {
-    let catalog: any CatalogStore & CatalogWriter
+    let catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
     let root: RootFolder
     let folders: [String: Folder]
 
@@ -20,12 +20,7 @@ private struct MatchCatalog {
         )
         var folders: [String: Folder] = [:]
         for name in ["A", "B"] {
-            folders[name] = try catalog.upsertFolder(
-                volumeID: root.volumeID,
-                parentID: root.id,
-                path: try RelativePath("Library/\(name)"),
-                indexState: .indexed
-            )
+            folders[name] = try catalog.seedFolder(parentID: root.id, path: "Library/\(name)", indexState: .indexed)
         }
         self.folders = folders
     }

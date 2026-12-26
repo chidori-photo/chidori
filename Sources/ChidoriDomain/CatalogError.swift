@@ -9,7 +9,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     case rootFolderNotFound
     /// No folder with this catalog ID exists.
     case folderNotFound(Int64)
-    /// This folder is missing, so nothing can be saved as present inside it.
+    /// This folder is missing, so it can't be indexed, and nothing can be saved as present
+    /// inside it.
     case folderMissing(Int64)
     /// An index scope selection is empty or contains invalid IDs.
     case invalidIndexScope
@@ -38,7 +39,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     case invalidMediaItem
     /// A content fingerprint has an invalid size or hash encoding.
     case invalidContentFingerprint
-    /// A folder row or lookup has an invalid parent, volume or path shape.
+    /// A folder row or lookup has an invalid parent, volume or path shape, or facts about a folder
+    /// contradict each other.
     case invalidFolder
     /// A media item ID snapshot has an invalid folder or duplicate/non-positive IDs.
     case invalidIDSnapshot

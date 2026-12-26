@@ -145,7 +145,7 @@ extension CatalogIndexer {
                     parentID: folder.parentID,
                     path: folder.path,
                     otherName: folder.otherName,
-                    indexState: .notIndexed
+                    foundBy: .other
                 ))
                 rescan.changes.hasFolderChanges = true
             case .gone, .tooSlow:

@@ -12,7 +12,7 @@ extension FakeCatalog {
         parentID: Int64?,
         path: RelativePath,
         otherName: String?,
-        indexState: IndexState
+        foundBy finder: FolderFinder
     ) throws -> Folder {
         if var existing = storedFolders.values.first(where: {
             $0.volumeID == volumeID && $0.path.canonicalKey == path.canonicalKey
@@ -28,26 +28,17 @@ extension FakeCatalog {
                 storedFolders[existing.id] = existing
                 try respellEverything(below: existing)
             }
-            // Existing discovery is idempotent and never resets index state,
-            // but an index job also indexes a folder that was only listed or
-            // came back.
-            let cameBack = existing.isMissing
-            existing.markFound()
-            if indexState == .indexing,
-               cameBack || existing.indexState == .notIndexed,
-               existing.failure == nil {
-                try existing.transitionIndexState(to: .indexing)
-            }
+            try existing.markFound(by: finder)
             storedFolders[existing.id] = existing
             return existing
         }
         let parent = try requireParent(id: parentID, of: path, volumeID: volumeID)
-        let folder = Folder(
+        let folder = try Folder(
             id: nextFolderID,
             volumeID: volumeID,
             parentID: parentID,
             path: path,
-            indexState: indexState,
+            indexState: finder.stateOfNewFolder,
             otherName: otherName,
             isChosen: parent.isChosen
         )
@@ -80,7 +71,7 @@ extension FakeCatalog {
                     parentID: folderID,
                     path: subfolder.path,
                     otherName: subfolder.otherName,
-                    indexState: .notIndexed
+                    foundBy: .other
                 )
             }
         } catch {
@@ -146,7 +137,7 @@ extension FakeCatalog {
         guard var folder = storedFolders[folderID] else {
             throw CatalogError.folderNotFound(folderID)
         }
-        try folder.transitionIndexState(to: .stale)
+        try folder.markStale()
         storedFolders[folderID] = folder
         return folder
     }
@@ -163,7 +154,7 @@ extension FakeCatalog {
             volumes[command.volumeIdentity] = volume
             nextVolumeID += 1
         }
-        let root = Folder(
+        let root = try Folder(
             id: 1,
             volumeID: volume.id,
             parentID: nil,
@@ -195,12 +186,13 @@ extension FakeCatalog: FolderTestSeeding {
             }
             volumeID = root.volumeID
         }
-        let folder = Folder(
+        let folder = try Folder(
             id: nextFolderID,
             volumeID: volumeID,
             parentID: parentID,
             path: relative,
-            indexState: indexState
+            indexState: indexState,
+            lastCheckedAt: indexState == .indexed ? 1_000 : nil
         )
         nextFolderID += 1
         storedFolders[folder.id] = folder

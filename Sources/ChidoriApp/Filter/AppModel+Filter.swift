@@ -265,6 +265,8 @@ extension AppModel {
     private struct NewPlace: Sendable {
         let place: Place
         let isSameOrder: Bool
+        /// Among all photos that were searched.
+        let highestID: Int64
         /// Set if the active photo, or one that tells where a view is, is still in the folder
         /// but doesn't fit the filter. Only the user does that, with another label or
         /// keyword. A refresh finds new photos, or doesn't find some anymore.
@@ -295,6 +297,10 @@ extension AppModel {
             folder: contents.folder, snapshot: found, allItems: contents.allItems, filter: filter,
             loadedItems: contents.loadedItems
         )
+        filtering.highestID = new.highestID
+        if contents.filter != filter {
+            forgetNewPhotos()
+        }
         let hasOldOrder = placeChanges.nextCause != .refresh
         // Loading the same photos again would only cost time.
         if !new.isSameOrder || hasOldOrder {
@@ -304,6 +310,9 @@ extension AppModel {
                 restoreScroll(new.place.anchors, because: returnCause)
             }
             folderSnapshotRevision += 1
+        } else {
+            // The grid doesn't look again, but the filter may hide photos that were just found.
+            newPhotos.show(found.itemIDs, highestOfAll: new.highestID)
         }
         filtering.replacements.removeAll()
         if filtering.failed == filter {
@@ -375,7 +384,7 @@ extension AppModel {
         }
         let isAnotherPhoto = new.selection.activeID != old.selection.activeID
         return NewPlace(
-            place: new, isSameOrder: shown == found.itemIDs,
+            place: new, isSameOrder: shown == found.itemIDs, highestID: all.itemIDs.max() ?? 0,
             returnCause: !hidesPlace ? nil : isAnotherPhoto ? .activePhotoHidden : .notedPhotoHidden)
     }
 

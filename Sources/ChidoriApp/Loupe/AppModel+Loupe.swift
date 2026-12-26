@@ -24,6 +24,13 @@ extension AppModel {
         if selectedItemID == nil {
             selectSeenItem(in: .grid)
         }
+        if browserScrollAnchors[.grid] == nil {
+            // A grid that nobody scrolled has noted no place and shows the start. If new photos
+            // come first meanwhile, these are still the ones to go back to. No bar has come or
+            // gone either, or the grid would have noted its place then.
+            browserScrollAnchors[.grid] = startAnchor
+            barsAtGridAnchor = BarsOverGrid()
+        }
         loupe = LoupeState()
     }
 
@@ -34,17 +41,7 @@ extension AppModel {
             return
         }
         loupe = nil
-        // The grid is a new view now, which knows nothing about the old one. If the old one
-        // never scrolled, it noted no place and showed the start.
-        let start = openContents?.snapshot.itemIDs.first.map {
-            BrowserScrollAnchor(
-                itemID: $0, itemCanonicalKey: nil, offsetX: 0, offsetY: ThumbnailGridMetrics.gridInset)
-        }
-        if browserScrollAnchors[.grid] == nil {
-            // No bar has come or gone either, or the grid would have noted its place then.
-            browserScrollAnchors[.grid] = start
-            barsAtGridAnchor = BarsOverGrid()
-        }
+        // The grid is a new view now, which knows nothing about the old one.
         if let anchor = browserScrollAnchors[.grid] {
             scrollRestoreToken += 1
             gridScrollRestore = BrowserScrollRestore(anchor: anchor, token: scrollRestoreToken, cause: .loupe)

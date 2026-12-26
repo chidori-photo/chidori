@@ -77,8 +77,8 @@ public struct MediaItem: Hashable, Sendable {
 
     /// Whether the user gave the item a color label or keywords. It then stands for
     /// one photo for good (decision 0017, section 8). Whatever else the user can add
-    /// to an item later has to count here too, and in `withAnnotations(of:)` and
-    /// `takingOver(_:)`.
+    /// to an item later has to count here too, in the same rule in SQL
+    /// (`CatalogDatabase.isAnnotatedSQL`), and in `withAnnotations(of:)` and `takingOver(_:)`.
     public var isAnnotated: Bool {
         colorLabel != nil || hasKeywords
     }

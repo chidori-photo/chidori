@@ -31,17 +31,12 @@ private func snapshotDraft(
     )
 }
 
-private func assertIDSnapshotContract<C: CatalogStore & CatalogWriter>(
+private func assertIDSnapshotContract<C: CatalogStore & CatalogWriter & FolderTestSeeding>(
     _ catalog: C
 ) throws {
     let root = try addSnapshotCatalogRoot(catalog)
-    let child = try catalog.upsertFolder(
-        volumeID: root.volumeID,
-        parentID: root.id,
-        path: try RelativePath("Library/Child"),
-        indexState: .indexed
-    )
-    let rootFolder = Folder(
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/Child", indexState: .indexed)
+    let rootFolder = try Folder(
         id: root.id,
         volumeID: root.volumeID,
         parentID: nil,
@@ -91,12 +86,12 @@ private struct CorruptIDStore: CatalogStore {
     func volume(matching identity: VolumeIdentity) throws -> Volume? { nil }
     func volume(id: Int64) throws -> Volume? { nil }
     func folder(id: Int64) throws -> Folder? {
-        Folder(
+        try Folder(
             id: id,
             volumeID: 1,
             parentID: nil,
-            path: try! RelativePath("Library"),
-            indexState: .indexed
+            path: RelativePath("Library"),
+            indexState: .notIndexed
         )
     }
     func folders() throws -> [Folder] { [] }

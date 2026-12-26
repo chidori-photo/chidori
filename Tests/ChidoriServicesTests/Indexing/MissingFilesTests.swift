@@ -839,7 +839,7 @@ struct MissingFilesTests {
             let folder = try library.folder(path)
             _ = try library.database.upsertFolder(
                 volumeID: folder.volumeID, parentID: folder.parentID,
-                path: folder.path, indexState: .notIndexed
+                path: folder.path, foundBy: .other
             )
         }
         // Its own lookup fails, so listing `P` finds it.

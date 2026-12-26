@@ -36,6 +36,10 @@ extension AppModel {
 
     /// Remembers whether the volume is there, and lets VoiceOver say it if that is news
     /// or the answer to a check.
+    ///
+    /// Every way of noticing that the volume is back comes through here, so what has to
+    /// happen then belongs here: failed thumbnails (#142) and folders that were opened
+    /// during the outage (#113, #635).
     private func noteVolume(_ availability: VolumeAvailability?, isAnswer: Bool) {
         guard let availability else {
             return
@@ -163,6 +167,7 @@ extension AppModel {
             restoring: savedState, isProgressPoll: isProgressPoll, isVolumeCheck: isVolumeCheck)
         if generation == loadGeneration {
             endedLoadGeneration = generation
+            await showFoundVolume()
             // At launch, this may be what the place from the last session waited for.
             await finishLaunch(using: environment)
             updatePhotoCounts()

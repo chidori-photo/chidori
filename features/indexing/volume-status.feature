@@ -51,6 +51,72 @@ Feature: Volume status
     And the volume is shown as available
 
   @ui
+  Scenario Outline: chidori notices by itself that the volume is gone or back
+    Given the library is open and I do nothing
+    When the volume is unmounted
+    Then I see that it is unavailable, and what I can do
+    When it is mounted again <where>
+    Then I see the library as before, with the same folder open
+    And VoiceOver says once that the volume is gone, and once that it is back
+
+    Examples:
+      | where              |
+      | in the same place  |
+      | under another path |
+
+  @ui
+  Scenario: An interrupted job can go on once the volume is back
+    Given the volume disconnected while indexing and was unmounted
+    Then chidori doesn't offer to resume indexing
+    When the volume is mounted again and I do nothing
+    Then chidori offers to resume indexing
+    And I still see that the volume disconnected while indexing
+
+  @ui
+  Scenario: Another volume changes nothing
+    Given the library is open
+    When I connect another drive, or a share that isn't the library's
+    Then the volume is shown as before
+    And the library isn't read again
+
+  @ui
+  Scenario: The volume changes while the library refreshes
+    Given a refresh of the library looked for the volume while it was gone
+    When the volume is mounted again before that refresh ends
+    Then the volume is shown as available
+
+  @ui
+  Scenario: The NAS answers only long after chidori was opened
+    Given chidori was just opened and the NAS doesn't answer
+    And the volume is shown as unavailable
+    When the NAS answers and I do nothing
+    Then the volume is shown as available
+
+  @ui
+  Scenario Outline: macOS hasn't reported yet that the volume is gone
+    Given the volume is gone, but macOS hasn't reported it
+    When chidori finds that out while I <action>
+    Then I see that the volume is unavailable
+
+    Examples:
+      | action                        |
+      | expand a folder               |
+      | look at a photo in Loupe view |
+
+  @services
+  Scenario: A lookup from before the change doesn't count
+    Given looking up the volume takes long and began before the volume was unmounted
+    When macOS reports the change
+    Then chidori looks again after that lookup
+    And the volume is shown as unavailable
+
+  @services
+  Scenario: chidori waits for the NAS after a change
+    Given macOS reported a change
+    And looking up the volume takes longer than a refresh waits
+    Then chidori goes on waiting for the answer
+
+  @ui
   Scenario: VoiceOver says that the NAS is gone or back
     Given the library is open
     When chidori notices that the volume is gone

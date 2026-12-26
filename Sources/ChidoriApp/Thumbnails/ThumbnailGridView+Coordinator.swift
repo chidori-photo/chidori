@@ -141,6 +141,9 @@ extension ThumbnailGridView {
                 collectionView.reloadData()
                 resolveSelectionIndex()
                 let place = PlaceAfterChange.place(after: change, from: before, to: placeNow)
+                if layout == .grid {
+                    model.newPhotos.show(itemIDs, highestOfAll: model.filtering.highestID)
+                }
                 if place == .stay, itemIDs.count < before.order.count {
                     stayAsFarAsPossible()
                 }
@@ -300,6 +303,7 @@ extension ThumbnailGridView {
                 attemptPendingScrollRestore()
             } else if !isApplyingScrollRestore {
                 noteScrollAnchor(isScrolled: true)
+                seeNewPhotos(isScrolled: true)
             }
         }
 
@@ -330,7 +334,7 @@ extension ThumbnailGridView {
                 before.gained = bars.gained + Double(room.length - limits.now.length)
             }
             guard layout == .filmstrip || anchoredWidth == 0 || anchoredWidth == width,
-                  let anchor = currentScrollAnchor(below: before.covered) else {
+                  let anchor = currentScrollAnchor(below: before.covered)?.anchor else {
                 return
             }
             anchoredWidth = width
@@ -390,9 +394,9 @@ extension ThumbnailGridView {
                 before.notedIndex = model.browserScrollAnchors[.grid].flatMap { notedIndex(of: $0.itemID) }
                 return before
             }
-            before.isAtStart = isAtStart
             before.middle = Double((scrollView?.contentView.bounds.width ?? 0) / 2)
             before.photos = isHorizontal ? filmstripPhotosInView() : gridPhotosInView()
+            before.isAtStart = isAtStart
             return before
         }
 
@@ -412,9 +416,6 @@ extension ThumbnailGridView {
             switch place {
             case .stay:
                 break
-            case .start:
-                collectionView.layoutSubtreeIfNeeded()
-                goToStart(scrollView)
             case let .keep(index, distance) where isHorizontal:
                 collectionView.layoutSubtreeIfNeeded()
                 keepInFilmstrip(index, at: distance, showingWhole: showingWhole, collectionView, scrollView)
@@ -430,6 +431,25 @@ extension ThumbnailGridView {
                 // Always the active photo. A view without a size remembers to show it.
                 revealSelection(in: collectionView)
             }
+            seeNewPhotos(isScrolled: false)
+        }
+
+        // MARK: - New photos above
+
+        /// Tells which photos the user sees now, and with that how many new ones are above.
+        ///
+        /// - Parameter isScrolled: Whether the user went there.
+        private func seeNewPhotos(isScrolled: Bool) {
+            // On the way to another place, nobody has seen these yet.
+            guard layout == .grid, model.newPhotos.hasNews, !hasPendingScrollRestore, !showsActiveItemOnceCovered else {
+                return
+            }
+            let inView = gridPhotosInView().map(\.index)
+            // In a low window, all can be less than half in view.
+            guard let first = inView.min() ?? currentScrollAnchor()?.index else {
+                return
+            }
+            model.newPhotos.see(first...(inView.max() ?? first), isScrolled: isScrolled)
         }
 
         /// Leaves the grid where it is after photos went, or brings it to its start or end if
@@ -451,23 +471,6 @@ extension ThumbnailGridView {
                 clip.scroll(to: NSPoint(x: origin.x, y: y))
                 scrollView.reflectScrolledClipView(clip)
             }
-        }
-
-        /// Shows the first photo directly below the bars, or at the left edge of the filmstrip.
-        /// That is the user's place then, although they didn't scroll.
-        private func goToStart(_ scrollView: NSScrollView) {
-            // What AppKit scrolls on the way isn't the user's doing.
-            isApplyingScrollRestore = true
-            defer { isApplyingScrollRestore = false }
-            if layout == .grid {
-                model.barsAtGridAnchor = bars
-                barsAtOtherPlace = nil
-            }
-            let clip = scrollView.contentView
-            let insets = scrollView.contentInsets
-            clip.scroll(to: isHorizontal
-                ? NSPoint(x: -insets.left, y: clip.bounds.minY) : NSPoint(x: clip.bounds.minX, y: -insets.top))
-            scrollView.reflectScrolledClipView(clip)
         }
 
         /// Puts a photo where it was, this far below the bars when they covered so much. It was
@@ -515,8 +518,7 @@ extension ThumbnailGridView {
             scrollView.reflectScrolledClipView(clip)
         }
 
-        /// Whether the user is at the start. That isn't at zero where a toolbar covers the
-        /// photos. Scrolling can end a fraction of a point beside it.
+        /// Whether the user is at the start. That isn't at zero where a toolbar covers the photos.
         private var isAtStart: Bool {
             guard let scrollView else {
                 return false
@@ -613,6 +615,7 @@ extension ThumbnailGridView {
                 revealSelection(in: collectionView)
                 noteScrollAnchor(isScrolled: true)
             }
+            seeNewPhotos(isScrolled: true)
         }
 
         /// The part of the content that is in view and not under a bar.
@@ -637,7 +640,7 @@ extension ThumbnailGridView {
         ///
         /// - Parameter covered: How much the bars covered when the user scrolled here, if that
         ///   counts and not what they cover now.
-        private func currentScrollAnchor(below covered: Double? = nil) -> BrowserScrollAnchor? {
+        private func currentScrollAnchor(below covered: Double? = nil) -> (index: Int, anchor: BrowserScrollAnchor)? {
             guard let collectionView,
                   let scrollView = collectionView.enclosingScrollView ?? self.scrollView else {
                 return nil
@@ -667,7 +670,7 @@ extension ThumbnailGridView {
                 offsetX: Double(first.frame.minX - uncovered.minX),
                 offsetY: Double(first.frame.minY - uncovered.minY)
             )
-            return anchor.isValid ? anchor : nil
+            return anchor.isValid ? (first.index, anchor) : nil
         }
 
         /// Applies the pending one-shot scroll restore once the grid has
@@ -709,6 +712,7 @@ extension ThumbnailGridView {
                     showsActiveItemOnceCovered = true
                     scrollViewDidTile()
                 }
+                seeNewPhotos(isScrolled: true)
             } else {
                 go(to: place)
             }
@@ -946,11 +950,10 @@ extension ThumbnailGridView {
                 target = neighbor
             } else {
                 // Without a selection, the keys begin with what the user sees.
-                guard let first = currentScrollAnchor()?.itemID,
-                      let index = itemIDs.firstIndex(of: first) else {
+                guard let first = currentScrollAnchor() else {
                     return
                 }
-                target = index
+                target = first.index
             }
             if extending {
                 model.extendSelection(to: itemIDs[target])
@@ -992,7 +995,7 @@ extension ThumbnailGridView {
         /// Selects the whole view. Without an active photo, the first one that the
         /// user sees becomes it.
         func selectAll() {
-            model.selectAllItems(activating: currentScrollAnchor()?.itemID)
+            model.selectAllItems(activating: currentScrollAnchor()?.anchor.itemID)
             show(model.selection)
         }
 

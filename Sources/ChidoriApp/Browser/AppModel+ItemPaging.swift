@@ -12,10 +12,14 @@ extension AppModel {
     /// order and find the selection again.
     func setFolderContents(_ contents: OpenFolderContents?) {
         dropItemReads()
-        if contents?.folder.id != folderContents?.folder.id {
+        let isAnotherFolder = contents?.folder.id != folderContents?.folder.id
+        if isAnotherFolder {
             endFilter()
         }
         folderContents = contents
+        if isAnotherFolder {
+            forgetNewPhotos()
+        }
         folderSnapshotRevision += 1
         filterAgain()
     }

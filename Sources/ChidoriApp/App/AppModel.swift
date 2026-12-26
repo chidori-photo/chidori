@@ -21,9 +21,14 @@ public final class AppModel {
         case failed(AppStartupError)
     }
 
-    typealias Opener = @Sendable () throws -> AppEnvironment
+    /// Opens the catalog. If that one has to be upgraded, it calls the function it is given
+    /// right before.
+    typealias Opener = @Sendable (_ willUpgradeCatalog: @escaping @Sendable () -> Void) throws -> AppEnvironment
 
     var phase: Phase = .opening
+    /// What the window says while chidori opens, or nil in the first second.
+    var openingText: OpeningText?
+    @ObservationIgnored var isUpgradingCatalog = false
     var libraryState: LibraryState = .loading
     var isAddingRootFolder = false
     var rootFolderError: RootFolderActionError?
@@ -63,6 +68,11 @@ public final class AppModel {
     /// Whether the volume was there when that was last known, or nil before that. Unlike
     /// `currentSnapshot`, it outlasts a failed read, so the next one repeats nothing.
     @ObservationIgnored var volumeAvailability: VolumeAvailability?
+    /// Tells when macOS mounted or unmounted a volume (`watchVolume`). Works for as long as
+    /// the model holds it.
+    @ObservationIgnored var volumeObserver: (any Sendable)?
+    /// What `lookAtVolume` found, until the library shows it.
+    @ObservationIgnored var foundVolume: VolumeAvailability?
     /// Goes up whenever VoiceOver should say `volumeAvailability`.
     var volumeNewsSequence = 0
     /// An action that waits for the user's confirmation, because it may read the
@@ -170,7 +180,12 @@ public final class AppModel {
     var unavailableItemIDs: Set<Int64> = []
     /// Goes up when the grid and the filmstrip have to show their photos again.
     var folderSnapshotRevision: Int = 0 {
-        didSet { placeChanges.notePhotos() }
+        didSet {
+            if placeChanges.nextCause != .refresh {
+                forgetNewPhotos()
+            }
+            placeChanges.notePhotos()
+        }
     }
     var thumbnailCacheSettings: ThumbnailCacheSettings
     /// Read when the settings open and after a change there. It isn't kept up to date otherwise.
@@ -401,7 +416,10 @@ public final class AppModel {
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
     // and @MainActor still serializes every mutation on the main actor.
-    let openEnvironment: Opener
+    /// A variable, so that a test can say that the catalog is being upgraded.
+    @ObservationIgnored var openEnvironment: Opener
+    /// Waits for a second. A start that is faster says nothing.
+    let pauseBeforeOpeningText: @Sendable () async -> Void
     let folderPicker: any FolderPicker
     let pollInterval: Duration
     /// How long the folder list may lag behind the progress counts while a job
@@ -445,10 +463,22 @@ public final class AppModel {
     /// there is then.
     @ObservationIgnored var barsAtGridAnchor = BarsOverGrid()
     @ObservationIgnored var scrollRestoreToken = 0
+    /// The grid keeps it up to date. It can do so while SwiftUI updates its views, when nothing
+    /// that they show may change, so `newPhotosAbove` follows right after that.
+    @ObservationIgnored var newPhotos = NewPhotosAbove() {
+        didSet {
+            if newPhotos.count != newPhotosAbove {
+                Task { newPhotosAbove = newPhotos.count }
+            }
+        }
+    }
+    /// How many new photos the button over the grid says are above, or 0 without it.
+    var newPhotosAbove = 0
     @ObservationIgnored var environment: AppEnvironment? {
         didSet {
             freeThumbnailsWhenMemoryIsShort()
             showFoundPhotos()
+            watchVolume()
             changeChecks = environment.map {
                 ChangeChecks(
                     store: $0.catalogStore, indexer: $0.indexer, clock: $0.clock,
@@ -592,7 +622,10 @@ public final class AppModel {
     /// this Mac share one `UserDefaults.standard`, so a test that saved a
     /// setting there would change the outcome of others.
     init(
-        openEnvironment: Opener? = nil,
+        openEnvironment: (@Sendable () throws -> AppEnvironment)? = nil,
+        pauseBeforeOpeningText: @escaping @Sendable () async -> Void = {
+            try? await Task.sleep(for: .seconds(1))
+        },
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
         pollInterval: Duration = .milliseconds(400),
         folderListInterval: Duration = .seconds(5),
@@ -622,13 +655,19 @@ public final class AppModel {
         catalogBackupCheckInterval: Duration = .seconds(5 * 60),
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }
     ) {
-        self.openEnvironment = openEnvironment ?? {
-            try AppEnvironment.openDefault(
-                thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
-                shuffleSettingsStore: shuffleSettingsStore,
-                catalogBackupSettings: catalogBackupSettings,
-                fileManager: makeFileManager()
-            )
+        self.pauseBeforeOpeningText = pauseBeforeOpeningText
+        if let openEnvironment {
+            self.openEnvironment = { _ in try openEnvironment() }
+        } else {
+            self.openEnvironment = { willUpgradeCatalog in
+                try AppEnvironment.openDefault(
+                    thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
+                    shuffleSettingsStore: shuffleSettingsStore,
+                    catalogBackupSettings: catalogBackupSettings,
+                    fileManager: makeFileManager(),
+                    willUpgradeCatalog: willUpgradeCatalog
+                )
+            }
         }
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval

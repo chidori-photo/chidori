@@ -237,12 +237,7 @@ struct LateIndexRunTests {
     }
 
     private func addFolder(_ name: String, state: IndexState) throws -> Folder {
-        try catalog.database.upsertFolder(
-            volumeID: catalog.root.volumeID,
-            parentID: catalog.root.id,
-            path: try RelativePath("Library/" + name),
-            indexState: state
-        )
+        try catalog.database.seedFolder(parentID: catalog.root.id, path: "Library/" + name, indexState: state)
     }
 
     /// Adds an item without a fingerprint, so a scheduled rescan hashes it.
