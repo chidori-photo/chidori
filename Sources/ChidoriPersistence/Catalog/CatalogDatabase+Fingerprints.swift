@@ -44,6 +44,31 @@ extension CatalogDatabase {
         WHERE file_size IN (SELECT value FROM json_each(?)) AND is_missing = 0 AND quick_hash IS NULL
         """
 
+    public func fileSizes(
+        among sizes: [Int64], ofAtMost limit: Int, withoutFingerprintInFolders folderIDs: [Int64]
+    ) throws -> Set<Int64> {
+        do {
+            let arguments: StatementArguments = try [Self.json(sizes), Self.json(folderIDs), limit + 1, limit]
+            return try dbQueue.read {
+                try Int64.fetchSet($0, sql: Self.sizesOfFewItemsWithoutFingerprintSQL, arguments: arguments)
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Stops counting the photos of a size at the first one too many, because hundreds of thousands
+    /// can have it. SQLite reads the list of folders only once for all sizes.
+    static let sizesOfFewItemsWithoutFingerprintSQL = """
+        SELECT size.value FROM json_each(?) AS size
+        WHERE (SELECT count(*) FROM (
+            SELECT 1 FROM media_items INDEXED BY idx_media_items_file_size
+            WHERE file_size = size.value AND is_missing = 0 AND quick_hash IS NULL
+                AND folder_id IN (SELECT value FROM json_each(?))
+            LIMIT ?
+        )) <= ?
+        """
+
     public func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {
         Set(try numbers(Self.missingSizesToMatchSQL, folderIDs))
     }

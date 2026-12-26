@@ -338,6 +338,22 @@ func photosWithoutFingerprintAreFoundThroughAnIndex(sql: String, index: String) 
     #expect(!plan.contains { $0.hasPrefix("SCAN media_item") }, "\(plan)")
 }
 
+/// An opened folder can have thousands of new sizes. For each, SQLite counts only photos of that
+/// size, and it doesn't read the list of all folders again.
+@Test func photosWithoutFingerprintAreCountedBySizeThroughAnIndex() throws {
+    let database = try makeLibrary()
+    let plan = try database.read { db in
+        try queryPlan(
+            db, CatalogDatabase.sizesOfFewItemsWithoutFingerprintSQL, arguments: ["[1]", "[1]", 2, 1]
+        )
+    }
+    #expect(plan.filter { $0.contains("media_items") } == [
+        "SEARCH media_items USING INDEX idx_media_items_file_size (file_size=?)",
+    ], "\(plan)")
+    #expect(plan.contains { $0.hasPrefix("LIST SUBQUERY") }, "\(plan)")
+    #expect(!plan.contains { $0.hasPrefix("CORRELATED LIST") }, "\(plan)")
+}
+
 /// Each scheduled rescan looks for them before anything else.
 @Test func annotatedPhotosWithoutFingerprintAreFoundThroughAnIndex() throws {
     let database = try makeLibrary()

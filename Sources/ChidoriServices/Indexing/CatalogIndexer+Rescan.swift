@@ -251,7 +251,8 @@ extension CatalogIndexer {
         try await matchLeftovers(connection: connectToRoot(), run: run, rescan: &rescan)
     }
 
-    /// How many unread photos may have the size of a new one to be read first. Reading them takes a
+    /// How many unread photos may have the size of a new one to be read first. Only those that this
+    /// check may read count (`foldersToRead`), because others take no time. Reading them takes a
     /// minute or two. In some formats all files have the same size, and reading those would use up the
     /// limit of one check after the other, before labeled photos and twins get their turn.
     private static let maxUnreadPhotosToReadFirst = 1_000
@@ -269,16 +270,17 @@ extension CatalogIndexer {
         guard !rescan.hasMatchedLeftovers || !sizes.isEmpty else {
             return
         }
+        let folders = try foldersToRead(among: sizes.isEmpty ? [] : store.folders())
+        let folderIDs = folders.map(\.id)
         var sizesToReadFirst: Set<Int64> = []
-        for size in sizes {
+        for batch in batches(of: sizes.sorted(), size: 200) {
             try await giveWay(run)
-            if try store.itemIDsWithoutFingerprint(fileSizes: [size]).count <= Self.maxUnreadPhotosToReadFirst {
-                sizesToReadFirst.insert(size)
-            }
+            sizesToReadFirst.formUnion(try store.fileSizes(
+                among: batch, ofAtMost: Self.maxUnreadPhotosToReadFirst, withoutFingerprintInFolders: folderIDs
+            ))
         }
         let areAllRead = try await fingerprintItems(
-            ofSizes: sizesToReadFirst, in: foldersToRead(among: sizes.isEmpty ? [] : store.folders()),
-            connection: connection, run: run, rescan: &rescan
+            ofSizes: sizesToReadFirst, in: folders, connection: connection, run: run, rescan: &rescan
         )
         _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
         // Opening another folder would have ended this run, so none of the sizes is newer.

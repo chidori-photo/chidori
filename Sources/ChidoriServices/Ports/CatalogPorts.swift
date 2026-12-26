@@ -78,6 +78,11 @@ public protocol CatalogStore: Sendable {
     func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
     /// The same for the items of the whole library that have one of these sizes.
     func itemIDsWithoutFingerprint(fileSizes: [Int64]) throws -> [Int64]
+    /// Returns those of these sizes that at most `limit` items directly in these folders have,
+    /// counting only items that aren't missing and have no fingerprint. Also sizes that none has.
+    func fileSizes(
+        among sizes: [Int64], ofAtMost limit: Int, withoutFingerprintInFolders folderIDs: [Int64]
+    ) throws -> Set<Int64>
     /// Returns the file sizes of the missing items directly in these folders that a new item can
     /// be matched with. They have a fingerprint, and were compared before or are annotated.
     func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64>
@@ -182,7 +187,7 @@ public extension CatalogStore {
         nil
     }
 
-    /// Default for lightweight fakes and test stores, like the next two. The real
+    /// Default for lightweight fakes and test stores, like the next three. The real
     /// catalog has indexes for them.
     func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
         try folderIDs
@@ -196,6 +201,13 @@ public extension CatalogStore {
             .flatMap { try mediaItems(inFolder: $0.id) }
             .filter { !$0.isMissing && $0.contentFingerprint == nil && fileSizes.contains($0.fileSize) }
             .map(\.id)
+    }
+
+    func fileSizes(
+        among sizes: [Int64], ofAtMost limit: Int, withoutFingerprintInFolders folderIDs: [Int64]
+    ) throws -> Set<Int64> {
+        let items = try mediaItems(ids: itemIDsWithoutFingerprint(inFolders: folderIDs))
+        return Set(sizes.filter { size in items.count { $0.fileSize == size } <= limit })
     }
 
     func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {
