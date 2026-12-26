@@ -27,13 +27,13 @@ private func dueCheck(
     #expect(dueCheck(lastRescanAt: now - 2 * hour, lastEnd: .cutShort(startedAt: start)) == .allFolders(goingOnSince: start))
 }
 
-/// Folders that were looked at since the check became due are done, also after quitting. But
-/// if chidori wasn't opened for weeks, they have to be looked at again.
-@Test func theDailyCheckGoesOnForAWeek() {
+/// Folders that were looked at since the check became due are done, also after quitting. If
+/// they had to be looked at again after a while, it might never finish.
+@Test func theDailyCheckGoesOnHoweverLongItTakes() {
     #expect(dueCheck(lastRescanAt: now - 30 * hour) == .allFolders(goingOnSince: now - 6 * hour))
-    #expect(dueCheck(lastRescanAt: now - 1_000 * hour) == .allFolders(goingOnSince: now - 7 * 24 * hour))
+    #expect(dueCheck(lastRescanAt: now - 1_000 * hour) == .allFolders(goingOnSince: now - 976 * hour))
     #expect(dueCheck(lastRescanAt: now, lastEnd: .cutShort(startedAt: now - 1_000 * hour))
-        == .allFolders(goingOnSince: now - 7 * 24 * hour))
+        == .allFolders(goingOnSince: now - 1_000 * hour))
 }
 
 /// Whatever else would make it due.
@@ -57,5 +57,5 @@ func aCheckIStoppedIsDueADayLater(lastRescanAt: Int64?) {
     #expect(dueCheck(lastRescanAt: .max) == .allFolders(goingOnSince: nil))
     #expect(dueCheck(lastRescanAt: now, lastEnd: .givenUp(at: now + 1)) == .allFolders(goingOnSince: nil))
     #expect(dueCheck(lastRescanAt: now, lastEnd: .cutShort(startedAt: now + 1)) == .allFolders(goingOnSince: nil))
-    #expect(dueCheck(lastRescanAt: .min) == .allFolders(goingOnSince: now - 7 * 24 * hour))
+    #expect(dueCheck(lastRescanAt: .min) == .allFolders(goingOnSince: .min + 24 * hour))
 }

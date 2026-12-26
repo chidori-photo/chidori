@@ -6,6 +6,7 @@ enum LibraryStatusControl: Hashable {
     case pause
     case resume
     case stopRescan
+    case stopReading
     case abandon
     case checkVolume
     case retryFailed

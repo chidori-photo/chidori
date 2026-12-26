@@ -1,4 +1,5 @@
-// Covers that a check looks at every folder in features/app/scheduled-rescans.feature.
+// Covers that a check looks at every folder in features/app/scheduled-rescans.feature, and what a
+// check that goes on does about twins in features/labeling/labels-and-moves.feature.
 // `ChangeChecksTests` has the rules for which check is due.
 import GRDB
 import Testing
@@ -77,6 +78,36 @@ func aDailyCheckThatIQuitGoesOnWithTheOtherFolders() async throws {
     library.clock.advance(by: 24 * hour)
     let next = try await library.runDueCheck(checks)
     #expect(next?.folders.sorted() == ["A", "B", "C"])
+}
+
+/// Then it would never finish, and no fingerprints that are left would be read.
+@Test(.timeLimit(.minutes(1)))
+func aCheckIsFinishedOnceItHasLookedAtEveryFolderAlsoAfterWeeks() async throws {
+    let library = try await CheckedLibrary()
+    for name in ["B", "C"] { try await library.index(name, [name.lowercased() + ".jpg"]) }
+    try await library.runAllDueChecks(library.open())
+    library.clock.advance(by: 24 * hour + 1)
+    try await library.index("Left", ["left.jpg"])
+    library.clock.advance(by: 1)
+    for name in ["B", "C"] {
+        // It gets through one more folder until I quit.
+        library.nas.addFile("Library/\(name)/new\(name).jpg")
+        library.files.hold("new\(name).jpg")
+        let checks = library.open()
+        let due = try #require(await checks.dueCheck())
+        let running = Task { await checks.run(due, isAutomatic: true) }
+        try await library.files.waitUntilHeld()
+        running.cancel()
+        _ = await running.value
+        library.files.release()
+        library.clock.advance(by: 5 * 24 * hour)
+    }
+    let checks = library.open()
+    #expect(try await library.runDueCheck(checks)?.folders == ["C"])
+    #expect(try library.savedTime == library.clock.nowMilliseconds())
+    #expect(try await library.runDueCheck(checks) == FinishedCheck(folders: [], hashed: ["left.jpg"]))
+    library.clock.advance(by: 24 * hour)
+    #expect(try await library.runDueCheck(checks)?.folders.sorted() == ["A", "B", "C", "Left"])
 }
 
 /// Also one that I started, right after the daily one.
@@ -192,6 +223,94 @@ private func theDailyCheckLeavesOutOnlyFoldersThatItHasLookedAt(look: LastLook) 
     try await library.indexer.rescanScheduledFolders(&check)
     try twins.expectLabelsOnTheirPhotos("")
     #expect(try twins.presentLabels("b") == [.red])
+}
+
+/// It knew that it had to read the twin in `b` again, and ended before that. The next part
+/// left out `b` because of its time, and nobody looked for the photo of `a` anymore.
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func aCheckThatEndsEarlyOnceMoreStillReadsTheTwinOfAMissingPhoto(becauseOfAnOutage: Bool) async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    let library = twins.library
+    twins.rearrange("ab")
+    let start = library.clock.nowMilliseconds()
+    library.clock.advance(by: 1_000)
+    try library.catalog.database.write { db in
+        try db.execute(sql: "UPDATE folders SET last_checked_at = ? WHERE display_name = 'b'", arguments: [start + 500])
+    }
+    _ = try await library.rescan("Library/a", policy: .folderOpen)
+
+    let gate = TestGate()
+    library.nas.setAfterListing { _ in gate.wait() }
+    let listed = library.nas.listings.count
+    let part = Task {
+        var check = ScheduledRescan(goingOnSince: start)
+        await #expect(throws: (any Error).self) { try await library.indexer.rescanScheduledFolders(&check) }
+        return check
+    }
+    try await waitUntil { library.nas.listings.count > listed }
+    if becauseOfAnOutage { library.nas.setConnected(false) } else { part.cancel() }
+    gate.open()
+    var check = await part.value
+    library.nas.setAfterListing(nil)
+    library.nas.setConnected(true)
+    if becauseOfAnOutage { check = ScheduledRescan(goingOnSince: start, with: check) }
+    try await library.indexer.rescanScheduledFolders(&check)
+    try twins.expectLabelsOnTheirPhotos("")
+    #expect(try twins.presentLabels("b") == [.red])
+}
+
+/// Why a check can't read a twin with its folder.
+private enum TwinHindrance: CaseIterable {
+    case folderCannotBeListed, anotherFileCannotBeLookedUp
+}
+
+/// The twin of a missing photo is still to be read then, so the next check has to look for it.
+@Test(arguments: TwinHindrance.allCases)
+private func aCheckThatCouldNotReadATwinIsNotComplete(_ hindrance: TwinHindrance) async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    let library = twins.library
+    library.nas.addFile("Library/b/gone.jpg", size: 300)
+    try await library.rescanAll()
+    library.nas.remove("Library/b/gone.jpg")
+    twins.rearrange("ab")
+    _ = try await library.rescan("Library/a", policy: .folderOpen)
+    func hinder(_ isOn: Bool) {
+        switch hindrance {
+        case .folderCannotBeListed: library.nas.failListing(of: "Library/b", isOn ? .permissionDenied : nil)
+        case .anotherFileCannotBeLookedUp: library.nas.failLookup(of: "Library/b/gone.jpg", isOn ? .permissionDenied : nil)
+        }
+    }
+    hinder(true)
+    var check = ScheduledRescan()
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try twins.presentLabels("b") == [nil])
+    hinder(false)
+    check = ScheduledRescan()
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try twins.presentLabels("b") == [.red])
+}
+
+/// What happened to a twin that a check wanted to read.
+private enum TwinFate: CaseIterable {
+    case deleted, edited
+}
+
+/// Otherwise the twins of every photo that was ever deleted would be read each day.
+@Test(arguments: TwinFate.allCases)
+private func aCheckIsCompleteAlsoIfATwinIsGone(_ fate: TwinFate) async throws {
+    let twins = try await TwinLibrary("abc", labels: ["a": .red])
+    let library = twins.library
+    library.nas.remove(twins.path("a"))
+    _ = try await library.rescan("Library/a", policy: .folderOpen)
+    library.nas.remove(twins.path("b"))
+    if fate == .edited { library.nas.addFile(twins.path("b"), size: 300, content: "e") }
+    twins.recordReads()
+    for expected in [true, false] {
+        library.clock.advance(by: 1)
+        var check = ScheduledRescan()
+        try await library.indexer.rescanScheduledFolders(&check)
+        #expect(twins.reads.takeAll().contains(twins.path("c")) == expected)
+    }
 }
 
 /// Nothing is decided about a new photo while another one of its size has no fingerprint.

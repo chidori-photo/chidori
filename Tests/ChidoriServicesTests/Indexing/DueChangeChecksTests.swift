@@ -76,6 +76,29 @@ func aDueCheckStarts30SecondsAfterTheLaunchOrWithALookEvery5Minutes() async thro
     await loop.close()
 }
 
+/// It doesn't wait until all photos are read, or for another look.
+@Test(.timeLimit(.minutes(1)))
+func theDailyCheckStartsWhenItIsDueAlsoWhilePhotosAreOnlyRead() async throws {
+    let loop = try await DueLoop()
+    let library = loop.library
+    try await loop.look()
+    let hour: Int64 = 60 * 60 * 1_000
+    library.clock.advance(by: hour)
+    try await library.index("New", ["1.jpg", "2.jpg"])
+    _ = library.files.takeNames()
+    library.files.hold("1.jpg")
+    loop.pauses.endNext()
+    try await library.files.waitUntilHeld()
+    library.clock.advance(by: 23 * hour)
+    library.files.release()
+    try await loop.pauses.waitForPause(3)
+    #expect(library.files.takeNames() == ["1.jpg"])
+    #expect(try library.savedTime == startTime + 24 * hour)
+    try await loop.look()
+    #expect(library.files.takeNames() == ["2.jpg"])
+    await loop.close()
+}
+
 @Test(.timeLimit(.minutes(1)))
 func aCatalogThatIsNotOpenYetIsLookedAtLater() async throws {
     let loop = try await DueLoop()

@@ -130,6 +130,19 @@ Feature: Labels and keywords follow photos that I move soon
     Then the label stays with the missing photo
 
   @services
+  Scenario Outline: A check that is interrupted finds a twin where a missing photo was
+    Given a labeled photo that is now in the place of a twin, in a folder that the check has looked at
+    And I opened the folder where the labeled photo was
+    When the check goes on, and ends early once more because <reason>
+    And goes on again until it is finished
+    Then the label is on the photo in its new place
+
+    Examples:
+      | reason              |
+      | I open a folder     |
+      | the NAS goes away   |
+
+  @services
   Scenario Outline: Twins that can't be read
     Given a labeled photo that swapped its place with a twin
     When <problem> while a scheduled rescan reads it

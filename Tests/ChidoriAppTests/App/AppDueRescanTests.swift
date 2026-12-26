@@ -4,6 +4,7 @@
 // for running it.
 import Foundation
 import Observation
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -346,10 +347,60 @@ func theWindowSaysWhenACheckOnlyReadsPhotos() async throws {
     let model = session.model
     #expect(model.librarySubtitle == "Reading photos to recognize moves")
     #expect(model.libraryStatus?.text.hasSuffix(", reading photos to recognize moves") == true)
-    #expect(model.libraryStatus?.controls.contains(.stopRescan) == true)
+    #expect(model.canPerform(.stopReading) && !model.canPerform(.stopRescan))
+    let stop = model.libraryMenu.joined().filter { $0.shortcut == KeyboardShortcut(".", modifiers: .command) }
+    #expect(stop.map(\.title) == ["Stop Reading Photos"])
     library.hasher.release()
     await waitUntil { !model.isCheckingFolders }
     #expect(!library.wasChecked())
+    await session.quit()
+}
+
+/// Reading takes days after a first index.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func iCanCheckForChangesWhilePhotosAreOnlyRead() async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    try await library.finishCheck()
+    library.clock.advance(by: 1)
+    try await library.index("New", ["new.jpg"], in: try library.open())
+    library.fileSystem.resetCalls()
+    let session = try await library.launch()
+    try await session.lookAndHold(library.hasher)
+    let model = session.model
+    try #require(model.canPerform(.start(.checkForChanges)))
+    model.perform(.start(.checkForChanges))
+    await waitUntil { model.folderCheck == .user }
+    #expect(!model.canPerform(.start(.checkForChanges)))
+    library.hasher.release()
+    await waitUntil { !model.isCheckingFolders }
+    #expect(library.wasChecked())
+    #expect(model.rescanError == nil && model.indexingError == nil)
+    await session.quit()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func stoppingTheReadingDoesNotPutOffTheDailyCheck() async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    try await library.finishCheck()
+    library.clock.advance(by: 1)
+    try await library.index("New", ["new.jpg"], in: try library.open())
+    library.fileSystem.resetCalls()
+    let session = try await library.launch()
+    try await session.lookAndHold(library.hasher)
+    try #require(session.model.canPerform(.stopReading))
+    session.model.perform(.stopReading)
+    await waitUntil { !session.model.isCheckingFolders }
+    library.hasher.release()
+    _ = library.hasher.takeNames()
+    await session.look()
+    #expect(library.hasher.takeNames().isEmpty && !library.wasChecked())
+    library.clock.advance(by: day)
+    await session.look()
+    #expect(library.wasChecked())
     await session.quit()
 }
 

@@ -114,7 +114,8 @@ Feature: Scheduled rescans
     Given new photos without fingerprints, and folders that were checked within the last day
     When chidori reads these photos
     Then the status says so, and not that folders are being checked
-    And I can stop it like a check
+    And Stop Reading Photos takes the place of Stop Checking
+    And Check for Changes stays available
 
   @services
   Scenario: Newly indexed photos get their fingerprints soon
@@ -155,7 +156,24 @@ Feature: Scheduled rescans
       | I open a folder                | it waits, and then goes on                   |
       | I start an index job           | it waits, and then goes on                   |
       | the NAS goes away              | it goes on minutes after the NAS is back     |
-      | I choose Stop Checking         | no check starts by itself for a day          |
+      | an index job starts by itself  | it waits, and then goes on                   |
+      | I choose Check for Changes     | that starts at once, and it goes on later    |
+      | the daily check is due         | that starts at once, and it goes on later    |
+
+  @services
+  Scenario: Stopping the reading doesn't put off the daily check
+    Given chidori reads fingerprints that are left
+    When I choose Stop Reading Photos
+    Then no photos are read by themselves until all folders were checked again
+    But the daily check starts when it is due
+    And if I reopen chidori, it goes on reading soon
+
+  @services
+  Scenario: A check gets done although I open chidori only briefly each day
+    Given a check of all folders that takes longer than a week, because I quit chidori again and again
+    When it has looked at every folder since it began
+    Then it is finished, and the fingerprints that are left are read
+    And the next check looks at all folders again
 
   @services
   Scenario: New photos that wait for a paused index job are left to it

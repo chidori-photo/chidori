@@ -608,6 +608,7 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private var afterMatchingRead: (@Sendable (MatchingRead) -> Void)?
     private var savedTimeFailure: CatalogError?
     private var beforeDueReadLookup: (@Sendable () -> Void)?
+    private var leftToReadReads = 0
 
     /// Makes reading the time of the last scheduled rescan fail, or work again.
     func failSavedTime(_ error: CatalogError?) {
@@ -632,8 +633,12 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         return try base.itemIDsWithDueRead(among: itemIDs)
     }
 
+    /// How often it was asked for the photos in some folders that have no fingerprint yet.
+    var leftToReadCount: Int { lock.withLock { leftToReadReads } }
+
     func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
-        try base.itemIDsWithoutFingerprint(inFolders: folderIDs)
+        lock.withLock { leftToReadReads += 1 }
+        return try base.itemIDsWithoutFingerprint(inFolders: folderIDs)
     }
 
     func itemIDsWithoutFingerprint(fileSizes: [Int64]) throws -> [Int64] {

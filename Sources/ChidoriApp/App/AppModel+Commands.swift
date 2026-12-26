@@ -76,7 +76,7 @@ extension AppModel {
             return false
         }
         switch control {
-        case .pause, .checkVolume, .stopRescan:
+        case .pause, .checkVolume, .stopRescan, .stopReading:
             return status.controls.contains(control)
         case .resume, .abandon:
             return status.controls.contains(control) && !isBusyWithIndexing
@@ -112,7 +112,7 @@ extension AppModel {
         switch control {
         case .pause:
             cancelIndexing()
-        case .stopRescan:
+        case .stopRescan, .stopReading:
             Task { await changeChecks?.stop() }
         case .resume:
             Task { await resumeIndexing() }
@@ -315,7 +315,7 @@ extension LibraryStatusControl {
         switch self {
         case .pause: return "Pause Indexing"
         case .resume: return "Resume Indexing"
-        case .stopRescan: return "Stop Checking"
+        case .stopRescan, .stopReading: return "Stop Checking"
         case .abandon: return "Abandon Indexing…"
         case .checkVolume: return "Check Volume Again"
         case .retryFailed: return "Retry Failed Folders"
@@ -329,7 +329,7 @@ extension LibraryStatusControl {
         switch self {
         case .abandon: return "Stop for good and keep what is already indexed (⇧⌘⌫)"
         case .retryFailed: return "Try to index these folders again"
-        case .stopRescan: return "Stop checking folders and photos (⌘.)"
+        case .stopRescan, .stopReading: return "Stop checking folders and photos (⌘.)"
         case .pause, .resume, .checkVolume, .start: return nil
         }
     }
@@ -340,7 +340,7 @@ extension LibraryStatusControl {
             return "Stops indexing so that you can resume it later."
         case .resume:
             return "Continues the queued or paused index job without changing its scope."
-        case .stopRescan:
+        case .stopRescan, .stopReading:
             return "Stops checking folders and photos. Folders stay as they are and fingerprints already saved stay."
         case .abandon:
             return "Removes the queued or paused index job so that you can index other folders. What is already indexed stays."

@@ -348,6 +348,53 @@ func aNewFolderThatCannotBeReadAnymoreWaitsForTheDailyCheck() async throws {
     #expect(try await library.runDueCheck(checks)?.hashed == ["new.jpg"])
 }
 
+/// That takes about a second in a large library, every five minutes.
+@Test(.timeLimit(.minutes(1)))
+func theCatalogIsAskedOnceALookWhatIsLeftToReadAndOnlyIfThatMatters() async throws {
+    let library = try await CheckedLibrary()
+    var checks = library.open()
+    func questions(_ isDue: Bool) async throws -> Int {
+        let before = library.store.leftToReadCount
+        #expect((await checks.dueCheck() != nil) == isDue)
+        return library.store.leftToReadCount - before
+    }
+    // There is no saved time, and later it is a day old.
+    #expect(try await questions(true) == 0)
+    try await library.runDueCheck(checks)
+    #expect(try await questions(false) == 1)
+    #expect(try await questions(false) == 1)
+    library.clock.advance(by: 24 * hour)
+    #expect(try await questions(true) == 0)
+    try await library.runDueCheck(checks)
+
+    // One is enough to know that there is something, however many folders there are.
+    for number in 1...60 { try await library.index("New \(number)", ["\(number).jpg"]) }
+    #expect(try await questions(true) == 1)
+    try await library.runDueCheck(checks)
+    // It goes through 50 folders at once.
+    #expect(try await questions(false) == 2)
+
+    // Reading that lost the volume goes on in any case.
+    try await library.index("Last", ["last.jpg"])
+    let due = try #require(await checks.dueCheck())
+    library.nas.setMounted(false)
+    _ = await checks.run(due, isAutomatic: true)
+    library.nas.setMounted(true)
+    #expect(try await questions(true) == 0)
+
+    // I stopped the reading, and in the end the check of all folders.
+    library.files.hold("last.jpg")
+    let reading = Task { [checks] in await checks.run(due, isAutomatic: true) }
+    try await library.files.waitUntilHeld()
+    await checks.stop(onlyReading: true)
+    library.files.release()
+    _ = await reading.value
+    #expect(try await questions(false) == 0)
+    checks = library.open()
+    try await library.stopACheck(checks)
+    #expect(try await questions(false) == 0)
+}
+
 /// A paused job reads every file of its folders again, so they are left to it.
 @Test(.timeLimit(.minutes(1)))
 func newPhotosThatWaitForAPausedJobMakeNoCheckDue() async throws {

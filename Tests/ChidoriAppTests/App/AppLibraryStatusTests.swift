@@ -262,17 +262,21 @@ private func statusDuringACheck(
         == [.resume, .abandon, .stopRescan])
 }
 
-/// It looks at no folder, but it can be stopped like a check.
+/// It looks at no folder. It can be stopped too, and the button says what that stops.
 @Test func readingPhotosIsNotCalledCheckingForChanges() throws {
     let idle = statusDuringACheck(nil, try coverage())
     let reading = statusDuringACheck(.onlyReadingPhotos, try coverage())
     #expect(reading.text == idle.text + ", reading photos to recognize moves")
-    #expect(reading.controls == idle.controls + [.stopRescan])
+    #expect(reading.controls == idle.controls + [.stopReading])
+    #expect(LibraryStatusControl.stopReading.title == "Stop Reading Photos")
     #expect(reading.more == idle.more)
     let indexing = LibraryStatus(
         coverage: try coverage(), volume: .available, isIndexing: true, isRescanning: false, check: .onlyReadingPhotos
     )
     #expect(indexing.text == "Starting to index. Reading photos to recognize moves continues afterwards.")
+    #expect(indexing.controls == [.pause, .stopReading])
+    #expect(statusDuringACheck(.onlyReadingPhotos, try coverage(job: .interrupted)).controls
+        == [.resume, .abandon, .stopReading])
 }
 
 @Test func myOwnCheckCanBeStoppedInTheToolbar() throws {
@@ -307,6 +311,8 @@ private func statusDuringACheck(
     #expect(try buttons() == [])
     model.checkStatus = .waiting
     #expect(try buttons() == ["Stop Checking"])
+    model.isCheckLookingForChanges = false
+    #expect(try buttons() == ["Stop Reading Photos"])
 }
 
 @Test func statusWithoutTheVolumeOffersToCheckAgain() throws {

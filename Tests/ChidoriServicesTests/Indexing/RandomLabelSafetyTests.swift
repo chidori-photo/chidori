@@ -23,6 +23,9 @@ import ChidoriDomain
 ///
 /// Nothing in a listing shows that twins changed places. So their labels may be in the wrong
 /// place until a check of all folders ends, and after that they mustn't be (`expectInPlace`).
+/// A check can be interrupted at any point, and goes on later, also after quitting. Whatever
+/// happens, once the catalog stops looking for a missing photo, that isn't in the place of a
+/// twin (`expectFollowed`).
 ///
 /// What the user gives to a twin is for the photo that they see in its place, whatever the
 /// catalog has there. Until its file was read, nobody knows which one that is (`Pending`). Then the
@@ -198,6 +201,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var twinRandom: SplitMix64
     /// The same for ratings.
     private var ratingRandom: SplitMix64
+    /// The same for checks that are interrupted.
+    private var checkRandom: SplitMix64
     /// The item that got a label, rating or keyword last.
     private var markedID: Int64?
     /// How many photos got a fingerprint right after they got a label, rating or keyword.
@@ -259,8 +264,28 @@ private final class RandomLibrary: @unchecked Sendable {
 
     /// The check of all folders, or what is left of it.
     private var check: ScheduledRescan?
+    /// When the check of all folders began that hasn't finished yet. chidori knows that also
+    /// after quitting. Nil if the last one has finished, and no other one is due.
+    private var checkStart: Int64?
+    /// What is known about the check that the last outage ended.
+    private var lostCheck: ScheduledRescan?
+    /// Whether the check that goes on leaves out no folder because of `checkStart`.
+    private var looksEverywhere = true
+    /// `fileChanges` when that check began, or when chidori was opened since.
+    private var changesAtCheckStart: [String: Int] = [:]
+    /// The files that couldn't be looked up since then.
+    private var unknownPaths: Set<String> = []
+    /// The time of the last check that had read everything, and the items missing then. Nobody
+    /// looks for them anymore.
+    private var lastCompleteCheck: Int64?
+    private var givenUpItems: Set<Int64> = []
+    /// What ended the last action before it was done.
+    private var lastEnding: Ending?
+    /// The action that runs, for ending it.
+    private var runningAction: Task<Void, any Error>?
     /// How many times the running action calls back before it is interrupted.
     private var callsUntilEnding = 0
+    private var listingsUntilEnding = 0
 
     private(set) var steps: [String] = []
     private(set) var problem: String?
@@ -327,6 +352,11 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many photos with a label, rating or keywords and with twins were compared with the
     /// files in their places after a check.
     private(set) var twinsInPlace = 0
+    /// How many checks went on after making way, after an outage and after quitting.
+    private(set) var checksGoneOn: [String: Int] = [:]
+    /// How many photos in places of twins were compared with what the catalog says, because a
+    /// photo with a label, rating or keywords was missing.
+    private(set) var twinsOfMissingPhotos = 0
     /// How many items took the photo that was in their place, when that was read.
     private(set) var takenPhotos = 0
     /// How many labels, ratings and keywords ended on another photo than the user saw.
@@ -342,6 +372,7 @@ private final class RandomLibrary: @unchecked Sendable {
         moveRandom = SplitMix64(seed: seed &+ 4_000_000)
         twinRandom = SplitMix64(seed: seed &+ 5_000_000)
         ratingRandom = SplitMix64(seed: seed &+ 6_000_000)
+        checkRandom = SplitMix64(seed: seed &+ 7_000_000)
         library = try MoveLibrary()
         library.nas.addFolders(spelled("library/a"))
         for folder in folders {
@@ -354,8 +385,14 @@ private final class RandomLibrary: @unchecked Sendable {
         try await index(interrupted: false)
         try await rescan(limit: 50_000, interrupted: false)
         for _ in 0..<stepCount where problem == nil {
+            // From now on, a check is due. What an index job looks at until it starts is done.
+            if check == nil, checkStart == nil, Int.random(in: 0..<20, using: &checkRandom) == 0 {
+                checkStart = library.clock.nowMilliseconds()
+            }
+            library.clock.advance(by: 1)
             try await step()
             look()
+            if Int.random(in: 0..<8, using: &checkRandom) == 0 { try await checkInParts() }
             if Int.random(in: 0..<3, using: &keywordRandom) == 0 { changeKeyword() }
             if Int.random(in: 0..<3, using: &ratingRandom) == 0 { rate() }
             if Int.random(in: 0..<2, using: &keywordRandom) == 0 { markFoundPhoto() }
@@ -790,6 +827,37 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
+    /// Once a check had read everything, no later one looks for the photos that are missing by
+    /// now. So none of them may be in the place of a twin that the catalog takes for the old one.
+    /// - Parameter stepBefore: The last step of the user's when the check began or went on.
+    private func expectFollowed(stepBefore: Int) throws {
+        let time = try library.catalog.database.read {
+            try Int64.fetchOne($0, sql: "SELECT max(last_full_rescan_at) FROM volumes")
+        }
+        guard time != lastCompleteCheck else { return }
+        lastCompleteCheck = time
+        look()
+        guard problem == nil else { return }
+        let missing = known.values.filter(\.isMissing)
+        for item in missing where isMarked(item) && item.contentFingerprint != nil && !givenUpItems.contains(item.id) {
+            // Undo can give something to an item that was missing long before.
+            guard lastSteps[item.id, default: 0] <= stepBefore else { continue }
+            for twin in known.values where !twin.isMissing && twin.id != item.id
+                && twin.fileSize == item.fileSize && twin.modifiedAt / 1_000 == item.modifiedAt / 1_000 {
+                let place = place(twin)
+                // Another file since then is left to the next check, and so is one that can't be read.
+                guard let file = files[place], file.isReadable, file.time == twin.modifiedAt / 1_000,
+                      fileChanges[place] == changesAtCheckStart[place], !unknownPaths.contains(place),
+                      let photo = version(of: twin)?.content else { continue }
+                twinsOfMissingPhotos += 1
+                if photo != file.content {
+                    problem = "nobody looks for item \(item.id) anymore, but photo \(file.content) at \(place) wasn't noticed"
+                }
+            }
+        }
+        givenUpItems = Set(missing.map(\.id))
+    }
+
     // MARK: - More about files
 
     /// Sometimes puts another photo in the place of one that a check reads. Only one
@@ -1131,6 +1199,7 @@ private final class RandomLibrary: @unchecked Sendable {
             library = try library.reopened()
             writesSeen = -1
             check = nil
+            lostCheck = nil
             window = known
             history = UndoHistory(maxSteps: .max, maxPhotos: .max)
             undoSteps = []
@@ -1506,23 +1575,23 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
-    private func rescan(limit: Int, interrupted: Bool) async throws {
+    private func rescan(limit: Int, interrupted: Bool, atListing listing: Int? = nil) async throws {
         steps.append("rescan everything, limit \(limit)")
         // An interrupted check goes on later, as in the app, also after changes.
         let isNew = check == nil
-        if isNew || limit != 50_000 {
-            check = ScheduledRescan(hashingLimit: limit)
-        }
+        if isNew || limit != 50_000 { startCheck(limit: limit) }
         look()
         // A folder that waits for an index job isn't checked.
-        let isWhole = try isNew && limit == 50_000 && library.catalog.database.activeIndexJob() == nil
+        let isWhole = try isNew && looksEverywhere && limit == 50_000
+            && library.catalog.database.activeIndexJob() == nil
         let marked = !isWhole ? [] : known.values.filter { item in
             isMarked(item) && item.contentFingerprint != nil && hasTwin(item, among: known.values)
         }
         let changes = replacements + twinChanges
         let stepBefore = stepCount
-        let isDone = await goOnWithCheck(interrupted: interrupted)
+        let isDone = await goOnWithCheck(interrupted: interrupted, atListing: listing)
         if isDone, changes == replacements + twinChanges { expectInPlace(Set(marked.map(\.id)), stepBefore: stepBefore) }
+        try expectFollowed(stepBefore: stepBefore)
         guard isDone, let finished = check else { return }
         guard finished.looksForChanges else {
             check = nil
@@ -1536,13 +1605,82 @@ private final class RandomLibrary: @unchecked Sendable {
         if await goOnWithCheck(interrupted: interrupted) { check = nil }
     }
 
+    /// Starts a check of all folders, or goes on with the one that hasn't finished, as chidori does
+    /// after an outage or quitting.
+    private func startCheck(limit: Int) {
+        looksEverywhere = checkStart == nil
+        if !looksEverywhere {
+            steps.append("  since \(checkStart ?? 0)")
+            checksGoneOn[lostCheck == nil ? "quitting" : "an outage", default: 0] += 1
+        }
+        check = ScheduledRescan(goingOnSince: checkStart, with: lostCheck, hashingLimit: limit)
+        if lostCheck == nil {
+            changesAtCheckStart = fileChanges
+            unknownPaths = []
+        }
+        lostCheck = nil
+        if checkStart == nil { checkStart = library.clock.nowMilliseconds() }
+        library.clock.advance(by: 1)
+    }
+
     /// Returns whether it ended by itself.
-    private func goOnWithCheck(interrupted: Bool) async -> Bool {
-        await watch(interrupted: interrupted) { [self] in
+    private func goOnWithCheck(interrupted: Bool, atListing listing: Int? = nil) async -> Bool {
+        let isDone = await watch(interrupted: interrupted, atListing: listing) { [self] in
             var check = lock.withLock { self.check } ?? ScheduledRescan()
             defer { lock.withLock { self.check = check } }
             try await library.indexer.rescanScheduledFolders(&check)
         }
+        guard let last = check else { return isDone }
+        switch lastEnding {
+        case nil:
+            if last.looksForChanges { checkStart = nil }
+        case .stop:
+            // It made way. The next step goes on with the same one.
+            checksGoneOn["making way", default: 0] += 1
+        case .disconnect:
+            if last.looksForChanges { (check, lostCheck) = (nil, last) } else {
+                check = ScheduledRescan(readingWhatIsLeftAfter: last)
+            }
+        case .failedWrite:
+            // The next one starts a day later.
+            check = nil
+        }
+        return isDone
+    }
+
+    /// Interrupts a check up to three times and goes on with it, while photos with twins move and I open
+    /// folders. Steps in random order rarely do that.
+    private func checkInParts() async throws {
+        if Bool.random(using: &checkRandom) { moveToPlaceOfTwin() }
+        for _ in 0..<Int.random(in: 1...3, using: &checkRandom) where problem == nil {
+            try await rescan(limit: 50_000, interrupted: true, atListing: Int.random(in: 1...4, using: &checkRandom))
+            if Int.random(in: 0..<3, using: &checkRandom) == 0 { moveToPlaceOfTwin() }
+            look()
+            let left = known.values.filter { isMarked($0) && !$0.isMissing && files[place($0)] == nil }
+            if let item = left.sorted(by: { $0.id < $1.id }).randomElement(using: &checkRandom),
+               Bool.random(using: &checkRandom) {
+                try await rescanFolder(.folderOpen, folder(of: place(item)))
+            }
+            if Int.random(in: 0..<3, using: &checkRandom) == 0 { try quit() }
+        }
+        if problem == nil { try await rescan(limit: 50_000, interrupted: false) }
+    }
+
+    /// Moves a photo with a label, rating or keywords to the place of a twin without any.
+    private func moveToPlaceOfTwin() {
+        look()
+        let present = known.values.filter { !$0.isMissing && isTwin($0) }.sorted { $0.id < $1.id }
+        let marked = present.filter { isMarked($0) && files[place($0)]?.time == $0.modifiedAt / 1_000 }
+        guard problem == nil, let item = marked.randomElement(using: &checkRandom), let file = files[place(item)],
+              let twin = present.filter({ other in
+                  !isMarked(other) && folder(of: place(other)) != folder(of: place(item))
+                      && files[place(other)]?.time == file.time
+              }).randomElement(using: &checkRandom) else { return }
+        steps.append("twin \(place(item)) takes the place of \(place(twin))")
+        twinChanges += 1
+        markedTwinChanges += 1
+        delete(place(item))
+        put(file, place(twin))
     }
 
     private func index(interrupted: Bool) async throws {
@@ -1556,8 +1694,12 @@ private final class RandomLibrary: @unchecked Sendable {
 
     /// Runs `action`, and lets the user label photos and change keywords in between.
     /// Returns whether the action ended by itself, and every file could be looked up.
+    /// - Parameter listing: The number of the listing during which it is interrupted, or nil if that
+    ///   happens while it reads a file.
     @discardableResult
-    private func watch(interrupted: Bool, _ action: @escaping @Sendable () async throws -> Void) async -> Bool {
+    private func watch(
+        interrupted: Bool, atListing listing: Int? = nil, _ action: @escaping @Sendable () async throws -> Void
+    ) async -> Bool {
         let ending = interrupted ? Ending.allCases.randomElement(using: &random) : nil
         callsUntilEnding = Int.random(in: 1...8, using: &random)
         look()
@@ -1567,6 +1709,7 @@ private final class RandomLibrary: @unchecked Sendable {
         let unknownPath = Int.random(in: 0..<5, using: &random) == 0 ? somePath() : nil
         if let unknownPath {
             steps.append("  no lookup of \(unknownPath)")
+            unknownPaths.insert(unknownPath)
             library.nas.failLookup(of: spelled(unknownPath), .permissionDenied)
         }
         /// Returns whether the action has to end here.
@@ -1606,13 +1749,38 @@ private final class RandomLibrary: @unchecked Sendable {
             case .failedWrite, nil: break
             }
         }
+        if let ending, let listing {
+            listingsUntilEnding = listing
+            library.nas.setAfterListing { [self] name in
+                lock.withLock {
+                    listingsUntilEnding -= 1
+                    guard listingsUntilEnding == 0 else { return }
+                    steps.append("  \(ending) after listing \(name)")
+                    switch ending {
+                    case .stop: runningAction?.cancel()
+                    case .disconnect: library.nas.setConnected(false)
+                    case .failedWrite: library.catalog.writer.setMediaFailure(.storageFailure)
+                    }
+                }
+            }
+        }
         var isDone = unknownPath == nil
+        lastEnding = nil
+        // The first listing waits for the lock, so it finds the action.
+        let task = lock.withLock {
+            let task = Task { try await action() }
+            runningAction = task
+            return task
+        }
         do {
-            try await action()
+            try await task.value
         } catch {
             isDone = false
+            lastEnding = ending
             if !interrupted { steps.append("  ended with \(error)") }
         }
+        library.nas.setAfterListing(nil)
+        library.nas.setConnected(true)
         library.catalog.writer.setBeforeMatch(nil)
         library.catalog.writer.setMediaFailure(nil)
         library.nas.setBeforeMetadata(nil)
@@ -1813,7 +1981,10 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.numberedKeywords)) keywords with a number.",
           "Twins changed places \(total(\.twinChanges)) times, \(total(\.markedTwinChanges)) times with a label, rating",
           "or keywords, and \(total(\.twinsInPlace)) were in the right place after a check.",
-          "\(total(\.takenPhotos)) items took the photo in their place.")
+          "\(total(\.takenPhotos)) items took the photo in their place.",
+          "\(total(\.twinsOfMissingPhotos)) twins of missing photos were right after a check.")
+    let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
+    print("Checks went on after:", goneOn)
     let accepted = results.reduce(into: [:]) { $0.merge($1.accepted) { $0.merging($1, uniquingKeysWith: +) } }
     let limits = results.reduce(into: [:]) { $0.merge($1.limits) { $0.merging($1, uniquingKeysWith: +) } }
     print("On another photo than the user saw:", accepted, limits)
@@ -1856,6 +2027,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.markedTwinChanges) > 200)
     #expect(total(\.twinsInPlace) > 200)
     #expect(total(\.takenPhotos) > 20)
+    #expect(total(\.twinsOfMissingPhotos) > 100)
+    for reason in ["making way", "an outage", "quitting"] { #expect(goneOn[reason, default: 0] > 100, "\(reason)") }
     for twinCase in AcceptedTwinCase.allCases {
         #expect(accepted[twinCase, default: [:]].values.reduce(0, +) > 5, "\(twinCase)")
     }

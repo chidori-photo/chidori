@@ -181,7 +181,7 @@ public actor ChangeChecks {
 
     /// Stop Checking: ends the check, also while it waits to go on, and returns then.
     /// The next one is due after a day, or once chidori is reopened.
-    public func stop() async {
+    public func stop(onlyReading: Bool = false) async {
         guard let check else {
             return
         }
