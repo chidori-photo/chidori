@@ -261,13 +261,8 @@ func aNewPhotoThatCannotBeReadIsTriedOnceEachTimeIOpenChidori() async throws {
     try await library.index("New", ["bad.jpg"])
     for _ in 1...3 {
         let checks = library.open()
-        _ = library.files.takeNames()
-        var count = 0
-        while let check = try await library.runDueCheck(checks) {
-            count += check.hashed.count { $0 == "bad.jpg" }
-            try #require(count < 5)
-        }
-        #expect(count == 1)
+        let hashed = try await library.runAllDueChecks(checks)
+        #expect(hashed.count { $0 == "bad.jpg" } == 1)
         library.clock.advance(by: hour)
     }
 }

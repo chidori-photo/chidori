@@ -138,8 +138,18 @@ struct CheckedLibrary {
 
     /// Runs all checks that are due one after the other, until every photo that can be read has a
     /// fingerprint.
-    func runAllDueChecks(_ checks: ChangeChecks) async throws {
-        while try await runDueCheck(checks) != nil {}
+    ///
+    /// Returns the files that they read for a fingerprint.
+    @discardableResult
+    func runAllDueChecks(_ checks: ChangeChecks) async throws -> [String] {
+        var hashed: [String] = []
+        var count = 0
+        while let check = try await runDueCheck(checks) {
+            hashed += check.hashed
+            count += 1
+            try #require(count < 20, "Checks start again and again")
+        }
+        return hashed
     }
 
     /// The names of the folders that were listed after the first `count` listings.

@@ -1,7 +1,9 @@
 // Covers that a check looks at every folder in features/app/scheduled-rescans.feature.
 // `ChangeChecksTests` has the rules for which check is due.
+import GRDB
 import Testing
 import ChidoriDomain
+@testable import ChidoriPersistence
 @testable import ChidoriServices
 
 private let hour: Int64 = 60 * 60 * 1_000
@@ -145,4 +147,116 @@ func aCheckRecognizesAMovedPhotoThatIHaveSeenBefore() async throws {
     _ = await checks.runForUser()
     #expect(library.files.takeNames() == ["moved.jpg"])
     #expect(try database.mediaItems(ids: [item.id]).first?.displayName == "moved.jpg")
+}
+
+/// What is known about the folder `A` when the daily check has been due for 6 hours.
+private enum LastLook: CaseIterable {
+    case sinceThen, before, withAClockThatWasWrong, butItIsStale
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: LastLook.allCases)
+private func theDailyCheckLeavesOutOnlyFoldersThatItHasLookedAt(look: LastLook) async throws {
+    let library = try await CheckedLibrary()
+    try await library.index("B", ["b.jpg"])
+    try await library.runAllDueChecks(library.open())
+    library.clock.advance(by: 30 * hour)
+    let now = library.clock.nowMilliseconds()
+    let time = switch look {
+    case .sinceThen, .butItIsStale: now - hour
+    case .before: now - 7 * hour
+    case .withAClockThatWasWrong: now + hour
+    }
+    let state = look == .butItIsStale ? "stale" : "indexed"
+    try library.catalog.database.write { db in
+        try db.execute(
+            sql: "UPDATE folders SET last_checked_at = ?, index_state = ? WHERE display_name = 'A'", arguments: [time, state]
+        )
+    }
+    let folders = try await library.runDueCheck(library.open())?.folders.sorted()
+    #expect(folders == (look == .sinceThen ? ["B"] : ["A", "B"]))
+}
+
+/// The check had looked at `b` when it was interrupted, and nothing seemed to have changed there.
+/// Then I opened `a`, and its labeled photo was gone. It is in the place of `b`.
+@Test func aCheckThatGoesOnLooksAgainForAPhotoThatWentMissingMeanwhile() async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    let library = twins.library
+    twins.rearrange("ab")
+    let start = library.clock.nowMilliseconds()
+    library.clock.advance(by: 1_000)
+    try library.catalog.database.write { db in
+        try db.execute(sql: "UPDATE folders SET last_checked_at = ? WHERE display_name = 'b'", arguments: [start + 500])
+    }
+    _ = try await library.rescan("Library/a", policy: .folderOpen)
+    var check = ScheduledRescan(goingOnSince: start)
+    try await library.indexer.rescanScheduledFolders(&check)
+    try twins.expectLabelsOnTheirPhotos("")
+    #expect(try twins.presentLabels("b") == [.red])
+}
+
+/// Nothing is decided about a new photo while another one of its size has no fingerprint.
+@Test func aPhotoThatAnotherOneWaitsForIsReadBeforeOthers() async throws {
+    let library = try MoveLibrary()
+    library.nas.addFolders("Library/A", "Library/Z")
+    for number in 1...3 { library.nas.addFile("Library/A/\(number).jpg", size: 500 + Int64(number)) }
+    library.nas.addFile("Library/Z/new.jpg", size: 700, modified: 5_000)
+    library.nas.addFile("Library/Z/other.jpg", size: 700, modified: 9_000, content: "b")
+    try await library.indexEverything()
+    try await library.labelAndRead("Library/Z/new.jpg")
+    try await library.indexer.fingerprintWhatIsLeft(hashingLimit: 1)
+    #expect(try library.item("Library/Z/other.jpg").contentFingerprint != nil)
+    #expect(try library.allItems().count { $0.contentFingerprint != nil } == 2)
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aPhotoThatCouldNotBeReadIsTriedAgainOnceItChanged() async throws {
+    let library = try await CheckedLibrary()
+    library.files.setUnreadable(["bad.jpg"])
+    try await library.index("New", ["bad.jpg"])
+    let checks = library.open()
+    try await library.runAllDueChecks(checks)
+    library.files.setUnreadable([])
+    #expect(await checks.dueCheck() == nil)
+    library.nas.addFile("Library/New/bad.jpg", modified: 8_000)
+    _ = try await library.indexer.rescanFolder(library.folder("New").id, policy: .folderOpen)
+    #expect(try await library.runDueCheck(checks)?.hashed == ["bad.jpg"])
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aCheckThatGoesOnAfterAnOutageDoesNotTryUnreadablePhotosAgain() async throws {
+    let library = try await CheckedLibrary()
+    try await library.index("B", ["bad.jpg"])
+    let database = library.catalog.database
+    _ = try database.setMediaItemColorLabels(database.mediaItems(inFolder: library.folder("B").id), label: .red)
+    library.files.setUnreadable(["bad.jpg"])
+    let checks = library.open()
+    library.nas.setAfterListing { [nas = library.nas] _ in nas.setConnected(false) }
+    #expect(try await library.runDueCheck(checks)?.hashed.contains("bad.jpg") == true)
+    library.nas.setAfterListing(nil)
+    library.nas.setConnected(true)
+    #expect(try await library.runDueCheck(checks)?.hashed == ["a.jpg"])
+}
+
+/// Without that, nothing could be decided about the labeled photo until the next day.
+@Test func aFileThatMayNotBeTheLabeledPhotoIsReadAlsoAtTheLimit() async throws {
+    let library = try await makeLabeledInbox()
+    let before = try library.item(inbox)
+    library.nas.addFile(inbox, size: before.fileSize, modified: before.modifiedAt + 400, content: "b")
+    var check = ScheduledRescan(hashingLimit: 0)
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.items(inbox).map(\.colorLabel) == [.red, nil])
+    #expect(try library.items(inbox).map(\.isMissing) == [true, false])
+}
+
+@Test(.timeLimit(.minutes(1)))
+func photosInAFolderWithARecordedFailureAreLeftAlone() async throws {
+    let library = try await CheckedLibrary()
+    let checks = library.open()
+    try await library.runAllDueChecks(checks)
+    try await library.index("New", ["new.jpg"])
+    #expect(await checks.dueCheck() != nil)
+    try library.catalog.database.write { db in
+        try db.execute(sql: "UPDATE folders SET index_state = 'stale', failure = 'unreadable' WHERE display_name = 'New'")
+    }
+    #expect(await checks.dueCheck() == nil)
 }
