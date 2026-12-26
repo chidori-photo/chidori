@@ -44,6 +44,7 @@ extension AppModel {
             isRescanning: isRescanning || isCheckingFolders,
             progress: indexProgress,
             mark: openFolder.map { folderList.marks.mark(for: $0) },
+            items: shownContents.flatMap(LibrarySummaryText.itemsText),
             includesSubfolders: shownContents?.snapshot.population.includesSubfolders ?? false
         )
     }

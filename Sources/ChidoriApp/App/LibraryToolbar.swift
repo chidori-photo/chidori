@@ -164,6 +164,7 @@ struct LibraryDetails: View {
                     Text(LibrarySummaryText.folderDetails(
                         mark: model.openFolderMark,
                         label: contents.folder.colorLabel,
+                        items: LibrarySummaryText.itemsText(contents),
                         includesSubfolders: contents.snapshot.population.includesSubfolders
                     ))
                 }
