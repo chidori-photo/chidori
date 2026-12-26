@@ -23,6 +23,7 @@ private func library(
             parentID: parentID,
             path: try RelativePath(path),
             indexState: states[id] ?? .notIndexed,
+            lastCheckedAt: states[id] == .indexed ? 5 : nil,
             failure: failed.contains(id) ? .unreadable : nil,
             isMissing: missing.contains(id)
         )

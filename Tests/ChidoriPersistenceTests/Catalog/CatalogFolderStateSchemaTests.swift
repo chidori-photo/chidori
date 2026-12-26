@@ -71,6 +71,9 @@ func folderRefusesFactsThatContradictItsState(change: String) throws {
     "UPDATE folders SET failure = 'unreadable', index_state = 'indexed', last_checked_at = 5 WHERE id = 2",
     "UPDATE folders SET is_missing = 1, index_state = 'indexing' WHERE id = 2",
     "UPDATE folders SET is_missing = 1, index_state = 'indexed', last_checked_at = 5 WHERE id = 2",
+    // An indexed folder that was never checked is only read as stale if nothing else is wrong.
+    "UPDATE folders SET failure = 'unreadable', index_state = 'indexed' WHERE id = 2",
+    "UPDATE folders SET is_missing = 1, index_state = 'indexed' WHERE id = 2",
     "UPDATE folders SET is_missing = 1 WHERE id = 1",
     "UPDATE folders SET other_name = '' WHERE id = 2",
     "DELETE FROM folders WHERE id = 2; UPDATE folders SET id = 3",
@@ -85,6 +88,37 @@ func foldersReadRejectsFactsThatContradictEachOther(damage: String) throws {
     #expect(throws: CatalogError.invalidStoredData) {
         _ = try database.folders()
     }
+}
+
+/// No check refuses this, so the library must stay readable.
+@Test func indexedFolderThatWasNeverCheckedIsIndexedAgain() throws {
+    let database = try makeLibrary()
+    try database.write { db in
+        try db.execute(sql: """
+            UPDATE folders SET index_state = 'indexed', last_checked_at = 5;
+            UPDATE folders SET last_checked_at = NULL, is_chosen = 1, color_label = 'red' WHERE id = 2;
+            """)
+    }
+    #expect(try database.folders().map(\.indexState) == [.indexed, .stale])
+    #expect(try database.folder(id: 2)?.colorLabel == .red)
+    // The counts agree with the folders.
+    #expect(try database.folderIndexStateCounts() == [.indexed: 1, .stale: 1])
+    #expect(try database.chosenFolderIndexStateCounts() == [.stale: 1])
+
+    #expect(try database.automaticIndexScope() == .folders([2]))
+    #expect(try database.queueAutomaticIndexJob() != nil)
+    #expect(try database.folder(id: 2)?.indexState == .indexing)
+}
+
+/// The user may also choose it.
+@Test func indexedFolderThatWasNeverCheckedCanBeQueued() throws {
+    let database = try makeLibrary()
+    try database.write { try $0.execute(sql: "UPDATE folders SET index_state = 'indexed'") }
+    let folders = try database.folders()
+    let plan = try IndexScope.everything.planRemaining(rootID: 1, folders: folders)
+    #expect(plan.changes.map(\.folderID) == [1, 2])
+    _ = try database.applyIndexScopePlan(plan, scope: .everything)
+    #expect(try database.folders().map(\.indexState) == [.indexing, .indexing])
 }
 
 @Test func volumeRemembersItsLastRescan() throws {
@@ -276,11 +310,7 @@ func connectionCheckFindsTheOnlyFileAmongAMillionIDs(id: Int64) throws {
 @Test func chosenFoldersAreCountedByStateFromAnIndexAlone() throws {
     let database = try makeLibrary()
     let plan = try database.read { db in
-        try queryPlan(db, """
-            SELECT index_state, COUNT(*) FROM folders
-            WHERE is_chosen = 1 AND is_missing = 0
-            GROUP BY index_state
-            """)
+        try queryPlan(db, CatalogDatabase.countFoldersSQL(where: CatalogDatabase.isChosenAndPresent))
     }
     #expect(plan == ["SCAN folders USING COVERING INDEX idx_folders_chosen"])
 }

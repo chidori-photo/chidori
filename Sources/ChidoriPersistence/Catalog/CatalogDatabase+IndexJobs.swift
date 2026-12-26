@@ -241,11 +241,12 @@ extension CatalogDatabase {
     }
 
     /// Finds out whether any folder may need an automatic job. This runs whenever
-    /// a folder is opened, so it doesn't read all folders.
+    /// a folder is opened, so it doesn't read all folders. An indexed folder that
+    /// was never checked is read as stale (`decodeFolder`).
     static let waitingFoldersSQL = """
         SELECT 1 FROM folders
         WHERE is_chosen = 1 AND is_missing = 0
-          AND index_state IN ('notIndexed', 'stale') AND last_checked_at IS NULL
+          AND index_state IN ('notIndexed', 'stale', 'indexed') AND last_checked_at IS NULL
           AND failure IS NULL
         LIMIT 1
         """
@@ -284,7 +285,7 @@ extension CatalogDatabase {
                 let job = try Self.insertIndexJob(db, rootID: rootID, scope: scope, isAutomatic: true)
                 let queued = try job.folderIDsToResume(in: folders)
                 for var folder in folders where queued.contains(folder.id) {
-                    try folder.transitionIndexState(to: .indexing)
+                    try folder.startIndexing()
                     try Self.saveFolderIndexState(db, folder)
                 }
                 return job
@@ -338,7 +339,7 @@ extension CatalogDatabase {
                 let resumed = try job.folderIDsToResume(in: folders)
                 for folder in folders where resumed.contains(folder.id) {
                     var updated = folder
-                    try updated.transitionIndexState(to: .indexing)
+                    try updated.startIndexing()
                     try Self.saveFolderIndexState(db, updated)
                 }
                 try job.start()

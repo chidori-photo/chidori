@@ -31,11 +31,13 @@ private func fill(_ path: String) throws {
     try queue.write { db in
         try db.execute(sql: """
             INSERT INTO volumes (identity_key, kind) VALUES ('server/share', 'network');
-            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
-            VALUES (1, NULL, 'library', 'library', 'library', 'indexed');
+            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state,
+                last_checked_at)
+            VALUES (1, NULL, 'library', 'library', 'library', 'indexed', 1);
             WITH RECURSIVE numbers(n) AS (SELECT 2 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(folderCount))
-            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
-            SELECT 1, 1, 'album ' || n, 'library/album ' || n, 'library/album ' || n, 'indexed' FROM numbers;
+            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state,
+                last_checked_at)
+            SELECT 1, 1, 'album ' || n, 'library/album ' || n, 'library/album ' || n, 'indexed', 1 FROM numbers;
             UPDATE folders SET parent_id = \(groupFolderID)
             WHERE id > \(groupFolderID) AND id <= \(groupFolderID + 100);
 

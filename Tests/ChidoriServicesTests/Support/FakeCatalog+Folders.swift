@@ -137,7 +137,7 @@ extension FakeCatalog {
         guard var folder = storedFolders[folderID] else {
             throw CatalogError.folderNotFound(folderID)
         }
-        try folder.transitionIndexState(to: .stale)
+        try folder.markStale()
         storedFolders[folderID] = folder
         return folder
     }
@@ -191,7 +191,8 @@ extension FakeCatalog: FolderTestSeeding {
             volumeID: volumeID,
             parentID: parentID,
             path: relative,
-            indexState: indexState
+            indexState: indexState,
+            lastCheckedAt: indexState == .indexed ? 1_000 : nil
         )
         nextFolderID += 1
         storedFolders[folder.id] = folder

@@ -37,6 +37,13 @@ private func folder(
     }
 }
 
+@Test func indexedFolderWasCheckedAtSomeTime() throws {
+    #expect(throws: CatalogError.invalidFolder) { try folder(.indexed, lastCheckedAt: nil) }
+    for state in [IndexState.notIndexed, .indexing, .stale] {
+        #expect(try folder(state, lastCheckedAt: nil).lastCheckedAt == nil)
+    }
+}
+
 @Test func onlyFolderOneIsTheRootFolder() throws {
     #expect(try folder(id: 1, in: nil).isRoot)
     #expect(throws: CatalogError.invalidFolder) { try folder(id: 2, in: nil) }

@@ -141,7 +141,7 @@ public struct IndexScope: Hashable, Sendable {
                 continue
             }
             var updated = folder
-            try updated.transitionIndexState(to: .indexing)
+            try updated.startIndexing()
             changes.append(FolderIndexChange(folderID: id, from: folder.indexState, to: updated.indexState))
         }
         return IndexScopePlan(coveredFolderIDs: covered, changes: changes)

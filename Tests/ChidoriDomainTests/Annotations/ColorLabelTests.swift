@@ -8,7 +8,8 @@ import ChidoriDomain
         volumeID: 1,
         parentID: 1,
         path: path,
-        indexState: .indexed
+        indexState: .indexed,
+        lastCheckedAt: 5
     )
     #expect(folder.colorLabel == nil)
 

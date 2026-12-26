@@ -103,7 +103,7 @@ public struct IndexScopePlan: Hashable, Sendable {
                 continue
             }
             if starts {
-                try folder.transitionIndexState(to: .indexing)
+                try folder.startIndexing()
             }
             folder.choose()
             changed.append(folder)

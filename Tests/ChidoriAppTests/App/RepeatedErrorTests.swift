@@ -28,7 +28,7 @@ extension WindowTests {
             model.folderContents = OpenFolderContents(
                 folder: try Folder(
                     id: 999_999, volumeID: folder.volumeID, parentID: folder.parentID, path: folder.path,
-                    indexState: folder.indexState),
+                    indexState: folder.indexState, lastCheckedAt: folder.lastCheckedAt),
                 snapshot: try MediaIDSnapshot(folderID: 999_999, itemIDs: contents.snapshot.itemIDs),
                 loadedItems: contents.loadedItems)
         }

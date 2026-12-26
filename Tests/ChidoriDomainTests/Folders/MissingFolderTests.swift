@@ -15,7 +15,7 @@ private func folder(
         path: try RelativePath("Library/Trip"),
         indexState: state,
         colorLabel: .red,
-        lastCheckedAt: lastCheckedAt,
+        lastCheckedAt: lastCheckedAt ?? (state == .indexed ? 5 : nil),
         failure: failure,
         otherName: "trip"
     )

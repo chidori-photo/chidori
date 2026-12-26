@@ -91,7 +91,7 @@ private struct CorruptIDStore: CatalogStore {
             volumeID: 1,
             parentID: nil,
             path: RelativePath("Library"),
-            indexState: .indexed
+            indexState: .notIndexed
         )
     }
     func folders() throws -> [Folder] { [] }

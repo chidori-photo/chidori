@@ -1,10 +1,9 @@
 /// A directory in the root-folder tree with its coverage state (decision 0015).
 ///
-/// Index state changes go through `transitionIndexState(to:)`, which enforces
-/// the legal transition table in `IndexState` (domain invariant D19). Why the
-/// folder failed, when it was last checked and whether it is missing are facts
-/// next to that state (decision 0017). Volume online/offline state is a
-/// separate concern.
+/// Its methods change the index state, and only as the legal transition table in
+/// `IndexState` allows (domain invariant D19). Why the folder failed, when it was
+/// last checked and whether it is missing are facts next to that state (decision
+/// 0017). Volume online/offline state is a separate concern.
 public struct Folder: Hashable, Sendable {
     public let id: Int64
     public let volumeID: Int64
@@ -32,7 +31,8 @@ public struct Folder: Hashable, Sendable {
     public private(set) var subfoldersKnown: Bool
 
     /// Throws `CatalogError.invalidFolder` for facts that contradict each other. The `CHECK`s on
-    /// the catalog's table refuse the same ones.
+    /// the catalog's table refuse the same ones, except an `indexed` folder that was never
+    /// checked.
     ///
     /// Only a folder that isn't `indexing` or `indexed` can have a failure or be missing. The
     /// root folder has ID 1, is in no other one and is never missing.
@@ -53,6 +53,7 @@ public struct Folder: Hashable, Sendable {
         let canHaveAProblem = indexState == .notIndexed || indexState == .stale
         guard (parentID == nil) == (id == 1),
               canHaveAProblem || (failure == nil && !isMissing),
+              indexState != .indexed || lastCheckedAt != nil,
               !isMissing || parentID != nil,
               Self.isValidOtherName(otherName) else {
             throw CatalogError.invalidFolder
@@ -108,12 +109,25 @@ public struct Folder: Hashable, Sendable {
         parentID == nil
     }
 
+    /// Starts indexing the folder, and forgets why it failed before.
+    /// - Throws: `CatalogError.folderMissing` for a missing folder.
+    public mutating func startIndexing() throws {
+        try transitionIndexState(to: .indexing)
+    }
+
+    /// Records that the folder may have changed since it was read.
+    public mutating func markStale() throws {
+        try transitionIndexState(to: .stale)
+    }
+
     /// Applies a legal index-state transition. Starting or finishing indexing
     /// also clears an earlier failure.
+    ///
+    /// It is private, because `indexed` also needs the time of the check.
     /// - Throws: `CatalogError.invalidIndexTransition` when the transition is
     ///   not allowed, and `CatalogError.folderMissing` when a missing folder
     ///   would be `indexing` or `indexed`. The folder doesn't change then.
-    public mutating func transitionIndexState(to next: IndexState) throws {
+    private mutating func transitionIndexState(to next: IndexState) throws {
         guard indexState.canTransition(to: next) else {
             throw CatalogError.invalidIndexTransition(from: indexState, to: next)
         }
@@ -142,7 +156,6 @@ public struct Folder: Hashable, Sendable {
         switch indexState {
         case .indexed:
             lastCheckedAt = time
-            failure = nil
             subfoldersKnown = true
         case .stale:
             try finishIndexing(at: time)
@@ -173,7 +186,7 @@ public struct Folder: Hashable, Sendable {
         }
         switch indexState {
         case .indexed:
-            try transitionIndexState(to: .stale)
+            try markStale()
         case .indexing:
             try stopIndexing(hasItems: hasItems)
         case .notIndexed, .stale:
@@ -203,7 +216,7 @@ public struct Folder: Hashable, Sendable {
         let cameBack = isMissing
         isMissing = false
         if finder == .indexJob, cameBack || indexState == .notIndexed, failure == nil {
-            try transitionIndexState(to: .indexing)
+            try startIndexing()
         }
     }
 

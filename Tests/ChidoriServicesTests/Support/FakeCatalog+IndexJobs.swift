@@ -91,7 +91,7 @@ extension FakeCatalog {
         let job = IndexJob(id: nextJobID, rootID: 1, scope: scope, status: .queued, isAutomatic: true)
         nextJobID += 1
         for id in try job.folderIDsToResume(in: folders()) {
-            try storedFolders[id]?.transitionIndexState(to: .indexing)
+            try storedFolders[id]?.startIndexing()
         }
         jobs[job.id] = job
         return job
@@ -120,7 +120,7 @@ extension FakeCatalog {
         var updatedFolders = storedFolders
         for folder in folders where resumed.contains(folder.id) {
             var changed = folder
-            try changed.transitionIndexState(to: .indexing)
+            try changed.startIndexing()
             updatedFolders[folder.id] = changed
         }
         try updatedJob.start()

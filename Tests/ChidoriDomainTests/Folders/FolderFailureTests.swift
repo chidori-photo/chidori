@@ -13,7 +13,7 @@ private func folder(
         parentID: 1,
         path: try RelativePath("Library/A"),
         indexState: state,
-        lastCheckedAt: lastCheckedAt,
+        lastCheckedAt: lastCheckedAt ?? (state == .indexed ? 5 : nil),
         failure: failure
     )
 }
@@ -42,7 +42,7 @@ func stoppedFolderLooksIndexedOnlyIfItWas(
     #expect(failed.indexState == .notIndexed)
     #expect(failed.failure == .permissionDenied)
 
-    try failed.transitionIndexState(to: .indexing)
+    try failed.startIndexing()
     #expect(failed.failure == nil)
     try failed.finishIndexing(at: 1_234)
     #expect(failed.indexState == .indexed)
@@ -80,8 +80,8 @@ func stoppedFolderLooksIndexedOnlyIfItWas(
     }
 }
 
-@Test func onlyAFolderBeingIndexedCanFailOrStop() throws {
-    for state in [IndexState.notIndexed, .indexed, .stale] {
+@Test func folderThatIsNotIndexedOrStaleCannotFailOrStop() throws {
+    for state in [IndexState.notIndexed, .stale] {
         var idle = try folder(state)
         #expect(throws: CatalogError.self) {
             try idle.failIndexing(.unreadable, hasItems: false)

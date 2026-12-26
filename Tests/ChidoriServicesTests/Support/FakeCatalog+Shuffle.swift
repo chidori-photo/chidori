@@ -28,7 +28,8 @@ extension FakeCatalog: DamagedTreeSeeding {
             volumeID: folder.volumeID,
             parentID: parentID,
             path: folder.path,
-            indexState: folder.indexState
+            indexState: folder.indexState,
+            lastCheckedAt: folder.lastCheckedAt
         )
     }
 }

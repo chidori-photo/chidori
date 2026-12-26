@@ -380,7 +380,7 @@ func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: Shuf
     }
     let trip = try Folder(
         id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library/Trip"),
-        indexState: .indexed)
+        indexState: .indexed, lastCheckedAt: 5)
     #expect(try FolderSortText.subfolder(of: item("Library/Trip/a.jpg"), in: trip) == nil)
     #expect(try FolderSortText.subfolder(of: item("Library/Trip/Day/a.jpg"), in: trip) == "Day")
     #expect(try FolderSortText.subfolder(of: item("Library/Trip/Day/Late/a.jpg"), in: trip) == "Day/Late")

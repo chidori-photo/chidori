@@ -107,7 +107,7 @@ extension CatalogDatabase {
     private static let isPresent = "is_missing = 0"
     /// Repeats the condition of `idx_folders_chosen`, so SQLite reads only that
     /// index.
-    private static let isChosenAndPresent = "is_chosen = 1 AND is_missing = 0"
+    static let isChosenAndPresent = "is_chosen = 1 AND is_missing = 0"
 
     private func countFolders(where condition: String) throws -> [IndexState: Int] {
         do {
@@ -119,31 +119,33 @@ extension CatalogDatabase {
         }
     }
 
-    /// `condition` becomes part of the SQL, so it must be fixed text.
+    /// Reads only the index if `condition` is that of `idx_folders_chosen`. It becomes part of the
+    /// SQL, so it must be fixed text.
+    static func countFoldersSQL(where condition: String) -> String {
+        // `COUNT` of a column leaves out the rows where that is NULL.
+        """
+        SELECT index_state, COUNT(*) AS folder_count, COUNT(last_checked_at) AS checked_count
+        FROM folders
+        WHERE \(condition)
+        GROUP BY index_state
+        """
+    }
+
     private static func countFolders(
         _ db: Database, where condition: String
     ) throws -> [IndexState: Int] {
-        let rows = try Row.fetchAll(
-            db,
-            sql: """
-                SELECT index_state, COUNT(*) AS folder_count
-                FROM folders
-                WHERE \(condition)
-                GROUP BY index_state
-                """
-        )
         var counts: [IndexState: Int] = [:]
-        for row in rows {
-            let stateValue: DatabaseValue = row["index_state"]
-            let countValue: DatabaseValue = row["folder_count"]
-            guard let rawState = String.fromDatabaseValue(stateValue),
-                  let state = IndexState(rawValue: rawState),
-                  let count = Int.fromDatabaseValue(countValue),
-                  count >= 0,
-                  counts[state] == nil else {
+        for row in try Row.fetchAll(db, sql: countFoldersSQL(where: condition)) {
+            guard let state = IndexState(rawValue: row["index_state"]) else {
                 throw CatalogError.invalidStoredData
             }
-            counts[state] = count
+            let count: Int = row["folder_count"]
+            let checkedCount: Int = row["checked_count"]
+            // `decodeFolder` reads those that were never checked as stale.
+            let uncheckedCount = state == .indexed ? count - checkedCount : 0
+            for (state, count) in [(state, count - uncheckedCount), (.stale, uncheckedCount)] where count > 0 {
+                counts[state, default: 0] += count
+            }
         }
         return counts
     }
@@ -315,7 +317,7 @@ extension CatalogDatabase {
               path.canonicalKey == canonicalKey,
               displayName == path.lastComponent,
               parentID.map({ $0 > 0 && $0 != id }) ?? true,
-              let indexState = IndexState(rawValue: stateRaw) else {
+              var indexState = IndexState(rawValue: stateRaw) else {
             throw CatalogError.invalidStoredData
         }
         let colorLabel: Label?
@@ -335,6 +337,12 @@ extension CatalogDatabase {
             failure = decoded
         } else {
             failure = nil
+        }
+        // No `CHECK` refuses an indexed folder that was never checked, but nobody knows whether
+        // the catalog has everything in it. As a stale one it is indexed again, and the library
+        // stays readable.
+        if indexState == .indexed, lastCheckedAt == nil, failure == nil, !isMissing {
+            indexState = .stale
         }
         do {
             return try Folder(
@@ -488,7 +496,7 @@ extension CatalogDatabase {
     /// Marks a folder stale through the legal state table (for example after
     /// a failed rescan or detected external change).
     public func markFolderStale(folderID: Int64) throws -> Folder {
-        try changeFolder(folderID: folderID) { try $0.transitionIndexState(to: .stale) }
+        try changeFolder(folderID: folderID) { try $0.markStale() }
     }
 
     /// Loads one folder, applies a change that the domain validates, and saves

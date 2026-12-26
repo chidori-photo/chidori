@@ -9,6 +9,7 @@ private func folder(_ state: IndexState, isMissing: Bool = false, subfoldersKnow
         parentID: 1,
         path: try RelativePath("Library/Trip"),
         indexState: state,
+        lastCheckedAt: state == .indexed ? 5 : nil,
         isMissing: isMissing,
         subfoldersKnown: subfoldersKnown
     )

@@ -53,7 +53,8 @@ import ChidoriServices
                 volumeID: 1,
                 parentID: nil,
                 path: try RelativePath("Library"),
-                indexState: .indexed
+                indexState: .indexed,
+                lastCheckedAt: 5
             ),
             depth: 0
         ),

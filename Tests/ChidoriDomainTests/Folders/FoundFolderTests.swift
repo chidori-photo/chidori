@@ -66,7 +66,7 @@ func indexJobLeavesAFolderThatFailedAlone(isMissing: Bool) throws {
 @Test func missingFolderCannotBeIndexedBeforeItIsFound() throws {
     let missing = try folder(.stale, lastCheckedAt: 5, failure: .timedOut, isMissing: true)
     var folder = missing
-    #expect(throws: CatalogError.folderMissing(2)) { try folder.transitionIndexState(to: .indexing) }
+    #expect(throws: CatalogError.folderMissing(2)) { try folder.startIndexing() }
     #expect(throws: CatalogError.folderMissing(2)) { try folder.finishIndexing(at: 6) }
     #expect(throws: CatalogError.folderMissing(2)) { try folder.recordRescan(at: 6) }
     #expect(folder == missing)
