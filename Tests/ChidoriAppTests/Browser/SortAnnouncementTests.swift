@@ -36,7 +36,7 @@ extension WindowTests {
 
         browser.pages.setItemReadsFail(true)
         await model.setFolderSortOrder(.filename)
-        #expect(await announcements.said(in: app) == [AppModel.SortActionError.notChanged(.sorting).userMessage])
+        #expect(await announcements.said(in: app) == ["Problem: \(AppModel.SortActionError.notChanged(.sorting).userMessage)"])
     }
 
     enum SlowShuffleEnd: CaseIterable {
@@ -46,7 +46,7 @@ extension WindowTests {
             switch self {
             case .finishes: "New random order"
             case .isCanceled, .isReplacedByTheOrderBefore: "Shuffling has ended."
-            case .fails: AppModel.SortActionError.notChanged(.shuffling).userMessage
+            case .fails: "Problem: \(AppModel.SortActionError.notChanged(.shuffling).userMessage)"
             case .isReplacedByAnotherOrder: "Sorted by capture date"
             }
         }

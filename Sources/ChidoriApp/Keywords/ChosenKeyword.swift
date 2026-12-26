@@ -155,7 +155,7 @@ extension AppModel {
         // Something else that the user is typing there stays, and nothing is asked.
         await findAndAdd(TypedKeywordText(
             paths: [], chosen: option, entry: .init(text: option.path), photos: nil, asksAboutChosen: true
-        ), after: keywordError?.userMessage)
+        ), after: (keywordError?.userMessage).map(MessageKind.problem.spoken))
     }
 }
 

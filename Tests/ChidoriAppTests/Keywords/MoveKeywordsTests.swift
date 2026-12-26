@@ -458,7 +458,7 @@ func ifTheKeywordsChangeIAmAskedAgain(case: String) async throws {
     #expect(try model.savedKeywords(of: photos) == [[], ["Family", "Travel > Rome"]])
     #expect(model.undoReport == UndoReport(text: """
         Undid “Move Keyword” for 1 photo or video. “Rome” stays where it is, because its former place is taken, gone or inside it now.
-        """, isShown: true, isProblem: true))
+        """, isShown: true, kind: .problem))
 }
 
 // MARK: - What follows
