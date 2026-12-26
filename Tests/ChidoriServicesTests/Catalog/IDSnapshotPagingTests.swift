@@ -32,7 +32,7 @@ private func seedPagedItems<C: CatalogStore & CatalogWriter>(
     _ catalog: C
 ) throws -> Folder {
     let root = try pagedRoot(catalog)
-    let folder = Folder(
+    let folder = try Folder(
         id: root.id,
         volumeID: root.volumeID,
         parentID: nil,
@@ -144,19 +144,14 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
 @Test func pagedContentsFilterForeignItemsAndTolerateRowRemovalBetweenReads() throws {
     let fake = FakeCatalog()
     let root = try pagedRoot(fake)
-    let rootFolder = Folder(
+    let rootFolder = try Folder(
         id: root.id,
         volumeID: root.volumeID,
         parentID: nil,
         path: root.path,
         indexState: root.indexState
     )
-    let child = try fake.upsertFolder(
-        volumeID: root.volumeID,
-        parentID: root.id,
-        path: try RelativePath("Library/Child"),
-        indexState: .indexed
-    )
+    let child = try fake.seedFolder(parentID: root.id, path: "Library/Child", indexState: .indexed)
     try fake.upsertMediaItems([
         try pagedDraft(folder: rootFolder, name: "a.jpg"),
         try pagedDraft(folder: rootFolder, name: "b.jpg"),
@@ -177,12 +172,7 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
 @Test func pageShowsItemsOfAFolderThatGotANewSpellingBetweenReads() throws {
     let fake = FakeCatalog()
     let root = try pagedRoot(fake)
-    let trip = try fake.upsertFolder(
-        volumeID: root.volumeID,
-        parentID: root.id,
-        path: try RelativePath("Library/Trip"),
-        indexState: .indexed
-    )
+    let trip = try fake.seedFolder(parentID: root.id, path: "Library/Trip", indexState: .indexed)
     try fake.upsertMediaItems([try pagedDraft(folder: trip, name: "a.jpg")])
     let itemID = try #require(try fake.mediaItems(inFolder: trip.id).first?.id)
     let store = MutatedPageStore(base: fake, foreignID: itemID, dropID: 0)
@@ -191,7 +181,7 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/TRIP"),
-        indexState: .notIndexed
+        foundBy: .other
     )
 
     let page = try GetFolderContentsPage(store: store).execute(folderID: trip.id)
@@ -204,9 +194,7 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
     let fake = FakeCatalog()
     let root = try pagedRoot(fake)
     func add(_ path: String, in parentID: Int64) throws -> Folder {
-        try fake.upsertFolder(
-            volumeID: root.volumeID, parentID: parentID, path: try RelativePath(path),
-            indexState: .indexed)
+        try fake.seedFolder(parentID: parentID, path: path, indexState: .indexed)
     }
     let trip = try add("Library/Trip", in: root.id)
     let day = try add("Library/Trip/Day", in: trip.id)

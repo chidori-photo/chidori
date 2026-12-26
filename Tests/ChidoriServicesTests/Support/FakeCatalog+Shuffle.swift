@@ -23,12 +23,13 @@ extension FakeCatalog: DamagedTreeSeeding {
         guard let folder = storedFolders[folderID] else {
             throw CatalogError.folderNotFound(folderID)
         }
-        storedFolders[folderID] = Folder(
+        storedFolders[folderID] = try Folder(
             id: folder.id,
             volumeID: folder.volumeID,
             parentID: parentID,
             path: folder.path,
-            indexState: folder.indexState
+            indexState: folder.indexState,
+            lastCheckedAt: folder.lastCheckedAt
         )
     }
 }

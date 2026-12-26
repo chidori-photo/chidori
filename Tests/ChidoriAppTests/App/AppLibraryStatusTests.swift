@@ -109,7 +109,7 @@ func automaticJobDoesNotKeepMeFromStartingMyOwn(job: IndexJobStatus) throws {
 }
 
 @Test func failedFoldersCanBeRetriedUnlessMyOwnJobIsActive() throws {
-    let failed = Folder(
+    let failed = try Folder(
         id: 2,
         volumeID: 1,
         parentID: 1,

@@ -41,7 +41,7 @@ struct FolderOrderTests {
     private func know(_ path: String, in parentID: Int64) throws -> Int64 {
         try catalog.database.upsertFolder(
             volumeID: catalog.root.volumeID, parentID: parentID,
-            path: try RelativePath(path), indexState: .notIndexed
+            path: try RelativePath(path), foundBy: .other
         ).id
     }
 

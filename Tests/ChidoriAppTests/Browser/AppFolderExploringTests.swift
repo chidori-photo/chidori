@@ -328,9 +328,10 @@ private struct NewLibrary {
     func folder(
         _ id: Int64, _ path: String, _ state: IndexState, isMissing: Bool = false, isKnown: Bool = false
     ) throws -> Folder {
-        Folder(
+        try Folder(
             id: id, volumeID: 1, parentID: id == 1 ? nil : 1, path: try RelativePath(path),
-            indexState: state, isMissing: isMissing, subfoldersKnown: isKnown
+            indexState: state, lastCheckedAt: state == .indexed ? 5 : nil,
+            isMissing: isMissing, subfoldersKnown: isKnown
         )
     }
     let list = FolderList(rows: [

@@ -46,7 +46,7 @@ import ChidoriServices
                 do {
                     try catalog.write { db in
                         try db.execute(sql: """
-                            UPDATE folders SET index_state = 'indexed' WHERE id = 1;
+                            UPDATE folders SET index_state = 'indexed', last_checked_at = 5 WHERE id = 1;
                             UPDATE folders SET index_state = 'stale', failure = 'unreadable' WHERE id = 2;
                             UPDATE folders SET is_missing = 1 WHERE id = 3;
                             UPDATE folders SET other_name = 'c' WHERE id = 4;

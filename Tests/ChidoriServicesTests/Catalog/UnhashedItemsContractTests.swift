@@ -12,7 +12,7 @@ private func assertUnhashedItemsContract(_ catalog: any CatalogStore & CatalogWr
     )
     let folder = try catalog.upsertFolder(
         volumeID: root.volumeID, parentID: root.id,
-        path: try RelativePath("Library/Trip"), indexState: .indexing
+        path: try RelativePath("Library/Trip"), foundBy: .indexJob
     )
     func save(hash: String?, isProvisional: Bool) throws {
         try catalog.upsertMediaItems([MediaItemDraft(
