@@ -12,6 +12,7 @@ Feature: The context menu of a keyword
         | Show Only Photos with “Rome” |
         | Remove “Rome” from 2 Photos  |
         | Rename “Rome”…               |
+        | Move “Rome”…                 |
         | Delete “Rome”…               |
       And neither the highlighted keyword nor a photo has changed, and the same photos are selected
 
@@ -25,7 +26,7 @@ Feature: The context menu of a keyword
     @ui
     Scenario: The items do what the arrow, the box and the keys do
       When I open the context menu of Rome
-      Then I can show only photos with it, add it to my photos, rename it and delete it
+      Then I can show only photos with it, add it to my photos, rename it, move it and delete it
       And it is about Rome, also while another keyword is highlighted
       And if only some of my photos have Rome, it goes to all of them
       But if all of them have it, I can remove it instead

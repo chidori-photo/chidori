@@ -27,6 +27,21 @@ extension PreviewFixtures {
         }
     }
 
+    /// Two smart collections, one of them in a collection folder.
+    @MainActor
+    static func makeCollectionsModel() -> AppModel {
+        let model = makeModel()
+        if let writer = model.environment?.catalogStore as? any CatalogWriter,
+           let trips = try? writer.createCollectionFolder(named: CollectionName("Trips"), inFolder: nil) {
+            for (name, label, folderID) in [("Italy", ChidoriDomain.Label.red, trips.id), ("To Print", .blue, nil)] {
+                _ = try? writer.createSmartCollection(
+                    named: CollectionName(name), rules: RuleTree(.label(label)), inFolder: folderID)
+            }
+        }
+        model.collections.tree = try? model.environment?.smartCollections?.tree()
+        return model
+    }
+
     @MainActor
     static func makeModelThrowing(
         selection: FolderChoice = .photos,
@@ -189,6 +204,7 @@ extension PreviewFixtures {
             mediaItemActionPerformer: PreviewMediaItemActionPerformer(),
             indexer: indexer,
             thumbnailService: thumbnailService,
+            smartCollections: SmartCollections(catalog: database, writer: database),
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,
                 mountResolver: mountResolver

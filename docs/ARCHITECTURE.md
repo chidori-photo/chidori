@@ -27,7 +27,7 @@ Milestone tags refer to [docs/ROADMAP.md](ROADMAP.md); components for later rele
 | Component | Responsibility |
 |---|---|
 | Grid and filmstrip | `NSCollectionView` over an ID snapshot; recycled cells, thumbnail size slider. `PlaceAfterChange`, which knows no views, decides which photos stay where they are after a change, and `ScrollLimits` how far the grid may be scrolled |
-| Folder tree | AppKit outline presentation kit (`OutlineTreeView`, `OutlineTreeController`, `OutlineRowCellView`, `OutlineNodeSnapshot`) over stable-ID presentation snapshots. Every row has a folder symbol; what the marks and labels mean stays in the folder adapter |
+| Folder tree, list of collections | AppKit outline presentation kit (`OutlineTreeView`, `OutlineTreeController`, `OutlineRowCellView`, `OutlineNodeSnapshot`) over stable-ID presentation snapshots. Every node says which symbol its row has; what the symbols, marks and labels mean stays with whoever makes the nodes |
 | Keyword List | Rows in the right panel's SwiftUI `List`, so that they scroll with its other sections; `KeywordListState` works them out from `KeywordTree`, and has apart from them the marks for the selection and the photo counts |
 | Inspector panels | SwiftUI with `@Observable` view models; Lightroom-style single Library workspace |
 
@@ -139,7 +139,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 | `Sources/ChidoriPersistence/` | `Catalog/` for `CatalogDatabase.swift` and its `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
 | `Sources/ChidoriFileSystem/` | `Backups/`, `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
 | `Sources/ChidoriImaging/` | `Decoding/`, `Editing/`, `LargePhotos/`, `Metadata/`, `Thumbnails/`, `Process/` |
-| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `Onboarding/`, `Browser/`, `Filter/`, `Keywords/`, `LargePhotos/`, `Loupe/`, `Thumbnails/`, `Outline/`, `Undo/`, `PreviewSupport/` |
+| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `Onboarding/`, `Browser/`, `Collections/`, `Filter/`, `Keywords/`, `LargePhotos/`, `Loupe/`, `Thumbnails/`, `Outline/`, `Undo/`, `PreviewSupport/` |
 | `Sources/Chidori/` | Thin `@main` executable scene entry point that wires the `ChidoriApp` library views and model |
 | `Sources/CatalogNumber/` | Executable for `just release` that prints the catalog number |
 | `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`; test names carry the BDD scenario tags |
@@ -307,6 +307,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Loupe view | Shows one photo large in the center of the window, in place of the grid. The folder tree and the filmstrip stay. |
 | Right panel | Beside the photos on the right, in the grid and in Loupe view. Its sections are about the selection, or in Loupe view about the photo shown. These are Keywording, Recent Keywords and the Keyword List. |
 | Keyword List | All keywords as a tree in the right panel, each with a mark that says whether all, some or none of the photos have it, or only a keyword inside it. An implied keyword counts as that, not as one that the photos have. Unsupported files don't count, unless nothing else is selected. |
+| Top level | Where a keyword is that isn't inside another one. |
 | Recent keywords | The nine keywords that the user added last, the newest first, in a section of the right panel. Each has a key, and keeps it until other photos are selected. One that all of the photos have is marked. |
 | Chosen keyword | The one keyword that `⇧K` adds to the selected photos, or removes if all of them have it. |
 | Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for 100%. Kept only in memory. A video has none, so its thumbnail is shown. |

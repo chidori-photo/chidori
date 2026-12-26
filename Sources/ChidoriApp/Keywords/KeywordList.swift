@@ -204,9 +204,12 @@ final class KeywordListState {
     var deletion: KeywordDeletion?
     /// How many of these questions wait for an earlier change.
     @ObservationIgnored var waitingQuestionCount = 0
-    /// Whether the user has asked to delete a keyword and hasn't answered yet. Return is meant
-    /// for the question then, also before the dialog is there.
-    var isAsking: Bool { waitingQuestionCount > 0 || deletion != nil }
+    /// The keyword that the user is asked for a new place for.
+    var moving: KeywordMoving?
+    @ObservationIgnored var targetField = KeywordFieldFocus()
+    /// Whether the user has asked to delete or move a keyword and hasn't answered yet. Return is
+    /// meant for the question then, also before the dialog is there.
+    var isAsking: Bool { waitingQuestionCount > 0 || deletion != nil || moving != nil }
     /// The keyword whose name is being edited in its row. It stays until the user presses
     /// Return or Escape, also while something else has the keyboard.
     var renamedID: Int64? {
@@ -264,6 +267,9 @@ final class KeywordListState {
     /// A new row loses the keyboard. If a name is being typed and a keyword around it moved,
     /// the list stays as it is until the user is done with the name.
     func show(_ tree: KeywordTree?) {
+        if let tree, moving != nil {
+            moving?.show(tree)
+        }
         show(tree, whileTyping: nameField.hasKeyboard)
     }
 

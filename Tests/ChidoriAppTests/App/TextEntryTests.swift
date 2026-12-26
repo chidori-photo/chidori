@@ -1,4 +1,5 @@
-// Scenario: A seed that can't be used in features/browsing/shuffle-settings.feature.
+// Scenarios: a seed that can't be used in features/browsing/shuffle-settings.feature, and a name
+// that can't be used in features/collections/collections-in-the-sidebar.feature.
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -8,8 +9,8 @@ import Testing
 extension WindowTests {
     /// It waits with what else is new, so that neither breaks off the other.
     @Test func voiceOverSaysWhyASeedCantBeUsed() async {
-        func entry(problem: String?) -> ShuffleTextEntryView {
-            ShuffleTextEntryView(
+        func entry(problem: String?) -> TextEntryView {
+            TextEntryView(
                 title: "Enter Seed", label: "Seed", text: "42", action: "Use Seed",
                 problem: { _ in problem }, onEnter: { _ in }, onCancel: {})
         }

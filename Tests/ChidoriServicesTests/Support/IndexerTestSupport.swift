@@ -538,6 +538,10 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.removeKeyword(keywordID, from: shown)
     }
 
+    func moveKeyword(_ keywordID: Int64, into parentID: Int64?) throws -> KeywordChange {
+        try base.moveKeyword(keywordID, into: parentID)
+    }
+
     func renameKeyword(_ keywordID: Int64, to name: KeywordName) throws -> KeywordRename {
         try base.renameKeyword(keywordID, to: name)
     }

@@ -366,7 +366,8 @@ extension WindowTests {
         // It is about the row that I click on, not about the highlighted one.
         try await app.click(at: app.point(.name, of: "Family"))
         #expect(try app.contextMenu(of: "Italy > Rome").choices == [
-            "Show Only Photos with “Rome”", "Add “Rome” to 2 Photos", "Rename “Rome”…", "Delete “Rome”…",
+            "Show Only Photos with “Rome”", "Add “Rome” to 2 Photos", "Rename “Rome”…", "Move “Rome”…",
+            "Delete “Rome”…",
         ])
         #expect(try app.contextMenu(of: "Family").choices[1] == "Remove “Family” from 2 Photos", "both have it")
 
@@ -396,7 +397,9 @@ extension WindowTests {
         let app = try await openList(selecting: [])
         defer { app.close() }
         let model = app.model
-        let off = ["Show Only Photos with “Rome”", "Add “Rome” (off)", "Rename “Rome”…", "Delete “Rome”…"]
+        let off = [
+            "Show Only Photos with “Rome”", "Add “Rome” (off)", "Rename “Rome”…", "Move “Rome”…", "Delete “Rome”…",
+        ]
         // Without these, the waits below would never end.
         try #require(try app.contextMenu(of: "Italy > Rome").choices == off)
 

@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The Library menu: every indexing action, with keyboard shortcuts (#121), the
-/// color label of the selected folders, Reveal in Finder for one, the details and a backup.
+/// color label of the selected folders, Reveal in Finder for one, the details, deleting the
+/// highlighted smart collection and a backup.
 ///
 /// An item is enabled exactly when its button is, because both ask
 /// `AppModel.canPerform`. The buttons have no shortcuts of their own, or a key
@@ -53,7 +54,7 @@ struct LibraryMenuItems: View {
         .disabled(!model.canBackUpCatalog)
     }
 
-    /// For the folders selected in the window, and the details there.
+    /// For the folders and the smart collection selected in the window, and the details there.
     @ViewBuilder
     private var folderItems: some View {
         let labels = model.selectionLabelMenu
@@ -76,5 +77,12 @@ struct LibraryMenuItems: View {
         }
         .keyboardShortcut(LibraryCommands.detailsShortcut)
         .disabled(!model.hasLibrary)
+        Divider()
+        Button("Delete Smart Collection…") {
+            if let collection = model.collections.highlightedCollection {
+                model.askToDelete(collection)
+            }
+        }
+        .disabled(model.collections.highlightedCollection == nil)
     }
 }

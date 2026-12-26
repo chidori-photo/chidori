@@ -50,7 +50,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 - Select several photos ([#247](https://github.com/chidori-photo/chidori/issues/247)).
 - Add and remove keywords, with autocomplete, in the right-hand panel ([#248](https://github.com/chidori-photo/chidori/issues/248)), and see all keywords there as a tree ([#268](https://github.com/chidori-photo/chidori/issues/268)). In the grid they go to the whole selection, in Loupe view only to the photo shown.
 - Loupe view for one photo at a time, with zoom and the next and previous photos loaded ahead ([#207](https://github.com/chidori-photo/chidori/issues/207)).
-- Undo and redo ([#249](https://github.com/chidori-photo/chidori/issues/249)); rename and delete keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)); move a keyword that a typed path would create a second time ([#389](https://github.com/chidori-photo/chidori/issues/389)).
+- Undo and redo ([#249](https://github.com/chidori-photo/chidori/issues/249)); rename and delete keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)); move a keyword that a typed path would create a second time ([#389](https://github.com/chidori-photo/chidori/issues/389)), or that I choose a new place for ([#531](https://github.com/chidori-photo/chidori/issues/531)).
 - Filter the open folder, with or without its subfolders, by keyword and color label ([#250](https://github.com/chidori-photo/chidori/issues/250)).
 - **Exit:** 2,000 real photos get keywords in one session with the keyboard only, in the grid and in Loupe view. 10,000 selected photos get one within a second, ⌘Z restores what each had before, and the filter finds them.
 
@@ -83,7 +83,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 
 ## v0.2: Find and organize
 **Goal:** find and group what you've labeled.
-- Collections and smart collections ([decision 0023](decisions/0023-smart-collections.md)). The catalog can save smart collections in folders and find their photos; the window is missing.
+- Collections and smart collections ([decision 0023](decisions/0023-smart-collections.md)). The catalog can save smart collections in folders and find their photos. The window makes them of a filter, lists and deletes them; opening and editing them is missing.
 - Filter bar (label, rating, keyword, capture date, text) for the whole library, reusing the smart-collection compiler.
 - Text search with FTS5.
 - Move keywords by dragging, and merge two of them.

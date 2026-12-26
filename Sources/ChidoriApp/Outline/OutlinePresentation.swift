@@ -5,6 +5,7 @@ import SwiftUI
 /// identity, so a row keeps its box while its folder changes.
 final class OutlineNodeBox<ID: Hashable & Sendable> {
     let id: ID
+    let symbolName: String
     fileprivate(set) var title: String
     fileprivate(set) var mark: OutlineMark?
     fileprivate(set) var detail: OutlineDetail?
@@ -16,6 +17,7 @@ final class OutlineNodeBox<ID: Hashable & Sendable> {
 
     init(node: OutlineNodeSnapshot<ID>, parent: OutlineNodeBox<ID>? = nil) {
         id = node.id
+        symbolName = node.symbolName
         title = node.title
         mark = node.mark
         detail = node.detail
@@ -128,13 +130,14 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
     }
 }
 
-/// One folder of the outline: a folder symbol, which is the same in every row, a truncating
+/// One node of the outline: its symbol, which is the same for all of its kind, a truncating
 /// title, and then an optional number, mark and detail.
 @MainActor
 final class OutlineRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("OutlineRowCell")
 
     private struct Content: Equatable {
+        let iconName: String
         let title: String
         let count: OutlineCount?
         let mark: OutlineMark?
@@ -200,8 +203,6 @@ final class OutlineRowCellView: NSTableCellView {
             symbolView.translatesAutoresizingMaskIntoConstraints = false
             symbolView.symbolConfiguration = .init(textStyle: .body, scale: .small)
         }
-        iconView.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
-
         // The row's own label says all of it in words, "Red label" instead of "Red".
         // VoiceOver doesn't read these views but the cell inside each.
         for part in [iconView, titleField, markView, dotView, detailField, countField] {
@@ -254,15 +255,20 @@ final class OutlineRowCellView: NSTableCellView {
 
     /// - Parameter isLoading: Whether the row's children are being looked for.
     func configure(
+        symbolName iconName: String = "folder",
         title: String,
         count: OutlineCount? = nil,
         mark: OutlineMark? = nil,
         detail: OutlineDetail?,
         isLoading: Bool = false
     ) {
-        let content = Content(title: title, count: count, mark: mark, detail: detail, isLoading: isLoading)
+        let content = Content(
+            iconName: iconName, title: title, count: count, mark: mark, detail: detail, isLoading: isLoading)
         guard content != self.content else {
             return
+        }
+        if iconName != self.content?.iconName {
+            iconView.image = NSImage(systemSymbolName: iconName, accessibilityDescription: nil)
         }
         self.content = content
         titleField.stringValue = title
@@ -529,6 +535,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
     }
 
+    /// The height of all rows, with the space that a sidebar leaves above and below them.
+    var rowsHeight: CGFloat {
+        let last = outlineView.numberOfRows - 1
+        return last < 0 ? 0 : outlineView.rect(ofRow: last).maxY + outlineView.rect(ofRow: 0).minY
+    }
+
     var visibleRowCount: Int {
         outlineView.numberOfRows
     }
@@ -761,6 +773,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     private func configure(_ cell: OutlineRowCellView, for box: OutlineNodeBox<ID>) {
         cell.configure(
+            symbolName: box.symbolName,
             title: box.title,
             count: counts[box.id].map { OutlineCount(number: $0, spokenText: spokenCount($0)) },
             mark: replacedMarks[box.id] ?? box.mark,
@@ -830,7 +843,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             // Inside a collapsed box, AppKit can't collapse it and would expand it again
             // together with that one. It only forgets that with a new box.
             let node = OutlineNodeSnapshot(
-                id: box.id, title: box.title, mark: box.mark, detail: box.detail,
+                id: box.id, symbolName: box.symbolName, title: box.title, mark: box.mark, detail: box.detail,
                 mayHaveChildren: box.mayHaveChildren, children: []
             )
             apply(OutlineUpdate.ChildChange(
@@ -1145,6 +1158,10 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var onExpand: ((ID) async -> Bool)?
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
+    /// Whether the user can select more than one node.
+    var allowsSeveral = true
+    /// Whether the view is only as high as its rows, if it is offered more.
+    var fitsRows = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -1171,6 +1188,14 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
     }
 
+    /// Without a size from here, it takes all it is offered.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        guard fitsRows, let width = proposal.width else {
+            return nil
+        }
+        return CGSize(width: width, height: min(context.coordinator.controller.rowsHeight, proposal.height ?? .infinity))
+    }
+
     /// SwiftUI calls this when the view goes away.
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         coordinator.controller.cancelLoading()
@@ -1179,6 +1204,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     private func wireCallbacks(_ controller: OutlineTreeController<ID>) {
         controller.onExpand = onExpand
         controller.menuItems = menuItems
+        controller.outlineView.allowsMultipleSelection = allowsSeveral
         controller.spokenCount = spokenCount
         let binding = selection
         controller.onSelectionChange = { ids in

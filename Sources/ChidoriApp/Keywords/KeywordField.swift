@@ -157,30 +157,42 @@ struct KeywordOptionList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(options) { option in
-                Button {
-                    onChoose(option)
-                } label: {
-                    label(option, isHighlighted: option == highlighted)
-                }
-                .buttonStyle(KeywordChoiceStyle(isHighlighted: option == highlighted))
-                .accessibilityLabel(KeywordText.spoken(option))
-                .accessibilityAddTraits(option == highlighted ? .isSelected : [])
+                KeywordChoiceButton(
+                    path: option.path, isNew: option.isNew, isHighlighted: option == highlighted,
+                    takesReturn: option == highlighted, spoken: KeywordText.spoken(option)
+                ) { onChoose(option) }
             }
         }
     }
+}
 
-    private func label(_ option: KeywordOption, isHighlighted: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            if option.isNew {
-                NewKeywordMark()
-            }
-            KeywordPlaceText(option.path)
-            Spacer(minLength: 0)
-            if isHighlighted {
-                // Not only the color shows which one it is.
-                Image(systemName: "return")
+/// One keyword to choose.
+struct KeywordChoiceButton: View {
+    let path: String
+    var isNew = false
+    let isHighlighted: Bool
+    /// Whether Return chooses it.
+    let takesReturn: Bool
+    let spoken: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if isNew {
+                    NewKeywordMark()
+                }
+                KeywordPlaceText(path)
+                Spacer(minLength: 0)
+                if takesReturn {
+                    // Not only the color shows which one it is.
+                    Image(systemName: "return")
+                }
             }
         }
+        .buttonStyle(KeywordChoiceStyle(isHighlighted: isHighlighted))
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(isHighlighted ? .isSelected : [])
     }
 }
 
@@ -401,6 +413,12 @@ private struct KeywordListMenuItems: View {
             // gone on from it.
             if let row = model.keywordList.highlightedRow {
                 model.startRenamingKeyword(row.keywordID)
+            }
+        }
+        .disabled(row == nil)
+        Button(name.map(KeywordText.moveTitle) ?? "Move Keyword…") {
+            if let row = model.keywordList.highlightedRow {
+                model.startMovingKeyword(row.keywordID)
             }
         }
         .disabled(row == nil)

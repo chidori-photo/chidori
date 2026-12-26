@@ -30,6 +30,18 @@ extension CatalogDatabase {
         }
     }
 
+    public func moveKeyword(_ keywordID: Int64, into parentID: Int64?) throws -> KeywordChange {
+        try writeKeywords { db in
+            let keyword = try Self.fetchKeyword(db, id: keywordID)
+            if let parentID { try Self.requireKeyword(db, parentID) }
+            guard keyword.parentID != parentID else { return KeywordChange(.added) }
+            if let refusal = try Self.move(db, keyword, into: parentID) { throw refusal }
+            return KeywordChange(
+                .added, moves: [.init(keywordID: keywordID, before: keyword.parentID, after: parentID)],
+                matchCount: matchCount)
+        }
+    }
+
     public func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange {
         try writeKeywords { db in
             _ = try Self.fetchKeyword(db, id: keywordID)

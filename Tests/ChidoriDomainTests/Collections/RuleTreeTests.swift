@@ -53,3 +53,14 @@ private func nested(_ depth: Int) -> CollectionRule {
         #expect(throws: CatalogError.invalidCollectionName) { try CollectionName(typed) }
     }
 }
+
+/// features/collections/collections-in-the-sidebar.feature
+@Test func aFilterWithMoreKeywordsThanRulesFitIsRefused() throws {
+    // The group around them and the folder are rules too.
+    let most = Int64(RuleTree.maxRuleCount - 2)
+    let population = Population(folderID: 1)
+    #expect(try RuleTree(MediaFilter(keywordIDs: Set(1...most)), in: population).ruleCount == RuleTree.maxRuleCount)
+    #expect(throws: CatalogError.invalidRuleTree) {
+        try RuleTree(MediaFilter(keywordIDs: Set(1...(most + 1))), in: population)
+    }
+}

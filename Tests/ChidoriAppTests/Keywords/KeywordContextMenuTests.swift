@@ -105,7 +105,8 @@ extension WindowTests {
         let (keywords, selection) = (try model.savedKeywords(of: twoPhotos), model.selection)
         let menu = try #require(try app.contextMenu(at: place.button, by: way))
         #expect(menuTitles(menu) == [
-            "Show Only Photos with “Rome”", "Remove “Rome” from 2 Photos", "-", "Rename “Rome”…", "-", "Delete “Rome”…",
+            "Show Only Photos with “Rome”", "Remove “Rome” from 2 Photos", "-", "Rename “Rome”…", "Move “Rome”…", "-",
+            "Delete “Rome”…",
         ])
         #expect(menu.items.allSatisfy { $0.isEnabled || $0.isSeparatorItem })
         await model.newestChange?.value
@@ -209,7 +210,7 @@ extension WindowTests {
         for place in KeywordPlace.allCases {
             #expect(try app.menuTitles(at: place.button) == [
                 "Show Only Photos with “\(rome)”", "Remove “\(rome)” from 2 Photos", "-",
-                "Rename “\(rome)”…", "-", "Delete “\(rome)”…",
+                "Rename “\(rome)”…", "Move “\(rome)”…", "-", "Delete “\(rome)”…",
             ], "\(place)")
         }
         #expect(try app.menuTitles(at: "Filter by Family").contains("Rename “Family”…"))
@@ -267,7 +268,7 @@ extension WindowTests {
         }
         await app.settle()
         let menu = try #require(try app.contextMenu(at: "Filter by Italy"))
-        #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.isEnabled) == [true, false, true, true])
+        #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.isEnabled) == [true, false, true, true, true])
         #expect(menu.items[1].toolTip == reason)
         gate.open()
         await model.newestChange?.value
