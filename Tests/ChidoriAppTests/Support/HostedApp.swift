@@ -330,8 +330,8 @@ final class HostedApp {
     func waitForChosenSize() async {
         await waitUntil {
             self.window.layoutIfNeeded()
-            let cell = (try? self.grid())?.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))
-            return cell?.frame.width == self.model.gridRow.side + 8
+            let cell = (try? self.grid()).flatMap { Self.cell(0, of: $0) }
+            return cell?.width == self.model.gridRow.side + 8
         }
     }
 
@@ -464,8 +464,34 @@ final class HostedApp {
     /// Where a photo's whole cell is in the window, with its name.
     func cellFrame(ofItem index: Int, in view: NSCollectionView? = nil) throws -> NSRect {
         let view = try view ?? grid()
-        let cell = try #require(view.layoutAttributesForItem(at: IndexPath(item: index, section: 0)))
-        return view.convert(cell.frame, to: nil)
+        let cell = try #require(
+            Self.cell(index, of: view),
+            "\(view.accessibilityLabel() ?? "A view") has \(view.numberOfItems(inSection: 0)) photos")
+        return view.convert(cell, to: nil)
+    }
+
+    /// Where a cell is in its view, or nil if the view has fewer photos. AppKit would end the
+    /// test process then.
+    private static func cell(_ index: Int, of view: NSCollectionView) -> NSRect? {
+        guard index < view.numberOfItems(inSection: 0) else { return nil }
+        return view.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame
+    }
+
+    /// Fails unless this view has the keyboard. Then it names the view that has it and all that
+    /// show photos: SwiftUI decides when one that it replaced leaves the window.
+    func expectKeyboard(
+        in view: NSView, _ comment: String = "", sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        func name(_ view: NSResponder?) -> String {
+            guard let view = view as? NSView else { return view.map { "\(type(of: $0))" } ?? "nothing" }
+            let photos = (view as? NSCollectionView).map { ", \($0.numberOfItems(inSection: 0)) photos" } ?? ""
+            return "\(type(of: view)) \"\(view.accessibilityLabel() ?? "")\"\(photos)"
+        }
+        let photoViews = (views(ThumbnailCollectionView.self) + views(LoupePhotoView.self)).map(name)
+        #expect(
+            window.firstResponder === view,
+            "\(comment) \(name(window.firstResponder)) has the keyboard. In the window: \(photoViews)",
+            sourceLocation: sourceLocation)
     }
 
     func showsWholeCell(ofItem index: Int) throws -> Bool {
