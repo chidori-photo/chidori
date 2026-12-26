@@ -423,7 +423,7 @@ struct ShuffleTextEntryView: View {
         // VoiceOver doesn't notice text that appears elsewhere, so read it out.
         .onChange(of: problem) { _, problem in
             if let problem {
-                AccessibilityNotification.Announcement(problem).post()
+                Announcement.post(problem)
             }
         }
     }

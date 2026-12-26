@@ -82,9 +82,9 @@ extension AppModel {
         return afterEarlierChanges {
             if $0.failedChangeCount != failures {
                 $0.quitting?.hasOtherFailure = true
-                $0.report(UndoReport(text: UndoText.nothingDone(direction), isShown: true, isProblem: true))
+                $0.report(UndoReport(text: UndoText.nothingDone(direction), isShown: true, kind: .problem))
             } else if $0.emptyChangeCount != emptyChanges {
-                $0.report(UndoReport(text: UndoText.nothingToTakeBack(direction), isShown: true, isProblem: true))
+                $0.report(UndoReport(text: UndoText.nothingToTakeBack(direction), isShown: true, kind: .note))
             } else {
                 await $0.takeBackNow(direction)
             }
@@ -120,11 +120,11 @@ extension AppModel {
             report(UndoReport(
                 text: UndoText.report(result, direction),
                 isShown: hasLeftOut || isAfterEmptyChange || visibleItemIDs.isDisjoint(with: itemIDs),
-                isProblem: hasLeftOut
+                kind: hasLeftOut ? .problem : .done
             ))
         } catch {
             let action = direction == .undo ? undoState.undo : undoState.redo
-            report(UndoReport(text: UndoText.failure(action, direction), isShown: true, isProblem: true))
+            report(UndoReport(text: UndoText.failure(action, direction), isShown: true, kind: .problem))
         }
     }
 
@@ -166,10 +166,13 @@ extension AppModel {
     /// Says that the last change did nothing, so that the user knows that undo is about the one
     /// before. Shown where the messages about undo are.
     ///
-    /// - Parameter reason: Without the period at the end.
-    func reportEmptyChange(_ reason: String) {
-        undoReport = UndoReport(text: "\(reason).", isShown: true, isProblem: false)
-        say(reason)
+    /// - Parameters:
+    ///   - reason: Without the period at the end.
+    ///   - hasLeftOut: Whether it says that some files were left out.
+    func reportEmptyChange(_ reason: String, hasLeftOut: Bool = false) {
+        let kind = hasLeftOut ? MessageKind.problem : .note
+        undoReport = UndoReport(text: "\(reason).", isShown: true, kind: kind)
+        say(kind.spoken(reason))
     }
 
     private func report(_ report: UndoReport) {

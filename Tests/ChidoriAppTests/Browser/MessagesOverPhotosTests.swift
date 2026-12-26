@@ -890,6 +890,45 @@ extension WindowTests {
         #expect(app.window.firstResponder === (try photos()))
     }
 
+    /// Many messages scroll in the smallest window. A new danger is above them, so it would be
+    /// out of view.
+    @Test(arguments: [WindowKind.all[1], WindowKind.all[2]])
+    fileprivate func aDangerIsSeenAtOnceAndLeavesPhotosAndKeyboardAlone(kind: WindowKind) async throws {
+        let app = try await HostedApp.open(kind)
+        defer { app.close() }
+        try await app.go(to: .middle)
+        BarChange.longMessage.apply(to: app.model)
+        app.model.labelError = .failed
+        app.model.folderListingError = .init(folderName: "Trips", reason: .timedOut)
+        await app.settle()
+        try await app.focusButton("Dismiss Photo Message")
+        let area = try #require(app.messageArea)
+        if kind.showsPanel, kind.size == HostedApp.smallest {
+            try #require(area.contentView.bounds.minY > 0, "the first messages are out of view")
+        }
+        let photos = try app.photosInArea()
+        let before = try app.places(of: photos)
+
+        app.model.catalogBackupStatus = CatalogBackupStatus(folder: PreviewFixtures.backupFolder, isCatalogDamaged: true)
+        await app.settle()
+
+        let visible = area.convert(area.bounds, to: nil)
+        #expect(area.contentView.bounds.minY == 0)
+        let texts = try app.controls(["AXStaticText"], inside: "Messages") {
+            $0.value(forKey: "accessibilityValue") as? String ?? ""
+        }
+        let danger = try #require(texts.first { $0.key.hasPrefix("Urgent: The catalog is damaged.") })
+        let buttons = try app.buttons()
+        for name in ["Show Backups in Finder", "How to Restore"] {
+            let frame = try #require(buttons[name])
+            #expect(visible.contains(app.window.convertFromScreen(frame)), "\(name)")
+        }
+        #expect(visible.contains(app.window.convertFromScreen(danger.value)))
+        #expect(try app.focusedButtons().keys.contains("Dismiss Photo Message"))
+        #expect(try app.places(of: photos) == before)
+        #expect(try app.photosInArea() == photos)
+    }
+
     @Test func aMessageThatHadTheKeyboardBeforeTakesItFromNobody() async throws {
         let app = try await HostedApp.open()
         defer { app.close() }

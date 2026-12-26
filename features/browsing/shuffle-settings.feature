@@ -81,7 +81,7 @@ Feature: Shuffle settings and presets
     Scenario: A seed that can't be used
       Given I am entering a seed
       When I type something else than a whole number
-      Then I read which numbers are possible
+      Then I read which numbers are possible, and VoiceOver says so
       And I can't use it, but the seed from before is still there if I cancel
 
     @ui

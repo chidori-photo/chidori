@@ -8,6 +8,9 @@ struct CatalogBackupSettingsView: View {
     var body: some View {
         Section("Catalog Backup") {
             if let status = model.catalogBackupStatus {
+                if status.isCatalogDamaged {
+                    LibraryMessage(.danger, model.damageNotice(status)) { RestoreBackupButtons(model: model) }
+                }
                 if let folder = status.folder {
                     let text = CatalogBackupText.folder(folder)
                     LabeledContent("Folder") {
@@ -35,13 +38,7 @@ struct CatalogBackupSettingsView: View {
                 if let error = model.backupFolderError {
                     message(error.userMessage)
                 }
-                if status.isCatalogDamaged {
-                    message(CatalogBackupText.damaged(status))
-                    HStack { RestoreBackupButtons(model: model) }
-                    if let reason = model.backupsNotShown {
-                        message(reason)
-                    }
-                } else if let failure = status.failure {
+                if !status.isCatalogDamaged, let failure = status.failure {
                     message(CatalogBackupText.failureText(failure, status))
                 }
                 if status.folder != nil {
@@ -64,7 +61,8 @@ struct CatalogBackupSettingsView: View {
             set: { isOn in
                 Task {
                     if let failure = await model.setCopiesBackupsToICloud(isOn) {
-                        AccessibilityNotification.Announcement(failure).post()
+                        // The library window can say the same at this moment.
+                        Announcement.post(failure, model.isCatalogDamaged ? .first : .middle)
                     }
                 }
             }
@@ -131,11 +129,10 @@ private struct RestoreBackupButtons: View {
     var body: some View {
         Button {
             Task {
-                let before = model.backupsNotShown
                 await model.showBackups()
-                // A new reason is announced as part of the message. The same one again isn't.
-                if let reason = model.backupsNotShown, reason == before {
-                    Announcement.post(reason)
+                // The window doesn't announce it, because it would read the whole message again.
+                if let reason = model.backupsNotShown {
+                    Announcement.post(MessageKind.problem.spoken(reason))
                 }
             }
         } label: {
@@ -178,7 +175,8 @@ struct CatalogBackupButton: View {
         Button("Back Up Now") {
             Task {
                 if let result = await model.backUpCatalogNow() {
-                    AccessibilityNotification.Announcement(result).post()
+                    // The library window can say the same at this moment.
+                    Announcement.post(result, model.isCatalogDamaged ? .first : .middle)
                 }
             }
         }
