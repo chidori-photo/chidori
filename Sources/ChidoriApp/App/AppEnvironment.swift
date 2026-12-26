@@ -121,6 +121,8 @@ struct AppEnvironment: Sendable {
     var keepsThumbnails = true
     /// Tests wait for its end. Nil in previews and without a cache.
     var thumbnailCleanup: UncountedThumbnailCleanup?
+    /// Counts for the folder tree. Nil in previews, which have made-up numbers.
+    var countPhotosInFolders: CountPhotosInFolders?
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
     let thumbnailDecoding: ThumbnailDecoding
     /// Loads the photos for Loupe view.
@@ -279,6 +281,7 @@ struct AppEnvironment: Sendable {
             thumbnailService: thumbnailService,
             keepsThumbnails: thumbnailCache.cleanup != nil,
             thumbnailCleanup: thumbnailCache.cleanup,
+            countPhotosInFolders: CountPhotosInFolders(catalog: database),
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,
                 mountResolver: mountResolver

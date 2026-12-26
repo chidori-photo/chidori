@@ -44,7 +44,7 @@ let openFolderIDs: [Int64] = [1, SyntheticCatalog.middleFolderID]
 
 /// What a process of its own measures.
 enum Measurement: String {
-    case start, refresh, cancel, startSorted, refreshSorted, cancelSorted
+    case start, refresh, cancel, startSorted, refreshSorted, cancelSorted, photoCounts
 }
 
 /// A refresh changed the order when it shouldn't have, or the other way around.
@@ -276,7 +276,8 @@ enum ShuffleSessionBench {
 
         let counts = (ProcessInfo.processInfo.environment["CHIDORI_SHUFFLE_COUNTS"] ?? "")
             .split(separator: ",").compactMap { Int($0) }.filter { $0 >= SyntheticCatalog.folderCount }
-        for count in counts.isEmpty ? [1_000_000, 3_500_000] : counts {
+        let usual = measuresPhotoCounts ? [3_500_000] : [1_000_000, 3_500_000]
+        for count in counts.isEmpty ? usual : counts {
             try run(photoCount: count)
         }
     }
@@ -294,6 +295,10 @@ enum ShuffleSessionBench {
             let sizes = try catalog.sizes()
             print("\n\(photoCount) photos in \(SyntheticCatalog.folderCount) folders. "
                 + "Catalog \(sizes.catalog) MB, of which the shuffle index \(sizes.index) MB.")
+        }
+
+        if measuresPhotoCounts {
+            return try runAgain([Measurement.photoCounts.rawValue, path])
         }
 
         print("\nStarting a session, in ms (median of 5), and memory in MB:\n")
@@ -370,6 +375,8 @@ enum ShuffleSessionBench {
             try await bench.refreshSorted(number, folderID: folderID)
         case .cancelSorted:
             try await bench.cancelSorted(folderID: folderID)
+        case .photoCounts:
+            try await bench.photoCounts()
         }
     }
 }

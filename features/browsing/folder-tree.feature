@@ -284,7 +284,7 @@ Feature: Explore folders before they are indexed
   Scenario: VoiceOver reads a folder
     Given folders with different marks, some with a color label
     When I go through the folder tree with VoiceOver
-    Then I hear each folder once, with its name, what its mark means and its color label
+    Then I hear each folder once, with its name, its number, what its mark means and its color label
     And I don't hear the symbols
 
   @ui
