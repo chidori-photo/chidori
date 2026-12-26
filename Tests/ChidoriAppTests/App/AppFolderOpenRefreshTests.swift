@@ -305,6 +305,24 @@ private struct OpenedLibrary {
 }
 
 @MainActor
+@Test func openingAFolderWithARecordedFailureReadsNothing() async throws {
+    let library = try await OpenedLibrary()
+    defer { library.remove() }
+    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
+    _ = try writer.recordFolderFailure(folderID: library.photos.id, failure: .permissionDenied)
+    await library.model.refreshLibrary()
+    library.fileSystem.setFailure(.permissionDenied, at: photosPath)
+    library.fileSystem.resetCalls()
+
+    #expect(await library.open(library.photos) == 1, "the photos are shown once")
+    #expect(library.fileSystem.listedPaths.isEmpty)
+    #expect(library.probe.folderListReads == 0)
+    #expect(library.model.rescanError == nil)
+    #expect(library.model.folderContents?.folder.indexState == .stale)
+    #expect(library.model.folderContents?.folder.failure == .permissionDenied)
+}
+
+@MainActor
 @Test func folderThatChangedStateWhileOpeningShowsItsCurrentState() async throws {
     let library = try await OpenedLibrary()
     defer { library.remove() }

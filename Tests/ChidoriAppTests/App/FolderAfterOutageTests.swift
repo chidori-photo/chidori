@@ -17,7 +17,7 @@ enum FolderOutage: CaseIterable {
 /// chidori with two indexed folders, Photos and Other, on a NAS that can go away.
 @MainActor
 private struct OutageLibrary {
-    static let photosPath = "/Volumes/Test/Library/Photos"
+    nonisolated static let photosPath = "/Volumes/Test/Library/Photos"
     static let otherPath = "/Volumes/Test/Library/Other"
 
     let nas = UnsteadyNAS()
@@ -194,5 +194,73 @@ struct FolderAfterOutageTests {
         #expect(library.fileSystem.listedPaths == [OutageLibrary.photosPath, OutageLibrary.photosPath])
         #expect(library.model.rescanError == .volumeDisconnected)
         #expect(library.pauses.startedCount == 0)
+    }
+
+    /// The NAS answers again, but listing the folder still says that it is gone.
+    @Test(arguments: [true, false])
+    func theCheckNeitherBringsBackNorRepeatsTheMessage(isDismissed: Bool) async throws {
+        let library = try await OutageLibrary()
+        defer { library.remove() }
+        let model = library.model
+        await library.begin(.stall)
+        await model.selectFolder(library.photos.id)
+        #expect(model.rescanError == .volumeDisconnected)
+        if isDismissed {
+            model.dismissRescanError()
+        }
+        let expected = model.rescanError
+        await waitUntil { library.pauses.startedCount > 0 }
+        let gate = ReadGate()
+        defer { gate.release() }
+        library.fileSystem.setBeforeListing { if $0 == OutageLibrary.photosPath { gate.pass() } }
+
+        library.nas.setAnswers(true)
+        library.pauses.end()
+        await waitUntil { gate.didEnter }
+        // If it went away and came back, VoiceOver would read it again.
+        #expect(model.rescanError == expected)
+        gate.release()
+        await waitUntil { model.recovery == nil }
+        #expect(model.rescanError == expected)
+    }
+
+    /// The check after the outage waits for one that I started by opening the folder. That one
+    /// gets through, and the next one doesn't.
+    @Test(arguments: [false, true])
+    func aCheckThatHasToWaitAnswersOnlyIfIAskedForIt(isOpenedOnceMore: Bool) async throws {
+        let library = try await OutageLibrary()
+        defer { library.remove() }
+        let model = library.model
+        let fileSystem = library.fileSystem
+        await library.begin(.stall)
+        await model.selectFolder(library.photos.id)
+        model.dismissRescanError()
+        await waitUntil { library.pauses.startedCount > 0 }
+        library.nas.setAnswers(true)
+        fileSystem.setFailure(nil, at: OutageLibrary.photosPath)
+        let gate = ReadGate()
+        defer { gate.release() }
+        fileSystem.setBeforeListing { path in
+            guard path == OutageLibrary.photosPath else { return }
+            if gate.didEnter {
+                fileSystem.setFailure(.unavailable, at: path)
+            }
+            gate.pass()
+        }
+        let opening = Task { await model.selectFolder(library.photos.id) }
+        await waitUntil { gate.didEnter }
+        if isOpenedOnceMore {
+            await model.selectFolder(library.photos.id)
+        }
+        library.pauses.end()
+        await waitUntil { model.recovery == nil }
+        fileSystem.resetCalls()
+
+        gate.release()
+        await opening.value
+        await waitUntil { model.recovery == nil && !model.isRescanning }
+
+        #expect(fileSystem.listedPaths.count > 1)
+        #expect(model.rescanError == (isOpenedOnceMore ? .volumeDisconnected : nil))
     }
 }

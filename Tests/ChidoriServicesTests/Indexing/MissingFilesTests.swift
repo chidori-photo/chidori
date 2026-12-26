@@ -849,6 +849,22 @@ struct MissingFilesTests {
         #expect(try !library.item("Library/Trip/new.jpg").isMissing)
     }
 
+    /// Such a check can make way for the job that records the failure, and then go on.
+    @Test func aCheckForNewPhotosKeepsARecordedFailure() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip")
+        try await library.indexEverything()
+        library.nas.failListing(of: "Library/Trip", .permissionDenied)
+        try await library.indexEverything()
+        let trip = try library.folder("Library/Trip")
+        try #require(trip.failure == .permissionDenied)
+
+        var check = ScheduledRescan(newPhotosIn: [trip.id], since: 1)
+        try await library.indexer.rescanScheduledFolders(&check)
+
+        #expect(try library.folder("Library/Trip") == trip)
+    }
+
     enum RescanEnd: CaseIterable { case outage, stop, unreadable }
 
     /// Alone, as when I open it, or as one of all folders.

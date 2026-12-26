@@ -37,6 +37,12 @@ Feature: Scheduled rescans
     Then it is indexed with its current photos, and no longer shown as failed
     But a folder that failed before it was ever completely indexed isn't read
 
+  @services
+  Scenario: A check for new photos keeps the reason why a folder couldn't be read
+    Given a folder that was indexed before and couldn't be read by an index job of mine
+    When a check for new photos still can't read it
+    Then it is shown as failed as before
+
   @services @ui
   Scenario: Folders are checked every day, also if I quit chidori daily
     Given all folders were checked for changes

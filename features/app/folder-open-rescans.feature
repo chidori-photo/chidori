@@ -108,6 +108,26 @@ Feature: Rescan a folder when it is opened
     Then it is checked at once and shown as indexed
 
   @ui
+  Scenario: Opening a folder that an index job couldn't read
+    Given a folder that was indexed before is shown as failed
+    When I open it
+    Then I see its photos and why it couldn't be read, but it isn't read again
+    And it is tried again by the scheduled rescans and Retry Failed Folders
+
+  @ui
+  Scenario Outline: The check after an outage doesn't repeat the message about it
+    Given a message says that the NAS disconnected while I opened a folder
+    And I <did> it
+    When the folder is checked by itself, and the NAS disconnects again
+    Then the message <result>
+    But if I open the folder again and that fails, a message says so
+
+    Examples:
+      | did            | result                                 |
+      | dismissed      | doesn't come back                      |
+      | didn't dismiss | stays, and VoiceOver doesn't repeat it |
+
+  @ui
   Scenario: Opening a folder that a paused job still has to read
     Given indexing is paused, and a folder waits to be indexed again
     When I open the folder
