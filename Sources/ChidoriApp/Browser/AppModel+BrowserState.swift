@@ -47,12 +47,24 @@ extension AppModel {
 
     /// Scrolls the grid to its first photo, and leaves the selection as it is.
     func showStart() {
-        guard loupe == nil, let start = startAnchor else {
+        startAnchor.map(showGrid)
+    }
+
+    /// The same with its last photo.
+    func showEnd() {
+        // At the upper edge, which is farther than the grid can scroll. So it stops at its end.
+        openContents?.snapshot.itemIDs.last.map {
+            showGrid(at: BrowserScrollAnchor(itemID: $0, offsetX: 0, offsetY: 0))
+        }
+    }
+
+    private func showGrid(at place: BrowserScrollAnchor) {
+        guard loupe == nil else {
             return
         }
-        recordScrollAnchor(start, for: .grid)
+        recordScrollAnchor(place, for: .grid)
         scrollRestoreToken += 1
-        gridScrollRestore = BrowserScrollRestore(anchor: start, token: scrollRestoreToken)
+        gridScrollRestore = BrowserScrollRestore(anchor: place, token: scrollRestoreToken)
     }
 
     /// The first photo where it is in a grid that nobody scrolled.
