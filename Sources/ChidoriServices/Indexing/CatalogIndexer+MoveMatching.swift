@@ -172,7 +172,7 @@ extension CatalogIndexer {
             let page = try await items(ofSize: size, afterID: afterID, run: run)
             lastID = page.count < batchSize ? nil : page.last?.id
             for item in page {
-                if waitsForFingerprint(item, rescan) {
+                if try waitsForFingerprint(item, rescan) {
                     return nil
                 }
                 if item.isMissing, !item.isProvisional || item.isAnnotated,
@@ -192,9 +192,16 @@ extension CatalogIndexer {
 
     /// Whether this is a new item without a fingerprint that nobody has tried to read yet.
     /// It could be the same photo as others of its size, so they wait for it.
-    private func waitsForFingerprint(_ item: MediaItem, _ rescan: ScheduledRescan) -> Bool {
-        item.isProvisional && !item.isMissing && item.contentFingerprint == nil
-            && !rescan.hasFailed(item)
+    ///
+    /// Not if indexing its folder failed before it was ever finished, because then nothing reads it
+    /// (`foldersToRead`), maybe for good. If it is an identical copy, nobody notices, and a label can
+    /// go to the other one. A folder that failed only later is read by the next check of all folders.
+    private func waitsForFingerprint(_ item: MediaItem, _ rescan: ScheduledRescan) throws -> Bool {
+        guard item.isProvisional, !item.isMissing, item.contentFingerprint == nil, !rescan.hasFailed(item) else {
+            return false
+        }
+        guard let folder = try store.folder(id: item.folderID) else { return true }
+        return folder.failure == nil || !folder.wasNeverFinished
     }
 
     /// Lets waiting calls run, such as opening a folder, and ends this run if one
@@ -440,7 +447,7 @@ extension CatalogIndexer {
         while let afterID = lastID {
             let page = try await items(ofSize: size, afterID: afterID, run: run)
             lastID = page.count < batchSize ? nil : page.last?.id
-            if page.contains(where: { waitsForFingerprint($0, rescan) }) {
+            if try page.contains(where: { try waitsForFingerprint($0, rescan) }) {
                 sizes.blocked.insert(size)
             }
             present += try itemsLikeNewOnes(in: page)
