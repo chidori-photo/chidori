@@ -27,6 +27,16 @@ public struct GetLibrarySnapshot: Sendable {
         getVolumeStatus = GetVolumeStatus(store: store, mountResolver: mountResolver)
     }
 
+    init(store: any CatalogStore, mountResolver: any VolumeMountResolver, lookup: MountPathLookup) {
+        self.store = store
+        getVolumeStatus = GetVolumeStatus(store: store, mountResolver: mountResolver, lookup: lookup)
+    }
+
+    /// `GetVolumeStatus.lookAgain`, whose answer the next snapshot uses too.
+    public func lookAtVolumeAgain() async throws -> VolumeAvailability {
+        try await getVolumeStatus.lookAgain()
+    }
+
     public func execute() async throws -> LibrarySnapshot {
         guard let rootFolder = try store.rootFolder() else {
             return LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil)

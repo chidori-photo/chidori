@@ -8,7 +8,8 @@ import ChidoriPersistence
 // them take for 10,000 selected photos? And how long does a scheduled rescan look for
 // photos with keywords but no fingerprint (decision 0017) in the largest library? And
 // how long does a filter take, from the question to the photos in their order? How long
-// do renaming a keyword and deleting one with half of all others in it take?
+// do renaming a keyword and deleting one with half of all others in it take? And
+// renaming and moving one among 2,000 and 10,000 keywords?
 //
 // It makes catalogs of its own in a temporary folder and removes them again. It never
 // opens the real one and never reads the NAS.
@@ -22,7 +23,9 @@ private let keywordCount = 2_000
 /// Writes the rows with SQL, because indexing so many files would take too long. The
 /// production code makes the schema.
 /// - Parameter hashedEvery: 1 if every photo has a fingerprint, 2 if every second has one, and so on.
-private func fill(_ path: String, photoCount: Int, folderCount: Int, hashedEvery: Int) throws {
+private func fill(
+    _ path: String, photoCount: Int, folderCount: Int, hashedEvery: Int, keywordCount: Int = keywordCount
+) throws {
     _ = try CatalogDatabase(path: path)
     let queue = try DatabaseQueue(path: path)
     try queue.write { db in
@@ -161,6 +164,42 @@ private func measureEditing(_ path: String) throws {
     }
 }
 
+/// Times changes to one keyword in small catalogs with many keywords. Each change reads all of
+/// them to find out whether it is allowed.
+private func measureKeywordCounts(_ directory: URL) throws {
+    print("\n| Changing a keyword with 1,000 or more nested ones | Median | Longest |\n|---|---:|---:|")
+    for count in [2_000, 10_000] {
+        let path = directory.appendingPathComponent("keywords-\(count).sqlite").path
+        try fill(path, photoCount: selectionSize, folderCount: 10, hashedEvery: 1, keywordCount: count)
+        let catalog = try CatalogDatabase(path: path)
+        let photo = try catalog.mediaItems(ids: [1])
+        var number = 0
+        try measure("Rename it, \(count) keywords") {
+            number += 1
+            _ = try catalog.renameKeyword(1, to: KeywordName("Renamed \(number)"))
+        }
+        // The photo has it, so that moving it changes nothing else.
+        _ = try catalog.addKeywords([.existing(1)], to: photo)
+        // Neither 2 nor 3 is inside it.
+        var target: Int64 = 2
+        func chooseTarget() throws { target = try catalog.keywordTree().keyword(id: 1)?.parentID == 2 ? 3 : 2 }
+        func move() throws -> KeywordChange {
+            let move = KeywordMove(1, into: .existing(target))
+            let change = try catalog.addKeywords([.existing(1)], moving: [move], to: photo)
+            guard change.moves.count == 1 else { throw WrongResult() }
+            return change
+        }
+        try measure("Move it, \(count) keywords", before: chooseTarget) { _ = try move() }
+        var moved = KeywordChange(.added)
+        try measure("Undo that, \(count) keywords", before: {
+            try chooseTarget()
+            moved = try move()
+        }) {
+            guard try catalog.undo(.keywords(moved)).notMoved.isEmpty else { throw WrongResult() }
+        }
+    }
+}
+
 /// Prints how much memory the undo history needs for one step with 100,000 photos.
 private func measureStep(_ path: String) throws {
     try fill(path, photoCount: 100_000, folderCount: 100, hashedEvery: 1)
@@ -255,6 +294,7 @@ struct KeywordBench {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         try measureStep(directory.appendingPathComponent("small.sqlite").path)
+        try measureKeywordCounts(directory)
         let keywordPath = directory.appendingPathComponent("catalog.sqlite").path
         try measureKeywords(keywordPath)
         try measureEditing(keywordPath)

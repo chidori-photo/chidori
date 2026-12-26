@@ -96,7 +96,7 @@ struct AppEnvironment: Sendable {
     let chooseIndexSubtrees: ChooseIndexSubtrees
     let getIndexCoverage: GetIndexCoverage
     let getVolumeStatus: GetVolumeStatus
-    let getLibrarySnapshot: GetLibrarySnapshot
+    var getLibrarySnapshot: GetLibrarySnapshot
     var getLibraryFolders: GetLibraryFolders
     let listSubfolders: ListSubfolders
     let getFolderContents: GetFolderContents
@@ -133,6 +133,8 @@ struct AppEnvironment: Sendable {
     /// Calls a function whenever memory runs short, for as long as something holds the
     /// object it returns. `AppModel` frees thumbnails with it. Nil in previews.
     var observeMemoryPressure: (@Sendable (@escaping @Sendable () -> Void) -> any Sendable)?
+    /// Reports that volumes were mounted or unmounted. Nil in previews.
+    var volumeMonitor: (any VolumeMonitor)?
     /// Nil in a development build, which never backs up its catalog. A `var`, so
     /// that tests can replace it in a copy.
     var catalogBackups: CatalogBackups?
@@ -150,6 +152,7 @@ struct AppEnvironment: Sendable {
         decoder: any ImageDecoder = ChidoriImageDecoder(),
         mountResolver: any VolumeMountResolver = SystemVolumeMountResolver(),
         connection: (any VolumeConnection)? = nil,
+        volumeMonitor: any VolumeMonitor = SystemVolumeMonitor(),
         contentHasher: any ContentHasher = FileContentHasher(),
         indexingReader: NASReader = NASReader(),
         folderTreeReader: NASReader = AppEnvironment.makeFolderTreeReader(),
@@ -176,7 +179,8 @@ struct AppEnvironment: Sendable {
         mediaItemActionPerformer: any MediaItemActionPerforming = SystemMediaItemActionPerformer(),
         backsUpCatalog: Bool = false,
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
         let directory = databaseURL.deletingLastPathComponent()
         do {
@@ -190,7 +194,7 @@ struct AppEnvironment: Sendable {
 
         let database: CatalogDatabase
         do {
-            database = try CatalogDatabase(path: databaseURL.path, clock: clock)
+            database = try CatalogDatabase(path: databaseURL.path, clock: clock, willUpgrade: willUpgradeCatalog)
         } catch CatalogError.unknownMigrations {
             throw AppStartupError.catalogHasUnknownChanges
         } catch {
@@ -294,6 +298,7 @@ struct AppEnvironment: Sendable {
                 Task { await largePhotos?.freeMemory() }
             },
             observeMemoryPressure: observeMemoryPressure,
+            volumeMonitor: volumeMonitor,
             catalogBackups: backsUpCatalog
                 ? CatalogBackups(
                     store: database,
@@ -338,7 +343,8 @@ struct AppEnvironment: Sendable {
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
         shuffleSettingsStore: ShuffleSettingsStore,
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
-        fileManager: FileManager
+        fileManager: FileManager,
+        willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
         try open(
             databaseURL: AppCatalogLocation.defaultDatabaseURL(build: build, fileManager: fileManager),
@@ -350,7 +356,8 @@ struct AppEnvironment: Sendable {
             shuffleSettingsStore: shuffleSettingsStore,
             backsUpCatalog: build.backsUpCatalog,
             catalogBackupSettings: catalogBackupSettings,
-            fileManager: fileManager
+            fileManager: fileManager,
+            willUpgradeCatalog: willUpgradeCatalog
         )
     }
 }

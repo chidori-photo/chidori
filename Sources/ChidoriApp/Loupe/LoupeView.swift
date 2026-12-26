@@ -342,6 +342,9 @@ struct LoupeView: View {
             if loadedPhoto(of: item) == nil {
                 model.loupe?.failedItem = item
             }
+            if problem?.error == .disconnected {
+                await model.lookAtVolume()
+            }
         }
     }
 

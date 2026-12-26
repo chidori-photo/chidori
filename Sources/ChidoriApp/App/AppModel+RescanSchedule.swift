@@ -34,7 +34,7 @@ extension AppModel {
             let look = Task.detached(priority: .utility) { await changeChecks.dueCheck() }
             if let rescan = await look.value {
                 if currentSnapshot?.volumeStatus?.availability == .unavailable {
-                    // It may be back, which nothing else notices.
+                    // It may be back without a report of macOS.
                     await loadLibrary(using: environment)
                 }
                 // Does nothing while an index job runs or the volume is away.
