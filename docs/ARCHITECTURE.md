@@ -88,7 +88,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `CatalogCopier` | A checked copy of the open catalog in one file | GRDB + SQLite's backup function |
 | `BackupFileStore` | The temporary copy on the Mac and the files in the backup folder on the NAS | `SystemBackupFileStore` |
 | `ICloudCopyStore` | chidori's folder in iCloud Drive, and what macOS has uploaded from it | `SystemICloudCopyStore` |
-| `CatalogBackupSettingsStore` | The backup folder, whether iCloud copies are on, and when the last backup and iCloud copy were made | `UserDefaults`, in the app target |
+| `CatalogBackupSettingsStore` | The backup folder, whether iCloud copies are on, when the last backup and iCloud copy were made, and whether there was ever a library | `UserDefaults`, in the app target |
 | `VolumeMonitor` | Reports that macOS mounted or unmounted a volume, as a hint to look at the volume status again (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeMonitor` |
 | `Clock` | Current time for date-added, cache access times and tests | System clock; fake clock in tests |
 

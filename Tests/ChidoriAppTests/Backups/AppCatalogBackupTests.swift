@@ -979,12 +979,15 @@ private func backupFolder() throws -> FolderLocation {
     store.saveHistory(history)
     #expect(store.loadDamagedCatalog() == nil)
     store.saveDamagedCatalog(7)
+    #expect(!store.loadHadLibrary())
+    store.saveHadLibrary()
 
     let reopened = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
     #expect(try reopened.loadFolder() == backupFolder())
     #expect(reopened.loadFolder()?.relativePath.displayPath == "some/Folder")
     #expect(reopened.loadHistory() == history)
     #expect(reopened.loadDamagedCatalog() == 7)
+    #expect(reopened.loadHadLibrary())
     reopened.saveDamagedCatalog(nil)
     #expect(store.loadDamagedCatalog() == nil)
 }

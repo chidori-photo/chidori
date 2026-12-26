@@ -109,6 +109,13 @@ public protocol CatalogBackupSettingsStore: Sendable {
 }
 
 extension CatalogBackupSettingsStore {
-    /// Whether there was a catalog, as far as the Mac remembers.
-    public var rememberCatalog: Bool { false }
+    /// Whether there was a catalog, as far as the Mac remembers. This looks at no backup, so
+    /// it is known at once and also while the NAS is away.
+    ///
+    /// A place for backups can only be chosen with a library. Those who chose one before
+    /// chidori remembered the library itself have only that.
+    public var rememberCatalog: Bool {
+        loadHadLibrary() || loadFolder() != nil || loadHistory().lastBackup != nil
+            || loadICloudCopies().isOn
+    }
 }

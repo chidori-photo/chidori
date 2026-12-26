@@ -543,11 +543,11 @@ private struct StartupErrorView: View {
             } else {
                 VStack(spacing: 8) {
                     heading
-                    Text(error.userMessage)
+                    Text(message)
                         .multilineTextAlignment(.center)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(title). \(error.userMessage)")
+                .accessibilityLabel("\(title). \(message)")
                 if error.offersRestoring {
                     HStack(spacing: 8) { RestoreBackupButtons(model: model) }
                     if let reason = model.backupsNotShown {
@@ -555,11 +555,19 @@ private struct StartupErrorView: View {
                             .multilineTextAlignment(.center)
                     }
                 }
+                if error.offersStartingAnew {
+                    Text(CatalogBackupText.startingAnew)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 16)
+                    Button("Start with an Empty Catalog") { Task { await model.startAnew() } }
+                }
             }
         }
         .frame(maxWidth: 420)
         .padding(32)
     }
+
+    private var message: String { CatalogBackupText.startupMessage(error, model.catalogBackupStatus) }
 
     private var heading: some View {
         Text(title)
@@ -688,6 +696,10 @@ private struct LibraryWorkspaceView: View {
 
 #Preview("Startup failure: damaged catalog") {
     AppShellView(model: PreviewFixtures.makeDamagedCatalogModel())
+}
+
+#Preview("Startup failure: missing catalog") {
+    AppShellView(model: PreviewFixtures.makeMissingCatalogModel())
 }
 
 #Preview("Library read failure") {

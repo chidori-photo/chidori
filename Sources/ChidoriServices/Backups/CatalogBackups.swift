@@ -205,6 +205,14 @@ public actor CatalogBackups {
         )
     }
 
+    /// Remembers that there is a library, so that chidori never takes a catalog that is gone
+    /// for a new installation. Call this as soon as there is one.
+    public func rememberLibrary() {
+        if !settings.loadHadLibrary(), readLibrary() != nil {
+            settings.saveHadLibrary()
+        }
+    }
+
     /// Uses another backup folder from now on. A new backup is then due at once,
     /// and the files in the earlier folder stay.
     /// - Throws: `BackupFolderError`, or what the catalog throws.

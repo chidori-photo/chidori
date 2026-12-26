@@ -115,6 +115,16 @@ Follow the steps above, with these differences:
 
 - If the Mac is the same as before, turn off the copies in chidori's Settings, or copy the file somewhere else, until you are sure that the restored catalog is the right one. Each new copy pushes out an old one there as well.
 
+### If the catalog is missing or empty
+
+If chidori had a catalog and its file is missing or empty, it doesn't make a new one. The window says so, with the time of the newest backup if it knows one. Nothing was changed, so first check whether the folder `Chidori` in `~/Library/Application Support` was only moved. Otherwise restore a backup with the steps above.
+
+If chidori remembers no catalog, the window only says that the file is empty. That is so after a first launch that was interrupted, and then you can start with an empty catalog. If you have used chidori before, restore a backup.
+
+Start with an Empty Catalog is for giving up the old labels and keywords. It deletes nothing: an empty file is moved to a folder named like `Set aside 20270105T190000Z`, beside the new catalog.
+
+On a new Mac, or if chidori's settings are lost together with the catalog, it can't know that there was one and asks for the photo library as after a first installation. Restore the backup before you choose it.
+
 ## If chidori is missing from Applications
 
 This happens if the Mac stopped in the middle of installing, or if you deleted the app. Your catalog isn't affected, so don't delete anything.

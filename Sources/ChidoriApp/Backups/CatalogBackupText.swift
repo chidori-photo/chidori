@@ -102,14 +102,28 @@ enum CatalogBackupText {
 
     /// Said once for both places, because neither gets a backup of a damaged catalog.
     static func damaged(_ status: CatalogBackupStatus) -> String {
-        let newest = [status.lastBackup, status.iCloud.lastCopy].compactMap(\.self).max()
-        return "The catalog is damaged. Restore the newest backup before you go on, because it won't have what you add now."
-            + (newest.map { " chidori made it on \(dateText($0))." } ?? "")
+        "The catalog is damaged. Restore the newest backup before you go on, because it won't have what you add now."
+            + (newestBackup(status).map { " chidori made it on \(dateText($0))." } ?? "")
     }
 
-    static let startingAnew = ""
+    /// Why chidori can't start. If the catalog is gone, also what to do about it, with the time
+    /// of the newest backup if it is known.
+    static func startupMessage(_ error: AppStartupError, _ status: CatalogBackupStatus?) -> String {
+        guard error.isCatalogGone else {
+            return error.userMessage
+        }
+        guard let newest = status.flatMap(newestBackup) else {
+            return "\(error.userMessage) If you have a backup, restore it to get them back."
+        }
+        return "\(error.userMessage) Restore the newest backup to get them back. chidori made it on \(dateText(newest))."
+    }
 
-    static func startupMessage(_ error: AppStartupError, _ status: CatalogBackupStatus?) -> String { error.userMessage }
+    /// Next to the button that does it.
+    static let startingAnew = "Or start with a new catalog without labels and keywords, and choose your photo library. Nothing is deleted: anything left of an earlier catalog is moved to a folder beside the new one."
+
+    private static func newestBackup(_ status: CatalogBackupStatus) -> Date? {
+        [status.lastBackup, status.iCloud.lastCopy].compactMap(\.self).max()
+    }
 
     /// Why Finder doesn't show the newest backup, or may not, or nil if it does. In the past
     /// tense, because it stays while the user mounts the volume.

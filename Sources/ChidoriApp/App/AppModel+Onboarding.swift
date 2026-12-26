@@ -23,6 +23,7 @@ extension AppModel {
         }
         do {
             let environment = try await openCatalog()
+            await environment.catalogBackups?.rememberLibrary()
             hadBackupPlaceAtLaunch = await environment.catalogBackups?.status().hasPlace ?? false
             // The thumbnail service starts with the limit that was saved when it
             // was created. Apply one chosen in Settings since then. Until
@@ -69,7 +70,31 @@ extension AppModel {
         }
     }
 
-    func startAnew() async {}
+    /// Starts with a new, empty catalog in the place of the one that is missing or empty. Only
+    /// the user can want that.
+    func startAnew() async {
+        guard case .failed(let error) = phase, error.offersStartingAnew else {
+            return
+        }
+        // Before the first `await`, so that a second click does nothing.
+        phase = .opening
+        openingText = nil
+        // That was about the backups of the earlier catalog.
+        backupsWithoutCatalog = nil
+        catalogBackupStatus = nil
+        backupsNotShown = nil
+        let makeNewCatalog = self.makeNewCatalog
+        do {
+            try await Task.detached(priority: .userInitiated) { try makeNewCatalog() }.value
+        } catch {
+            let error = error as? AppStartupError ?? .unexpected
+            await findBackups(after: error)
+            phase = .failed(error)
+            return
+        }
+        hasStarted = false
+        await start()
+    }
 
     /// Opens the catalog on another thread, so that the window reacts meanwhile.
     private func openCatalog() async throws -> AppEnvironment {
@@ -193,6 +218,7 @@ extension AppModel {
                     )
                 )
             }.value
+            await environment.catalogBackups?.rememberLibrary()
             await loadLibrary(using: environment)
         } catch let error as FolderLocationError {
             rootFolderError = .folderLocation(error)
