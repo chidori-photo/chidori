@@ -9,10 +9,12 @@ extension AppModel {
         changeSelection { selection, _ in selection = MediaSelection(itemID) }
     }
 
-    /// Selects the first item of the view. The grid and the filmstrip scroll to it.
+    /// Selects the first item of the view. The filmstrip scrolls to it, and the grid to its
+    /// start, also if that item is the active one already.
     func selectFirstItem() {
         if let first = openContents?.snapshot.itemIDs.first {
             selectItem(first)
+            showStart()
         }
     }
 
@@ -24,6 +26,8 @@ extension AppModel {
 
     /// Makes a selected item the active one, or selects only this one.
     func chooseItem(_ itemID: Int64) {
+        keepsSelectedItems = selection.contains(itemID)
+        defer { keepsSelectedItems = false }
         changeSelection { selection, _ in selection.choose(itemID) }
     }
 
@@ -113,6 +117,10 @@ extension AppModel {
 enum SelectionText {
     static func count(_ count: Int) -> String {
         "\(count.formatted()) selected"
+    }
+
+    static func count(_ count: Int, of total: Int) -> String {
+        "\(count.formatted()) of \(total.formatted()) selected"
     }
 
     /// - Parameter activeName: The name of the active item, or nil while it loads.

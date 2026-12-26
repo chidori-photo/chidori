@@ -41,6 +41,10 @@ extension AppModel {
         if case .ready = phase { true } else { false }
     }
 
+    var couldNotOpenCatalog: Bool {
+        if case .failed = phase { true } else { false }
+    }
+
     /// Why Settings has no `catalogBackupStatus` to show.
     var catalogBackupUnavailableReason: String? {
         switch phase {
@@ -67,8 +71,25 @@ extension AppModel {
         [CatalogBackupText.damaged(status), backupsNotShown].compactMap(\.self).joined(separator: " ")
     }
 
-    /// Whether the window says that the catalog is damaged.
-    var isCatalogDamaged: Bool { hasLibrary && catalogBackupStatus?.isCatalogDamaged == true }
+    /// Whether the window says that the catalog is damaged. It can be too damaged for a library.
+    var isCatalogDamaged: Bool { catalogBackupStatus?.isCatalogDamaged == true }
+
+    /// Whether Show Backups in Finder can find any. Without a library, the user may never have
+    /// said where they are.
+    var offersBackupsInFinder: Bool {
+        hasLibrary || catalogBackupStatus?.hasPlace ?? hadBackupPlaceAtLaunch
+    }
+
+    /// Looks for the backups with which the user can replace a catalog that couldn't be opened.
+    func findBackups(after error: AppStartupError) async {
+        guard error.offersRestoring else {
+            return
+        }
+        let isDamaged = error == .catalogDamaged
+        backupsWithoutCatalog = makeBackupsWithoutCatalog(isDamaged)
+        catalogBackupStatus = await backupsWithoutCatalog?.status()
+            ?? (isDamaged ? CatalogBackupStatus(folder: nil, isCatalogDamaged: true) : nil)
+    }
 
     /// What the window says about backups while the catalog is fine, one text for each place.
     var catalogBackupProblems: [String] {
@@ -159,6 +180,26 @@ extension AppModel {
         }
     }
 
+    /// Shows at once what the last check found, if that is damage.
+    func showKnownDamage() async {
+        if let status = await environment?.catalogBackups?.status(), status.isCatalogDamaged {
+            catalogBackupStatus = status
+        }
+    }
+
+    /// Checks the catalog right after the launch, before the user has added much to one that is
+    /// damaged. Shows only news about that (`hadBackupPlaceAtLaunch`).
+    func checkCatalog() async {
+        guard let backups = environment?.catalogBackups else {
+            return
+        }
+        await backups.checkCatalog()
+        let status = await backups.status()
+        if status.isCatalogDamaged != isCatalogDamaged {
+            catalogBackupStatus = status
+        }
+    }
+
     /// Makes a backup now, unless one is already being made.
     /// - Parameter onlyWhereDue: Leaves out a place that already has the daily one.
     /// - Returns: Whether every chosen place has a new backup.
@@ -198,7 +239,7 @@ extension AppModel {
     /// Selects the newest backup in Finder, for restoring it. If it can't, or a newer one
     /// may exist, the message about the catalog says why.
     func showBackups() async {
-        guard !isLookingForBackups, let backups = environment?.catalogBackups else {
+        guard !isLookingForBackups, let backups = environment?.catalogBackups ?? backupsWithoutCatalog else {
             return
         }
         isLookingForBackups = true
@@ -211,7 +252,7 @@ extension AppModel {
     }
 
     func refreshCatalogBackupStatus() async {
-        guard let backups = environment?.catalogBackups else {
+        guard let backups = environment?.catalogBackups ?? backupsWithoutCatalog else {
             return
         }
         // Shown before asking about iCloud, where the answer can take a while.

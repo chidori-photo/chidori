@@ -144,6 +144,8 @@ struct FolderContentsView: View {
             grid(contents, coveredAtTop: coveredAtTop, gainedAtBottom: gainedAtBottom)
                 // Under the messages and the filter row, so that no photo moves for them.
                 .padding(.top, -coveredAtTop)
+                // Below the messages, because it begins where the padding ends.
+                .overlay(alignment: .top) { NewPhotosButton(model: model) }
                 // Photos scroll under the grid's own toolbar, but not under the window's:
                 // its title has no background and would be hard to read over them.
                 .ignoresSafeArea(edges: .bottom)

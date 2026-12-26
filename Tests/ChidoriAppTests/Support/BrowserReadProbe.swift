@@ -44,6 +44,8 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var duePriorities: [TaskPriority?] = []
     private var unhashedReads = 0
     private var subfolderSearches: [Int64] = []
+    private var labelReads: [Bool] = []
+    private var labelGate: ReadGate?
 
     init(base: any CatalogStore) {
         self.base = base
@@ -75,6 +77,22 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
 
     func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int {
         try base.photoAndVideoCount(inFolders: folderIDs)
+    }
+
+    /// Whether each read of the labels of many photos ran on the main thread.
+    var labelReadsOnMainThread: [Bool] { lock.withLock { labelReads } }
+
+    func blockLabelReads(with gate: ReadGate) {
+        lock.withLock { labelGate = gate }
+    }
+
+    func colorLabels(ofItems itemIDs: Set<Int64>) throws -> Set<ChidoriDomain.Label?> {
+        let gate = lock.withLock {
+            labelReads.append(Thread.isMainThread)
+            return labelGate
+        }
+        gate?.pass()
+        return try base.colorLabels(ofItems: itemIDs)
     }
 
     func resetFolderListReads() {

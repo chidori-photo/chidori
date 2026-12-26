@@ -22,7 +22,8 @@ enum ActivePhotoCause: Sendable {
 
 /// Why a view goes to a noted place instead of working it out from what was in view.
 enum ReturnCause: CaseIterable, Sendable {
-    /// The view is new: chidori opened, or the filmstrip is shown again.
+    /// The view begins there: chidori opened, the filmstrip is shown again, or the user goes
+    /// to the start of the grid.
     case newView
     /// The grid takes the place of Loupe view.
     case loupe
@@ -56,15 +57,14 @@ struct PlaceChange: Equatable {
 /// Decides where the grid or the filmstrip is after a change: which photo stays where it was,
 /// or which one comes into view. The view only measures before the change, and scrolls after it.
 ///
-/// Only the user moves the photos: by opening a folder, choosing an order or a filter, or
-/// selecting a photo. Whatever else changes leaves the ones in view where they are.
+/// Only the user moves the photos: by opening a folder, choosing an order or a filter,
+/// selecting a photo, or asking for those of subfolders at the start. Whatever else changes
+/// leaves the ones in view where they are.
 enum PlaceAfterChange {
     /// Where a view goes.
     enum Place: Equatable {
         /// It stays scrolled as far as it is. That is the start of a new view.
         case stay
-        /// It goes to its start, where nothing covers the first photo.
-        case start
         /// The photo with this index is as far from the start of the view as one was before.
         case keep(Int, distance: Double)
         /// The photo with this index is where the noted place of the view has it.
@@ -91,7 +91,7 @@ enum PlaceAfterChange {
         var photos: [Photo] = []
         /// The middle of the view, as a distance.
         var middle = 0.0
-        /// Whether the user is at the start, also if a bar has come over the first photos.
+        /// Whether the user is at the very start.
         var isAtStart = false
         /// The index of the photo that was at the top when the user scrolled the grid last.
         var notedIndex: Int?
@@ -131,20 +131,20 @@ enum PlaceAfterChange {
         guard keepsPhotos(after: change, in: before.layout), !(now.isReturning && before.layout == .grid) else {
             return .stay
         }
-        guard let cause = change.photos else {
+        guard change.photos != nil else {
             // The same place as before the last change of the size, so that small steps
             // don't add up: hiding the sidebar and showing it again ends where it began.
             return before.layout == .grid
                 ? before.notedIndex.map(Place.noted) ?? .stay
                 : kept(before.candidates, in: now, searchingAll: false) ?? .stay
         }
-        if showsNewPhotosAtStart(before, now) {
-            // Nothing moves for photos that come later, and a new view is at its start anyway.
-            let isOtherFirst = before.order.first != now.order.first
-            return isOtherFirst && (cause == .refresh || cause == .subfolders) ? .start : .stay
+        let isSwitch = change.photos == .subfolders
+        // The user has asked for these photos, and sees those that come first. The filmstrip of
+        // Loupe view still has the large one.
+        if isSwitch, before.isAtStart, !now.isLoupeOpen {
+            return .stay
         }
         let candidates = before.candidates
-        let isSwitch = cause == .subfolders
         return kept(candidates, in: now, searchingAll: isSwitch)
             ?? (isSwitch ? nearest(to: candidates, before, now) : nil)
             ?? .stay
@@ -186,16 +186,6 @@ enum PlaceAfterChange {
         case .app: layout == .filmstrip && now.isLoupeOpen
         case nil: false
         }
-    }
-
-    // MARK: - The exception at the start (#533 removes it)
-
-    /// If the user is at the very start, a view shows new photos that come first. Otherwise
-    /// nobody would notice them. Only the active photo keeps its place, if it was in view and
-    /// still is the active one.
-    private static func showsNewPhotosAtStart(_ before: Before, _ now: Now) -> Bool {
-        before.isAtStart
-            && !(before.activeID == now.activeID && before.photos.contains { $0.itemID == before.activeID })
     }
 
     // MARK: - Finding what was in view

@@ -280,13 +280,13 @@ private extension View {
     }
 }
 
-private extension AnyTransition {
-    /// From under the window's toolbar, or a fade with Reduce Motion.
+extension AnyTransition {
+    /// From under what is above it, or a fade with Reduce Motion.
     @MainActor static var slidingOverPhotos: AnyTransition {
         Motion.isReduced() ? fadingOverPhotos : AnyTransition(SlideFromAbove())
     }
 
-    @MainActor static var fadingOverPhotos: AnyTransition {
+    @MainActor fileprivate static var fadingOverPhotos: AnyTransition {
         .asymmetric(
             insertion: .opacity.animation(Motion.overPhotos(isLeaving: false)),
             removal: .opacity.animation(Motion.overPhotos(isLeaving: true)))
@@ -326,7 +326,7 @@ private struct MotionOverPhotos: ViewModifier {
 
 /// Everything below the upper edge of a view, also what has just left the view and is
 /// still on its way.
-private struct BelowUpperEdge: Shape {
+struct BelowUpperEdge: Shape {
     func path(in rect: CGRect) -> Path {
         Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 10_000))
     }

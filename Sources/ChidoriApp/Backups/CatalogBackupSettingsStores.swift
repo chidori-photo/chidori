@@ -17,7 +17,7 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     static let iCloudLastCopyKey = "catalogBackupICloudLastTime"
     static let iCloudWaitingSinceKey = "catalogBackupICloudWaitingSince"
     static let iCloudLastUploadedKey = "catalogBackupICloudLastUploaded"
-    static let catalogWasDamagedKey = "catalogWasDamaged"
+    static let damagedCatalogKey = "damagedCatalogFile"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -58,8 +58,8 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         defaults.set(history.folderChosen, forKey: Self.folderChosenKey)
     }
 
-    func loadCatalogWasDamaged() -> Bool { defaults.object(forKey: Self.catalogWasDamagedKey) as? Bool ?? false }
-    func saveCatalogWasDamaged(_ wasDamaged: Bool) { defaults.set(wasDamaged, forKey: Self.catalogWasDamagedKey) }
+    func loadDamagedCatalog() -> UInt64? { defaults.object(forKey: Self.damagedCatalogKey) as? UInt64 }
+    func saveDamagedCatalog(_ fileID: UInt64?) { defaults.set(fileID, forKey: Self.damagedCatalogKey) }
 
     func loadICloudCopies() -> ICloudCopyHistory {
         ICloudCopyHistory(
@@ -84,7 +84,7 @@ final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @un
     private var folder: FolderLocation?
     private var history = CatalogBackupHistory()
     private var iCloudCopies = ICloudCopyHistory()
-    private var catalogWasDamaged = false
+    private var damagedCatalog: UInt64?
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
@@ -92,6 +92,6 @@ final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @un
     func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
     func loadICloudCopies() -> ICloudCopyHistory { lock.withLock { iCloudCopies } }
     func saveICloudCopies(_ history: ICloudCopyHistory) { lock.withLock { iCloudCopies = history } }
-    func loadCatalogWasDamaged() -> Bool { lock.withLock { catalogWasDamaged } }
-    func saveCatalogWasDamaged(_ wasDamaged: Bool) { lock.withLock { catalogWasDamaged = wasDamaged } }
+    func loadDamagedCatalog() -> UInt64? { lock.withLock { damagedCatalog } }
+    func saveDamagedCatalog(_ fileID: UInt64?) { lock.withLock { damagedCatalog = fileID } }
 }

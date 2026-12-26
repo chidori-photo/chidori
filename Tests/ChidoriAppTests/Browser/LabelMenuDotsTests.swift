@@ -7,7 +7,7 @@ import ChidoriDomain
 @testable import ChidoriApp
 
 private enum LabelMenuPlace: CaseIterable {
-    case folderTree, libraryMenu, photoMenu, viewMenu, toolbar
+    case folderTree, libraryMenu, photoMenu, photo, viewMenu, toolbar
 }
 
 @MainActor
@@ -24,6 +24,8 @@ private extension HostedApp {
             try #require(try folderMenu().items.first { $0.title == "Color Label" }?.submenu)
         case .libraryMenu: try submenu("Folder Color Label", of: LibraryMenuItems(model: model))
         case .photoMenu: try submenu("Color Label", of: PhotoMenuItems(model: model))
+        case .photo:
+            try #require(try photoMenu().items.first { $0.title == "Color Label" }?.submenu)
         case .viewMenu: try submenu("Filter by Color Label", of: GridMenuItems(model: model))
         // SwiftUI fills the real one only when it opens, so this makes a menu of the same view.
         case .toolbar:
@@ -32,6 +34,11 @@ private extension HostedApp {
         }
         menu.update()
         return menu
+    }
+
+    func photoMenu() throws -> NSMenu {
+        let cell = try cellFrame(ofItem: 0)
+        return try #require(try menu(onRightClickAt: NSPoint(x: cell.midX, y: cell.midY)))
     }
 
     /// What a right-click on the selected folder opens. AppKit asks the delegate for the

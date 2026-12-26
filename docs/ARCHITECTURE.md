@@ -45,7 +45,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `UndoableChanges` | Changes the labels and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
-| `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest. Finds the newest one for restoring. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
+| `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest. Finds the newest one for restoring, also if the catalog can't be opened. Checks the catalog itself for damage after each launch. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
 | `Editing` | Automatic fixes, crop, rotate and flip stored non-destructively | v0.4 |
 
 ### Domain — pure, no I/O
@@ -278,6 +278,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Media item | One indexed regular non-junk file: a photo, video or unsupported file. |
 | Selection | The selected photos and videos of the open view, by ID. The grid and the filmstrip share it. |
 | Active photo | The one selected photo or video that Loupe view, the details and everything else about a single photo use. There is one whenever something is selected. |
+| New photos above | Photos and videos before the ones in view of the grid that a refresh has found since the view opened, and that the user hasn't seen there. New means that chidori didn't know them before, so the ID tells. A button over the grid says how many. |
 | Photo / still | A supported still image (JPEG, PNG, GIF, WebP, PSD, HEIC/HEIF) that can produce a thumbnail. |
 | Video | A supported video container (MKV observed; MP4, M4V, MOV, WebM recognized) shown with a thumbnail and opened in an external player such as IINA. |
 | Unsupported file | A regular non-junk file that is not a supported photo or video (for example RAW or an unknown container); shown as a generic tile with no thumbnail. |

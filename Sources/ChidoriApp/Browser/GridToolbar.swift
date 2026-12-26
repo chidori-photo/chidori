@@ -42,9 +42,10 @@ struct GridToolbar: View {
                     .fixedSize()
             }
             HStack(spacing: 12) {
-                if model.loupe != nil {
-                    // Here the label is for this photo alone, so not how many are selected.
-                    if let item {
+                HStack(spacing: 12) {
+                    // In Loupe view, the label is for this photo alone, so it is named instead of
+                    // how many are selected.
+                    if model.loupe != nil, let item {
                         Text(item.displayName)
                             .font(.callout)
                             .lineLimit(1)
@@ -52,13 +53,16 @@ struct GridToolbar: View {
                             .layoutPriority(1)
                             .help(item.displayName)
                     }
-                } else if model.selection.count > 1 {
-                    selectionCount
+                    subfolderText(item, showsSymbol: room.showsSubfolderSymbol)
                 }
-                subfolderText(item)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Last, because its right end always stays, and only the empty middle is before it.
+                // So the subfolder stays in place when the number comes or goes.
+                if model.loupe == nil, model.selection.count > 1 {
+                    selectionCount(of: model.shownContents?.snapshot.count ?? model.selection.count)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Otherwise a number would look as if it belonged to the button before it.
+            // Otherwise the text would look as if it belonged to the button before it.
             .padding(.leading, 12 - room.spacing)
             // With several selected, it shows the label of the active one and sets
             // that of all.
@@ -101,39 +105,66 @@ struct GridToolbar: View {
         return count > 1 ? "\(count.formatted()) photos and videos" : item?.displayName
     }
 
-    private var selectionCount: some View {
-        ViewThatFits(in: .horizontal) {
-            Text(SelectionText.count(model.selection.count))
+    /// - Parameter total: How many can be selected.
+    private func selectionCount(of total: Int) -> some View {
+        let count = model.selection.count
+        let text = SelectionText.count(count, of: total)
+        return ViewThatFits(in: .horizontal) {
+            steady(text, asWideAs: SelectionText.count(total, of: total))
+            // In a narrow window, only the tooltip says of how many.
+            steady(SelectionText.count(count), asWideAs: SelectionText.count(total))
             // In the narrowest place there is only room for the number.
-            Text(model.selection.count.formatted())
+            Text(count.formatted())
                 .minimumScaleFactor(0.6)
-                .accessibilityLabel(SelectionText.count(model.selection.count))
         }
         .font(.callout)
         .monospacedDigit()
         .lineLimit(1)
         // Where it is matters less, so that is cut off first.
         .layoutPriority(1)
-        .help(SelectionText.count(model.selection.count))
+        .help(text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// A text with the room that it needs once everything is selected. So when more are, it
+    /// doesn't change to a shorter one, and neither does the text before it.
+    private func steady(_ text: String, asWideAs widest: String) -> some View {
+        Text(widest)
+            .hidden()
+            .overlay(alignment: .trailing) { Text(text).fixedSize() }
     }
 
     /// Where the active photo is, if the photos of subfolders are shown.
     @ViewBuilder
-    private func subfolderText(_ item: MediaItem?) -> some View {
+    private func subfolderText(_ item: MediaItem?, showsSymbol: Bool) -> some View {
         if let item, let contents = model.shownContents,
            contents.snapshot.population.includesSubfolders,
            let subfolder = FolderSortText.subfolder(of: item, in: contents.folder) {
             ViewThatFits(in: .horizontal) {
-                Label(subfolder, systemImage: "folder")
+                folderName(subfolder, showsSymbol: showsSymbol)
                 // In a narrow window there is only room for the last folder.
-                Text(subfolder.unicodeScalars.split(separator: "/").last.map(String.init) ?? subfolder)
-                    .truncationMode(.middle)
+                folderName(
+                    subfolder.unicodeScalars.split(separator: "/").last.map(String.init) ?? subfolder,
+                    showsSymbol: showsSymbol
+                )
+                .truncationMode(.middle)
             }
             .font(.callout)
             .lineLimit(1)
             .help(item.path.displayPath)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(item.displayName) is in subfolder \(subfolder)")
+        }
+    }
+
+    @ViewBuilder
+    private func folderName(_ name: String, showsSymbol: Bool) -> some View {
+        if showsSymbol {
+            Label(name, systemImage: "folder")
+        } else {
+            Text(name)
         }
     }
 
@@ -217,6 +248,9 @@ struct GridToolbarRoom: Equatable {
     /// The most that the shuffle menu may take, or nil if there is only room for its
     /// symbol. From the start, it is enough for the longest built-in preset.
     let presetWidth: CGFloat?
+    /// Whether the name of the active photo's subfolder has a symbol. It follows from the room
+    /// and not from what else is in the middle, because the name would move when it goes.
+    let showsSubfolderSymbol: Bool
 
     /// The numbers leave room for how many photos are selected.
     ///
@@ -232,6 +266,8 @@ struct GridToolbarRoom: Equatable {
         sizeWidth = min(max(60 + (width - 420) * 0.3, 60), 160)
         showsSortWord = width >= (isShuffled ? 800 : 520)
         presetWidth = width >= 750 ? min(188 + max(width - 800, 0) * 0.5, 300) * scale : nil
+        // With less, the symbol would take the room of the number of selected photos.
+        showsSubfolderSymbol = width >= (isShuffled ? 900 : 700)
     }
 }
 

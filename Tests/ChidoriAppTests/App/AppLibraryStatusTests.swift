@@ -347,11 +347,12 @@ private func statusDuringACheck(
         LibrarySummaryText.subtitle(
             coverage: try coverage(job: job), volume: volume, isIndexing: isIndexing,
             isRescanning: isRescanning, isCheckingFolders: isCheckingFolders, progress: progress, mark: .partlyIndexed,
+            items: "240 items",
             includesSubfolders: includesSubfolders
         )
     }
-    #expect(try subtitle() == "Partly indexed")
-    #expect(try subtitle(includesSubfolders: true) == "Partly indexed · With subfolders")
+    #expect(try subtitle() == "Partly indexed · 240 items")
+    #expect(try subtitle(includesSubfolders: true) == "Partly indexed · 240 items · With subfolders")
     // Only the open folder.
     #expect(try subtitle(isRescanning: true) == "Checking for changes")
     #expect(try subtitle(isCheckingFolders: true) == "Checking indexed folders for changes")
@@ -404,7 +405,7 @@ private func messageHeight(_ model: AppModel) throws -> CGFloat {
         LibrarySummaryText.coverageDetails(try #require(snapshot.coverage)),
         LibrarySummaryText.volumeText(.available),
         "Library/Photos",
-        "Indexed · Red label",
+        "Indexed · Red label · \(try #require(model.folderContents).snapshot.count) items",
         "Library/Photos/beach.jpg",
         "2 folders couldn't be read",
         "3 names exist in two spellings",

@@ -149,12 +149,20 @@ public final class AppModel {
         didSet {
             // Without `oldValue`, which would copy up to a million IDs for each change.
             selectionRevision += 1
-            readUnseenSelectedItems()
+            if !keepsSelectedItems {
+                readUnseenSelectedItems()
+            }
             endKeywordQuestionsForOtherPhotos()
             updateShownRecentKeywords()
             updateKeywordMarks()
         }
     }
+    /// Set while only another one of the selected items becomes active. Going through all of
+    /// them for that would hold up each right-click.
+    @ObservationIgnored var keepsSelectedItems = false
+    /// Reads the labels of the selected photos for the context menu opened last
+    /// (`PhotosInMenu`). Tests wait for it.
+    @ObservationIgnored var menuLabelRead: Task<Void, Never>?
     /// Goes up whenever `selection` may have changed. Comparing this number takes no time,
     /// however many items are selected.
     @ObservationIgnored private(set) var selectionRevision = 0
@@ -176,7 +184,12 @@ public final class AppModel {
     var unavailableItemIDs: Set<Int64> = []
     /// Goes up when the grid and the filmstrip have to show their photos again.
     var folderSnapshotRevision: Int = 0 {
-        didSet { placeChanges.notePhotos() }
+        didSet {
+            if placeChanges.nextCause != .refresh {
+                forgetNewPhotos()
+            }
+            placeChanges.notePhotos()
+        }
     }
     var thumbnailCacheSettings: ThumbnailCacheSettings
     /// Read when the settings open and after a change there. It isn't kept up to date otherwise.
@@ -195,13 +208,19 @@ public final class AppModel {
     private(set) var thumbnailCacheSettingsErrorSequence = 0
     /// Nil until it is known, and always in a development build.
     var catalogBackupStatus: CatalogBackupStatus?
+    /// Finds the backups if the catalog couldn't be opened. Nil otherwise, and always in a
+    /// development build.
+    @ObservationIgnored var backupsWithoutCatalog: CatalogBackups?
     /// Whether there was somewhere to back up when the catalog opened. The Library menu
     /// needs that before `catalogBackupStatus` is known, a minute later. Setting that one
-    /// earlier would also show its message while the first photos appear.
+    /// earlier would also show its message while the first photos appear. Only a damaged
+    /// catalog is worth that.
     var hadBackupPlaceAtLaunch = false
     var isBackingUpCatalog = false
     /// The backup that is running, or else the last one that ran.
     @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
+    /// The check of the catalog after the launch. Tests wait for its end.
+    @ObservationIgnored var catalogCheck: Task<Void, Never>?
     /// Why the user didn't see the newest backup in Finder, after asking for it.
     var backupsNotShown: String?
     /// Looking for it can take a while on a slow volume.
@@ -419,6 +438,7 @@ public final class AppModel {
     let scheduledRescansEnabled: Bool
     /// How many files one check for changes may hash, whoever starts it.
     let rescanHashingLimit: Int
+    let makeBackupsWithoutCatalog: @Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?
     let catalogBackupLaunchDelay: Duration
     let catalogBackupCheckInterval: Duration
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
@@ -454,6 +474,17 @@ public final class AppModel {
     /// there is then.
     @ObservationIgnored var barsAtGridAnchor = BarsOverGrid()
     @ObservationIgnored var scrollRestoreToken = 0
+    /// The grid keeps it up to date. It can do so while SwiftUI updates its views, when nothing
+    /// that they show may change, so `newPhotosAbove` follows right after that.
+    @ObservationIgnored var newPhotos = NewPhotosAbove() {
+        didSet {
+            if newPhotos.count != newPhotosAbove {
+                Task { newPhotosAbove = newPhotos.count }
+            }
+        }
+    }
+    /// How many new photos the button over the grid says are above, or 0 without it.
+    var newPhotosAbove = 0
     @ObservationIgnored var environment: AppEnvironment? {
         didSet {
             freeThumbnailsWhenMemoryIsShort()
@@ -631,6 +662,7 @@ public final class AppModel {
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
+        makeBackupsWithoutCatalog: (@Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?)? = nil,
         catalogBackupLaunchDelay: Duration = .seconds(60),
         catalogBackupCheckInterval: Duration = .seconds(5 * 60),
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }
@@ -657,6 +689,11 @@ public final class AppModel {
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.pauseBetweenPhotoCounts = pauseBetweenPhotoCounts
+        self.makeBackupsWithoutCatalog = makeBackupsWithoutCatalog ?? { isDamaged in
+            AppBuild.current.backsUpCatalog
+                ? AppEnvironment.makeCatalogBackups(of: nil, isDamaged: isDamaged, settings: catalogBackupSettings)
+                : nil
+        }
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
         self.catalogBackupCheckInterval = catalogBackupCheckInterval
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore

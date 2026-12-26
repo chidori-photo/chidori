@@ -1,7 +1,8 @@
-// Covers "New photos don't move the ones I look at", "At the start, I see new photos that come
-// first", "Only I go to another photo" and "A refresh while I filter" in
-// features/browsing/folder-refresh.feature, and "I stay where I was" in
-// features/browsing/filter-bar.feature.
+// Covers "New photos don't move the ones I look at", "New photos don't move the ones at the start
+// either", "Only I go to another photo" and "A refresh while I filter" in
+// features/browsing/folder-refresh.feature, "I stay where I was" in
+// features/browsing/filter-bar.feature, and "At the start of a folder, I see the photos that come
+// first" in features/browsing/subfolders.feature.
 #if DEBUG
 import AppKit
 import Testing
@@ -35,6 +36,14 @@ private extension HostedApp {
         model.showFolderContents(FolderContents(
             folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: itemIDs), items: []))
         await settle()
+    }
+
+    /// The same after turning Show Photos in Subfolders on or off.
+    func turnTheSwitch(_ change: (inout [Int64]) -> Void) async throws {
+        var choice = model.orderChoice
+        choice.showsSubfolders.toggle()
+        model.use(choice)
+        try await refreshWithFilter(change)
     }
 
     /// Hides every third photo, but none that a refresh adds.
@@ -383,70 +392,98 @@ extension WindowTests {
 
     /// - Parameter added: How many photos come first now, or how many of the first ones go.
     @Test(arguments: ActivePhoto.allCases, [-3, 3, 150])
-    func atTheStartIOnlyStayWithMyActivePhoto(active: ActivePhoto, added: Int) async throws {
+    func atTheStartThePhotosStayToo(active: ActivePhoto, added: Int) async throws {
         let app = try await openApp()
         defer { app.close() }
         try await app.goToStart(active: active, outOfView: 390)
-        try await app.expectStart(active: active) {
+        try await app.expectSamePlace(active: active, added: added) {
             try await app.refresh { $0.change(first: added) }
         }
     }
 
     @Test(arguments: ActivePhoto.allCases, [-3, 3, 150])
-    func atTheStartIOnlyStayWithMyActivePhotoWhileAFilterHidesOthers(
-        active: ActivePhoto, added: Int
-    ) async throws {
+    func atTheStartThePhotosStayTooWhileAFilterHidesOthers(active: ActivePhoto, added: Int) async throws {
         let app = try await openApp()
         defer { app.close() }
         try await app.hideEveryThird()
         try await app.goToStart(active: active, outOfView: 250)
-        try await app.expectStart(active: active) {
+        try await app.expectSamePlace(active: active, added: added) {
             try await app.refreshWithFilter { $0.change(first: added) }
         }
     }
 
-    /// Nothing is left then that has to stay in place.
-    @Test(arguments: [false, true])
-    func atTheStartISeeNewPhotosWhenMyActiveOneIsGone(isAnotherSelected: Bool) async throws {
+    /// I asked for them, so I see those that come first.
+    ///
+    /// - Parameter added: How many photos of subfolders come first now, or go.
+    @Test(arguments: ActivePhoto.allCases, [-3, 3, 150])
+    func atTheStartTheSwitchForSubfoldersStaysThere(active: ActivePhoto, added: Int) async throws {
+        for hasFilter in [false, true] {
+            let app = try await openApp()
+            defer { app.close() }
+            if hasFilter { try await app.hideEveryThird() }
+            try await app.goToStart(active: active, outOfView: 250)
+            let offsets = try app.offsets()
+            try await app.turnTheSwitch { $0.change(first: added) }
+            #expect(try app.offsets() == offsets, "with a filter: \(hasFilter)")
+            #expect(try app.showsWholeCell(ofItem: 0))
+            #expect(app.model.newPhotosAbove == 0)
+        }
+    }
+
+    /// The same if a message or the filter row has come since and covers a part of the first row.
+    @Test func atTheStartTheSwitchForSubfoldersStaysThereBelowTheFilterRow() async throws {
         let app = try await openApp()
         defer { app.close() }
-        let active = app.itemIDs[3]
+        try await app.goToStart(active: .none, outOfView: 390)
+        app.model.filtering.showsBar = true
+        await app.settle()
+        let offsets = try app.offsets()
+        try await app.turnTheSwitch { $0.change(first: 50) }
+        #expect(try app.offsets() == offsets)
+    }
+
+    /// Everywhere else the photo keeps its place, also shortly after the start, and in Loupe view
+    /// the filmstrip still shows my photo.
+    @Test func besideTheStartTheSwitchForSubfoldersMovesNoPhoto() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.goToStart(active: .inView, outOfView: 390)
+        try await app.scrollGrid(by: 4)
+        try await app.scrollStrip(to: 4)
+        let photo = app.itemIDs[3]
+        let (height, place) = (try app.height(of: photo), try app.stripPlace(of: photo))
+        try await app.turnTheSwitch { $0.change(first: 50) }
+        #expect(abs(try app.height(of: photo) - height) < 1)
+        #expect(abs(try app.stripPlace(of: photo) - place) < 1)
+
+        let first = app.itemIDs[0]
+        app.model.selectItem(first)
+        try await app.scrollStrip(to: 0)
+        app.model.openLoupe()
+        await app.settle()
+        let placeInLoupe = try app.stripPlace(of: first)
+        try await app.turnTheSwitch { $0.insert(contentsOf: 30_000..<30_050, at: 0) }
+        #expect(abs(try app.stripPlace(of: first) - placeInLoupe) < 1)
+    }
+
+    /// Whether another selected photo becomes the active one or none does.
+    @Test(arguments: [false, true])
+    func atTheStartTheOthersStayWhenMyActiveOneIsGone(isAnotherSelected: Bool) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let (active, first) = (app.itemIDs[3], app.itemIDs[0])
         try await app.goToStart(active: .inView, outOfView: 390)
         if isAnotherSelected {
             app.model.selection = MediaSelection([active, app.itemIDs[390]], activeID: active)
             await app.settle()
         }
-        let offsets = try app.offsets()
+        let height = try app.height(of: first)
         try await app.refresh { itemIDs in
             itemIDs.removeAll { $0 == active }
             itemIDs.change(first: 50)
         }
         try #require(app.model.selectedItemID != active)
-        #expect(try app.offsets() == offsets)
-    }
-
-    /// A toolbar over the photos moves the start. Half a point away from it still counts.
-    @Test(arguments: [ThumbnailGridViewLayout.grid, .filmstrip], [(0, true), (0.4, true), (2, false)])
-    func theStartIsWhereNothingCoversTheFirstPhoto(
-        layout: ThumbnailGridViewLayout, place: (distance: CGFloat, isStart: Bool)
-    ) async throws {
-        let app = try await openApp()
-        defer { app.close() }
-        let view = SmallGrid(model: app.model, layout: layout)
-        defer { view.coordinator.tearDown() }
-        view.scrollView.automaticallyAdjustsContentInsets = false
-        view.scrollView.contentInsets = layout == .grid
-            ? NSEdgeInsets(top: 40, left: 0, bottom: 0, right: 0) : NSEdgeInsets(top: 0, left: 40, bottom: 0, right: 0)
-        view.update()
-        let distance = place.distance - 40
-        layout == .grid ? view.scroll(toOffset: distance) : view.scroll(toDistance: distance)
-        let origin = view.scrollView.contentView.bounds.origin
-        try #require(abs((layout == .grid ? origin.y : origin.x) - distance) < 0.11)
-        try await app.refresh { $0.change(first: 50) }
-        view.update()
-        // AppKit may move it to the next whole pixel.
-        let now = view.scrollView.contentView.bounds.origin
-        #expect((abs(now.x - origin.x) + abs(now.y - origin.y) < 0.5) == place.isStart, "from \(origin) to \(now)")
+        #expect(abs(try app.height(of: first) - height) < 1)
     }
 }
 
@@ -477,24 +514,36 @@ private extension HostedApp {
         try #require(try showsWholeCell(ofItem: 0) && photosInView().range.contains(3))
     }
 
-    /// Expects both views to stay at their start during a refresh. Only the active photo
-    /// keeps its place if it was in view, as far as the start allows.
-    func expectStart(active: ActivePhoto, after refresh: () async throws -> Void) async throws {
-        let (offsets, photo, first) = (try offsets(), itemIDs[3], itemIDs[0])
-        let (height, place) = (try height(of: photo), try stripPlace(of: photo))
+    /// Expects the active photo to stay where it is, or else the topmost one that is left in the
+    /// grid and the one in the middle of the filmstrip.
+    func expectSamePlace(active: ActivePhoto, added: Int, after refresh: () async throws -> Void) async throws {
+        let photo = itemIDs[active == .inView ? 3 : 0]
+        let stripPhoto = active == .inView ? photo : try photoInTheMiddleOfTheStrip()
+        let (height, place, offsets) = (try height(of: photo), try stripPlace(of: stripPhoto), try offsets())
+        let first = itemIDs[0]
         try await refresh()
         try #require(itemIDs[0] != first)
-        if active == .inView, itemIDs[0] >= 20_000 {
+        if added > 0 {
             #expect(abs(try self.height(of: photo) - height) < 1)
-            #expect(abs(try stripPlace(of: photo) - place) < 1)
-            return
+            #expect(abs(try stripPlace(of: stripPhoto) - place) < 1)
+        } else {
+            // Nothing is left before them that could fill the space.
+            #expect(try self.offsets() == offsets)
         }
-        #expect(try self.offsets() == offsets)
-        // Another width, or clearing a filter, goes to the photo that a view has noted.
-        #expect(model.browserScrollAnchors[.grid]?.itemID == itemIDs[0])
-        #expect(model.browserScrollAnchors[.filmstrip]?.itemID == itemIDs[0])
-        await resize(to: NSSize(width: 1_200, height: 900))
-        #expect(try showsWholeCell(ofItem: 0))
+        // Each view has noted the photo that is there now, and another width returns to it.
+        let strip = try strip()
+        let inStrip = strip.collectionViewLayout?.layoutAttributesForElements(in: strip.visibleRect) ?? []
+        let halfInStrip = inStrip.filter { $0.frame.midX > strip.visibleRect.minX }.compactMap { $0.indexPath?.item }
+        let firstInStrip = try #require(halfInStrip.min())
+        let topmost = itemIDs[try photosInView().range.lowerBound]
+        #expect(model.browserScrollAnchors[.grid]?.itemID == topmost)
+        #expect(model.browserScrollAnchors[.filmstrip]?.itemID == itemIDs[firstInStrip])
+        let topmostHeight = try self.height(of: topmost)
+        for width in [1_200, 960] as [CGFloat] {
+            await resize(to: NSSize(width: width, height: 900))
+            #expect(try showsWholeCell(ofItem: index(of: topmost)), "width \(width)")
+        }
+        #expect(abs(try self.height(of: topmost) - topmostHeight) < 1)
     }
 }
 #endif

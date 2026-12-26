@@ -10,6 +10,7 @@ enum AppStartupError: Error, Equatable, Sendable {
     case applicationSupportUnavailable
     case catalogDirectoryUnavailable
     case catalogOpenFailed
+    case catalogDamaged
     case catalogHasUnknownChanges
     case catalogReadFailed
     case unexpected
@@ -23,12 +24,23 @@ enum AppStartupError: Error, Equatable, Sendable {
             return "Can't create the local catalog folder. Check that you can write to ~/Library/Application Support, then reopen chidori."
         case .catalogOpenFailed:
             return "Can't open the local catalog. Check disk space and folder permissions, then reopen chidori."
+        case .catalogDamaged:
+            return CatalogBackupText.damaged(CatalogBackupStatus(folder: nil))
         case .catalogHasUnknownChanges:
             return "This catalog has changes that this version of chidori doesn't know. A newer version probably made them. The catalog wasn't changed. Open it with the newer version."
         case .catalogReadFailed:
             return "Can't read the local catalog. Reopen chidori; if it keeps failing, check the local catalog folder."
         case .unexpected:
             return "chidori couldn't start. Reopen the app; if it keeps failing, check the local catalog folder."
+        }
+    }
+
+    /// Whether a backup can help, because the catalog is there but can't be used.
+    var offersRestoring: Bool {
+        switch self {
+        case .catalogOpenFailed, .catalogDamaged, .catalogReadFailed: true
+        // The catalog in the last of them is fine, but only for a newer version.
+        case .applicationSupportUnavailable, .catalogDirectoryUnavailable, .unexpected, .catalogHasUnknownChanges: false
         }
     }
 }
@@ -197,6 +209,8 @@ struct AppEnvironment: Sendable {
             database = try CatalogDatabase(path: databaseURL.path, clock: clock, willUpgrade: willUpgradeCatalog)
         } catch CatalogError.unknownMigrations {
             throw AppStartupError.catalogHasUnknownChanges
+        } catch where CatalogDatabase.meansDamage(error) {
+            throw AppStartupError.catalogDamaged
         } catch {
             throw AppStartupError.catalogOpenFailed
         }
@@ -300,16 +314,29 @@ struct AppEnvironment: Sendable {
             observeMemoryPressure: observeMemoryPressure,
             volumeMonitor: volumeMonitor,
             catalogBackups: backsUpCatalog
-                ? CatalogBackups(
-                    store: database,
-                    copier: database,
-                    files: SystemBackupFileStore(),
-                    iCloud: SystemICloudCopyStore(),
-                    connection: connection,
-                    settings: catalogBackupSettings,
-                    clock: clock
-                )
+                ? makeCatalogBackups(
+                    of: database, connection: connection, settings: catalogBackupSettings, clock: clock)
                 : nil
+        )
+    }
+
+    /// - Parameter catalog: Nil if it couldn't be opened. Then this only finds the backups.
+    static func makeCatalogBackups(
+        of catalog: CatalogDatabase?,
+        isDamaged: Bool = false,
+        connection: any VolumeConnection = SystemVolumeConnection(mountResolver: SystemVolumeMountResolver()),
+        settings: any CatalogBackupSettingsStore,
+        clock: any CatalogClock = SystemCatalogClock()
+    ) -> CatalogBackups {
+        CatalogBackups(
+            store: catalog,
+            copier: catalog,
+            files: SystemBackupFileStore(),
+            iCloud: SystemICloudCopyStore(),
+            connection: connection,
+            settings: settings,
+            clock: clock,
+            isCatalogDamaged: isDamaged
         )
     }
 
