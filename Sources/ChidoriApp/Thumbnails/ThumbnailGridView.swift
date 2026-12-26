@@ -159,6 +159,9 @@ struct ThumbnailGridView: NSViewRepresentable {
 
     static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {
         coordinator.tearDown()
+        // SwiftUI may take it out of the window only later. Until then, it would be found
+        // instead of the view in its place, and get the keyboard (`LibraryPanelsView.photos`).
+        nsView.removeFromSuperview()
     }
 }
 
