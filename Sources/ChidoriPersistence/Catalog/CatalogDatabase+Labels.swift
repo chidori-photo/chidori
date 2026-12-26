@@ -5,6 +5,29 @@ import ChidoriServices
 
 /// Folder and media item color-label writes for `CatalogDatabase`.
 extension CatalogDatabase {
+    /// `CROSS JOIN` makes SQLite look up each item by its ID instead of going through all.
+    public func colorLabels(ofItems itemIDs: Set<Int64>) throws -> Set<Label?> {
+        do {
+            let ids = try Self.json(Array(itemIDs))
+            let stored = try dbQueue.read { db in
+                try Set(String?.fetchAll(db, sql: """
+                    SELECT DISTINCT items.color_label FROM json_each(?) AS selected
+                    CROSS JOIN media_items AS items ON items.id = selected.value
+                    """, arguments: [ids]))
+            }
+            return Set(try stored.map { name in
+                try name.map { name in
+                    guard let label = Label(rawValue: name) else { throw CatalogError.invalidStoredData }
+                    return label
+                }
+            })
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
     /// Sets or clears a folder's color label, returning the updated folder.
     public func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder {
         do {

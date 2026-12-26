@@ -1,4 +1,4 @@
-// Scenarios: features/browsing/media-item-actions.feature
+// Scenarios: features/browsing/media-item-actions.feature, features/labeling/color-labels.feature
 #if DEBUG
 import AppKit
 import Testing
@@ -25,24 +25,45 @@ private extension HostedApp {
         place == .filmstrip ? try #require(filmstrip) : try grid()
     }
 
-    /// The menu that a right-click opens in the middle of what VoiceOver finds under this
-    /// name. That is also where VoiceOver clicks.
-    func menu(of name: String, in place: PhotoPlace) async throws -> NSMenu {
-        let element: NSView
+    /// What VoiceOver finds under this name. In Loupe view, this shows the photo first.
+    func element(of name: String, in place: PhotoPlace) async throws -> NSView {
         if place == .loupe {
             model.selectItem(try id(name))
             model.openLoupe()
             await waitUntil { self.largePhoto?.accessibilityLabel()?.hasPrefix(name) == true }
             await settle()
-            element = try #require(largePhoto)
-            #expect(element.accessibilityRole() == .image)
-        } else {
-            element = try #require(try photos(in: place).visibleItems().map(\.view).first {
-                $0.accessibilityRole() == .group && $0.accessibilityLabel()?.hasPrefix(name) == true
-            }, "\(name)")
         }
+        return try selectedElement(name, in: place)
+    }
+
+    private func selectedElement(_ name: String, in place: PhotoPlace) throws -> NSView {
+        if place == .loupe {
+            let photo = try #require(largePhoto)
+            #expect(photo.accessibilityRole() == .image)
+            return photo
+        }
+        return try #require(try photos(in: place).visibleItems().map(\.view).first {
+            $0.accessibilityRole() == .group && $0.accessibilityLabel()?.hasPrefix(name) == true
+        }, "\(name)")
+    }
+
+    /// The menu that a right-click opens in the middle of what VoiceOver finds under this
+    /// name. That is also where VoiceOver clicks.
+    func menu(of name: String, in place: PhotoPlace) async throws -> NSMenu {
+        try menu(at: await element(of: name, in: place))
+    }
+
+    /// The same, without selecting only this photo before.
+    func menuOfSelected(_ name: String, in place: PhotoPlace) async throws -> NSMenu {
+        if place == .loupe {
+            await waitUntil { self.largePhoto?.accessibilityLabel()?.hasPrefix(name) == true }
+        }
+        return try menu(at: selectedElement(name, in: place))
+    }
+
+    private func menu(at element: NSView) throws -> NSMenu {
         let frame = window.convertFromScreen(element.accessibilityFrame())
-        return try #require(try menu(onRightClickAt: NSPoint(x: frame.midX, y: frame.midY)), "\(name)")
+        return try #require(try menu(onRightClickAt: NSPoint(x: frame.midX, y: frame.midY)))
     }
 
     /// What a check for changes does that finds the photos in another order and reads their
@@ -75,13 +96,13 @@ extension WindowTests {
         model.toggleItem(both[1])
         await app.settle()
         let photo = try await app.menu(of: "sunset.jpg", in: place)
-        #expect(photo.items.map(\.title) == ["Reveal in Finder", "Open in External Player"])
-        #expect(photo.items.map(\.isEnabled) == [true, false])
+        #expect(menuTitles(photo) == ["Color Label for 2 Photos", "Add Keywords to 2 Photos…", "-", "Reveal in Finder"])
+        #expect(grayItems(photo).isEmpty)
         #expect(Set(model.selection.itemIDs) == Set(both) && model.selectedItemID == both[1])
 
         // Outside of the selection.
         let video = try await app.menu(of: "clip.mkv", in: place)
-        #expect(video.items.map(\.isEnabled) == [true, true])
+        #expect(menuTitles(video) == ["Color Label", "Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
         #expect(model.selection == MediaSelection(try app.id("clip.mkv")))
     }
 
@@ -127,13 +148,13 @@ extension WindowTests {
         let focused = try #require(app.window.firstResponder)
         #expect(focused === app.largePhoto)
         let menu = try #require(try app.menu { focused.showContextMenuForSelection(nil) })
-        #expect(menu.items.map(\.isEnabled) == [true, true])
+        #expect(menuTitles(menu).contains("Reveal in Finder") && grayItems(menu).isEmpty)
         try app.choose("Open in External Player", in: menu)
         await waitUntil { !performer.performed.isEmpty || app.model.mediaActionError != nil }
         #expect(performer.performed.first?.item.displayName == "clip.mkv")
     }
 
-    @Test func nothingCanBeChosenWhileTheDetailsAreLoading() throws {
+    @Test func onlyWhatFitsEveryPhotoIsThereWhileTheDetailsAreLoading() throws {
         let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
         let contents = OpenFolderContents(
             folder: try Folder(
@@ -155,9 +176,137 @@ extension WindowTests {
             menus.append(try #require(coordinator.makeContextMenu(for: IndexPath(item: 0, section: 0))))
         }
         for menu in menus {
-            #expect(menuTitles(menu) == ["Reveal in Finder", "Open in External Player"])
-            #expect(menu.items.map(\.isEnabled) == [false, false])
+            #expect(menuTitles(menu) == ["Color Label", "Add Keywords…", "-", "Reveal in Finder"])
+            #expect(grayItems(menu) == ["Reveal in Finder": "The details of this photo are still loading."])
         }
+    }
+
+    @Test(arguments: PhotoPlace.allCases, [false, true])
+    func theTitlesSayForHowManyPhotos(place: PhotoPlace, showsRightPanel: Bool) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let model = app.model
+        model.showsRightPanel = showsRightPanel
+        try model.select(["beach.jpg", "sunset.jpg", "notes.xyz", "harbor.jpg"])
+        model.chooseItem(try app.id("harbor.jpg"))
+        if place == .loupe { model.openLoupe() }
+        if showsRightPanel { await waitUntil { model.shownKeywords != nil } }
+        await app.settle()
+        let menu = try await app.menuOfSelected("harbor.jpg", in: place)
+        #expect(menuTitles(menu) == (place == .loupe
+            ? ["Color Label", "Add Keywords…", "-", "Reveal in Finder"]
+            : ["Color Label for 4 Photos", "Add Keywords to 3 Photos…", "-", "Reveal in Finder"]))
+        #expect(model.selection.count == 4)
+    }
+
+    @Test(arguments: PhotoPlace.allCases)
+    func aLabelFromTheMenuCanBeUndone(place: PhotoPlace) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let model = app.model
+        let names = ["beach.jpg", "sunset.jpg"]
+        try model.select(names)
+        model.chooseItem(try app.id("sunset.jpg"))
+        if place == .loupe { model.openLoupe() }
+        await app.settle()
+        let title = place == .loupe ? "Color Label" : "Color Label for 2 Photos"
+        let menu = try await app.menuOfSelected("sunset.jpg", in: place)
+        #expect(checkedItems(in: title, of: menu) == (place == .loupe ? ["Yellow label"] : []))
+        try app.choose("Green label", in: try #require(menu.items.first { $0.title == title }?.submenu))
+        await model.newestChange?.value
+        func saved() throws -> [ChidoriDomain.Label?] {
+            let store = try #require(model.environment).catalogStore
+            return try names.map { name in try store.mediaItems(ids: [app.id(name)]).first?.colorLabel }
+        }
+        #expect(try saved() == [place == .loupe ? .red : .green, .green])
+        let now = try await app.menuOfSelected("sunset.jpg", in: place)
+        #expect(checkedItems(in: title, of: now) == ["Green label"])
+        await model.takeBack(.undo).value
+        #expect(try saved() == [.red, .yellow])
+    }
+
+    @Test func aLabelNeverGoesToOtherPhotosThanTheTitleSaid() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let model = app.model
+        try model.select(["beach.jpg", "sunset.jpg"])
+        await app.settle()
+        let menu = try await app.menuOfSelected("sunset.jpg", in: .grid)
+        // As when a check finds that the photo is gone.
+        model.deselectItem(try app.id("beach.jpg"))
+        try app.choose("Green label", in: try #require(menu.items.first?.submenu))
+        await waitUntil { model.labelError != nil || model.newestChange != nil }
+        await model.newestChange?.value
+        #expect(model.labelError == .itemsMoved)
+        #expect(model.folderContents?.items.filter { $0.colorLabel == .green }.map(\.displayName) == ["harbor.jpg"])
+    }
+
+    @Test(arguments: PhotoPlace.allCases)
+    func addKeywordsGoesToTheField(place: PhotoPlace) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.window.isInFront = true
+        try #require(!app.model.showsRightPanel)
+        let menu = try await app.menu(of: "beach.jpg", in: place)
+        try app.choose("Add Keywords…", in: menu)
+        await waitUntil { app.isInKeywordField }
+        #expect(app.model.showsRightPanel)
+        #expect(app.model.itemsForKeywords == [try app.id("beach.jpg")])
+    }
+
+    @Test func whatIsOffForAMomentSaysWhy() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.model.isPerformingMediaItemAction = true
+        #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid))
+            == ["Reveal in Finder": "chidori is still busy with another file or folder."])
+        app.model.isPerformingMediaItemAction = false
+        app.model.isUpdatingLabel = true
+        #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid))
+            == ["Color Label": "An earlier change to the photos isn't finished yet."])
+        app.model.isUpdatingLabel = false
+        #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid)).isEmpty)
+    }
+
+    @Test(arguments: [PhotoPlace.grid, .filmstrip])
+    func aKeyOpensTheMenuOfTheActivePhoto(place: PhotoPlace) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.showPhotos(200)
+        let view = try #require(try app.photos(in: place) as? ThumbnailCollectionView)
+        try #require(app.window.makeFirstResponder(view))
+        let ids = try #require(app.model.folderContents).snapshot.itemIDs
+        #expect(try app.menu { view.showContextMenuForSelection(nil) } == nil, "no photo is active")
+        #expect(app.model.selection.isEmpty)
+
+        app.model.selection = MediaSelection([ids[0], ids[150]], activeID: ids[150])
+        await app.settle()
+        for isScrolledAway in [false, true] {
+            if isScrolledAway {
+                view.scroll(.zero)
+                await app.settle()
+                try #require(!view.indexPathsForVisibleItems().contains([0, 150]))
+            }
+            let menu = try #require(try app.menu { view.showContextMenuForSelection(nil) }, "\(isScrolledAway)")
+            #expect(menuTitles(menu).first == "Color Label for 2 Photos")
+            #expect(app.model.selectedItemID == ids[150])
+            #expect(view.selectionAnchorRect == .zero, "the place is only for this menu")
+            await app.settle()
+            #expect(view.indexPathsForVisibleItems().contains([0, 150]))
+        }
+    }
+
+    @Test(arguments: PhotoPlace.allCases)
+    func voiceOverOpensTheMenuOfAPhoto(place: PhotoPlace) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.select("beach.jpg")
+        let element = try await app.element(of: "clip.mkv", in: place)
+        var isDone = false
+        let menu = try #require(try app.menu { isDone = element.accessibilityPerformShowMenu() })
+        #expect(isDone)
+        #expect(menuTitles(menu) == ["Color Label", "Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
+        #expect(app.model.selectedItemID == (try app.id("clip.mkv")))
     }
 }
 #endif

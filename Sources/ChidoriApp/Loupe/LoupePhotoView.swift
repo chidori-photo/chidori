@@ -469,10 +469,7 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard model.selectedItemID != nil else {
-            return nil
-        }
-        return NSHostingMenu(rootView: MediaItemMenuItems(model: model, item: model.selectedItem))
+        model.selectedItemID.map { model.makePhotoMenu(for: $0, model.selectedItem) }
     }
 
     // MARK: - Keys
@@ -489,6 +486,10 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     }
 
     // MARK: - Accessibility
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        openForVoiceOver(model.selectedItemID.map { model.makePhotoMenu(for: $0, model.selectedItem) })
+    }
 
     override func accessibilityPerformPress() -> Bool {
         guard model.canZoomLoupe else {

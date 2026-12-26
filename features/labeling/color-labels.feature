@@ -59,6 +59,7 @@ Feature: Folder and media item color labels
       | Color Label in the menu that a right-click on the folder opens   |
       | Folder Color Label in the Library menu                           |
       | Color Label in the Photo menu                                    |
+      | Color Label in the menu that a right-click on a photo opens      |
       | Filter by Color Label in the View menu                           |
       | the label menu in the toolbar                                    |
 
@@ -114,6 +115,27 @@ Feature: Folder and media item color labels
     When I choose a color label
     Then all of them get it, whether I saw them or not
     And the menu showed the label of the active one before
+
+  @services @ui
+  Scenario Outline: The check mark in the context menu of several photos
+    Given I selected several photos, and <their labels>
+    When I right-click one of them and open Color Label
+    Then <what is checked>
+    And the menu opens at once, also with 100,000 photos that I never scrolled to
+
+    Examples:
+      | their labels           | what is checked             |
+      | all have the red label | Red label is checked        |
+      | none has a label       | No label is checked         |
+      | their labels differ    | nothing is checked          |
+
+  @ui
+  Scenario: Labeling from the context menu of a photo
+    Given I selected several photos
+    When I choose a color label in the context menu of one of them
+    Then all of them get it, and Undo gives each its former label back
+    And with many photos, I am asked first
+    But in Loupe view, only the photo shown gets it
 
   @services @ui
   Scenario Outline: One of the selected photos isn't the same anymore

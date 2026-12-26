@@ -35,6 +35,11 @@ private final class ThumbnailSquareView: NSImageView {
 /// The whole cell, as VoiceOver sees it.
 private final class ThumbnailCellView: NSView {
     var onPress: (() -> Void)?
+    var makeMenu: (() -> NSMenu?)?
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        openForVoiceOver(makeMenu?())
+    }
 
     override func accessibilityPerformPress() -> Bool {
         onPress?()
@@ -64,6 +69,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private(set) var representedItemID: Int64?
     /// Selects the item for VoiceOver, like a click with these keys held down.
     var onAccessibilityClick: ((Int64, NSEvent.ModifierFlags) -> Void)?
+    /// Makes the item's context menu for VoiceOver, like a right-click.
+    var onAccessibilityMenu: ((Int64) -> NSMenu?)?
 
     enum SelectionState {
         case none
@@ -116,6 +123,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         let root = ThumbnailCellView()
         root.onPress = { [weak self] in
             _ = self?.clickForAccessibility([])
+        }
+        root.makeMenu = { [weak self] in
+            self.flatMap { cell in cell.representedItemID.flatMap { cell.onAccessibilityMenu?($0) } }
         }
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailView.translatesAutoresizingMaskIntoConstraints = false
