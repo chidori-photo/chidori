@@ -8,6 +8,12 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
+/// The catalog gives new photos higher IDs than all others. Those with a lower number than
+/// 5,000 are new and come first.
+private func itemID(_ number: Int) -> Int64 {
+    Int64(number < 5_000 ? 21_000 - number : 10_000 + number)
+}
+
 @MainActor
 private extension HostedApp {
     /// Opens a folder with the photos from `first` on. A refresh that finds a lower number has
@@ -16,8 +22,28 @@ private extension HostedApp {
         from first: Int = 5_000, to last: Int = 5_300, size: NSSize = NSSize(width: 960, height: 900)
     ) async throws -> HostedApp {
         let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
-        try await app.showPhotos(numbers: first...last)
+        try await app.show(first...last)
+        // As if the folder had just been opened with them.
+        app.model.forgetNewPhotos()
         return app
+    }
+
+    func show(_ numbers: ClosedRange<Int>) async throws { try await showPhotos(numbers: numbers, id: itemID) }
+
+    var itemIDs: [Int64] { model.folderContents?.snapshot.itemIDs ?? [] }
+
+    /// Lets a refresh find these photos.
+    func refresh(_ itemIDs: [Int64]) async throws {
+        let folder = try #require(model.folderContents).folder
+        model.showFolderContents(FolderContents(
+            folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: itemIDs), items: []))
+        await settle()
+    }
+
+    func refresh(_ change: (inout [Int64]) -> Void) async throws {
+        var itemIDs = itemIDs
+        change(&itemIDs)
+        try await refresh(itemIDs)
     }
 
     /// How many photos are in a row.
@@ -44,16 +70,14 @@ private extension HostedApp {
 
     /// The same photos as numbers, with the places of their cells.
     func places(ofNumbers numbers: [Int]) throws -> [NSRect] {
-        let itemIDs = model.folderContents?.snapshot.itemIDs ?? []
         return try numbers.map { number in
-            let index = try #require(itemIDs.firstIndex(of: Int64(10_000 + number)))
+            let index = try #require(itemIDs.firstIndex(of: itemID(number)))
             return try cellFrame(ofItem: index)
         }
     }
 
     func numbersInView() throws -> [Int] {
-        let itemIDs = model.folderContents?.snapshot.itemIDs ?? []
-        return try photosInView().range.map { Int(itemIDs[$0]) - 10_000 }
+        return try photosInView().range.map { index in Int(itemIDs[index] > 16_000 ? 21_000 - itemIDs[index] : itemIDs[index] - 10_000) }
     }
 
     /// Whether the grid is at its start, with the whole first row below the messages.
@@ -65,6 +89,72 @@ private extension HostedApp {
     func view(at point: NSPoint) throws -> NSView? {
         let content = try #require(window.contentView)
         return content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+    }
+}
+
+/// Which photos are news, worked out by looking at each one.
+@MainActor
+private struct NewsByHand {
+    private(set) var itemIDs: [Int64]
+    private var unseen: Set<Int64> = []
+    /// The newest photo that the test has made up.
+    var highest: Int64
+    private var newest: Int64
+    /// The topmost photo at the last look, unless there are others since.
+    private var topmost: Int?
+
+    init(_ itemIDs: [Int64]) {
+        self.itemIDs = itemIDs
+        newest = itemIDs.max() ?? 0
+        highest = newest
+    }
+
+    /// A refresh finds these photos.
+    mutating func find(_ found: [Int64]) {
+        guard found != itemIDs else {
+            return
+        }
+        itemIDs = found
+        unseen.formUnion(found.filter { $0 > newest })
+        newest = max(newest, highest)
+        topmost = nil
+    }
+
+    /// What the user sees isn't news anymore, nor what is below that once they went up. Returns
+    /// how many of the others are above.
+    @discardableResult
+    mutating func look(at app: HostedApp, isScrolled: Bool = false) throws -> Int {
+        try #require(app.itemIDs == itemIDs)
+        let inView = try app.photosInView().range
+        if isScrolled, inView.lowerBound < topmost ?? 0 {
+            unseen.subtract(itemIDs[inView.lowerBound...])
+        }
+        unseen.subtract(itemIDs[inView])
+        topmost = inView.lowerBound
+        return itemIDs[..<inView.lowerBound].count(where: unseen.contains)
+    }
+}
+
+/// Every number that the button gets, in their order.
+@MainActor
+private final class ShownNumbers {
+    private(set) var numbers: [Int] = []
+    private let model: AppModel
+
+    init(_ model: AppModel) {
+        self.model = model
+        observe()
+    }
+
+    private func observe() {
+        withObservationTracking { _ = model.newPhotosAbove } onChange: { [weak self] in
+            // It has the new value only after this.
+            Task { @MainActor in
+                guard let self else { return }
+                self.numbers.append(self.model.newPhotosAbove)
+                self.observe()
+            }
+        }
     }
 }
 
@@ -99,7 +189,7 @@ extension WindowTests {
         var first = 5_000
         for rows in [1, 2, 30] {
             first -= rows * columns
-            try await app.showPhotos(numbers: first...5_300)
+            try await app.show(first...5_300)
             #expect(try app.places(ofNumbers: numbers) == before, "\(rows) rows")
             #expect(try app.newPhotosText() == "\((5_000 - first).formatted()) new photos above")
         }
@@ -123,13 +213,13 @@ extension WindowTests {
             (3_988, "\(1_012.formatted()) new photos above"), (4_999, "1 new photo above"),
             (5_000, nil), (5_004, nil),
         ] {
-            try await app.showPhotos(numbers: first...5_300)
+            try await app.show(first...5_300)
             #expect(try app.newPhotosText() == text)
             #expect(app.window.firstResponder === (try app.grid()))
         }
         #expect(await announcements.said(in: app) == ["12 new photos above"])
-        // Later ones are news again.
-        try await app.showPhotos(numbers: 5_002...5_300)
+        // Later ones are news again, but not those that come back.
+        try await app.show(4_998...5_300)
         #expect(await announcements.said(in: app) == ["2 new photos above"])
     }
 
@@ -139,12 +229,191 @@ extension WindowTests {
         defer { app.close() }
         let columns = try app.columns
         try #require(columns > 2)
-        try await app.showPhotos(numbers: 4_999...5_300)
+        try await app.show(4_999...5_300)
         #expect(try app.newPhotosText() == nil, "it is in the first row")
         #expect(try app.isAtStart())
-        try await app.showPhotos(numbers: (4_999 - columns)...5_300)
+        try await app.show((4_999 - columns)...5_300)
         // The former first photo is in the second row now, after one of the new ones.
         #expect(try app.newPhotosText() == "\(columns) new photos above")
+    }
+
+    /// My photo keeps its place, and the row before it gets a new one. That is in view too.
+    @Test func newPhotosBetweenTheTopmostAndMineAreNotCounted() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        try app.scrollGrid(to: 2_000)
+        await app.settle()
+        let (topmost, columns) = (try app.photosInView().range.lowerBound, try app.columns)
+        app.model.selectItem(app.itemIDs[topmost + columns])
+        await app.settle()
+        try #require(try app.photosInView().range.lowerBound == topmost)
+        try await app.refresh { $0.insert(20_000, at: topmost + 1) }
+        #expect(try app.photosInView().range.contains(topmost + 1))
+        #expect(try app.newPhotosText() == nil)
+        try await app.refresh { $0.insert(contentsOf: 20_001...20_003, at: 5) }
+        #expect(try app.newPhotosText() == "3 new photos above")
+    }
+
+    /// Those that I pass on my way up are below then, and no news on my way back.
+    @Test func newPhotosThatIPassedAreNotCounted() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        try app.scrollGrid(to: 6_000)
+        await app.settle()
+        let topmost = try app.photosInView().range.lowerBound
+        try await app.refresh { itemIDs in
+            itemIDs.insert(contentsOf: 20_000..<20_012, at: topmost - 10)
+            itemIDs.insert(contentsOf: 20_012..<20_015, at: 1)
+        }
+        try #require(try app.newPhotosText() == "15 new photos above")
+        try app.scrollGrid(to: 1_000)
+        await app.settle()
+        #expect(try app.newPhotosText() == "3 new photos above")
+        try app.scrollGrid(to: 6_000)
+        await app.settle()
+        #expect(try app.newPhotosText() == "3 new photos above")
+    }
+
+    @Test func newPhotosAreCountedAlsoIfOthersGo() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        try app.scrollGrid(to: 4_000)
+        await app.settle()
+        try await app.refresh { $0.replaceSubrange(0..<5, with: 20_000..<20_005) }
+        #expect(try app.newPhotosText() == "5 new photos above")
+        try await app.refresh { $0.remove(at: 9) }
+        #expect(try app.newPhotosText() == "5 new photos above")
+    }
+
+    /// chidori recognizes a moved photo, which gets its old ID back.
+    @Test func aPhotoThatChidoriRecognizesIsNotNew() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        try app.scrollGrid(to: 4_000)
+        await app.settle()
+        try await app.refresh { $0.insert(500, at: 0) }
+        #expect(try app.newPhotosText() == nil)
+    }
+
+    /// All photos in view are gone, so none can keep its place. The number stays true, and the
+    /// button stays there all the time.
+    @Test func theButtonStaysWhenNoPhotoCanKeepItsPlace() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        try app.scrollGrid(to: 4_000)
+        await app.settle()
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        try await app.show(4_988...5_300)
+        try #require(try app.newPhotosText() == "12 new photos above")
+        let shown = ShownNumbers(app.model)
+        let inView = try app.photosInView().range
+        try await app.refresh { itemIDs in
+            itemIDs.removeSubrange(inView.lowerBound - 3...inView.upperBound + 3)
+            itemIDs.insert(contentsOf: 20_500..<20_505, at: 0)
+        }
+        #expect(try app.newPhotosText() == "17 new photos above")
+        #expect(shown.numbers == [17])
+        #expect(await announcements.said(in: app) == ["12 new photos above"])
+    }
+
+    /// The number is exact whatever happens in whatever order. The test finds it out by looking
+    /// at each photo.
+    @Test(arguments: 1...16 as ClosedRange<UInt64>)
+    func theNumberIsExactThroughAnyOrderOfChanges(seed: UInt64) async throws {
+        var random = SplitMix64(seed: seed)
+        let heights: [CGFloat] = [900, 600, 1_200]
+        var size = NSSize(width: 960, height: heights[Int(seed) % heights.count])
+        let app = try await HostedApp.open(size: size)
+        defer { app.close() }
+        let model = app.model
+        try app.scrollGrid(to: 4_000)
+        await app.settle()
+        var news = NewsByHand(app.itemIDs)
+        try news.look(at: app)
+        var gone: [Int64] = []
+        var steps: [String] = []
+
+        func refresh(keepingActive: Bool = false) async throws {
+            var itemIDs = app.itemIDs
+            let active = keepingActive ? model.selection.activeID : nil
+            if Bool.random(using: &random) {
+                let start = Int.random(in: 0..<itemIDs.count, using: &random)
+                let count = [1, 5, 40].randomElement(using: &random)!
+                let range = start..<min(itemIDs.count, start + count)
+                gone += itemIDs[range].filter { $0 != active }
+                itemIDs.replaceSubrange(range, with: itemIDs[range].filter { $0 == active })
+                steps.append("\(range) go")
+            }
+            for _ in 0..<Int.random(in: 0...2, using: &random) {
+                let start = Int.random(in: 0...itemIDs.count, using: &random)
+                let count = Int64([1, 2, 12, 70].randomElement(using: &random)!)
+                itemIDs.insert(contentsOf: news.highest + 1...news.highest + count, at: start)
+                news.highest += count
+                steps.append("\(count) new at \(start)")
+            }
+            if Bool.random(using: &random), let back = gone.popLast() {
+                itemIDs.insert(back, at: Int.random(in: 0...itemIDs.count, using: &random))
+                steps.append("\(back) comes back")
+            }
+            news.find(itemIDs)
+            try await app.refresh(itemIDs)
+        }
+
+        for _ in 1...40 {
+            var isScrolled = false
+            switch Int.random(in: 0..<9, using: &random) {
+            case 0, 1, 2:
+                try await refresh()
+            case 3, 4:
+                let distance = CGFloat([-10_000, -2_000, -300, -20, 20, 300, 2_000, 10_000].randomElement(using: &random)!)
+                steps.append("scroll by \(distance)")
+                try await app.scrollGrid(by: distance)
+                isScrolled = true
+            case 5:
+                let index = Bool.random(using: &random)
+                    ? try app.photosInView().range.randomElement(using: &random)!
+                    : Int.random(in: 0..<app.itemIDs.count, using: &random)
+                steps.append("select \(index)")
+                model.selectItem(app.itemIDs[index])
+                await app.settle()
+                isScrolled = true
+            case 6:
+                size.width = [960, 1_300, 1_800].randomElement(using: &random)!
+                steps.append("width \(size.width)")
+                await app.resize(to: size)
+            case 7:
+                model.filtering.showsBar.toggle()
+                steps.append("filter row \(model.filtering.showsBar)")
+                await app.settle()
+            default:
+                steps.append("Loupe view")
+                if model.selection.activeID == nil {
+                    let index = try app.photosInView().range.lowerBound
+                    model.selectItem(app.itemIDs[index])
+                    await app.settle()
+                    try news.look(at: app, isScrolled: true)
+                }
+                model.openLoupe()
+                await app.settle()
+                if Bool.random(using: &random) {
+                    try await refresh(keepingActive: true)
+                }
+                if Bool.random(using: &random) {
+                    let index = Int.random(in: 0..<app.itemIDs.count, using: &random)
+                    steps.append("go to \(index)")
+                    model.selectItem(app.itemIDs[index])
+                    await app.settle()
+                }
+                model.closeLoupe()
+                await waitUntil { app.largePhoto == nil }
+                await app.settle()
+                isScrolled = true
+            }
+            let count = try news.look(at: app, isScrolled: isScrolled)
+            try #require(model.newPhotosAbove == count, "\(steps)")
+            #expect(try (app.newPhotosButton() != nil) == (count > 0), "\(steps)")
+        }
     }
 
     /// Photos after the ones in view are found while I scroll there.
@@ -153,7 +422,7 @@ extension WindowTests {
         defer { app.close() }
         try app.scrollGrid(to: 2_000)
         await app.settle()
-        try await app.showPhotos(numbers: 5_000...5_900)
+        try await app.show(5_000...5_900)
         #expect(try app.newPhotosText() == nil)
     }
 
@@ -161,7 +430,7 @@ extension WindowTests {
         let app = try await HostedApp.open(to: 5_001)
         defer { app.close() }
         // At least a row of new ones.
-        try await app.showPhotos(numbers: 4_997...5_001)
+        try await app.show(4_997...5_001)
         try #require(try app.columns <= 3 && app.showsWholeCell(ofItem: 4))
         #expect(try app.newPhotosText() == nil)
         #expect(try app.isAtStart())
@@ -177,12 +446,7 @@ extension WindowTests {
         app.model.selectItem(15_100)
         await app.settle()
         app.window.makeFirstResponder(try app.grid())
-        let contents = try #require(app.model.folderContents)
-        app.model.showFolderContents(FolderContents(
-            folder: contents.folder,
-            snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: (14_900...15_300).map { Int64($0) }),
-            items: []))
-        await app.settle()
+        try await app.refresh((4_900...5_300).map(itemID))
         #expect(try app.newPhotosText() == "100 new photos above")
         try await app.pressNewPhotosButton()
         #expect(try app.isAtStart())
@@ -194,7 +458,7 @@ extension WindowTests {
         app.model.sortError = nil
         await app.settle()
         #expect(try app.cellFrame(ofItem: 0) == place)
-        #expect(app.model.browserScrollAnchors[.grid]?.itemID == 14_900)
+        #expect(app.model.browserScrollAnchors[.grid]?.itemID == itemID(4_900))
     }
 
     /// - Parameter isSelected: Whether the first photo is the active one already.
@@ -204,9 +468,9 @@ extension WindowTests {
         defer { app.close() }
         try app.scrollGrid(to: 4_000)
         await app.settle()
-        try await app.showPhotos(numbers: 4_900...5_300)
+        try await app.show(4_900...5_300)
         if isSelected {
-            app.model.selection = MediaSelection(14_900)
+            app.model.selection = MediaSelection(itemID(4_900))
             await app.settle()
             try app.scrollGrid(to: 4_000)
             await app.settle()
@@ -217,7 +481,7 @@ extension WindowTests {
         await app.settle()
         #expect(try app.isAtStart())
         #expect(try app.newPhotosText() == nil)
-        #expect(app.model.selection == MediaSelection(14_900))
+        #expect(app.model.selection == MediaSelection(itemID(4_900)))
     }
 
     @Test func scrollingToTheStartTakesItAway() async throws {
@@ -225,7 +489,7 @@ extension WindowTests {
         defer { app.close() }
         try app.scrollGrid(to: 4_000)
         await app.settle()
-        try await app.showPhotos(numbers: 4_900...5_300)
+        try await app.show(4_900...5_300)
         try await app.scrollGrid(by: -20)
         #expect(try app.newPhotosText() == "100 new photos above")
         try await app.scrollGrid(by: 300)
@@ -245,7 +509,7 @@ extension WindowTests {
         let app = try await HostedApp.open()
         defer { app.close() }
         let columns = try app.columns
-        try await app.showPhotos(numbers: (5_000 - columns)...5_300)
+        try await app.show((5_000 - columns)...5_300)
         try #require(try app.newPhotosText() != nil)
         await app.resize(to: NSSize(width: 2_600, height: 900))
         try #require(try app.columns > columns)
@@ -260,7 +524,7 @@ extension WindowTests {
         let app = try await HostedApp.open(to: last, size: NSSize(width: 2_000, height: 900))
         defer { app.close() }
         let columns = try app.columns
-        try await app.showPhotos(numbers: (5_000 - 10 * columns)...last)
+        try await app.show((5_000 - 10 * columns)...last)
         let text = "\(10 * columns) new photos above"
         try #require(try app.newPhotosText() == text)
         await app.resize(to: NSSize(width: 960, height: 900))
@@ -284,7 +548,7 @@ extension WindowTests {
         try await app.scrollGrid(by: first.midY > app.barsEnd() ? 0 : first.height / 2)
         let columns = try app.columns
         try #require(try app.photosInView().range.lowerBound == columns)
-        try await app.showPhotos(numbers: (5_000 - columns)...5_300)
+        try await app.show((5_000 - columns)...5_300)
         try await app.scrollGrid(by: -first.height - ThumbnailGridMetrics.gridInset)
         try #require(try app.newPhotosText() == "\(columns) new photos above")
         app.model.sortError = nil
@@ -300,7 +564,7 @@ extension WindowTests {
     @Test func tabDoesNotGoToTheButton() async throws {
         let app = try await HostedApp.open()
         defer { app.close() }
-        try await app.showPhotos(numbers: 4_900...5_300)
+        try await app.show(4_900...5_300)
         let button = try #require(try app.newPhotosButton()).frame
         app.window.makeFirstResponder(try app.grid())
         // SwiftUI puts its views into the loop only once macOS has looked for the next one.
@@ -319,7 +583,7 @@ extension WindowTests {
     @Test func clicksBesideTheButtonGoToThePhotos() async throws {
         let app = try await HostedApp.open()
         defer { app.close() }
-        try await app.showPhotos(numbers: 4_900...5_300)
+        try await app.show(4_900...5_300)
         let button = try #require(try app.newPhotosButton()).frame
         let grid = try app.grid()
         let middle = NSPoint(x: button.midX, y: button.midY)
@@ -345,7 +609,7 @@ extension WindowTests {
         let model = app.model
         try app.scrollGrid(to: 4_000)
         await app.settle()
-        try await app.showPhotos(numbers: 4_900...5_300)
+        try await app.show(4_900...5_300)
         try #require(try app.newPhotosText() == "100 new photos above")
         var choice = model.orderChoice
         let contents = try #require(model.folderContents)
@@ -362,9 +626,9 @@ extension WindowTests {
         case .order:
             choice.sortOrder = choice.sortOrder == .filename ? .captureDate : .filename
             model.use(choice)
-            try await app.showPhotos(numbers: 4_800...5_300)
+            try await app.show(4_800...5_300)
         case .filter:
-            model.probeFilter { _, _ in Set((14_900...15_300).filter { $0 % 3 != 0 }.map { Int64($0) }) }
+            model.probeFilter { _, _ in Set((4_900...5_300).filter { $0 % 3 != 0 }.map(itemID)) }
             await model.filter(labels: [nil])
             await app.settle()
             #expect(try app.newPhotosText() == nil, "with a filter")
@@ -372,7 +636,7 @@ extension WindowTests {
         case .subfolders:
             choice.showsSubfolders.toggle()
             model.use(choice)
-            try await app.showPhotos(numbers: 4_800...5_300)
+            try await app.show(4_800...5_300)
         }
         await app.settle()
         #expect(try app.newPhotosText() == nil)
@@ -388,7 +652,9 @@ extension WindowTests {
                 Set(await model.folderContents?.allItems.itemIDs ?? []).filter(fits)
             }
         }
-        find { $0 % 3 != 0 && $0 > 15_020 }
+        // The newest photo of all comes first, and the filter hides it.
+        try await app.refresh { $0.insert(16_000, at: 0) }
+        find { $0 % 3 != 0 && $0 > 15_020 && $0 != 16_000 }
         await model.filter(labels: [nil])
         await app.settle()
         try app.scrollGrid(to: 2_000)
@@ -396,19 +662,16 @@ extension WindowTests {
         find { $0 % 3 != 0 }
         await model.filterAfterChange(.labels)
         await app.settle()
+        try #require(app.itemIDs.first == 16_000)
         #expect(try app.newPhotosText() == nil)
 
         // But new ones are.
-        let contents = try #require(model.folderContents)
-        model.showFolderContents(FolderContents(
-            folder: contents.folder,
-            snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: (14_970...15_300).map { Int64($0) }),
-            items: []))
+        try await app.refresh((4_970...5_300).map(itemID))
         await model.waitForFilter()
         await app.settle()
         #expect(try app.newPhotosText() == "20 new photos above")
         // Those that I label disappear, and aren't above anymore.
-        find { $0 % 3 != 0 && $0 >= 14_976 }
+        find { $0 % 3 != 0 && $0 <= itemID(4_976) }
         await model.filterAfterChange(.labels)
         await app.settle()
         #expect(try app.newPhotosText() == "16 new photos above")
@@ -422,13 +685,7 @@ extension WindowTests {
         defer { app.close() }
         let model = app.model
         let columns = try app.columns
-        func refresh(from first: Int) async throws {
-            let folder = try #require(model.folderContents).folder
-            let itemIDs = (first...5_300).map { Int64(10_000 + $0) }
-            model.showFolderContents(FolderContents(
-                folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: itemIDs), items: []))
-            await app.settle()
-        }
+        func refresh(from first: Int) async throws { try await app.refresh((first...5_300).map(itemID)) }
         func openLoupe() async throws {
             model.openLoupe()
             await app.settle()
@@ -467,11 +724,13 @@ extension WindowTests {
         await goBack()
         #expect(try app.newPhotosText() == "\(4 * columns) new photos above")
 
-        // Nobody knows how many of them are above another photo.
+        // Going back to a photo farther up leaves fewer above.
         try await openLoupe()
-        model.selectItem(model.folderContents?.snapshot.itemIDs[3 * columns])
+        model.selectItem(app.itemIDs[3 * columns])
         await goBack()
-        #expect(try app.newPhotosText() == nil)
+        let topmost = try app.photosInView().range.lowerBound
+        try #require(topmost > 1 && topmost <= 3 * columns)
+        #expect(try app.newPhotosText() == "\(topmost) new photos above")
     }
 
     /// A grid that nobody scrolled has noted no place. Its first photo isn't the first anymore.
@@ -491,13 +750,7 @@ extension WindowTests {
         try #require(model.browserScrollAnchors[.grid] == nil)
         model.openLoupe()
         await app.settle()
-        let folder = try #require(model.folderContents).folder
-        model.showFolderContents(FolderContents(
-            folder: folder,
-            snapshot: try MediaIDSnapshot(
-                folderID: folder.id, itemIDs: (15_000 - 2 * columns...15_300).map { Int64($0) }),
-            items: []))
-        await app.settle()
+        try await app.refresh((5_000 - 2 * columns...5_300).map(itemID))
         model.closeLoupe()
         await waitUntil { app.largePhoto == nil }
         await app.settle()
@@ -512,7 +765,7 @@ extension WindowTests {
     func theButtonSlidesInOrFadesWithReduceMotion(isReduced: Bool) async throws {
         let app = try await HostedApp.open()
         defer { app.close() }
-        try await app.showPhotos(numbers: 4_900...5_300)
+        try await app.show(4_900...5_300)
         let end = try #require(try app.newPhotosButton()).frame
         try await app.scrollGrid(toEnd: false)
         #expect(try app.newPhotosButton() == nil)
@@ -520,7 +773,7 @@ extension WindowTests {
         defer { (Motion.timeScale, Motion.isReduced) = before }
         // It would take half an hour, so it stops where it begins.
         (Motion.timeScale, Motion.isReduced) = ((10_000, 0), { isReduced })
-        try await app.showPhotos(numbers: 4_800...5_300)
+        try await app.show(4_800...5_300)
         await waitUntil { (try? app.newPhotosButton()) != nil }
         let start = try #require(try app.newPhotosButton()).frame
         #expect(isReduced ? start == end : start.minY > end.minY + 20, "from \(start) to \(end)")
@@ -533,7 +786,7 @@ extension WindowTests {
     func theButtonComesFromBehindTheToolbar() async throws {
         let app = try await HostedApp.open()
         defer { app.close() }
-        try await app.showPhotos(numbers: 4_900...5_300)
+        try await app.show(4_900...5_300)
         let button = try #require(try app.newPhotosButton()).frame
         try await app.scrollGrid(toEnd: false)
         let area = app.window.contentLayoutRect.maxY
@@ -543,7 +796,7 @@ extension WindowTests {
         let scale = Motion.timeScale
         defer { Motion.timeScale = scale }
         Motion.timeScale = (10_000, 0)
-        try await app.showPhotos(numbers: 4_800...5_300)
+        try await app.show(4_800...5_300)
         await waitUntil { (try? app.newPhotosButton()) != nil }
         let now = try await app.window.picture(showing: [title])
         #expect(now.largestDifference(from: before, in: toolbar) < 20)
@@ -556,20 +809,18 @@ extension WindowTests {
         app.window.appearance = NSAppearance(named: appearance)
         for photo in [NSColor.white, .black] {
             for number in 4_800...5_300 {
-                app.model.thumbnailStates[Int64(10_000 + number)] = try loadedThumbnail(.square, color: photo)
+                app.model.thumbnailStates[itemID(number)] = try loadedThumbnail(.square, color: photo)
             }
             try app.scrollGrid(to: 2_000)
             await app.settle()
-            try await app.showPhotos(numbers: 4_900...5_300)
+            try await app.show(4_900...5_300)
             // Over the photos themselves, and not over the space between two rows.
             let row = try app.photosInView().range.lowerBound
             try await app.scrollGrid(by: app.barsEnd() - app.cellFrame(ofItem: row).maxY + 20)
             let frame = try #require(try app.newPhotosButton()).frame
             let picture = try await app.window.picture(showing: [frame])
-            let image = NSBitmapImageRep(cgImage: picture.image)
-            try image.representation(using: .png, properties: [:])?.write(to: URL(filePath: "/tmp/chidori-533/contrast-\(appearance.rawValue)-\(photo == .white ? "white" : "black").png"))
             #expect(picture.contrast(in: frame) >= 4.5, "over \(photo)")
-            try await app.showPhotos(numbers: 5_000...5_300)
+            try await app.show(5_000...5_300)
         }
     }
 }

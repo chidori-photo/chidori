@@ -187,12 +187,18 @@ final class HostedApp {
 
     /// Fills the open folder with the photos that have these numbers. A photo has the same
     /// number and ID each time, so this can also be a refresh that found some or lost some.
-    func showPhotos(numbers: ClosedRange<Int>, metadata: TechnicalMetadata? = nil) async throws {
+    ///
+    /// - Parameter id: New photos have higher IDs than all others in the catalog. A test needs
+    ///   its own if that matters and they come before the others.
+    func showPhotos(
+        numbers: ClosedRange<Int>, metadata: TechnicalMetadata? = nil,
+        id: (Int) -> Int64 = { Int64(10_000 + $0) }
+    ) async throws {
         let contents = try #require(model.folderContents)
         let photo = try #require(contents.items.first { $0.kind == .photo && !$0.isMissing })
         let photos = try numbers.map { number in
             try MediaItem(
-                id: Int64(10_000 + number),
+                id: id(number),
                 volumeID: photo.volumeID,
                 folderID: photo.folderID,
                 kind: .photo,

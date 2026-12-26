@@ -79,6 +79,26 @@ Feature: Refresh a folder without losing my place
     And the button never took the keyboard
 
   @ui
+  Scenario Outline: Only new photos that I haven't seen count, and only above
+    Given I scrolled into a large folder, with or without a selected photo in view
+    When a refresh finds <photos>
+    Then the button counts <counted>
+
+    Examples:
+      | photos                                                          | counted              |
+      | new ones above, between those in view, and below                | only those above     |
+      | new ones above, and no longer finds as many others there        | all new ones above   |
+      | new ones above, and no longer finds any of those in view        | all new ones above   |
+      | a moved one above that chidori recognizes                       | none                 |
+
+  @ui
+  Scenario: Scrolling up past new photos
+    Given the button says that there are 15 new photos above, 3 of them at the start of the folder
+    When I scroll up past the other 12
+    Then it says "3 new photos above"
+    And it still does when I scroll down again
+
+  @ui
   Scenario Outline: Going to the new photos above
     Given I selected a photo far into a folder, and the button says that there are new photos above
     When I <go there>
@@ -118,7 +138,7 @@ Feature: Refresh a folder without losing my place
     Then no button says so in Loupe view
     When I go back to the grid
     Then the photos are where they were, and the button says how many are new above them
-    But it is gone if I go back to a photo farther up
+    And if I go back to a photo farther up, it says how many are above that one
 
   @ui
   Scenario: A photo that comes back into the filter isn't new
