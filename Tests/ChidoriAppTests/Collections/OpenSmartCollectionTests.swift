@@ -552,7 +552,7 @@ extension WindowTests {
         try browser.requireOpen("Photos")
         let shown = browser.shown
         model.selectAllItems(activating: shown[0])
-        _ = await model.photosToKeyword.items()
+        _ = await model.photosToChange.items()
         let replaced = shown[20]
         let name = try browser.item(replaced).displayName
         let folder = try #require([browser.trip, browser.day, browser.other].first {

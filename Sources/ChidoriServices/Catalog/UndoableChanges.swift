@@ -12,8 +12,6 @@ import ChidoriDomain
 /// rescanning changes nothing in it: whether a photo is still the same is only compared
 /// when a change is undone.
 public actor UndoableChanges {
-    private let labels: SetMediaItemColorLabels
-    private let store: any CatalogStore
     private let keywords: PhotoKeywords
     private let writer: any CatalogWriter
     private let newlyAnnotated: @Sendable (_ itemIDs: [Int64]) -> Void
@@ -24,11 +22,9 @@ public actor UndoableChanges {
     ///   them when they are moved (decision 0017, section 8). It is called in this actor, so
     ///   it has to return at once.
     public init(
-        store: any CatalogStore, keywords: any KeywordCatalog, writer: any CatalogWriter,
+        keywords: any KeywordCatalog, writer: any CatalogWriter,
         newlyAnnotated: @escaping @Sendable (_ itemIDs: [Int64]) -> Void
     ) {
-        labels = SetMediaItemColorLabels(store: store, writer: writer)
-        self.store = store
         self.keywords = PhotoKeywords(catalog: keywords, writer: writer)
         self.writer = writer
         self.newlyAnnotated = newlyAnnotated
@@ -38,23 +34,22 @@ public actor UndoableChanges {
     /// change it.
     public var state: UndoHistory.State { history.state }
 
-    /// Sets or clears labels like `SetMediaItemColorLabels.execute`.
-    public func setColorLabels(
-        _ shown: [MediaItem], unseen: UnseenMediaItems? = nil, label: Label?
-    ) throws -> [MediaItem] {
-        let (items, change) = try labels.change(shown, unseen: unseen, label: label)
+    /// Sets or clears the labels of all these photos or of none
+    /// (`CatalogWriter.setMediaItemColorLabels`). `shown` are the photos as the user saw them.
+    public func setColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
+        let (items, change) = try writer.setMediaItemColorLabels(shown, label: label)
         record(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, .colorLabels(change))
         return items
     }
 
     /// Rates or rejects photos, or removes their ratings: all of them or none
-    /// (`CatalogWriter.setMediaItemRatings`). `shown` and `unseen` are as for labels.
+    /// (`CatalogWriter.setMediaItemRatings`). `shown` is as for labels.
     ///
     /// Unsupported files get no rating. The change says how many were left out.
     public func setRatings(
-        _ shown: [MediaItem], unseen: UnseenMediaItems? = nil, rating: Rating
+        _ shown: [MediaItem], rating: Rating
     ) throws -> (items: [MediaItem], change: RatingChange) {
-        let result = try writer.setMediaItemRatings(shown + (unseen?.read(from: store) ?? []), rating: rating)
+        let result = try writer.setMediaItemRatings(shown, rating: rating)
         record(.rate(rating), .ratings(result.change))
         return result
     }

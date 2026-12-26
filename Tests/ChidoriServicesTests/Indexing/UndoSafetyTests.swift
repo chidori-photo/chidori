@@ -13,7 +13,7 @@ private func rome() throws -> [KeywordChoice] {
 private extension MoveLibrary {
     func makeChanges() -> UndoableChanges {
         UndoableChanges(
-            store: catalog.database, keywords: catalog.database, writer: catalog.database, newlyAnnotated: { _ in })
+            keywords: catalog.database, writer: catalog.database, newlyAnnotated: { _ in })
     }
 
     /// A photo in the inbox that a scheduled rescan has fingerprinted.
@@ -272,7 +272,7 @@ func undoLeavesAKeywordThatAMatchBroughtToo(isEarlier: Bool) async throws {
             metadata: .photo(PhotoMetadata(width: 1, height: 1)), fileSize: 1, modifiedAt: 1, dateAdded: 1
         )])
         let changes = UndoableChanges(
-            store: catalog, keywords: catalog, writer: catalog, newlyAnnotated: { _ in })
+            keywords: catalog, writer: catalog, newlyAnnotated: { _ in })
         let shown = try catalog.mediaItems(ids: [1])
         _ = try await changes.setColorLabels(shown, label: .red)
         _ = try await changes.addKeywords(rome(), to: shown)
@@ -281,7 +281,7 @@ func undoLeavesAKeywordThatAMatchBroughtToo(isEarlier: Bool) async throws {
     }
     let reopened = try CatalogDatabase(path: path)
     let changes = UndoableChanges(
-        store: reopened, keywords: reopened, writer: reopened, newlyAnnotated: { _ in })
+        keywords: reopened, writer: reopened, newlyAnnotated: { _ in })
     #expect(await changes.state == .init())
     #expect(try await changes.undo() == nil)
     #expect(try await changes.redo() == nil)

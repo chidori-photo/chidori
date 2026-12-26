@@ -191,7 +191,7 @@ extension PreviewFixtures {
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             undoableChanges: UndoableChanges(
-                store: database, keywords: database, writer: database, newlyAnnotated: { _ in }),
+                keywords: database, writer: database, newlyAnnotated: { _ in }),
             photoKeywords: PhotoKeywords(catalog: database, writer: database),
             filterMediaItems: FilterMediaItems(catalog: database),
             shuffle: ShuffleServices(

@@ -85,7 +85,7 @@ private struct RandomUser {
             chosen[id] = try model.folderContents?.loadedItems[id]?.fileSize ?? photo(id)
         }
         // Once what wasn't loaded has been read.
-        _ = await model.photosToKeyword.items()
+        _ = await model.photosToChange.items()
     }
 
     /// Another photo takes the place of an item and is then found in another folder.

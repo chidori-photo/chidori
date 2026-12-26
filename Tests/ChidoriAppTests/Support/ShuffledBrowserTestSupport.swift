@@ -234,7 +234,7 @@ final class ShuffledBrowser {
         environment.getFolderContentsPage = GetFolderContentsPage(store: pages, pageSize: 2)
         let items = BrowserReadProbe(base: database)
         environment.undoableChanges = UndoableChanges(
-            store: items, keywords: database, writer: database, newlyAnnotated: { _ in })
+            keywords: database, writer: database, newlyAnnotated: { _ in })
         environment.getMediaItems = GetMediaItems(store: items)
         return (environment, catalog, store, pages, items)
     }
