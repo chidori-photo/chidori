@@ -204,6 +204,8 @@ final class KeywordListState {
     var deletion: KeywordDeletion?
     /// How many of these questions wait for an earlier change.
     @ObservationIgnored var waitingQuestionCount = 0
+    /// The keyword that the user is asked for a new place for.
+    var moving: KeywordMoving?
     /// Whether the user has asked to delete a keyword and hasn't answered yet. Return is meant
     /// for the question then, also before the dialog is there.
     var isAsking: Bool { waitingQuestionCount > 0 || deletion != nil }

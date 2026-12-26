@@ -85,6 +85,13 @@ public actor UndoableChanges {
         return rename
     }
 
+    /// Moves a keyword like `PhotoKeywords.move`.
+    public func moveKeyword(_ keywordID: Int64, into parentID: Int64?) throws -> KeywordChange {
+        let change = try keywords.move(keywordID, into: parentID)
+        record(.moveKeywords(count: 1), .keywords(change))
+        return change
+    }
+
     /// Deletes a keyword like `PhotoKeywords.delete`.
     public func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange {
         let change = try keywords.delete(keywordID)

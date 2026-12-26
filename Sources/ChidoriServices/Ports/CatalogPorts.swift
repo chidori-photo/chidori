@@ -628,6 +628,13 @@ public protocol CatalogWriter: Sendable {
     /// name, nothing changes, and this throws `CatalogError.keywordNameTaken`. Another
     /// spelling of the keyword's own name is fine.
     func renameKeyword(_ keywordID: Int64, to name: KeywordName) throws -> KeywordRename
+    /// Puts a keyword with everything nested in it into another one, or at the top for nil. No
+    /// photo gains or loses a keyword by it.
+    ///
+    /// It refuses the same places as `addKeywords` (`keywordNameTaken`, `invalidKeywordTree`),
+    /// and throws `keywordNotFound` if either keyword is gone. If the keyword is there already,
+    /// the change is empty.
+    func moveKeyword(_ keywordID: Int64, into parentID: Int64?) throws -> KeywordChange
     /// Deletes a keyword, all that are nested in it, and all their links, in one
     /// transaction. Returns every photo that had any of them, also missing ones.
     func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange

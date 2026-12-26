@@ -120,6 +120,16 @@ extension FakeCatalog: KeywordCatalog {
         return KeywordRename(keywordID: keywordID, before: keyword.name, after: name)
     }
 
+    func moveKeyword(_ keywordID: Int64, into parentID: Int64?) throws -> KeywordChange {
+        guard let keyword = storedKeywords[keywordID] else { throw CatalogError.keywordNotFound(keywordID) }
+        if let parentID, storedKeywords[parentID] == nil { throw CatalogError.keywordNotFound(parentID) }
+        guard keyword.parentID != parentID else { return KeywordChange(.added) }
+        if let refusal = move(keyword, into: parentID) { throw refusal }
+        return KeywordChange(
+            .added, moves: [.init(keywordID: keywordID, before: keyword.parentID, after: parentID)],
+            matchCount: matches.count)
+    }
+
     func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange {
         let deleted = try branch(keywordID)
         let ids = Set(deleted.map(\.id))

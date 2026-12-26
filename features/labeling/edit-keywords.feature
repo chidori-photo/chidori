@@ -61,7 +61,20 @@ Feature: Renaming, moving and deleting keywords
       | into Asia, with a new Japan where it was          |
       | into Asia, but one of my photos has moved since   |
       | into Travel and into Asia in one step             |
-      | into Asia, without a keyword or a photo to add    |
+      | into Asia, by adding it to no photo               |
+
+  @services
+  Scenario: Moving a keyword by itself
+    Given photos with the keywords Japan, and Kyoto in Japan, one of which is missing
+    When I move Japan into Travel without giving it to a photo, and then to the top level
+    Then every photo has the same keywords as before
+    And each undo takes back one move, and redo does it again
+
+  @services
+  Scenario: A smart collection after a keyword was moved
+    Given a smart collection of photos with Travel or a keyword inside it, and one of those with Japan
+    When I move Japan into Travel
+    Then the first one finds the photos with Japan too, and the second one the same as before
 
   @services
   Scenario Outline: A moved keyword that can't go back
@@ -173,15 +186,15 @@ Feature: Renaming, moving and deleting keywords
     Then nothing has changed, and Rome is highlighted again
 
   @ui
-  Scenario: Renaming and deleting in the Keywords menu
+  Scenario: Renaming, moving and deleting in the Keywords menu
     Then the Keywords menu has three groups: for my photos, for the Keyword List, and Recent Keywords
-    And in the second one, Rename Keyword… and Delete Keyword… are gray
+    And in the second one, Rename Keyword…, Move Keyword… and Delete Keyword… are gray
     When I go to Rome in the Keyword List with the arrow keys
-    Then they are called Rename “Rome”… and Delete “Rome”…, and I can choose them
+    Then they are called Rename “Rome”…, Move “Rome”… and Delete “Rome”…, and I can choose them
     And only Delete shows a key, and only while a keyword is highlighted
     And each is about the keyword that is highlighted when I choose it, also with Return in the open menu
     When I go back to the photos
-    Then both are gray again
+    Then all three are gray again
 
   @ui
   Scenario: Renaming a keyword far down the list

@@ -36,6 +36,20 @@ final class PretendWindow: NSWindow {
         orderFrontRegardless()
     }
 
+    /// SwiftUI shows a sheet of its own only over an open window. macOS puts that sheet onto the
+    /// screen, however far away this window is, so `beginSheet` makes it invisible.
+    func openForSheets() {
+        setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        openUnseen()
+    }
+
+    override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+        sheet.alphaValue = 0
+        sheet.ignoresMouseEvents = true
+        sheet.collectionBehavior = [.transient, .ignoresCycle]
+        super.beginSheet(sheet, completionHandler: completionHandler)
+    }
+
     // MARK: - Pictures
 
     /// Whether macOS draws windows now. It doesn't while the display sleeps.
