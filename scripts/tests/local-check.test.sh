@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for the local merge gate, in a throwaway repository with fake `gh`,
-# `just` and `xcodebuild` commands. Usage: scripts/tests/local-check.test.sh
+# Tests for `just local-check`, in a throwaway repository with fake `gh`, `just`,
+# `xcodebuild` and `shellcheck` commands. Usage: scripts/tests/local-check.test.sh
 set -euo pipefail
 
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -14,28 +14,23 @@ unset CHIDORI_REQUIRE_FFMPEG
 failures=0
 
 mkdir "$work/bin"
-# The fake API answers the pull request query from $WORK/pulls.json, through the
-# script's own jq filter, and records posted statuses. A CHANGED_PULLS file
-# replaces the answer once `just` has run.
+# The fake GitHub lists the open pull requests from $WORK/pulls.json, through the
+# script's own jq filter. It knows nothing else: the check must not change GitHub.
 cat > "$work/bin/gh" <<'GH'
 #!/usr/bin/env bash
-case "$*" in
-  "repo view"*) echo owner/repo ;;
-  *"/pulls"*) jq -r "$4" "$WORK/pulls.json" ;;
-  *"/statuses/"*) printf '%s\n' "$*" >> "$WORK/statuses" ;;
-esac
+if [[ "$1 $2" != "pr list" ]]; then echo "gh $*" >> "$WORK/unexpected"; exit 1; fi
+while [[ $1 != --jq ]]; do shift; done
+jq -r "$2" "$WORK/pulls.json"
 GH
 cat > "$work/bin/just" <<'JUST'
 #!/usr/bin/env bash
 echo "just $* ffmpeg=${CHIDORI_REQUIRE_FFMPEG:-}" >> "$WORK/calls"
-if [[ -e "$WORK/changed.json" ]]; then mv "$WORK/changed.json" "$WORK/pulls.json"; fi
-# scripts/slot.sh ends like this without a slot, or after the time limit.
-if [[ -e busy ]]; then exit 75; fi
-if [[ -e slow ]]; then exit 124; fi
 if [[ -e status ]]; then exit "$(cat status)"; fi
 [[ ! -e broken && ! -e "broken-$1" && ! -e untracked ]]
 JUST
-printf '#!/usr/bin/env bash\necho "Build version 27X1"\n' > "$work/bin/xcodebuild"
+# A file no-NAME breaks the tool.
+printf '#!/usr/bin/env bash\n[[ ! -e "$WORK/no-xcodebuild" ]] && echo "Build version 27X1"\n' > "$work/bin/xcodebuild"
+printf '#!/usr/bin/env bash\n[[ ! -e "$WORK/no-shellcheck" ]]\n' > "$work/bin/shellcheck"
 chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH"
 
@@ -49,7 +44,7 @@ git remote add origin "$work/origin.git"
 mkdir scripts
 cp "$scripts/changed-paths.sh" scripts/
 # main's red-first passes unless the commit holds not-red.
-printf 'echo "red-first" >> "$WORK/calls"\n[[ ! -e not-red ]]\n' > scripts/red-first.sh
+printf 'echo "red-first against $(git log -1 --format=%%s "$1")" >> "$WORK/calls"\n[[ ! -e not-red ]]\n' > scripts/red-first.sh
 git add scripts
 git commit --quiet -m base
 git push --quiet origin main
@@ -59,13 +54,12 @@ mkdir Sources
 echo change > Sources/Lower.swift
 git add Sources
 git commit --quiet -m lower
-git push --quiet origin lower
 
-# pulls BASE LABELS_JSON [STATE] [SHA] — prints the API answer for one pull request.
-pulls() {
-  printf '[{"state":"%s","head":{"sha":"%s"},"base":{"ref":"%s"},"labels":%s}]' \
-    "${3:-open}" "${4:-$(git rev-parse HEAD)}" "$1" "$2"
+# labeled NAME [SHA] — the open pull request of HEAD, or of SHA, has the label.
+labeled() {
+  printf '[{"headRefOid":"%s","labels":[{"name":"m3"},{"name":"%s"}]}]' "${2:-$(git rev-parse HEAD)}" "$1" > "$work/pulls.json"
 }
+echo '[]' > "$work/pulls.json"
 
 # commit BASE FILE[=CONTENT]... — commits the files on a new branch from BASE.
 commit() {
@@ -80,25 +74,23 @@ commit() {
   git commit --quiet -m change
 }
 
-# expect STATUS LAST_POSTED CALLS NAME — runs the gate on HEAD, then checks its
-# exit status, the last posted status, the calls, and that nothing is left over.
-# LAST_POSTED "" means no status was posted at all.
+# expect STATUS TEXT CALLS NAME — checks HEAD, then the exit status, a text of the
+# last line, the calls, that GitHub was only read, and that nothing is left over.
 expect() {
-  local want=$1 posted=$2 calls=$3 name=$4 got=0 output last made
-  : > "$work/statuses"
+  local want=$1 text=$2 calls=$3 name=$4 got=0 output made
   : > "$work/calls"
+  rm -f "$work/unexpected"
   touch untracked
   output=$(bash "$scripts/local-check.sh" 2>&1) || got=$?
   rm untracked
-  last=$(tail -n 1 "$work/statuses")
   made=$(paste -sd ';' "$work/calls")
-  if [[ $got == "$want" && $made == "$calls" && $last == *"$posted"* &&
-    (-n "$posted" || -z "$last") && $(git worktree list | wc -l) -eq 1 &&
+  if [[ $got == "$want" && $made == "$calls" && "$(tail -n 1 <<< "$output")" == *"$text"* &&
+    ! -e "$work/unexpected" && $(git worktree list | wc -l) -eq 1 &&
     -z "$(git for-each-ref refs/local-check)" ]]; then
     echo "ok: $name"
   else
-    printf 'FAILED: %s: exit %s, calls "%s", last status "%s", output:\n%s\n' \
-      "$name" "$got" "$made" "$last" "$output"
+    printf 'FAILED: %s: exit %s, calls "%s", unexpected "%s", output:\n%s\n' \
+      "$name" "$got" "$made" "$(cat "$work/unexpected" 2>/dev/null)" "$output"
     failures=$((failures + 1))
   fi
 }
@@ -106,69 +98,60 @@ expect() {
 check="just check ffmpeg=1"
 tests="just test-scripts ffmpeg="
 lint="just lint-scripts ffmpeg="
+red="red-first against base"
 
 commit main Sources/A.swift
-pulls main '[{"name":"ci"}]' > "$work/pulls.json"
-expect 0 "state=success -f context=Local check -f description=just check passed with Xcode 27X1" "$check" "passing code, scripts unchanged"
-
-pulls main '[]' closed > "$work/pulls.json"
-expect 1 "" "" "closed pull request"
-pulls main '[]' open 0000 > "$work/pulls.json"
-expect 1 "" "" "commit is not the head"
+expect 0 ": passed (just check passed with Xcode 27X1; red-first not run, because no open pull request with this commit has the behavior label)" \
+  "$check" "passing code, no pull request yet"
+labeled ci
+expect 0 "red-first not run" "$check" "another label"
+labeled behavior 0000
+expect 0 "red-first not run" "$check" "the label on a pull request with another commit"
+labeled behavior
+expect 0 ": passed (just check passed with Xcode 27X1; red-first passed)" "$check;$red" "behavior label"
 echo 'not json' > "$work/pulls.json"
-expect 1 "" "" "GitHub lookup fails"
-
-pulls main '[]' > "$work/pulls.json"
-pulls main '[{"name":"behavior"}]' > "$work/changed.json"
-expect 1 "state=failure" "$check" "label added during the run"
-
-pulls gone '[]' > "$work/pulls.json"
-expect 128 "state=pending" "" "a run that dies replaces the old status"
-
-pulls main '[{"name":"m3"},{"name":"behavior"}]' > "$work/pulls.json"
-expect 0 "red-first passed" "$check;red-first" "behavior label"
+expect 1 "GitHub doesn't answer" "" "GitHub lookup fails"
 
 commit main not-red 'scripts/red-first.sh=exit 0'
-pulls main '[{"name":"behavior"}]' > "$work/pulls.json"
-expect 1 "state=failure -f context=Local check -f description=red-first failed" "$check;$tests;$lint;red-first" "red-first comes from main"
+labeled behavior
+expect 1 ": failed (red-first failed)" "$check;$tests;$lint;$red" "red-first comes from main"
+echo '[]' > "$work/pulls.json"
 
 commit main broken
-pulls main '[{"name":"behavior"}]' > "$work/pulls.json"
-expect 1 "description=just check failed" "$check" "failing check"
-
-commit main busy
-pulls main '[]' > "$work/pulls.json"
-expect 75 "state=error -f context=Local check -f description=just check got no build slot; run it again" "$check" "no build slot isn't a failure"
-commit main slow
-pulls main '[]' > "$work/pulls.json"
-expect 124 "state=error -f context=Local check -f description=just check took too long; run it again" "$check" "the time limit isn't a failure"
+expect 1 ": failed (just check failed)" "$check" "failing check"
+commit main status=75
+expect 75 ": no result (just check got no build slot; run it again)" "$check" "no build slot isn't a failure"
+commit main status=124
+expect 124 ": no result (just check took too long; run it again)" "$check" "the time limit isn't a failure"
 # Ctrl-C, and slot.sh when it is stopped.
 for status in 130 143; do
   commit main "status=$status"
-  pulls main '[]' > "$work/pulls.json"
-  expect "$status" "state=error -f context=Local check -f description=just check was interrupted; run it again" "$check" "an interrupted check isn't a failure ($status)"
+  expect "$status" ": no result (just check was interrupted; run it again)" "$check" "an interrupted check isn't a failure ($status)"
 done
 # 134 and 141: a crash and a broken pipe, which come back every time.
 for status in 128 134 141; do
   commit main "status=$status"
-  pulls main '[]' > "$work/pulls.json"
-  expect 1 "state=failure -f context=Local check -f description=just check failed" "$check" "another status is a failure ($status)"
+  expect 1 ": failed (just check failed)" "$check" "another status is a failure ($status)"
 done
 
 commit main docs/a.md
-pulls main '[]' > "$work/pulls.json"
-expect 0 "docs only, no build" "" "docs only"
+touch "$work/no-xcodebuild"
+expect 0 "docs only, no build" "" "docs only, which needs no Xcode"
+commit main Sources/A.swift
+expect 69 ": no result (xcodebuild doesn't work on this Mac)" "" "a broken Xcode isn't a failure"
+rm "$work/no-xcodebuild"
+commit main scripts/new.sh
+touch "$work/no-shellcheck"
+expect 69 ": no result (shellcheck doesn't work on this Mac)" "$check" "a missing ShellCheck isn't a failure"
+rm "$work/no-shellcheck"
 
 commit main 'scripts/changed-paths.sh=echo true'
-pulls main '[]' > "$work/pulls.json"
 expect 0 "just check passed" "$check;$tests;$lint" "the classifier comes from main"
 
 commit lower docs/a.md
-pulls lower '[]' > "$work/pulls.json"
 expect 0 "just check passed" "$check" "docs stacked on unmerged code"
 
 commit main scripts/new.sh
-pulls main '[]' > "$work/pulls.json"
 expect 0 "just check passed with Xcode 27X1; scripts tested and linted" "$check;$tests;$lint" "a changed script"
 # Paths count from the top of the repository, wherever the check is started.
 mkdir -p docs
@@ -176,36 +159,29 @@ cd docs
 expect 0 "scripts tested and linted" "$check;$tests;$lint" "a changed script, started in another folder"
 cd ..
 commit main Justfile
-pulls main '[]' > "$work/pulls.json"
 expect 0 "scripts tested and linted" "$check;$tests;$lint" "a changed Justfile"
 # The release scripts read these two, and the script tests use the real ones.
 for file in Sources/ChidoriApp/App/AppBuild.swift Assets/AppIcon/Chidori.icns .shellcheckrc; do
   commit main "$file"
-  pulls main '[]' > "$work/pulls.json"
   expect 0 "scripts tested and linted" "$check;$tests;$lint" "a changed $file"
 done
 commit main scripts/new.sh broken-test-scripts
-pulls main '[]' > "$work/pulls.json"
-expect 1 "state=failure -f context=Local check -f description=just test-scripts failed" "$check;$tests" "failing script tests"
+expect 1 ": failed (just test-scripts failed)" "$check;$tests" "failing script tests"
 commit main scripts/new.sh broken-lint-scripts
-pulls main '[]' > "$work/pulls.json"
-expect 1 "state=failure -f context=Local check -f description=just lint-scripts failed" "$check;$tests;$lint" "a script that ShellCheck rejects"
+expect 1 ": failed (just lint-scripts failed)" "$check;$tests;$lint" "a script that ShellCheck rejects"
 commit main scripts/README.md
-pulls main '[]' > "$work/pulls.json"
 expect 0 "docs only, no build; scripts tested and linted" "$tests;$lint" "docs beside the scripts"
 
 # Without a common commit, git can't say what changed.
 git checkout --quiet --orphan unrelated
 git commit --quiet -m unrelated
-pulls main '[]' > "$work/pulls.json"
 expect 0 "scripts tested and linted" "$check;$tests;$lint" "git can't tell whether scripts changed"
 
 # main's own changes since the branch started aren't the pull request's.
 commit main scripts/later.sh
 git push --quiet origin topic:main
 commit main Sources/A.swift
-pulls main '[]' > "$work/pulls.json"
-expect 0 "Xcode 27X1" "$check" "only main changed the scripts"
+expect 0 "Xcode 27X1; red-first" "$check" "only main changed the scripts"
 
 if ((failures > 0)); then
   echo "$failures local-check test(s) failed" >&2
