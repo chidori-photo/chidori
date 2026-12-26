@@ -25,6 +25,30 @@ private final class UnreadableCollections: SmartCollectionCatalog, @unchecked Se
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { throw CatalogError.storageFailure }
 }
 
+/// The first read of the collections finds none, and is held up until the test opens the gate.
+private final class SlowFirstRead: SmartCollectionCatalog, @unchecked Sendable {
+    let gate = ReadGate()
+    private let base: any SmartCollectionCatalog
+    private let lock = NSLock()
+    private var isFirst = true
+
+    init(_ base: any SmartCollectionCatalog) { self.base = base }
+
+    func collectionTree() throws -> CollectionTree {
+        let tree = try base.collectionTree()
+        let waits = lock.withLock {
+            defer { isFirst = false }
+            return isFirst
+        }
+        if waits { gate.pass() }
+        return tree
+    }
+
+    func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
+    func smartCollection(id: Int64) throws -> SmartCollection { try base.smartCollection(id: id) }
+    func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
+}
+
 @MainActor
 private extension AppModel {
     var catalog: any CatalogWriter & SmartCollectionCatalog {
@@ -181,6 +205,35 @@ private func choose(_ title: String, in items: some View) {
     #expect(sheet.press(.escape))
     #expect(model.collections.filterToSave == nil)
     #expect(try model.savedNames.count == 2)
+}
+
+/// The window can't warn if it doesn't know the other one yet.
+@MainActor
+@Test func aNameThatIsTakenMeanwhileSaysWhy() async throws {
+    let model = PreviewFixtures.makeModel()
+    await model.readCollections()
+    try model.create("Italy")
+    await model.filter(labels: [.red])
+    try await model.saveFilter(as: "Italy")
+    #expect(model.collections.error?.userMessage
+        == "The filter wasn't saved. There is already a smart collection named “Italy”.")
+    #expect(try model.savedNames == ["Italy"])
+}
+
+@MainActor
+@Test func anOlderListNeverReplacesANewerOne() async throws {
+    let model = PreviewFixtures.makeModel()
+    let catalog = SlowFirstRead(try model.catalog)
+    defer { catalog.gate.release() }
+    model.environment?.smartCollections = SmartCollections(catalog: catalog, writer: try model.catalog)
+    let older = Task { await model.readCollections() }
+    await waitUntil { catalog.gate.didEnter }
+    try model.create("Italy")
+    await model.readCollections()
+    try #require(model.rows == ["Italy"])
+    catalog.gate.release()
+    await older.value
+    #expect(model.rows == ["Italy"])
 }
 
 @MainActor
