@@ -161,7 +161,7 @@ public struct IndexScope: Hashable, Sendable {
         var byID: [Int64: Folder] = [:]
         byID.reserveCapacity(folders.count)
         for folder in folders {
-            guard folder.id > 0, byID[folder.id] == nil else {
+            guard byID[folder.id] == nil else {
                 throw CatalogError.invalidStoredData
             }
             byID[folder.id] = folder
@@ -176,7 +176,7 @@ public struct IndexScope: Hashable, Sendable {
             guard let parentID = folder.parentID else {
                 continue
             }
-            guard parentID > 0, parentID != folder.id, byID[parentID] != nil else {
+            guard byID[parentID] != nil else {
                 throw CatalogError.invalidStoredData
             }
             children[parentID, default: []].append(folder.id)

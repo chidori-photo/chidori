@@ -32,7 +32,7 @@ public struct Folder: Hashable, Sendable {
 
     /// Throws `CatalogError.invalidFolder` for facts that contradict each other. The `CHECK`s on
     /// the catalog's table refuse the same ones, except an `indexed` folder that was never
-    /// checked.
+    /// checked, IDs below 1 and a folder inside itself.
     ///
     /// Only a folder that isn't `indexing` or `indexed` can have a failure or be missing. The
     /// root folder has ID 1, is in no other one and is never missing.
@@ -51,7 +51,8 @@ public struct Folder: Hashable, Sendable {
         subfoldersKnown: Bool = false
     ) throws {
         let canHaveAProblem = indexState == .notIndexed || indexState == .stale
-        guard (parentID == nil) == (id == 1),
+        guard id > 0, volumeID > 0, parentID.map({ $0 > 0 && $0 != id }) ?? true,
+              (parentID == nil) == (id == 1),
               canHaveAProblem || (failure == nil && !isMissing),
               indexState != .indexed || lastCheckedAt != nil,
               !isMissing || parentID != nil,

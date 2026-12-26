@@ -190,15 +190,7 @@ private func folder(
     }
 }
 
-@Test func scopeRejectsSelfParentAndNonRootRootID() throws {
-    let selfParent = [
-        try folder(id: 1, parentID: nil, path: "Library"),
-        try folder(id: 2, parentID: 2, path: "Library/A"),
-    ]
-    #expect(throws: CatalogError.invalidStoredData) {
-        _ = try IndexScope.everything.plan(rootID: 1, folders: selfParent)
-    }
-
+@Test func scopeRejectsNonRootRootID() throws {
     let nonRoot = [
         try folder(id: 1, parentID: nil, path: "Library"),
         try folder(id: 2, parentID: 1, path: "Library/A"),

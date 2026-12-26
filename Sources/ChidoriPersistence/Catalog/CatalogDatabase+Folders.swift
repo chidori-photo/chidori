@@ -311,12 +311,9 @@ extension CatalogDatabase {
         }
         // Stored columns must already be canonical and self-consistent; never
         // silently repair malformed data read from the catalog.
-        guard id > 0,
-              volumeID > 0,
-              path.displayPath == displayPath,
+        guard path.displayPath == displayPath,
               path.canonicalKey == canonicalKey,
               displayName == path.lastComponent,
-              parentID.map({ $0 > 0 && $0 != id }) ?? true,
               var indexState = IndexState(rawValue: stateRaw) else {
             throw CatalogError.invalidStoredData
         }
