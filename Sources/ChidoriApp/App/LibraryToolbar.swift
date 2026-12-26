@@ -156,8 +156,8 @@ struct LibraryDetails: View {
                 if let volume = snapshot.volumeStatus {
                     Text(LibrarySummaryText.volumeText(volume.availability))
                 }
-                if model.libraryStatus?.controls.contains(.stopRescan) == true {
-                    LibraryStatusButton(model: model, control: .stopRescan)
+                if let stop = model.folderCheck?.stop, model.libraryStatus?.controls.contains(stop) == true {
+                    LibraryStatusButton(model: model, control: stop)
                 }
             }
             if let contents = model.shownContents {

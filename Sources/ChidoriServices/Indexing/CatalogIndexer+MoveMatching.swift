@@ -194,7 +194,7 @@ extension CatalogIndexer {
     /// It could be the same photo as others of its size, so they wait for it.
     private func waitsForFingerprint(_ item: MediaItem, _ rescan: ScheduledRescan) -> Bool {
         item.isProvisional && !item.isMissing && item.contentFingerprint == nil
-            && !rescan.failedPaths.contains(item.path.canonicalKey)
+            && !rescan.hasFailed(item)
     }
 
     /// Lets waiting calls run, such as opening a folder, and ends this run if one
@@ -327,6 +327,31 @@ extension CatalogIndexer {
             )
         }
         return sizes
+    }
+
+    /// Reads the twins that a check of all folders had to leave out at its limit, where their
+    /// folders weren't listed anymore. Returns false once it has to end. What turns out
+    /// to be in their places is matched at the end of the rescan.
+    func readLeftOutTwins(
+        connection: RunConnection, run: RunToken, rescan: inout ScheduledRescan
+    ) async throws -> Bool {
+        for id in rescan.twins?.toRead.sorted() ?? [] {
+            try await giveWay(run)
+            guard hasTimeToRead(rescan) else { return false }
+            // `probePresentItem` counts the read.
+            guard rescan.hashAttempts < rescan.hashingLimit else { return rescan.takeHashAttempt() }
+            if let item = try store.mediaItems(ids: [id]).first, !item.isMissing {
+                var sizes = MatchingSizes()
+                if case .changed = try await probePresentItem(
+                    item, readsFingerprint: true, connection: connection, run: run,
+                    rescan: &rescan, sizes: &sizes
+                ) {
+                    rescan.changes.itemFolderIDs.insert(item.folderID)
+                }
+            }
+            rescan.recordRead(ofTwin: id)
+        }
+        return true
     }
 
     /// Reads the present twins of missing items. Returns the fingerprints of the photos that

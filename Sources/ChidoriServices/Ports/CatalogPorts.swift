@@ -67,14 +67,17 @@ public protocol CatalogStore: Sendable {
     func automaticIndexScope() throws -> IndexScope?
     /// Returns the catalog's single active (queued, running or interrupted) job.
     func activeIndexJob() throws -> IndexJob?
-    /// Returns when the last scheduled rescan finished or reached its hashing
-    /// limit, or nil if none has completed yet (#111, #112).
+    /// Returns when the last scheduled rescan finished, or nil if none has yet
+    /// (#111, #112).
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64?
-    /// Returns the IDs of the folders last checked after `start`, and not after
-    /// `end`, that have a new item without a fingerprint and can be rescanned. If a
-    /// scheduled rescan ended at `start`, only an index job can have added it to
-    /// such a folder.
-    func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64>
+    /// Returns the IDs of the items directly in these folders that aren't missing and have no
+    /// fingerprint.
+    func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
+    /// The same for the items of the whole library that have one of these sizes.
+    func itemIDsWithoutFingerprint(fileSizes: [Int64]) throws -> [Int64]
+    /// Returns the file sizes of the missing items directly in these folders that a new item can
+    /// be matched with. They have a fingerprint, and were compared before or are annotated.
+    func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64>
     /// Returns up to `limit` media items of a file size across the whole library, in
     /// ID order, starting after the ID `afterID`. For move matching (#109, #128).
     func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem]
@@ -176,17 +179,27 @@ public extension CatalogStore {
         nil
     }
 
-    func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
-        let checked = Set(try folders().filter { folder in
-            !folder.isMissing && folder.failure == nil
-                && (folder.indexState == .indexed || folder.indexState == .stale)
-                && folder.lastCheckedAt.map { $0 > start && $0 <= end } ?? false
-        }.map(\.id))
-        return try checked.filter { folderID in
-            try mediaItems(inFolder: folderID).contains {
-                $0.isProvisional && !$0.isMissing && $0.contentFingerprint == nil
-            }
-        }
+    /// Default for lightweight fakes and test stores, like the next two. The real
+    /// catalog has indexes for them.
+    func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
+        try folderIDs
+            .flatMap { try mediaItems(inFolder: $0) }
+            .filter { !$0.isMissing && $0.contentFingerprint == nil }
+            .map(\.id)
+    }
+
+    func itemIDsWithoutFingerprint(fileSizes: [Int64]) throws -> [Int64] {
+        try folders()
+            .flatMap { try mediaItems(inFolder: $0.id) }
+            .filter { !$0.isMissing && $0.contentFingerprint == nil && fileSizes.contains($0.fileSize) }
+            .map(\.id)
+    }
+
+    func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {
+        Set(try folderIDs
+            .flatMap { try mediaItems(inFolder: $0) }
+            .filter { $0.isMissing && $0.contentFingerprint != nil && (!$0.isProvisional || $0.isAnnotated) }
+            .map(\.fileSize))
     }
 
     /// Returns the folders that the active index job will index when it starts or is
@@ -200,13 +213,6 @@ public extension CatalogStore {
             return []
         }
         return try job.folderIDsToResume(in: folders())
-    }
-
-    /// Returns the folders with photos that were indexed after the last scheduled
-    /// rescan and have no fingerprint yet, except those left to an index job.
-    func foldersWithNewPhotos(since lastRescanAt: Int64, upTo now: Int64) throws -> Set<Int64> {
-        let found = try folderIDsWithUnhashedItems(checkedAfter: lastRescanAt, upTo: now)
-        return found.isEmpty ? [] : found.subtracting(try foldersWaitingForActiveJob())
     }
 
     /// Default for lightweight fakes and test stores, like the next five. The real

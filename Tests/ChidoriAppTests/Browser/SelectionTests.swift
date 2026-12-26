@@ -317,6 +317,42 @@ extension WindowTests {
         #expect(runs == 2)
     }
 
+    /// macOS still has the key that chose the item as the current event, which looks like the key
+    /// of an item. It can belong to the window or to none.
+    @Test(arguments: [("\r", 36), ("\u{3}", 76), (" ", 49)] as [(String, UInt16)], [true, false])
+    func anItemChosenWithAKeyInTheOpenMenuRuns(key: (characters: String, code: UInt16), belongsToWindow: Bool) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.model.selectItem(10_005)
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+        app.window.contentView?.addSubview(field)
+        try #require(app.window.makeFirstResponder(field))
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: belongsToWindow ? app.window.windowNumber : 0, context: nil, characters: key.characters,
+            charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code))
+        func choose(_ title: String, in menu: NSMenu) throws {
+            menu.update()
+            let index = menu.indexOfItem(withTitle: title)
+            try #require(index >= 0 && menu.items[index].isEnabled, "\(title)")
+            NSApplication.shared.setValue(event, forKey: "currentEvent")
+            defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
+            menu.performActionForItem(at: index)
+        }
+
+        try choose("First Photo", in: NSHostingMenu(rootView: GridMenuItems(model: app.model)))
+        #expect(app.selected == [0])
+        try choose("Select None", in: NSHostingMenu(rootView: SelectionMenuItems(model: app.model)))
+        #expect(app.selected.isEmpty)
+        try #require(app.model.showsFilmstrip)
+        try choose("Hide Filmstrip", in: NSHostingMenu(rootView: GridMenuItems(model: app.model)))
+        #expect(!app.model.showsFilmstrip)
+        try #require(!app.model.filtering.showsBar)
+        try choose("Show Filter Bar", in: NSHostingMenu(rootView: GridMenuItems(model: app.model)))
+        #expect(app.model.filtering.showsBar)
+        #expect(field.currentEditor()?.string == "", "the key is for the menu, not for the text")
+    }
+
     @Test func selectingAllDoesNotLoadOrScroll() async throws {
         let app = try await openApp(photos: 10_000)
         defer { app.close() }

@@ -5,6 +5,7 @@
 // for running it.
 import Foundation
 import Observation
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -174,12 +175,14 @@ private struct DueLibrary {
     let fileSystem = FakeFileSystem([:])
     let mountResolver = MutableMountResolver("/Volumes/Test")
 
-    /// Adds the library with one indexed photo, `Library/A/a.jpg`.
+    /// Adds the library with one indexed photo, `Library/A/a.jpg`, which has changed since. So
+    /// the first check reads it.
     init() async throws {
         directory = try makeTemporaryDirectory()
         let environment = try open()
         try addLibraryRoot(to: environment)
         try await index("A", ["a.jpg"], in: environment)
+        setFiles(["a.jpg"], in: "A")
     }
 
     func open() throws -> AppEnvironment {
@@ -197,15 +200,15 @@ private struct DueLibrary {
         await DueSession(environment: try open())
     }
 
-    func setFiles(_ names: [String], in folder: String) {
+    func setFiles(_ names: [String], in folder: String, modified: Int64 = 2_000) {
         fileSystem.setListing(
-            names.map { FileEntry(name: $0, kind: .regularFile, fileSize: 100, modifiedAt: 1_000) },
+            names.map { FileEntry(name: $0, kind: .regularFile, fileSize: 100, modifiedAt: modified) },
             at: "/Volumes/Test/Library/" + folder
         )
     }
 
     func index(_ folder: String, _ names: [String], in environment: AppEnvironment) async throws {
-        setFiles(names, in: folder)
+        setFiles(names, in: folder, modified: 1_000)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         _ = try environment.chooseIndexSubtrees.execute([
             FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/" + folder)),
@@ -271,7 +274,13 @@ func theMessageThatFFprobeIsMissingGoesOnceALaterCheckWorks() async throws {
     defer { library.remove() }
     library.setFiles(["a.jpg", "a.mov"], in: "A")
     let session = try await library.launch()
+    try await library.index("New", ["new.jpg"], in: session.environment)
     await session.look()
+    #expect(session.model.rescanError == .decoderUnavailable)
+    // Minutes later, only photos are read.
+    _ = library.hasher.takeNames()
+    await session.look()
+    #expect(library.hasher.takeNames() == ["new.jpg"])
     #expect(session.model.rescanError == .decoderUnavailable)
 
     library.setFiles(["a.jpg"], in: "A")
@@ -292,6 +301,8 @@ func theWindowShowsWhatACheckThatFailedChanged() async throws {
     try await library.index("B", ["b.jpg"], in: session.environment)
     await model.selectFolder(try library.folder("A", in: session.environment).id)
     #expect(model.folderContents?.folder.indexState == .indexed)
+    // A changed photo, so that the check reads it and loses the volume.
+    library.setFiles(["b.jpg"], in: "B", modified: 3_000)
     library.fileSystem.setFailure(.permissionDenied, at: "/Volumes/Test/Library/A")
     library.hasher.setFails(true)
     #expect(await !model.rescanIndexedFolders())
@@ -324,6 +335,81 @@ func theWindowShowsNewVideosWithoutFFprobe(byOpeningTheFolder: Bool) async throw
     await session.quit()
 }
 
+/// It looks at no folder, so it doesn't say that it does.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func theWindowSaysWhenACheckOnlyReadsPhotos() async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    try await library.finishCheck()
+    library.clock.advance(by: 1)
+    try await library.index("New", ["new.jpg"], in: try library.open())
+    library.fileSystem.resetCalls()
+
+    let session = try await library.launch()
+    try await session.lookAndHold(library.hasher)
+    let model = session.model
+    #expect(model.librarySubtitle == "Reading photos to recognize moves")
+    #expect(model.libraryStatus?.text.hasSuffix(", reading photos to recognize moves") == true)
+    #expect(model.canPerform(.stopReading) && !model.canPerform(.stopRescan))
+    let stop = model.libraryMenu.joined().filter { $0.shortcut == KeyboardShortcut(".", modifiers: .command) }
+    #expect(stop.map(\.title) == ["Stop Reading Photos"])
+    library.hasher.release()
+    await waitUntil { !model.isCheckingFolders }
+    #expect(!library.wasChecked())
+    await session.quit()
+}
+
+/// Reading takes days after a first index.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func iCanCheckForChangesWhilePhotosAreOnlyRead() async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    try await library.finishCheck()
+    library.clock.advance(by: 1)
+    try await library.index("New", ["new.jpg"], in: try library.open())
+    library.fileSystem.resetCalls()
+    let session = try await library.launch()
+    try await session.lookAndHold(library.hasher)
+    let model = session.model
+    // The check has to read this one, so it is held as well.
+    library.setFiles(["a.jpg"], in: "A", modified: 3_000)
+    try #require(model.canPerform(.start(.checkForChanges)))
+    model.perform(.start(.checkForChanges))
+    await waitUntil { model.folderCheck == .user }
+    #expect(!model.canPerform(.start(.checkForChanges)))
+    library.hasher.release()
+    await waitUntil { !model.isCheckingFolders }
+    #expect(library.wasChecked())
+    #expect(model.rescanError == nil && model.indexingError == nil)
+    await session.quit()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func stoppingTheReadingDoesNotPutOffTheDailyCheck() async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    try await library.finishCheck()
+    library.clock.advance(by: 1)
+    try await library.index("New", ["new.jpg"], in: try library.open())
+    library.fileSystem.resetCalls()
+    let session = try await library.launch()
+    try await session.lookAndHold(library.hasher)
+    try #require(session.model.canPerform(.stopReading))
+    session.model.perform(.stopReading)
+    await waitUntil { !session.model.isCheckingFolders }
+    library.hasher.release()
+    _ = library.hasher.takeNames()
+    await session.look()
+    #expect(library.hasher.takeNames().isEmpty && !library.wasChecked())
+    library.clock.advance(by: day)
+    await session.look()
+    #expect(library.wasChecked())
+    await session.quit()
+}
+
 @MainActor
 @Test(.timeLimit(.minutes(5)))
 func lookingWhetherACheckIsDueNeverBlocksTheWindow() async throws {
@@ -335,7 +421,7 @@ func lookingWhetherACheckIsDueNeverBlocksTheWindow() async throws {
     environment.catalogStore = probe
     let session = await DueSession(environment: environment)
     await session.look()
-    #expect(probe.dueReadsOnMainThread == [false, false])
+    #expect(probe.dueReadsOnMainThread == [false])
     await session.quit()
 }
 
@@ -438,7 +524,7 @@ func aCheckThatLosesTheNASStartsNoIndexJobAfterIDismissedTheMessage() async thro
         path: try RelativePath("Library/A/Sub"), foundBy: .other
     )
     library.fileSystem.setListing([
-        FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 2_000),
         FileEntry(name: "Sub", kind: .directory),
     ], at: "/Volumes/Test/Library/A")
     await session.look()
@@ -485,7 +571,7 @@ func aDueCheckThatIStopIndexesNoNewFolder() async throws {
     let session = try await library.launch()
     let model = session.model
     library.fileSystem.setListing([
-        FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 2_000),
         FileEntry(name: "Sub", kind: .directory),
     ], at: "/Volumes/Test/Library/A")
     try await session.lookAndHold(library.hasher)

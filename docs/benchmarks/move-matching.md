@@ -31,3 +31,20 @@ Measured on 2026-12-25 on the same Mac, by the same command. Each scheduled resc
 - **A step looks for the twins of 2,000 photos.** With 200, the larger library took 20.5 s, and the longest step 64 ms. Each step goes once through all photos of the sizes in it, and nearly every step has a photo of the size that 500,000 share.
 - **Matching still meets its goals:** its longest step was 49 ms, and an opened folder was checked after 3.6 ms at most.
 - **Not measured:** reading the photos again, which depends on the NAS.
+
+## Finding photos without a fingerprint
+
+Measured on 2026-12-26 on the same Mac, by the same command. Between checks, chidori reads the photos that have no fingerprint yet ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#two-kinds-of-checks), [#633](https://github.com/chidori-photo/chidori/issues/633)). First come those with the size of a missing photo, or of a new one that waits to be compared. The catalog has one connection, so the longest step is also how long somebody waits who wants to write. The goal is 100 ms, as above.
+
+| | 350,000 photos | 3,500,000 photos |
+|---|---:|---:|
+| Nearly all without one: finding those that come first | 0.1 s | 0.5 s |
+| Longest step | 12 ms | 63 ms |
+| Finding all others | 0.1 s | 1.2 s |
+| Longest step | 1.2 ms | 16 ms |
+| All with one: finding out that nothing is left | 0.1 s | 1.1 s |
+| Longest step | 1.2 ms | 16 ms |
+
+- **The longest step** goes through the 500,000 photos that share one size.
+- **Matching, opening a folder and the search for twins** took as long as before.
+- **Not measured:** reading the photos, which depends on the NAS.

@@ -532,43 +532,44 @@ func settingsOpenedBeforeTheCatalogFillInOnceItIsReady() async throws {
 
 private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
 
-/// In the message and in the settings, because each has buttons of its own. The settings have
-/// them always.
-@MainActor
-@Test func aDamagedCatalogOffersRestoringInsteadOfAnotherBackup() async throws {
-    let app = try BackupApp()
-    defer { app.remove() }
-    let model = app.model
-    await model.start()
-    // It would find that this catalog is fine.
-    await model.catalogCheck?.value
-    let window = OffscreenWindow(VStack {
-        CatalogBackupNoticeButtons(model: model)
-        CatalogBackupSettingsView(model: model)
-    })
-    defer { window.close() }
-    await model.refreshCatalogBackupStatus()
-    await waitUntil { window.spokenNames(.button).contains("Back Up Now") }
-    #expect(window.spokenNames(.button).filter(restoreButtons.contains) == restoreButtons, "only in Settings")
+extension WindowTests {
+    /// In the message and in the settings, because each has buttons of its own. The settings have
+    /// them always.
+    @Test func aDamagedCatalogOffersRestoringInsteadOfAnotherBackup() async throws {
+        let app = try BackupApp()
+        defer { app.remove() }
+        let model = app.model
+        await model.start()
+        // It would find that this catalog is fine.
+        await model.catalogCheck?.value
+        let window = OffscreenWindow(VStack {
+            CatalogBackupNoticeButtons(model: model)
+            CatalogBackupSettingsView(model: model)
+        })
+        defer { window.close() }
+        await model.refreshCatalogBackupStatus()
+        await waitUntil { window.spokenNames(.button).contains("Back Up Now") }
+        #expect(window.spokenNames(.button).filter(restoreButtons.contains) == restoreButtons, "only in Settings")
 
-    var status = try #require(model.catalogBackupStatus)
-    for (failure, iCloudFailure) in [
-        (CatalogBackupError.catalogDamaged, nil), (nil, .catalog(.catalogDamaged)),
-        (.catalogDamaged, .catalog(.catalogDamaged)),
-        (.notConnected, nil),
-    ] as [(CatalogBackupError?, ICloudCopyError?)] {
-        status.isCatalogDamaged = true
-        status.failure = failure
-        status.iCloud = ICloudCopyStatus(isOn: iCloudFailure != nil, failure: iCloudFailure)
-        model.catalogBackupStatus = status
-        await waitUntil { !window.spokenNames(.button).contains("Back Up Now") }
-        let names = window.spokenNames(.button)
-        try #require(names.contains(restoreButtons[0]))
-        for name in restoreButtons {
-            #expect(names.filter { $0 == name }.count == 2, "\(name) in the message and in Settings")
+        var status = try #require(model.catalogBackupStatus)
+        for (failure, iCloudFailure) in [
+            (CatalogBackupError.catalogDamaged, nil), (nil, .catalog(.catalogDamaged)),
+            (.catalogDamaged, .catalog(.catalogDamaged)),
+            (.notConnected, nil),
+        ] as [(CatalogBackupError?, ICloudCopyError?)] {
+            status.isCatalogDamaged = true
+            status.failure = failure
+            status.iCloud = ICloudCopyStatus(isOn: iCloudFailure != nil, failure: iCloudFailure)
+            model.catalogBackupStatus = status
+            await waitUntil { !window.spokenNames(.button).contains("Back Up Now") }
+            let names = window.spokenNames(.button)
+            try #require(names.contains(restoreButtons[0]))
+            for name in restoreButtons {
+                #expect(names.filter { $0 == name }.count == 2, "\(name) in the message and in Settings")
+            }
+            #expect(!names.contains("Back Up Now"))
+            #expect(window.spokenNames(.staticText).filter { $0.contains("damaged") }.count == 1)
         }
-        #expect(!names.contains("Back Up Now"))
-        #expect(window.spokenNames(.staticText).filter { $0.contains("damaged") }.count == 1)
     }
 }
 
@@ -611,37 +612,38 @@ private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
     #expect(model.backupsNotShown == nil)
 }
 
-/// The status says what is wrong. This says why Finder shows nothing, until there is something.
-@MainActor
-@Test(.timeLimit(.minutes(5)))
-func theSettingsSayWhyFinderShowsNoBackupUntilThereIsOne() async throws {
-    let app = try BackupApp()
-    defer { app.remove() }
-    let model = app.model
-    await model.start()
-    // It would find that this catalog is fine.
-    await model.catalogCheck?.value
-    await model.refreshCatalogBackupStatus()
-    var shown: [String] = []
-    model.showFileInFinder = { shown.append($0) }
-    let window = OffscreenWindow(BackupSettings(model: model))
-    defer { window.close() }
+extension WindowTests {
+    /// The status says what is wrong. This says why Finder shows nothing, until there is something.
+    @Test(.timeLimit(.minutes(5)))
+    func theSettingsSayWhyFinderShowsNoBackupUntilThereIsOne() async throws {
+        let app = try BackupApp()
+        defer { app.remove() }
+        let model = app.model
+        await model.start()
+        // It would find that this catalog is fine.
+        await model.catalogCheck?.value
+        await model.refreshCatalogBackupStatus()
+        var shown: [String] = []
+        model.showFileInFinder = { shown.append($0) }
+        let window = OffscreenWindow(BackupSettings(model: model))
+        defer { window.close() }
 
-    try #require(window.pressButton("Show Backups in Finder"))
-    let reason = "Problem: No backup was found."
-    await waitUntil { window.spokenNames(.staticText).contains(reason) }
-    #expect(window.spokenNames(.staticText).contains(reason))
-    app.files.setFailure(.nasFull)
-    #expect(await !model.backUpCatalog())
-    #expect(model.backupsNotShown == "No backup was found.", "there still is none")
+        try #require(window.pressButton("Show Backups in Finder"))
+        let reason = "Problem: No backup was found."
+        await waitUntil { window.spokenNames(.staticText).contains(reason) }
+        #expect(window.spokenNames(.staticText).contains(reason))
+        app.files.setFailure(.nasFull)
+        #expect(await !model.backUpCatalog())
+        #expect(model.backupsNotShown == "No backup was found.", "there still is none")
 
-    app.files.setFailure(nil)
-    #expect(await model.backUpCatalog())
-    await waitUntil { !window.spokenNames(.staticText).contains(reason) }
-    #expect(!window.spokenNames(.staticText).contains(reason))
-    try #require(window.pressButton("Show Backups in Finder"))
-    await waitUntil { !shown.isEmpty }
-    #expect(shown.count == 1)
+        app.files.setFailure(nil)
+        #expect(await model.backUpCatalog())
+        await waitUntil { !window.spokenNames(.staticText).contains(reason) }
+        #expect(!window.spokenNames(.staticText).contains(reason))
+        try #require(window.pressButton("Show Backups in Finder"))
+        await waitUntil { !shown.isEmpty }
+        #expect(shown.count == 1)
+    }
 }
 
 @Test func aDamagedCatalogIsReportedOnceWithTheNewestBackup() throws {

@@ -12,6 +12,9 @@ import Synchronization
 /// `during`. A check that is running then makes way: its rescan ends early, and what
 /// is left of it goes on once the work is done.
 ///
+/// Reading the photos that a check left takes hours, and nobody has asked for it. So it is a check
+/// too, but every other one and all other work goes first.
+///
 /// An actor runs one piece of code at a time, but only between `await`s. Whatever
 /// must not come in between, such as looking for other work and starting a rescan,
 /// has none inside.
@@ -27,7 +30,8 @@ public actor ChangeChecks {
         case openedFolder
         /// Index work that the user asked for.
         case usersIndexJob
-        /// An index job that starts by itself. It isn't worth interrupting a check.
+        /// An index job that starts by itself. It isn't worth interrupting a check, unless that
+        /// only reads photos.
         case automaticIndexJob
         /// The user chooses folders to index. A check that is running goes on, because
         /// they may cancel.
@@ -43,7 +47,8 @@ public actor ChangeChecks {
 
     /// How a check ended.
     public enum End: Sendable {
-        /// It checked all of its folders, or reached the hashing limit.
+        /// It looked at all of its folders, or read the photos that were left. Some can still
+        /// have no fingerprint because of the hashing limit.
         case gotThrough
         /// The user stopped it, or its caller was canceled, for example by quitting.
         case stopped
@@ -57,8 +62,9 @@ public actor ChangeChecks {
     /// What a check tells while it runs. The check waits until each one was handled, and
     /// so may work that it makes way for. So handling one must not wait for such work.
     public enum Event: Sendable {
-        /// Comes before all others.
-        case started(isAutomatic: Bool)
+        /// Comes before all others. A check that doesn't look for changes only reads photos
+        /// that have no fingerprint yet (`ScheduledRescan`).
+        case started(isAutomatic: Bool, looksForChanges: Bool)
         /// `status` may have changed. That can also come with any other event.
         case statusChanged
         /// Something to show. It can come several times. After a failure, what wasn't
@@ -83,12 +89,15 @@ public actor ChangeChecks {
     private let pauseBeforeContinuing: @Sendable () async throws -> Void
     private let report: @Sendable (Event) async -> Void
 
-    /// How the last check of all folders ended. One for new photos counts only if it
-    /// was given up.
+    /// How the last check of all folders ended.
     private var lastEnd = RescanSchedule.LastEnd.finished
-    /// The last check that got through or lost the volume, if it left something to do.
-    /// The next one goes on from there, unless everything is tried again anyway.
-    private var unfinished: ScheduledRescan?
+    /// Whether the user stopped reading photos, or it failed, since the last check of all folders.
+    private var isReadingGivenUp = false
+    /// The last check that got through or lost the volume. The next one goes on from there,
+    /// unless a new check of all folders begins, which tries everything again.
+    private var last: ScheduledRescan?
+    /// Whether `last` only reads photos and lost the volume. It may just have matching left to do.
+    private var isReadingCutShort = false
 
     /// The whole check, from its start until it has ended for good. Canceling it ends it.
     ///
@@ -96,6 +105,10 @@ public actor ChangeChecks {
     private var check: Task<End, Never>? {
         didSet { updateStatus() }
     }
+    /// Whether `check` looks at no folder, and only reads photos.
+    private var isOnlyReading = false
+    /// Whether a check of the user's waits until `check` has made room for it.
+    private var isUsersCheckComing = false
     /// The rescan that is running for it now. Canceling only this one makes way.
     private var part: Task<(ScheduledRescan, (any Error)?), Never>? {
         didSet { updateStatus() }
@@ -144,8 +157,16 @@ public actor ChangeChecks {
     // MARK: - Running a check
 
     /// Check for Changes: a check of all folders that the user asked for.
+    ///
+    /// Ends a check that only reads photos. What that leaves is due again after this one.
     public func runForUser() async -> End? {
-        await run(ScheduledRescan(hashingLimit: hashingLimit), isAutomatic: false)
+        if let check, isOnlyReading {
+            isUsersCheckComing = true
+            check.cancel()
+            _ = await check.value
+            isUsersCheckComing = false
+        }
+        return await run(ScheduledRescan(hashingLimit: hashingLimit), isAutomatic: false)
     }
 
     /// Runs one check to its end, however often it has to make way. Canceling the
@@ -154,11 +175,12 @@ public actor ChangeChecks {
     /// Returns nil without doing anything if there is a check already, or other work.
     /// Only for a folder that the user opened, it starts and makes way at once: opening
     /// one and starting a check in the same moment can arrive here in any order.
-    /// `isAutomatic` says whether it starts by itself, and is only passed on.
+    /// `isAutomatic` says whether it starts by itself. Then one of the user's goes first.
     func run(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End? {
-        guard check == nil, ongoingWork.allSatisfy({ $0 == .openedFolder }) else {
+        guard check == nil, ongoingWork.allSatisfy({ $0 == .openedFolder }), !isAutomatic || !isUsersCheckComing else {
             return nil
         }
+        isOnlyReading = !rescan.looksForChanges
         // A task of its own, so that `stop` can cancel it whoever started it.
         // `Task` would start it a moment later, when other work may have come in.
         // `Task.immediate` runs it up to its first real `await`, so `part` is set now.
@@ -177,8 +199,12 @@ public actor ChangeChecks {
 
     /// Stop Checking: ends the check, also while it waits to go on, and returns then.
     /// The next one is due after a day, or once chidori is reopened.
-    public func stop() async {
-        guard let check else {
+    ///
+    /// Stop Reading Photos: with `onlyReading`, it leaves a check that looks at folders alone, which
+    /// can have started since the user saw the button. Reading goes on after the next check of all
+    /// folders, which is due as if nothing was stopped.
+    public func stop(onlyReading: Bool = false) async {
+        guard let check, isOnlyReading || !onlyReading else {
             return
         }
         isStopped = true
@@ -188,13 +214,14 @@ public actor ChangeChecks {
 
     private func runToEnd(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End {
         var rescan = rescan
+        let startTime = clock.nowMilliseconds()
         var end = End.stopped
-        var firstEvent = Event.started(isAutomatic: isAutomatic)
+        var firstEvent = Event.started(isAutomatic: isAutomatic, looksForChanges: rescan.looksForChanges)
         var canRun = true
         parts: while canRun {
             do {
                 try await runPart(of: &rescan, telling: firstEvent)
-                recordEnd(of: rescan, isCutShort: rescan.hasReachedLimit)
+                recordEnd(of: rescan)
                 end = .gotThrough
                 break parts
             } catch is CancellationError {
@@ -203,7 +230,7 @@ public actor ChangeChecks {
                 canRun = await waitToContinue(&rescan)
             } catch IndexingError.imageDecoderUnavailable {
                 // Everything else is done, so what comes next doesn't depend on ffprobe.
-                recordEnd(of: rescan, isCutShort: rescan.hasReachedLimit)
+                recordEnd(of: rescan)
                 // Told before the end, because a selected photo may have been recognized.
                 await report(.found(rescan.takeChanges()))
                 end = .failed(IndexingError.imageDecoderUnavailable)
@@ -211,10 +238,10 @@ public actor ChangeChecks {
             } catch {
                 switch error {
                 case IndexingError.volumeUnavailable, IndexingError.volumeDisconnected:
-                    recordEnd(of: rescan, isCutShort: true)
+                    recordEnd(of: rescan, cutShortSince: rescan.goingOnSince ?? startTime)
                     end = .lostVolume(error)
                 default:
-                    giveUp()
+                    giveUp(rescan)
                     end = .failed(error)
                 }
                 break parts
@@ -228,7 +255,7 @@ public actor ChangeChecks {
         // The user may have stopped it when it was nearly over.
         if isStopped {
             isStopped = false
-            giveUp()
+            giveUp(rescan)
             end = .stopped
         }
         check = nil
@@ -314,8 +341,8 @@ public actor ChangeChecks {
     /// `work` starts once a running check has made way. Everything may have changed
     /// meanwhile, so it must look again at what the caller checked before.
     ///
-    /// Only an automatic index job is refused while a check is running: then `work`
-    /// doesn't start, and this returns nil.
+    /// Only an automatic index job is refused while a check is running that looks at folders, or
+    /// one of the user's is about to: then `work` doesn't start, and this returns nil.
     ///
     /// `isolation` is filled in by the compiler. It lets `work` run where the caller
     /// does, such as on the main actor, and not in this actor.
@@ -336,18 +363,18 @@ public actor ChangeChecks {
     /// Returns false if the work must not start. Otherwise no check starts or goes on
     /// until `end` is called, already while a running one still makes way.
     private func begin(_ work: Work) async -> Bool {
-        if work == .automaticIndexJob, part != nil {
+        if work == .automaticIndexJob, isUsersCheckComing || part != nil && !isOnlyReading {
             return false
         }
         ongoingWork.append(work)
         switch work {
-        case .openedFolder, .usersIndexJob:
+        case .openedFolder, .usersIndexJob, .automaticIndexJob:
             makeWayRequests += 1
             if let part {
                 part.cancel()
                 _ = await part.value
             }
-        case .automaticIndexJob, .choosingFolders:
+        case .choosingFolders:
             break
         }
         return true
@@ -365,7 +392,7 @@ public actor ChangeChecks {
     private static let pauseAfterLaunch = Duration.seconds(30)
     /// How often to look whether a check is due. That is cheap, and a check that
     /// couldn't run is made soon after the NAS is back or indexing is done. It is
-    /// also the pause after a check that reached the hashing limit.
+    /// also the pause before the photos that a check left are read.
     private static let pauseBetweenLooks = Duration.seconds(5 * 60)
 
     /// Runs each check that is due, until its caller is canceled, which also ends a
@@ -391,58 +418,68 @@ public actor ChangeChecks {
 
     /// Next to other work, it does nothing: the check stays due.
     private func runDueCheck(if canStart: @Sendable () async -> Bool) async {
+        var next = await dueCheck()
         // While the window was asked, the loop may have been canceled, or other work started.
-        guard let rescan = dueCheck(), await canStart(), !Task.isCancelled, ongoingWork.isEmpty else {
-            return
+        while let rescan = next, await canStart(), !Task.isCancelled, ongoingWork.isEmpty,
+              await run(rescan, isAutomatic: true) != nil {
+            // Reading photos ends when the daily check is due, which then doesn't wait for another look.
+            next = rescan.looksForChanges ? nil : try? dueCheckOfAllFolders()
         }
-        _ = await run(rescan, isAutomatic: true)
     }
 
     // MARK: - Which check is due
 
-    /// A check for new photos says nothing about when all folders are due.
-    private func recordEnd(of rescan: ScheduledRescan, isCutShort: Bool) {
-        unfinished = isCutShort ? rescan : nil
-        if !rescan.isOnlyForNewPhotos {
-            lastEnd = isCutShort ? .cutShort : .finished
+    /// `start` is when a check began that lost the volume, or nil if it got through. One that
+    /// only reads photos says nothing about when all folders are due.
+    private func recordEnd(of rescan: ScheduledRescan, cutShortSince start: Int64? = nil) {
+        last = rescan
+        isReadingCutShort = !rescan.looksForChanges && start != nil
+        if rescan.looksForChanges {
+            lastEnd = start.map { .cutShort(startedAt: $0) } ?? .finished
+            isReadingGivenUp = false
         }
     }
 
-    private func giveUp() {
-        lastEnd = .givenUp(at: clock.nowMilliseconds())
+    /// Nothing of its kind is due soon. Giving up reading photos doesn't put off a check of all folders.
+    private func giveUp(_ rescan: ScheduledRescan) {
+        if rescan.looksForChanges {
+            lastEnd = .givenUp(at: clock.nowMilliseconds())
+        } else {
+            isReadingGivenUp = true
+        }
     }
 
-    /// The check that is due now, or nil if none is: one of all folders, or only of
-    /// those with new photos.
-    func dueCheck() -> ScheduledRescan? {
-        let now = clock.nowMilliseconds()
+    /// Which check the time of the last one makes due. Throws if the catalog can't be read.
+    private func scheduledCheck() throws -> RescanSchedule.Check {
+        guard let volumeID = try store.rootFolder()?.volumeID else {
+            return .none
+        }
+        return RescanSchedule(lastRescanAt: try store.lastScheduledRescanAt(volumeID: volumeID), lastEnd: lastEnd)
+            .dueCheck(at: clock.nowMilliseconds())
+    }
+
+    private func dueCheckOfAllFolders() throws -> ScheduledRescan? {
+        guard case .allFolders(let start) = try scheduledCheck() else {
+            return nil
+        }
+        // After a day, everything is tried again.
+        let previous = if case .cutShort = lastEnd { last } else { nil as ScheduledRescan? }
+        return ScheduledRescan(goingOnSince: start, with: previous, hashingLimit: hashingLimit)
+    }
+
+    /// The check that is due now, or nil if none is: one of all folders, or one that only
+    /// reads the photos that have no fingerprint yet.
+    func dueCheck() async -> ScheduledRescan? {
         do {
-            guard let volumeID = try store.rootFolder()?.volumeID else {
+            guard case .fingerprints(let end) = try scheduledCheck() else {
+                return try dueCheckOfAllFolders()
+            }
+            // Asking the catalog what is left takes about a second in a large library.
+            guard !isReadingGivenUp else { return nil }
+            if !isReadingCutShort, try await !indexer.hasLeftToFingerprint(after: last) {
                 return nil
             }
-            let schedule = RescanSchedule(
-                lastRescanAt: try store.lastScheduledRescanAt(volumeID: volumeID),
-                lastEnd: lastEnd
-            )
-            switch schedule.dueCheck(at: now) {
-            case .none:
-                return nil
-            case .allFolders:
-                // After a day, everything is tried again.
-                return ScheduledRescan(
-                    continuing: lastEnd == .cutShort ? unfinished : nil, hashingLimit: hashingLimit
-                )
-            case .newPhotos(let last):
-                let folderIDs = try store.foldersWithNewPhotos(since: last, upTo: now)
-                // An unfinished one may only have matching left to do.
-                guard !folderIDs.isEmpty || unfinished != nil else {
-                    return nil
-                }
-                return ScheduledRescan(
-                    newPhotosIn: folderIDs, since: last,
-                    continuing: unfinished, hashingLimit: hashingLimit
-                )
-            }
+            return ScheduledRescan(readingWhatIsLeftAfter: last, until: end, hashingLimit: hashingLimit)
         } catch {
             // A check couldn't read the catalog either. It is asked again soon.
             return nil

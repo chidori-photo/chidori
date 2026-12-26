@@ -54,8 +54,8 @@ func labelFollowsAPhotoThatMovesBeforeAnyCheck(discovery: MoveDiscovery) async t
         _ = try await library.rescan("Library/Inbox", policy: .folderOpen)
     case .newPhotosOnly:
         // The old folder isn't checked, so both items still count as present.
-        var rescan = ScheduledRescan(newPhotosIn: [archiveID], since: 1)
-        try await library.indexer.rescanScheduledFolders(&rescan)
+        _ = try await library.rescan("Library/Archive", policy: .folderOpen)
+        try await library.indexer.fingerprintWhatIsLeft()
     case .onlyNewFolderWithinTheLimit:
         library.nas.addPhoto("Library/Archive/z.jpg", "z")
         try library.catalog.database.write { db in
@@ -79,8 +79,7 @@ func aCopyOfALabeledPhotoStaysACopy() async throws {
     #expect(try library.item(inbox).contentFingerprint != nil)
     library.nas.addPhoto(archive, "a")
     _ = try await library.rescan("Library/Archive", policy: .folderOpen)
-    var rescan = ScheduledRescan(newPhotosIn: [try library.folder("Library/Archive").id], since: 1)
-    try await library.indexer.rescanScheduledFolders(&rescan)
+    try await library.indexer.fingerprintWhatIsLeft()
     try await library.rescanAll()
     #expect(try library.labels(inbox) == [.red])
     #expect(try library.labels(archive) == [nil])
@@ -354,21 +353,18 @@ func aCheckReadsLabeledPhotosFirst() async throws {
     try library.label("Library/Inbox/3.jpg")
     try await library.indexer.rescanScheduledFolders(hashingLimit: 1)
     #expect(try library.hashedNames() == ["3.jpg"])
-    try await library.indexer.rescanScheduledFolders(hashingLimit: 1)
+    // It is read again as well, because the others have the same size and time.
+    try await library.indexer.rescanScheduledFolders(hashingLimit: 2)
     #expect(try library.hashedNames().count == 2)
 }
 
-/// Only for new photos, it leaves other folders alone.
+/// It comes before all others, whatever their folders.
 @Test(.timeLimit(.minutes(1)))
-func aCheckOfNewPhotosReadsOnlyLabeledPhotosInItsFolders() async throws {
+func readingWhatIsLeftBeginsWithLabeledPhotos() async throws {
     let hasher = StalledReads(blocks: { _ in false })
     let library = try await makeInbox(["1.jpg", "2.jpg"], hasher: hasher)
     try library.label("Library/Inbox/2.jpg")
-    try library.label("Library/Other/known.jpg")
-    var rescan = ScheduledRescan(
-        newPhotosIn: [try library.folder("Library/Inbox").id], since: 1, hashingLimit: 1
-    )
-    try await library.indexer.rescanScheduledFolders(&rescan)
+    try await library.indexer.fingerprintWhatIsLeft(hashingLimit: 1)
     #expect(try library.hashedNames() == ["2.jpg"])
 }
 
@@ -453,5 +449,5 @@ func anInterruptedCheckDoesNotTryAnUnreadableLabeledPhotoAgain() async throws {
     hasher.open()
     try await library.indexer.rescanScheduledFolders(&rescan)
     #expect(hasher.readPaths.filter { $0.hasSuffix("/1.jpg") }.count == 1)
-    #expect(try library.hashedNames() == ["2.jpg", "known.jpg"])
+    #expect(try library.hashedNames() == ["2.jpg"])
 }

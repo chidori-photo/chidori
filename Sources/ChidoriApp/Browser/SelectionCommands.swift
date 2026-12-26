@@ -44,12 +44,25 @@ struct SelectionMenuItems: View {
         .keyboardShortcut("/", modifiers: [])
     }
 
+    /// The event if it is the key of an item, or nil if the user chose the item in the open
+    /// menu, with the mouse or a key.
+    ///
+    /// Return, Enter and the space bar choose an item there. macOS still has that key as the
+    /// current event when the action runs, and it says nothing about where the user is. No
+    /// item of chidori has one of these three as its own key.
+    private static func itemKey(_ event: NSEvent?) -> NSEvent? {
+        let returnKey: UInt16 = 36, enter: UInt16 = 76, space: UInt16 = 49
+        guard let event, event.type == .keyDown, ![returnKey, enter, space].contains(event.keyCode) else {
+            return nil
+        }
+        return event
+    }
+
     /// Runs the action, unless its key was pressed while something other than the
     /// photos has the keyboard: a text, the folder list or a control. macOS asks the
     /// menu first, so the key has to be handed on to that.
     static func ifForPhotos(event: NSEvent? = NSApp.currentEvent, _ action: () -> Void) {
-        guard let event, event.type == .keyDown, let window = event.window else {
-            // The item was chosen with the mouse.
+        guard let event = itemKey(event), let window = event.window else {
             return action()
         }
         guard let focused = window.firstResponder, focused !== window else {
@@ -76,7 +89,7 @@ struct SelectionMenuItems: View {
         in library: NSWindow?, isCharacter: Bool = false, event: NSEvent? = NSApp.currentEvent,
         _ action: () -> Void
     ) {
-        if let event, event.type == .keyDown {
+        if let event = itemKey(event) {
             // A key goes to the sheet if there is one, because that is a window too.
             // While a text field is edited, an `NSText` has the keyboard for it.
             guard let window = event.window, window === library, !(window.firstResponder is NSText) else {
@@ -102,8 +115,10 @@ struct SelectionMenuItems: View {
         than library: NSWindow?, event: NSEvent? = NSApp.currentEvent, _ action: () -> Void
     ) {
         // A key goes to the sheet if there is one, because that is a window too.
-        guard event?.type != .keyDown || event?.window != nil && event?.window === library else {
-            return
+        if let event = itemKey(event) {
+            guard let window = event.window, window === library else {
+                return
+            }
         }
         action()
     }

@@ -13,7 +13,7 @@ extension ChangeChecks.Work: CaseIterable {
     ]
 }
 
-/// The library with the folders `A`, `B` and `C`, one photo in each, and a check of all
+/// The library with the folders `A`, `B` and `C`, one changed photo in each, and a check of all
 /// folders. `A` was checked longest ago.
 private struct Check {
     let library: CheckedLibrary
@@ -25,6 +25,7 @@ private struct Check {
         for name in ["B", "C"] {
             library.clock.advance(by: 1)
             try await library.index(name, [name.lowercased() + ".jpg"])
+            library.changePhoto("Library/\(name)/\(name.lowercased()).jpg")
         }
         checks = library.open(hashingLimit: hashingLimit)
         listed = library.nas.listings.count
@@ -62,6 +63,11 @@ private struct Check {
         return check
     }
 
+    /// What it tells once it has looked at all three.
+    func foundEverywhere() throws -> CheckEvents.Kind {
+        .found(Set(try ["A", "B", "C"].map(folderID)))
+    }
+
     func folderID(_ name: String) throws -> Int64 {
         try library.folder(name).id
     }
@@ -86,8 +92,13 @@ func aCheckTellsHowItWentAndIsOver(isAutomatic: Bool) async throws {
     let check = try await Check()
     #expect(check.checks.status == .idle)
     #expect(isGotThrough(await check.start(isAutomatic: isAutomatic).value))
-    // That nothing changed is told too, because the NAS was just reached.
     #expect(check.events.received == [
+        .started(isAutomatic: isAutomatic), .ended(.gotThrough), try check.foundEverywhere(), .over(.gotThrough),
+    ])
+    // That nothing changed is told too, because the NAS was just reached.
+    let count = check.events.received.count
+    _ = await check.checks.run(ScheduledRescan(), isAutomatic: isAutomatic)
+    #expect(check.events.received.dropFirst(count) == [
         .started(isAutomatic: isAutomatic), .ended(.gotThrough), .found([]), .over(.gotThrough),
     ])
     #expect(check.checks.status == .idle)
@@ -234,9 +245,10 @@ func aCheckCanStartAndEndWhileTheEndOfTheLastOneIsHandled() async throws {
     }
     #expect(isGotThrough(await check.start().value))
     #expect(await ends.all.map(isGotThrough) == [true])
-    #expect(check.events.received == [false, true].flatMap { isAutomatic -> [CheckEvents.Kind] in
-        [.started(isAutomatic: isAutomatic), .ended(.gotThrough), .found([]), .over(.gotThrough)]
-    })
+    #expect(check.events.received == [
+        .started(isAutomatic: false), .ended(.gotThrough), try check.foundEverywhere(), .over(.gotThrough),
+        .started(isAutomatic: true), .ended(.gotThrough), .found([]), .over(.gotThrough),
+    ])
     #expect(check.checks.status == .idle)
 }
 
@@ -431,7 +443,8 @@ func whatACheckFoundIsToldAfterTheOpenedFolder(_ kind: ChangeChecks.Work) async 
     check.pauses.endNext()
     #expect(isGotThrough(await running.value))
     #expect(check.events.received == [
-        .started(isAutomatic: false), found, .ended(.gotThrough), .found([]), .over(.gotThrough),
+        .started(isAutomatic: false), found, .ended(.gotThrough),
+        .found([try check.folderID("B"), try check.folderID("C")]), .over(.gotThrough),
     ])
 }
 
@@ -510,7 +523,7 @@ private func aStoppedCheckTellsWhatItFoundAndNoneIsDueForADay(_ moment: Moment) 
     library.clock.advance(by: 24 * hour - 1)
     #expect(await check.checks.dueCheck() == nil)
     library.clock.advance(by: 1)
-    #expect(await check.checks.dueCheck()?.isOnlyForNewPhotos == false)
+    #expect(await check.checks.dueCheck()?.looksForChanges == true)
 }
 
 /// The pause is over by then, so nothing else keeps it from going on.
@@ -555,9 +568,9 @@ func aCheckThatIsStoppedWhenItIsNearlyOverIsStillGivenUp() async throws {
     await isEnding.wait()
     await check.checks.stop()
     #expect(isStopped(await running.value))
-    // What comes last knows it. The check reached its limit in `B`.
+    // What comes last knows it.
     #expect(check.events.received == [
-        .started(isAutomatic: false), .ended(.gotThrough), .found([try check.folderID("B")]), .over(.stopped),
+        .started(isAutomatic: false), .ended(.gotThrough), try check.foundEverywhere(), .over(.stopped),
     ])
     // Without Stop, the rest would be due now.
     #expect(await check.checks.dueCheck() == nil)
@@ -589,7 +602,7 @@ private func aCheckThatIQuitDuringEndsButIsNotGivenUp(_ moment: Moment) async th
     check.files.release()
     #expect(check.checks.status == .idle)
     #expect(try check.library.savedTime == nil)
-    #expect(await check.checks.dueCheck()?.isOnlyForNewPhotos == false)
+    #expect(await check.checks.dueCheck()?.looksForChanges == true)
     let events = check.events.received
     #expect(events.last == .over(.stopped))
     #expect(events.count { $0 == .over(.stopped) } == 1)
@@ -601,7 +614,8 @@ private func aCheckThatIQuitDuringEndsButIsNotGivenUp(_ moment: Moment) async th
 
     #expect(isGotThrough(await check.start().value))
     #expect(check.events.received.dropFirst(events.count) == [
-        .started(isAutomatic: false), .ended(.gotThrough), .found([]), .over(.gotThrough),
+        .started(isAutomatic: false), .ended(.gotThrough),
+        .found([try check.folderID("B"), try check.folderID("C")]), .over(.gotThrough),
     ])
 }
 
@@ -619,7 +633,7 @@ func aCheckThatLosesTheVolumeWhileItWaitsEndsAndIsDueSoon(isMounted: Bool) async
         .started(isAutomatic: false), found, .ended(.lostVolume), .over(.lostVolume),
     ])
     #expect(try check.library.savedTime == nil)
-    #expect(await check.checks.dueCheck()?.isOnlyForNewPhotos == false)
+    #expect(await check.checks.dueCheck()?.looksForChanges == true)
 }
 
 /// Trying again every few minutes would only repeat the message.
@@ -674,7 +688,7 @@ func aCheckWithoutFFprobeSaysSoAtItsEnd() async throws {
     #expect(nas.takeVideoReads().paths == ["Library/A/v.mov", "Library/C/v.mov"])
 }
 
-/// The rest of the photos get their fingerprints as soon as with ffprobe.
+/// The rest of the photos get their fingerprints as soon as with ffprobe. That needs no ffprobe.
 @Test(.timeLimit(.minutes(1)))
 func aCheckWithoutFFprobeThatReachedItsLimitIsContinuedSoon() async throws {
     let check = try await Check(hashingLimit: 3)
@@ -685,15 +699,12 @@ func aCheckWithoutFFprobeThatReachedItsLimitIsContinuedSoon() async throws {
         return
     }
     #expect(check.files.takeNames() == ["a.jpg", "v.mov", "b.jpg"])
-    guard case .failed = await check.start().value else {
-        Issue.record("No check went on with the rest")
-        return
-    }
+    #expect(isGotThrough(await check.start().value))
     #expect(check.files.takeNames() == ["c.jpg"])
     #expect(await check.checks.dueCheck() == nil)
 }
 
-// MARK: - A check of new photos
+// MARK: - Only reading photos
 
 /// The library after a check of all folders, with the new folder `New` an hour later.
 private func makeNewPhotos() async throws -> (CheckedLibrary, ChangeChecks) {
@@ -706,39 +717,121 @@ private func makeNewPhotos() async throws -> (CheckedLibrary, ChangeChecks) {
     return (library, checks)
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
-func aCheckOfNewPhotosMakesWayAndGoesOn(_ kind: ChangeChecks.Work) async throws {
+@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob, .automaticIndexJob])
+func readingPhotosMakesWayAndGoesOn(_ kind: ChangeChecks.Work) async throws {
     let (library, checks) = try await makeNewPhotos()
     let listed = library.nas.listings.count
-    library.files.hold("2.jpg")
-    let due = try #require(await checks.dueCheck())
-    let running = Task { await checks.run(due, isAutomatic: true) }
-    try await library.files.waitUntilHeld()
-    await checks.during(kind) {}
+    let running = try await startReading(library, checks, holding: "2.jpg")
+    #expect(await checks.during(kind) { true } == true)
     library.files.release()
     library.pauses.endNext()
     #expect(isGotThrough(await running.value))
     #expect(library.files.readNames == ["1.jpg", "2.jpg", "2.jpg"])
-    #expect(library.listedFolders(after: listed) == ["New", "New"])
+    #expect(library.listedFolders(after: listed).isEmpty)
     // It isn't the daily check.
     #expect(try library.savedTime == CheckedLibrary.startTime)
     #expect(await checks.dueCheck() == nil)
 }
 
-@Test(.timeLimit(.minutes(1)))
-func afterACheckOfNewPhotosWasStoppedNoneIsDueForADay() async throws {
-    let (library, checks) = try await makeNewPhotos()
-    library.files.hold("1.jpg")
+/// Starts the check that is due, and returns while it reads this file.
+private func startReading(
+    _ library: CheckedLibrary, _ checks: ChangeChecks, holding name: String
+) async throws -> Task<ChangeChecks.End?, Never> {
+    library.files.hold(name)
     let due = try #require(await checks.dueCheck())
+    #expect(!due.looksForChanges)
     let running = Task { await checks.run(due, isAutomatic: true) }
     try await library.files.waitUntilHeld()
-    await checks.stop()
+    return running
+}
+
+/// Reading can take hours, and nobody has asked for it. That goes on afterwards.
+@Test(.timeLimit(.minutes(1)), arguments: Moment.allCases)
+private func myCheckStartsAtOnceWhilePhotosAreOnlyRead(_ moment: Moment) async throws {
+    let (library, checks) = try await makeNewPhotos()
+    let reading = try await startReading(library, checks, holding: "2.jpg")
+    if moment == .whileItWaits {
+        await checks.during(.openedFolder) {}
+        try await library.pauses.waitForPause(1)
+    }
+    let listed = library.nas.listings.count
+    let isOver = TestFlag()
+    let mine = Task {
+        defer { isOver.set() }
+        return await checks.runForUser()
+    }
+    // Although the file is still being read.
+    try await waitUntil { library.events.received.last == .started(isAutomatic: false) || isOver.hasBeenSet }
     library.files.release()
-    #expect(isStopped(await running.value))
-    library.clock.advance(by: 24 * hour - 1)
+    #expect(isGotThrough(await mine.value))
+    #expect(library.listedFolders(after: listed).sorted() == ["A", "New"])
+    #expect(try library.savedTime == library.clock.nowMilliseconds())
+    library.pauses.endNext()
+    #expect(isStopped(await reading.value))
+    #expect(try await library.runDueCheck(checks) == FinishedCheck(folders: [], hashed: ["2.jpg"]))
+}
+
+/// Otherwise my click would do nothing.
+@Test(.timeLimit(.minutes(1)))
+func nothingThatStartsByItselfComesBetweenReadingPhotosAndMyCheck() async throws {
+    let (library, checks) = try await makeNewPhotos()
+    let reading = try await startReading(library, checks, holding: "1.jpg")
+    let started = StatusLog()
+    library.events.setAction { [events = library.events] event in
+        guard case .over = event else { return }
+        events.setAction(nil)
+        if await checks.run(ScheduledRescan(), isAutomatic: true) != nil { started.append(.running) }
+        await checks.during(.automaticIndexJob) { started.append(.waiting) }
+    }
+    let mine = Task { await checks.runForUser() }
+    try await waitUntil { checks.status == .idle || library.events.received.count { $0 == .started(isAutomatic: false) } == 1 }
+    library.files.release()
+    #expect(isGotThrough(await mine.value))
+    #expect(started.all.isEmpty)
+    _ = await reading.value
+}
+
+/// How reading photos ends for longer than a moment.
+private enum ReadingEnd: CaseIterable {
+    case iStopIt, itFails
+}
+
+/// The daily check comes when it is due all the same.
+@Test(.timeLimit(.minutes(1)), arguments: ReadingEnd.allCases)
+private func readingPhotosThatEndedGoesOnOnlyAfterTheNextDailyCheck(_ end: ReadingEnd) async throws {
+    let (library, checks) = try await makeNewPhotos()
+    let running = try await startReading(library, checks, holding: "1.jpg")
+    switch end {
+    case .iStopIt:
+        await checks.stop(onlyReading: true)
+        library.files.release()
+        #expect(isStopped(await running.value))
+    case .itFails:
+        library.catalog.writer.setMediaFailure(.storageFailure)
+        library.files.release()
+        guard case .failed = await running.value else {
+            Issue.record("Reading didn't fail")
+            return
+        }
+        library.catalog.writer.setMediaFailure(nil)
+    }
+    #expect(await library.open().dueCheck()?.looksForChanges == false, "after reopening chidori")
+    library.clock.advance(by: 23 * hour - 1)
     #expect(await checks.dueCheck() == nil)
     library.clock.advance(by: 1)
-    #expect(await checks.dueCheck()?.isOnlyForNewPhotos == false)
+    #expect(try await library.runDueCheck(checks)?.folders.sorted() == ["A", "New"])
+    #expect(try await library.runDueCheck(checks) == FinishedCheck(folders: [], hashed: ["1.jpg", "2.jpg"]))
+}
+
+/// The daily check can have taken its place a moment ago.
+@Test(.timeLimit(.minutes(1)))
+func stoppingTheReadingLeavesACheckOfFoldersAlone() async throws {
+    let check = try await Check()
+    let running = try await check.start(holding: "a.jpg")
+    await check.checks.stop(onlyReading: true)
+    #expect(check.checks.status == .running)
+    check.files.release()
+    #expect(isGotThrough(await running.value))
 }
 
 // MARK: - Helpers

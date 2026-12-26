@@ -121,8 +121,8 @@ private func aMissingPhotoDoesNotComeBackForItsTwin(check: ReplacementCheck) asy
 @Test func aCheckForNewPhotosDoesNotTakeAMovedTwinForACopy() async throws {
     let twins = try await TwinLibrary(labels: ["a": .red, "b": .blue])
     twins.rearrange("an ba")
-    var check = ScheduledRescan(newPhotosIn: [try twins.library.folder("Library/n").id], since: 0)
-    try await twins.library.indexer.rescanScheduledFolders(&check)
+    _ = try await twins.library.rescan("Library/n", policy: .folderOpen)
+    try await twins.library.indexer.fingerprintWhatIsLeft()
 
     #expect(try twins.presentLabels("n") == [.red])
     #expect(try twins.presentLabels("a") == [.blue])
@@ -427,7 +427,7 @@ private func aLabeledPhotoWithNearlyTheSameTimeIsReadOnce(check: ReplacementChec
         let reads = twins.reads.takeAll()
         #expect(reads.count == 3)
         all += reads
-        check = ScheduledRescan(continuing: check, hashingLimit: 3)
+        check = ScheduledRescan(readingWhatIsLeftAfter: check, hashingLimit: 3)
         library.clock.advance(by: 1_000)
         try await library.indexer.rescanScheduledFolders(&check)
         count += 1
@@ -449,9 +449,7 @@ private func aLabeledPhotoWithNearlyTheSameTimeIsReadOnce(check: ReplacementChec
 @Test func aCheckForNewPhotosReadsNoTwinsAgain() async throws {
     let twins = try await TwinLibrary(labels: ["a": .red])
     twins.recordReads()
-    let folders = Set(try "abc".map { try twins.library.folder("Library/\($0)").id })
-    var check = ScheduledRescan(newPhotosIn: folders, since: 0)
-    try await twins.library.indexer.rescanScheduledFolders(&check)
+    try await twins.library.indexer.fingerprintWhatIsLeft()
     #expect(twins.reads.paths.isEmpty)
 }
 

@@ -185,8 +185,7 @@ final class OutlineRowCellView: NSTableCellView {
         detailField.setContentCompressionResistancePriority(.required, for: .horizontal)
         detailField.setContentHuggingPriority(.required, for: .horizontal)
         countField.translatesAutoresizingMaskIntoConstraints = false
-        // Digits of the same width, so that a new number doesn't shake.
-        countField.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        countField.font = CountStyle.font
         countField.alignment = .right
         countField.maximumNumberOfLines = 1
         // The title is cut off first.
@@ -302,35 +301,14 @@ final class OutlineRowCellView: NSTableCellView {
         didSet { updateColors() }
     }
 
-    /// Gray, but dark enough for small text, unlike the secondary color, which has a contrast of
-    /// only 3.9:1. macOS asks for it again when the appearance changes.
-    private static let countColor = NSColor(name: nil) { appearance in
-        var color = NSColor.labelColor
-        appearance.performAsCurrentDrawingAppearance {
-            color = NSColor.labelColor.usingColorSpace(.sRGB) ?? color
-        }
-        return color.withAlphaComponent(0.65)
-    }
-
-    /// Whether the user turned on Increase Contrast. A function, so that a test can turn it on
-    /// or off.
-    static var increasesContrast: () -> Bool = {
-        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-    }
-
-    /// AppKit calls it when the user turns that on or off, too.
+    /// AppKit calls it when the user turns Increase Contrast on or off, too.
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateColors()
     }
 
     private func updateColors() {
-        countField.textColor = if backgroundStyle == .emphasized {
-            // Gray would be hard to read on the strong color of a selected row.
-            .alternateSelectedControlTextColor
-        } else {
-            Self.increasesContrast() ? titleField.textColor : Self.countColor
-        }
+        countField.textColor = CountStyle.color(isHighlighted: backgroundStyle == .emphasized)
         // Without a color, macOS draws a symbol in gray.
         markView.contentTintColor = if content?.mark?.isProblem == true {
             backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .labelColor

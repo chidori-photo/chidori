@@ -3,6 +3,9 @@ import SwiftUI
 
 /// A view in a window that is never shown. Keyboard shortcuts work there too, so a
 /// test can check which button a key belongs to.
+///
+/// A test in which the view lets VoiceOver say something belongs in `WindowTests`. All tests
+/// share `Announcement`, so another one that runs at the same time would record it.
 @MainActor
 final class OffscreenWindow {
     enum Key: UInt16 {

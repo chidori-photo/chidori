@@ -157,7 +157,7 @@ func stoppedScheduledRescanSavesNoTime() async throws {
         try makeRescanDraft(catalog: catalog, path: "Library/2024/a.jpg"),
     ])
     let fileSystem = TestFileSystem()
-    fileSystem.set(rescanAbsolute("Library/2024"), [regularEntry("a.jpg")])
+    fileSystem.set(rescanAbsolute("Library/2024"), [regularEntry("a.jpg"), regularEntry("new.jpg")])
     let hasher = StalledReads()
     let indexer = makeRescanIndexer(
         catalog: catalog,
@@ -180,8 +180,8 @@ func stoppedScheduledRescanSavesNoTime() async throws {
 
 // MARK: - Several folders
 
-/// An indexed library with two photos each in `A`, `B` and `C`. `A` was checked
-/// longest ago, and nothing has a fingerprint yet.
+/// An indexed library with two photos each in `A`, `B` and `C`, which all changed since. `A`
+/// was checked longest ago, and nothing has a fingerprint yet.
 private struct ThreeFolders {
     let nas = FakeNAS()
     let clock = AdjustableClock()
@@ -204,8 +204,16 @@ private struct ThreeFolders {
         }
         _ = try queueEverything(catalog)
         _ = try await indexer.runNextJob()
+        changePhotos(at: 2_000)
         try catalog.database.write { db in
             try db.execute(sql: "UPDATE folders SET last_checked_at = id")
+        }
+    }
+
+    /// Gives all photos this modification time.
+    func changePhotos(at time: Int64) {
+        for name in ["A", "B", "C"] {
+            for number in 1...2 { nas.addFile("Library/\(name)/\(number).jpg", modified: time) }
         }
     }
 
@@ -235,21 +243,23 @@ private struct ThreeFolders {
 }
 
 @Test(.timeLimit(.minutes(1)))
-func hashingLimitCountsAllFoldersAndTheNextRescanContinuesWithTheCutOffOne() async throws {
+func hashingLimitCountsAllFoldersAndTheRestIsReadLater() async throws {
     let library = try await ThreeFolders()
-
-    try await library.indexer.rescanScheduledFolders(hashingLimit: 3)
+    var check = ScheduledRescan(hashingLimit: 3)
+    try await library.indexer.rescanScheduledFolders(&check)
     #expect(library.hashed == ["A/1.jpg", "A/2.jpg", "B/1.jpg"])
     #expect(try library.savedTime == 5_000)
-    #expect(try library.folder("A").lastCheckedAt == 5_000)
-    // `B` isn't done, so it is still the one checked longest ago.
-    #expect(try library.folder("B").lastCheckedAt == library.folder("B").id)
+    // It looked at the others all the same.
+    #expect(try ["A", "B", "C"].map { try library.folder($0).lastCheckedAt } == [5_000, 5_000, 5_000])
+    let changed = try library.catalog.database.mediaItems(inFolder: library.folder("C").id)
+    #expect(changed.map(\.modifiedAt) == [2_000, 2_000])
 
     library.clock.advance(by: 1_000)
-    try await library.indexer.rescanScheduledFolders(hashingLimit: 3)
+    let listings = library.nas.listings.count
+    try await library.indexer.fingerprintWhatIsLeft(after: check, hashingLimit: 3)
     #expect(library.hashed.dropFirst(3) == ["B/2.jpg", "C/1.jpg", "C/2.jpg"])
-    #expect(try library.savedTime == 6_000)
-    #expect(try library.folder("C").lastCheckedAt == 6_000)
+    #expect(library.nas.listings.count == listings)
+    #expect(try library.savedTime == 5_000)
 }
 
 @Test(.timeLimit(.minutes(1)))
@@ -279,6 +289,7 @@ func interruptedRescanContinuesWithinItsHashingLimit() async throws {
     library.nas.addFolders("Library/Gone", "Library/Bad")
     _ = try queueEverything(library.catalog)
     _ = try await library.indexer.runNextJob()
+    library.changePhotos(at: 3_000)
     try library.catalog.database.write { db in
         try db.execute(sql: "UPDATE folders SET last_checked_at = id")
     }
@@ -320,6 +331,7 @@ func rescanTellsWhatItChangedAlsoWhenInterrupted() async throws {
     let library = try await ThreeFolders { $0.hasSuffix("B/new.jpg") }
     defer { library.hasher.open() }
 
+    try await library.indexer.rescanScheduledFolders()
     var unchanged = ScheduledRescan()
     try await library.indexer.rescanScheduledFolders(&unchanged)
     #expect(unchanged.changes.isEmpty)

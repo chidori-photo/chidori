@@ -27,11 +27,11 @@ private func makeLibrary(originalSize: Int64, hasTwin: Bool = false) async throw
     return library
 }
 
-/// Checks only the folder `New`, as after an index job. This matches just once, and the
+/// Only the folder `New` is up to date, as after an index job. This matches just once, and the
 /// next check of the library can be a day away.
 private func checkNewPhotos(_ library: MoveLibrary, with indexer: CatalogIndexer? = nil) async throws {
-    var check = ScheduledRescan(newPhotosIn: [try library.folder("Library/New").id], since: 0)
-    try await (indexer ?? library.indexer).rescanScheduledFolders(&check)
+    _ = try await library.rescan("Library/New", policy: .folderOpen)
+    try await (indexer ?? library.indexer).fingerprintWhatIsLeft()
 }
 
 /// The size of the labeled photo comes before or after that of the photo whose place it

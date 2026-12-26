@@ -12,4 +12,12 @@ extension FakeCatalog: PhotoCountCatalog {
             )
         }
     }
+
+    func photoCountsOfKeywords() async throws -> [Int64: Int] {
+        var count = KeywordPhotoCount(keywords: storedKeywords.values.map { ($0.id, $0.parentID) })
+        for item in storedMediaItems.values where !item.isMissing && item.kind != .unsupported {
+            count.addItem(with: Array(itemKeywords[item.id] ?? []))
+        }
+        return count.totals
+    }
 }

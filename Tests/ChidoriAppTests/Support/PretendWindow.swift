@@ -22,6 +22,20 @@ final class PretendWindow: NSWindow {
         super.close()
     }
 
+    /// Mission Control and the window menus leave it out, wherever and for whatever a test opens
+    /// it. SwiftUI sets this too, so it is not enough to do it once.
+    override var collectionBehavior: NSWindow.CollectionBehavior {
+        get { super.collectionBehavior }
+        set { super.collectionBehavior = newValue.subtracting([.managed, .stationary]).union([.transient, .ignoresCycle]) }
+    }
+
+    /// For tests that need a window on the screen, where the user must not see it.
+    func openUnseen() {
+        collectionBehavior = []
+        alphaValue = 0
+        orderFrontRegardless()
+    }
+
     // MARK: - Pictures
 
     /// Whether macOS draws windows now. It doesn't while the display sleeps.
@@ -46,7 +60,7 @@ final class PretendWindow: NSWindow {
         let createImage = unsafeBitCast(symbol, to: CreateImage.self)
         if !isVisible {
             animationBehavior = .none
-            collectionBehavior = [.transient, .ignoresCycle, .stationary]
+            collectionBehavior = []
             setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
             orderBack(nil)
         }

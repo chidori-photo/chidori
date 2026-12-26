@@ -262,6 +262,23 @@ private func statusDuringACheck(
         == [.resume, .abandon, .stopRescan])
 }
 
+/// It looks at no folder. It can be stopped too, and the button says what that stops.
+@Test func readingPhotosIsNotCalledCheckingForChanges() throws {
+    let idle = statusDuringACheck(nil, try coverage())
+    let reading = statusDuringACheck(.onlyReadingPhotos, try coverage())
+    #expect(reading.text == idle.text + ", reading photos to recognize moves")
+    #expect(reading.controls == idle.controls + [.stopReading])
+    #expect(LibraryStatusControl.stopReading.title == "Stop Reading Photos")
+    #expect(reading.more == idle.more)
+    let indexing = LibraryStatus(
+        coverage: try coverage(), volume: .available, isIndexing: true, isRescanning: false, check: .onlyReadingPhotos
+    )
+    #expect(indexing.text == "Starting to index. Reading photos to recognize moves continues afterwards.")
+    #expect(indexing.controls == [.pause, .stopReading])
+    #expect(statusDuringACheck(.onlyReadingPhotos, try coverage(job: .interrupted)).controls
+        == [.resume, .abandon, .stopReading])
+}
+
 @Test func myOwnCheckCanBeStoppedInTheToolbar() throws {
     for selection in [selection, nil] {
         let idle = statusDuringACheck(nil, try coverage(), selection: selection)
@@ -294,6 +311,8 @@ private func statusDuringACheck(
     #expect(try buttons() == [])
     model.checkStatus = .waiting
     #expect(try buttons() == ["Stop Checking"])
+    model.isCheckLookingForChanges = false
+    #expect(try buttons() == ["Stop Reading Photos"])
 }
 
 @Test func statusWithoutTheVolumeOffersToCheckAgain() throws {
@@ -342,11 +361,11 @@ private func statusDuringACheck(
     func subtitle(
         job: IndexJobStatus? = nil, volume: VolumeAvailability = .available,
         isIndexing: Bool = false, isRescanning: Bool = false,
-        isCheckingFolders: Bool = false, progress: IndexProgress? = nil, includesSubfolders: Bool = false
+        check: FolderCheck? = nil, progress: IndexProgress? = nil, includesSubfolders: Bool = false
     ) throws -> String {
         LibrarySummaryText.subtitle(
             coverage: try coverage(job: job), volume: volume, isIndexing: isIndexing,
-            isRescanning: isRescanning, isCheckingFolders: isCheckingFolders, progress: progress, mark: .partlyIndexed,
+            isRescanning: isRescanning, check: check, progress: progress, mark: .partlyIndexed,
             items: "240 items",
             includesSubfolders: includesSubfolders
         )
@@ -355,8 +374,11 @@ private func statusDuringACheck(
     #expect(try subtitle(includesSubfolders: true) == "Partly indexed · 240 items · With subfolders")
     // Only the open folder.
     #expect(try subtitle(isRescanning: true) == "Checking for changes")
-    #expect(try subtitle(isCheckingFolders: true) == "Checking indexed folders for changes")
-    #expect(try subtitle(isRescanning: true, isCheckingFolders: true) == "Checking indexed folders for changes")
+    #expect(try subtitle(check: .automatic) == "Checking indexed folders for changes")
+    #expect(try subtitle(isRescanning: true, check: .user) == "Checking indexed folders for changes")
+    // It looks at no folder. But one that is opened meanwhile is checked.
+    #expect(try subtitle(check: .onlyReadingPhotos) == "Reading photos to recognize moves")
+    #expect(try subtitle(isRescanning: true, check: .onlyReadingPhotos) == "Checking for changes")
     #expect(try subtitle(job: .interrupted, isRescanning: true) == "Indexing paused")
     #expect(try subtitle(job: .queued) == "Indexing queued")
     // Left from a crash.

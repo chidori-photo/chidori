@@ -391,7 +391,7 @@ final class HostedApp {
     }
 
     enum Key {
-        case left, right, down, up, escape, returnKey, space, delete
+        case left, right, down, up, pageUp, pageDown, escape, returnKey, space, delete
 
         var code: UInt16 {
             switch self {
@@ -399,6 +399,8 @@ final class HostedApp {
             case .right: 124
             case .down: 125
             case .up: 126
+            case .pageUp: 116
+            case .pageDown: 121
             case .escape: 53
             case .returnKey: 36
             case .space: 49
@@ -412,6 +414,8 @@ final class HostedApp {
             case .right: NSRightArrowFunctionKey
             case .down: NSDownArrowFunctionKey
             case .up: NSUpArrowFunctionKey
+            case .pageUp: NSPageUpFunctionKey
+            case .pageDown: NSPageDownFunctionKey
             case .escape: 0x1b
             case .returnKey: 0x0d
             case .space: 0x20
@@ -420,9 +424,13 @@ final class HostedApp {
             return UnicodeScalar(scalar).map { String(Character($0)) } ?? ""
         }
 
-        /// macOS sets these for the arrow keys.
+        /// macOS sets these for the arrow keys and the page keys.
         var flags: NSEvent.ModifierFlags {
-            [.left, .right, .down, .up].contains(self) ? [.numericPad, .function] : []
+            switch self {
+            case .left, .right, .down, .up: [.numericPad, .function]
+            case .pageUp, .pageDown: .function
+            case .escape, .returnKey, .space, .delete: []
+            }
         }
     }
 

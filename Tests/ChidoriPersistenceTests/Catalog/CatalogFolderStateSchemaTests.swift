@@ -325,19 +325,17 @@ func connectionCheckFindsTheOnlyFileAmongAMillionIDs(id: Int64) throws {
     }, "\(plan)")
 }
 
-/// chidori looks for them every few minutes, and there can be millions of photos
-/// that never get a fingerprint.
-@Test func foldersWithNewPhotosAreFoundWithoutReadingAllPhotos() throws {
+/// Each step reads only the photos of a few folders or sizes, among millions.
+@Test(arguments: [
+    (CatalogDatabase.itemsWithoutFingerprintInFoldersSQL, "idx_media_items_present_name (folder_id=?)"),
+    (CatalogDatabase.itemsWithoutFingerprintOfSizesSQL, "idx_media_items_file_size (file_size=?)"),
+    (CatalogDatabase.missingSizesToMatchSQL, "idx_media_items_shuffle (folder_id=? AND is_missing=?)"),
+])
+func photosWithoutFingerprintAreFoundThroughAnIndex(sql: String, index: String) throws {
     let database = try makeLibrary()
-    let plan = try database.read { db in
-        try queryPlan(db, CatalogDatabase.unhashedItemsSQL, arguments: [0, 1])
-    }
-    #expect(plan.first == "SCAN folders", "\(plan)")
-    let items = plan.filter { $0.contains("media_items") }
-    #expect(items.count == 1)
-    #expect(items.allSatisfy {
-        $0.hasPrefix("SEARCH") && $0.hasSuffix("idx_media_items_present_name (folder_id=?)")
-    }, "\(plan)")
+    let plan = try database.read { try queryPlan($0, sql, arguments: ["[1]"]) }
+    #expect(plan.contains { $0 == "SEARCH media_items USING INDEX " + index }, "\(plan)")
+    #expect(!plan.contains { $0.hasPrefix("SCAN media_item") }, "\(plan)")
 }
 
 /// Each scheduled rescan looks for them before anything else.

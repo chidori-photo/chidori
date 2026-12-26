@@ -165,11 +165,12 @@ struct VideosWithoutFFprobeTests {
         nas.addPhoto(old, "d")
 
         nas.setVideoError(.toolUnavailable)
-        var check = ScheduledRescan(newPhotosIn: [try library.folder("Library/Zoo").id], since: 1)
+        _ = try? await library.rescan("Library/Zoo", policy: .folderOpen)
         await #expect(throws: IndexingError.imageDecoderUnavailable) {
-            try await library.indexer.rescanScheduledFolders(&check)
+            try await library.indexer.fingerprintWhatIsLeft()
         }
-        #expect(nas.takeVideoReads().paths == [new])
+        // The folder, and then matching where the video was before.
+        #expect(nas.takeVideoReads().paths == [new, old])
         #expect(try library.item(new).id == before.id)
         #expect(try library.item(new).colorLabel == .red)
         #expect(try library.item(old).kind == .unsupported)

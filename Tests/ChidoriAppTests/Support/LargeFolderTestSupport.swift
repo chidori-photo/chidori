@@ -210,6 +210,8 @@ struct LargeFolder {
             await model.refreshLibrary()
         case .scheduled:
             await model.rescanIndexedFolders()
+            // It leaves indexed photos to later.
+            try await environment.readPhotosThatAreLeft()
         case .reindex:
             await model.indexFolders([photos.id], again: true)
         }
@@ -332,5 +334,13 @@ final class SmallGrid {
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
         scrollView.reflectScrolledClipView(scrollView.contentView)
         collectionView.layoutSubtreeIfNeeded()
+    }
+}
+
+extension AppEnvironment {
+    /// Reads the photos that have no fingerprint yet, as chidori does minutes after a check.
+    func readPhotosThatAreLeft() async throws {
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
+        try await indexer.rescanScheduledFolders(&rescan)
     }
 }

@@ -191,7 +191,10 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
         volumeID: photos.volumeID, parentID: photos.id,
         path: try RelativePath("Library/Photos/New"), foundBy: .other
     )
-    // The check can't save the fingerprint of the first photo.
+    // The first photo has changed, and the check can't save its fingerprint.
+    library.fileSystem.setListing([
+        FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 9_000), directory("New"),
+    ], at: libraryPath + "/Photos")
     try library.refuse("UPDATE OF quick_hash ON media_items")
 
     #expect(await library.model.rescanIndexedFolders())

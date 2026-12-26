@@ -267,8 +267,8 @@ func aPhotoThatMovesRightAfterItGotAKeywordKeepsIt() async throws {
     #expect(try library.item(inbox).contentFingerprint != nil)
 
     library.nas.move(inbox, to: archive)
-    var rescan = ScheduledRescan(newPhotosIn: [try library.folder("Library/Archive").id], since: 1)
-    try await library.indexer.rescanScheduledFolders(&rescan)
+    _ = try await library.rescan("Library/Archive", policy: .folderOpen)
+    try await library.indexer.fingerprintWhatIsLeft()
     try await library.rescanAll()
     #expect(try library.item(archive).id == old.id)
     #expect(try library.names(archive) == [["Rome"]])
