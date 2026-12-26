@@ -169,7 +169,7 @@ private struct PhotosBefore {
         let uncovered = try app.uncoveredGridFrame()
         let activeIndex = app.model.selection.activeID.map { Int($0) - 10_000 - numbers.lowerBound }
         candidates = zip(photos, places)
-            .filter { uncovered.contains(NSPoint(x: $0.1.midX, y: $0.1.midY)) }
+            .filter { HostedApp.isHalf($0.1, in: uncovered) }
             .sorted { ($0.0 == activeIndex ? -1 : $0.0) < ($1.0 == activeIndex ? -1 : $1.0) }
             .map { (numbers.lowerBound + $0.0, $0.1.maxY) }
     }
