@@ -153,14 +153,15 @@ struct CheckedLibrary {
     }
 }
 
-/// Stands for the pause before a check that made way goes on. Each one lasts until
-/// the test ends it.
+/// Stands for the pauses before a check that made way goes on, or those between two looks
+/// at whether one is due. Each one lasts until the test ends it.
 final class CheckPauses: @unchecked Sendable {
     private let lock = NSLock()
-    private var started = 0
+    private var started: [Duration] = []
     private var ended = 0
 
-    var startedCount: Int { lock.withLock { started } }
+    var lengths: [Duration] { lock.withLock { started } }
+    var startedCount: Int { lengths.count }
 
     /// Ends one more pause, also if it hasn't started yet.
     func endNext() {
@@ -171,10 +172,10 @@ final class CheckPauses: @unchecked Sendable {
         try await waitUntil { self.startedCount >= number }
     }
 
-    func pause() async throws {
+    func pause(_ length: Duration = ChangeChecks.pauseLength) async throws {
         let number = lock.withLock {
-            started += 1
-            return started
+            started.append(length)
+            return started.count
         }
         while lock.withLock({ ended }) < number {
             try await Task.sleep(for: .milliseconds(2))
@@ -188,7 +189,22 @@ final class CheckEvents: @unchecked Sendable {
     enum Kind: Equatable {
         case started(isAutomatic: Bool)
         case found(Set<Int64>)
+        case ended(End)
+        case over(End)
+    }
+
+    /// `ChangeChecks.End` without its errors, which can't be compared.
+    enum End {
         case gotThrough, stopped, lostVolume, failed
+
+        init(_ end: ChangeChecks.End) {
+            self = switch end {
+            case .gotThrough: .gotThrough
+            case .stopped: .stopped
+            case .lostVolume: .lostVolume
+            case .failed: .failed
+            }
+        }
     }
 
     private let lock = NSLock()
@@ -206,10 +222,8 @@ final class CheckEvents: @unchecked Sendable {
         case .started(let isAutomatic): .started(isAutomatic: isAutomatic)
         case .statusChanged: nil
         case .found(let changes): .found(changes.itemFolderIDs)
-        case .ended(.gotThrough): .gotThrough
-        case .ended(.stopped): .stopped
-        case .ended(.lostVolume): .lostVolume
-        case .ended(.failed): .failed
+        case .ended(let end): .ended(End(end))
+        case .over(let end): .over(End(end))
         }
         let action = lock.withLock {
             if let kind {

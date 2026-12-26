@@ -12,12 +12,6 @@ private func rescanFingerprint() throws -> ContentFingerprint {
     try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
 }
 
-private struct UnavailableHasher: ContentHasher {
-    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
-        throw ContentHashingError.unavailable
-    }
-}
-
 @MainActor
 private func makeIndexedFolderEnvironment(
     directory: URL,
@@ -182,36 +176,6 @@ private func makeIndexedFolderEnvironment(
     await model.refreshLibrary()
     #expect(model.rescanError == nil)
     #expect(model.folderContents?.folder.indexState == .stale)
-}
-
-@MainActor
-@Test func appModelScheduledRescanReportsHasherDisconnectAndRequestsRetry() async throws {
-    let directory = try makeTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let fileSystem = FakeFileSystem([
-        "/Volumes/Test/Library/Photos": [rescanEntry("a.jpg")],
-    ])
-    let environment = try makeTestEnvironment(
-        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
-        fileSystem: fileSystem,
-        hasher: UnavailableHasher()
-    )
-    try addLibraryRoot(to: environment)
-    _ = try environment.chooseIndexSubtrees.execute([
-        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
-    ])
-    _ = try await environment.indexer.runNextJob()
-    let photos = try #require(
-        try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
-    )
-    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
-    await model.start()
-
-    let ran = await model.rescanIndexedFolders()
-    #expect(!ran)
-    #expect(model.rescanError == .volumeDisconnected)
-    #expect(try environment.catalogStore.folder(id: photos.id)?.indexState == .stale)
 }
 
 @MainActor

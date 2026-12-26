@@ -28,6 +28,25 @@ func aNewOrRestoredCatalogIsCheckedSoonButOnlyOnce(savedTime: Int64?) async thro
     #expect(await checks.dueCheck()?.isOnlyForNewPhotos == false)
 }
 
+/// The NAS can also have another mount path the next day.
+@Test(.timeLimit(.minutes(1)), arguments: [testMountPath, testMountPath + "-1"])
+func aCheckIsDueEveryDayAlsoIfIQuitDaily(mountPath: String) async throws {
+    let library = try await CheckedLibrary()
+    try await library.runDueCheck(library.open())
+    library.nas.setMountPath(mountPath)
+    for hours in [Int64(1), 22] {
+        library.clock.advance(by: hours * hour)
+        #expect(await library.open().dueCheck() == nil)
+    }
+    library.clock.advance(by: 2 * hour)
+    let checks = library.open()
+    #expect(try await library.runDueCheck(checks)?.folders.contains("A") == true)
+    library.clock.advance(by: 24 * hour - 1)
+    #expect(await checks.dueCheck() == nil)
+    library.clock.advance(by: 1)
+    #expect(await checks.dueCheck()?.isOnlyForNewPhotos == false)
+}
+
 @Test(.timeLimit(.minutes(1)))
 func withoutARootFolderNoCheckIsDue() async throws {
     let library = try await CheckedLibrary()
@@ -35,13 +54,18 @@ func withoutARootFolderNoCheckIsDue() async throws {
     #expect(await checks.dueCheck() == nil)
 }
 
-@Test(.timeLimit(.minutes(1)))
-func aCheckAtItsHashingLimitGoesOnUntilEveryPhotoHasAFingerprint() async throws {
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func aCheckAtItsHashingLimitGoesOnUntilEveryPhotoHasAFingerprint(startedByMe: Bool) async throws {
     let library = try await CheckedLibrary()
     try await library.index("B", ["b1.jpg", "b2.jpg", "b3.jpg", "b4.jpg"])
     let checks = library.open(hashingLimit: 2)
     var counts: [Int?] = []
-    for _ in 1...4 {
+    if startedByMe {
+        _ = library.files.takeNames()
+        _ = await checks.runForUser()
+        counts.append(library.files.takeNames().count)
+    }
+    while counts.count < 4 {
         counts.append(try await library.runDueCheck(checks)?.hashed.count)
     }
     #expect(counts == [2, 2, 1, nil])
