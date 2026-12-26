@@ -402,3 +402,38 @@ Feature: Labels and keywords follow photos that I move soon
     When a check reaches its hashing limit and goes on minutes later
     Then it doesn't try them again, and reads the other photos
     But the check on the next day tries them once more
+
+  @services
+  Scenario Outline: A photo that no check reads doesn't keep a label from coming back
+    Given a labeled photo, and another photo of the same size that no check has read yet
+    And <reason>
+    When I move the labeled photo to another folder
+    And the next check runs, or chidori only reads the fingerprints that are left
+    Then the photo has its label in the new folder
+
+    Examples:
+      | reason                                                                        |
+      | the other one was indexed by a job that I paused and abandoned                |
+      | its folder can't be read since, and was never completely indexed              |
+
+  @services
+  Scenario: A label waits for a folder that was completely indexed and can't be listed since
+    Given a labeled photo, and another photo of the same size in such a folder that no check has read yet
+    When I move the labeled photo to another folder
+    And chidori only reads the fingerprints that are left
+    Then the label stays with the missing photo
+    But after the next check of all folders, the photo has its label in the new folder
+
+  @services
+  Scenario Outline: A copy that no check has read yet still counts
+    Given a labeled photo, and a copy of it that no check has read yet
+    And <reason>
+    When I move the labeled photo to another folder
+    And checks run
+    Then neither the copy nor the photo in the new folder has the label
+    And the label stays with the missing photo
+
+    Examples:
+      | reason                                                                  |
+      | the copy was indexed by a job that I paused and abandoned               |
+      | its folder was completely indexed before, and can't be listed since     |
