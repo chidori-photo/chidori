@@ -108,6 +108,12 @@ Feature: Select several photos
       When I press an arrow key, Home or End
       Then that gets the key, and the selected photos stay the same
 
+    @ui
+    Scenario: Choosing an item with a key in the open menu
+      Given a text or something else has the keyboard
+      When I open a menu, go to an item with the arrow keys and press Return, Enter or the space bar
+      Then the item does the same as with the mouse, and the text stays as it is
+
     @domain @ui
     Scenario: The whole view
       Given a folder with 10,000 photos, most of which aren't loaded yet
