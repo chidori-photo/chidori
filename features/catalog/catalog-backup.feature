@@ -94,7 +94,6 @@ Feature: Catalog backups
     Then I am told so once, with the time when chidori made the newest backup
     And Back Up Now isn't offered, because it would fail
     And that stays so until the catalog passes its check
-    And when I open chidori again, it checks the catalog soon
     When I choose Show Backups in Finder
     Then Finder shows the newest one, in the backup folder or in iCloud Drive
     When I choose How to Restore
@@ -116,6 +115,65 @@ Feature: Catalog backups
     Then VoiceOver says only why
     When I choose it again and it works
     Then VoiceOver doesn't read the message again
+
+  @services @persistence @ui
+  Scenario Outline: I open chidori again after the last check found damage
+    Given the last check found the catalog damaged
+    And I <do this> before I open chidori again
+    Then my library opens, and I can go on using it
+    And chidori <says> that the catalog is damaged as soon as the library is there
+    And it checks the catalog in the background, and then goes by what that finds
+
+    Examples:
+      | do this                                      | says         |
+      | do nothing about it                          | says         |
+      | restore a backup in the place of the catalog | doesn't say  |
+
+  @services @persistence @ui
+  Scenario: The catalog was damaged since the last check
+    When I open chidori
+    Then it checks the catalog in the background right away, without making a backup
+    And browsing and labeling don't wait for that
+    And if the catalog is damaged, I am told within seconds, also if the library can't be read
+    And VoiceOver says so once, also if only the Settings window is open
+
+  @services @persistence
+  Scenario Outline: The catalog can't be read when a backup is due
+    When SQLite can't read the root folder because <reason>
+    Then no backup is made
+    And chidori says that <news>
+
+    Examples:
+      | reason                                    | news                            |
+      | that part of the catalog is damaged       | the catalog is damaged          |
+      | of something else, such as a locked file  | the catalog couldn't be copied  |
+
+  @ui
+  Scenario Outline: The catalog is too damaged to be opened
+    Given the catalog is so damaged that chidori can't open it
+    And <backups>
+    When I launch chidori
+    Then the window says so with the words and the symbol for a damaged catalog
+    And it offers <buttons>, and so does the Settings window
+    And VoiceOver says that it is urgent
+    And the files of the catalog are as they were
+
+    Examples:
+      | backups                                          | buttons                                    |
+      | I chose a backup folder, or copies to iCloud     | Show Backups in Finder and How to Restore  |
+      | chidori doesn't know where backups are           | How to Restore                             |
+
+  @ui
+  Scenario Outline: The catalog can't be used, and chidori can't tell that it is damaged
+    When I launch chidori and <problem>
+    Then the window says what to check first
+    And it <offers> the buttons for restoring a backup
+
+    Examples:
+      | problem                                     | offers        |
+      | the catalog can't be opened                 | offers        |
+      | the library can't be read from the catalog  | offers        |
+      | a newer version has changed the catalog     | doesn't offer |
 
   @services @ui
   Scenario Outline: The backups of a damaged catalog can't be reached

@@ -147,6 +147,11 @@ bench-shuffle-sessions:
 bench-photo-counts:
     @CHIDORI_PHOTO_COUNTS=1 {{slot}} --all 3600 bash scripts/run-bench.sh ShuffleSessionBench
 
+# Time checking a catalog with 3,500,000 photos for damage, alone and while folders are opened (release; synthetic).
+[group('Benchmarks')]
+bench-catalog-check:
+    @CHIDORI_CATALOG_CHECK=1 {{slot}} --all 3600 bash scripts/run-bench.sh ShuffleSessionBench
+
 # Time changing, counting and searching keywords in catalogs with 1,000,000 and 3,500,000 photos (release; synthetic).
 [group('Benchmarks')]
 bench-keywords:

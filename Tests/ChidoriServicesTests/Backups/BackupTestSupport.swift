@@ -104,9 +104,26 @@ final class InterceptedCopier: CatalogCopier, @unchecked Sendable {
     private let catalog: CatalogDatabase
     private let lock = NSLock()
     private var interception: (@Sendable () throws -> Void)?
+    private var checkInterception: (@Sendable () throws -> Void)?
+    private var fileID: UInt64?
 
     init(catalog: CatalogDatabase) {
         self.catalog = catalog
+        fileID = catalog.catalogFileID
+    }
+
+    var catalogFileID: UInt64? { lock.withLock { fileID } }
+
+    /// A restored backup has the same path as the catalog before it.
+    func restoreBackup() { lock.withLock { fileID = fileID.map { $0 + 1 } } }
+
+    func interceptCheck(_ interception: (@Sendable () throws -> Void)?) {
+        lock.withLock { checkInterception = interception }
+    }
+
+    func checkCatalog() throws {
+        try lock.withLock { checkInterception }?()
+        try catalog.checkCatalog()
     }
 
     func intercept(_ interception: (@Sendable () throws -> Void)?) {
@@ -155,7 +172,7 @@ final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendabl
     private var folder: FolderLocation?
     private var history = CatalogBackupHistory()
     private var iCloudCopies = ICloudCopyHistory()
-    private var catalogWasDamaged = false
+    private var damagedCatalog: UInt64?
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
@@ -163,8 +180,8 @@ final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendabl
     func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
     func loadICloudCopies() -> ICloudCopyHistory { lock.withLock { iCloudCopies } }
     func saveICloudCopies(_ history: ICloudCopyHistory) { lock.withLock { iCloudCopies = history } }
-    func loadCatalogWasDamaged() -> Bool { lock.withLock { catalogWasDamaged } }
-    func saveCatalogWasDamaged(_ wasDamaged: Bool) { lock.withLock { catalogWasDamaged = wasDamaged } }
+    func loadDamagedCatalog() -> UInt64? { lock.withLock { damagedCatalog } }
+    func saveDamagedCatalog(_ fileID: UInt64?) { lock.withLock { damagedCatalog = fileID } }
 }
 
 /// The real folder in a temporary iCloud Drive, whose uploads a test decides.
@@ -329,12 +346,38 @@ final class BackupLab: Sendable {
         try catalog.write { try $0.execute(sql: "UPDATE folders SET display_path = '../x' WHERE id = 1") }
     }
 
+    /// Overwrites where the table with the root folder begins, and opens the catalog again. That
+    /// still works.
+    func damageRootFolder() throws -> CatalogDatabase {
+        let place = try catalog.read { db in
+            try UInt64.fetchOne(db, sql: """
+                SELECT (rootpage - 1) * page_size FROM sqlite_schema, pragma_page_size WHERE name = 'folders'
+                """)
+        }
+        try catalog.dbQueue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+        let path = url.appendingPathComponent("catalog/catalog.sqlite").path
+        let file = try #require(FileHandle(forUpdatingAtPath: path))
+        try file.seek(toOffset: #require(place))
+        try file.write(contentsOf: Data(repeating: 0xAB, count: 4_096))
+        try file.close()
+        return try CatalogDatabase(path: path)
+    }
+
+    /// Finds the backups of a catalog that couldn't be opened.
+    func makeBackupsWithoutCatalog(isDamaged: Bool) -> CatalogBackups {
+        CatalogBackups(
+            store: nil, copier: nil, files: files, iCloud: iCloud, connection: connection,
+            settings: settings, clock: clock, isCatalogDamaged: isDamaged
+        )
+    }
+
     /// A new one stands for chidori after it was opened again.
     func makeBackups(
+        store: (any CatalogStore)? = nil,
         reader: NASReader = NASReader(maxReads: 1, maxThreads: 4), partSize: Int = 16 * 1_024
     ) -> CatalogBackups {
         CatalogBackups(
-            store: catalog, copier: copier, files: files, iCloud: iCloud, connection: connection,
+            store: store ?? catalog, copier: copier, files: files, iCloud: iCloud, connection: connection,
             settings: settings, clock: clock, reader: reader, partSize: partSize
         )
     }

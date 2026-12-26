@@ -32,16 +32,43 @@ extension CatalogDatabase: CatalogCopier {
                 try FileManager.default.removeItem(atPath: path + suffix)
             }
             return Self.catalogNumber
-        } catch let error as CatalogBackupError {
-            throw error
-        } catch let error as DatabaseError {
-            switch error.resultCode {
-            case .SQLITE_FULL: throw CatalogBackupError.macFull
-            case .SQLITE_CORRUPT, .SQLITE_NOTADB: throw CatalogBackupError.catalogDamaged
-            default: throw CatalogBackupError.catalogNotCopied
-            }
         } catch {
-            throw CatalogBackupError.catalogNotCopied
+            throw Self.backupError(error)
+        }
+    }
+
+    /// The number that macOS gives a file when it is made. A copy has another one, and it is
+    /// never used again.
+    public var catalogFileID: UInt64? {
+        (dbQueue as? DatabasePool).flatMap {
+            (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.systemFileNumber] as? UInt64
+        }
+    }
+
+    public func checkCatalog() throws {
+        do {
+            try dbQueue.read(Self.check)
+        } catch {
+            throw Self.backupError(error)
+        }
+    }
+
+    private static func backupError(_ error: any Error) -> CatalogBackupError {
+        switch error {
+        case let error as CatalogBackupError: error
+        case let error as DatabaseError where error.resultCode == .SQLITE_FULL: .macFull
+        case _ where meansDamage(error): .catalogDamaged
+        default: .catalogNotCopied
+        }
+    }
+
+    /// Reads the whole file, which takes seconds.
+    private static func check(_ db: Database) throws {
+        // An empty database passes the check too, so compare the migrations.
+        // The app never has a catalog open that lacks some or has others.
+        guard try String.fetchAll(db, sql: "PRAGMA quick_check(1)") == ["ok"],
+              try migrator.appliedIdentifiers(db) == Set(migrator.migrations) else {
+            throw CatalogBackupError.catalogDamaged
         }
     }
 
@@ -53,11 +80,6 @@ extension CatalogDatabase: CatalogCopier {
         guard try String.fetchOne(db, sql: "PRAGMA journal_mode = DELETE") == "delete" else {
             throw CatalogBackupError.catalogNotCopied
         }
-        // An empty database passes the check too, so compare the migrations.
-        // The app never has a catalog open that lacks some or has others.
-        guard try String.fetchAll(db, sql: "PRAGMA quick_check(1)") == ["ok"],
-              try migrator.appliedIdentifiers(db) == Set(migrator.migrations) else {
-            throw CatalogBackupError.catalogDamaged
-        }
+        try check(db)
     }
 }

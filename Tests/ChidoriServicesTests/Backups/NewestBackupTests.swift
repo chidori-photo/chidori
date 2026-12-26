@@ -129,51 +129,42 @@ struct NewestBackupTests {
         #expect(await backups.status().isCatalogDamaged == false)
     }
 
-    /// The last good backup can be so new that none is due.
+    /// Before any new check. A restored catalog is another one, so that is about the one before.
     @Test(arguments: [false, true])
-    func afterALaunchADamagedCatalogIsCheckedAtOnce(isRestored: Bool) async throws {
+    func afterALaunchOnlyTheSameCatalogIsStillDamaged(isRestored: Bool) async throws {
         let lab = try BackupLab()
-        let before = lab.makeBackups()
-        await before.backUp()
         lab.copier.intercept { throw CatalogBackupError.catalogDamaged }
-        await before.backUp()
-        lab.connection.setMount(nil, of: lab.share)
+        await lab.makeBackups().backUp()
+        lab.copier.intercept(nil)
 
         if isRestored {
-            lab.copier.intercept {}
+            lab.copier.restoreBackup()
         }
         let backups = lab.makeBackups()
-        #expect(await backups.status().isCatalogDamaged == false, "not known yet")
-        #expect(await backups.isBackupDue())
-        await backups.backUp(onlyWhereDue: true)
-
         #expect(await backups.status().isCatalogDamaged == !isRestored)
-        #expect(await backups.isBackupDue() == false)
-        #expect(await lab.makeBackups().isBackupDue() == !isRestored)
+        #expect(await backups.status().failure == nil)
     }
 
-    /// Each check copies the whole catalog, and here it can't say whether that is damaged.
-    @Test func theCheckAfterALaunchIsMadeOnceAndAddsNoBackup() async throws {
+    /// It finds damage in a catalog that was fine, and the other way around.
+    @Test func theCheckAfterALaunchDecidesUntilTheNextOne() async throws {
         let lab = try BackupLab()
-        await lab.makeBackups().backUp()
-        let names = try lab.backupNames()
-        lab.settings.saveCatalogWasDamaged(true)
+        lab.copier.interceptCheck { throw CatalogBackupError.catalogDamaged }
+        let damaged = lab.makeBackups()
+        #expect(await !damaged.status().isCatalogDamaged)
+        await damaged.checkCatalog()
+        #expect(await damaged.status().isCatalogDamaged)
 
-        lab.copier.intercept { throw CatalogBackupError.macFull }
-        lab.connection.setMount(nil, of: lab.share)
-        let full = lab.makeBackups()
-        #expect(await full.isBackupDue())
-        await full.backUp(onlyWhereDue: true)
-        #expect(await full.isBackupDue() == false)
+        lab.copier.interceptCheck { throw CatalogBackupError.catalogNotCopied }
+        let unknown = lab.makeBackups()
+        await unknown.checkCatalog()
+        #expect(await unknown.status().isCatalogDamaged, "that check said nothing")
 
-        lab.copier.intercept(nil)
-        lab.connection.setMount(lab.mount, of: lab.share)
-        let backups = lab.makeBackups()
-        #expect(await backups.isBackupDue(), "the first check said nothing")
-        await backups.backUp(onlyWhereDue: true)
-        #expect(await backups.isBackupDue() == false)
-        #expect(try lab.backupNames() == names)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: lab.temporaryDirectory.path).isEmpty)
-        #expect(await lab.makeBackups().isBackupDue() == false)
+        lab.copier.interceptCheck(nil)
+        let fine = lab.makeBackups()
+        await fine.checkCatalog()
+        #expect(await !fine.status().isCatalogDamaged)
+        #expect(await !lab.makeBackups().status().isCatalogDamaged)
+        #expect(lab.files.count(of: .makeTemporaryFolder) == 0, "it needs no copy")
+        #expect(try lab.backupNames().isEmpty)
     }
 }

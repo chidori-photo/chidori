@@ -402,7 +402,46 @@ struct CatalogBackupsTests {
         await backups.backUp()
 
         #expect(await backups.status().failure == .catalogNotCopied)
+        #expect(await !backups.status().isCatalogDamaged)
         #expect(try lab.fileNames() == earlier)
+    }
+
+    /// Both the schedule and Back Up Now find it.
+    @Test(arguments: [false, true])
+    func aCatalogWhoseRootFolderIsDamagedIsReportedAsDamaged(isScheduled: Bool) async throws {
+        let lab = try BackupLab()
+        let earlier = try lab.addEarlierBackups()
+        let backups = lab.makeBackups(store: try lab.damageRootFolder())
+
+        if isScheduled {
+            #expect(await !backups.isBackupDue())
+        } else {
+            #expect(await !backups.backUp())
+        }
+
+        #expect(await backups.status().isCatalogDamaged)
+        #expect(await backups.status().failure == .catalogDamaged)
+        #expect(lab.settings.loadDamagedCatalog() != nil)
+        #expect(try lab.fileNames() == earlier)
+    }
+
+    @Test(arguments: [false, true])
+    func withoutAnOpenCatalogTheNewestBackupIsFoundAndNoneMade(isDamaged: Bool) async throws {
+        let lab = try BackupLab()
+        await lab.makeBackups().backUp()
+        let names = try lab.backupNames()
+        lab.clock.advance(by: 2 * BackupLab.day)
+        let backups = lab.makeBackupsWithoutCatalog(isDamaged: isDamaged)
+
+        let status = await backups.status()
+        #expect(status.isCatalogDamaged == isDamaged)
+        #expect(status.folder == lab.location && status.lastBackup != nil)
+        #expect(await backups.newestBackup() == NewestBackup(
+            path: lab.folder.appendingPathComponent(try #require(names.first)).path))
+        #expect(await !backups.isBackupDue())
+        #expect(await !backups.backUp())
+        #expect(try lab.backupNames() == names)
+        #expect(await backups.status() == status)
     }
 
     @Test func withoutALibraryThereIsNothingToBackUp() async throws {

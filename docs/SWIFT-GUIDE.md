@@ -512,7 +512,7 @@ Media item actions are split between off-main resolution and main-actor AppKit c
 | `Benchmarks/KeywordBench/` | Adding, removing and counting keywords for 10,000 photos of a made-up catalog, and filtering up to 1,000,000 (`just bench-keywords`) |
 | `Benchmarks/SmartCollectionBench/` | Finding the photos of smart collections among 3,500,000 made-up ones (`just bench-smart-collections`) |
 | `Benchmarks/MoveMatchingBench/` | Matching moved files among 3,500,000 new photos, and opening a folder meanwhile (`just bench-move-matching`) |
-| `Benchmarks/ShuffleSessionBench/` | A shuffled or sorted order from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`), and the numbers in the folder tree (`just bench-photo-counts`) |
+| `Benchmarks/ShuffleSessionBench/` | A shuffled or sorted order from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`), the numbers in the folder tree (`just bench-photo-counts`), and the check for damage (`just bench-catalog-check`) |
 
 ## Swift glossary
 

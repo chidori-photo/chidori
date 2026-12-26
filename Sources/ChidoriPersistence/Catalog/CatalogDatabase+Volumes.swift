@@ -28,7 +28,7 @@ extension CatalogDatabase {
         } catch let error as CatalogError {
             throw error
         } catch {
-            throw CatalogError.storageFailure
+            throw Self.meansDamage(error) ? CatalogError.damaged : .storageFailure
         }
     }
 
