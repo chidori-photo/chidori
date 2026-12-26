@@ -144,6 +144,7 @@ extension AppModel {
                 ratingsSetDuringLoad[photo.itemID] = photo.after
             }
             await showAgain(itemIDs, using: environment)
+            await filterAfterChange(.ratings)
         case .colorLabels(let labels):
             for photo in labels.photos {
                 labelsSetDuringLoad.updateValue(photo.after, forKey: photo.itemID)

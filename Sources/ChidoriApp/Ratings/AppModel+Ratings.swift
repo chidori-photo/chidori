@@ -204,6 +204,8 @@ extension AppModel {
             }
             // A read that is still running has the old rating. It doesn't replace what is shown here.
             showReadItems(rated.filter { isLoadedOrLoading($0.id) })
+            await filterAfterChange(.ratings)
+            // Only now, so that it is said together with what the filter selects.
             report(RatingText.changed(rating, change, of: photos.count), change)
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }

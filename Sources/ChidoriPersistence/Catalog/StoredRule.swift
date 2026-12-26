@@ -52,6 +52,11 @@ struct StoredRule: Codable {
         case ["rejected"]:
             guard try values.decode(Bool.self, forKey: "rejected") else { throw CatalogError.invalidRuleTree }
             rule = .rejected
+        case ["minStars"]:
+            guard let stars = Rating.Stars(rawValue: try values.decode(Int.self, forKey: "minStars")) else {
+                throw CatalogError.invalidRuleTree
+            }
+            rule = .stars(atLeast: stars)
         case ["keyword"]:
             guard try values.decodeNil(forKey: "keyword") else { throw CatalogError.invalidRuleTree }
             rule = .noKeyword
@@ -93,8 +98,7 @@ struct StoredRule: Codable {
         // `encode` writes nil as null, unlike `encodeIfPresent`.
         case .label(let label): try values.encode(label?.rawValue, forKey: "label")
         case .rejected: try values.encode(true, forKey: "rejected")
-        // Can't be stored yet.
-        case .stars: throw CatalogError.invalidRuleTree
+        case .stars(let stars): try values.encode(stars.rawValue, forKey: "minStars")
         case .noKeyword: try values.encodeNil(forKey: "keyword")
         case .keyword(let id, let includesNested):
             try values.encode(id, forKey: "keyword")

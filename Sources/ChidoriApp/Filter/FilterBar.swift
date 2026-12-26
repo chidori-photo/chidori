@@ -93,6 +93,7 @@ struct FilterBar: View {
             // First, because they never change their width. So each keeps its place.
             labels(room)
                 .fixedSize()
+            FilterRatingMenu(model: model, isShort: room == .little)
             Button {
                 model.filtering.isChoosingKeywords.toggle()
             } label: {

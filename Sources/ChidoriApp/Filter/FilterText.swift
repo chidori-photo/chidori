@@ -47,16 +47,28 @@ enum FilterText {
         }
     }
 
-    /// What the filter can ask of a rating. Nothing yet.
-    static let ratings: [RatingFilter] = []
+    static let ratingName = "Rating"
+    static let anyRating = "Any rating"
 
-    static func rating(_ rating: RatingFilter) -> String { "" }
+    /// What the filter can ask of a rating, in the order of the menus.
+    static let ratings: [RatingFilter] =
+        Rating.Stars.allCases.map(RatingFilter.atLeast) + [.unrated, .rejected, .notRejected]
+
+    static func rating(_ rating: RatingFilter) -> String {
+        switch rating {
+        case .atLeast(.five): RatingText.name(for: .stars(.five))
+        case .atLeast(let stars): "\(RatingText.name(for: .stars(stars))) or more"
+        case .unrated: RatingText.name(for: .unrated)
+        case .rejected: RatingText.name(for: .rejected)
+        case .notRejected: "Not rejected"
+        }
+    }
 
     /// Everything that is chosen, in words. A photo needs all the keywords, but only one of
     /// the labels.
     static func summary(_ filter: MediaFilter, in keywords: KeywordTree?) -> String {
         let labels = ColorLabelText.choices.filter(filter.labels.contains).map(ColorLabelText.shortText)
-        return (Self.keywords(filter, in: keywords).map(\.name) + [labels.joined(separator: " or ")])
+        return (Self.keywords(filter, in: keywords).map(\.name) + [labels.joined(separator: " or "), filter.rating.map(rating) ?? ""])
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }

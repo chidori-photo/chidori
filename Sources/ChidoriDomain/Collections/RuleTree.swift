@@ -133,6 +133,7 @@ public extension RuleTree {
         }
         try self.init(.all(
             [shown]
-                + keywords + (labels.isEmpty ? [] : [.any(labels)])))
+                + keywords + (labels.isEmpty ? [] : [.any(labels)])
+                + (filter.rating.map { [$0.rule] } ?? [])))
     }
 }
