@@ -19,8 +19,10 @@ extension WindowTests {
 
         await model.setFolderSortOrder(.captureDate)
         #expect(await announcements.said(in: app) == ["Sorted by capture date"])
+        await model.setFolderSortOrder(.dateModified)
+        #expect(await announcements.said(in: app) == ["Sorted by date modified"])
         // Nothing changes.
-        await model.setFolderSortOrder(.captureDate)
+        await model.setFolderSortOrder(.dateModified)
         #expect(await announcements.said(in: app) == [])
         await model.setFolderSortOrder(.random)
         #expect(await announcements.said(in: app) == ["New random order"])

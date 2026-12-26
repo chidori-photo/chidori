@@ -12,11 +12,12 @@ Feature: Photos in subfolders
       Then I see all of them in one order by <order>, and not folder by folder
 
       Examples:
-        | order        |
-        | filename     |
-        | capture date |
-        | date added   |
-        | random order |
+        | order         |
+        | filename      |
+        | capture date  |
+        | date modified |
+        | date added    |
+        | random order  |
 
     @ui
     Scenario: Turning the switch off

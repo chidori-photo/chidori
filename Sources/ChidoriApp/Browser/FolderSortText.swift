@@ -9,6 +9,8 @@ enum FolderSortText {
             return "Filename"
         case .captureDate:
             return "Capture Date"
+        case .dateModified:
+            return "Date Modified"
         case .dateAdded:
             return "Date Added"
         case .random:

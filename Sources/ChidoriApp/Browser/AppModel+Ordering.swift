@@ -636,6 +636,7 @@ private extension FolderSortOrder {
         self = switch stored {
         case .filename: .filename
         case .captureDate: .captureDate
+        case .dateModified: .dateModified
         case .dateAdded: .dateAdded
         }
     }

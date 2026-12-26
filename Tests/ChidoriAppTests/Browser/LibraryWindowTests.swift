@@ -398,7 +398,7 @@ extension WindowTests {
         let sorting = NSHostingMenu(rootView: FolderSortMenuItems(model: model))
         sorting.update()
         let titles = sorting.items.map(\.title)
-        for title in ["Filename", "Capture Date", "Date Added", "Random", "Shuffle Settings…", "Reshuffle"] {
+        for title in ["Filename", "Capture Date", "Date Modified", "Date Added", "Random", "Shuffle Settings…", "Reshuffle"] {
             #expect(titles.contains(title), "\(title)")
         }
         try choose(try #require(sorting.items.first { $0.title == "Capture Date" }))
