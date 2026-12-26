@@ -108,6 +108,7 @@ Feature: Folder and media item color labels
     When I label it, and go to the next photo right away
     Then the label is on the photo that was shown when I chose it
     And I don't read that it has moved
+    And in Loupe view, it doesn't matter how many photos are selected
 
   @ui
   Scenario: Labeling a selected photo that left the folder

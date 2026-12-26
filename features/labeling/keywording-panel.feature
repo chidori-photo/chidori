@@ -225,6 +225,7 @@ Feature: The Keywording panel
       When I add a keyword
       Then I am asked first, with the number of photos
       But with more than 100,000, I read that these are too many, and nothing changes
+      And in Loupe view the photo shown gets it, also while its details are still loading
 
     @ui
     Scenario: Going on before I confirm many photos
