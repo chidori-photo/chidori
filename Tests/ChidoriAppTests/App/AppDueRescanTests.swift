@@ -128,7 +128,7 @@ private final class DueSession {
         )
         self.model = model
         await model.start()
-        schedule = Task { await model.runScheduledRescans() }
+        schedule = Task { await model.runDueChecks() }
     }
 
     /// Ends the pause, so that chidori looks whether a check is due, and waits until
@@ -509,7 +509,6 @@ func lookingWhetherACheckIsDueNeverBlocksTheWindow() async throws {
     let session = await DueSession(environment: environment)
     await session.look()
     #expect(probe.dueReadsOnMainThread == [false, false])
-    #expect(probe.dueReadPriorities == [.utility, .utility])
     #expect(probe.newPhotoReads == 1)
     await session.quit()
 }
@@ -654,7 +653,7 @@ func aCatalogThatOpensLateIsCheckedWithTheNextLook() async throws {
     let model = AppModel(
         openEnvironment: { environment }, folderPicker: FakeFolderPicker(),
         pauseBeforeDueCheck: { try await pauses.pause($0) })
-    let schedule = Task { await model.runScheduledRescans() }
+    let schedule = Task { await model.runDueChecks() }
     defer { schedule.cancel() }
     pauses.endNext()
     await waitUntil { pauses.lengths.count == 2 }
@@ -770,7 +769,7 @@ func noDueCheckStartsBeforeTheWindowShowsTheLibrary() async throws {
         pauseBeforeDueCheck: { try await pauses.pause($0) })
     let launch = Task { await model.start() }
     await waitUntil { gate.didEnter }
-    let schedule = Task { await model.runScheduledRescans() }
+    let schedule = Task { await model.runDueChecks() }
     defer { schedule.cancel() }
     pauses.endNext()
     await waitUntil { pauses.lengths.count == 2 || model.isCheckingFolders }

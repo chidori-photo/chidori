@@ -498,8 +498,8 @@ public final class AppModel {
     }
     /// Listens to what reading labeled photos finds out (`showFoundPhotos`).
     @ObservationIgnored var foundPhotosTask: Task<Void, Never>?
-    /// Runs the checks for changes and knows which one is due. There is one as soon as
-    /// there is an environment.
+    /// Runs the checks for changes, also those that are due. There is one as soon as there
+    /// is an environment.
     @ObservationIgnored private(set) var changeChecks: ChangeChecks?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
@@ -529,7 +529,7 @@ public final class AppModel {
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
     /// Waits after each count of the photos (`updatePhotoCounts`).
     @ObservationIgnored let pauseBetweenPhotoCounts: @Sendable () async throws -> Void
-    /// Waits before it looks whether a check of all folders is due.
+    /// Waits before `ChangeChecks` looks whether a check is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false

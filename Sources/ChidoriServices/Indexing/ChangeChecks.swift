@@ -1,7 +1,7 @@
 import ChidoriDomain
 import Synchronization
 
-/// Runs the checks for changes and knows which one is due (decision 0017).
+/// Runs the checks for changes, and starts those that are due (decision 0017).
 ///
 /// The rules about this are here, in an actor, and not in the app model. So nobody
 /// else has to remember how a check ended, reading the catalog never blocks the
@@ -19,8 +19,6 @@ import Synchronization
 /// It lives as long as chidori is open. What it remembers isn't saved, because the
 /// catalog has the time of the last scheduled rescan. After a restart, a check that
 /// was cut short or given up is due again if that time says so.
-///
-/// `AppModel` still asks from time to time whether a check is due (#490).
 public actor ChangeChecks {
     /// What a check never runs next to.
     public enum Work: Sendable {
@@ -68,6 +66,9 @@ public actor ChangeChecks {
         /// check without ffprobe found comes right before its end.
         case found(ScheduledRescan.Changes)
         case ended(End)
+        /// Comes last. The check is over for good, so other work may start. The user may
+        /// have stopped it since `ended`.
+        case over(End)
     }
 
     /// How long a check that made way waits at least.
@@ -142,6 +143,11 @@ public actor ChangeChecks {
 
     // MARK: - Running a check
 
+    /// Check for Changes: a check of all folders that the user asked for.
+    public func runForUser() async -> End? {
+        await run(ScheduledRescan(hashingLimit: hashingLimit), isAutomatic: false)
+    }
+
     /// Runs one check to its end, however often it has to make way. Canceling the
     /// caller ends it too.
     ///
@@ -149,7 +155,7 @@ public actor ChangeChecks {
     /// Only for a folder that the user opened, it starts and makes way at once: opening
     /// one and starting a check in the same moment can arrive here in any order.
     /// `isAutomatic` says whether it starts by itself, and is only passed on.
-    public func run(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End? {
+    func run(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End? {
         guard check == nil, ongoingWork.allSatisfy({ $0 == .openedFolder }) else {
             return nil
         }
@@ -226,7 +232,7 @@ public actor ChangeChecks {
             end = .stopped
         }
         check = nil
-        await report(.statusChanged)
+        await report(.over(end))
         return end
     }
 
@@ -353,6 +359,45 @@ public actor ChangeChecks {
         }
     }
 
+    // MARK: - Checks that start by themselves
+
+    /// Leaves the NAS to the first photos after launch.
+    private static let pauseAfterLaunch = Duration.seconds(30)
+    /// How often to look whether a check is due. That is cheap, and a check that
+    /// couldn't run is made soon after the NAS is back or indexing is done. It is
+    /// also the pause after a check that reached the hashing limit.
+    private static let pauseBetweenLooks = Duration.seconds(5 * 60)
+
+    /// Runs each check that is due, until its caller is canceled, which also ends a
+    /// running one. It looks again and again instead of working out how long to sleep. So
+    /// it doesn't matter if the clock is changed, the NAS is away or something else makes
+    /// a check due meanwhile.
+    ///
+    /// `current` returns the actor for the open catalog, or nil before there is one. So
+    /// this can start with the app, and the first pause counts from there. `canStart` is
+    /// asked only when a check is due. `pause` waits for that long, and throws if its task
+    /// is canceled.
+    public static func runWhenDue(
+        _ current: @Sendable () async -> ChangeChecks?,
+        if canStart: @Sendable () async -> Bool,
+        pause: @Sendable (Duration) async throws -> Void
+    ) async {
+        var length = pauseAfterLaunch
+        while (try? await pause(length)) != nil {
+            length = pauseBetweenLooks
+            await current()?.runDueCheck(if: canStart)
+        }
+    }
+
+    /// Next to other work, it does nothing: the check stays due.
+    private func runDueCheck(if canStart: @Sendable () async -> Bool) async {
+        // The last look at other work, because it may have started during the others.
+        guard let rescan = dueCheck(), await canStart(), ongoingWork.isEmpty else {
+            return
+        }
+        _ = await run(rescan, isAutomatic: true)
+    }
+
     // MARK: - Which check is due
 
     /// A check for new photos says nothing about when all folders are due.
@@ -369,7 +414,7 @@ public actor ChangeChecks {
 
     /// The check that is due now, or nil if none is: one of all folders, or only of
     /// those with new photos.
-    public func dueCheck() -> ScheduledRescan? {
+    func dueCheck() -> ScheduledRescan? {
         let now = clock.nowMilliseconds()
         do {
             guard let volumeID = try store.rootFolder()?.volumeID else {
@@ -399,7 +444,7 @@ public actor ChangeChecks {
                 )
             }
         } catch {
-            // A check couldn't read the catalog either. The caller asks again soon.
+            // A check couldn't read the catalog either. It is asked again soon.
             return nil
         }
     }

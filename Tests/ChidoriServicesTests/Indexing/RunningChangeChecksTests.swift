@@ -200,7 +200,7 @@ func theEndOfACheckIsNotTakenForTheEndOfTheNext() async throws {
     let isTellingTheEnd = TestFlag()
     let seen = StatusLog()
     check.events.setAction { [checks = check.checks] event in
-        guard case .statusChanged = event, checks.status == .idle else { return }
+        guard case .over = event, checks.status == .idle else { return }
         isTellingTheEnd.set()
         await gate.wait()
         seen.append(checks.status)

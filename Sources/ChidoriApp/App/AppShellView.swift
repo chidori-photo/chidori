@@ -37,7 +37,7 @@ public struct AppShellView: View {
         .frame(minWidth: Self.smallestWidth, minHeight: 500)
         .background(WindowOnScreen(smallestWidth: Self.smallestWidth))
         .task { await model.start() }
-        .task { await model.runScheduledRescans() }
+        .task { await model.runDueChecks() }
         .task { await model.runScheduledCatalogBackups() }
         .onChange(of: model.openingText) { _, text in
             announce(text?.rawValue)

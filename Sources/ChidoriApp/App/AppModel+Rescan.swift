@@ -16,36 +16,40 @@ extension AppModel {
     /// (`ChangeChecks`). Returns false if it couldn't start or lost the volume.
     @discardableResult
     func rescanIndexedFolders() async -> Bool {
-        await checkFolders(with: ScheduledRescan(hashingLimit: rescanHashingLimit), isAutomatic: false)
-    }
-
-    /// Does what `rescanIndexedFolders` describes, for all folders or only those with
-    /// new photos. One that starts by itself doesn't repeat a message about an outage.
-    @discardableResult
-    func checkFolders(with rescan: ScheduledRescan, isAutomatic: Bool) async -> Bool {
-        guard !isBusyWithIndexing,
-              let environment, let changeChecks,
-              let snapshot = currentSnapshot,
-              snapshot.rootFolder != nil,
-              snapshot.volumeStatus?.availability != .unavailable else {
+        guard !isBusyWithIndexing, hasVolumeToCheck, let changeChecks else {
             return false
         }
-        switch await changeChecks.run(rescan, isAutomatic: isAutomatic) {
-        case nil:
-            return false
-        case .lostVolume:
-            // Indexing would fail too.
-            return false
-        case .stopped:
-            return true
-        case .gotThrough, .failed:
-            await indexNewChosenFolders(using: environment)
-            return true
+        switch await changeChecks.runForUser() {
+        case nil, .lostVolume: return false
+        case .gotThrough, .stopped, .failed: return true
         }
     }
 
-    /// Shows what a check says about itself. The check waits for this, so nothing here
-    /// may wait for the check, or for work that it makes way for.
+    /// Runs the checks that start by themselves, until its task is canceled.
+    func runDueChecks() async {
+        guard scheduledRescansEnabled else { return }
+        await ChangeChecks.runWhenDue(
+            { await self.changeChecks }, if: { await self.findsVolumeToCheck() }, pause: pauseBeforeDueCheck)
+    }
+
+    private func findsVolumeToCheck() async -> Bool {
+        if let environment, currentSnapshot?.volumeStatus?.availability == .unavailable {
+            // It may be back without a report of macOS.
+            await loadLibrary(using: environment)
+        }
+        return hasVolumeToCheck
+    }
+
+    /// Whether the window shows a library whose volume isn't away.
+    private var hasVolumeToCheck: Bool {
+        currentSnapshot?.rootFolder != nil && currentSnapshot?.volumeStatus?.availability != .unavailable
+    }
+
+    /// Shows what a check says about itself. One that starts by itself doesn't repeat a
+    /// message about an outage.
+    ///
+    /// The check waits for this, so nothing here may wait for the check, or for work that
+    /// it makes way for.
     func showCheck(_ event: ChangeChecks.Event) async {
         guard let environment, let changeChecks else {
             return
@@ -69,8 +73,10 @@ extension AppModel {
             await showChanges(changes, using: environment)
         case .ended(.gotThrough):
             forgetOutage()
-        case .ended(.stopped):
-            break
+        case .over(.gotThrough), .over(.failed):
+            await indexNewChosenFolders(using: environment)
+        case .ended(.stopped), .over(.stopped), .over(.lostVolume):
+            break // After an outage, indexing would fail too.
         case .ended(.lostVolume(let error)):
             await loadLibrary(using: environment, refreshing: .everything)
             // Another message would be announced again, although one about this
@@ -191,14 +197,7 @@ extension AppModel {
     }
 
     private var canRescanOpenedFolder: Bool {
-        guard let snapshot = currentSnapshot else {
-            return false
-        }
-        return snapshot.rootFolder != nil
-            && snapshot.volumeStatus?.availability != .unavailable
-            && !isIndexing
-            && !isChoosingIndexFolders
-            && !isAddingRootFolder
+        hasVolumeToCheck && !isIndexing && !isChoosingIndexFolders && !isAddingRootFolder
     }
 
     /// Shows what a check of all folders found, and the coverage. Only the parts

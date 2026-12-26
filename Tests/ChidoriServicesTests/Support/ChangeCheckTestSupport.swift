@@ -153,14 +153,15 @@ struct CheckedLibrary {
     }
 }
 
-/// Stands for the pause before a check that made way goes on. Each one lasts until
-/// the test ends it.
+/// Stands for the pauses before a check that made way goes on, or those between two looks
+/// at whether one is due. Each one lasts until the test ends it.
 final class CheckPauses: @unchecked Sendable {
     private let lock = NSLock()
-    private var started = 0
+    private var started: [Duration] = []
     private var ended = 0
 
-    var startedCount: Int { lock.withLock { started } }
+    var lengths: [Duration] { lock.withLock { started } }
+    var startedCount: Int { lengths.count }
 
     /// Ends one more pause, also if it hasn't started yet.
     func endNext() {
@@ -171,10 +172,10 @@ final class CheckPauses: @unchecked Sendable {
         try await waitUntil { self.startedCount >= number }
     }
 
-    func pause() async throws {
+    func pause(_ length: Duration = ChangeChecks.pauseLength) async throws {
         let number = lock.withLock {
-            started += 1
-            return started
+            started.append(length)
+            return started.count
         }
         while lock.withLock({ ended }) < number {
             try await Task.sleep(for: .milliseconds(2))
@@ -182,7 +183,7 @@ final class CheckPauses: @unchecked Sendable {
     }
 }
 
-/// What checks said, without `statusChanged`. A test can also act on an event, which
+/// What checks said, without `statusChanged` and `over`. A test can also act on an event, which
 /// the check waits for.
 final class CheckEvents: @unchecked Sendable {
     enum Kind: Equatable {
@@ -204,7 +205,7 @@ final class CheckEvents: @unchecked Sendable {
     func receive(_ event: ChangeChecks.Event) async {
         let kind: Kind? = switch event {
         case .started(let isAutomatic): .started(isAutomatic: isAutomatic)
-        case .statusChanged: nil
+        case .statusChanged, .over: nil
         case .found(let changes): .found(changes.itemFolderIDs)
         case .ended(.gotThrough): .gotThrough
         case .ended(.stopped): .stopped

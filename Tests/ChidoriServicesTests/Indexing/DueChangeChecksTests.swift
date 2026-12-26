@@ -1,0 +1,172 @@
+// Covers when checks start by themselves in features/app/scheduled-rescans.feature.
+// `ChangeChecksTests` has the rules for which one is due, and `RunningChangeChecksTests`
+// those for running one.
+import Foundation
+import Synchronization
+import Testing
+import ChidoriDomain
+@testable import ChidoriServices
+
+private let startTime = CheckedLibrary.startTime
+
+/// chidori while it looks from time to time whether a check is due. A class, so that a
+/// test that fails ends that as well.
+private final class DueLoop: Sendable {
+    let library: CheckedLibrary
+    let checks: ChangeChecks
+    let pauses = CheckPauses()
+    let isCatalogOpen = Mutex(true)
+    /// What the window answers when a check is due. The check waits for it.
+    let canStart = Mutex<@Sendable () async -> Bool>({ true })
+    private let task = Mutex<Task<Void, Never>?>(nil)
+
+    init() async throws {
+        library = try await CheckedLibrary()
+        checks = library.open()
+        task.withLock {
+            $0 = Task { [weak self, pauses] in
+                await ChangeChecks.runWhenDue(
+                    { [weak self] in self?.openChecks },
+                    if: { [weak self] in await self?.canStart.withLock { $0 }() ?? false },
+                    pause: { try await pauses.pause($0) })
+            }
+        }
+    }
+
+    private var openChecks: ChangeChecks? { isCatalogOpen.withLock { $0 } ? checks : nil }
+
+    /// Ends the pause, and returns once the next one starts.
+    func look() async throws {
+        let next = max(pauses.startedCount, 1) + 1
+        pauses.endNext()
+        try await pauses.waitForPause(next)
+    }
+
+    /// Like closing the window. Returns once everything has ended.
+    func close() async {
+        let task = task.withLock { $0 }
+        task?.cancel()
+        await task?.value
+    }
+
+    deinit {
+        task.withLock { $0?.cancel() }
+    }
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aDueCheckStarts30SecondsAfterTheLaunchOrWithALookEvery5Minutes() async throws {
+    let loop = try await DueLoop()
+    try await loop.pauses.waitForPause(1)
+    #expect(loop.library.events.received.isEmpty)
+    try await loop.look()
+    #expect(loop.library.events.received == [.started(isAutomatic: true), .gotThrough, .found([])])
+    #expect(try loop.library.savedTime == startTime)
+
+    try await loop.look()
+    #expect(loop.library.events.received.count == 3, "none is due")
+    loop.library.clock.advance(by: 24 * 60 * 60 * 1_000)
+    try await loop.look()
+    #expect(loop.library.events.received.count == 6)
+    #expect(loop.pauses.lengths == [.seconds(30)] + Array(repeating: .seconds(5 * 60), count: 3))
+    await loop.close()
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aCatalogThatIsNotOpenYetIsLookedAtLater() async throws {
+    let loop = try await DueLoop()
+    loop.isCatalogOpen.withLock { $0 = false }
+    try await loop.look()
+    #expect(loop.library.events.received.isEmpty)
+    loop.isCatalogOpen.withLock { $0 = true }
+    try await loop.look()
+    #expect(try loop.library.savedTime == startTime)
+    await loop.close()
+}
+
+/// Also if the work starts at the last moment, while the window is asked.
+@Test(.timeLimit(.minutes(1)), arguments: ChangeChecks.Work.allCases, [false, true])
+func aDueCheckWaitsForAnotherLookWhileThereIsOtherWork(
+    _ kind: ChangeChecks.Work, startsLate: Bool
+) async throws {
+    let loop = try await DueLoop()
+    let work = LateWork()
+    let start: @Sendable () async -> Bool = { [checks = loop.checks] in await work.start(kind, checks) }
+    if startsLate {
+        loop.canStart.withLock { $0 = start }
+    } else {
+        _ = await start()
+    }
+    try await loop.look()
+    #expect(loop.library.events.received.isEmpty)
+
+    await work.work?.end()
+    loop.canStart.withLock { $0 = { true } }
+    try await loop.look()
+    #expect(try loop.library.savedTime == startTime)
+    await loop.close()
+}
+
+/// The window looks for the volume then, which would be too much every five minutes.
+@Test(.timeLimit(.minutes(1)))
+func theWindowIsAskedOnlyIfACheckIsDueAndCanPutItOff() async throws {
+    let loop = try await DueLoop()
+    let window = Window()
+    loop.canStart.withLock { $0 = { window.ask() } }
+    try await loop.look()
+    try await loop.look()
+    #expect(window.questions == 2)
+    #expect(loop.library.events.received.isEmpty)
+
+    window.allow()
+    try await loop.look()
+    #expect(try loop.library.savedTime == startTime)
+    try await loop.look()
+    #expect(window.questions == 3)
+    await loop.close()
+}
+
+@Test(.timeLimit(.minutes(1)))
+func closingTheWindowEndsTheCheckThatIsRunning() async throws {
+    let loop = try await DueLoop()
+    loop.library.files.hold("a.jpg")
+    loop.pauses.endNext()
+    try await loop.library.files.waitUntilHeld()
+    #expect(loop.checks.status == .running)
+    // It ends although the NAS doesn't answer.
+    await loop.close()
+    #expect(loop.checks.status == .idle)
+    #expect(loop.library.events.received.contains(.stopped))
+    #expect(loop.pauses.lengths == [.seconds(30), .seconds(5 * 60)])
+    #expect(try loop.library.savedTime == nil)
+    loop.library.files.release()
+}
+
+private actor LateWork {
+    private(set) var work: OngoingWork?
+
+    func start(_ kind: ChangeChecks.Work, _ checks: ChangeChecks) async -> Bool {
+        let work = OngoingWork(kind, checks)
+        self.work = work
+        try? await work.waitUntilStarted()
+        return true
+    }
+}
+
+/// Counts how often it is asked whether a check can start.
+private final class Window: Sendable {
+    private let state = Mutex((questions: 0, isAllowed: false))
+
+    var questions: Int { state.withLock { $0.questions } }
+
+    func allow() {
+        state.withLock { $0.isAllowed = true }
+    }
+
+    func ask() -> Bool {
+        state.withLock {
+            $0.questions += 1
+            return $0.isAllowed
+        }
+    }
+}
