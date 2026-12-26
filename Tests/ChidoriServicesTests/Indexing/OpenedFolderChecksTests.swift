@@ -1,5 +1,6 @@
 // Covers what follows after opening a folder with new photos in
 // features/app/scheduled-rescans.feature.
+import GRDB
 import Testing
 import ChidoriDomain
 @testable import ChidoriPersistence
@@ -54,6 +55,40 @@ private struct Library {
 
     func item(_ id: Int64) throws -> MediaItem {
         try #require(try checked.catalog.database.mediaItems(ids: [id]).first)
+    }
+
+    /// Indexes `count` photos with the size of the red one in the folder `Raw`, and a labeled photo
+    /// of another size in `Unread`. No check has read any of them.
+    func addUnreadPhotos(ofRedSize count: Int) async throws {
+        try await checked.index("Raw", [])
+        for number in 1...count {
+            nas.addFile("Library/Raw/\(number).raw", size: 200, modified: 9_000, content: "e")
+        }
+        try await indexAgain("Raw")
+        try await checked.index("Unread", ["labeled.jpg"])
+        let labeled = try #require(checked.catalog.database.mediaItems(inFolder: checked.folder("Unread").id).first)
+        _ = try checked.catalog.database.setMediaItemColorLabel(itemID: labeled.id, label: .green)
+    }
+
+    func indexAgain(_ name: String) async throws {
+        _ = try queueFolders(checked.catalog, [checked.folder(name).id])
+        _ = try await checked.indexer.runNextJob()
+    }
+
+    /// Moves the red photo to `B`, and opens both folders.
+    func moveRedPhoto() async throws {
+        nas.move("Library/A/a.jpg", to: "Library/B/moved.jpg")
+        for name in ["B", "A"] { try await open(name) }
+        #expect(try item(red).isMissing)
+    }
+
+    /// Runs a whole check that only reads photos, and returns the files that it read.
+    func readWhatIsLeft(hashingLimit: Int) async throws -> (check: ScheduledRescan, files: [String]) {
+        _ = files.takeNames()
+        var check = ScheduledRescan(readingWhatIsLeftAfter: nil, hashingLimit: hashingLimit)
+        try await checked.indexer.matchLeftovers(&check)
+        try await checked.indexer.rescanScheduledFolders(&check)
+        return (check, files.takeNames())
     }
 
     func start() async throws -> Task<ChangeChecks.End?, Never> {
@@ -181,29 +216,51 @@ func openingAnotherFolderDoesNotPutOffTheLabel() async throws {
 @Test(.timeLimit(.minutes(1)))
 func manyPhotosOfTheSameSizeDoNotComeFirst() async throws {
     let library = try await Library()
-    let (nas, database) = (library.nas, library.checked.catalog.database)
-    try await library.checked.index("Raw", ["labeled.jpg"])
-    // Each has the size of the red photo.
-    for number in 1...1_001 { nas.addFile("Library/Raw/\(number).raw", size: 200, modified: 9_000, content: "e") }
-    _ = try queueFolders(library.checked.catalog, [library.checked.folder("Raw").id])
-    _ = try await library.checked.indexer.runNextJob()
-    let items = try database.mediaItems(inFolder: library.checked.folder("Raw").id)
-    let labeled = try #require(items.first { $0.path.displayPath == "Library/Raw/labeled.jpg" })
-    _ = try database.setMediaItemColorLabel(itemID: labeled.id, label: .green)
-
-    nas.move("Library/A/a.jpg", to: "Library/B/moved.jpg")
-    try await library.open("B")
-    try await library.open("A")
-    _ = library.files.takeNames()
-    var check = ScheduledRescan(readingWhatIsLeftAfter: nil, hashingLimit: 1)
-    try await library.checked.indexer.matchLeftovers(&check)
-    try await library.checked.indexer.rescanScheduledFolders(&check)
-    #expect(library.files.takeNames() == ["labeled.jpg"])
+    // With the moved one, 1,001 have its size.
+    try await library.addUnreadPhotos(ofRedSize: 1_000)
+    try await library.moveRedPhoto()
+    let (check, files) = try await library.readWhatIsLeft(hashingLimit: 1)
+    #expect(files == ["labeled.jpg"])
 
     var next = ScheduledRescan(readingWhatIsLeftAfter: check)
     try await library.checked.indexer.rescanScheduledFolders(&next)
     #expect(try library.item(library.red).path.displayPath == "Library/B/moved.jpg")
     #expect(await library.checks.dueCheck() == nil)
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aThousandPhotosOfTheSameSizeComeFirst() async throws {
+    let library = try await Library()
+    // With the moved one, 1,000 have its size. That is all the check may read.
+    try await library.addUnreadPhotos(ofRedSize: 999)
+    try await library.moveRedPhoto()
+    let files = try await library.readWhatIsLeft(hashingLimit: 1_000).files
+    #expect(files.count == 1_000 && !files.contains("labeled.jpg"))
+    let red = try library.item(library.red)
+    #expect(red.path.displayPath == "Library/B/moved.jpg" && !red.isMissing && red.colorLabel == .red)
+}
+
+/// No check reads them, so they take no time, and the moved photo doesn't have to wait for its turn.
+@Test(.timeLimit(.minutes(1)))
+func manyPhotosThatNoCheckReadsDoNotPutOffTheLabel() async throws {
+    let library = try await Library()
+    try await library.addUnreadPhotos(ofRedSize: 1_001)
+    // As if the first indexing of their folder had failed after it had saved them.
+    try library.checked.catalog.database.write { db in
+        try db.execute(
+            sql: "UPDATE folders SET index_state = 'stale', last_checked_at = NULL WHERE display_name = 'Raw'"
+        )
+    }
+    library.nas.failListing(of: "Library/Raw", .permissionDenied)
+    try await library.indexAgain("Raw")
+    let raw = try library.checked.folder("Raw")
+    #expect(raw.failure != nil && raw.wasNeverFinished)
+    #expect(try library.checked.catalog.database.itemIDsWithoutFingerprint(inFolders: [raw.id]).count == 1_001)
+
+    try await library.moveRedPhoto()
+    #expect(try await library.readWhatIsLeft(hashingLimit: 1).files == ["moved.jpg"])
+    let red = try library.item(library.red)
+    #expect(red.path.displayPath == "Library/B/moved.jpg" && !red.isMissing && red.colorLabel == .red)
 }
 
 private enum Unneeded: CaseIterable {

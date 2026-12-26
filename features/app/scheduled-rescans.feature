@@ -184,6 +184,12 @@ Feature: Scheduled rescans
     And the moved photo has its label back once all photos of its size are read
 
   @services
+  Scenario: Many photos that no check reads don't put off a label
+    Given a folder whose first indexing failed, with more than 1,000 photos of the same size
+    When I move a labeled photo of that size to another folder and open that
+    Then the next check begins with the moved photo, which has its label back
+
+  @services
   Scenario Outline: Opening a folder starts no check
     Given <situation>
     When I open the folder
