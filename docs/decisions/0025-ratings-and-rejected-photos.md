@@ -46,6 +46,8 @@ Everything that protects labels and keywords protects ratings too ([decision 001
 - **The first rating of a twin** is for the photo that is really there (`DueReads`).
 - **Undo and redo** follow `UndoRule`, and `MatchHistory` remembers which ratings a match brought.
 
+`RandomLabelSafetyTests` gives ratings at random too, and checks that none is lost, merged with another one or on another photo.
+
 ### 5. Smart collections
 
 The rule "is rejected" is stored as `{"rejected":true}`. "Is not rejected" is "not" around it, and finds photos with stars and unrated ones. Rules about stars come with #541 and get a key of their own.

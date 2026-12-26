@@ -1,7 +1,7 @@
-// Covers "Labels and keywords never move to a photo I didn't give them to" in
+// Covers "Labels, ratings and keywords never move to a photo I didn't give them to" in
 // features/indexing/folder-rescan.feature, twins in features/labeling/labels-and-moves.feature,
-// features/labeling/undo.feature
-// and features/labeling/edit-keywords.feature.
+// features/labeling/undo.feature, features/labeling/edit-keywords.feature
+// and "A rating stays with its photo" in features/labeling/ratings.feature.
 import Foundation
 import GRDB
 import Testing
@@ -10,10 +10,10 @@ import ChidoriDomain
 @testable import ChidoriPersistence
 
 /// Does random things to a library and keeps track of which content the user gave
-/// which label and keywords. After every step, and between the writes of a check, it compares
+/// which label, rating and keywords. After every step, and between the writes of a check, it compares
 /// that with the catalog. Quitting at any of these moments leaves what it saw.
 ///
-/// There is one rule without exceptions (decision 0017, section 8): each label and
+/// There is one rule without exceptions (decision 0017, section 8): each label, rating and
 /// keyword is on exactly the content it was given to, and none is lost.
 ///
 /// Every version of a file has its own time, and the test remembers what it wrote
@@ -32,6 +32,8 @@ private final class RandomLibrary: @unchecked Sendable {
     /// What the user gives to photos.
     private enum Mark: Hashable {
         case label(Label)
+        /// Stars or rejected, never unrated.
+        case rating(Rating)
         case keyword(Int64)
     }
 
@@ -57,6 +59,7 @@ private final class RandomLibrary: @unchecked Sendable {
     private struct ChangedPhoto {
         enum Change: Equatable {
             case label(from: Label?, to: Label?)
+            case rating(from: Rating, to: Rating)
             /// By the keyword's ID, which must stay the same for good.
             case keyword(Int64, isAdded: Bool)
         }
@@ -72,6 +75,7 @@ private final class RandomLibrary: @unchecked Sendable {
         var isGift: Bool {
             switch change {
             case .label(_, let label): label != nil
+            case .rating(_, let rating): rating != .unrated
             case .keyword(_, let isAdded): isAdded
             }
         }
@@ -89,9 +93,10 @@ private final class RandomLibrary: @unchecked Sendable {
         var isEmpty: Bool { photos.isEmpty && created.isEmpty && deleted.isEmpty }
     }
 
-    /// The label and the keywords of one item.
+    /// The label, the rating and the keywords of one item.
     private struct Marks: Equatable {
         var label: Label?
+        var rating = Rating.unrated
         var keywords: Set<Int64> = []
     }
 
@@ -126,6 +131,9 @@ private final class RandomLibrary: @unchecked Sendable {
         var isTaken = false
         /// The number of the first change to it. What is older comes back only by undo.
         let firstStep: Int
+        /// The number of the change since which the read is due. It can be older than the first
+        /// one here, if the user took everything away again in between.
+        let dueSince: Int
     }
 
     /// Why nobody waits for the read of an item anymore.
@@ -170,9 +178,11 @@ private final class RandomLibrary: @unchecked Sendable {
     private var moveRandom: SplitMix64
     /// The same for twins.
     private var twinRandom: SplitMix64
-    /// The item that got a label or keyword last.
+    /// The same for ratings.
+    private var ratingRandom: SplitMix64
+    /// The item that got a label, rating or keyword last.
     private var markedID: Int64?
-    /// How many photos got a fingerprint right after they got a label or keyword.
+    /// How many photos got a fingerprint right after they got a label, rating or keyword.
     private(set) var earlyFingerprints = 0
     // The share ignores case, so all paths here are lowercase. `spellings` has the
     // last part of each folder and file as the NAS spells it.
@@ -216,6 +226,9 @@ private final class RandomLibrary: @unchecked Sendable {
     private var undoSteps: [Step] = []
     private var redoSteps: [Step] = []
     private var pending: [Int64: Pending] = [:] { didSet { expectsChange = true } }
+    /// The items that got something when their photos had no twin and that weren't read since,
+    /// with the number of the first change (`followUnread`).
+    private var unread: [Int64: Int] = [:]
     /// The photos that `Pending.key` turned out to stand for.
     private var settled: [Int64: Int64] = [:]
     private var pendingCount: Int64 = 0
@@ -243,12 +256,26 @@ private final class RandomLibrary: @unchecked Sendable {
     private(set) var keywordMoves = 0
     private(set) var keywordDepartures = 0
     private(set) var keywordRefusals = 0
+    /// The same for ratings, and how many files got none because they couldn't be decoded.
+    private(set) var ratingMoves = 0
+    private(set) var ratingDepartures = 0
+    private(set) var ratingRefusals = 0
+    private(set) var filesNotRated = 0
+    /// How many of these moves and departures were of photos with nothing but a rating. Only
+    /// they show that a rating is protected by itself.
+    private(set) var onlyRatedMoves = 0
+    private(set) var onlyRatedDepartures = 0
+    /// How many of all these were rejected.
+    private(set) var rejectedMoves = 0
+    private(set) var rejectedDepartures = 0
+    /// How many matches were refused only because of two ratings.
+    private(set) var ratingConflicts = 0
     /// Files that got no keyword because they couldn't be decoded.
     private(set) var filesLeftOut = 0
     /// How many items got keywords from a new item that a match removed, although
     /// they had some already.
     private(set) var combinations = 0
-    /// How many matches the catalog refused, nearly always because of two labels.
+    /// How many matches the catalog refused, nearly always because of two labels or ratings.
     var refusedMatches: Int { refusedMatchesBefore + library.catalog.writer.refusedMatches }
     /// Those before chidori was opened last.
     private var refusedMatchesBefore = 0
@@ -261,9 +288,13 @@ private final class RandomLibrary: @unchecked Sendable {
     private(set) var redonePhotos = 0
     private(set) var undoneElsewhere = 0
     private(set) var leftOutPhotos = 0
+    /// The same for undone, redone and kept ratings alone.
+    private(set) var undoneRatings = 0
+    private(set) var redoneRatings = 0
     /// How many of these kept something that the user gave to another item, which a
     /// match has removed since.
     private(set) var keptFromMatches = 0
+    private(set) var keptRatings = 0
     /// How many new keywords an undo deleted, and how many it kept for other photos.
     private(set) var undoneKeywords = 0
     private(set) var keptKeywords = 0
@@ -272,15 +303,15 @@ private final class RandomLibrary: @unchecked Sendable {
     private(set) var deletedLinks = 0
     private(set) var restoredLinks = 0
     private(set) var numberedKeywords = 0
-    /// How many files a twin replaced, and how many of them had a label or keywords.
+    /// How many files a twin replaced, and how many of them had a label, rating or keywords.
     private(set) var twinChanges = 0
     private(set) var markedTwinChanges = 0
-    /// How many labels and keywords of photos with twins were compared with the files in
-    /// their places after a check.
+    /// How many photos with a label, rating or keywords and with twins were compared with the
+    /// files in their places after a check.
     private(set) var twinsInPlace = 0
     /// How many items took the photo that was in their place, when that was read.
     private(set) var takenPhotos = 0
-    /// How many labels and keywords ended on another photo than the user saw.
+    /// How many labels, ratings and keywords ended on another photo than the user saw.
     private(set) var accepted: [AcceptedTwinCase: Int] = [:]
     private(set) var limits: [Limit: Int] = [:]
 
@@ -292,6 +323,7 @@ private final class RandomLibrary: @unchecked Sendable {
         deletionRandom = SplitMix64(seed: seed &+ 3_000_000)
         moveRandom = SplitMix64(seed: seed &+ 4_000_000)
         twinRandom = SplitMix64(seed: seed &+ 5_000_000)
+        ratingRandom = SplitMix64(seed: seed &+ 6_000_000)
         library = try MoveLibrary()
         library.nas.addFolders(spelled("library/a"))
         for folder in folders {
@@ -307,6 +339,7 @@ private final class RandomLibrary: @unchecked Sendable {
             try await step()
             look()
             if Int.random(in: 0..<3, using: &keywordRandom) == 0 { changeKeyword() }
+            if Int.random(in: 0..<3, using: &ratingRandom) == 0 { rate() }
             if Int.random(in: 0..<2, using: &keywordRandom) == 0 { markFoundPhoto() }
             if Int.random(in: 0..<25, using: &deletionRandom) == 0 { deleteKeyword() }
             if Int.random(in: 0..<30, using: &moveRandom) == 0 { try await markMovedPhoto() }
@@ -407,10 +440,10 @@ private final class RandomLibrary: @unchecked Sendable {
         library.nas.move(old, to: spelled(path))
     }
 
-    /// The place of a photo with a label or keywords.
+    /// The place of a photo with a label, rating or keywords.
     private func someMarkedFile() -> String? {
         known.values
-            .filter { $0.isAnnotated && files[place($0)] != nil }
+            .filter { isMarked($0) && files[place($0)] != nil }
             .map(place).sorted().randomElement(using: &random)
     }
 
@@ -501,7 +534,7 @@ private final class RandomLibrary: @unchecked Sendable {
         }) else { return }
         let moved = paths.map { files[$0]! }
         twinChanges += paths.count
-        markedTwinChanges += known.values.count { $0.isAnnotated && !$0.isMissing && paths.contains(place($0)) }
+        markedTwinChanges += known.values.count { isMarked($0) && !$0.isMissing && paths.contains(place($0)) }
         if Int.random(in: 0..<4, using: &twinRandom) == 0 {
             steps.append("twin \(paths[0]) takes the place of \(paths[1])")
             delete(paths[0])
@@ -512,8 +545,8 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
-    /// Labels a twin or changes its keywords, as the catalog has it now. Often one in whose
-    /// place another one is, unnoticed. Usually its file is read then, sometimes after an undo.
+    /// Labels or rates a twin or changes its keywords, as the catalog has it now. Often one in
+    /// whose place another one is, unnoticed. Usually its file is read then, sometimes after an undo.
     private func markTwin() async throws {
         lock.withLock {
             look()
@@ -523,7 +556,7 @@ private final class RandomLibrary: @unchecked Sendable {
             guard problem == nil, let id = some.map(\.id).sorted().randomElement(using: &twinRandom) else { return }
             for _ in 0..<Int.random(in: 1...2, using: &twinRandom) {
                 window[id] = known[id]
-                if Bool.random(using: &twinRandom) { label(id) } else { changeKeyword(id) }
+                markSomehow(id, Int.random(in: 0..<3, using: &twinRandom))
             }
         }
         if Int.random(in: 0..<4, using: &twinRandom) == 0 { undoAndRedo() }
@@ -534,23 +567,30 @@ private final class RandomLibrary: @unchecked Sendable {
     /// the photo that is there by now, and undoes some of that. Steps in random order rarely do.
     private func undoAcrossASwap() async throws {
         look()
-        let twins = known.values.filter { !$0.isMissing && !$0.isAnnotated && isTwin($0) && files[place($0)] != nil }
+        let twins = known.values.filter { !$0.isMissing && !isMarked($0) && isTwin($0) && files[place($0)] != nil }
         guard problem == nil, let item = twins.min(by: { $0.id < $1.id }), let file = files[place(item)],
               let other = files.filter({ $0.key != place(item) && $0.value.time == file.time }).keys.min(),
               let otherFile = files[other] else { return }
-        func labelAndRead(_ label: Label?) async throws {
+        let isRating = Bool.random(using: &twinRandom)
+        func markAndRead(_ label: Label?, _ rating: Rating) async throws {
             window[item.id] = known[item.id]
-            self.label(item.id, label)
+            if isRating { rate(item.id, rating) } else { self.label(item.id, label) }
             try await readFingerprintOfMarkedItem()
         }
-        try await labelAndRead(.red)
-        try await labelAndRead(nil)
+        try await markAndRead(.red, .rejected)
+        try await markAndRead(nil, .unrated)
         steps.append("swap \(place(item)) and \(other)")
         put(otherFile, place(item))
         put(file, other)
-        if Bool.random(using: &twinRandom) { try await labelAndRead(.yellow) }
+        if Bool.random(using: &twinRandom) { try await markAndRead(.yellow, .stars(.five)) }
         for _ in 0..<Int.random(in: 1...3, using: &twinRandom) { takeBack(isRedo: false) }
         if Bool.random(using: &twinRandom) { takeBack(isRedo: true) }
+    }
+
+    /// Whether the user gave an item something, as the catalog says. This doesn't ask
+    /// `MediaItem.isAnnotated`, which is one of the rules that this test is for.
+    private func isMarked(_ item: MediaItem) -> Bool {
+        item.colorLabel != nil || item.rating != .unrated || item.hasKeywords
     }
 
     private func isTwin(_ item: MediaItem) -> Bool { versions[item.modifiedAt / 1_000, default: []].count > 1 }
@@ -569,10 +609,11 @@ private final class RandomLibrary: @unchecked Sendable {
         pending[id]?.key ?? known[id].flatMap(version)?.content
     }
 
-    private func startPending(_ id: Int64, isDue: Bool, firstStep: Int) {
+    private func startPending(_ id: Int64, isDue: Bool, firstStep: Int, dueSince: Int? = nil) {
         pendingCount += 1
         pending[id] = Pending(
-            key: -pendingCount, known: known[id].flatMap(version)?.content, isDue: isDue, firstStep: firstStep
+            key: -pendingCount, known: known[id].flatMap(version)?.content, isDue: isDue, firstStep: firstStep,
+            dueSince: dueSince ?? firstStep
         )
     }
 
@@ -589,7 +630,14 @@ private final class RandomLibrary: @unchecked Sendable {
                 }
             }
         }
-        return [label].compactMap(\.self) + now.keywords.sorted().compactMap { keyword in
+        let rating = now.rating == .unrated ? nil : events.last {
+            switch $0.kind {
+            case .change(.rating(_, to: now.rating), _): true
+            case .match(let marks): marks.rating == now.rating
+            default: false
+            }
+        }
+        return [label, rating].compactMap(\.self) + now.keywords.sorted().compactMap { keyword in
             events.last {
                 switch $0.kind {
                 case .change(.keyword(keyword, isAdded: true), _): true
@@ -629,6 +677,26 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
+    /// The catalog waits for the read of every item that had nothing, also of one without a twin.
+    /// If its file gets back an older time before that, the photo can have a twin by then, and
+    /// the two can change places. From then on, this item is pending like any other twin.
+    private func followUnread(from before: [Int64: MediaItem]) {
+        for (id, firstStep) in unread.sorted(by: { $0.key < $1.key }) {
+            guard let now = known[id], isTwin(now), let content = before[id].flatMap(version)?.content else { continue }
+            unread[id] = nil
+            guard pending[id] == nil else { continue }
+            pendingCount += 1
+            let item = Pending(
+                key: -pendingCount, known: content, isDue: true, firstStep: firstStep, dueSince: firstStep)
+            pending[id] = item
+            for index in events[id, default: []].indices {
+                if case .change(_, let step) = events[id]![index].kind, step >= firstStep { events[id]![index].photo = item.key }
+            }
+            for wish in wishes(content, marks(ofItem: id)) { change(wish, by: -1) }
+            for wish in wishes(item.key, marks(ofItem: id)) { change(wish, by: 1) }
+        }
+    }
+
     /// Follows which photos the catalog has in the places of pending items. It may only have
     /// another one than before if that was really read there.
     private func followPending(from before: [Int64: MediaItem]) {
@@ -649,13 +717,25 @@ private final class RandomLibrary: @unchecked Sendable {
                 pending[id]?.known = nil
                 continue
             }
-            if now.isAnnotated, now.modifiedAt / 1_000 == old.modifiedAt / 1_000 {
+            if isMarked(now), now.modifiedAt / 1_000 == old.modifiedAt / 1_000 {
                 if reads[place(now)]?.contains(photo) != true {
                     problem = "item \(id) took photo \(photo), which wasn't read there"
                 }
                 if item.known != nil {
                     pending[id]?.isTaken = true
                     takenPhotos += 1
+                    // Only what it got since the read is due may go to another photo.
+                    let given = events[id, default: []].flatMap { event -> [Mark] in
+                        guard case .change(let change, let step) = event.kind, step >= item.dueSince else { return [] }
+                        return switch change {
+                        case .label(_, let label): label.map { [.label($0)] } ?? []
+                        case .rating(_, let rating): [.rating(rating)]
+                        case .keyword(let id, let isAdded): isAdded ? [.keyword(id)] : []
+                        }
+                    }
+                    if !Set(wishes(photo, marks(ofItem: id)).map(\.mark)).isSubset(of: given) {
+                        problem = "item \(id) took photo \(photo) with something that it got before"
+                    }
                 }
             }
             pending[id]?.known = photo
@@ -671,15 +751,15 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
-    /// After a check of all folders, no label or keyword is where a twin of its photo is.
+    /// After a check of all folders, no label, rating or keyword is where a twin of its photo is.
     /// - Parameters:
-    ///   - before: The items with a label or keywords, a fingerprint and a twin when
+    ///   - before: The items with a label, rating or keywords, a fingerprint and a twin when
     ///     the check began.
     ///   - stepBefore: The last step of the user's then.
     private func expectInPlace(_ before: Set<Int64>, stepBefore: Int) {
         look()
         for id in before {
-            guard problem == nil, let item = known[id], item.isAnnotated, !item.isMissing else { continue }
+            guard problem == nil, let item = known[id], isMarked(item), !item.isMissing else { continue }
             // What the user does while the check reads a photo is left to the read right after that.
             guard lastSteps[id, default: 0] <= stepBefore else { continue }
             twinsInPlace += 1
@@ -713,7 +793,7 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
-    /// Usually takes a photo with a label or keywords and keeps its name. `refill` puts another
+    /// Usually takes a photo with a label, rating or keywords and keeps its name. `refill` puts another
     /// photo in the old place, as when an inbox is emptied and filled again.
     private func transfer(isCopy: Bool, refill: Bool = false) {
         guard let source = Bool.random(using: &random) ? someMarkedFile() : someFile(),
@@ -866,6 +946,66 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
+    /// Gives an item a label, a rating or a keyword, or takes one away.
+    private func markSomehow(_ id: Int64, _ kind: Int) {
+        switch kind {
+        case 0: label(id)
+        case 1: changeKeyword(id)
+        default: rate(id)
+        }
+    }
+
+    /// Rates or rejects up to three photos that the window shows, or takes their ratings away.
+    /// If one of them isn't the same photo anymore, nothing may change. Like `changeKeyword`, it
+    /// leaves the window as it is.
+    /// - Parameters:
+    ///   - chosen: One of the photos, or nil for any.
+    ///   - wanted: The rating for the chosen photo alone, or nil for any.
+    private func rate(_ chosen: Int64? = nil, _ wanted: Rating? = nil) {
+        lock.withLock {
+            look()
+            guard problem == nil, !window.isEmpty else { return }
+            let count = wanted == nil ? Int.random(in: 1...3, using: &ratingRandom) : 1
+            let others = window.keys.sorted().filter { $0 != chosen }.shuffled(using: &ratingRandom)
+            let shown = ((chosen.map { [$0] } ?? []) + others).prefix(count).compactMap { window[$0] }
+            // Few different ones, so that two items often have the same or contradict each other.
+            let rating = wanted
+                ?? [.unrated, .rejected, .stars(.one), .stars(.five)].randomElement(using: &ratingRandom)!
+            steps.append("rate \(rating) for items \(shown.map(\.id)), photos \(shown.map { seen($0.id) ?? 0 })")
+            do {
+                let change = try library.catalog.database.setMediaItemRatings(shown, rating: rating).change
+                // What can't be decoded gets none, but can lose what it has.
+                let reached = shown.filter { rating == .unrated || known[$0.id].map { $0.kind != .unsupported } == true }
+                filesNotRated += change.leftOutCount
+                if change.leftOutCount != shown.count - reached.count {
+                    problem = "the rating left out other files: \(change)"
+                }
+                let photos = reached.compactMap { item in
+                    let old = marks(ofItem: item.id).rating
+                    return old == rating ? nil : changed(item, .rating(from: old, to: rating))
+                }
+                if change.photos.map(\.itemID) != photos.map(\.itemID) {
+                    problem = "the rating says that it did something else: \(change)"
+                }
+                if rating != .unrated, let photo = photos.last { markedID = photo.itemID }
+                remember(photos)
+                history.record(.rate(rating), .ratings(change))
+            } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
+                steps.append("  refused")
+                ratingRefusals += 1
+                if shown.allSatisfy({ item in
+                    known[item.id].map { place($0) == place(item) && $0.modifiedAt == item.modifiedAt } ?? false
+                }) {
+                    problem = "a rating for unchanged photos was refused"
+                }
+            } catch {
+                problem = "rating failed: \(error)"
+                return
+            }
+            look()
+        }
+    }
+
     private func changed(_ item: MediaItem, _ change: ChangedPhoto.Change) -> ChangedPhoto {
         ChangedPhoto(itemID: item.id, time: item.modifiedAt / 1_000, seen: seen(item.id), change: change)
     }
@@ -874,6 +1014,7 @@ private final class RandomLibrary: @unchecked Sendable {
         guard let content else { return [] }
         return marks.keywords.map { Wish(content: content, mark: .keyword($0)) }
             + (marks.label.map { [Wish(content: content, mark: .label($0))] } ?? [])
+            + (marks.rating == .unrated ? [] : [Wish(content: content, mark: .rating(marks.rating))])
     }
 
     private func wishes(ofItem id: Int64) -> [Wish] { wishes(photo(ofItem: id), marks(ofItem: id)) }
@@ -889,10 +1030,12 @@ private final class RandomLibrary: @unchecked Sendable {
         for event in events[id] ?? [] where !event.isUndone {
             switch event.kind {
             case .change(.label(_, let label), _): marks.label = label
+            case .change(.rating(_, let rating), _): marks.rating = rating
             case .change(.keyword(let id, true), _): marks.keywords.insert(id)
             case .change(.keyword(let id, false), _): marks.keywords.remove(id)
             case .match(let other):
                 marks.label = other.label ?? marks.label
+                if other.rating != .unrated { marks.rating = other.rating }
                 marks.keywords.formUnion(other.keywords)
             }
         }
@@ -922,10 +1065,19 @@ private final class RandomLibrary: @unchecked Sendable {
     private func give(_ id: Int64, seen: Int64?) {
         guard let item = known[id] else { return }
         let hadNone = marks(ofItem: id) == Marks()
-        if hadNone, let old = pending.removeValue(forKey: id) { settled[old.key] = old.known }
+        var dueSince: Int?
+        if hadNone, let old = pending.removeValue(forKey: id) {
+            settled[old.key] = old.known
+            if old.isDue { dueSince = old.dueSince }
+        }
+        if item.isMissing {
+            unread[id] = nil
+        } else if hadNone, !isTwin(item), unread[id] == nil {
+            unread[id] = stepCount
+        }
         guard isTwin(item), pending[id] == nil else { return }
         if hadNone && !item.isMissing || version(of: item) == nil {
-            startPending(id, isDue: hadNone && !item.isMissing, firstStep: stepCount)
+            startPending(id, isDue: hadNone && !item.isMissing, firstStep: stepCount, dueSince: dueSince)
         } else if let seen, version(of: item)?.content != seen {
             steps.append("  it had something, so this is for photo \(version(of: item)?.content ?? 0), not \(seen)")
             accepted[.hadALabel, default: 0] += 1
@@ -942,7 +1094,7 @@ private final class RandomLibrary: @unchecked Sendable {
         changeEvents()
         let new = marks(ofItem: id)
         for wish in wishes(ofItem: id) { change(wish, by: 1) }
-        known[id] = known[id]?.withColorLabel(new.label)
+        known[id] = known[id]?.withColorLabel(new.label).withRating(new.rating)
         knownKeywords[id] = new.keywords
         return old != new
     }
@@ -955,6 +1107,7 @@ private final class RandomLibrary: @unchecked Sendable {
             guard problem == nil else { return }
             steps.append("quit")
             for id in pending.keys.sorted() { settle(id, .notRead) }
+            unread = [:]
             refusedMatchesBefore = refusedMatches
             library = try library.reopened()
             writesSeen = -1
@@ -1017,6 +1170,7 @@ private final class RandomLibrary: @unchecked Sendable {
             let now = marks(ofItem: photo.itemID)
             let isAsWanted = switch photo.change {
             case .label(let old, let new): now.label == (isRedo ? new : old)
+            case .rating(let old, let new): now.rating == (isRedo ? new : old)
             case .keyword(let id, let isAdded): now.keywords.contains(id) == (isAdded == isRedo)
             }
             if !isAsWanted { kept.insert(photo.itemID) }
@@ -1048,6 +1202,10 @@ private final class RandomLibrary: @unchecked Sendable {
         keptFromMatches += kept.count
         numberedKeywords += newNames.count
         if isRedo { redonePhotos += restoredIDs.count } else { undonePhotos += restoredIDs.count }
+        if case .ratings = result.undone.change {
+            keptRatings += kept.count
+            if isRedo { redoneRatings += restoredIDs.count } else { undoneRatings += restoredIDs.count }
+        }
         undoneElsewhere += restoredIDs.count { id in
             known[id].map { $0.isMissing || files[place($0)]?.time != $0.modifiedAt / 1_000 } ?? false
         }
@@ -1062,6 +1220,7 @@ private final class RandomLibrary: @unchecked Sendable {
         for event in sources(ofItem: id) {
             let isBack = switch event.kind {
             case .change(.label(_, let label), _): label != before.label
+            case .change(.rating(_, let rating), _): rating != before.rating
             case .change(.keyword(let id, _), _): !before.keywords.contains(id)
             case .match: false
             }
@@ -1094,29 +1253,29 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     /// Marks a photo that was found again but not yet matched with its missing item, if
-    /// the window shows it already. Otherwise two items with labels or keywords would
+    /// the window shows it already. Otherwise two items with labels, ratings or keywords would
     /// rarely be matched. Like `changeKeyword`, it leaves the window as it is: a fresh
     /// one would hide what the catalog does with labels for outdated photos.
     private func markFoundPhoto() {
         lock.withLock {
             look()
-            let missing = Set(known.values.filter { $0.isMissing && $0.isAnnotated }.compactMap { version(of: $0)?.content })
+            let missing = Set(known.values.filter { $0.isMissing && isMarked($0) }.compactMap { version(of: $0)?.content })
             let found = known.values.filter { item in
                 !item.isMissing && item.isProvisional && window[item.id] != nil
                     && version(of: item).map { missing.contains($0.content) } ?? false
             }
             guard problem == nil, let id = found.map(\.id).sorted().randomElement(using: &keywordRandom) else { return }
-            if Bool.random(using: &keywordRandom) { label(id) } else { changeKeyword(id) }
+            markSomehow(id, Int.random(in: 0..<3, using: &keywordRandom))
         }
     }
 
-    /// Moves a photo with a label or keywords, and marks the new item before chidori
+    /// Moves a photo with a label, rating or keywords, and marks the new item before chidori
     /// recognizes the photo. Then it undoes all of that. Steps in random order rarely do
-    /// this, but only so do two labels stop a match, or does a keyword stay that got the
+    /// this, but only so do two labels or ratings stop a match, or does a keyword stay that got the
     /// name of a deleted one.
     private func markMovedPhoto() async throws {
         let present = known.values.filter {
-            $0.isAnnotated && $0.contentFingerprint != nil && isSame(files[place($0)], version(of: $0))
+            isMarked($0) && $0.contentFingerprint != nil && isSame(files[place($0)], version(of: $0))
         }
         guard let old = present.sorted(by: { $0.id < $1.id }).randomElement(using: &moveRandom),
               let file = files[place(old)] else { return }
@@ -1130,8 +1289,15 @@ private final class RandomLibrary: @unchecked Sendable {
         window[new.id] = new
         let countBefore = undoSteps.count
         if Bool.random(using: &moveRandom) { label(new.id) }
+        if Bool.random(using: &moveRandom) { rate(new.id) }
         if Bool.random(using: &moveRandom), let path = deleteKeyword() { changeKeyword(new.id, adding: path) }
         try await rescan(limit: 50_000, interrupted: false)
+        look()
+        if let old = known[old.id], let new = known[new.id], old.isMissing,
+           old.rating != .unrated, new.rating != .unrated, old.rating != new.rating,
+           old.colorLabel == nil || new.colorLabel == nil || old.colorLabel == new.colorLabel {
+            ratingConflicts += 1
+        }
         while undoSteps.count > countBefore, problem == nil { takeBack(isRedo: false) }
         for _ in 0..<Int.random(in: 0...3, using: &moveRandom) { takeBack(isRedo: true) }
     }
@@ -1307,6 +1473,7 @@ private final class RandomLibrary: @unchecked Sendable {
         }
         if try !hadOne && hasFingerprint() { earlyFingerprints += 1 }
         look()
+        unread[id] = nil
         // Nothing is due anymore. If another photo was there, the item has to have taken it.
         guard problem == nil, let item = pending[id], let now = known[id] else { return }
         let others = known.values.contains { $0.id != id && $0.modifiedAt / 1_000 == now.modifiedAt / 1_000 }
@@ -1335,7 +1502,7 @@ private final class RandomLibrary: @unchecked Sendable {
         // A folder that waits for an index job isn't checked.
         let isWhole = try isNew && limit == 50_000 && library.catalog.database.activeIndexJob() == nil
         let marked = !isWhole ? [] : known.values.filter { item in
-            item.isAnnotated && item.contentFingerprint != nil && hasTwin(item, among: known.values)
+            isMarked(item) && item.contentFingerprint != nil && hasTwin(item, among: known.values)
         }
         let changes = replacements + twinChanges
         let stepBefore = stepCount
@@ -1379,6 +1546,7 @@ private final class RandomLibrary: @unchecked Sendable {
                 look()
                 if Int.random(in: 0..<10, using: &random) < labelChance { label() }
                 if Int.random(in: 0..<10, using: &keywordRandom) < labelChance { changeKeyword() }
+                if Int.random(in: 0..<10, using: &ratingRandom) < labelChance { rate() }
                 if Int.random(in: 0..<30, using: &undoRandom) < labelChance { undoAndRedo() }
                 callsUntilEnding -= 1
                 guard callsUntilEnding == 0, let ending else { return false }
@@ -1442,12 +1610,13 @@ private final class RandomLibrary: @unchecked Sendable {
                 known = Dictionary(uniqueKeysWithValues: try readItems()
                     .filter { !place($0).hasPrefix("library/other/") }.map { ($0.id, $0) })
                 try readKeywords()
+                followUnread(from: before)
                 followPending(from: before)
                 followMatches(from: before)
                 guard problem == nil else { return }
                 var found: [Wish: Int] = [:]
                 for item in known.values {
-                    if item.contentFingerprint == nil, !item.isAnnotated, isTwin(item) {
+                    if item.contentFingerprint == nil, !isMarked(item), isTwin(item) {
                         continue
                     }
                     // Twins have the same size.
@@ -1461,12 +1630,12 @@ private final class RandomLibrary: @unchecked Sendable {
                         problem = "another photo's fingerprint: \(item)"
                     }
                     let keywords = knownKeywords[item.id] ?? []
-                    if marks(ofItem: item.id) != Marks(label: item.colorLabel, keywords: keywords) {
-                        problem = "item \(item.id) has \(item.colorLabel?.rawValue ?? "none") \(keywords), "
+                    if marks(ofItem: item.id) != Marks(label: item.colorLabel, rating: item.rating, keywords: keywords) {
+                        problem = "item \(item.id) has \(item.colorLabel?.rawValue ?? "none") \(item.rating) \(keywords), "
                             + "but was given \(marks(ofItem: item.id))"
                         return
                     }
-                    if item.isAnnotated, photo(ofItem: item.id) == nil {
+                    if isMarked(item), photo(ofItem: item.id) == nil {
                         problem = "nobody knows which photo item \(item.id) is"
                     }
                     for wish in wishes(ofItem: item.id) { found[wish, default: 0] += 1 }
@@ -1477,17 +1646,29 @@ private final class RandomLibrary: @unchecked Sendable {
                     // The user's own changes are already in `known`, so an item only
                     // ever gets more.
                     let hadKeywords = keywordsBefore[item.id] ?? []
-                    if !hadKeywords.isSubset(of: keywords) || old.colorLabel != nil && old.colorLabel != item.colorLabel {
-                        problem = "item \(item.id) lost a label or keyword"
+                    if !hadKeywords.isSubset(of: keywords) || old.colorLabel != nil && old.colorLabel != item.colorLabel
+                        || old.rating != .unrated && old.rating != item.rating {
+                        problem = "item \(item.id) lost a label, rating or keyword"
                     }
                     if !hadKeywords.isEmpty, hadKeywords != keywords { combinations += 1 }
+                    let isOnlyRated = item.colorLabel == nil && keywords.isEmpty
                     if place(old) != place(item) {
                         if item.colorLabel != nil { moves += 1 }
                         if !keywords.isEmpty { keywordMoves += 1 }
+                        if item.rating != .unrated {
+                            ratingMoves += 1
+                            if isOnlyRated { onlyRatedMoves += 1 }
+                            if item.rating == .rejected { rejectedMoves += 1 }
+                        }
                     }
                     if !old.isMissing, item.isMissing, files[place(item)] != nil {
                         if item.colorLabel != nil { departures += 1 }
                         if !keywords.isEmpty { keywordDepartures += 1 }
+                        if item.rating != .unrated {
+                            ratingDepartures += 1
+                            if isOnlyRated { onlyRatedDepartures += 1 }
+                            if item.rating == .rejected { rejectedDepartures += 1 }
+                        }
                     }
                 }
                 for (wish, count) in found where count > wishes[wish] ?? 0 {
@@ -1562,13 +1743,15 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 }
 
-/// `CHIDORI_RANDOM_SEEDS=3000 just test --filter randomChanges` tries more.
+/// `CHIDORI_RANDOM_SEEDS=3000 just test --filter randomChanges` tries more, and with
+/// `CHIDORI_RANDOM_FIRST_SEED=17 CHIDORI_RANDOM_SEEDS=1` it repeats one of them.
 private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEEDS"].flatMap(UInt64.init) ?? 150
+private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRST_SEED"].flatMap(UInt64.init) ?? 1
 
 // Every seed is one fixed series of steps, so a failure can be repeated.
-@Test func randomChangesNeverMisplaceOrLoseALabelOrKeyword() async throws {
+@Test func randomChangesNeverMisplaceOrLoseALabelRatingOrKeyword() async throws {
     let results = try await withThrowingTaskGroup(of: RandomLibrary.self) { group in
-        for seed in UInt64(1)...seedCount {
+        for seed in firstSeed..<firstSeed + seedCount {
             group.addTask {
                 let library = try RandomLibrary(seed: seed)
                 try await library.run(stepCount: 70)
@@ -1586,7 +1769,12 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
           "replaced \(total(\.replacements)) photos of the same size,",
           "read \(total(\.earlyFingerprints)) photos right after the user marked them.",
           "Keywords: \(total(\.keywordMoves)) moves, \(total(\.keywordDepartures)) kept with replaced photos,",
-          "\(total(\.keywordRefusals)) refused, \(total(\.filesLeftOut)) files left out, \(total(\.combinations)) combined,",
+          "\(total(\.keywordRefusals)) refused, \(total(\.filesLeftOut)) files left out, \(total(\.combinations)) combined.",
+          "Ratings: \(total(\.ratingMoves)) moves (\(total(\.rejectedMoves)) rejected, \(total(\.onlyRatedMoves)) with nothing else),",
+          "\(total(\.ratingDepartures)) kept with replaced photos (\(total(\.rejectedDepartures)) rejected,",
+          "\(total(\.onlyRatedDepartures)) with nothing else), \(total(\.ratingRefusals)) refused,",
+          "\(total(\.filesNotRated)) files left out, \(total(\.ratingConflicts)) matches stopped by two ratings,",
+          "\(total(\.undoneRatings)) undone, \(total(\.redoneRatings)) redone, \(total(\.keptRatings)) kept from a match.",
           "\(total(\.refusedMatches)) matches refused.",
           "Undone for \(total(\.undonePhotos)) photos and redone for \(total(\.redonePhotos)),",
           "\(total(\.undoneElsewhere)) times for one that was missing or moved, left out \(total(\.leftOutPhotos)),",
@@ -1594,8 +1782,8 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
           "Of the new keywords, \(total(\.undoneKeywords)) were deleted again and \(total(\.keptKeywords)) kept.",
           "Deleting keywords took \(total(\.deletedLinks)) from photos, and \(total(\.restoredLinks)) came back,",
           "\(total(\.numberedKeywords)) keywords with a number.",
-          "Twins changed places \(total(\.twinChanges)) times, \(total(\.markedTwinChanges)) times with a label or",
-          "keywords, and \(total(\.twinsInPlace)) were in the right place after a check.",
+          "Twins changed places \(total(\.twinChanges)) times, \(total(\.markedTwinChanges)) times with a label, rating",
+          "or keywords, and \(total(\.twinsInPlace)) were in the right place after a check.",
           "\(total(\.takenPhotos)) items took the photo in their place.")
     let accepted = results.reduce(into: [:]) { $0.merge($1.accepted, uniquingKeysWith: +) }
     let limits = results.reduce(into: [:]) { $0.merge($1.limits, uniquingKeysWith: +) }
@@ -1611,6 +1799,18 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     #expect(total(\.keywordDepartures) > 40)
     #expect(total(\.keywordRefusals) > 20)
     #expect(total(\.filesLeftOut) > 20)
+    #expect(total(\.ratingMoves) > 40)
+    #expect(total(\.ratingDepartures) > 40)
+    #expect(total(\.ratingRefusals) > 20)
+    #expect(total(\.filesNotRated) > 20)
+    #expect(total(\.onlyRatedMoves) > 40)
+    #expect(total(\.onlyRatedDepartures) > 40)
+    #expect(total(\.rejectedMoves) > 40)
+    #expect(total(\.rejectedDepartures) > 40)
+    #expect(total(\.ratingConflicts) > 3)
+    #expect(total(\.undoneRatings) > 100)
+    #expect(total(\.redoneRatings) > 50)
+    #expect(total(\.keptRatings) > 3)
     #expect(total(\.combinations) > 10)
     #expect(total(\.refusedMatches) > 10)
     #expect(total(\.earlyFingerprints) > 10)
@@ -1628,12 +1828,13 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     #expect(total(\.twinsInPlace) > 200)
     #expect(total(\.takenPhotos) > 20)
     for twinCase in AcceptedTwinCase.allCases { #expect(accepted[twinCase, default: 0] > 5, "\(twinCase)") }
-    // Each is limited too, so that a new mistake can't hide in one: to half more than 2,000 seeds
-    // showed, for every 100 seeds. The 10 are for chance in a run with few seeds.
+    // Each is limited too, so that a new mistake can't hide in one: to half more than 3,600 seeds
+    // showed with ratings, for every 100 seeds, or to what it was before if that is less. The 10
+    // are for chance in a run with few seeds.
     func limit(perHundredSeeds count: Int) -> Int { Int(seedCount) * count / 100 + 10 }
-    #expect(accepted[.notReadInTime, default: 0] <= limit(perHundredSeeds: 125))
-    #expect(accepted[.hadALabel, default: 0] <= limit(perHundredSeeds: 105))
+    #expect(accepted[.notReadInTime, default: 0] <= limit(perHundredSeeds: 139))
+    #expect(accepted[.hadALabel, default: 0] <= limit(perHundredSeeds: 185))
     #expect(accepted[.undoneAcrossTheSwap, default: 0] <= limit(perHundredSeeds: 28))
-    #expect(limits[.swappedBeforeTheRead, default: 0] <= limit(perHundredSeeds: 110))
+    #expect(limits[.swappedBeforeTheRead, default: 0] <= limit(perHundredSeeds: 169))
     #expect(limits[.neverInTheCatalog, default: 0] <= limit(perHundredSeeds: 3))
 }

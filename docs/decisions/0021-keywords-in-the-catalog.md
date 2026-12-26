@@ -221,7 +221,7 @@ Before a move or a new name, the catalog reads the place and the compared name o
 
 ### 7. Tests
 
-`RandomLabelSafetyTests` stays one test, with labels and keywords in the same library.
+`RandomLabelSafetyTests` stays one test, with labels, ratings and keywords in the same library.
 
 - **The user** also adds and removes one of three keywords, one of them nested, on one to three photos the window shows, deletes keywords, and undoes earlier steps. A refused change must leave everything as it was.
 - **After every step,** the keywords in the catalog are exactly those the user gave, each on the content it was given to. The test knows the content from the size and time it wrote each file with, and doesn't ask the catalog. There are no exceptions to this.
