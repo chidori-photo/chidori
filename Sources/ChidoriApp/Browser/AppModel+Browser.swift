@@ -76,9 +76,10 @@ extension AppModel {
     /// selected again.
     /// - Parameter selection: All folders that are selected in the tree then, or nil
     ///   for only this one.
-    /// - Parameter itemID: A photo to select there, if it is still in the folder.
+    /// - Parameter seen: A photo to select there, as the user saw it, unless it is gone from the
+    ///   folder or its item stands for another one by then.
     func selectFolder(
-        _ folderID: Int64, among selection: [Int64]? = nil, activating itemID: Int64? = nil
+        _ folderID: Int64, among selection: [Int64]? = nil, activating seen: MediaItem? = nil
     ) async {
         guard let environment else {
             return
@@ -96,8 +97,11 @@ extension AppModel {
         let turnsOnSubfolders = pendingOrder?.turnsOnSubfolders == true
         if await showOrder(of: folderID, requestedChoice, turnsOnSubfolders: turnsOnSubfolders) {
             // Before the check of the folder, which can wait for the NAS.
-            if let itemID, folderContents?.snapshot.itemIDs.contains(itemID) == true {
-                selectItem(itemID)
+            if let seen, shows(seen.id, as: seen) {
+                // Until it is read, what the user saw stands in for it. `showReadItems` then
+                // notices if it is another photo.
+                openContents?.loadedItems.insertUntilRead(seen)
+                selectItem(seen.id)
             }
             await finishOpening(using: environment)
         }

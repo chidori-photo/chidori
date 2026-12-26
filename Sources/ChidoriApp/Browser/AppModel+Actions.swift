@@ -17,6 +17,8 @@ extension AppModel {
         switch error {
         case .itemNotFound:
             return "That media item is no longer in the catalog."
+        case .itemMoved:
+            return "That photo or video has moved or changed. Check it and try again."
         case .itemMissing:
             return "This media item is marked missing. Refresh the folder to check again."
         case .unsupportedAction:
@@ -58,14 +60,49 @@ extension AppModel {
         _ action: MediaItemBrowserAction,
         of item: MediaItem? = nil
     ) async {
-        guard let itemID = item?.id ?? selectedItemID else {
+        guard whyMediaActionIsOff == nil, let item = item ?? selectedItem, isStillThere(item) else {
             return
         }
-        await runMediaAction(about: itemID) {
-            .item(try await $0.execute(itemID: itemID, action: action))
+        await runMediaAction(about: item) {
+            let found = try await $0.execute(itemID: item.id, action: action)
+            // The catalog can know it before the window does.
+            guard !found.item.isAnotherPhoto(than: item) else {
+                throw MediaItemActionError.itemMoved
+            }
+            return .item(found)
         } name: {
-            folderContents?.loadedItems[itemID]?.displayName
+            item.displayName
         }
+    }
+
+    /// Whether the view has this item, and it stands for the same photo as when the user saw it.
+    ///
+    /// - Parameter seen: Nil if its details weren't loaded. Then nobody can tell whether it is
+    ///   another photo.
+    func shows(_ itemID: Int64, as seen: MediaItem?) -> Bool {
+        guard let contents = openContents, contents.snapshot.itemIDs.contains(itemID) else {
+            return false
+        }
+        guard let seen, let item = contents.loadedItems[itemID] else {
+            return true
+        }
+        return !item.isAnotherPhoto(than: seen)
+    }
+
+    /// Whether a command can begin for a photo. A context menu can have been open for a while,
+    /// so if not, a message says why nothing happens.
+    private func isStillThere(_ item: MediaItem) -> Bool {
+        guard !shows(item.id, as: item) else {
+            return true
+        }
+        setMediaActionError(.itemMoved, itemName: item.displayName)
+        return false
+    }
+
+    private func setMediaActionError(_ error: MediaItemActionError, itemName: String?) {
+        mediaActionErrorItemName = itemName
+        mediaActionError = error
+        mediaActionErrorSequence += 1
     }
 
     /// The folder that Reveal in Finder shows: the only one of these, unless it is missing.
@@ -86,10 +123,10 @@ extension AppModel {
     /// Opens the folder of a photo and shows it there. Like any folder that opens, it has no
     /// filter that could hide the photo.
     func goToFolder(of item: MediaItem) async {
-        guard !isLeavingFolder, let folder = folderToGoTo(for: item) else {
+        guard !isLeavingFolder, let folder = folderToGoTo(for: item), isStillThere(item) else {
             return
         }
-        await selectFolder(folder.id, activating: item.id)
+        await selectFolder(folder.id, activating: item)
     }
 
     static let folderIsOpening = "A folder is still opening."
@@ -122,10 +159,10 @@ extension AppModel {
     /// another photo or folder meanwhile, `mediaActionRevision` changes and this does
     /// nothing more.
     /// - Parameters:
-    ///   - itemID: Nil for a folder.
+    ///   - item: The photo or video as the user saw it. Nil for a folder.
     ///   - name: What the message calls the photo, video or folder if it fails.
     private func runMediaAction(
-        about itemID: Int64?,
+        about item: MediaItem?,
         _ find: @escaping @Sendable (ResolveMediaItemAction) async throws -> MediaActionTarget,
         name: () -> String?
     ) async {
@@ -133,7 +170,7 @@ extension AppModel {
             return
         }
         isPerformingMediaItemAction = true
-        mediaActionItemID = itemID
+        mediaActionItem = item
         let actionRevision = mediaActionRevision
         defer {
             // Otherwise a newer command may be running.
@@ -165,17 +202,20 @@ extension AppModel {
             guard actionRevision == mediaActionRevision else {
                 return
             }
-            mediaActionErrorItemName = name()
-            mediaActionError = error as? MediaItemActionError ?? .actionFailed
-            mediaActionErrorSequence += 1
+            setMediaActionError(error as? MediaItemActionError ?? .actionFailed, itemName: name())
         }
     }
 
-    /// The app itself made another photo active, for example because a filter hides the
-    /// former one. That ends a command about that photo, but not one about a folder or a photo
-    /// that wasn't selected.
-    func endMediaItemAction(about formerItemID: Int64?) {
-        if let formerItemID, formerItemID == mediaActionItemID {
+    /// Ends a command that still waits if its photo is gone from the view, or if its item
+    /// stands for another photo by now. Whether it is selected doesn't matter.
+    func endMediaItemActionIfPhotoIsGone() {
+        guard isPerformingMediaItemAction, let item = mediaActionItem else {
+            return
+        }
+        if shows(item.id, as: item) {
+            // After a refresh, only what a cell shows is read again otherwise.
+            loadItemsIfNeeded(ids: [item.id])
+        } else {
             mediaActionRevision += 1
         }
     }

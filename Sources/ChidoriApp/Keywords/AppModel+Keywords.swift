@@ -77,8 +77,14 @@ enum KeywordText {
 
     /// The title of the menu item that goes to the field. A single photo goes without saying.
     ///
-    /// - Parameter photoCount: Nil if it isn't known.
-    static func addTitle(for photoCount: Int?) -> String {
+    /// - Parameters:
+    ///   - photoCount: Nil if it isn't known.
+    ///   - selectsFirst: Whether it selects the photo, which isn't selected yet. That replaces
+    ///     the selection for good, so the title says it.
+    static func addTitle(for photoCount: Int?, selectsFirst: Bool = false) -> String {
+        guard !selectsFirst else {
+            return "Select and \(fieldName)…"
+        }
         guard let photoCount, photoCount > 1 else {
             return "\(fieldName)…"
         }
@@ -479,27 +485,18 @@ extension AppModel {
         showKeywordField()
     }
 
-    /// What Add Keywords… in a context menu does. The field is about the selection, so a photo
+    /// What the item for keywords in a context menu does. The field is about the selection, so a photo
     /// that isn't selected has to be first. If it is gone by now, nothing changes: the field
     /// would be about other photos.
     func addKeywords(to photos: PhotosInMenu, selecting select: (Int64) -> Void) {
         if !photos.areSelected, let itemID = photos.selection.activeID {
-            guard let contents = openContents, contents.snapshot.itemIDs.contains(itemID),
-                  !isAnotherPhoto(contents.loadedItems[itemID], than: photos.clicked) else {
+            guard shows(itemID, as: photos.clicked) else {
                 setKeywordError(.itemMoved)
                 return
             }
             select(itemID)
         }
         goToKeywordField()
-    }
-
-    /// False if nobody can tell, because the details of one aren't loaded.
-    private func isAnotherPhoto(_ item: MediaItem?, than seen: MediaItem?) -> Bool {
-        guard let item, let seen else {
-            return false
-        }
-        return item.isAnotherPhoto(than: seen)
     }
 
     func showKeywordField() {

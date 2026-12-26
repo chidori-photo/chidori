@@ -163,6 +163,7 @@ private func copyEnvironment(
 @Test func mediaItemActionMessagesArePlainAndSpecific() {
     let messages: [MediaItemActionError: String] = [
         .itemNotFound(1): "That media item is no longer in the catalog.",
+        .itemMoved: "That photo or video has moved or changed. Check it and try again.",
         .itemMissing: "This media item is marked missing. Refresh the folder to check again.",
         .unsupportedAction(.photo): "This action isn't available for this kind of item.",
         .volumeUnavailable: "The volume isn't mounted. Mount it in Finder, then try again.",

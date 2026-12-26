@@ -34,7 +34,7 @@ struct MediaItemMenuItems: View {
         }
         .off(because: model.whyLabelingIsOff)
         if photos.keywordCount != 0 {
-            Button(KeywordText.addTitle(for: photos.keywordCount)) {
+            Button(KeywordText.addTitle(for: photos.keywordCount, selectsFirst: !photos.areSelected)) {
                 model.addKeywords(to: photos, selecting: select)
             }
                 .off(because: model.isLeavingFolder ? AppModel.folderIsOpening : nil)
