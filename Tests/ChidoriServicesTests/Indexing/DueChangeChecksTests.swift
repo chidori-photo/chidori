@@ -142,6 +142,28 @@ func closingTheWindowEndsTheCheckThatIsRunning() async throws {
     loop.library.files.release()
 }
 
+/// Looking for a volume that was away can take long.
+@Test(.timeLimit(.minutes(1)))
+func closingTheWindowWhileItIsAskedStartsNoCheck() async throws {
+    let loop = try await DueLoop()
+    let window = Window()
+    loop.canStart.withLock {
+        $0 = {
+            _ = window.ask()
+            // Closing cancels the task that this runs in, where a sleep returns at once.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+            return true
+        }
+    }
+    loop.pauses.endNext()
+    try await waitUntil { window.questions == 1 }
+    await loop.close()
+    #expect(loop.library.events.received.isEmpty)
+    #expect(loop.checks.status == .idle)
+}
+
 private actor LateWork {
     private(set) var work: OngoingWork?
 
