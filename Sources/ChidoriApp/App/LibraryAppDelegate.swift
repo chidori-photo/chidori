@@ -1,7 +1,8 @@
 import AppKit
 
 /// Answers what macOS asks the app as a whole. AppKit calls such a helper object a
-/// *delegate*. This one only passes questions on to the model and gives its answers.
+/// *delegate*. This one starts the model's work, passes questions on to it and gives its
+/// answers.
 @MainActor
 public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
     /// `Chidori.init` sets it before macOS can ask anything.
@@ -15,6 +16,12 @@ public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
     /// Brings the window to the front, or opens it again if it was closed. `Chidori` sets it,
     /// because only SwiftUI can do that.
     public var showWindow: @MainActor () -> Void = {}
+
+    /// Here and not in a `.task` of the window's view, because SwiftUI cancels that when the
+    /// window closes.
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        work = model.map { model in Task { await model.work() } }
+    }
 
     /// macOS asks this for ⌘Q, after the window was closed, and when the user logs out or
     /// shuts down the Mac. After `.terminateLater`, the app goes on as usual until `reply`.

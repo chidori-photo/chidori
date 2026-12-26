@@ -86,8 +86,7 @@ extension AppModel {
         }
     }
 
-    /// Immediately saves any pending debounced browser state, for example
-    /// when the window closes or the app terminates.
+    /// Immediately saves any pending debounced browser state, when the app quits.
     func flushBrowserStateSave() {
         browserStateSaveTask?.cancel()
         browserStateSaveTask = nil

@@ -148,6 +148,8 @@ extension WindowTests {
         defer { announcements.stop() }
         let app = await HostedApp(damaged.model)
         defer { app.close() }
+        let launched = LaunchedApp(damaged.model)
+        defer { launched.quit() }
         await waitUntil { damaged.model.couldNotOpenCatalog }
         let status = try #require(damaged.model.catalogBackupStatus)
         #expect(await announcements.said(in: app) == ["Urgent: \(CatalogBackupText.damaged(status))"])

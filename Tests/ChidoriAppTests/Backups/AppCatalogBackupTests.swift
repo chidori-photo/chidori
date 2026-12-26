@@ -259,7 +259,7 @@ func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
     let app = try BackupApp()
     defer { app.remove() }
     let model = app.model
-    // Like in the window, where both start at the same time.
+    // As in the app, where both start at the same time.
     let schedule = Task { await model.runScheduledCatalogBackups() }
     defer { schedule.cancel() }
     await model.start()
@@ -724,6 +724,8 @@ extension WindowTests {
         defer { announcements.stop() }
         let app = await HostedApp(model)
         defer { app.close() }
+        let launched = LaunchedApp(model)
+        defer { launched.quit() }
         await waitUntil { model.isCatalogOpen }
         _ = await announcements.said(in: app)
 
@@ -799,6 +801,8 @@ extension WindowTests {
         defer { announcements.stop() }
         let app = await HostedApp(model)
         defer { app.close() }
+        let launched = LaunchedApp(model)
+        defer { launched.quit() }
         await waitUntil { model.isCatalogOpen && model.hasLibrary }
         // It would find that this catalog is fine.
         await model.catalogCheck?.value
@@ -840,6 +844,8 @@ extension WindowTests {
         defer { announcements.stop() }
         let app = await HostedApp(model)
         defer { app.close() }
+        let launched = LaunchedApp(model)
+        defer { launched.quit() }
         await waitUntil { model.isCatalogOpen && model.hasLibrary }
         await model.refreshCatalogBackupStatus()
         _ = await announcements.said(in: app)
@@ -871,6 +877,8 @@ extension WindowTests {
         defer { announcements.stop() }
         let app = await HostedApp(model)
         defer { app.close() }
+        let launched = LaunchedApp(model)
+        defer { launched.quit() }
         await waitUntil { model.isCatalogOpen && model.hasLibrary }
         if trouble == .meetsKnownDamage {
             await model.backUpCatalog()
