@@ -22,17 +22,22 @@ enum CatalogBackupText {
     /// The message above the photos about both places, or nil if nothing needs
     /// attention.
     static func notice(_ status: CatalogBackupStatus) -> String? {
-        status.isCatalogDamaged ? damaged(status) : joined(folderNotice(status), iCloudNotice(status.iCloud))
+        status.isCatalogDamaged ? damaged(status) : joined(problems(status))
+    }
+
+    /// What needs attention in either place while the catalog is fine.
+    static func problems(_ status: CatalogBackupStatus) -> [String] {
+        [folderNotice(status), iCloudNotice(status.iCloud)].compactMap(\.self)
     }
 
     /// Why the newest backup failed in either place, or nil if it didn't.
     static func failures(_ status: CatalogBackupStatus) -> String? {
         status.isCatalogDamaged
             ? damaged(status)
-            : joined(status.failure.map { failureText($0, status) }, status.iCloud.failure.map(iCloudFailureText))
+            : joined([status.failure.map { failureText($0, status) }, status.iCloud.failure.map(iCloudFailureText)])
     }
 
-    private static func joined(_ texts: String?...) -> String? {
+    private static func joined(_ texts: [String?]) -> String? {
         let texts = texts.compactMap(\.self)
         return texts.isEmpty ? nil : texts.joined(separator: " ")
     }
@@ -98,10 +103,8 @@ enum CatalogBackupText {
     /// Said once for both places, because neither gets a backup of a damaged catalog.
     static func damaged(_ status: CatalogBackupStatus) -> String {
         let newest = [status.lastBackup, status.iCloud.lastCopy].compactMap(\.self).max()
-        return joined(
-            "The catalog is damaged. Restore the newest backup before you go on, because it won't have what you add now.",
-            newest.map { "chidori made it on \(dateText($0))." }
-        ) ?? ""
+        return "The catalog is damaged. Restore the newest backup before you go on, because it won't have what you add now."
+            + (newest.map { " chidori made it on \(dateText($0))." } ?? "")
     }
 
     /// Why Finder doesn't show the newest backup, or may not, or nil if it does. In the past
@@ -122,7 +125,7 @@ enum CatalogBackupText {
         default: ("\(folder) couldn't be read.", "Check it in Finder.")
         }
         guard newest.path != nil else {
-            return joined(reason, advice, iCloud)
+            return joined([reason, advice, iCloud])
         }
         return "\(reason) Finder shows the newest copy in iCloud Drive instead, but "
             + (problem == .folderMissing ? "the folder" : "the volume") + " can have a newer one."
@@ -163,7 +166,7 @@ enum CatalogBackupText {
         }
         let age = status.lastUploaded.map { "The last copy of your catalog in iCloud is from \(dateText($0))." }
             ?? "No copy of your catalog has been uploaded to iCloud yet."
-        return joined(age, iCloudProblem(status) ?? "Check in Finder whether iCloud Drive is up to date.")
+        return "\(age) \(iCloudProblem(status) ?? "Check in Finder whether iCloud Drive is up to date.")"
     }
 
     private static func iCloudFailureText(_ failure: ICloudCopyError) -> String {

@@ -17,17 +17,25 @@ enum Announcement {
     static var delay = Duration.milliseconds(200)
 
     /// What is said together, and where in the code each part comes from.
-    private static var waiting: [(source: String, text: String, isLast: Bool)] = []
+    private static var waiting: [(source: String, text: String, place: Place)] = []
     private static var wait: Task<Void, Never>?
 
+    /// Where something is said among what comes at the same time.
+    enum Place: CaseIterable {
+        /// A danger.
+        case first
+        case middle
+        /// What the user did led to it.
+        case last
+    }
+
     /// - Parameters:
-    ///   - isLast: Whether it comes after the others, as what the user did led to it.
     ///   - file: Swift fills in where the call is. A newer message from the same place
     ///     replaces one that still waits, as while an arrow key is held down.
-    static func post(_ message: String, isLast: Bool = false, file: String = #fileID, line: Int = #line) {
+    static func post(_ message: String, _ place: Place = .middle, file: String = #fileID, line: Int = #line) {
         let source = "\(file):\(line)"
         waiting.removeAll { $0.source == source }
-        waiting.append((source, message, isLast))
+        waiting.append((source, message, place))
         if wait == nil {
             wait = Task {
                 try? await Task.sleep(for: delay)
@@ -42,7 +50,13 @@ enum Announcement {
     static func flush() {
         wait?.cancel()
         wait = nil
-        let texts = (waiting.filter { !$0.isLast } + waiting.filter(\.isLast)).map(\.text)
+        var texts: [String] = []
+        for place in Place.allCases {
+            // Two windows can have the same news.
+            for next in waiting where next.place == place && !texts.contains(next.text) {
+                texts.append(next.text)
+            }
+        }
         waiting = []
         guard let first = texts.first else {
             return

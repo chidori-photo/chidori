@@ -70,6 +70,9 @@ public struct ScheduledRescan: Sendable {
     var hasLeftOutTwins = false
     /// Whether it has matched what earlier rescans left over.
     var hasMatchedLeftovers = false
+    /// Whether a video couldn't be read because ffprobe is missing. The check then tries
+    /// no other one, and says so at its end.
+    var lacksFFprobe = false
     /// The missing folders it has looked for already.
     var lookedUpFolderIDs: Set<Int64> = []
     /// The folders it has checked, or couldn't read.

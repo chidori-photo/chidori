@@ -41,7 +41,7 @@ extension WindowTests {
         }
         for _ in 1...2 {
             let error = try #require(await fail())
-            #expect(await announcements.said(in: app) == [error])
+            #expect(await announcements.said(in: app) == ["Problem: \(error)"])
         }
         app.window.appearance = .init(named: .darkAqua)
         await app.resize(to: .init(width: 1_000, height: 700))

@@ -39,25 +39,34 @@ final class OffscreenWindow {
 
     /// Presses a button as VoiceOver does, and returns whether there is one.
     func pressButton(_ name: String) -> Bool {
-        guard let button = button(name) else {
+        guard let button = control(.button, name) else {
             return false
         }
         _ = button.perform(Selector(("accessibilityPerformPress")))
         return true
     }
 
-    /// Nil if there is no such button.
-    func isButtonEnabled(_ name: String) -> Bool? {
-        button(name)?.value(forKey: "accessibilityEnabled") as? Bool
+    /// The same for a check box.
+    func pressCheckBox(_ name: String) -> Bool {
+        guard let checkBox = control(.checkBox, name) else {
+            return false
+        }
+        _ = checkBox.perform(Selector(("accessibilityPerformPress")))
+        return true
     }
 
-    private func button(_ name: String) -> NSObject? {
+    /// Nil if there is no such button.
+    func isButtonEnabled(_ name: String) -> Bool? {
+        control(.button, name)?.value(forKey: "accessibilityEnabled") as? Bool
+    }
+
+    private func control(_ role: NSAccessibility.Role, _ name: String) -> NSObject? {
         window.layoutIfNeeded()
         func search(_ element: NSObject) -> NSObject? {
             guard element.responds(to: Selector(("accessibilityRole"))) else {
                 return nil
             }
-            if element.value(forKey: "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue,
+            if element.value(forKey: "accessibilityRole") as? String == role.rawValue,
                ["accessibilityLabel", "accessibilityTitle"].contains(where: { element.value(forKey: $0) as? String == name }) {
                 return element
             }

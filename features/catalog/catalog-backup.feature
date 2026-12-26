@@ -100,6 +100,23 @@ Feature: Catalog backups
     When I choose How to Restore
     Then I see the steps in the browser
 
+  @ui
+  Scenario: A damaged catalog is urgent
+    Given messages about other things
+    When chidori finds that the catalog is damaged
+    Then the message about it comes first, with the symbol of danger
+    And I can't dismiss it while the catalog is damaged
+    And the Settings window shows it in the same way, with the same buttons
+
+  @ui
+  Scenario: VoiceOver says that the catalog is damaged
+    When chidori finds that the catalog is damaged, together with other news
+    Then VoiceOver says that first, and that it is urgent
+    When I choose Show Backups in Finder and that doesn't work
+    Then VoiceOver says only why
+    When I choose it again and it works
+    Then VoiceOver doesn't read the message again
+
   @services @ui
   Scenario Outline: The backups of a damaged catalog can't be reached
     Given the catalog is damaged and <problem>
@@ -186,6 +203,18 @@ Feature: Catalog backups
     Then a copy is made there at once, in the folder "Chidori Backups"
     And there is a new one for each day, and only the five newest are kept
     And the Settings window shows the last one and whether it is uploaded
+
+  @ui
+  Scenario Outline: VoiceOver says why the first copy in iCloud Drive wasn't made
+    Given <moment>
+    When I turn on copies to iCloud Drive in the Settings window
+    Then VoiceOver says once <what>
+
+    Examples:
+      | moment                                            | what                                               |
+      | the catalog is damaged, and chidori finds it then | that the catalog is damaged, and that it is urgent |
+      | I know already that the catalog is damaged        | that the catalog is damaged, and that it is urgent |
+      | iCloud Drive is off                               | that this is the problem                           |
 
   @services
   Scenario: The NAS is away, but iCloud Drive isn't

@@ -54,7 +54,7 @@ extension AppModel {
         self.quitting = nil
         labelError = labelError ?? quitting.labelError
         keywordError = keywordError ?? quitting.keywordError
-        if undoReport?.isProblem != true, let problem = quitting.undoProblem {
+        if undoReport?.kind != .problem, let problem = quitting.undoProblem {
             undoReport = problem
         }
         return true

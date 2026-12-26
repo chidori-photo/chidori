@@ -580,7 +580,8 @@ extension CatalogIndexer {
             rescan.countRead()
             if looksUnchanged { await forgetPictures(item) }
             let reading = try await read(
-                listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
+                listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true,
+                rescan: &rescan
             )
             if reading.fingerprint == nil,
                looksUnchanged || comparison.isInDoubt(listed, as: comparison.item(for: listed)) {

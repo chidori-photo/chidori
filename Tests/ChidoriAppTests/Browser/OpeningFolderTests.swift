@@ -775,9 +775,9 @@ extension WindowTests {
         #expect(folderDetails.contains("Library/Trip"))
         let texts = try app.textFrames()
         let subtitle = app.window.subtitle
-        #expect(texts.keys.contains(FilterText.notUpdated))
-        #expect(texts.keys.contains(LibrarySummaryText.staleText(wasFinished: true, canIndex: true)))
-        #expect(texts.keys.contains(FilterText.mayLackPhotos) == !isClearing)
+        #expect(texts.keys.contains("Problem: \(FilterText.notUpdated)"))
+        #expect(texts.keys.contains("Note: \(LibrarySummaryText.staleText(wasFinished: true, canIndex: true))"))
+        #expect(texts.keys.contains("Note: \(FilterText.mayLackPhotos)") == !isClearing)
         #expect(texts.keys.contains(FilterText.looking) == isClearing)
         #expect(texts.keys.contains { $0.hasPrefix("Filter: Red") } == !showsBar)
         #expect(model.canChooseThumbnailSize)
@@ -798,7 +798,7 @@ extension WindowTests {
         await opening.value
         await app.settle()
         #expect(model.openContents?.folder.id == browser.other.id)
-        #expect(try !app.texts().contains(FilterText.notUpdated))
+        #expect(try !app.texts().contains("Problem: \(FilterText.notUpdated)"))
     }
 
     @Test func aSlowFolderShowsProgressInPlaceOfThePhotosAndCanBeCanceled() async throws {

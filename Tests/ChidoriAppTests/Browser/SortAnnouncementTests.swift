@@ -36,7 +36,7 @@ extension WindowTests {
 
         browser.pages.setItemReadsFail(true)
         await model.setFolderSortOrder(.filename)
-        #expect(await announcements.said(in: app) == [AppModel.SortActionError.notChanged(.sorting).userMessage])
+        #expect(await announcements.said(in: app) == ["Problem: \(AppModel.SortActionError.notChanged(.sorting).userMessage)"])
     }
 
     enum SlowShuffleEnd: CaseIterable {
@@ -46,7 +46,7 @@ extension WindowTests {
             switch self {
             case .finishes: "New random order"
             case .isCanceled, .isReplacedByTheOrderBefore: "Shuffling has ended."
-            case .fails: AppModel.SortActionError.notChanged(.shuffling).userMessage
+            case .fails: "Problem: \(AppModel.SortActionError.notChanged(.shuffling).userMessage)"
             case .isReplacedByAnotherOrder: "Sorted by capture date"
             }
         }
@@ -67,6 +67,8 @@ extension WindowTests {
         let shuffle = Task { await model.setFolderSortOrder(.random) }
         await waitUntil { model.orderProgress == .shuffling && browser.catalog.isHolding }
         #expect(await announcements.said(in: app) == [OrderProgress.shuffling.text])
+        // The order that replaces it isn't slow, however busy the Mac is.
+        model.orderProgressDelay = .seconds(3_600)
         switch end {
         case .finishes: browser.catalog.release()
         case .isCanceled: await model.cancelOrder()

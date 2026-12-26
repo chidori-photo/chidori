@@ -9,7 +9,7 @@ extension WindowTests {
         Announcement.flush()
         Announcement.onPost = { said.append($0) }
         defer { Announcement.onPost = nil }
-        func select(_ name: String) { Announcement.post("\(name) selected", isLast: true) }
+        func select(_ name: String) { Announcement.post("\(name) selected", .last) }
 
         select("beach.jpg")
         Announcement.post("Filter shows 1 of 7 photos")

@@ -18,8 +18,9 @@ struct UndoReport: Equatable {
     let text: String
     /// Whether the window shows the text too. VoiceOver always says it.
     let isShown: Bool
-    /// Whether it is more than the user asked for.
-    let isProblem: Bool
+    let kind: MessageKind
+
+    var spokenText: String { kind.spoken(text) }
 }
 
 /// What the menu, the messages and VoiceOver say about undo.

@@ -231,7 +231,7 @@ public final class AppModel {
     /// What the last undo or redo did, or that a change did nothing and so can't be undone.
     /// Until the user dismisses it or goes on.
     var undoReport: UndoReport? {
-        didSet { if let undoReport, undoReport.isProblem { quitting?.undoProblem = undoReport } }
+        didSet { if let undoReport, undoReport.kind == .problem { quitting?.undoProblem = undoReport } }
     }
     var undoReportSequence = 0
     var folderSortOrder: FolderSortOrder = .filename
@@ -356,7 +356,7 @@ public final class AppModel {
     /// were left out, which the panel doesn't say. It stays
     /// until the next change. Selecting a photo doesn't end it, because the photos would
     /// move while the user clicks on one.
-    var keywordNotice: String?
+    var keywordNotice: KeywordNotice?
     /// The keyword that ⇧K adds or removes. A new one is created when it is added first.
     var chosenKeywordSetting: ChosenKeyword? {
         didSet {
@@ -412,8 +412,9 @@ public final class AppModel {
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
     @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
-    /// How long an order may take before its progress is shown.
-    let orderProgressDelay: Duration
+    /// How long an order may take before its progress is shown. A variable, so that a test
+    /// can choose which of its orders are slow.
+    @ObservationIgnored var orderProgressDelay: Duration
     /// Where `enlargesSmallPhotos` and which panels are shown is saved, or nil to keep
     /// it in memory.
     @ObservationIgnored let loupeDefaults: UserDefaults?
@@ -423,6 +424,12 @@ public final class AppModel {
     @ObservationIgnored var savedBrowserState: PersistedBrowserState?
     /// Set until the place from the last session is restored, or can't be anymore.
     @ObservationIgnored var unfinishedLaunch: UnfinishedLaunch?
+    /// Checks the folder shown at launch for changes. Nil until the launch is finished.
+    @ObservationIgnored var launchCheck: Task<Void, Never>?
+    /// The `selectionGeneration` whose folder was checked for changes last, or is about to
+    /// be. If the user chooses another sort order while the first folder loads, that choice
+    /// and the launch both show the folder, in any order. The first one checks it.
+    @ObservationIgnored var checkedSelectionGeneration: Int?
     @ObservationIgnored var isBrowserStateReady = false
     @ObservationIgnored var browserStateSaveTask: Task<Void, Never>?
     @ObservationIgnored var browserStateSaveGeneration = 0

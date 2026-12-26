@@ -114,7 +114,7 @@ func aRefusedNameStaysInTheField(name: String, reason: String) async throws {
     await model.readKeywordTree()
     #expect(model.keywordList.rows.map(\.path) == ["Family", "Italy", "Italy > Rome"])
     #expect(model.undoReport?.text == "Undid “Rename Keyword”.")
-    #expect(model.undoReport?.isProblem == false)
+    #expect(model.undoReport?.kind == .done)
     await model.takeBack(.redo).value
     #expect(try model.allPaths == ["Family", "Italy", "Italy > Roma"])
 
@@ -123,7 +123,7 @@ func aRefusedNameStaysInTheField(name: String, reason: String) async throws {
     #expect(try model.allPaths == ["Family", "Italy", "Italy > Roma", "Italy > Rome"])
     #expect(model.undoReport == UndoReport(
         text: "Couldn't undo “Rename Keyword”, because another keyword is called “Rome” by now.",
-        isShown: true, isProblem: true))
+        isShown: true, kind: .problem))
 }
 
 /// See `KeywordListState.show`. The keywords inside one move with it.

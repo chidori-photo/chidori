@@ -362,3 +362,41 @@ Feature: The library window
       And no photo moves
       When I press Escape
       Then the message is gone
+
+  Rule: Each message says what kind it is
+
+    @ui
+    Scenario Outline: The symbol of a message
+      When a message is about <something>
+      Then it has the symbol of <kind>, in the color of the text
+
+      Examples:
+        | something                                                     | kind             |
+        | labels that could be lost, because the catalog is damaged     | danger           |
+        | the volume that isn't mounted                                 | a volume away    |
+        | something that didn't work                                    | a problem        |
+        | files that were left out, by a change or by undoing one       | a problem        |
+        | something that goes on by itself, such as indexing            | waiting          |
+        | a change that changed nothing, or an undo that undid nothing  | a note           |
+        | indexing that I asked for although it runs already            | a note           |
+        | something I asked for that is finished                        | done             |
+
+    @ui
+    Scenario: The most important message comes first
+      Given messages of several kinds
+      Then danger comes first, and then a volume that is away, problems, what I wait for, notes and what is done
+      And messages of the same kind keep their order
+
+    @ui
+    Scenario: A danger arrives below many messages
+      Given I scrolled down in the messages, and a button there has the keyboard
+      When a message about a danger arrives
+      Then I see it at once, above all others
+      And the button still has the keyboard
+      And no photo moves
+
+    @ui
+    Scenario: VoiceOver tells the kinds apart
+      When VoiceOver reads a message about a danger
+      Then it says first that it is urgent
+      And before a problem or a note it always says once that it is one, whatever names are in the text

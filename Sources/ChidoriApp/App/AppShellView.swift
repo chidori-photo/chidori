@@ -47,7 +47,7 @@ public struct AppShellView: View {
             announce(spoken?.text)
         }
         .onChange(of: model.rootFolderError) { _, error in
-            announce(error?.userMessage)
+            announce(error?.spokenMessage)
         }
         .onChange(of: model.volumeNewsSequence) { _, _ in
             announceVolume(model.volumeAvailability.map(LibrarySummaryText.volumeText))
@@ -57,7 +57,7 @@ public struct AppShellView: View {
             if error == .volumeUnavailable {
                 announceVolume(error?.userMessage)
             } else {
-                announce(error?.userMessage)
+                announce(error?.spokenMessage)
             }
         }
         .onChange(of: model.isIndexing) { _, isIndexing in
@@ -70,48 +70,43 @@ public struct AppShellView: View {
         }
         .onChange(of: failedFolderCount) { old, new in
             if new > old {
-                announce(LibrarySummaryText.failedFoldersText(count: new))
+                announceProblem(LibrarySummaryText.failedFoldersText(count: new))
             }
         }
         .onChange(of: nameConflictCount) { old, new in
             if new > old {
-                announce(LibrarySummaryText.nameConflictsText(count: new))
+                announceProblem(LibrarySummaryText.nameConflictsText(count: new))
             }
         }
         .onChange(of: model.rescanError) { _, error in
             if error == .volumeUnavailable {
                 announceVolume(error?.userMessage)
             } else {
-                announce(error?.userMessage)
+                announceProblem(error?.userMessage)
             }
         }
-        .onChange(of: model.backupFolderError) { _, error in
-            announce(error?.userMessage)
-        }
-        .onChange(of: model.catalogBackupNotice) { _, notice in
-            announce(notice)
-        }
+        .announcesBackups(model: model)
         .onChange(of: model.folderListingError) { _, error in
-            announce(error?.userMessage)
+            announceProblem(error?.userMessage)
         }
         .onChange(of: model.browserErrorSequence) { _, _ in
-            announce(model.browserError?.userMessage)
+            announceProblem(model.browserError?.userMessage)
         }
         .onChange(of: model.sortErrorSequence) { _, _ in
-            announce(model.sortError?.userMessage)
+            announceProblem(model.sortError?.userMessage)
         }
         .onChange(of: model.orderProgress) { _, progress in
             // `AppModel` says how it ended.
             announce(progress?.text)
         }
         .onChange(of: model.labelErrorSequence) { _, _ in
-            announce(model.labelError?.userMessage)
+            announceProblem(model.labelError?.userMessage)
         }
         .onChange(of: model.undoReportSequence) { _, _ in
-            announce(model.undoReport?.text)
+            announce(model.undoReport?.spokenText)
         }
         .onChange(of: model.mediaActionErrorSequence) { _, _ in
-            announce(model.mediaActionMessage)
+            announceProblem(model.mediaActionMessage)
         }
         .onChange(of: ShownSelection(model: model)) { old, new in
             // Opening another folder clears the selection, but that isn't news.
@@ -156,8 +151,13 @@ public struct AppShellView: View {
     /// Passes on which of the lines above called it (`Announcement.post`).
     private func announce(_ message: String?, isLast: Bool = false, line: Int = #line) {
         if let message {
-            Announcement.post(message, isLast: isLast, line: line)
+            Announcement.post(message, isLast ? .last : .middle, line: line)
         }
+    }
+
+    /// Announces a message above the photos that something didn't work.
+    private func announceProblem(_ message: String?, line: Int = #line) {
+        announce(message.map(MessageKind.problem.spoken), line: line)
     }
 
     /// Says everything about whether the volume is there. All of it comes from this one

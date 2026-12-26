@@ -21,6 +21,11 @@ Feature: What VoiceOver says by itself
       When I hold down an arrow key
       Then VoiceOver doesn't list all the photos that I passed
 
+    @ui
+    Scenario: Something urgent comes with other news
+      When chidori has to tell me about a danger and about other things
+      Then VoiceOver says the danger first, in one go with the rest
+
   Rule: VoiceOver says why something failed each time I try it
 
     @ui
