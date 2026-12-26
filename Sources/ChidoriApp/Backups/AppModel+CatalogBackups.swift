@@ -194,6 +194,10 @@ extension AppModel {
             return
         }
         await backups.checkCatalog()
+        let status = await backups.status()
+        if status.isCatalogDamaged != isCatalogDamaged {
+            catalogBackupStatus = status
+        }
     }
 
     /// Makes a backup now, unless one is already being made.

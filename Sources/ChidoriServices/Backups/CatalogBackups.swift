@@ -180,8 +180,11 @@ public actor CatalogBackups {
         self.clock = clock
         self.reader = reader
         self.partSize = partSize
-        catalogFileID = copier?.catalogFileID
+        let fileID = copier?.catalogFileID
+        catalogFileID = fileID
+        // A restored backup is another file, so what was found before isn't about that one.
         self.isCatalogDamaged = isCatalogDamaged
+            || fileID != nil && settings.loadDamagedCatalog() == fileID
     }
 
     private var now: Date {
@@ -542,6 +545,9 @@ public actor CatalogBackups {
         }
         do {
             try await mac.read { try copier.checkCatalog() }
+            noteCheck(isDamaged: false)
+        } catch CatalogBackupError.catalogDamaged {
+            noteCheck(isDamaged: true)
         } catch {
             // It couldn't be checked, which says nothing about it.
         }

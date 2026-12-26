@@ -28,6 +28,15 @@ Added on 2026-12-22 with [#210](https://github.com/chidori-photo/chidori/issues/
 - **A clock that was set back** leaves backups with a time in the future. They count as the oldest, or they would push out every new one.
 - **Only a release backs up** ([decision 0018](0018-versions-and-releases.md)).
 
+### Damage
+
+Added on 2026-12-25 with [#588](https://github.com/chidori-photo/chidori/issues/588) and [#666](https://github.com/chidori-photo/chidori/issues/666).
+
+- **Checked right after each launch,** besides the check of each copy, because labels given to a damaged catalog are lost when a backup is restored. It runs in the background, without a copy, and [slows nothing down](../benchmarks/catalog-check.md).
+- **What the last check found is remembered with the number that macOS gave the file.** So the danger is shown as soon as the library is, and a restored backup, which is another file, isn't called damaged.
+- **A damaged catalog still opens** if SQLite can read it, because most of the library works and there may be no backup. One that SQLite can't read isn't opened: chidori finds that out with a temporary copy, so the catalog's files stay as they are. The window then helps with restoring.
+- **chidori never repairs, replaces or deletes the catalog.** The user restores a backup.
+
 ### A second place: iCloud Drive
 
 Added on 2026-12-23 with [#239](https://github.com/chidori-photo/chidori/issues/239), at the maintainer's request.

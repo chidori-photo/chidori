@@ -40,10 +40,17 @@ extension CatalogDatabase: CatalogCopier {
     /// The number that macOS gives a file when it is made. A copy has another one, and it is
     /// never used again.
     public var catalogFileID: UInt64? {
-        nil
+        (dbQueue as? DatabasePool).flatMap {
+            (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.systemFileNumber] as? UInt64
+        }
     }
 
     public func checkCatalog() throws {
+        do {
+            try dbQueue.read(Self.check)
+        } catch {
+            throw Self.backupError(error)
+        }
     }
 
     private static func backupError(_ error: any Error) -> CatalogBackupError {
