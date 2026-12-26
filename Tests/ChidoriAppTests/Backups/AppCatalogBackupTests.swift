@@ -1,4 +1,5 @@
-// Covers features/catalog/catalog-backup.feature.
+// Covers features/catalog/catalog-backup.feature, and the daily backup in
+// features/app/closing-the-window.feature.
 import Darwin
 import Foundation
 import SwiftUI
@@ -273,6 +274,18 @@ func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
     #expect(!app.files.usedMainThread)
     schedule.cancel()
     await schedule.value
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func theDailyBackupNeedsNoWindow() async throws {
+    let backups = try BackupApp()
+    defer { backups.remove() }
+    let model = backups.model
+    let app = LaunchedApp(model)
+    defer { app.quit() }
+    await waitUntil { model.catalogBackupStatus?.lastBackup != nil }
+    #expect(backups.backupCount() == 1)
 }
 
 @MainActor
