@@ -125,7 +125,7 @@ private struct CountedLibrary {
 
     /// Waits until everything is counted.
     func finishCounting() async {
-        while let count = model.photoCountTask { await count.value }
+        await waitUntil { model.photoCountTask == nil }
     }
 
     func id(_ name: String) throws -> Int64 {
