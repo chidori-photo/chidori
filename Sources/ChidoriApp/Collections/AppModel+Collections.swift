@@ -34,8 +34,11 @@ extension AppModel {
             return
         }
         beginOpening()
-        if let folder = folderContents?.folder {
-            collections.folderBefore = folder.id
+        switch folderContents?.source ?? selectedSource {
+        case .folder(let folderID): collections.folderBefore = folderID
+        case .collection: break
+        // A refresh couldn't read the open folder, or no folder was found yet.
+        case nil: collections.folderBefore = browserError == .loadFailed ? failedFolderID : nil
         }
         selectedSource = .collection(id)
         collections.highlighted = .collection(id)
@@ -56,7 +59,10 @@ extension AppModel {
     func chooseCollectionRow(_ row: CollectionRowID) {
         collections.highlighted = row
         if case .collection(let id) = row, selectedSource != .collection(id) {
-            Task { await openCollection(id) }
+            // AppKit says that a row is selected and right after that that it was clicked. A `Task`
+            // would only begin after both. This one runs up to its first `await` at once, and then
+            // the collection counts as chosen.
+            Task.immediate { await openCollection(id) }
         }
     }
 

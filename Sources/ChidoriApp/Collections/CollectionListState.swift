@@ -46,8 +46,8 @@ final class CollectionListState {
             if unopenable != oldValue { updateNodes() }
         }
     }
-    /// The folder that was open before the smart collection. It opens again if that one is
-    /// deleted.
+    /// The folder that was open before the smart collection, or that the user had asked for if it
+    /// couldn't be read. It opens again if that one is deleted.
     @ObservationIgnored var folderBefore: Int64?
     /// The filter whose name is being asked for.
     var filterToSave: FilterToSave?

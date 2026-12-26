@@ -93,7 +93,10 @@ enum KeywordText {
 
     static let fieldHelp = "Separate keywords with commas. Italy > Rome puts Rome inside Italy."
     static let listFieldName = "Find Keywords"
-    static let listFieldHelp = "The arrow keys go through the keywords. Return adds one or removes it, Option-Return filters by it."
+    static func listFieldHelp(offersFilter: Bool) -> String {
+        "The arrow keys go through the keywords. Return adds one or removes it"
+            + (offersFilter ? ", Option-Return filters by it." : ".")
+    }
     static let noneExist = "There are no keywords yet."
     static let noneFound = "No keyword has this in its name."
     static let tooMany = "Too many photos and videos are selected to show or change their keywords. Select at most \(AppModel.labelLimit.formatted())."

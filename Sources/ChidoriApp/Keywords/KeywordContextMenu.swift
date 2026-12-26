@@ -17,7 +17,7 @@ struct KeywordContextMenu: View {
             Button(isOnlyFilter ? "Remove “\(name)” from the Filter" : "Show Only Photos with “\(name)”") {
                 model.filterByKeyword(keywordID, isRemoving: isOnlyFilter)
             }
-            .disabled(model.hasLeftFolder)
+            .disabled(!model.enablesFilter)
             .help(model.hasLeftFolder ? model.whatIsOpening : "")
             // What the title is about. A refresh can change it while the menu is open.
             let itemIDs = model.itemsForKeywords
