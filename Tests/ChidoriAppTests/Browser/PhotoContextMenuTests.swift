@@ -97,6 +97,7 @@ extension WindowTests {
         await app.settle()
         let photo = try await app.menu(of: "sunset.jpg", in: place)
         #expect(menuTitles(photo) == ["Color Label for 2 Photos", "Add Keywords to 2 Photos…", "-", "Reveal in Finder"])
+        #expect(grayItems(photo).isEmpty)
         #expect(Set(model.selection.itemIDs) == Set(both) && model.selectedItemID == both[1])
 
         // Outside of the selection.
@@ -147,6 +148,7 @@ extension WindowTests {
         let focused = try #require(app.window.firstResponder)
         #expect(focused === app.largePhoto)
         let menu = try #require(try app.menu { focused.showContextMenuForSelection(nil) })
+        #expect(menuTitles(menu).contains("Reveal in Finder") && grayItems(menu).isEmpty)
         try app.choose("Open in External Player", in: menu)
         await waitUntil { !performer.performed.isEmpty || app.model.mediaActionError != nil }
         #expect(performer.performed.first?.item.displayName == "clip.mkv")
@@ -270,7 +272,7 @@ extension WindowTests {
         let app = try await openApp()
         defer { app.close() }
         try await app.showPhotos(200)
-        let view = try app.photos(in: place)
+        let view = try #require(try app.photos(in: place) as? ThumbnailCollectionView)
         try #require(app.window.makeFirstResponder(view))
         let ids = try #require(app.model.folderContents).snapshot.itemIDs
         #expect(try app.menu { view.showContextMenuForSelection(nil) } == nil, "no photo is active")
@@ -287,6 +289,7 @@ extension WindowTests {
             let menu = try #require(try app.menu { view.showContextMenuForSelection(nil) }, "\(isScrolledAway)")
             #expect(menuTitles(menu).first == "Color Label for 2 Photos")
             #expect(app.model.selectedItemID == ids[150])
+            #expect(view.selectionAnchorRect == .zero, "the place is only for this menu")
             await app.settle()
             #expect(view.indexPathsForVisibleItems().contains([0, 150]))
         }

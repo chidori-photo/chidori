@@ -56,6 +56,20 @@ Feature: Media item browser actions
     But in Loupe view, the menu is only about the photo shown, and no number is there
 
   @ui
+  Scenario: The context menu of photos that chidori doesn't know enough about
+    Given I selected all photos of a view, and some of them aren't loaded
+    When I right-click one of them, and the right panel hasn't counted those that can get keywords
+    Then the menu has Add Keywords… without a number
+    But once the panel has counted them, that number is there
+
+  @ui
+  Scenario: The context menu of a photo that isn't selected while another folder opens
+    Given 3 photos are selected, the right panel shows their keywords, and another folder is opening
+    When I right-click a photo or an unsupported file that isn't selected
+    Then the menu is only about that one, and no number is there
+    And for the unsupported file, Add Keywords… isn't there
+
+  @ui
   Scenario: Adding keywords from the context menu
     Given the right panel is hidden
     When I choose Add Keywords… in the context menu of a photo

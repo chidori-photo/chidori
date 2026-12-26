@@ -1,4 +1,4 @@
-// Scenarios: features/labeling/color-labels.feature
+// Scenarios: features/labeling/color-labels.feature, features/browsing/media-item-actions.feature
 #if DEBUG
 import AppKit
 import Testing
@@ -42,7 +42,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     let menu = folder.model.makePhotoMenu(for: photo.id, photo)
     // It is there although the catalog hasn't answered.
     await waitUntil { gate.didEnter }
-    #expect(menuTitles(menu) == [title, "Add Keywords to 6 Photos…", "-", "Reveal in Finder"])
+    #expect(menuTitles(menu) == [title, "Add Keywords…", "-", "Reveal in Finder"])
     #expect(checkedItems(in: title, of: menu) == [])
     gate.release()
     await folder.model.menuLabelRead?.value
@@ -76,7 +76,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     model.selectAllItems(activating: nil)
     try #require(folder.items.count == 2)
     let photo = try #require(folder.items.first)
-    #expect(menuTitles(model.makePhotoMenu(for: photo.id, photo)).contains("Add Keywords to 6 Photos…"))
+    #expect(menuTitles(model.makePhotoMenu(for: photo.id, photo)).prefix(2) == [title, "Add Keywords…"])
     model.showsRightPanel = true
     await model.readKeywords(of: model.itemsForKeywords)
     #expect(menuTitles(model.makePhotoMenu(for: photo.id, photo)).prefix(2) == [title, "Add Keywords to 4 Photos…"])
@@ -85,6 +85,26 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     model.selection = MediaSelection(Set(unsupported), activeID: unsupported[4])
     await model.readKeywords(of: model.itemsForKeywords)
     #expect(menuTitles(model.makePhotoMenu(for: unsupported[4], nil)) == ["Color Label for 2 Photos", "-", "Reveal in Finder"])
+}
+
+/// While another folder opens, a click selects nothing, and the panel stays about the selection.
+@MainActor
+@Test func theRightPanelSaysNothingAboutPhotosThatAreNotSelected() async throws {
+    let folder = try await LargeFolder(names: ["1.xyz", "2.jpg", "3.jpg", "4.jpg", "5.jpg"])
+    defer { folder.remove() }
+    let model = folder.model
+    let (unsupported, photo) = (try #require(folder.items.first), try #require(folder.items.last))
+    try #require([unsupported, photo].map(\.displayName) == ["1.xyz", "2.jpg"])
+    let selected = try #require(model.folderContents).snapshot.itemIDs.suffix(3)
+    model.selection = MediaSelection(Set(selected), activeID: selected[2])
+    model.showsRightPanel = true
+    await model.readKeywords(of: model.itemsForKeywords)
+    try #require(model.shownKeywords?.total == 3)
+    model.selectedFolderID = folder.travel.id
+    try #require(model.isLeavingFolder)
+
+    #expect(menuTitles(model.makePhotoMenu(for: unsupported.id, unsupported)) == ["Color Label", "-", "Reveal in Finder"])
+    #expect(menuTitles(model.makePhotoMenu(for: photo.id, photo)) == ["Color Label", "Add Keywords…", "-", "Reveal in Finder"])
 }
 
 /// So many can't get a label, so nobody needs to know which ones they have.
@@ -100,7 +120,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
         loadedItems: LoadedMediaItems())
     model.selectAllItems(activating: nil)
     let menu = model.makePhotoMenu(for: 1, nil)
-    #expect(menuTitles(menu).prefix(2) == ["Color Label for 100,001 Photos", "Add Keywords to 100,001 Photos…"])
+    #expect(menuTitles(menu).prefix(2) == ["Color Label for 100,001 Photos", "Add Keywords…"])
     await model.menuLabelRead?.value
     #expect(probe.labelReadsOnMainThread.isEmpty)
 }
