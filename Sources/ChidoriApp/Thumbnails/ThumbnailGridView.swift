@@ -9,7 +9,7 @@ enum ThumbnailGridViewLayout: Hashable, Sendable {
     case filmstrip
 }
 
-/// Recycled AppKit collection-view grid or filmstrip for a folder's media items.
+/// Recycled AppKit collection-view grid or filmstrip for the media items of a view.
 ///
 /// Cells request visible thumbnails through the model, while the prefetch
 /// data source requests a band ahead with lower priority and cancels work for
@@ -18,7 +18,7 @@ enum ThumbnailGridViewLayout: Hashable, Sendable {
 /// `AppModel.selection`.
 struct ThumbnailGridView: NSViewRepresentable {
     let model: AppModel
-    let folderID: Int64
+    let source: PhotoSource
     let snapshot: MediaIDSnapshot
     let snapshotRevision: Int
     let loadedItems: LoadedMediaItems
@@ -42,7 +42,7 @@ struct ThumbnailGridView: NSViewRepresentable {
 
     init(
         model: AppModel,
-        folderID: Int64,
+        source: PhotoSource,
         snapshot: MediaIDSnapshot,
         snapshotRevision: Int = 0,
         loadedItems: LoadedMediaItems,
@@ -57,7 +57,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         coveredAtBottom: Double = 0
     ) {
         self.model = model
-        self.folderID = folderID
+        self.source = source
         self.snapshot = snapshot
         self.snapshotRevision = snapshotRevision
         self.loadedItems = loadedItems
@@ -129,7 +129,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         collectionView.coordinator = context.coordinator
         collectionView.takesKeyboard = layout == .grid && scrollRestore?.cause.showsActivePhoto == true
         context.coordinator.update(
-            folderID: folderID,
+            source: source,
             snapshot: snapshot,
             snapshotRevision: snapshotRevision,
             loadedItems: loadedItems,
@@ -145,7 +145,7 @@ struct ThumbnailGridView: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.cover(coveredAtTop, gainedAtBottom: gainedAtBottom)
         context.coordinator.update(
-            folderID: folderID,
+            source: source,
             snapshot: snapshot,
             snapshotRevision: snapshotRevision,
             loadedItems: loadedItems,

@@ -53,10 +53,10 @@ struct GridMenuItems: View {
         OtherPhotoMenuItems(model: model)
         Divider()
         Toggle(FolderSortText.showsSubfolders, isOn: Binding(
-            get: { model.showsSubfolders },
+            get: { model.showsSubfolders && model.canShowSubfolders },
             set: { shows in Task { await model.setShowsSubfolders(shows) } }
         ))
-        .disabled(model.openContents == nil || model.isUpdatingSort)
+        .disabled(model.openContents == nil || model.isUpdatingSort || !model.canShowSubfolders)
         Menu("Sort By") {
             FolderSortMenuItems(model: model)
         }

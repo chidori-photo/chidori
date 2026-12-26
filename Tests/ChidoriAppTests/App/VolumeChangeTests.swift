@@ -80,7 +80,7 @@ struct VolumeChangeTests {
         await waitUntil { volume.availability == .available }
         #expect(model.libraryStatus?.controls.contains(.checkVolume) == false)
         #expect(model.selectedFolderID == photos.folder.id)
-        #expect(model.folderContents?.folder.id == photos.folder.id)
+        #expect(model.folderContents?.folder?.id == photos.folder.id)
         await model.indexEverything()
         #expect(model.indexingError == nil)
         #expect(volume.fileSystem.listedPaths.last == newPath + "/Library/Photos")

@@ -14,7 +14,7 @@ public struct SetFolderColorLabel: Sendable {
 }
 
 /// Selected items that the window has no details of, because nobody scrolled to
-/// them. All it knows is that they are in the open view.
+/// them. All it knows is that they are in the open folder.
 public struct UnseenMediaItems: Sendable {
     let ids: Set<Int64>
     let contents: FolderContents
@@ -33,7 +33,7 @@ public struct UnseenMediaItems: Sendable {
     /// from the catalog.
     func read(from store: any CatalogStore) throws -> [MediaItem] {
         let items = try GetMediaItems(store: store).execute(ids: Array(ids))
-        for item in items where !contents.snapshot.population.includes(item, openFolder: contents.folder) {
+        for item in items where !contents.snapshot.population.includes(item, in: .folder(contents.folder)) {
             throw CatalogError.mediaItemMoved(item.id)
         }
         if items.count < ids.count, let gone = ids.subtracting(items.map(\.id)).first {

@@ -4,15 +4,12 @@ import Foundation
 ///
 /// Snapshots carry item identity only, never model objects, so even a huge
 /// folder stays a flat array of 64-bit IDs. Construction rejects a non-positive
-/// folder ID and non-positive or duplicate item IDs.
+/// folder or collection ID and non-positive or duplicate item IDs.
 public struct MediaIDSnapshot: Hashable, Sendable {
     /// The folder the items are from, and whether those of its subfolders are
-    /// included.
+    /// included, or the smart collection.
     public let population: Population
     public let itemIDs: [Int64]
-
-    /// The open folder.
-    public var folderID: Int64 { population.folderID }
 
     /// A snapshot of the items directly in one folder.
     public init(folderID: Int64, itemIDs: [Int64]) throws {
@@ -20,7 +17,10 @@ public struct MediaIDSnapshot: Hashable, Sendable {
     }
 
     public init(population: Population, itemIDs: [Int64]) throws {
-        guard population.folderID > 0 else {
+        let sourceID = switch population.source {
+        case .folder(let id), .collection(let id): id
+        }
+        guard sourceID > 0 else {
             throw CatalogError.invalidIDSnapshot
         }
         var seen = Set<Int64>()

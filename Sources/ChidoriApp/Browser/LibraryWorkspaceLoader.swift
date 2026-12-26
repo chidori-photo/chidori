@@ -30,6 +30,8 @@ enum LibraryWorkspaceLoader {
         /// ordering session, or from the request that opens it, and not from this load.
         /// `hasPhotosInSubfolders` is nil if this load didn't look (`FolderContents`).
         case inSession(Folder, hasPhotosInSubfolders: Bool?)
+        /// A smart collection is open or about to. A load never decides what is in it.
+        case inCollection
     }
 
     /// What a load found out about the folder saved at the end of the last
@@ -50,7 +52,7 @@ enum LibraryWorkspaceLoader {
         /// Nil when the folder table was not read. If its rows didn't change,
         /// this is the list from before.
         let folderList: FolderList?
-        let selection: Int64?
+        let selection: PhotoSource?
         let contents: ContentsUpdate
         let browserError: AppModel.BrowserError?
         /// The folder that `browserError` is about.
@@ -77,13 +79,16 @@ enum LibraryWorkspaceLoader {
     /// Without a `plainOrder`, an ordering session knows the order of the photos, or the
     /// request that opens the folder reads them. Then this only reads the folder.
     ///
+    /// A smart collection stays selected, whatever the load finds. Without that, no folder
+    /// would be selected, and the load would open the root folder.
+    ///
     /// At launch, `savedState` is the state to restore. Its folder is looked up
     /// in the folder list this load reads anyway and, when found, is selected
     /// instead of `preferredSelection`. Without `.folderList` in `refresh` the
     /// list may not be read, and the match stays `.unknown`.
     static func load(
         using environment: AppEnvironment,
-        preferredSelection: Int64?,
+        preferredSelection: PhotoSource?,
         previousFolderList: FolderList,
         folderListSnapshot: LibrarySnapshot?,
         postponingFolderList: Bool,
@@ -97,7 +102,7 @@ enum LibraryWorkspaceLoader {
         /// by itself. If the open one has photos, they may be gone by now.
         func photosInSubfolders(of folder: Folder) throws -> Bool? {
             let catalog = environment.catalogStore
-            guard previousContents?.folder.id == folder.id, let previousContents,
+            guard let previousContents, previousContents.source == .folder(folder.id),
                   !previousContents.snapshot.population.includesSubfolders,
                   try previousContents.allItems.isEmpty
                       || refresh.contains(.contents) && catalog.photoAndVideoCount(inFolders: [folder.id]) == 0 else {
@@ -117,11 +122,20 @@ enum LibraryWorkspaceLoader {
         }
         if !refresh.contains(.folderList),
            postponingFolderList || snapshot == folderListSnapshot {
+            if case .collection = preferredSelection {
+                return LoadedWorkspace(
+                    snapshot: snapshot,
+                    folderList: nil,
+                    selection: preferredSelection,
+                    contents: .inCollection,
+                    browserError: nil
+                )
+            }
             let selectedIsIndexing = preferredSelection != nil
-                && previousContents?.folder.id == preferredSelection
-                && previousContents?.folder.indexState == .indexing
+                && previousContents?.source == preferredSelection
+                && previousContents?.folder?.indexState == .indexing
             guard refresh.contains(.contents) || selectedIsIndexing,
-                  let preferredSelection else {
+                  let folderID = preferredSelection?.folderID else {
                 return LoadedWorkspace(
                     snapshot: snapshot,
                     folderList: nil,
@@ -132,8 +146,8 @@ enum LibraryWorkspaceLoader {
             }
             do {
                 guard let plainOrder else {
-                    guard let folder = try environment.catalogStore.folder(id: preferredSelection) else {
-                        throw CatalogError.folderNotFound(preferredSelection)
+                    guard let folder = try environment.catalogStore.folder(id: folderID) else {
+                        throw CatalogError.folderNotFound(folderID)
                     }
                     let hasPhotosInSubfolders = try photosInSubfolders(of: folder)
                     let isUnchanged = !refresh.contains(.contents) && folder == previousContents?.folder
@@ -148,7 +162,7 @@ enum LibraryWorkspaceLoader {
                     )
                 }
                 let contents = try environment.getFolderContentsPage.execute(
-                    folderID: preferredSelection,
+                    folderID: folderID,
                     sortOrder: plainOrder
                 )
                 if !refresh.contains(.contents),
@@ -179,7 +193,7 @@ enum LibraryWorkspaceLoader {
                     selection: preferredSelection,
                     contents: .unchanged,
                     browserError: mapBrowserError(error),
-                    failedSelection: preferredSelection
+                    failedSelection: folderID
                 )
             }
         }
@@ -193,9 +207,18 @@ enum LibraryWorkspaceLoader {
         let selection: Int64?
         if case .found(let savedFolderID) = savedFolder {
             selection = savedFolderID
-        } else if let preferredSelection,
-           rows.contains(where: { $0.folder.id == preferredSelection }) {
-            selection = preferredSelection
+        } else if case .collection = preferredSelection {
+            return LoadedWorkspace(
+                snapshot: snapshot,
+                folderList: folderList,
+                selection: preferredSelection,
+                contents: .inCollection,
+                browserError: nil,
+                savedFolder: savedFolder
+            )
+        } else if let folderID = preferredSelection?.folderID,
+           rows.contains(where: { $0.folder.id == folderID }) {
+            selection = folderID
         } else {
             selection = rows.first(where: { $0.depth == 0 })?.folder.id
                 ?? rows.first?.folder.id
@@ -206,14 +229,14 @@ enum LibraryWorkspaceLoader {
         let shouldLoadContents: Bool
         if refresh.contains(.contents) {
             shouldLoadContents = true
-        } else if let previousContents, let selection,
-                  previousContents.folder.id == selection,
-                  previousContents.folder.indexState == .indexed,
+        } else if let previousContents, let previousFolder = previousContents.folder, let selection,
+                  previousFolder.id == selection,
+                  previousFolder.indexState == .indexed,
                   // Without photos, it says whether its subfolders have some.
                   !previousContents.allItems.isEmpty,
                   let selectedFolder,
                   selectedFolder.indexState == .indexed,
-                  selectedFolder.path.hasSameDisplaySpelling(as: previousContents.folder.path) {
+                  selectedFolder.path.hasSameDisplaySpelling(as: previousFolder.path) {
             // Another folder finished: this indexed folder's contents are
             // unchanged, so avoid re-decoding a potentially large item list.
             // With a new spelling of its path, its items have new paths too.
@@ -225,7 +248,7 @@ enum LibraryWorkspaceLoader {
             return LoadedWorkspace(
                 snapshot: snapshot,
                 folderList: folderList,
-                selection: selection,
+                selection: selection.map(PhotoSource.folder),
                 contents: .unchanged,
                 browserError: nil,
                 savedFolder: savedFolder
@@ -235,7 +258,7 @@ enum LibraryWorkspaceLoader {
             return LoadedWorkspace(
                 snapshot: snapshot,
                 folderList: folderList,
-                selection: selection,
+                selection: selection.map(PhotoSource.folder),
                 contents: .inSession(
                     selectedFolder, hasPhotosInSubfolders: try photosInSubfolders(of: selectedFolder)),
                 browserError: nil,
@@ -255,7 +278,7 @@ enum LibraryWorkspaceLoader {
             return LoadedWorkspace(
                 snapshot: snapshot,
                 folderList: folderList,
-                selection: selection,
+                selection: selection.map(PhotoSource.folder),
                 contents: .loaded(contents),
                 browserError: nil,
                 savedFolder: savedFolder

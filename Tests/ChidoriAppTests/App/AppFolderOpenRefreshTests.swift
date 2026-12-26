@@ -250,7 +250,7 @@ private struct OpenedLibrary {
 
     #expect(await library.open(library.photos) == 1, "the photos are shown once")
     #expect(library.fileSystem.listedPaths.isEmpty)
-    #expect(library.model.folderContents?.folder.indexState == .stale)
+    #expect(library.model.folderContents?.folder?.indexState == .stale)
 }
 
 @MainActor
@@ -263,7 +263,7 @@ private struct OpenedLibrary {
 
     #expect(library.model.rescanError == .volumeUnavailable)
     #expect(library.row("Library/Photos")?.indexState == .indexed)
-    #expect(library.model.folderContents?.folder.indexState == .indexed)
+    #expect(library.model.folderContents?.folder?.indexState == .indexed)
     #expect(library.shownNames == ["a.jpg"])
 }
 
@@ -282,7 +282,7 @@ private struct OpenedLibrary {
     await opening.value
 
     #expect(library.row("Library/Photos")?.indexState == .indexed)
-    #expect(library.model.folderContents?.folder.indexState == .indexed)
+    #expect(library.model.folderContents?.folder?.indexState == .indexed)
     #expect(library.model.rescanError == nil)
     #expect(!library.model.isRescanning)
 }
@@ -300,7 +300,7 @@ private struct OpenedLibrary {
     library.fileSystem.setFailure(nil, at: photosPath)
     _ = await library.open(library.photos)
     #expect(library.row("Library/Photos")?.indexState == .indexed)
-    #expect(library.model.folderContents?.folder.indexState == .indexed)
+    #expect(library.model.folderContents?.folder?.indexState == .indexed)
     #expect(library.model.rescanError == nil)
 }
 
@@ -318,8 +318,8 @@ private struct OpenedLibrary {
     #expect(library.fileSystem.listedPaths.isEmpty)
     #expect(library.probe.folderListReads == 0)
     #expect(library.model.rescanError == nil)
-    #expect(library.model.folderContents?.folder.indexState == .stale)
-    #expect(library.model.folderContents?.folder.failure == .permissionDenied)
+    #expect(library.model.folderContents?.folder?.indexState == .stale)
+    #expect(library.model.folderContents?.folder?.failure == .permissionDenied)
 }
 
 @MainActor
@@ -338,7 +338,7 @@ private struct OpenedLibrary {
     _ = await library.open(library.photos)
 
     #expect(library.row("Library/Photos")?.indexState == .indexing)
-    #expect(library.model.folderContents?.folder.indexState == .indexing)
+    #expect(library.model.folderContents?.folder?.indexState == .indexing)
     #expect(library.model.rescanError == nil)
 }
 
@@ -427,7 +427,7 @@ private struct OpenedLibrary {
     gate.release()
     await reopening.value
 
-    #expect(library.model.folderContents?.folder.colorLabel == .red)
+    #expect(library.model.folderContents?.folder?.colorLabel == .red)
 }
 
 @MainActor

@@ -185,6 +185,31 @@ extension WindowTests {
         #expect(model.openName == "Trip")
     }
 
+    @Test func aCollectionFolderIsHighlightedAndOpensNothing() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        _ = try browser.writer.createCollectionFolder(named: CollectionName("Trips"), inFolder: nil)
+        let italy = try await browser.createItaly()
+        try await browser.create("Best", .label(.blue))
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        let list = try #require(app.views(NSOutlineView.self).first { $0.accessibilityLabel() == "Collections" })
+        app.window.makeFirstResponder(list)
+        list.selectRowIndexes([2], byExtendingSelection: false)
+        await waitUntil { model.openName == "Italy" && model.openContents != nil }
+        try #require(browser.shown.count == 4)
+        list.selectRowIndexes([0], byExtendingSelection: false)
+        await app.settle()
+        #expect(list.selectedRowIndexes == [0])
+        #expect(Set(browser.shown) == Set(italy.photos))
+        #expect(model.openName == "Italy")
+        // The arrow keys open what they reach.
+        try await app.press(.down)
+        await waitUntil { model.openName == "Best" }
+        #expect(browser.shown.isEmpty)
+    }
+
     @Test func aSmartCollectionWithoutPhotosSaysSo() async throws {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
@@ -195,6 +220,35 @@ extension WindowTests {
         await app.settle()
         #expect(app.window.subtitle == "0 items")
         #expect(app.readTexts.contains("No photo fits the rules of this collection."))
+    }
+
+    /// A click on a highlighted row changes no selection, so AppKit doesn't say anything.
+    @Test(arguments: [false, true])
+    func theSmartCollectionThatIJustSavedOpens(withReturn: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        await model.readCollections()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        let photo = browser.shown[4]
+        try browser.label(.red, [photo])
+        await model.filter(labels: [.red])
+        model.askToSaveFilter()
+        model.saveFilter(try #require(model.collections.filterToSave), as: "Red")
+        await model.newestChange?.value
+        await app.settle()
+        #expect(model.openName == "Trip")
+        let list = try #require(app.views(NSOutlineView.self).first { $0.accessibilityLabel() == "Collections" })
+        try #require(list.selectedRowIndexes == [0])
+        if withReturn {
+            app.window.makeFirstResponder(list)
+            try app.pressAnywhere("\r")
+        } else {
+            _ = list.sendAction(list.action, to: list.target)
+        }
+        await waitUntil { model.openName == "Red" && model.openContents != nil }
+        #expect(browser.shown == [photo])
     }
 
     // MARK: - A slow one
@@ -329,7 +383,7 @@ extension WindowTests {
         browser.catalog.setOrderFailure(CatalogError.storageFailure)
         await model.openCollection(id)
         await app.settle()
-        #expect(app.readTexts.contains("Couldn't open the smart collection “Italy”. Try again."))
+        #expect(app.readTexts.contains("Problem: Couldn't open the smart collection “Italy”. Try again."))
         browser.catalog.setOrderFailure(nil)
         try app.pressWindowButton("Try Again to Open the Smart Collection")
         await waitUntil { model.openName == "Italy" && model.openContents != nil }
@@ -387,6 +441,38 @@ extension WindowTests {
         #expect(Set(browser.shown) == Set(photos).subtracting([shown[1]]).union([new]))
     }
 
+    /// The order of the smart collection is gone by then, and finding it again would move photos.
+    @Test(arguments: [FolderSortOrder.filename, .random], [false, true])
+    func theSmartCollectionStaysIfIComeBackToIt(order: FolderSortOrder, isCanceled: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: order, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        let id = try await browser.createItaly().id
+        await model.openCollection(id)
+        try browser.requireOpen("Italy")
+        let shown = browser.shown
+        model.selectItem(shown[1])
+        try browser.label(nil, [shown[0]])
+        if isCanceled {
+            let opening = try await browser.startHeld { await $0.selectFolder(browser.other.id) }
+            await model.cancelOrder()
+            await opening.value
+            browser.catalog.release()
+        } else {
+            browser.catalog.setOrderFailure(CatalogError.storageFailure)
+            await model.selectFolder(browser.other.id)
+            browser.catalog.setOrderFailure(nil)
+        }
+        #expect(browser.shown == shown && model.selectedItemID == shown[1])
+        #expect(model.openName == "Italy" && model.openContents != nil)
+        #expect(model.collections.highlighted == .collection(id))
+        #expect(model.selectedFolderIDs.isEmpty)
+        await model.refreshLibrary()
+        #expect(browser.shown == shown)
+        await model.setFolderSortOrder(.dateAdded)
+        #expect(Set(browser.shown) == Set(shown).subtracting([shown[0]]))
+    }
+
     /// Without a folder, a library load used to open the root folder.
     @Test(arguments: [FolderSortOrder.filename, .random])
     func indexingLeavesTheSmartCollectionOpen(order: FolderSortOrder) async throws {
@@ -435,7 +521,8 @@ extension WindowTests {
 
         model.keywordEntry.text = "Rome"
         model.takeKeywordText()
-        if let asked = model.keywordsToConfirm { model.confirmKeywords(asked) }
+        await model.newestChange?.value
+        model.confirmKeywords(try #require(model.keywordsToConfirm))
         await model.newestChange?.value
         let rome = try #require(try browser.environment.photoKeywords.all().keywords.first).id
         #expect(try browser.environment.photoKeywords.counts(ofSelection: Set(shown)).onAll.keys.contains(rome))
@@ -478,6 +565,8 @@ extension WindowTests {
         for (folder, path) in [(browser.day, "Trip/Day"), (browser.other, "Other")] {
             await model.openCollection(id)
             try browser.requireOpen("Italy")
+            // The user can only select what the window shows.
+            await app.settle()
             let photo = try #require(Set(browser.shown).intersection(try browser.ids(in: folder)).first)
             model.selectItem(photo)
             await waitUntil { model.selectedItem != nil }
@@ -618,6 +707,26 @@ extension WindowTests {
         try browser.expectTrip(selecting: photo)
     }
 
+    /// The folder from the last session is still being read.
+    @Test func aSmartCollectionThatIOpenWhileChidoriStartsStaysOpen() async throws {
+        let browser = try await ShuffledBrowser(order: .random)
+        defer { browser.remove() }
+        let id = try await browser.createItaly().id
+        try browser.quit(progressDelay: .milliseconds(1))
+        let model = browser.model
+        browser.catalog.hold(orders: true)
+        let start = Task { await model.start() }
+        await waitUntil { browser.catalog.isHolding && model.orderProgress != nil }
+        await model.readCollections()
+        let opening = Task { await model.openCollection(id) }
+        await waitUntil { model.collections.highlighted == .collection(id) }
+        browser.catalog.release()
+        await opening.value
+        await start.value
+        #expect(model.openName == "Italy" && model.openContents != nil)
+        #expect(browser.shown.count == 4)
+        #expect(!model.isRestoringBrowserState)
+    }
 }
 
 @MainActor

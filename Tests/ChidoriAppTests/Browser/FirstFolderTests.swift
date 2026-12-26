@@ -48,7 +48,7 @@ private func waitUntilLaunchNoticed(in browser: ShuffledBrowser) async {
 @MainActor
 private func expectPlace(_ photo: Int64, in browser: ShuffledBrowser) {
     let model = browser.model
-    #expect(model.folderContents?.folder.id == browser.trip.id)
+    #expect(model.folderContents?.folder?.id == browser.trip.id)
     #expect(model.selectedFolderID == browser.trip.id)
     #expect(model.selectedItemID == photo)
     #expect(model.gridScrollRestore?.anchor.itemID == photo)
@@ -246,7 +246,7 @@ struct FirstFolderTests {
 
         browser.pages.setOrderReadsFail(false)
         await model.selectFolder(browser.other.id)
-        #expect(model.folderContents?.folder.id == browser.other.id)
+        #expect(model.folderContents?.folder?.id == browser.other.id)
         #expect(model.selectedItemID == nil)
         #expect(model.browserError == nil)
         model.flushBrowserStateSave()
@@ -366,7 +366,7 @@ struct FirstFolderTests {
         await opening.value
         await launch.value
 
-        #expect(model.folderContents?.folder.id == browser.other.id)
+        #expect(model.folderContents?.folder?.id == browser.other.id)
         #expect(model.selectedItemID == nil)
         #expect(model.isBrowserStateReady)
         await waitUntil { browser.stateStore.load()?.folderID == browser.other.id }
@@ -390,7 +390,7 @@ struct FirstFolderTests {
         }
         try removeOther(from: browser)
         let refreshing = Task.immediate { await model.refreshLibrary() }
-        await waitUntil { model.pendingOrder?.folderID == root }
+        await waitUntil { model.pendingOrder?.source == .folder(root) }
         // Both end, because the order for the root folder replaced theirs.
         await sorting?.value
         await launch.value
@@ -401,7 +401,7 @@ struct FirstFolderTests {
 
         browser.catalog.release()
         await refreshing.value
-        #expect(model.folderContents?.folder.id == root)
+        #expect(model.folderContents?.folder?.id == root)
         #expect(model.folderSortOrder == (choosesAnotherOrder ? .captureDate : .random))
         #expect(model.browserError == nil)
 
@@ -467,8 +467,9 @@ struct FirstFolderTests {
         #expect(model.showsSubfolders == choice.showsSubfoldersAfter)
         #expect(model.shuffleSettings == (choice == .preset ? ShuffledBrowser.balanced : .uniform))
         #expect(browser.savedSeed == ShuffleSeed(rawValue: choice == .reshuffle ? 1_000 : 500))
-        #expect(try browser.shown == (choice.orderBefore == .random
-            ? browser.freshOrder(of: browser.trip, model.shuffleSettings) : browser.ids(in: browser.trip)))
+        #expect(browser.shown == (choice.orderBefore == .random
+            ? try await browser.freshOrder(of: browser.trip, model.shuffleSettings)
+            : try browser.ids(in: browser.trip)))
         #expect(model.isBrowserStateReady)
         expectPlace(photo, in: browser)
     }
@@ -489,7 +490,7 @@ struct FirstFolderTests {
         await sorting.value
         await launch.value
 
-        #expect(model.folderContents?.folder.id == root)
+        #expect(model.folderContents?.folder?.id == root)
         #expect(model.folderSortOrder == .captureDate)
         #expect(model.selectedItemID == nil)
         #expect(model.gridScrollRestore == nil)
@@ -526,7 +527,7 @@ struct FirstFolderTests {
         await choosing.value
         await launch.value
 
-        #expect(model.folderContents?.folder.id == browser.trip.id)
+        #expect(model.folderContents?.folder?.id == browser.trip.id)
         #expect(Set(browser.shown) == Set(try browser.ids(in: browser.trip)))
         #expect(model.selectedItemID == nil)
         #expect(model.gridScrollRestore == nil)

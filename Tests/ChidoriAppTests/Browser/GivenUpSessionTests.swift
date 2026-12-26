@@ -41,14 +41,14 @@ extension ShuffledBrowser {
     /// What the sort order, the settings and the switch in the window say.
     fileprivate func expectedOrder() async throws -> [Int64] {
         guard let order = model.folderSortOrder.stored else {
-            return try freshOrder(of: trip, model.shuffleSettings)
+            return try await freshOrder(of: trip, model.shuffleSettings)
         }
         return try await sortedOrder(of: trip, order, includesSubfolders: model.showsSubfolders)
     }
 
     /// Trip is shown the way the window says, and a photo that arrives appears.
     fileprivate func expectTripIsUpToDate() async throws {
-        #expect(model.folderContents?.folder.id == trip.id)
+        #expect(model.folderContents?.folder?.id == trip.id)
         #expect(model.selectedFolderID == trip.id)
         #expect(shown == (try await expectedOrder()))
         let (count, choice) = (shown.count, model.orderChoice)
@@ -146,7 +146,7 @@ struct GivenUpSessionTests {
         let changes = model.placeChanges.count
         await cancel()
         #expect(browser.savedSeed == ShuffleSeed(rawValue: 1_000))
-        #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
+        #expect(try await browser.shown == browser.freshOrder(of: browser.trip, .uniform))
         try #require(browser.shown != before)
         #expect(model.spokenText?.text == "New random order")
         #expect(model.placeChanges.photosCause(since: changes) == .order, "the grid goes to the active photo")
@@ -340,7 +340,7 @@ struct GivenUpSessionTests {
         await model.selectFolder(browser.other.id)
         await finishSorting()
         await finish()
-        #expect(model.folderContents?.folder.id == browser.other.id)
+        #expect(model.folderContents?.folder?.id == browser.other.id)
         #expect(try await !browser.hasSession(includesSubfolders: true))
     }
 

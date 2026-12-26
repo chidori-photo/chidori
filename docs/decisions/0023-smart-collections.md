@@ -1,6 +1,6 @@
 # 0023: Smart collections
 
-- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them and delete one, but not open or edit one yet. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
+- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open](#8-an-open-collection) and delete one, but not edit one yet. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
 - **Date:** 2026-12-24
 - **Decides:** which rules a smart collection can have, how they are stored, what keeps collections that use each other sound, and how folders hold them ([#300](https://github.com/chidori-photo/chidori/issues/300), [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path, and [#469](https://github.com/chidori-photo/chidori/issues/469) for folders; domain invariants D15 and D20).
 
@@ -136,6 +136,21 @@ At first, this decision suggested no folders, and names that are unique among al
 **SQLite checks again** what the domain has decided, in case of a mistake: a trigger refuses a folder inside itself, `RESTRICT` a folder that isn't empty, and equal names are refused by an index for each of the two tables and by triggers that compare one with the other. For this, each name is stored a second time in the form for comparing, which `CollectionTree` uses too. Whoever changes a name by hand has to change both.
 
 **The migration** `v9_collection_folders` puts all collections at the top level. Until then, they could have equal names. The oldest keeps its name, and the others get the first number that is free, such as "rome 3" beside "Rome" and "Rome 2". No collection gets a name that another one had before. All rules stay, because they name collections by ID. SQLite can't compare names as chidori does, so this step is in Swift. A name that chidori can't read stays as it is. It gets no form for comparing, so it takes no name until the collection is renamed.
+
+### 8. An open collection
+
+The maintainer decided on 2026-12-25 ([#542](https://github.com/chidori-photo/chidori/issues/542)) that a photo that no longer fits stays until something is opened again or, later, the user chooses Update.
+
+- **One thing is open at a time,** a folder or a collection (`PhotoSource`). Everything that asks "is this still the same view?" compares that and never an ID, because folder 5 and collection 5 can both exist. "Nothing is open" is a value of its own: without a folder, a library load would open the root folder.
+- **Its photos are read once, when it opens or gets another sort order.** Labels, keywords, indexing and checks change what the photos look like, but neither which ones there are nor their order. So nothing moves, and a wrong label can be corrected on the photo in view.
+- **They are found and sorted in one query.** The sorted order is the one of a folder with subfolders: equal names by folder, then by ID. A shuffle that balances folders begins at the root folder.
+- **Random order has a seed of its own kind** (D12). The orders of folders stay as they were.
+- **A photo belongs to it as long as the catalog has it.** In a folder, a photo that moved away is noticed by its place. Here that proves nothing, so a label for photos that nobody scrolled to is compared with what was read when they were selected, as for keywords ([decision 0021](0021-keywords-in-the-catalog.md)).
+- **What needs a folder is off:** the switch for subfolders, Index Folder and the other commands for folders, notices about a folder, and the check on opening, because a collection can span thousands of folders on the NAS. The filter is off until it can ask about a collection.
+- **If it can't be opened, what was open stays.** A message names the collection and the reason.
+- **The next launch opens the folder from before,** because the saved place has no collection yet. Deleting the open one opens that folder too.
+
+Rejected: a collection as a filter on the root folder. It is less code, but would sort the whole library for ten photos, and each refresh would move them.
 
 ## For the editor
 

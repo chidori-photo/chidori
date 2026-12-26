@@ -12,13 +12,13 @@ extension PreviewFixtures {
         model.shuffleSettings = BuiltInShufflePreset.balancedFolders.settings
         model.showsSubfolders = true
         model.orderProgress = progress
-        if let contents = model.folderContents,
+        if let contents = model.folderContents, let folder = contents.folder,
            let snapshot = try? MediaIDSnapshot(
-               population: Population(folderID: contents.folder.id, includesSubfolders: true),
+               population: Population(folderID: folder.id, includesSubfolders: true),
                itemIDs: contents.snapshot.itemIDs.reversed()
            ) {
             model.folderContents = OpenFolderContents(
-                folder: contents.folder, snapshot: snapshot, loadedItems: contents.loadedItems)
+                folder: folder, snapshot: snapshot, loadedItems: contents.loadedItems)
         }
         return model
     }

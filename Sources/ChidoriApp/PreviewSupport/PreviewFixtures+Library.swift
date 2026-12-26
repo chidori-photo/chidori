@@ -76,7 +76,7 @@ extension PreviewFixtures {
         model.libraryState = .ready(snapshot)
         model.currentSnapshot = snapshot
         model.folderList = FolderList(rows: rows)
-        model.selectedFolderID = selectedID
+        model.selectedSource = .folder(selectedID)
         model.folderContents = OpenFolderContents(
             folder: contents.folder,
             snapshot: contents.snapshot,

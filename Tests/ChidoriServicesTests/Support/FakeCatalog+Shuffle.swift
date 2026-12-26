@@ -38,11 +38,11 @@ extension FakeCatalog: ShuffleCatalog {
     func shuffleInput(
         of population: Population,
         for configuration: ShuffleConfiguration,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationInput {
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationInput {
         try checkCancellation()
+        let items = try items(of: population)
         let folderIDs = try folderIDs(of: population)
-        let items = items(in: folderIDs)
         let missing = items.filter { $0.isMissing || storedFolders[$0.folderID]?.isMissing == true }
         let present = items.filter { !missing.contains($0) }
         guard let grouping = configuration.grouping else {
@@ -57,7 +57,8 @@ extension FakeCatalog: ShuffleCatalog {
         if configuration.needsFolderTree || grouping == .topLevelFolder {
             tree = try ShuffleFolderTree(folderIDs.map { id in
                 let parentID = storedFolders[id]?.parentID
-                let isRoot = id == population.folderID
+                // The root folder has no parent, so only an open folder can be inside itself.
+                let isRoot = parentID == nil || id == population.source.folderID
                     && !(population.includesSubfolders && folderIDs.contains(parentID ?? 0))
                 return .init(folderID: id, parentID: isRoot ? nil : parentID)
             })
@@ -86,7 +87,7 @@ extension FakeCatalog: ShuffleCatalog {
         checkCancellation: @escaping () throws -> Void
     ) throws -> PopulationItemIDs {
         try checkCancellation()
-        let ids = items(in: try folderIDs(of: population)).map(\.id)
+        let ids = try items(of: population).map(\.id)
         return PopulationItemIDs(
             itemIDs: ids.filter { $0 > itemID ?? 0 }, lastItemID: lastItemID)
     }
@@ -95,23 +96,29 @@ extension FakeCatalog: ShuffleCatalog {
         of population: Population, by order: StoredSortOrder
     ) async throws -> PopulationItemIDs {
         try Task.checkCancellation()
-        let items = items(in: try folderIDs(of: population))
+        let items = try items(of: population)
         return PopulationItemIDs(
             itemIDs: FolderSort.sorted(items, by: order).map(\.id), lastItemID: lastItemID)
     }
 
     private var lastItemID: Int64 { storedMediaItems.keys.max() ?? 0 }
 
-    private func items(in folderIDs: Set<Int64>) -> [MediaItem] {
-        storedMediaItems.values.filter { folderIDs.contains($0.folderID) }
+    private func items(of population: Population) throws -> [MediaItem] {
+        if case .collection(let id) = population { return try items(inSmartCollection: id) }
+        let folderIDs = try folderIDs(of: population)
+        return storedMediaItems.values.filter { folderIDs.contains($0.folderID) }
     }
 
+    /// The folders that a population can have items in: all of them for a smart collection.
     private func folderIDs(of population: Population) throws -> Set<Int64> {
-        guard storedFolders[population.folderID] != nil else {
-            throw CatalogError.folderNotFound(population.folderID)
+        guard case .folder(let folderID, let includesSubfolders) = population else {
+            return Set(storedFolders.keys)
         }
-        var found: Set<Int64> = [population.folderID]
-        var next = population.includesSubfolders ? [population.folderID] : []
+        guard storedFolders[folderID] != nil else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        var found: Set<Int64> = [folderID]
+        var next = includesSubfolders ? [folderID] : []
         while let parentID = next.popLast() {
             for child in storedFolders.values
             where child.parentID == parentID && found.insert(child.id).inserted {

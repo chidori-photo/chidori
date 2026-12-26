@@ -150,10 +150,10 @@ private struct IndexedLibrary {
     #expect(library.fileSystem.listedPaths.isEmpty)
     #expect(library.model.rescanError == nil)
     let contents = try #require(library.model.folderContents)
-    #expect(contents.folder.id == trip.id)
+    #expect(contents.folder?.id == trip.id)
     #expect(contents.items.map(\.isMissing) == [true])
     #expect(library.model.openFolderMark?.text == "Missing")
-    #expect(library.model.folderList.indexAction(for: [contents.folder.id]) == nil)
+    #expect(library.model.folderList.indexAction(for: [trip.id]) == nil)
     #expect(FolderContentsView.showsItems(of: contents))
 
     let zoo = try library.folder("Library/Zoo")
@@ -169,14 +169,14 @@ private struct IndexedLibrary {
     await library.model.selectFolder(try library.folder("Library/Trip").id)
     #expect(library.model.rescanError == nil)
     #expect(library.tree == ["Empty, Indexed", "Trip, Missing", "Day, Missing", "Zoo, Indexed"])
-    #expect(library.model.folderContents?.folder.isMissing == true)
+    #expect(library.model.folderContents?.folder?.isMissing == true)
     #expect(library.model.folderContents?.items.map(\.isMissing) == [true])
 
     // This one disappears from the tree, so the root folder is shown instead.
     await library.model.selectFolder(try library.folder("Library/Empty").id)
     #expect(library.tree == ["Trip, Missing", "Day, Missing", "Zoo, Indexed"])
     #expect(library.model.selectedFolderID == 1)
-    #expect(library.model.folderContents?.folder.id == 1)
+    #expect(library.model.folderContents?.folder?.id == 1)
 }
 
 @MainActor

@@ -72,7 +72,7 @@ struct AppLaunchFolderCheckTests {
         let launch = try await browser.relaunchUntilChecking(gate)
         let model = browser.model
         func expectPlace() {
-            #expect(model.folderContents?.folder.path.displayPath == (hasSavedPlace ? "Library/Trip" : "Library"))
+            #expect(model.folderContents?.folder?.path.displayPath == (hasSavedPlace ? "Library/Trip" : "Library"))
             #expect(model.selectedItemID == (hasSavedPlace ? photo : nil))
             #expect(model.gridScrollRestore?.anchor.itemID == (hasSavedPlace ? photo : nil))
         }
@@ -249,7 +249,7 @@ struct AppLaunchFolderCheckTests {
         let check = Task { await model.rescanIndexedFolders() }
         await waitUntil { gate.didEnter }
         await model.loadLibrary(using: browser.environment, refreshing: .folderList)
-        #expect(model.folderContents?.folder.id == browser.trip.id)
+        #expect(model.folderContents?.folder?.id == browser.trip.id)
 
         await waitUntil { (try? browser.showsNewPhoto) == true }
         #expect(browser.fileSystem.listedPaths == [tripPath])
@@ -302,6 +302,6 @@ struct AppLaunchFolderCheckTests {
         await launch.value
 
         #expect(try browser.showsNewPhoto)
-        #expect(browser.model.folderContents?.folder.indexState == .indexed)
+        #expect(browser.model.folderContents?.folder?.indexState == .indexed)
     }
 }

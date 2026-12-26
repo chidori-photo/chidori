@@ -291,7 +291,7 @@ final class SmallGrid {
             return
         }
         coordinator.update(
-            folderID: contents.folder.id,
+            source: contents.source,
             snapshot: contents.snapshot,
             snapshotRevision: model.folderSnapshotRevision,
             loadedItems: contents.loadedItems,
@@ -342,5 +342,13 @@ extension AppEnvironment {
     func readPhotosThatAreLeft() async throws {
         var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
         try await indexer.rescanScheduledFolders(&rescan)
+    }
+}
+
+@MainActor
+extension AppModel {
+    /// Shows a folder as if it had just been read from the catalog.
+    func showFolderContents(_ loaded: FolderContents) {
+        showFolderContents(ReadPhotos(loaded))
     }
 }

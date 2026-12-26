@@ -113,11 +113,27 @@ extension AppModel {
         return folder
     }
 
+    /// What the toolbar says about where a photo is, or nil if the view has only one folder or
+    /// the photo is directly in the open one. In a smart collection it is always there, because
+    /// equal names would look alike.
+    func folderToName(for item: MediaItem) -> String? {
+        guard let contents = shownContents else {
+            return nil
+        }
+        switch contents.opened {
+        case .folder(let folder):
+            return contents.snapshot.population.includesSubfolders
+                ? FolderSortText.subfolder(of: item, in: folder) : nil
+        case .collection:
+            return folderRows.first.map { FolderSortText.folder(of: item, inLibrary: $0.folder) }
+        }
+    }
+
     static let goToFolderTitle = "Go to Folder"
 
     /// The folder of a photo in view, unless it is the open one.
     func folderToGoTo(for item: MediaItem) -> Folder? {
-        item.folderID == folderContents?.folder.id ? nil : folderList.known([item.folderID]).first
+        folderContents?.source == .folder(item.folderID) ? nil : folderList.known([item.folderID]).first
     }
 
     /// Opens the folder of a photo and shows it there. Like any folder that opens, it has no
@@ -129,14 +145,17 @@ extension AppModel {
         await selectFolder(folder.id, activating: item)
     }
 
-    static let folderIsOpening = "A folder is still opening."
+    /// Why most things are off for the moment while `isLeavingFolder`.
+    var whatIsOpening: String {
+        selectedSource?.collectionID == nil ? "A folder is still opening." : "A smart collection is still opening."
+    }
 
     /// Why nothing can be shown in Finder or opened for the moment, or nil if it can.
     var whyMediaActionIsOff: String? {
         if isPerformingMediaItemAction {
             return "chidori is still busy with another file or folder."
         }
-        return isLeavingFolder ? Self.folderIsOpening : nil
+        return isLeavingFolder ? whatIsOpening : nil
     }
 
     func canRevealFolder(_ folderIDs: [Int64]) -> Bool {

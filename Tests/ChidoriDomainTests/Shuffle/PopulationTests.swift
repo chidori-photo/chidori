@@ -21,17 +21,17 @@ func aPopulationOnlyIncludesItemsOfItsFolders(includesSubfolders: Bool) throws {
     let trip = try folder(2, "Library/Trip")
     let population = Population(folderID: 2, includesSubfolders: includesSubfolders)
 
-    #expect(population.includes(try item(in: 2, "Library/Trip/a.jpg"), openFolder: trip))
+    #expect(population.includes(try item(in: 2, "Library/Trip/a.jpg"), in: .folder(trip)))
     // The folder got a new spelling after it was opened.
-    #expect(population.includes(try item(in: 2, "Library/TRIP/a.jpg"), openFolder: trip))
-    #expect(population.includes(try item(in: 3, "Library/Trip/Day/a.jpg"), openFolder: trip)
+    #expect(population.includes(try item(in: 2, "Library/TRIP/a.jpg"), in: .folder(trip)))
+    #expect(population.includes(try item(in: 3, "Library/Trip/Day/a.jpg"), in: .folder(trip))
         == includesSubfolders)
-    #expect(population.includes(try item(in: 4, "Library/TRIP/Day/Late/a.jpg"), openFolder: trip)
+    #expect(population.includes(try item(in: 4, "Library/TRIP/Day/Late/a.jpg"), in: .folder(trip))
         == includesSubfolders)
 
-    #expect(!population.includes(try item(in: 1, "Library/a.jpg"), openFolder: trip))
-    #expect(!population.includes(try item(in: 5, "Library/Trip 2/a.jpg"), openFolder: trip))
-    #expect(!population.includes(try item(in: 2, "Library/Trip/a.jpg", volumeID: 2), openFolder: trip))
+    #expect(!population.includes(try item(in: 1, "Library/a.jpg"), in: .folder(trip)))
+    #expect(!population.includes(try item(in: 5, "Library/Trip 2/a.jpg"), in: .folder(trip)))
+    #expect(!population.includes(try item(in: 2, "Library/Trip/a.jpg", volumeID: 2), in: .folder(trip)))
     #expect(!population.includes(
-        try item(in: 1, "Library/Trip/a.jpg"), openFolder: try folder(1, "Library")))
+        try item(in: 1, "Library/Trip/a.jpg"), in: .folder(try folder(1, "Library"))))
 }

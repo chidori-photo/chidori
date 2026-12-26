@@ -78,10 +78,10 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     func shuffleInput(
         of population: Population,
         for configuration: ShuffleConfiguration,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationInput {
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationInput {
         if let failure = nextFailure() { throw failure }
-        let read = try base.shuffleInput(
+        let read = try await base.shuffleInput(
             of: population, for: configuration, checkCancellation: checkCancellation)
         lock.withLock { orders += 1 }
         try wait(while: { lock.withLock { holdsOrders } }, checkCancellation: checkCancellation)
@@ -283,10 +283,10 @@ final class ShuffledBrowser {
 
     /// The random order that the catalog as it is now gives for a folder with the saved
     /// seed, with subfolders if the switch is on.
-    func freshOrder(of folder: Folder, _ settings: ShuffleSettings) throws -> [Int64] {
+    func freshOrder(of folder: Folder, _ settings: ShuffleSettings) async throws -> [Int64] {
         let population = Population(
             folderID: folder.id, includesSubfolders: model.showsSubfolders)
-        let read = try catalog.base.shuffleInput(
+        let read = try await catalog.base.shuffleInput(
             of: population, for: settings.configuration, checkCancellation: {})
         return try OrderingSession(
             of: population, read: read, configuration: settings.configuration,

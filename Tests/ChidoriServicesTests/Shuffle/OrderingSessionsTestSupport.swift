@@ -21,10 +21,10 @@ final class GatedShuffleCatalog: ShuffleCatalog {
     func shuffleInput(
         of population: Population,
         for configuration: ShuffleConfiguration,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationInput {
-        threads.append(Thread.isMainThread)
-        let read = try base.shuffleInput(
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationInput {
+        noteThread()
+        let read = try await base.shuffleInput(
             of: population, for: configuration, checkCancellation: checkCancellation)
         try gate.block()
         return read
@@ -173,7 +173,7 @@ struct ShuffledLibrary {
     /// The IDs in the order that the domain gives them.
     func sorted(_ population: Population, by order: StoredSortOrder) throws -> [Int64] {
         // Day is the only folder below Trip.
-        let folders = [population.folderID]
+        let folders = [try #require(population.source.folderID)]
             + (population == whole ? [day.id] : [])
         return FolderSort.sorted(try folders.flatMap(catalog.mediaItems(inFolder:)), by: order).map(\.id)
     }

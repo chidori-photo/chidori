@@ -125,8 +125,12 @@ public extension RuleTree {
         // In the same order each time. Sets have none.
         let keywords = filter.keywordIDs.sorted().map { CollectionRule.keyword($0, includesNested: true) }
         let labels = ([nil] + Label.allCases).filter(filter.labels.contains).map(CollectionRule.label)
+        let shown: CollectionRule = switch population {
+        case .folder(let id, let includesSubfolders): .folder(id, includesSubfolders: includesSubfolders)
+        case .collection(let id): .collection(id)
+        }
         try self.init(.all(
-            [.folder(population.folderID, includesSubfolders: population.includesSubfolders)]
+            [shown]
                 + keywords + (labels.isEmpty ? [] : [.any(labels)])))
     }
 }

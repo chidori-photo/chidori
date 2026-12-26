@@ -3,12 +3,15 @@ enum OrderProgress: Equatable {
     case shuffling, sorting
     /// A folder is read that needs neither.
     case opening
+    /// The photos of a smart collection are being found, and then sorted or shuffled.
+    case openingCollection
 
     var text: String {
         switch self {
         case .shuffling: "Shuffling photos…"
         case .sorting: "Sorting photos…"
         case .opening: "Opening folder…"
+        case .openingCollection: "Opening smart collection…"
         }
     }
 
@@ -17,7 +20,7 @@ enum OrderProgress: Equatable {
         switch self {
         case .shuffling: "Shuffling has ended."
         case .sorting: "Sorting has ended."
-        case .opening: "Opening has ended."
+        case .opening, .openingCollection: "Opening has ended."
         }
     }
 
@@ -26,7 +29,7 @@ enum OrderProgress: Equatable {
         switch self {
         case .shuffling: "Cancel Shuffling"
         case .sorting: "Cancel Sorting"
-        case .opening: "Cancel Opening"
+        case .opening, .openingCollection: "Cancel Opening"
         }
     }
 
@@ -35,6 +38,7 @@ enum OrderProgress: Equatable {
         case .shuffling: "Stop shuffling (Esc)"
         case .sorting: "Stop sorting (Esc)"
         case .opening: "Stop opening the folder (Esc)"
+        case .openingCollection: "Stop opening the smart collection (Esc)"
         }
     }
 }

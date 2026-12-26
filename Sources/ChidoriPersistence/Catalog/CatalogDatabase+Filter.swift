@@ -10,8 +10,9 @@ extension CatalogDatabase: FilterCatalog {
             // check between two rows, as for a shuffle, would never run while nothing
             // matches. It also waits for SQLite without blocking one of Swift's threads.
             return try await dbQueue.read { db in
-                try Self.requireFolder(db, population.folderID)
-                let query = Self.matchingItemIDs(filter, in: population)
+                let (folderID, includesSubfolders) = try Self.folders(db, of: population)
+                let query = Self.matchingItemIDs(
+                    filter, inFolder: folderID, includesSubfolders: includesSubfolders)
                 return try Int64.fetchSet(db, sql: query.sql, arguments: query.arguments)
             }
         } catch is DatabaseError {
@@ -23,10 +24,10 @@ extension CatalogDatabase: FilterCatalog {
     ///
     /// Everything the user chose is an argument; only their number changes the SQL.
     static func matchingItemIDs(
-        _ filter: MediaFilter, in population: Population
+        _ filter: MediaFilter, inFolder folderID: Int64, includesSubfolders: Bool
     ) -> (sql: String, arguments: StatementArguments) {
         // `insideSQL` uses the first two.
-        var values: [any DatabaseValueConvertible] = [population.folderID, population.includesSubfolders]
+        var values: [any DatabaseValueConvertible] = [folderID, includesSubfolders]
         /// Adds an argument and returns its name in the SQL.
         func argument(_ value: any DatabaseValueConvertible) -> String {
             values.append(value)

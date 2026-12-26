@@ -8,6 +8,9 @@ import ChidoriServices
 /// afterward, because they can come several times a second while photos are indexed. Only
 /// what makes its answer wrong cancels it: another filter, folder or sort order.
 extension AppModel {
+    /// Whether the photos in view can be filtered. In a smart collection that is still missing.
+    var canFilter: Bool { openContents?.folder != nil }
+
     // MARK: - What the user does
 
     func toggleFilterBar() {
@@ -19,7 +22,7 @@ extension AppModel {
 
     /// Shows the bar with the list for choosing keywords, ready to type.
     func chooseFilterKeywords() {
-        guard openContents != nil else {
+        guard canFilter else {
             return
         }
         filtering.showsBar = true
@@ -29,7 +32,7 @@ extension AppModel {
     /// Shows only the photos that this filter finds. What was shown before stays until
     /// they are found.
     func setFilter(_ filter: MediaFilter) {
-        guard openContents != nil, filter != filtering.chosen else {
+        guard canFilter, filter != filtering.chosen else {
             return
         }
         filtering.chosen = filter
@@ -60,7 +63,7 @@ extension AppModel {
 
     /// After an error.
     func tryFilterAgain() {
-        guard openContents != nil, let failed = filtering.failed else {
+        guard canFilter, let failed = filtering.failed else {
             return
         }
         filtering.failed = nil
@@ -71,9 +74,12 @@ extension AppModel {
     // MARK: - What the window shows
 
     /// Whether the row with the filter is there: the whole bar, or without it a line that
-    /// says what is filtered.
+    /// says what is filtered. Not in a smart collection, but the bar comes back in the next folder.
     var showsFilterRow: Bool {
-        filtering.showsBar || shownContents.map { !$0.filter.isEmpty || !filtering.chosen.isEmpty } == true
+        guard (shownContents?.source ?? selectedSource)?.collectionID == nil else {
+            return false
+        }
+        return filtering.showsBar || shownContents.map { !$0.filter.isEmpty || !filtering.chosen.isEmpty } == true
     }
 
     /// Whether the photos in view are the answer to another filter than the chosen one.
@@ -84,10 +90,10 @@ extension AppModel {
     /// Whether the filter can't find some photos because folders of the view aren't
     /// completely indexed.
     var filterMayLackPhotos: Bool {
-        guard let contents = shownContents, !filtering.chosen.isEmpty else {
+        guard let contents = shownContents, let folder = contents.folder, !filtering.chosen.isEmpty else {
             return false
         }
-        return folderList.marks.isPartial(contents.allItems.population, openFolder: contents.folder)
+        return folderList.marks.isPartial(contents.allItems.population, openFolder: folder)
     }
 
     /// The filter to name while the bar is hidden. After Clear Filter, that is still the
@@ -187,11 +193,11 @@ extension AppModel {
 
     /// Takes over a refresh of the open folder while a filter hides photos. The photos in
     /// view stay until the search is done, but their details are read again.
-    func showRefreshedFolder(_ loaded: FolderContents, in previous: OpenFolderContents) {
+    func showRefreshedFolder(_ loaded: ReadPhotos, in previous: OpenFolderContents) {
         dropItemReads()
         previous.loadedItems.markAllOutdated()
         folderContents = OpenFolderContents(
-            folder: loaded.folder, snapshot: previous.snapshot, allItems: loaded.snapshot,
+            opened: loaded.opened, snapshot: previous.snapshot, allItems: loaded.snapshot,
             filter: previous.filter, loadedItems: previous.loadedItems,
             hasPhotosInSubfolders: loaded.hasPhotosInSubfolders ?? previous.hasPhotosInSubfolders
         )
@@ -295,7 +301,7 @@ extension AppModel {
         let isAnotherPhoto = selection.activeID != new.place.selection.activeID
         let returnCause = contents.filter == filter ? new.returnCause : .filter
         folderContents = OpenFolderContents(
-            folder: contents.folder, snapshot: found, allItems: contents.allItems, filter: filter,
+            opened: contents.opened, snapshot: found, allItems: contents.allItems, filter: filter,
             loadedItems: contents.loadedItems, hasPhotosInSubfolders: contents.hasPhotosInSubfolders
         )
         endMediaItemActionIfPhotoIsGone()

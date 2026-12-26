@@ -87,8 +87,8 @@ private struct Library {
 
     func read(
         _ population: Population, _ configuration: ShuffleConfiguration
-    ) throws -> PopulationInput {
-        try catalog.shuffleInput(of: population, for: configuration, checkCancellation: {})
+    ) async throws -> PopulationInput {
+        try await catalog.shuffleInput(of: population, for: configuration, checkCancellation: {})
     }
 
     /// The names of these items in alphabetical order.
@@ -104,7 +104,7 @@ private struct Library {
 }
 
 @Test(arguments: CatalogKind.allCases)
-func aPopulationHasTheItemsOfAFolderOrOfEverythingBelowIt(kind: CatalogKind) throws {
+func aPopulationHasTheItemsOfAFolderOrOfEverythingBelowIt(kind: CatalogKind) async throws {
     let library = try Library(kind)
     for (folderID, own, ownMissing, all, allMissing) in [
         (library.root, "r", "", "abcders", "fg"),
@@ -118,7 +118,7 @@ func aPopulationHasTheItemsOfAFolderOrOfEverythingBelowIt(kind: CatalogKind) thr
             for configuration in [
                 ShuffleConfiguration.uniform, .stratified(by: .captureDay), .hierarchical(),
             ] {
-                let read = try library.read(population, configuration)
+                let read = try await library.read(population, configuration)
                 #expect(library.names(read.input.itemIDs) == present, "\(population) \(configuration)")
                 #expect(read.input.itemIDs.count == present.count)
                 #expect(library.names(read.input.missingItemIDs) == missing, "\(population)")
@@ -134,7 +134,7 @@ func aPopulationHasTheItemsOfAFolderOrOfEverythingBelowIt(kind: CatalogKind) thr
 }
 
 @Test(arguments: CatalogKind.allCases)
-func aPopulationIsReadWithTheGroupsOfEveryCriterion(kind: CatalogKind) throws {
+func aPopulationIsReadWithTheGroupsOfEveryCriterion(kind: CatalogKind) async throws {
     let library = try Library(kind)
     let whole = Population(folderID: library.root, includesSubfolders: true)
     // Folders are in the order of their IDs, dates from old to new, and items
@@ -149,55 +149,55 @@ func aPopulationIsReadWithTheGroupsOfEveryCriterion(kind: CatalogKind) throws {
         .kind: ["ders" + "a", "b", "c"].map { String($0.sorted()) },
     ]
     for grouping in ShuffleGrouping.allCases {
-        let read = try library.read(whole, .stratified(by: grouping))
+        let read = try await library.read(whole, .stratified(by: grouping))
         #expect(library.groups(read.input) == expected[grouping], "\(grouping)")
         #expect(read.input.grouping == grouping)
     }
-    #expect(try library.read(whole, .uniform).input.grouping == nil)
+    #expect(try await library.read(whole, .uniform).input.grouping == nil)
 
     // Below another folder, other folders are at the top level.
     let trip = Population(folderID: library.trip, includesSubfolders: true)
-    let branches = try library.read(trip, .stratified(by: .topLevelFolder))
+    let branches = try await library.read(trip, .stratified(by: .topLevelFolder))
     #expect(library.groups(branches.input) == ["abc", "de"])
 }
 
 @Test(arguments: CatalogKind.allCases)
-func aHierarchicalShuffleGetsTheFoldersFromTheOpenOneDown(kind: CatalogKind) throws {
+func aHierarchicalShuffleGetsTheFoldersFromTheOpenOneDown(kind: CatalogKind) async throws {
     let library = try Library(kind)
     let trip = Population(folderID: library.trip, includesSubfolders: true)
 
-    let hierarchy = try #require(try library.read(trip, .hierarchical()).input.hierarchy)
+    let hierarchy = try #require(try await library.read(trip, .hierarchical()).input.hierarchy)
 
     #expect(hierarchy.tree.folderIDs == [library.trip, library.day, library.empty, library.gone])
     #expect(hierarchy.tree.topLevelFolder(of: library.trip) == library.trip)
     #expect(hierarchy.tree.topLevelFolder(of: library.day) == library.day)
     #expect(hierarchy.folderOfGroup.map { hierarchy.tree.folderIDs[$0] } == [library.trip, library.day])
 
-    let own = try library.read(Population(folderID: library.trip), .hierarchical())
+    let own = try await library.read(Population(folderID: library.trip), .hierarchical())
     #expect(own.input.hierarchy?.tree.folderIDs == [library.trip])
 }
 
 @Test(arguments: CatalogKind.allCases)
-func foldersThatContainEachOtherAreRefusedOrReadOnce(kind: CatalogKind) throws {
+func foldersThatContainEachOtherAreRefusedOrReadOnce(kind: CatalogKind) async throws {
     let library = try Library(kind)
     try library.catalog.putFolder(library.trip, inside: library.day)
     let trip = Population(folderID: library.trip, includesSubfolders: true)
 
     for configuration in [ShuffleConfiguration.hierarchical(), .stratified(by: .topLevelFolder)] {
-        #expect(throws: ShuffleError.folderCycle(library.trip)) {
-            _ = try library.read(trip, configuration)
+        await #expect(throws: ShuffleError.folderCycle(library.trip)) {
+            _ = try await library.read(trip, configuration)
         }
     }
     // Without the tree, a shuffle still ends and has every item once.
-    let read = try library.read(trip, .stratified(by: .folder))
+    let read = try await library.read(trip, .stratified(by: .folder))
     #expect(library.groups(read.input) == ["abc", "de"])
     // The folders above no longer lead there.
     let whole = Population(folderID: library.root, includesSubfolders: true)
-    #expect(library.names(try library.read(whole, .hierarchical()).input.itemIDs) == "rs")
+    #expect(library.names(try await library.read(whole, .hierarchical()).input.itemIDs) == "rs")
 }
 
 @Test(arguments: CatalogKind.allCases)
-func onlyNewerItemsOfThePopulationAreRead(kind: CatalogKind) throws {
+func onlyNewerItemsOfThePopulationAreRead(kind: CatalogKind) async throws {
     let library = try Library(kind)
     let whole = Population(folderID: library.root, includesSubfolders: true)
     let trip = Population(folderID: library.trip, includesSubfolders: true)
@@ -214,13 +214,13 @@ func onlyNewerItemsOfThePopulationAreRead(kind: CatalogKind) throws {
 }
 
 @Test(arguments: CatalogKind.allCases)
-func anUnknownFolderHasNoPopulation(kind: CatalogKind) throws {
+func anUnknownFolderHasNoPopulation(kind: CatalogKind) async throws {
     let catalog = try Library(kind).catalog
     let unknown = CatalogError.folderNotFound(999)
     for includesSubfolders in [false, true] {
         let population = Population(folderID: 999, includesSubfolders: includesSubfolders)
-        #expect(throws: unknown) {
-            _ = try catalog.shuffleInput(of: population, for: .uniform, checkCancellation: {})
+        await #expect(throws: unknown) {
+            _ = try await catalog.shuffleInput(of: population, for: .uniform, checkCancellation: {})
         }
         for id in [nil, 1] as [Int64?] {
             #expect(throws: unknown) {
@@ -231,12 +231,12 @@ func anUnknownFolderHasNoPopulation(kind: CatalogKind) throws {
 }
 
 @Test(arguments: CatalogKind.allCases)
-func readingAPopulationCanBeCanceled(kind: CatalogKind) throws {
+func readingAPopulationCanBeCanceled(kind: CatalogKind) async throws {
     let library = try Library(kind)
     let whole = Population(folderID: library.root, includesSubfolders: true)
-    let cancel: () throws -> Void = { throw CancellationError() }
-    #expect(throws: CancellationError.self) {
-        _ = try library.catalog.shuffleInput(of: whole, for: .uniform, checkCancellation: cancel)
+    let cancel: @Sendable () throws -> Void = { throw CancellationError() }
+    await #expect(throws: CancellationError.self) {
+        _ = try await library.catalog.shuffleInput(of: whole, for: .uniform, checkCancellation: cancel)
     }
     for id in [nil, 1] as [Int64?] {
         #expect(throws: CancellationError.self) {

@@ -209,7 +209,7 @@ final class HostedApp {
                 volumeID: photo.volumeID,
                 folderID: photo.folderID,
                 kind: .photo,
-                path: try RelativePath("\(contents.folder.path.displayPath)/photo-\(number).jpg"),
+                path: try RelativePath("\(#require(contents.folder).path.displayPath)/photo-\(number).jpg"),
                 metadata: metadata ?? photo.metadata,
                 fileSize: 1,
                 modifiedAt: 1,
@@ -218,8 +218,8 @@ final class HostedApp {
             )
         }
         model.folderContents = OpenFolderContents(
-            folder: contents.folder,
-            snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: photos.map(\.id)),
+            folder: try #require(contents.folder),
+            snapshot: try MediaIDSnapshot(folderID: try #require(contents.folder).id, itemIDs: photos.map(\.id)),
             loadedItems: LoadedMediaItems(photos)
         )
         model.selection = MediaSelection()

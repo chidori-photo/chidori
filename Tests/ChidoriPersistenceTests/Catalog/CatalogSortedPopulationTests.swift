@@ -143,15 +143,15 @@ func aSortedItemWithAnImpossibleIDIsReportedAsDamage(includesSubfolders: Bool) a
 ])
 func sortingAPopulationReadsOnlyIndexes(order: StoredSortOrder, index: String) throws {
     let database = try makeDatabase()
-    func plan(_ population: Population) throws -> [String] {
-        let query = CatalogDatabase.sortedItemIDs(of: population, by: order)
+    func plan(includesSubfolders: Bool) throws -> [String] {
+        let query = CatalogDatabase.sortedItemIDs(inFolder: 1, includesSubfolders: includesSubfolders, by: order)
         return try database.read { try queryPlan($0, query.sql, arguments: query.arguments) }
     }
     // A single folder needs no sorting.
-    #expect(try plan(Population(folderID: 1))
+    #expect(try plan(includesSubfolders: false)
         == ["SEARCH media_items USING COVERING INDEX \(index) (folder_id=?)"])
 
-    let whole = try plan(library)
+    let whole = try plan(includesSubfolders: true)
     #expect(whole.contains("SEARCH items USING COVERING INDEX \(index) (folder_id=?)"), "\(whole)")
     #expect(whole.contains("SEARCH folders USING INTEGER PRIMARY KEY (rowid=?)"), "\(whole)")
     #expect(whole.filter { $0.hasPrefix("SCAN") }.allSatisfy { $0 == "SCAN inside" }, "\(whole)")
