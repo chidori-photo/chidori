@@ -5,6 +5,18 @@ import ChidoriServices
 
 /// User-facing failures for color-label actions.
 extension AppModel {
+    enum FolderLabelError: Error, Equatable, Sendable {
+        case notFound
+        case failed
+
+        var userMessage: String {
+            switch self {
+            case .notFound: "That folder is no longer in the catalog. Choose another folder."
+            case .failed: "Couldn't update the color label of the folder. Try again."
+            }
+        }
+    }
+
     enum LabelActionError: Error, Equatable, Sendable {
         case folderNotFound
         case itemMoved

@@ -73,7 +73,7 @@ private struct LabelingWindow {
     model.selectItem(window.ids[0])
     await model.setSelectedItemLabel(.red)
     #expect(model.selectedItem?.colorLabel == .red)
-    #expect(!model.isUpdatingLabel)
+    #expect(model.canLabelSelectedItem)
     await waitUntil { window.hasher.readNames == ["1.jpg"] }
     // The read still blocks, and other labels don't wait for it either.
     model.selectItem(window.ids[1])

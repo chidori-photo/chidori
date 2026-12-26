@@ -492,8 +492,24 @@ private extension ShuffledBrowser {
         #expect(model.failedChangeCount == failures, "⌘Z is about photos, so it isn't refused because of this")
         #expect(quitting.ask() == .terminateNow)
         await waitUntil { !model.isUpdatingLabel }
-        #expect(model.labelError == .folderNotFound)
+        #expect(model.folderLabelError == .notFound)
         #expect(browser.savedLabels(photos) == [nil, nil, nil, nil])
+    }
+
+    @Test func aFoldersLabelThatFailsIsToldAlsoIfTheNextOneIsSaved() async throws {
+        let (browser, _) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let model = browser.model
+        let gate = AppTestGate()
+        defer { gate.open() }
+        model.afterEarlierChanges { _ in await gate.wait() }
+        let quitting = Quitting(model)
+        #expect(quitting.ask() == .terminateLater)
+        await model.setFolderLabel(.red, for: [-1])
+        await model.setFolderLabel(.red, for: [browser.other.id])
+        gate.open()
+        await quitting.waitUntilItStaysOpen()
+        #expect(model.folderLabelError == .notFound)
     }
 
     /// I can press ⌘Q before any task has had a turn.

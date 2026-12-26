@@ -187,7 +187,7 @@ private func indexedLibraryWithPhoto() async throws -> (
     defer { try? FileManager.default.removeItem(at: directory) }
 
     await model.setFolderLabel(.red, for: [rootID])
-    #expect(model.labelError == nil)
+    #expect(model.folderLabelError == nil)
     #expect(model.folderRows.first?.folder.colorLabel == .red)
     #expect(model.folderContents?.folder?.colorLabel == .red)
     #expect(try environment.catalogStore.folder(id: rootID)?.colorLabel == .red)
@@ -215,11 +215,11 @@ private func indexedLibraryWithPhoto() async throws -> (
     defer { try? FileManager.default.removeItem(at: directory) }
 
     await model.setFolderLabel(.red, for: [999_999])
-    #expect(model.labelError == .folderNotFound)
-    #expect(!(model.labelError?.userMessage.isEmpty ?? true))
+    #expect(model.folderLabelError == .notFound)
+    #expect(!(model.folderLabelError?.userMessage.isEmpty ?? true))
 
     await model.setFolderLabel(.green, for: [rootID])
-    #expect(model.labelError == nil)
+    #expect(model.folderLabelError == nil)
     #expect(model.folderRows.first?.folder.colorLabel == .green)
 
     model.selectItem(999_999)
@@ -236,6 +236,10 @@ private func indexedLibraryWithPhoto() async throws -> (
     #expect(model.labelErrorSequence == sequenceAfterFirstFailure + 1)
 
     // Choosing a folder clears a stale label error.
+    await model.setFolderLabel(.red, for: [999_999])
     await model.selectFolder(rootID)
-    #expect(model.labelError == nil)
+    #expect(model.labelError == nil && model.folderLabelError == nil)
+    await model.setFolderLabel(.red, for: [999_999])
+    await model.refreshLibrary()
+    #expect(model.folderLabelError == nil)
 }

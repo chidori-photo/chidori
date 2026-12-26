@@ -233,7 +233,7 @@ func theMenuBarChecksALabelOnlyIfAllSelectedPhotosHaveIt(
 
     await photo.open()
     try photo.choose("Red label", in: "Color Label")
-    await waitUntil { !model.isUpdatingLabel }
+    await model.newestChange?.value
     #expect(folder.items.map(\.colorLabel) == [.red, nil])
     #expect(model.labelError == nil)
 }

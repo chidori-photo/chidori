@@ -250,6 +250,8 @@ public final class AppModel {
         didSet { if let labelError { quitting?.labelError = labelError } }
     }
     var labelErrorSequence = 0
+    /// Apart from `labelError`, so that neither takes the other away.
+    var folderLabelError: FolderLabelError?
     var isUpdatingLabel = false
     /// How many refused changes the window is reading the photos again for (`readRefusedItems`).
     var refusedReadCount = 0

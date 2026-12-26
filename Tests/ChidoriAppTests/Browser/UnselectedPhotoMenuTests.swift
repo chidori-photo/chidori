@@ -71,12 +71,6 @@ private extension HostedApp {
         }
     }
 
-    func savedLabels() throws -> [String: ChidoriDomain.Label] {
-        let items = try #require(model.folderContents).items
-        let saved = try #require(model.environment).catalogStore.mediaItems(ids: items.map(\.id))
-        return Dictionary(uniqueKeysWithValues: saved.compactMap { item in item.colorLabel.map { (item.displayName, $0) } })
-    }
-
     func chooseLabel(_ title: String, in menu: NSMenu) throws {
         try choose(title, in: try #require(menu.items.first { $0.title == "Color Label" }?.submenu))
     }
@@ -179,8 +173,8 @@ extension WindowTests {
         await app.settle()
         #expect(app.model.selection == selection)
         #expect(app.largePhoto?.accessibilityLabel()?.hasPrefix("sunset.jpg") == true)
-        #expect(try app.savedLabels()["harbor.jpg"] == .red)
-        #expect(try app.savedLabels()["sunset.jpg"] == .yellow)
+        #expect(try app.model.savedLabels()["harbor.jpg"] == .red)
+        #expect(try app.model.savedLabels()["sunset.jpg"] == .yellow)
     }
 
     @Test(arguments: places, [false, true])
@@ -188,7 +182,7 @@ extension WindowTests {
         let app = try await openApp()
         defer { app.close() }
         let model = app.model
-        let before = try app.savedLabels()
+        let before = try app.model.savedLabels()
         let menu = try app.menu(of: "clip.mkv", in: place)
         if selectsOthers {
             // Also if the photo itself is among them.
@@ -199,10 +193,10 @@ extension WindowTests {
         await waitUntil { model.labelError != nil || model.newestChange != nil }
         await model.newestChange?.value
         #expect(model.labelError == nil)
-        #expect(try app.savedLabels() == before.merging(["clip.mkv": .green]) { $1 })
+        #expect(try app.model.savedLabels() == before.merging(["clip.mkv": .green]) { $1 })
         #expect(model.selection == selection)
         await model.takeBack(.undo).value
-        #expect(try app.savedLabels() == before)
+        #expect(try app.model.savedLabels() == before)
     }
 
     @Test(arguments: places)
