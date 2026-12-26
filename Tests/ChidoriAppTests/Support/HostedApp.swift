@@ -35,6 +35,7 @@ func waitUntilMainThreadIsIdle() async {
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
+    forbidVisibleWindows()
 }
 
 /// The whole app in a window that is never shown. The tests measure what SwiftUI

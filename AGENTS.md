@@ -87,6 +87,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 - In the app tests, hold up a thread only with `AppTestGate` or `ReadGate`, never with a semaphore of your own: [too many blocked threads stop the whole run](docs/CI.md#few-tests-at-once).
 - A test that can't run here is skipped with its reason, never passed silently. One that fails is never skipped.
 - UI tests find controls by accessibility role and label.
+- A window that a test puts on the screen is a `PretendWindow`, which nobody sees: the maintainer works on the same Mac.
 - A test file names its feature file at the top; add that when you change it.
 
 **Code**
