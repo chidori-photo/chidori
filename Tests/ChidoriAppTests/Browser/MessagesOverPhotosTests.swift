@@ -991,7 +991,9 @@ extension WindowTests {
 
         let visible = area.convert(area.bounds, to: nil)
         #expect(area.contentView.bounds.minY == 0)
-        let texts = try app.controls(["AXStaticText"], inside: "Messages")
+        let texts = try app.controls(["AXStaticText"], inside: "Messages") {
+            $0.value(forKey: "accessibilityValue") as? String ?? ""
+        }
         let danger = try #require(texts.first { $0.key.hasPrefix("Urgent: The catalog is damaged.") })
         let buttons = try app.buttons()
         for name in ["Show Backups in Finder", "How to Restore"] {

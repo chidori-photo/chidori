@@ -81,6 +81,12 @@ enum KeywordActionError: Error, Equatable, Sendable {
     }
 }
 
+/// What a change of keywords did, for the message about it.
+struct KeywordNotice: Equatable {
+    let kind: MessageKind
+    let text: String
+}
+
 /// What the user can do to the keywords of photos.
 enum KeywordEdit: Equatable, Sendable {
     /// What is moved comes first. The photos get the others.
@@ -604,13 +610,15 @@ extension AppModel {
         }
         let text = confirmed.moved
             + KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count)
+        let hasLeftOut = change.leftOutCount > 0
         if change.isEmpty {
-            reportEmptyChange(text)
+            reportEmptyChange(text, hasLeftOut: hasLeftOut)
         } else {
-            announceKeywords(text)
+            let kind = hasLeftOut ? MessageKind.problem : .done
+            announceKeywords(kind.spoken(text))
             // The panel shows what the photos have, but not that some files were left out.
-            if !showsKeywording || change.leftOutCount > 0 {
-                keywordNotice = "\(text)."
+            if !showsKeywording || hasLeftOut {
+                keywordNotice = KeywordNotice(kind: kind, text: "\(text).")
             }
         }
         await filterAfterChange(.keywords)
@@ -739,7 +747,7 @@ extension AppModel {
         keywordError = error
         keywordNotice = nil
         undoReport = nil
-        announceKeywords(error.userMessage)
+        announceKeywords(MessageKind.problem.spoken(error.userMessage))
     }
 
     func announceKeywords(_ text: String?) {

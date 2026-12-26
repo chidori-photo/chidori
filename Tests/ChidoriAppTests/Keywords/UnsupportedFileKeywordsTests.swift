@@ -59,7 +59,7 @@ private extension AppModel {
     await model.addKeywords("Boats")
     #expect(try model.savedKeywords(of: selected) == [["Boats"], ["Boats", "Family"], []])
     let message = "Added “Boats” to 2 photos and videos. 1 file was left out, because chidori can't show it."
-    #expect(model.keywordNotice == message, "also with the panel, which doesn't say it")
+    #expect(model.keywordNotice == KeywordNotice(kind: .problem, text: message), "also with the panel, which doesn't say it")
     #expect(model.spokenText?.text.hasPrefix(message.dropLast()) == true)
 
     // Adding ended in a check mark, so nothing is left to add.
@@ -70,6 +70,7 @@ private extension AppModel {
     await model.addKeywords("Boats")
     #expect(model.undoReport?.text
         == "Nothing changed, because all of them already have “Boats”. 1 file was left out, because chidori can't show it.")
+    #expect(model.undoReport?.kind == .problem, "as when something changed or was undone")
 }
 
 @MainActor
@@ -126,7 +127,7 @@ private extension AppModel {
     await model.newestChange?.value
     let ids = try #require(model.folderContents?.snapshot.itemIDs)
     #expect(try ids.map(model.savedKeywords) == Array(repeating: ["Boats"], count: 4) + [[], []])
-    #expect(model.keywordNotice
+    #expect(model.keywordNotice?.text
         == "Added “Boats” to 4 photos and videos. 2 files were left out, because chidori can't show them.")
 
     // The other files are selected too, although they don't have it.
@@ -250,7 +251,7 @@ func aFileThatTheWindowStillTakesForUnsupportedGetsTheKeyword(showsPanel: Bool) 
     #expect(model.keywordError == nil)
     let ids = try #require(model.folderContents?.snapshot.itemIDs)
     #expect(try ids.map(model.savedKeywords) == [["Boats"], [], [], [], [], []])
-    #expect(model.keywordNotice
+    #expect(model.keywordNotice?.text
         == "Added “Boats” to 1 photo or video. 5 files were left out, because chidori can't show them.")
 }
 

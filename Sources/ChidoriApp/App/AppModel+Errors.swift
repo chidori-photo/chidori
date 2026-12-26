@@ -10,6 +10,9 @@ extension AppModel {
         case rootAlreadyExists
         case failed
 
+        var kind: MessageKind { self == .rootAlreadyExists ? .note : .problem }
+        var spokenMessage: String { kind.spoken(userMessage) }
+
         var userMessage: String {
             switch self {
             case .folderLocation(.volumeRootSelected):
@@ -43,6 +46,10 @@ extension AppModel {
         /// Something else started before the user's choice arrived.
         case busy
         case failed
+
+        /// What the user wants is happening already, or only later if they ask again.
+        var kind: MessageKind { self == .jobAlreadyActive ? .note : .problem }
+        var spokenMessage: String { kind.spoken(userMessage) }
 
         var userMessage: String {
             switch self {

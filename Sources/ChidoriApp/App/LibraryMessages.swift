@@ -4,8 +4,9 @@ import ChidoriServices
 
 /// Everything the window has to say about problems, errors, the open folder and
 /// an order that takes a while, in one matte area below the window's toolbar. Each
-/// message has a line of its own. Without messages, the area takes no space, and many of
-/// them scroll inside it. The filter row follows below them.
+/// message has a line of its own, the most important kind first (`MessageKind`). Without
+/// messages, the area takes no space, and many of them scroll inside it. The filter row
+/// follows below them.
 ///
 /// Both lie over the grid, so that no photo moves when they come or go
 /// (`FolderContentsView`).
@@ -29,11 +30,14 @@ struct LibraryMessages: View {
     /// The message whose button has the keyboard focus, or the filter row.
     @FocusState private var focusedPart: AnyHashable?
     private static let filterRow = AnyHashable("filter row")
+    private static let allMessages = "all messages"
 
     var body: some View {
         // `Group(subviews:)` resolves the messages first, so that it can tell
         // whether there are any.
-        Group(subviews: messages) { messages in
+        Group(subviews: messages) { unsorted in
+            // Within a kind they stay in the order in which they are written below.
+            let messages = unsorted.sorted { Self.place(of: $0) < Self.place(of: $1) }
             let parts = messages.map { AnyHashable($0.id) } + (showsFilterRow ? [Self.filterRow] : [])
             VStack(spacing: 0) {
                 if !messages.isEmpty {
@@ -59,8 +63,13 @@ struct LibraryMessages: View {
         }
     }
 
-    private func area(_ messages: SubviewsCollection) -> some View {
-        VStack(spacing: 0) {
+    private static func place(of message: Subview) -> Int {
+        message.containerValues.messageKind?.rawValue ?? MessageKind.allCases.count
+    }
+
+    private func area(_ messages: [Subview]) -> some View {
+        let danger = messages.first { $0.containerValues.messageKind == .danger }?.id
+        return VStack(spacing: 0) {
             ScrollViewReader { scrolling in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
@@ -73,12 +82,19 @@ struct LibraryMessages: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
+                    .id(Self.allMessages)
                 }
                 // SwiftUI moves the focus to a button that is out of view, but
                 // doesn't scroll to it.
                 .onChange(of: focusedPart) { _, id in
                     if let id = id?.base as? Subview.ID {
                         scrolling.scrollTo(id)
+                    }
+                }
+                // A new one is above the messages that the user scrolled to.
+                .onChange(of: danger) { _, id in
+                    if id != nil {
+                        scrolling.scrollTo(Self.allMessages, anchor: .top)
                     }
                 }
             }
@@ -122,13 +138,15 @@ struct LibraryMessages: View {
         libraryMessages
         errors
         if let progress = model.orderProgress, model.openContents != nil {
+            // It has a spinner in place of the symbol.
             OrderProgressView(model: model, progress: progress)
+                .containerValue(\.messageKind, .waiting)
         }
         if let contents = model.shownContents {
             FolderNotices(model: model, snapshot: snapshot, contents: contents)
         }
         if model.filterMayLackPhotos {
-            LibraryMessage(text: FilterText.mayLackPhotos, symbol: "info.circle")
+            LibraryMessage(.note, FilterText.mayLackPhotos)
         }
     }
 
@@ -136,7 +154,7 @@ struct LibraryMessages: View {
     @ViewBuilder
     private var libraryMessages: some View {
         if let problems = snapshot.coverage.flatMap(LibrarySummaryText.problemsText) {
-            LibraryMessage(text: problems) {
+            LibraryMessage(.problem, problems) {
                 if volume != .unavailable, model.libraryStatus?.offersRetry == true {
                     LibraryStatusButton(model: model, control: .retryFailed, shortTitle: "Retry")
                 }
@@ -146,43 +164,41 @@ struct LibraryMessages: View {
             }
         }
         if let report = model.finishedIndexing {
-            LibraryMessage(
-                text: LibrarySummaryText.finishedText(report),
-                symbol: "checkmark.circle"
-            ) {
+            LibraryMessage(.done, LibrarySummaryText.finishedText(report)) {
                 dismissButton("Dismiss Indexing Message") { model.dismissFinishedIndexing() }
             }
         }
         if let error = model.rootFolderError {
-            LibraryMessage(text: error.userMessage) {
+            LibraryMessage(error.kind, error.userMessage) {
                 dismissButton("Dismiss Root Folder Message") { model.rootFolderError = nil }
             }
         }
         // What to do about it. The toolbar only has room to say that it is missing.
         if volume == .unavailable, let status = model.libraryStatus {
-            LibraryMessage(text: status.text, symbol: "externaldrive.badge.xmark") {
+            LibraryMessage(.volumeAway, status.text) {
                 LibraryStatusButton(model: model, control: .checkVolume)
             }
         }
         if let error = model.indexingError,
            !(error == .volumeUnavailable && volume == .unavailable) {
-            LibraryMessage(text: error.userMessage) {
+            LibraryMessage(error.kind, error.userMessage) {
                 dismissButton("Dismiss Indexing Message") { model.dismissIndexingError() }
             }
         }
         if let error = model.rescanError,
            !(error == .volumeUnavailable && volume == .unavailable) {
-            LibraryMessage(text: error.userMessage) {
+            LibraryMessage(.problem, error.userMessage) {
                 dismissButton("Dismiss Check Message") { model.dismissRescanError() }
             }
         }
         if let error = model.backupFolderError {
-            LibraryMessage(text: error.userMessage) {
+            LibraryMessage(.problem, error.userMessage) {
                 ChooseBackupFolderButton(model: model)
             }
         }
         if let notice = model.catalogBackupNotice {
-            LibraryMessage(text: notice) {
+            // Without Dismiss: it stays as long as it is true.
+            LibraryMessage(model.isCatalogDamaged ? .danger : .problem, notice) {
                 CatalogBackupNoticeButtons(model: model)
             }
         }
@@ -192,13 +208,13 @@ struct LibraryMessages: View {
     @ViewBuilder
     private var errors: some View {
         if let error = model.folderListingError {
-            LibraryMessage(text: error.userMessage) {
+            LibraryMessage(.problem, error.userMessage) {
                 dismissButton("Dismiss Folder Message") { model.dismissFolderListingError() }
             }
         }
         // Without an open folder, its place says so.
         if let error = model.browserError, model.shownContents != nil {
-            LibraryMessage(text: error.userMessage) {
+            LibraryMessage(.problem, error.userMessage) {
                 switch error {
                 case .loadFailed:
                     LoadFolderAgainButton(model: model)
@@ -208,41 +224,38 @@ struct LibraryMessages: View {
             }
         }
         if let error = model.labelError {
-            LibraryMessage(text: error.userMessage) {
+            LibraryMessage(.problem, error.userMessage) {
                 dismissButton("Dismiss Label Message") { model.labelError = nil }
             }
         }
         if let error = model.keywordError {
-            LibraryMessage(text: error.userMessage) {
+            LibraryMessage(.problem, error.userMessage) {
                 dismissButton("Dismiss Keyword Message") { model.keywordError = nil }
             }
         }
         if let notice = model.keywordNotice {
-            LibraryMessage(text: notice, symbol: "checkmark.circle") {
+            LibraryMessage(notice.kind, notice.text) {
                 // An error about another keyword can stand beside it.
                 dismissButton("Dismiss Keyword Change Message") { model.keywordNotice = nil }
             }
         }
         if let report = model.undoReport, report.isShown {
-            LibraryMessage(
-                text: report.text,
-                symbol: report.isProblem ? "exclamationmark.triangle" : "checkmark.circle"
-            ) {
+            LibraryMessage(report.kind, report.text) {
                 dismissButton("Dismiss Undo Message") { model.undoReport = nil }
             }
         }
         if let error = model.sortError {
-            LibraryMessage(text: error.userMessage) {
+            LibraryMessage(.problem, error.userMessage) {
                 dismissButton("Dismiss Sort Message") { model.sortError = nil }
             }
         }
         if let message = model.mediaActionMessage {
-            LibraryMessage(text: message) {
+            LibraryMessage(.problem, message) {
                 dismissButton("Dismiss Photo Message") { model.dismissMediaActionError() }
             }
         }
         if let text = model.filterFailureText {
-            LibraryMessage(text: text) {
+            LibraryMessage(.problem, text) {
                 Button("Try Again") { model.tryFilterAgain() }
                     .accessibilityLabel("Try Again to Filter the Photos")
                 dismissButton("Dismiss Filter Message") { model.filtering.failed = nil }
@@ -332,10 +345,10 @@ private struct FolderNotices: View {
     var body: some View {
         let folder = contents.folder
         if folder.isMissing {
-            LibraryMessage(text: LibrarySummaryText.missingFolderText)
+            LibraryMessage(.problem, LibrarySummaryText.missingFolderText)
         } else {
             if let failure = folder.failure {
-                LibraryMessage(text: LibrarySummaryText.failureNotice(
+                LibraryMessage(.problem, LibrarySummaryText.failureNotice(
                     failure, showsItems: !contents.allItems.isEmpty, canIndex: canIndex
                 )) {
                     if canIndex {
@@ -343,10 +356,11 @@ private struct FolderNotices: View {
                     }
                 }
             } else if let notice {
-                LibraryMessage(text: notice, symbol: "info.circle")
+                LibraryMessage(notice.kind, notice.text)
             }
             if let waitText {
-                LibraryMessage(text: waitText, symbol: "clock")
+                // A paused job doesn't go on by itself.
+                LibraryMessage(model.isIndexing ? .waiting : .note, waitText)
             }
         }
     }
@@ -374,21 +388,21 @@ private struct FolderNotices: View {
         model.folderList.marks.isToBeFound(contents.folder)
     }
 
-    private var notice: String? {
+    private var notice: (kind: MessageKind, text: String)? {
         let folder = contents.folder
         return switch folder.indexState {
         case .notIndexed where isToBeFound:
-            LibrarySummaryText.indexingText(isBeingRead: false)
+            (.waiting, LibrarySummaryText.indexingText(isBeingRead: false))
         case .notIndexed:
-            LibrarySummaryText.notIndexedText(
+            (.note, LibrarySummaryText.notIndexedText(
                 isRoot: folder.isRoot,
                 showsSubfolders: FolderContentsView.showsOnlySubfolders(contents),
                 canIndex: canIndex
-            )
+            ))
         case .stale:
-            LibrarySummaryText.staleText(wasFinished: folder.lastCheckedAt != nil, canIndex: canIndex)
+            (.note, LibrarySummaryText.staleText(wasFinished: folder.lastCheckedAt != nil, canIndex: canIndex))
         case .indexing:
-            LibrarySummaryText.indexingText(isBeingRead: model.isReadingOpenFolder)
+            (.waiting, LibrarySummaryText.indexingText(isBeingRead: model.isReadingOpenFolder))
         case .indexed:
             nil
         }
@@ -408,38 +422,44 @@ private struct FolderNotices: View {
     }
 }
 
-/// One message, with optional buttons that deal with it.
-private struct LibraryMessage<Actions: View>: View {
+/// One message, with optional buttons that deal with it. The settings show a damaged catalog
+/// with it too.
+struct LibraryMessage<Actions: View>: View {
+    let kind: MessageKind
     let text: String
-    let symbol: String
     let actions: Actions
 
     /// `@ViewBuilder` lets the caller list views in a closure, or none.
     init(
-        text: String,
-        symbol: String = "exclamationmark.triangle",
+        _ kind: MessageKind,
+        _ text: String,
         @ViewBuilder actions: () -> Actions = { EmptyView() }
     ) {
+        self.kind = kind
         self.text = text
-        self.symbol = symbol
         self.actions = actions()
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol)
+            Image(systemName: kind.symbol)
+                // Otherwise the octagon looks like the circle of a note.
+                .imageScale(kind == .danger ? .large : .medium)
+                .fontWeight(kind == .danger ? .semibold : nil)
                 .accessibilityHidden(true)
                 // The texts start at the same place, whatever the symbol.
                 .frame(width: 18)
             MessageLayout {
                 Text(text)
                     .monospacedDigit()
+                    .accessibilityLabel(kind.spoken(text))
                 HStack(spacing: 8) { actions }
             }
             .controlSize(.small)
         }
         .font(.callout)
         .accessibilityElement(children: .contain)
+        .containerValue(\.messageKind, kind)
     }
 }
 
@@ -525,6 +545,14 @@ private struct MessageLayout: Layout {
     let model = PreviewFixtures.makeModel()
     model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
     model.backupFolderError = .notOnNAS
+    return LibraryMessages(model: model, snapshot: PreviewFixtures.snapshot())
+        .frame(width: 720)
+}
+
+#Preview("Damaged catalog") {
+    let model = PreviewFixtures.makeErrorModel()
+    model.catalogBackupStatus = CatalogBackupStatus(
+        folder: PreviewFixtures.backupFolder, lastBackup: .now, isCatalogDamaged: true)
     return LibraryMessages(model: model, snapshot: PreviewFixtures.snapshot())
         .frame(width: 720)
 }

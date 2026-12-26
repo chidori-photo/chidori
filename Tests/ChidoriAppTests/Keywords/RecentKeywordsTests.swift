@@ -110,7 +110,7 @@ private func recent(_ model: AppModel) -> [String] { model.recentKeywords.map(\.
         await model.newestChange?.value
     }
     await add()
-    #expect(model.keywordNotice == "Added “Rome” to 2 photos and videos.")
+    #expect(model.keywordNotice?.text == "Added “Rome” to 2 photos and videos.")
     // Otherwise the photos would move while I click on one.
     try model.select(["harbor.jpg"])
     #expect(model.keywordNotice != nil)

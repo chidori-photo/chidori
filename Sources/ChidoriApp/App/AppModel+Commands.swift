@@ -184,13 +184,16 @@ extension AppModel {
     /// Back Up Now in the Library menu. Like the button in the settings, it lets VoiceOver
     /// say the result.
     func backUpCatalogFromMenu() async {
-        let noticeBefore = catalogBackupNotice
+        let (wasDamaged, before) = (isCatalogDamaged, catalogBackupProblems)
         guard let result = await backUpCatalogNow() else {
             return
         }
         // The window says a new message above the photos itself (`AppShellView`), and that
         // has the reason for a failure too, though not always in the same words.
-        let isSaidByTheWindow = catalogBackupNotice != nil && catalogBackupNotice != noticeBefore
+        // It leaves out what it said before.
+        let problems = catalogBackupProblems
+        let isSaidByTheWindow = isCatalogDamaged
+            ? !wasDamaged : !problems.isEmpty && !problems.contains(where: before.contains)
         if result == CatalogBackupText.backedUp || !isSaidByTheWindow {
             say(result)
         }

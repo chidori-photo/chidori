@@ -55,16 +55,27 @@ extension AppModel {
     /// Without a library there is nothing to back up. A refused folder is shown
     /// beside this, never instead of it (`backupFolderError`).
     var catalogBackupNotice: String? {
-        guard hasLibrary else {
+        guard hasLibrary, let status = catalogBackupStatus else {
             return nil
         }
-        return catalogBackupStatus.flatMap { status in
-            guard let notice = CatalogBackupText.notice(status) else {
-                return nil
-            }
-            return [notice, status.isCatalogDamaged ? backupsNotShown : nil]
-                .compactMap(\.self).joined(separator: " ")
+        return status.isCatalogDamaged ? damageNotice(status) : CatalogBackupText.notice(status)
+    }
+
+    /// The message about a damaged catalog, in the window and in the settings. It also says
+    /// why the backups can't be shown.
+    func damageNotice(_ status: CatalogBackupStatus) -> String {
+        [CatalogBackupText.damaged(status), backupsNotShown].compactMap(\.self).joined(separator: " ")
+    }
+
+    /// Whether the window says that the catalog is damaged.
+    var isCatalogDamaged: Bool { hasLibrary && catalogBackupStatus?.isCatalogDamaged == true }
+
+    /// What the window says about backups while the catalog is fine, one text for each place.
+    var catalogBackupProblems: [String] {
+        guard hasLibrary, let status = catalogBackupStatus, !status.isCatalogDamaged else {
+            return []
         }
+        return CatalogBackupText.problems(status)
     }
 
     var hasLibrary: Bool {
@@ -172,7 +183,9 @@ extension AppModel {
         // Without a failure, the folder was changed meanwhile, or another backup
         // is still running.
         return catalogBackupStatus.flatMap { status in
-            CatalogBackupText.failures(status)
+            CatalogBackupText.failures(status).map {
+                (status.isCatalogDamaged ? MessageKind.danger : .problem).spoken($0)
+            }
         }
     }
 

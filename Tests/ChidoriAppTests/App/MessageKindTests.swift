@@ -22,6 +22,7 @@ import ChidoriServices
     #expect(MessageKind.problem.spoken("3 names exist in two spellings") == "Problem: 3 names exist in two spellings")
     #expect(MessageKind.problem.spoken("Nothing was undone, because the change before failed.")
         == "Problem: Nothing was undone, because the change before failed.")
+    #expect(MessageKind.problem.spoken("“Don't.jpg”: The volume has no answer.") == "Problem: “Don't.jpg”: The volume has no answer.")
     // It sounds like a problem.
     #expect(MessageKind.note.spoken("This folder isn't indexed yet.") == "Note: This folder isn't indexed yet.")
     #expect(MessageKind.done.spoken("Indexing is done: 1 folder.") == "Indexing is done: 1 folder.")
@@ -61,6 +62,21 @@ private let damaged = CatalogBackupStatus(folder: nil, isCatalogDamaged: true)
     #expect(texts.first == AppModel.LabelActionError.failed.userMessage)
     #expect(texts.dropFirst().first == LibrarySummaryText.waitForJobText(isIndexing: true, hasFailed: false))
     #expect(texts.last?.hasPrefix("Note: Not indexed yet.") == true)
+}
+
+/// It goes on by itself too, but has a spinner in place of the symbol.
+@MainActor
+@Test func anOrderThatTakesAWhileComesAfterProblems() async throws {
+    let model = PreviewFixtures.makeModel()
+    model.finishedIndexing = IndexingReport(jobID: 1, processedFolderCount: 1, indexedMediaCount: 0, photoAndVideoCount: 0)
+    model.labelError = .failed
+    model.orderProgress = .shuffling
+    let window = OffscreenWindow(LibraryMessages(model: model, snapshot: try #require(model.currentSnapshot)))
+    defer { window.close() }
+    // It shows itself only after a moment.
+    await waitUntil { window.spokenNames(.button).contains(OrderProgress.shuffling.cancel) }
+    #expect(window.spokenNames(.button)
+        == ["Dismiss Label Message", OrderProgress.shuffling.cancel, "Dismiss Indexing Message"])
 }
 
 @MainActor

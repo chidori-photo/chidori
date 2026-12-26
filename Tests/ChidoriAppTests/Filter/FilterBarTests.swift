@@ -430,7 +430,7 @@ extension WindowTests {
             return ""
         }
         #expect(texts.contains(FilterText.nothingFound))
-        #expect(texts.filter { $0 == FilterText.mayLackPhotos }.count == 1)
+        #expect(texts.filter { $0 == "Note: \(FilterText.mayLackPhotos)" }.count == 1)
     }
 
     /// The photos of the filter stay until all others are there.

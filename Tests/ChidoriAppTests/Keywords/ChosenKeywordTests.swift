@@ -115,7 +115,7 @@ private extension AppModel {
     model.toggleChosenKeyword()
     await model.takeBack(.undo).value
     #expect(model.keywordError == .failed)
-    #expect(model.undoReport?.isProblem == true)
+    #expect(model.undoReport?.kind == .problem)
     probe.setFails(false)
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats"]])
 }
@@ -126,9 +126,9 @@ private extension AppModel {
     model.showsRightPanel = false
     try model.select(["harbor.jpg", "sunset.jpg"])
     await model.toggle()
-    #expect(model.keywordNotice == "Added “Rome” to 2 photos and videos.")
+    #expect(model.keywordNotice == KeywordNotice(kind: .done, text: "Added “Rome” to 2 photos and videos."))
     await model.toggle()
-    #expect(model.keywordNotice == "Removed “Rome” from 2 photos and videos.")
+    #expect(model.keywordNotice?.text == "Removed “Rome” from 2 photos and videos.")
 }
 
 /// The field is needed for something else, but nothing I did there is lost or mixed up.
@@ -236,7 +236,7 @@ private extension AppModel {
     await model.toggle()
     #expect(model.keywordError == .noChosenKeyword)
     #expect(model.spokenText?.text
-        == "No keyword is chosen for Shift-K. Choose one with Option-Shift-Command-K.")
+        == "Problem: No keyword is chosen for Shift-K. Choose one with Option-Shift-Command-K.")
     await model.choose("Family")
     #expect(model.keywordError == nil)
 }

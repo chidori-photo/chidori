@@ -339,7 +339,7 @@ public final class AppModel {
     /// were left out, which the panel doesn't say. It stays
     /// until the next change. Selecting a photo doesn't end it, because the photos would
     /// move while the user clicks on one.
-    var keywordNotice: String?
+    var keywordNotice: KeywordNotice?
     /// The keyword that ⇧K adds or removes. A new one is created when it is added first.
     var chosenKeywordSetting: ChosenKeyword? {
         didSet {
