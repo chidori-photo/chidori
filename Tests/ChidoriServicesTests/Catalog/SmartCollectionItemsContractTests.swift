@@ -95,6 +95,21 @@ private func captured(_ from: Int64?, _ before: Int64?) throws -> CollectionRule
     .captured(try #require(CaptureDateRange(from: from, before: before)))
 }
 
+/// "A smart collection after a keyword was moved" in features/labeling/edit-keywords.feature.
+@Test(arguments: CatalogKind.allCases)
+func aSmartCollectionFollowsAKeywordThatWasMoved(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let (italy, family) = (try library.create(library.keyword("Italy")), try library.create(library.keyword("Family")))
+    let rome = try library.create(library.keyword("Rome"))
+    let familyAlone = try library.create(library.keyword("Family", nested: false))
+    _ = try library.catalog.moveKeyword(
+        #require(library.keywords["Rome"]), into: #require(library.keywords["Family"]))
+    #expect(try await library.items(italy) == "b")
+    #expect(try await library.items(family) == "acf")
+    #expect(try await library.items(rome) == "acf")
+    #expect(try await library.items(familyAlone) == "c")
+}
+
 @Test(arguments: CatalogKind.allCases)
 func everyRuleFindsItsItemsAndNotFindsAllOthers(kind: CatalogKind) async throws {
     let library = try Library(kind)

@@ -49,6 +49,15 @@ public struct PhotoKeywords: Sendable {
         try writer.renameKeyword(keywordID, to: KeywordName(typed))
     }
 
+    /// Puts a keyword with everything nested in it into another one, or at the top for nil. The
+    /// same photos have it afterwards.
+    ///
+    /// Throws `CatalogError.keywordNameTaken` if another keyword there has its name, and
+    /// `invalidKeywordTree` if that place is the keyword itself or inside it.
+    public func move(_ keywordID: Int64, into parentID: Int64?) throws -> KeywordChange {
+        try writer.moveKeyword(keywordID, into: parentID)
+    }
+
     /// What `delete` would delete, and what a move takes along, for asking the user first.
     public func deletionSize(of keywordID: Int64) throws -> KeywordDeletionSize {
         try catalog.keywordDeletionSize(of: keywordID)

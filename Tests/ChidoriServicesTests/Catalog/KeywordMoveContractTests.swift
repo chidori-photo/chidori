@@ -244,6 +244,78 @@ func aPhotoReplacedSinceTheMoveIsLeftOut(kind: CatalogKind) async throws {
     #expect(try Array(test.state().prefix(3)) == ["none, Japan", "none, Japan", "none"])
 }
 
+// MARK: - Moving a keyword by itself
+
+@Test(arguments: CatalogKind.allCases)
+func aKeywordMovesWithoutGoingToAPhoto(kind: CatalogKind) async throws {
+    let test = try UndoTest(kind)
+    try await test.add("Japan > Kyoto, Travel", to: 1)
+    try await test.add("Japan", to: 2)
+    try test.catalog.markMediaItemsMissing(ids: [2])
+    let (japan, kyoto, travel) = (try test.id("Japan"), try test.id("Japan > Kyoto"), try test.id("Travel"))
+    _ = test.newlyAnnotated.take()
+    var states = [try test.state()]
+
+    let change = try await test.changes.moveKeyword(japan, into: travel)
+    #expect(change == KeywordChange(.added, moves: [.init(keywordID: japan, before: nil, after: travel)]))
+    #expect(try Array(test.state().prefix(4)) == ["none, Travel, Travel > Japan > Kyoto", "none, Travel > Japan", "none", "none"])
+    #expect(try test.id("Travel > Japan") == japan && test.id("Travel > Japan > Kyoto") == kyoto)
+    #expect(await test.changes.state.undo == .moveKeywords(count: 1))
+    #expect(test.newlyAnnotated.take().isEmpty, "no photo got anything")
+    states.append(try test.state())
+
+    #expect(try await test.changes.moveKeyword(kyoto, into: nil).moves
+        == [.init(keywordID: kyoto, before: japan, after: nil)])
+    #expect(try test.state()[0] == "none, Kyoto, Travel")
+    states.append(try test.state())
+
+    for _ in 1...2 {
+        for state in states.dropLast().reversed() {
+            #expect(try await test.changes.undo()?.undone.notMoved.isEmpty == true)
+            #expect(try test.state() == state)
+        }
+        for state in states.dropFirst() {
+            #expect(try await test.changes.redo()?.action == .moveKeywords(count: 1))
+            #expect(try test.state() == state)
+        }
+    }
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aKeywordIsRefusedWhereItCannotGoByItself(kind: CatalogKind) async throws {
+    let test = try UndoTest(kind)
+    try await test.add("Japan > Kyoto > Temple, Travel > japan", to: 1)
+    // A typed name alone would mean the one in Kyoto.
+    try test.createForGood(path("temple"))
+    let (before, undo) = (try test.state(), await test.changes.state)
+    let (japan, kyoto) = (try test.id("Japan"), try test.id("Japan > Kyoto"))
+    let (temple, travel) = (try test.id("Japan > Kyoto > Temple"), try test.id("Travel"))
+    for (id, parentID, error) in [
+        (japan, japan, .invalidKeywordTree), (japan, kyoto, .invalidKeywordTree), (japan, temple, .invalidKeywordTree),
+        (japan, travel, .keywordNameTaken(by: try test.id("Travel > japan"))),
+        (temple, nil, .keywordNameTaken(by: try test.id("temple"))),
+        (99, travel, .keywordNotFound(99)), (99, nil, .keywordNotFound(99)), (japan, 99, .keywordNotFound(99)),
+    ] as [(Int64, Int64?, CatalogError)] {
+        await #expect(throws: error, "\(id) into \(String(describing: parentID))") {
+            try await test.changes.moveKeyword(id, into: parentID)
+        }
+        #expect(try test.state() == before)
+    }
+    #expect(await test.changes.state == undo)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aMoveToWhereTheKeywordIsLeavesNoStep(kind: CatalogKind) async throws {
+    let test = try UndoTest(kind)
+    try await test.add("Travel > Japan", to: 1)
+    let (before, travel) = (try test.state(), try test.id("Travel"))
+    for (id, parentID) in [(try test.id("Travel > Japan"), travel), (travel, nil)] as [(Int64, Int64?)] {
+        #expect(try await test.changes.moveKeyword(id, into: parentID).isEmpty)
+        #expect(await test.changes.state == .init(undo: .addKeywords(count: 1), isAfterEmptyChange: true))
+    }
+    #expect(try test.state() == before)
+}
+
 // MARK: - Random changes
 
 /// What the user wants the catalog to have. It works out by itself what each change does,
@@ -285,7 +357,7 @@ private struct WantedKeywords: Equatable {
         return parentID ?? 0
     }
 
-    mutating func move(_ id: Int64, into parentID: Int64) throws {
+    mutating func move(_ id: Int64, into parentID: Int64?) throws {
         guard let keyword = keywords[id], keyword.parentID != parentID else { return }
         guard child(keyword.name, of: parentID) == nil, !isInside(parentID, id) else { throw Refused() }
         keywords[id] = Keyword(id: id, parentID: parentID, name: keyword.name)
@@ -350,13 +422,14 @@ private struct RandomMoves {
     }
 
     mutating func step() async throws {
-        switch roll(12) {
+        switch roll(14) {
         case 0...2: try await add(moving: 0)
         case 3...5: try await add(moving: 1 + roll(2))
         case 6: try await remove()
         case 7: try await rename()
         case 8: try await delete()
         case 9 where isDisturbed: try disturb()
+        case 10, 11: try await moveByItself()
         default:
             for _ in 0...roll(4) { try await takeBack(isRedo: false) }
             for _ in 0..<roll(4) { try await takeBack(isRedo: true) }
@@ -413,6 +486,24 @@ private struct RandomMoves {
         moved += change.moves.count
         lastPlace = left.last ?? lastPlace
         try finish(after, "adding \(choice), moving \(moves)")
+    }
+
+    private mutating func moveByItself() async throws {
+        guard let id = anyKeyword() else { return }
+        let parentID = roll(4) == 0 ? nil : anyKeyword()
+        var after = wanted
+        do {
+            try after.move(id, into: parentID)
+        } catch {
+            refused += 1
+            await #expect(throws: CatalogError.self) { try await test.changes.moveKeyword(id, into: parentID) }
+            try compare("a refused move by itself")
+            return
+        }
+        let change = try await test.changes.moveKeyword(id, into: parentID)
+        moved += change.moves.count
+        if !change.moves.isEmpty { lastPlace = wanted.keywords[id] }
+        try finish(after, "moving \(id) into \(String(describing: parentID))")
     }
 
     private mutating func remove() async throws {

@@ -12,7 +12,7 @@ public struct UndoHistory: Sendable {
         case rate(Rating)
         /// Several keywords can be typed at once.
         case addKeywords(count: Int)
-        /// Moving some, and giving them or others to photos.
+        /// Moving one, or moving some and giving them or others to photos.
         case moveKeywords(count: Int)
         case removeKeyword
         case renameKeyword

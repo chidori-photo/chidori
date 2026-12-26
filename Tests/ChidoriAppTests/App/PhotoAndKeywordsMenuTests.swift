@@ -41,7 +41,7 @@ extension WindowTests {
         let model = try await makeModel()
         let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
         let first = ["Add Keywords…", "Add or Remove the Chosen Keyword", "Choose Keyword for Shift-K…"]
-        let second = ["-", "Go to Keyword List", "Rename Keyword…", "Delete Keyword…"]
+        let second = ["-", "Go to Keyword List", "Rename Keyword…", "Move Keyword…", "Delete Keyword…"]
         #expect(menuTitles(menu) == first + second)
 
         let rome = try model.keywordID("Italy > Rome")
@@ -55,19 +55,19 @@ extension WindowTests {
     }
 
     /// The same menu all the time, as in the menu bar.
-    @Test func renameAndDeleteAreGrayUntilAKeywordIsHighlighted() async throws {
+    @Test func whatIsAboutAKeywordIsGrayUntilAKeywordIsHighlighted() async throws {
         let model = try await makeModel()
         let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
         func shown() throws -> [NSMenuItem] {
             menu.update()
             let start = try #require(menu.items.firstIndex { $0.title == "Go to Keyword List" })
-            return Array(menu.items[start...].prefix(3))
+            return Array(menu.items[start...].prefix(4))
         }
         func expectGray() throws {
             let items = try shown()
-            #expect(items.map(\.title) == ["Go to Keyword List", "Rename Keyword…", "Delete Keyword…"])
-            #expect(items.map(\.isEnabled) == [true, false, false])
-            #expect(items.map(\.keyEquivalent) == ["k", "", ""])
+            #expect(items.map(\.title) == ["Go to Keyword List", "Rename Keyword…", "Move Keyword…", "Delete Keyword…"])
+            #expect(items.map(\.isEnabled) == [true, false, false, false])
+            #expect(items.map(\.keyEquivalent) == ["k", "", "", ""])
         }
         try expectGray()
         for name in ["Family", "Italy"] {
@@ -75,11 +75,11 @@ extension WindowTests {
             // SwiftUI looks for changes only after this function has paused.
             await waitUntil { menuTitles(menu).contains { $0.contains("“\(name)”") } }
             let items = try shown()
-            #expect(items.map(\.title) == ["Go to Keyword List", "Rename “\(name)”…", "Delete “\(name)”…"])
-            #expect(items.map(\.isEnabled) == [true, true, true])
-            #expect(items.map(\.keyEquivalent) == ["k", "", "\u{8}"])
+            #expect(items.map(\.title) == ["Go to Keyword List", "Rename “\(name)”…", "Move “\(name)”…", "Delete “\(name)”…"])
+            #expect(items.map(\.isEnabled) == [true, true, true, true])
+            #expect(items.map(\.keyEquivalent) == ["k", "", "", "\u{8}"])
             #expect(items[0].keyEquivalentModifierMask == [.shift, .command])
-            #expect(items[2].keyEquivalentModifierMask == .command)
+            #expect(items.last?.keyEquivalentModifierMask == .command)
         }
         model.keywordList.highlighted = nil
         await waitUntil { !menuTitles(menu).contains { $0.contains("“Italy”") } }
@@ -149,7 +149,7 @@ extension WindowTests {
     }
 
     /// While a menu is open, its keys don't belong to the window.
-    @Test(arguments: ["Rename “Family”…", "Delete “Family”…"])
+    @Test(arguments: ["Rename “Family”…", "Move “Family”…", "Delete “Family”…"])
     func returnInTheOpenMenuChoosesAnItem(title: String) async throws {
         let model = try await makeModel()
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
@@ -167,7 +167,9 @@ extension WindowTests {
         await model.newestChange?.value
         let family = try model.keywordID("Family")
         #expect(model.keywordList.renamedID == (title.hasPrefix("Rename") ? family : nil))
+        #expect(model.keywordList.moving?.keywordID == (title.hasPrefix("Move") ? family : nil))
         #expect(model.keywordList.deletion?.keywordID == (title.hasPrefix("Delete") ? family : nil))
+        model.keywordList.moving = nil
         model.keywordList.deletion = nil
         await waitUntil { app.window.attachedSheet == nil }
     }

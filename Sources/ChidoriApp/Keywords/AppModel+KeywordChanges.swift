@@ -33,6 +33,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case noChosenKeyword
     /// The one for ⇧K would be new, but another keyword has this name by now.
     case chosenExistsElsewhere(String)
+    /// A keyword stays where it is.
+    case notMoved(String, reason: String)
     case failed
     /// These texts weren't added and these keywords not removed, the last one for this
     /// reason. A text is named even if it is in the field again, because the next letter
@@ -71,6 +73,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
             "No keyword is chosen for Shift-K. Choose one with Option-Shift-Command-K."
         case .chosenExistsElsewhere(let name):
             "A keyword called “\(name)” exists somewhere else by now. Choose again what Shift-K adds."
+        case .notMoved(let name, let reason):
+            "“\(name)” wasn't moved. \(reason)"
         case .failed:
             "The catalog couldn't be read or changed. Try again."
         case .notChanged(let added, let removed, let reason):
@@ -547,7 +551,7 @@ extension AppModel {
                 failToMake(change, .selectionChanged)
                 return
             }
-            if keywordList.deletion != nil {
+            if keywordList.deletion != nil || keywordList.moving != nil {
                 failToMake(change, .questionWasOpen(names))
             } else if let open = keywordsToConfirm {
                 // Pressing Return twice asks the same twice.

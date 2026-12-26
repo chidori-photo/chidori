@@ -12,6 +12,8 @@ final class KeywordFieldFocus {
     private var whenInWindow: (() -> Void)?
 
     var hasKeyboard: Bool { field?.currentEditor() != nil }
+    /// Whether the field takes the keyboard as soon as it is in the window.
+    var isWaiting: Bool { whenInWindow != nil }
 
     /// Whether nothing else has taken the keyboard from the field. If its row goes away, the
     /// list gets it, where no key does anything.
