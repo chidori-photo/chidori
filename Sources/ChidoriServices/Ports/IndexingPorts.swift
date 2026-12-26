@@ -85,18 +85,22 @@ public struct IndexingReport: Equatable, Sendable {
     public let photoAndVideoCount: Int
     /// Whether an earlier run did part of the job. The numbers leave that out.
     public let isResumed: Bool
+    /// What the job was about. Nil if the catalog couldn't be read again after the job.
+    public let indexed: IndexedFolders?
 
     public init(
         jobID: Int64,
         processedFolderCount: Int,
         indexedMediaCount: Int,
-        photoAndVideoCount: Int,
-        isResumed: Bool = false
+        photoAndVideoCount: Int = 0,
+        isResumed: Bool = false,
+        indexed: IndexedFolders? = nil
     ) {
         self.jobID = jobID
         self.processedFolderCount = processedFolderCount
         self.indexedMediaCount = indexedMediaCount
         self.photoAndVideoCount = photoAndVideoCount
         self.isResumed = isResumed
+        self.indexed = indexed
     }
 }

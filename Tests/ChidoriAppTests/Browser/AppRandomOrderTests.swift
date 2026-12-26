@@ -713,7 +713,7 @@ extension WindowTests {
         let model = browser.model
         let before = browser.shown
         model.finishedIndexing = IndexingReport(
-            jobID: 1, processedFolderCount: 1, indexedMediaCount: 1, photoAndVideoCount: 1)
+            jobID: 1, processedFolderCount: 1, indexedMediaCount: 1)
         let reshuffle = try await browser.startHeld { await $0.reshuffleCurrentFolder() }
         await waitUntil { model.orderProgress == .shuffling }
         let window = OffscreenWindow(AppShellView(model: model))

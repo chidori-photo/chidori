@@ -12,6 +12,13 @@ enum LibraryStatusControl: Hashable {
     case start(LibraryIndexAction)
 }
 
+/// Who started the check for changes that is going on.
+enum FolderCheck {
+    case user
+    /// chidori itself, because it was due.
+    case automatic
+}
+
 /// What the window says about the index, and which index actions it offers.
 struct LibraryStatus: Equatable {
     let text: String
@@ -41,8 +48,10 @@ struct LibraryStatus: Equatable {
         isRescanning: Bool,
         progress: IndexProgress? = nil,
         selection: LibraryIndexAction? = nil,
-        canStopRescan: Bool = false
+        check: FolderCheck? = nil
     ) {
+        let canStopRescan = check != nil
+        let isRescanning = isRescanning || canStopRescan
         let job = coverage.activeJob
         // Only one job can be active. An automatic one makes room for the user's.
         canStartIndexing = !isIndexing && volume != .unavailable && !coverage.hasUserJob

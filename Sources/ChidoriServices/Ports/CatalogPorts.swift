@@ -30,6 +30,8 @@ public protocol CatalogStore: Sendable {
     func nameConflicts() throws -> [NameConflict]
     /// Returns media items in a folder ordered by stable catalog ID.
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
+    /// Returns how many photos and videos that aren't missing are directly in these folders.
+    func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int
     /// Returns item IDs in a folder ordered by canonical path then ID.
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64]
     /// Returns item IDs in a folder ordered by the requested sort order.
@@ -133,6 +135,11 @@ public extension CatalogStore {
             hasMissingFolders: hasMissingFolders(),
             chosenFolderCounts: chosenFolderIndexStateCounts()
         )
+    }
+
+    /// Default for lightweight fakes and test stores. The real catalog has an index for it.
+    func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int {
+        0
     }
 
     /// Default for lightweight fakes and test stores; the real catalog stores

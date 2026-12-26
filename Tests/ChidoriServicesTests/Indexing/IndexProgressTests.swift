@@ -42,9 +42,8 @@ struct IndexProgressTests {
         stall.open()
         let report = try #require(try await run.value)
         #expect(report.processedFolderCount == 2)
-        #expect(report.photoAndVideoCount == 4)
+        #expect(report.indexed?.photoAndVideoCount == 4)
         #expect(report.indexedMediaCount == 5)
-        #expect(!report.isResumed)
         #expect(indexer.progress == nil)
     }
 
@@ -83,7 +82,30 @@ struct IndexProgressTests {
         #expect(indexer.progress == nil)
 
         stall.letNewReadsPass()
-        #expect(try await indexer.runNextJob()?.isResumed == true)
+        #expect(try await indexer.runNextJob()?.indexed?.photoAndVideoCount == 1)
+    }
+
+    @Test func theReportOfAResumedJobIsAboutAllOfIt() async throws {
+        fileSystem.set(absolute("Library"), [directory("Travel"), directory("Work")])
+        fileSystem.set(absolute("Library/Travel"), [directory("Rome"), file("a.jpg"), file("notes.txt")])
+        fileSystem.set(absolute("Library/Travel/Rome"), [file("b.jpg"), file("c.jpg")])
+        let stall = StalledReads(blocks: { $0.hasSuffix("b.jpg") })
+        defer { stall.open() }
+        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall)
+        let travel = try catalog.database.upsertFolder(
+            volumeID: catalog.root.volumeID, parentID: catalog.root.id,
+            path: try RelativePath("Library/Travel"), otherName: nil, indexState: .notIndexed)
+        _ = try queueFolders(catalog, [travel.id])
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        run.cancel()
+        await #expect(throws: CancellationError.self) { try await run.value }
+        stall.letNewReadsPass()
+
+        let report = try #require(try await indexer.runNextJob())
+        #expect(report.processedFolderCount == 1)
+        #expect(report.indexed == IndexedFolders(
+            names: ["Travel"], hasSubfolders: true, leavesOthers: true, folderCount: 2, photoAndVideoCount: 3))
     }
 
     /// Storing a read file happens a moment after its read ended.

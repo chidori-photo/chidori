@@ -24,9 +24,32 @@ Feature: Start and control indexing
   Scenario: I can tell when indexing is done
     Given indexing runs
     When it finishes
-    Then a message says so, with the number of folders, photos and videos
-    And VoiceOver reads it
+    Then a message says so
+    And VoiceOver says the same
     And it stays until I dismiss it or index something else
+
+  @domain @services @ui
+  Scenario: The message says what is indexed and what is left
+    Given I indexed the folder "Travel" of a large library, and paused in between
+    When indexing is done
+    Then I read that “Travel” and its subfolders are indexed
+    And how many folders, photos and videos are in them, not how many since I resumed
+    And that other folders aren't indexed yet, with a button to choose folders
+
+  @domain @ui
+  Scenario Outline: What the message names
+    Given I indexed <folders>
+    When indexing is done
+    Then the message says that <text>
+
+    Examples:
+      | folders                                               | text                                                               |
+      | one folder without subfolders                         | “Travel” is indexed                                                |
+      | two folders with subfolders                           | “Family”, “Travel” and their subfolders are indexed                |
+      | three folders with subfolders                         | 3 folders and their subfolders are indexed                         |
+      | the last folders that weren't indexed                 | my whole library is indexed                                        |
+      | a folder with a subfolder that couldn't be read       | “Travel” and its subfolders are indexed as far as they could be read |
+      | a folder that couldn't be read                        | indexing is done, but “Travel” couldn't be read                    |
 
   @ui
   Scenario: Pausing isn't shown as done
@@ -61,7 +84,10 @@ Feature: Start and control indexing
     When something in them isn't indexed yet or may have changed
     Then the toolbar suggests to index them
     And choosing folders in a file dialog is in its menu
-    When everything in them is indexed
+    When everything in them is indexed, but other folders aren't
+    Then the toolbar suggests to choose folders
+    And checking for changes is in its menu
+    When the whole library is indexed, except folders that couldn't be read
     Then the toolbar suggests to check for changes
 
   @ui
@@ -75,7 +101,8 @@ Feature: Start and control indexing
       | something I selected is left to index      | Index Folder       | blue  |
       | nothing is indexed yet                     | Choose Folders…    | blue  |
       | indexing is paused                         | Resume Indexing    | blue  |
-      | everything I chose is indexed              | Check for Changes  | plain |
+      | what I chose is indexed, but not the rest  | Choose Folders…    | blue  |
+      | the whole library is indexed               | Check for Changes  | plain |
       | indexing runs                              | Pause Indexing     | plain |
       | the volume isn't mounted                   | Check Volume Again | plain |
 

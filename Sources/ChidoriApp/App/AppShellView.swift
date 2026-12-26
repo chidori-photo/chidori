@@ -221,6 +221,7 @@ enum LibrarySummaryText {
         volume: VolumeAvailability,
         isIndexing: Bool,
         isRescanning: Bool,
+        isCheckingFolders: Bool,
         progress: IndexProgress?,
         mark: FolderMark?,
         includesSubfolders: Bool
@@ -245,7 +246,7 @@ enum LibrarySummaryText {
         case .queued: return "Indexing queued"
         case .completed, nil: break
         }
-        if isRescanning {
+        if isRescanning || isCheckingFolders {
             return "Checking for changes"
         }
         return [mark?.text, includesSubfolders ? "With subfolders" : nil]

@@ -392,7 +392,7 @@ func iCanStopACheckThatWaitsToGoOn() async throws {
     let status = try #require(model.libraryStatus)
     #expect(status.text.hasSuffix(", checking for changes"))
     #expect(status.controls.contains(.stopRescan))
-    #expect(model.librarySubtitle == "Checking for changes")
+    #expect(model.librarySubtitle == "Checking indexed folders for changes")
     #expect(!model.canPerform(.start(.checkForChanges)))
     #expect(await !model.rescanIndexedFolders())
 
@@ -403,6 +403,30 @@ func iCanStopACheckThatWaitsToGoOn() async throws {
     #expect(model.canPerform(.start(.checkForChanges)))
     #expect(hasher.calledPaths.count == 1)
     #expect(try library.savedTime == nil)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)), arguments: [true, false])
+func theToolbarOffersToStopOnlyMyOwnCheck(isAutomatic: Bool) async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1])
+    let library = try await makeThreeFolders(hasher)
+    defer {
+        hasher.openAll()
+        library.remove()
+    }
+    let model = library.model
+    #expect(model.libraryStatus?.controls == [.start(.chooseFolders)])
+    // One of the other kind before it doesn't count.
+    model.isCheckAutomatic = !isAutomatic
+    let check = Task { await model.checkFolders(with: ScheduledRescan(), isAutomatic: isAutomatic) }
+    await waitUntil { hasher.isBlocked(on: 1) }
+    #expect(model.libraryStatus?.controls
+        == (isAutomatic ? [.start(.chooseFolders), .stopRescan] : [.stopRescan]))
+    #expect(model.canPerform(.start(.chooseFolders)))
+    #expect(model.canPerform(.stopRescan))
+    model.perform(.stopRescan)
+    #expect(await check.value)
+    #expect(model.libraryStatus?.controls == [.start(.chooseFolders)])
 }
 
 @MainActor

@@ -259,7 +259,8 @@ extension WindowTests {
         let cases: [(AppModel, button: String, isTinted: Bool)] = [
             (PreviewFixtures.makeNotIndexedModel(), "Choose Folders…", true),
             (PreviewFixtures.makeNotIndexedModel(job: .interrupted), "Resume Indexing", true),
-            (PreviewFixtures.makeModel(), "Check for Changes", false),
+            (PreviewFixtures.makeModel(), "Choose Folders…", true),
+            (PreviewFixtures.makeModel(includePartialFolders: false), "Check for Changes", false),
             (PreviewFixtures.makeIndexingModel(), "Pause Indexing", false),
             (PreviewFixtures.makeNotIndexedModel(volume: .unavailable), "Check Volume Again", false),
         ]

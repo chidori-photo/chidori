@@ -35,7 +35,8 @@ private func openLibrary(in directory: URL, decoder: any ImageDecoder) async thr
 
     await model.indexEverything()
     #expect(model.finishedIndexing?.processedFolderCount == 1)
-    #expect(model.finishedIndexing?.photoAndVideoCount == 1)
+    #expect(model.finishedIndexing?.indexed == IndexedFolders(
+        names: ["Library"], isWholeLibrary: true, folderCount: 1, photoAndVideoCount: 1))
     #expect(model.indexProgress == nil)
     await model.refreshLibrary()
     #expect(model.finishedIndexing != nil)
@@ -59,7 +60,7 @@ private func openLibrary(in directory: URL, decoder: any ImageDecoder) async thr
 
     decoder.release()
     await model.resumeIndexing()
-    #expect(model.finishedIndexing?.isResumed == true)
+    #expect(model.finishedIndexing?.indexed?.isWholeLibrary == true)
     // Both messages close with Escape, so an error replaces this one.
     model.indexingError = .failed
     #expect(model.finishedIndexing == nil)
