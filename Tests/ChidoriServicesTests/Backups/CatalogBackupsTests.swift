@@ -421,7 +421,7 @@ struct CatalogBackupsTests {
 
         #expect(await backups.status().isCatalogDamaged)
         #expect(await backups.status().failure == .catalogDamaged)
-        #expect(lab.settings.loadCatalogWasDamaged())
+        #expect(lab.settings.loadDamagedCatalog() != nil)
         #expect(try lab.fileNames() == earlier)
     }
 

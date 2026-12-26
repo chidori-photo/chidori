@@ -196,11 +196,14 @@ public final class AppModel {
     @ObservationIgnored var backupsWithoutCatalog: CatalogBackups?
     /// Whether there was somewhere to back up when the catalog opened. The Library menu
     /// needs that before `catalogBackupStatus` is known, a minute later. Setting that one
-    /// earlier would also show its message while the first photos appear.
+    /// earlier would also show its message while the first photos appear. Only a damaged
+    /// catalog is worth that.
     var hadBackupPlaceAtLaunch = false
     var isBackingUpCatalog = false
     /// The backup that is running, or else the last one that ran.
     @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
+    /// The check of the catalog after the launch. Tests wait for its end.
+    @ObservationIgnored var catalogCheck: Task<Void, Never>?
     /// Why the user didn't see the newest backup in Finder, after asking for it.
     var backupsNotShown: String?
     /// Looking for it can take a while on a slow volume.

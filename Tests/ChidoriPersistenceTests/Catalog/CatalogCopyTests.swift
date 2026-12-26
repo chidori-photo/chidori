@@ -157,9 +157,35 @@ func theCopyShowsOneMomentWhileTheCatalogIsWrittenTo() async throws {
     try file.close()
     let damaged = try CatalogDatabase(path: folder.catalogURL.path)
 
+    #expect(throws: CatalogBackupError.catalogDamaged) { try damaged.checkCatalog() }
     #expect(throws: CatalogBackupError.catalogDamaged) {
         _ = try damaged.copyCatalog(toFileAtPath: folder.copyURL.path)
     }
+}
+
+@Test func checkingTheCatalogItselfSaysOnlyThatItIsDamagedIfItIs() throws {
+    let folder = try CatalogFolder()
+    try folder.catalog.checkCatalog()
+    try folder.catalog.dbQueue.close()
+    #expect(throws: CatalogBackupError.catalogNotCopied) { try folder.catalog.checkCatalog() }
+}
+
+/// So chidori knows that a restored backup isn't the catalog that was damaged.
+@Test func aRestoredCatalogIsAnotherFileInTheSamePlace() throws {
+    let folder = try CatalogFolder()
+    let before = try #require(folder.catalog.catalogFileID)
+    #expect(try CatalogDatabase(path: folder.catalogURL.path).catalogFileID == before)
+    _ = try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path)
+    try folder.catalog.dbQueue.close()
+
+    // As docs/RELEASING.md says.
+    for suffix in ["", "-wal", "-shm"] where FileManager.default.fileExists(atPath: folder.catalogURL.path + suffix) {
+        try FileManager.default.moveItem(
+            atPath: folder.catalogURL.path + suffix, toPath: folder.url.path + "/set aside" + suffix)
+    }
+    try FileManager.default.copyItem(at: folder.copyURL, to: folder.catalogURL)
+    #expect(try #require(CatalogDatabase(path: folder.catalogURL.path).catalogFileID) != before)
+    #expect(try CatalogDatabase(path: ":memory:").catalogFileID == nil)
 }
 
 /// An empty database passes SQLite's own check.

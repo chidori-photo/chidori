@@ -56,7 +56,10 @@ extension AppModel {
             unfinishedLaunch = UnfinishedLaunch(
                 savedState: validSaved, savedFolder: savedFolder, selectionGeneration: selectionAtStart)
             await finishLaunch(using: environment)
+            await showKnownDamage()
             phase = .ready(environment)
+            // A task of its own, so that closing the window doesn't cancel it.
+            catalogCheck = Task { await checkCatalog() }
             await launchCheck?.value
         } catch let error as AppStartupError {
             await findBackups(after: error)

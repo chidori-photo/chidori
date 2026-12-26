@@ -107,7 +107,16 @@ private final class ICloudAccount: @unchecked Sendable {
 
 /// Finds the catalog damaged each time.
 private struct DamagedCatalogCopier: CatalogCopier {
+    /// What the check after the launch finds, once the gate is open.
+    var check: CatalogBackupError?
+    var gate: AppTestGate?
+    let catalogFileID: UInt64? = 7
+
     func copyCatalog(toFileAtPath path: String) throws -> Int { throw CatalogBackupError.catalogDamaged }
+    func checkCatalog() throws {
+        gate?.blockUntilOpen()
+        if let check { throw check }
+    }
 }
 
 /// A model that backs up a real catalog to a temporary folder.
@@ -122,7 +131,10 @@ private struct BackupApp {
     let iCloud = ICloudAccount()
 
     /// The picker returns `picking` when a backup folder is chosen.
-    init(hasFolder: Bool = true, picking path: String? = nil, copier: (any CatalogCopier)? = nil) throws {
+    init(
+        hasFolder: Bool = true, picking path: String? = nil, copier: (any CatalogCopier)? = nil,
+        damagedCatalog: UInt64? = nil
+    ) throws {
         directory = try makeTemporaryDirectory()
         files = ObservedBackupFiles(temporaryDirectory: directory)
         picker = FakeFolderPicker()
@@ -138,6 +150,7 @@ private struct BackupApp {
         func at(_ volume: VolumeIdentity, _ path: String) throws -> Result<FolderLocation, FolderLocationError> {
             .success(FolderLocation(volumeIdentity: volume, relativePath: try RelativePath(path)))
         }
+        settings.saveDamagedCatalog(damagedCatalog)
         if hasFolder {
             settings.saveFolder(try at(share, "backups/nested").get())
         }
@@ -512,6 +525,8 @@ private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
     defer { app.remove() }
     let model = app.model
     await model.start()
+    // It would find that this catalog is fine.
+    await model.catalogCheck?.value
     let window = OffscreenWindow(VStack {
         CatalogBackupNoticeButtons(model: model)
         CatalogBackupSettingsView(model: model)
@@ -548,6 +563,8 @@ private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
     defer { app.remove() }
     let model = app.model
     await model.start()
+    // It would find that this catalog is fine.
+    await model.catalogCheck?.value
     var shown: [String] = []
     model.showFileInFinder = { shown.append($0) }
 
@@ -770,6 +787,8 @@ extension WindowTests {
         let app = await HostedApp(model)
         defer { app.close() }
         await waitUntil { model.isCatalogOpen && model.hasLibrary }
+        // It would find that this catalog is fine.
+        await model.catalogCheck?.value
         model.catalogBackupStatus = CatalogBackupStatus(folder: PreviewFixtures.backupFolder, isCatalogDamaged: true)
         #expect(await announcements.said(in: app).joined().hasPrefix("Urgent: The catalog is damaged."))
 
@@ -958,15 +977,88 @@ private func backupFolder() throws -> FolderLocation {
 
     store.saveFolder(try backupFolder())
     store.saveHistory(history)
-    #expect(!store.loadCatalogWasDamaged())
-    store.saveCatalogWasDamaged(true)
+    #expect(store.loadDamagedCatalog() == nil)
+    store.saveDamagedCatalog(7)
 
     let reopened = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
     #expect(try reopened.loadFolder() == backupFolder())
     #expect(reopened.loadFolder()?.relativePath.displayPath == "some/Folder")
     #expect(reopened.loadHistory() == history)
-    #expect(reopened.loadCatalogWasDamaged())
+    #expect(reopened.loadDamagedCatalog() == 7)
+    reopened.saveDamagedCatalog(nil)
+    #expect(store.loadDamagedCatalog() == nil)
 }
+
+// MARK: - After a launch
+
+/// The check that begins then is held up, so only the one before can have said so.
+@MainActor
+@Test(.timeLimit(.minutes(5)), arguments: [(7, true), (7, false), (6, false)] as [(UInt64, Bool)])
+func damageFoundBeforeIsKnownAsSoonAsTheLibraryIsThere(damagedFile: UInt64, isStillDamaged: Bool) async throws {
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let app = try BackupApp(
+        copier: DamagedCatalogCopier(check: isStillDamaged ? .catalogDamaged : nil, gate: gate),
+        damagedCatalog: damagedFile)
+    defer { app.remove() }
+    let model = app.model
+    #expect(!model.isCatalogDamaged)
+    await model.start()
+
+    #expect(model.isCatalogOpen && model.hasLibrary, "it opens all the same")
+    #expect(model.isCatalogDamaged == (damagedFile == 7), "a restored catalog is another file")
+    #expect(model.catalogBackupNotice?.hasPrefix("The catalog is damaged.") == (damagedFile == 7 ? true : nil))
+    gate.open()
+    await model.catalogCheck?.value
+    #expect(model.isCatalogDamaged == isStillDamaged)
+    #expect(app.files.callCount == 0, "no backup was made for this")
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)), arguments: [nil, .catalogNotCopied, .catalogDamaged] as [CatalogBackupError?])
+func theCheckAfterTheLaunchShowsOnlyDamage(finding: CatalogBackupError?) async throws {
+    let app = try BackupApp(hasFolder: false, copier: DamagedCatalogCopier(check: finding))
+    defer { app.remove() }
+    await app.model.start()
+    try await #require(app.model.catalogCheck).value
+
+    #expect(app.model.isCatalogDamaged == (finding == .catalogDamaged))
+    // Everything else about backups can wait until the first photos are there.
+    #expect((app.model.catalogBackupStatus == nil) == (finding != .catalogDamaged))
+}
+
+#if DEBUG
+extension WindowTests {
+    /// Also if the library couldn't be read, and if only the settings are open.
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    func damageFoundAfterTheLaunchIsSaidInEveryWindow(isInSettings: Bool) async throws {
+        let gate = AppTestGate()
+        defer { gate.open() }
+        let app = try BackupApp(copier: DamagedCatalogCopier(check: .catalogDamaged, gate: gate))
+        defer { app.remove() }
+        let model = app.model
+        await model.start()
+        model.libraryState = .failed(.catalogReadFailed)
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let window = isInSettings ? OffscreenWindow(BackupSettings(model: model)) : OffscreenWindow(AppShellView(model: model))
+        defer { window.close() }
+        #expect(!window.spokenNames(.staticText).contains { $0.contains("damaged") })
+        #expect(announcements.said() == [])
+
+        gate.open()
+        try await #require(model.catalogCheck).value
+        let danger = "Urgent: \(CatalogBackupText.damaged(try #require(model.catalogBackupStatus)))"
+        var said: [String] = []
+        await waitUntil {
+            said += announcements.said()
+            return !said.isEmpty && window.spokenNames(.staticText).contains(danger)
+        }
+        #expect(said == [danger])
+        #expect(window.spokenNames(.button).filter(restoreButtons.contains) == restoreButtons)
+    }
+}
+#endif
 
 // MARK: - iCloud Drive
 

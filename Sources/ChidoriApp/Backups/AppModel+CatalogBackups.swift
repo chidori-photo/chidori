@@ -180,6 +180,22 @@ extension AppModel {
         }
     }
 
+    /// Shows at once what the last check found, if that is damage.
+    func showKnownDamage() async {
+        if let status = await environment?.catalogBackups?.status(), status.isCatalogDamaged {
+            catalogBackupStatus = status
+        }
+    }
+
+    /// Checks the catalog right after the launch, before the user has added much to one that is
+    /// damaged. Shows only news about that (`hadBackupPlaceAtLaunch`).
+    func checkCatalog() async {
+        guard let backups = environment?.catalogBackups else {
+            return
+        }
+        await backups.checkCatalog()
+    }
+
     /// Makes a backup now, unless one is already being made.
     /// - Parameter onlyWhereDue: Leaves out a place that already has the daily one.
     /// - Returns: Whether every chosen place has a new backup.

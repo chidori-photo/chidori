@@ -133,17 +133,12 @@ public actor CatalogBackups {
     private let iCloudReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility)
 
     private var isRunning = false
-    /// Whether the catalog passed its last check, or nil if there was none since launch.
+    /// Whether the catalog didn't pass its last check, maybe before chidori was opened again.
     /// Apart from `failure`, which the next attempt replaces, for example because the
     /// volume isn't mounted. That doesn't repair the catalog.
-    private var isCatalogDamaged: Bool?
-    /// It was damaged when chidori quit. The user may have restored a backup since, so only
-    /// a new check can tell. There is one for each launch, whatever comes of it, because it
-    /// copies the whole catalog.
-    private var needsCheck: Bool {
-        !hasCheckedAfterLaunch && isCatalogDamaged == nil && settings.loadCatalogWasDamaged()
-    }
-    private var hasCheckedAfterLaunch = false
+    private var isCatalogDamaged: Bool
+    /// Read once, because the file can be replaced only while chidori isn't open.
+    private let catalogFileID: UInt64?
     private var failure: (error: CatalogBackupError, at: Date)?
     private var iCloudFailure: (error: ICloudCopyError, at: Date)?
     /// Why the folder in iCloud Drive couldn't be looked at last time.
@@ -185,7 +180,8 @@ public actor CatalogBackups {
         self.clock = clock
         self.reader = reader
         self.partSize = partSize
-        self.isCatalogDamaged = isCatalogDamaged ? true : nil
+        catalogFileID = copier?.catalogFileID
+        self.isCatalogDamaged = isCatalogDamaged
     }
 
     private var now: Date {
@@ -202,7 +198,7 @@ public actor CatalogBackups {
             isOverdue: known.isOverdue(at: now),
             failure: failure?.error,
             iCloud: iCloudStatus(),
-            isCatalogDamaged: isCatalogDamaged == true
+            isCatalogDamaged: isCatalogDamaged
         )
     }
 
@@ -245,7 +241,7 @@ public actor CatalogBackups {
         guard mayUseFolder || mayUseICloud, readLibrary() != nil else {
             return false
         }
-        return needsCheck || mayUseFolder && settings.loadHistory().isDue(at: now)
+        return mayUseFolder && settings.loadHistory().isDue(at: now)
             || mayUseICloud && settings.loadICloudCopies().isDue(at: now)
     }
 
@@ -266,16 +262,11 @@ public actor CatalogBackups {
             && (!onlyWhereDue || iCloud.isDue(at: now) && !isWaitingToRetryICloud(at: now))
         // Set before the first `await`. An actor runs other calls while one of
         // them is suspended, so a second backup could start there.
-        guard !isRunning, folder != nil || toICloud || needsCheck, let library = readLibrary() else {
+        guard !isRunning, folder != nil || toICloud, let library = readLibrary() else {
             return false
         }
         isRunning = true
         defer { isRunning = false }
-        if needsCheck {
-            hasCheckedAfterLaunch = true
-            // Before looking for the volume, which may not be mounted.
-            _ = try? await preparedCopy()
-        }
         // The NAS first, so that nothing about iCloud can hold it up.
         let isInFolder = if let folder { await backUp(library, to: folder) } else { true }
         let isInICloud = toICloud ? await copyToICloud() : true
@@ -543,10 +534,24 @@ public actor CatalogBackups {
 
     // MARK: - The copy on the Mac
 
+    /// Checks the catalog itself. For right after a launch: a backup would find damage only
+    /// when one is due, and that takes longer. `status()` tells what it found.
+    public func checkCatalog() async {
+        guard let copier else {
+            return
+        }
+        do {
+            try await mac.read { try copier.checkCatalog() }
+        } catch {
+            // It couldn't be checked, which says nothing about it.
+        }
+    }
+
     private func noteCheck(isDamaged: Bool) {
         isCatalogDamaged = isDamaged
-        if settings.loadCatalogWasDamaged() != isDamaged {
-            settings.saveCatalogWasDamaged(isDamaged)
+        let damaged = isDamaged ? catalogFileID : nil
+        if settings.loadDamagedCatalog() != damaged {
+            settings.saveDamagedCatalog(damaged)
         }
     }
 
