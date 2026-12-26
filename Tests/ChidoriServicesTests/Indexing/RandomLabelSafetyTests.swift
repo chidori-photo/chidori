@@ -1521,14 +1521,28 @@ private final class RandomLibrary: @unchecked Sendable {
         }
         let changes = replacements + twinChanges
         let stepBefore = stepCount
-        let isDone = await watch(interrupted: interrupted) { [self] in
+        let isDone = await goOnWithCheck(interrupted: interrupted)
+        if isDone, changes == replacements + twinChanges { expectInPlace(Set(marked.map(\.id)), stepBefore: stepBefore) }
+        guard isDone, let finished = check else { return }
+        guard finished.looksForChanges else {
+            check = nil
+            return
+        }
+        // Minutes later, chidori reads what the check left. That can be interrupted too, and then
+        // the next step of this kind goes on with it.
+        steps.append("read what is left")
+        check = ScheduledRescan(readingWhatIsLeftAfter: finished, hashingLimit: limit)
+        look()
+        if await goOnWithCheck(interrupted: interrupted) { check = nil }
+    }
+
+    /// Returns whether it ended by itself.
+    private func goOnWithCheck(interrupted: Bool) async -> Bool {
+        await watch(interrupted: interrupted) { [self] in
             var check = lock.withLock { self.check } ?? ScheduledRescan()
             defer { lock.withLock { self.check = check } }
             try await library.indexer.rescanScheduledFolders(&check)
-            check = ScheduledRescan()
         }
-        if isDone { check = nil }
-        if isDone, changes == replacements + twinChanges { expectInPlace(Set(marked.map(\.id)), stepBefore: stepBefore) }
     }
 
     private func index(interrupted: Bool) async throws {

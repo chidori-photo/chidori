@@ -15,6 +15,9 @@ import ChidoriPersistence
 // It also times the search for twins (#513), which every scheduled rescan makes: labeled photos
 // with the size and time of another one.
 //
+// And it times how photos without a fingerprint are found after a check (#633). The catalog has
+// one connection, so each step also holds up whoever wants to write.
+//
 // It makes catalogs of its own in a temporary folder and removes them again. It never
 // opens the real one and never reads the NAS.
 
@@ -198,6 +201,49 @@ private func findTwins(_ catalog: CatalogDatabase) throws -> (steps: [Double], l
     return (steps, (present + missing).joined().count, toRead.count)
 }
 
+/// Does what `CatalogIndexer.fingerprintWhatIsLeft` does to find photos, with steps of the same
+/// size, and reads none. Returns the time of each step in ms: of finding those that can be a
+/// missing photo or wait to be compared, and of finding all others.
+private func findWhatIsLeft(_ catalog: CatalogDatabase) throws -> (first: [Double], others: [Double], count: Int) {
+    let clock = ContinuousClock()
+    var steps: [Double] = []
+    func step<Value>(_ body: () throws -> Value) rethrows -> Value {
+        let start = clock.now
+        defer { steps.append((clock.now - start) / .milliseconds(1)) }
+        return try body()
+    }
+    let folders = stride(from: 1, through: folderCount, by: 50).map { start in (start..<start + 50).map(Int64.init) }
+    var sizes: Set<Int64> = []
+    for batch in folders { sizes.formUnion(try step { try catalog.missingFileSizesToMatch(inFolders: batch) }) }
+    var last: Int64 = 0
+    while let size = try step({ try catalog.nextFileSizeToMatch(after: last) }) {
+        sizes.insert(size)
+        last = size
+    }
+    let sorted = sizes.sorted()
+    for start in stride(from: 0, to: sorted.count, by: 200) {
+        let batch = Array(sorted[start..<min(start + 200, sorted.count)])
+        _ = try step { try catalog.itemIDsWithoutFingerprint(fileSizes: batch) }
+    }
+    let first = steps
+    steps = []
+    var count = 0
+    for batch in folders { count += try step { try catalog.itemIDsWithoutFingerprint(inFolders: batch) }.count }
+    return (first, steps, count)
+}
+
+/// Gives every photo a fingerprint, as after months.
+private func hashEverything(_ path: String) throws {
+    let queue = try DatabaseQueue(path: path)
+    try queue.write { db in
+        try db.execute(sql: """
+            UPDATE media_items SET quick_hash = coalesce(quick_hash, randomblob(32)), is_provisional = 0
+            WHERE quick_hash IS NULL OR is_provisional = 1
+            """)
+    }
+    try queue.close()
+}
+
 private func text(_ value: Double) -> String { String(format: "%.1f", value) }
 
 @main
@@ -247,6 +293,14 @@ struct MoveMatchingBench {
         for name in ["First", "Again"] {
             let (steps, labeled, toRead) = try findTwins(catalog)
             print("| \(name) | \(labeled) | \(toRead) | \(text(steps.reduce(0, +) / 1_000)) s | \(text(steps.max() ?? 0)) ms |")
+        }
+        print("\n| Photos without a fingerprint | Left | Which come first | Longest step | The others | Longest step |")
+        print("|---|---:|---:|---:|---:|---:|")
+        for name in ["Nearly all", "None"] {
+            if name == "None" { try hashEverything(path) }
+            let (first, others, count) = try findWhatIsLeft(catalog)
+            print("| \(name) | \(count) | \(text(first.reduce(0, +) / 1_000)) s | \(text(first.max() ?? 0)) ms |",
+                  "\(text(others.reduce(0, +) / 1_000)) s | \(text(others.max() ?? 0)) ms |")
         }
     }
 }

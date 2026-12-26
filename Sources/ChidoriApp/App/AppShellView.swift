@@ -218,7 +218,7 @@ enum LibrarySummaryText {
         volume: VolumeAvailability,
         isIndexing: Bool,
         isRescanning: Bool,
-        isCheckingFolders: Bool,
+        check: FolderCheck?,
         progress: IndexProgress?,
         mark: FolderMark?,
         items: String?,
@@ -244,8 +244,13 @@ enum LibrarySummaryText {
         case .queued: return "Indexing queued"
         case .completed, nil: break
         }
-        if isCheckingFolders {
+        switch check {
+        case .user, .automatic:
             return "Checking indexed folders for changes"
+        case .onlyReadingPhotos where !isRescanning:
+            return "Reading photos to recognize moves"
+        case .onlyReadingPhotos, nil:
+            break
         }
         if isRescanning {
             // Only the open folder, whose name is above this.

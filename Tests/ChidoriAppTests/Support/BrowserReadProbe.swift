@@ -221,10 +221,4 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         return try base.lastScheduledRescanAt(volumeID: volumeID)
     }
 
-    func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
-        lock.withLock {
-            dueReads.append(Thread.isMainThread)
-        }
-        return try base.folderIDsWithUnhashedItems(checkedAfter: start, upTo: end)
-    }
 }

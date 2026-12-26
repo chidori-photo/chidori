@@ -66,10 +66,9 @@ extension CatalogIndexer {
         in folderIDs: [Int64], run: RunToken, _ read: ([Int64]) throws -> [Int64]
     ) async throws -> [Int64] {
         var ids: [Int64] = []
-        // As many folders at once as in `fingerprintAnnotatedItems`.
-        for start in stride(from: 0, to: folderIDs.count, by: 50) {
+        for batch in batches(of: folderIDs, size: Self.folderSearchSize) {
             try await giveWay(run)
-            ids += try read(Array(folderIDs[start..<min(start + 50, folderIDs.count)]))
+            ids += try read(batch)
         }
         return ids
     }

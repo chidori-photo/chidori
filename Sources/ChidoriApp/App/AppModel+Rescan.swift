@@ -60,12 +60,14 @@ extension AppModel {
             checkStatus = status
         }
         switch event {
-        case .started(let isAutomatic):
+        case .started(let isAutomatic, let looksForChanges):
             isCheckAutomatic = isAutomatic
+            isCheckLookingForChanges = looksForChanges
             if !isAutomatic {
                 hasDismissedOutage = false
                 rescanError = nil
-            } else if rescanError?.isVolumeAvailabilityError == false {
+            } else if looksForChanges, rescanError?.isVolumeAvailabilityError == false {
+                // Only reading photos says nothing about what a check couldn't do before.
                 rescanError = nil
             }
         case .statusChanged:

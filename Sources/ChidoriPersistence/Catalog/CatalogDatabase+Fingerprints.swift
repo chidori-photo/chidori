@@ -25,6 +25,46 @@ extension CatalogDatabase {
             AND CASE WHEN \(isAnnotatedSQL) THEN quick_hash IS NULL END
         """
 
+    public func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
+        try numbers(Self.itemsWithoutFingerprintInFoldersSQL, folderIDs)
+    }
+
+    /// `INDEXED BY` keeps SQLite from starting with the sizes or fingerprints of all photos.
+    static let itemsWithoutFingerprintInFoldersSQL = """
+        SELECT id FROM media_items INDEXED BY idx_media_items_present_name
+        WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 0 AND quick_hash IS NULL
+        """
+
+    public func itemIDsWithoutFingerprint(fileSizes: [Int64]) throws -> [Int64] {
+        try numbers(Self.itemsWithoutFingerprintOfSizesSQL, fileSizes)
+    }
+
+    static let itemsWithoutFingerprintOfSizesSQL = """
+        SELECT id FROM media_items INDEXED BY idx_media_items_file_size
+        WHERE file_size IN (SELECT value FROM json_each(?)) AND is_missing = 0 AND quick_hash IS NULL
+        """
+
+    public func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {
+        Set(try numbers(Self.missingSizesToMatchSQL, folderIDs))
+    }
+
+    /// Few photos are missing, so few rows are read.
+    static let missingSizesToMatchSQL = """
+        SELECT DISTINCT file_size FROM media_items INDEXED BY idx_media_items_shuffle
+        WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 1
+            AND quick_hash IS NOT NULL AND (is_provisional = 0 OR \(isAnnotatedSQL))
+        """
+
+    /// Runs a query whose only argument is a list of numbers, and which returns numbers.
+    private func numbers(_ sql: String, _ list: [Int64]) throws -> [Int64] {
+        do {
+            let list = try Self.json(list)
+            return try dbQueue.read { try Int64.fetchAll($0, sql: sql, arguments: [list]) }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
     public func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
         do {
             let folders = try Self.json(folderIDs)

@@ -173,12 +173,14 @@ private struct DueLibrary {
     let fileSystem = FakeFileSystem([:])
     let mountResolver = MutableMountResolver("/Volumes/Test")
 
-    /// Adds the library with one indexed photo, `Library/A/a.jpg`.
+    /// Adds the library with one indexed photo, `Library/A/a.jpg`, which has changed since. So
+    /// the first check reads it.
     init() async throws {
         directory = try makeTemporaryDirectory()
         let environment = try open()
         try addLibraryRoot(to: environment)
         try await index("A", ["a.jpg"], in: environment)
+        setFiles(["a.jpg"], in: "A")
     }
 
     func open() throws -> AppEnvironment {
@@ -196,15 +198,15 @@ private struct DueLibrary {
         await DueSession(environment: try open())
     }
 
-    func setFiles(_ names: [String], in folder: String) {
+    func setFiles(_ names: [String], in folder: String, modified: Int64 = 2_000) {
         fileSystem.setListing(
-            names.map { FileEntry(name: $0, kind: .regularFile, fileSize: 100, modifiedAt: 1_000) },
+            names.map { FileEntry(name: $0, kind: .regularFile, fileSize: 100, modifiedAt: modified) },
             at: "/Volumes/Test/Library/" + folder
         )
     }
 
     func index(_ folder: String, _ names: [String], in environment: AppEnvironment) async throws {
-        setFiles(names, in: folder)
+        setFiles(names, in: folder, modified: 1_000)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         _ = try environment.chooseIndexSubtrees.execute([
             FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/" + folder)),
@@ -270,7 +272,13 @@ func theMessageThatFFprobeIsMissingGoesOnceALaterCheckWorks() async throws {
     defer { library.remove() }
     library.setFiles(["a.jpg", "a.mov"], in: "A")
     let session = try await library.launch()
+    try await library.index("New", ["new.jpg"], in: session.environment)
     await session.look()
+    #expect(session.model.rescanError == .decoderUnavailable)
+    // Minutes later, only photos are read.
+    _ = library.hasher.takeNames()
+    await session.look()
+    #expect(library.hasher.takeNames() == ["new.jpg"])
     #expect(session.model.rescanError == .decoderUnavailable)
 
     library.setFiles(["a.jpg"], in: "A")
@@ -290,6 +298,7 @@ func theWindowShowsWhatACheckThatFailedChanged() async throws {
     let model = session.model
     await model.selectFolder(try library.folder("A", in: session.environment).id)
     #expect(model.folderContents?.folder.indexState == .indexed)
+    library.setFiles(["a.jpg"], in: "A", modified: 3_000)
     library.hasher.setFails(true)
     #expect(await !model.rescanIndexedFolders())
     #expect(model.rescanError == .volumeDisconnected)
@@ -355,7 +364,7 @@ func lookingWhetherACheckIsDueNeverBlocksTheWindow() async throws {
     environment.catalogStore = probe
     let session = await DueSession(environment: environment)
     await session.look()
-    #expect(probe.dueReadsOnMainThread == [false, false])
+    #expect(probe.dueReadsOnMainThread == [false])
     await session.quit()
 }
 
@@ -458,7 +467,7 @@ func aCheckThatLosesTheNASStartsNoIndexJobAfterIDismissedTheMessage() async thro
         path: try RelativePath("Library/A/Sub"), foundBy: .other
     )
     library.fileSystem.setListing([
-        FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 2_000),
         FileEntry(name: "Sub", kind: .directory),
     ], at: "/Volumes/Test/Library/A")
     await session.look()
@@ -505,7 +514,7 @@ func aDueCheckThatIStopIndexesNoNewFolder() async throws {
     let session = try await library.launch()
     let model = session.model
     library.fileSystem.setListing([
-        FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 2_000),
         FileEntry(name: "Sub", kind: .directory),
     ], at: "/Volumes/Test/Library/A")
     try await session.lookAndHold(library.hasher)

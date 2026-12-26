@@ -1,3 +1,5 @@
+import ChidoriDomain
+
 /// How much lazy fingerprint work a folder rescan may perform.
 public enum RescanPolicy: Equatable, Sendable {
     /// Folder-open rescan: hashes no files, so opening a folder never blocks
@@ -5,16 +7,12 @@ public enum RescanPolicy: Equatable, Sendable {
     /// or keywords. New items are provisional until a scheduled rescan
     /// hashes them and can reconcile unambiguous rename/move matches.
     case folderOpen
-    /// Scheduled rescan: may backfill missing fingerprints for existing items,
-    /// hash new or provisional paths for rename/move matching, auto-adopt
+    /// Scheduled rescan: hashes new and changed files for rename/move matching,
+    /// auto-adopts
     /// unambiguous one-to-one matches, and read photos and videos again that
     /// couldn't be read before.
     case scheduled
 }
-
-/// Ends a scheduled pass that used up its hashing allowance. It is a control
-/// error, caught before a folder is marked checked or saved as a failure.
-struct RescanHashingLimitReached: Error {}
 
 /// What a check found, or reading a photo outside of one, and the window doesn't show yet.
 public struct FoundChanges: Equatable, Sendable {
@@ -33,22 +31,34 @@ public struct FoundChanges: Equatable, Sendable {
 /// One scheduled rescan of the library: how much it may hash, which folders it
 /// is done with and what it changed.
 ///
+/// There are two kinds, so that many photos without a fingerprint never keep a change from
+/// being noticed (issue #633):
+///
+/// - One **looks for changes** in every folder. It reads the fingerprints only of labeled
+///   photos and of files that are new, changed or as large as a missing one. At its limit it
+///   goes on without them.
+/// - The other one **reads what is left**. It takes photos without a fingerprint from the
+///   catalog, looks at no folder, and doesn't count as a rescan of the library.
+///
 /// `CatalogIndexer.rescanScheduledFolders` ends early when it has to make way for
 /// other work. Calling it again with the same value continues the rescan, so its
-/// parts share one hashing limit. It lives in memory only: after a restart, the
-/// folders with the oldest check come first anyway.
-///
-/// It can also be only for photos that were indexed since the last one. Then it
-/// checks only their folders, and doesn't count as a rescan of the library.
+/// parts share one hashing limit. It lives in memory only.
 public struct ScheduledRescan: Sendable {
     public static let defaultHashingLimit = 50_000
 
+    /// Whether it looks at folders, or only reads the photos that are left.
+    public let looksForChanges: Bool
     /// How many files it may hash, counting failed attempts (decision 0017).
     let hashingLimit: Int
     private(set) var hashAttempts = 0
-    /// The files that couldn't be hashed. They don't hold up matching, and aren't
+    /// Files that couldn't be hashed. They don't hold up matching, and aren't
     /// tried again unless they change.
-    private(set) var failedPaths: Set<String> = []
+    private struct FailedFile: Hashable, Sendable {
+        let pathKey: String
+        let size: Int64
+        let modifiedSecond: Int64
+    }
+    private var failedFiles: Set<FailedFile> = []
     /// What the check knows about twins, or nil if it hasn't looked for any.
     struct Twins: Sendable {
         /// The folders whose missing items it follows.
@@ -60,12 +70,11 @@ public struct ScheduledRescan: Sendable {
     }
 
     var twins: Twins?
-    /// The twins it has read again, also in vain. A check that continues this one reads the
-    /// others, or it would never get further than the limit.
+    /// The twins it has read again, also in vain. One that continues this one reads the others.
     private var readTwinIDs: Set<Int64> = []
 
-    /// Whether it used up its limit, so that only matching is left to do.
-    public internal(set) var hasReachedLimit = false
+    /// Whether it had to leave out a file because its limit was used up.
+    public private(set) var hasReachedLimit = false
     /// Whether matching found more twins of photos that went missing than it may read at once.
     var hasLeftOutTwins = false
     /// Whether it has matched what earlier rescans left over.
@@ -79,71 +88,91 @@ public struct ScheduledRescan: Sendable {
     var checkedFolderIDs: Set<Int64> = []
     /// What it changed since `takeChanges` was last called.
     public internal(set) var changes = FoundChanges()
-    /// The folders it is limited to, or nil for all.
-    let folderIDs: Set<Int64>?
-    /// When the last rescan of the library ended, if this one is only for the
-    /// photos indexed since.
-    ///
-    /// The folders it checks get this time as well, as if they had been part of
-    /// that rescan. So their photos aren't new anymore, also after a restart, even
-    /// if some can't be hashed.
-    let lastRescanAt: Int64?
+    /// When the check began that this one goes on with, or nil if it starts anew.
+    let goingOnSince: Int64?
 
-    public var isOnlyForNewPhotos: Bool { lastRescanAt != nil }
-
-    /// A rescan of the library.
+    /// A rescan that looks for changes.
     ///
-    /// `previous` is one that reached its hashing limit or lost the volume. What it
-    /// couldn't hash isn't tried again. Labeled photos come first in each pass, so
-    /// they would otherwise use up the limit every time.
+    /// If `start` isn't nil, it goes on with a check that began then: it leaves out the folders
+    /// that were checked since. `previous` is what is still known about that one. What it
+    /// couldn't hash isn't tried again.
     public init(
-        continuing previous: ScheduledRescan? = nil,
+        goingOnSince start: Int64? = nil,
+        with previous: ScheduledRescan? = nil,
         hashingLimit: Int = Self.defaultHashingLimit
     ) {
+        looksForChanges = true
         self.hashingLimit = hashingLimit
-        folderIDs = nil
-        lastRescanAt = nil
-        failedPaths = previous?.failedPaths ?? []
+        goingOnSince = start
+        failedFiles = previous?.failedFiles ?? []
         readTwinIDs = previous?.readTwinIDs ?? []
     }
 
-    /// A rescan of the folders whose photos were indexed after `lastRescanAt`. It
-    /// matches only once, at its end.
+    /// One that only reads what `previous` and those before it left. It matches once, at its end.
     ///
-    /// `previous` is one that reached its hashing limit or lost the volume. What
-    /// it couldn't hash isn't tried again. Otherwise a folder with more such files
-    /// than the limit would never be done.
+    /// What the last one couldn't hash isn't tried again. Otherwise such files would use up the
+    /// limit each time, and rescans would never end.
     public init(
-        newPhotosIn folderIDs: Set<Int64>,
-        since lastRescanAt: Int64,
-        continuing previous: ScheduledRescan? = nil,
+        readingWhatIsLeftAfter previous: ScheduledRescan?,
         hashingLimit: Int = Self.defaultHashingLimit
     ) {
+        looksForChanges = false
         self.hashingLimit = hashingLimit
-        self.folderIDs = folderIDs
-        self.lastRescanAt = lastRescanAt
-        failedPaths = previous?.failedPaths ?? []
+        goingOnSince = nil
+        failedFiles = previous?.failedFiles ?? []
+        readTwinIDs = previous?.readTwinIDs ?? []
+        if let twins = previous?.twins, !twins.toRead.isEmpty { self.twins = twins }
         hasMatchedLeftovers = true
     }
 
-    /// Call it before each attempt. Throws `RescanHashingLimitReached` if none is left.
-    mutating func countHashAttempt() throws {
-        guard hashAttempts < hashingLimit else {
-            throw RescanHashingLimitReached()
+    /// Whether an earlier part of the check has looked at the folder, also before quitting.
+    func isDone(with folder: Folder, at now: Int64) -> Bool {
+        if checkedFolderIDs.contains(folder.id) { return true }
+        // A stale folder has to be read again. A time later than now is from a wrong clock.
+        guard let goingOnSince, folder.indexState == .indexed, let time = folder.lastCheckedAt else {
+            return false
         }
-        hashAttempts += 1
+        return time > goingOnSince && time <= now
     }
 
-    /// Counts a read that the limit doesn't stop: the second one of a file that turned out to
-    /// be another photo, because what was begun is finished, and those of matching, which
+    /// Call it before reading a file that can wait. Returns false if the limit is used up.
+    mutating func takeHashAttempt() -> Bool {
+        guard hashAttempts < hashingLimit else {
+            hasReachedLimit = true
+            return false
+        }
+        hashAttempts += 1
+        return true
+    }
+
+    /// Counts a read that the limit doesn't stop: of a file that may be another photo than the
+    /// labeled one the catalog knows there, the second one of a file that turned out to be
+    /// another photo, because what was begun is finished, and those of matching, which
     /// couldn't decide anything without them.
     mutating func countRead() {
         hashAttempts += 1
     }
 
-    /// Remembers that the file at this canonical path couldn't be hashed.
-    mutating func recordHashFailure(of pathKey: String) {
-        failedPaths.insert(pathKey)
+    /// Remembers that this file couldn't be hashed.
+    mutating func recordHashFailure(of path: RelativePath, size: Int64, modifiedAt: Int64) {
+        failedFiles.insert(Self.failedFile(path, size, modifiedAt))
+    }
+
+    mutating func recordHashFailure(of item: MediaItem) {
+        recordHashFailure(of: item.path, size: item.fileSize, modifiedAt: item.modifiedAt)
+    }
+
+    /// Whether hashing this file has failed. If it changed since, it is another one.
+    func hasFailed(_ path: RelativePath, size: Int64, modifiedAt: Int64) -> Bool {
+        failedFiles.contains(Self.failedFile(path, size, modifiedAt))
+    }
+
+    func hasFailed(_ item: MediaItem) -> Bool {
+        hasFailed(item.path, size: item.fileSize, modifiedAt: item.modifiedAt)
+    }
+
+    private static func failedFile(_ path: RelativePath, _ size: Int64, _ modifiedAt: Int64) -> FailedFile {
+        FailedFile(pathKey: path.canonicalKey, size: size, modifiedSecond: KnownFile.second(of: modifiedAt))
     }
 
     mutating func startReadingTwins(_ twins: Twins) {

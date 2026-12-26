@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8), and checks [without ffprobe](#without-ffprobe) (section 4).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8), and checks [without ffprobe](#without-ffprobe) (section 4). Amended 2026-12-26: [two kinds of checks](#two-kinds-of-checks), so that every folder is looked at (section 4).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -18,7 +18,7 @@ It builds on [decision 0016](0016-nas-connection-checks.md) for telling an outag
 
 | Fact | Meaning |
 |---|---|
-| Last checked | When an index job or scheduled rescan last finished the folder. Empty means it was never completely indexed. A check for new photos (section 4) saves the time of the last scheduled rescan instead |
+| Last checked | When an index job or scheduled rescan last finished the folder. Empty means it was never completely indexed. |
 | Failure | Why the folder couldn't be read: no permission, unreadable, or too slow. Empty when the last attempt worked |
 | Missing | The folder is gone from the NAS |
 | Chosen | The user wants this folder indexed, because they chose it or a folder above it (section 6) |
@@ -64,7 +64,7 @@ A folder's contents are compared with the catalog in the same way by index jobs 
 
 ### 4. Recognizing moved and renamed files
 
-Matching covers the whole library instead of one folder. It runs at the start of every scheduled rescan, for what earlier ones left over, and again when it finishes or reaches the hashing limit. It replaces the matching inside a single folder.
+Matching covers the whole library instead of one folder. It runs at the start of every scheduled rescan, for what earlier ones left over, and again when it finishes. Reading what is left (below) also ends with it. It replaces the matching inside a single folder.
 
 - **Every newly created item is provisional**, whether an index job or a rescan created it. So is an item that took over another file (section 8). It stays provisional until it has a fingerprint and was compared. Empty files are never provisional and never matched.
 - A provisional item is compared with all other items that have the same size and fingerprint. The **candidates** are those that are missing, not counting missing items that are provisional themselves and have neither a color label nor keywords.
@@ -90,20 +90,41 @@ Matching covers the whole library instead of one folder. It runs at the start of
 
 **"Same modification time" always means to the second,** also when a rescan decides whether a file changed. An unchanged item keeps the time it has, so a smaller difference is never read or saved again. With a label or keywords, the fingerprint has to agree ([twins](#twins)).
 
-**Hashing** is limited to 50,000 files per pass, about one group, counting failed attempts. Labeled or keyworded photos come first ([section 8](#fingerprints-for-labeled-and-keyworded-photos)). [Twins](#twins) that are read again count too, so on each day they take their share before the new photos get the rest. The number may change once #112 has measured it. No progress is stored: whatever has no fingerprint is still to do. Folders are checked in the order of their last check, oldest first, so a stopped pass continues with the folders it didn't reach.
+**Hashing** is limited to 50,000 files per pass, about one group, counting failed attempts. It never limits which folders are looked at. The number may change once #112 has measured it. No progress is stored: whatever has no fingerprint is still to do. Folders are checked in the order of their last check, oldest first, so a stopped check continues with the folders it didn't reach.
+
+#### Two kinds of checks
+
+Decided and built on 2026-12-26 ([#633](https://github.com/chidori-photo/chidori/issues/633)). Before, one check found changes and read missing fingerprints in the same loop. At 50,000 it stopped, and the folders after that weren't looked at, for up to 70 passes after a first index. It still counted as finished.
+
+1. **Looking for changes** lists every folder. It first reads labeled or keyworded photos ([section 8](#fingerprints-for-labeled-and-keyworded-photos)), then with their folders the [twins](#twins) and all files that are new or changed, and at the end the photos with the size of a missing one. So it still recognizes moved photos that the user has seen in their new folder before. At the limit it goes on without reading. A new file is then saved without a fingerprint, and only a photo that may have taken the place of a labeled one is still read, because nothing could be decided without that.
+2. **Reading what is left** takes photos without a fingerprint from the catalog and lists nothing. It replaces the check for new photos, which listed their folders once more. It has the same limit, and starts minutes later as long as something is left.
+
+**The order of the second one:** twins that the first one left, labeled or keyworded photos, those with the size of a missing photo that could be matched or of a new one that waits to be compared, and then all others by folder. The first three can hold up a label.
+
+- **It ends.** A file that couldn't be read is left out until the next check of all folders begins, by both kinds, unless it changes. It starts only if a photo is left that wasn't tried. That is known in memory only, so after chidori is reopened, each is tried once more. Before, the time of the folder kept that, but only for folders that were just indexed.
+- **Asking the catalog every 5 minutes is cheap enough.** If all 3,500,000 photos have a fingerprint, it takes about a second, in steps of 16 ms at most ([move-matching.md](../benchmarks/move-matching.md#finding-photos-without-a-fingerprint)).
+- **The daily check goes first.** The second kind saves no time for the volume.
+- Folders that are missing, have a recorded failure or wait for an index job are left out.
+- **The window says "Reading photos to recognize moves",** because no folder is being checked.
+
+**A daily check goes on after quitting.** It takes 3 to 5 hours, and chidori isn't open that long every day. The start of a check isn't saved, but the time of the last one is, and the next is due a day after that. Whatever was looked at since then was looked at by this check, or by an index job, and is left out. A folder that was looked at more than a week ago isn't. This needs no migration.
+
+- After an outage it goes on in the same way, also if the user started it. Check for Changes always begins anew.
+- A folder with twins that the limit left keeps its old time, so the next check begins with it. If a labeled photo went missing only after the folder of its twin was looked at, that folder is listed again.
+- **A new catalog has no time yet.** Its first check begins anew after quitting, with the folders checked longest ago. Only after it has finished once are fingerprints read that aren't urgent.
 
 **Taking turns.** Opening a folder or starting an index job doesn't wait for a scheduled rescan to finish: the rescan gives way between folders, and while hashing between files. The user can stop it at the same points. What it already hashed is kept.
 
 **The folder shown at launch** is checked like one that the user opens, once it is there with the restored selection. The launch doesn't wait for this. There is one difference: if the volume isn't there, the check is left out, and no folder becomes `stale`. It isn't made up for when the volume is back: opening the folder or the next scheduled rescan does that ([#632](https://github.com/chidori-photo/chidori/issues/632)).
 
-A rescan that gave way continues by itself, whether it was scheduled or started with Check for Changes. Only finishing, reaching the hashing limit, Stop Checking, quitting or losing the volume ends it.
+A rescan that gave way continues by itself, whether it was scheduled or started with Check for Changes. Only finishing, Stop Checking, quitting or losing the volume ends it.
 
 - **When:** once no other rescan or index job runs and the user hasn't opened a folder for about 2 seconds. While they keep opening folders, it continues after about 20 seconds anyway, as soon as the last opened folder has been checked. So a burst of clicks interrupts it only once.
 - **With what:** the folders it didn't reach, oldest check first. Folders it checked or couldn't read, and missing folders it looked up, aren't tried again.
-- **The hashing limit** covers the rescan with all its interruptions. The count and the folders it is done with are kept in memory only. After quitting, the next rescan starts with the folders checked longest ago, which comes to nearly the same.
+- **The hashing limit** covers the rescan with all its interruptions. The count and the folders it is done with are kept in memory. After quitting, the count begins anew, and the folders are known from their times ([above](#two-kinds-of-checks)).
 - **What it found** is shown after the opened folder has been checked, and only the parts that changed are loaded again. What matching recognizes at the start of a rescan is shown right away.
 
-**The time of the last scheduled rescan** is saved with the volume when a pass finishes or reaches the hashing limit, not when it gives way, is stopped or loses the connection. A new catalog has none, so its first rescan is due.
+**The time of the last scheduled rescan** is saved with the volume when a check has looked at all folders, not when it gives way, is stopped or loses the connection. A new catalog has none, so its first rescan is due.
 
 #### When checks start by themselves
 
@@ -113,18 +134,12 @@ While the window is open, chidori looks 30 seconds after launch and then every 5
 |---|---|
 | No time is saved, or it is a day old | That also counts the time while chidori was closed. A restored backup brings back an older time, so a rescan comes sooner |
 | The saved time is in the future | The Mac's clock was set back. The rescan saves the new time, so this happens only once |
-| The last rescan reached the hashing limit | The rest of a group of 50,000 photos then gets its fingerprints minutes later, not a day later. The limit stays, because matching runs at the end of each pass, and the pause leaves the NAS to other work |
 | The last rescan lost the volume | The NAS is usually back soon |
 
-**New photos get a check of their own.** Labels follow a photo only once it has a fingerprint, and a renamed folder gets its labels back only after matching. So if no rescan is due, chidori looks which folders were last checked after the saved time and have photos without a fingerprint. Only an index job can have added those. It rescans only these folders and then matches once across the library. Checking all folders for them would keep the NAS busy for a long time after every index job.
-
-- It gives way, can be stopped and has a hashing limit like any scheduled rescan. After the limit or an outage it goes on minutes later with what is left, so a group of 50,000 photos doesn't wait for the next day.
-- It isn't the daily rescan: it saves no time for the volume and looks for no missing folders.
-- **It ends for good.** Each folder it finished or couldn't read gets the saved time as its last check, as if it had been part of the last scheduled rescan. So its photos aren't new anymore, also after quitting, and what couldn't be hashed is tried again once by each daily rescan. Within a folder that needs several passes, files that couldn't be hashed are remembered in memory, so that they don't use up the limit each time.
-- Folders that wait for a queued or paused index job are left to it.
+**If none is due, photos without a fingerprint are read** ([two kinds of checks](#two-kinds-of-checks)), such as those of a new index job. Labels follow a photo only once it has a fingerprint, and a renamed folder gets its labels back only after matching. The limit of 50,000 stays for both kinds, because matching runs at the end of each pass, and the pause of some minutes leaves the NAS to other work.
 - The question starts from the folders checked since the saved time, not from the photos. With 1,000,000 synthetic photos in 5,000 folders, all without a fingerprint, it took 0.1 ms if no folder was checked since and 7 ms if all were. If all 1,000,000 had been indexed again and have fingerprints, it takes 0.2 s, off the main thread, until the next daily rescan.
 
-- **Stop Checking** means "not now": nothing starts by itself for a day, not even for new photos. That also holds if a check for new photos was stopped. The user can still choose Check for Changes, and then the rules above apply again.
+- **Stop Checking** means "not now": nothing starts by itself for a day, not even reading photos. That also holds if only photos were being read. The user can still choose Check for Changes, and then the rules above apply again.
 - **A rescan that fails for another reason,** such as a full disk, also waits a day. Trying again soon would only repeat the message. A missing ffprobe is no such reason ([below](#without-ffprobe)).
 - **A message about an outage** stays until the user dismisses it, or until a check or index job gets through. While the NAS keeps disconnecting, checks that start by themselves neither bring it back nor announce it again. One that the user starts always answers.
 - **How the last rescan ended is kept in memory only.** Reopening chidori therefore tries a stopped or failed rescan again if the saved time makes it due. After quitting before a group that needs several passes is done, or before its photos were matched, the rest waits until the day is over. Saving it would need a change of the catalog for a wait of at most a day.
@@ -136,7 +151,7 @@ ffprobe can be gone for a while, for example while Homebrew updates it. Then a c
 - **A new or changed video is stored like one that can't be read:** as an unsupported file, with its size, time and fingerprint. Its label and keywords follow the usual rules. The old details aren't kept with a new size or time, because the video would then count as read. Until it is read, it can't get more keywords, and smart collections for videos leave it out.
 - **A known video whose file is still the same keeps its details,** also if it was missing and is back.
 - **The first failed start is enough.** For the rest of the check, also after it gave way, no other video starts ffprobe or a connection check because of it. A missing program says nothing about the NAS.
-- **The check says so once, at its end.** It counts as complete: it saves its time, and after the hashing limit the next one follows minutes later as usual, and says it again if ffprobe is still missing.
+- **The check says so once, at its end.** It counts as complete and saves its time. Reading the photos that it left needs no ffprobe, and leaves the message where it is.
 - **The next daily check with ffprobe reads these videos,** as it tries all files again that couldn't be read.
 - **Opening a folder** does the same for that folder. It stays `indexed`, and its message comes once, because opening a folder never tries unreadable files again.
 - **An index job still stops** with its message, and can be resumed.
@@ -155,7 +170,7 @@ ffprobe can be gone for a while, for example while Homebrew updates it. Then a c
 - After a scheduled rescan or after opening a folder, chidori queues an index job for all chosen folders that were never completely indexed, aren't missing, have no failure and aren't inside a missing or failed folder. If another job is queued, running or paused, they wait for it.
 - It is an ordinary index job: it shows progress and can be paused or abandoned. Abandoning it takes the mark away, so chidori doesn't start it again.
 - **The user's own jobs go first.** Queuing a scope while an automatic job is queued or paused deletes the automatic one. Its folders follow the stop rule but stay chosen, so chidori queues them again later.
-- Rescans don't wait for the job to finish; a running one only makes them give way, like any job. The check for new photos, which starts within minutes after the job (section 4), hashes and compares its new items, so a renamed folder gets its labels back then.
+- Rescans don't wait for the job to finish; a running one only makes them give way, like any job. Reading what is left, which starts within minutes after the job (section 4), hashes and compares its new items, so a renamed folder gets its labels back then.
 - Folders that were never chosen are never indexed automatically, no matter how they were found.
 
 **Finding subfolders.** Expanding a folder stores its subfolders as `notIndexed`, and that its subfolders are known (#158). Index jobs and rescans store the same when they list a folder.
@@ -291,7 +306,7 @@ Decided and built on 2026-12-25 ([#513](https://github.com/chidori-photo/chidori
   - If a twin can't be read in that check, it isn't read again for this reason, and the label stays with the missing item. It doesn't get onto another photo that way.
   - The acceptance criterion of #513, that unlabeled photos cause no extra reads, holds with this exception: **the unlabeled twins of a labeled or keyworded photo that went missing are read until one check has finished.**
 - **A missing item doesn't come back for its twin.** In every kind of check, a labeled one with a twin comes back only if the fingerprint is its own.
-- **Matching reads the old place too.** If a new photo has the fingerprint of a labeled one that is still there with the same size and time, that one is read as well. Only then is it a copy. This also covers a photo in its place that the catalog has never seen, and checks for new photos.
+- **Matching reads the old place too.** If a new photo has the fingerprint of a labeled one that is still there with the same size and time, that one is read as well. Only then is it a copy. This also covers a photo in its place that the catalog has never seen, also when chidori only reads what is left.
 - **So does a match.** The fingerprint of the new item may be from an earlier check, and a twin can be in that place by now. If the new item has one, it is read once more right before a label or keyword moves there. If another photo is there, matching starts over with it. If several new items with the same time have the fingerprint, all of them are read, because only one may still have the photo.
 - **A time that differs by less than a second** isn't accepted unseen for a photo with a label or keywords, in any check. Its fingerprint decides. If it is the same photo, the item takes over the new time, so that this happens only once.
 - **Without a fingerprint of its own,** a labeled photo is accepted as before: nothing is known about it that could be compared. It is read right after it is labeled, so this is rare.
@@ -311,9 +326,9 @@ Decided and built on 2026-12-25 ([#513](https://github.com/chidori-photo/chidori
 
 The first version divided what an item had between the two photos, and saved what was given since the last read. It needed two columns, 500 lines and rules for undo, and the reviews still found cases that lost a label. A second one cleared the fingerprint of a labeled twin. That lost labels of photos that were moved right after, without any swap.
 
-**How many reads.** They count towards the 50,000 of a pass. Twins are read with their folders, those checked longest ago first. If the limit is reached, the next pass goes on minutes later with the folders that weren't reached, and doesn't read a twin again that this check has read. After quitting, that memory is gone, but the folders that weren't reached still come first. So all twins are reached. Each day reads each of them once: with 5,000 labeled twins, new photos get 45,000 reads in the first pass of a day. Every read of a file for its fingerprint counts, also the second one of a photo that turned out to be another one, and those of matching. Matching isn't stopped by the limit, because it couldn't decide anything then, and what was begun with a photo is finished. So a pass can read a few more than 50,000. Matching is limited by itself: at most 1,000 twins of photos that left, one read for each labeled photo that a new one looks like, and one for each match with a twin. What the user just labeled is read outside of any check, and counts nowhere.
+**How many reads.** They count towards the 50,000 of a pass. Twins are read with their folders, those checked longest ago first. If the limit is reached, those that are left are read minutes later, without listing their folders. After quitting, that memory is gone, but the next check begins with their folders. So all twins are reached. Each day reads each of them once: with 5,000 labeled twins, new files get 45,000 reads in the check of a day. Every read of a file for its fingerprint counts, also the second one of a photo that turned out to be another one, and those of matching. Matching isn't stopped by the limit, because it couldn't decide anything then, and what was begun with a photo is finished. So a pass can read a few more than 50,000. Matching is limited by itself: at most 1,000 twins of photos that left, one read for each labeled photo that a new one looks like, and one for each match with a twin. What the user just labeled is read outside of any check, and counts nowhere.
 
-**A check for new photos reads no twins again** before it matches. It comes after each index job, and the daily check is soon enough.
+**Reading what is left reads no other twins again** before it matches. It comes after each index job, and the daily check is soon enough.
 
 **Not noticed:** unlabeled photos that change places, because nothing the user added depends on them, and a labeled photo that was replaced by one that was never in the catalog. The catalog check of v0.3 will find the latter.
 
@@ -339,7 +354,7 @@ Decided and built on 2026-12-23 ([#262](https://github.com/chidori-photo/chidori
   - **After each step, others get their turn,** also if there was nothing to read. With 1,000,000 photos of which 100,000 had just got a label, opening a folder could wait 33 s before. Now a step takes 0.12 s, and up to 0.22 s on a busy Mac (debug build).
   - **It is saved only for the file that was read.** The catalog compares the item's folder, name, size and time once more in the transaction that saves it. An item that went missing meanwhile gets it too: it still stands for that photo, and needs the fingerprint to be found again.
   - **A photo that can't be read is skipped,** however many there are, because a connection check has just shown that the NAS answers. Many may have been moved before their turn, and that must not keep others from being read. Only if the volume is gone, all that are waiting are dropped without a message. Nothing is tried again or remembered: the next scheduled rescan finds them in the catalog, as after quitting.
-- **A scheduled rescan fingerprints labeled or keyworded photos first,** before the 50,000 files of a pass are used up. In a library of 3.5 million, a photo could otherwise wait for many rescans before moving it is safe. They count towards the limit. One that can't be read is tried once per check: a pass that goes on after the limit or an outage remembers it, in memory only. Otherwise as many as the limit would keep a check from ever reaching anything else. The check on the next day tries it again. A check for new photos does the same, in its folders only. Files that changed since are left to the check of their folder. Finding them reads an index of each folder, looks for keywords by ID, and reads nothing else of photos without a label or keywords. With 3,500,000 made-up photos in 3,900 folders, most of them without a fingerprint, that takes 0.26 s without keywords and 1.3 s with 206,000 photos that have some. In steps of 50 folders, the longest one takes 23 ms ([keywords.md](../benchmarks/keywords.md)).
+- **A scheduled rescan fingerprints labeled or keyworded photos first,** before the 50,000 files of a pass are used up. In a library of 3.5 million, a photo could otherwise wait for many rescans before moving it is safe. They count towards the limit. One that can't be read is tried once per check: what goes on after the limit or an outage remembers it, in memory only. Otherwise as many as the limit would keep a check from ever reaching anything else. The check on the next day tries it again. Those that the limit left come first again when the rest is read. Files that changed since are left to the check of their folder. Finding them reads an index of each folder, looks for keywords by ID, and reads nothing else of photos without a label or keywords. With 3,500,000 made-up photos in 3,900 folders, most of them without a fingerprint, that takes 0.26 s without keywords and 1.3 s with 206,000 photos that have some. In steps of 50 folders, the longest one takes 23 ms ([keywords.md](../benchmarks/keywords.md)).
 
 **Matching looks at more items because of this.** Such an item can have a fingerprint and still be provisional. If it was moved and only its new folder was checked, two provisional items have the fingerprint, and both seem to be there. Neither would ever be matched. So a labeled or keyworded provisional item that shares its fingerprint with another provisional one is looked up on the NAS first, like an ordinary item (section 4).
 
@@ -349,7 +364,7 @@ Decided and built on 2026-12-23 ([#262](https://github.com/chidori-photo/chidori
 - **A labeled photo that other software rewrites** loses its label to a missing item until v0.3 can relink it.
 - **A photo labeled while it was still being copied** can lose its label in the same way.
 - **An original that was replaced and is then put back next to a new copy:** if the copy's folder is checked first, the label goes to the copy. Both files have the same content.
-- **A renamed folder's photos show as missing** until chidori has indexed the new name and the check for new photos has compared them.
+- **A renamed folder's photos show as missing** until chidori has indexed the new name and has read and compared them.
 - **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between, or the one that fingerprints new photos within minutes. The label stays with the missing item.
 - **A photo moved into a folder that wasn't chosen** shows as missing until the user indexes that folder.
 - **Labels of twins can be on the wrong photo until the next scheduled rescan,** which is at most a day while chidori is open.

@@ -72,7 +72,9 @@ private struct Library {
     func run(_ check: FolderCheck) async throws {
         switch check {
         case .indexJob: try await indexEverything()
-        case .rescan: try await rescanEverything()
+        case .rescan:
+            var check = ScheduledRescan()
+            try await indexer.rescanScheduledFolders(&check)
         }
     }
 

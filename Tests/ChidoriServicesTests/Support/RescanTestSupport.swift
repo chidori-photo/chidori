@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 import Testing
 import ChidoriDomain
-import ChidoriServices
+@testable import ChidoriServices
 @testable import ChidoriPersistence
 
 let rescanMount = "/Volumes/TestShare"
@@ -207,10 +207,20 @@ func makeRescanIndexer(
 }
 
 extension CatalogIndexer {
-    /// Runs one whole scheduled rescan of the library, which nothing interrupts.
-    /// Without a limit of its own, it has the app's.
-    func rescanScheduledFolders(hashingLimit: Int? = nil) async throws {
-        var rescan = hashingLimit.map { ScheduledRescan(hashingLimit: $0) } ?? ScheduledRescan()
+    /// Runs one whole scheduled rescan of the library, which nothing interrupts, and then reads
+    /// the photos that it left, as chidori does within minutes. Together they hash at most
+    /// `hashingLimit` files, but each always gets its matching done.
+    func rescanScheduledFolders(hashingLimit: Int = ScheduledRescan.defaultHashingLimit) async throws {
+        var rescan = ScheduledRescan(hashingLimit: hashingLimit)
+        try await rescanScheduledFolders(&rescan)
+        try await fingerprintWhatIsLeft(after: rescan, hashingLimit: max(0, hashingLimit - rescan.hashAttempts))
+    }
+
+    /// Only reads the photos that have no fingerprint yet, as after an index job.
+    func fingerprintWhatIsLeft(
+        after previous: ScheduledRescan? = nil, hashingLimit: Int = ScheduledRescan.defaultHashingLimit
+    ) async throws {
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: previous, hashingLimit: hashingLimit)
         try await rescanScheduledFolders(&rescan)
     }
 }

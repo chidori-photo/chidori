@@ -61,7 +61,8 @@ struct FinishedCheck: Equatable {
     var hashed: [String]
 }
 
-/// A library with one indexed photo, `Library/A/a.jpg`, that no check has seen yet.
+/// A library with one indexed photo, `Library/A/a.jpg`, that no check has seen yet. It has
+/// changed since, so the first check reads it for a fingerprint.
 struct CheckedLibrary {
     static let startTime: Int64 = 1_800_000_000_000
 
@@ -84,6 +85,12 @@ struct CheckedLibrary {
         clock.advance(by: Self.startTime - clock.nowMilliseconds())
         nas.setBeforeHash { [files] in try files.read($0) }
         try await index("A", ["a.jpg"])
+        changePhoto("Library/A/a.jpg")
+    }
+
+    /// A check of all folders reads only photos that are new or changed. Indexed ones wait.
+    func changePhoto(_ path: String) {
+        nas.addFile(path, modified: 2_000)
     }
 
     /// What chidori has after it was opened, without any memory of earlier checks.
@@ -127,6 +134,12 @@ struct CheckedLibrary {
         let listed = nas.listings.count
         #expect(await checks.run(check, isAutomatic: true) != nil)
         return FinishedCheck(folders: listedFolders(after: listed), hashed: files.takeNames())
+    }
+
+    /// Runs all checks that are due one after the other, until every photo that can be read has a
+    /// fingerprint.
+    func runAllDueChecks(_ checks: ChangeChecks) async throws {
+        while try await runDueCheck(checks) != nil {}
     }
 
     /// The names of the folders that were listed after the first `count` listings.
@@ -219,7 +232,7 @@ final class CheckEvents: @unchecked Sendable {
 
     func receive(_ event: ChangeChecks.Event) async {
         let kind: Kind? = switch event {
-        case .started(let isAutomatic): .started(isAutomatic: isAutomatic)
+        case .started(let isAutomatic, _): .started(isAutomatic: isAutomatic)
         case .statusChanged: nil
         case .found(let changes): .found(changes.itemFolderIDs)
         case .ended(let end): .ended(End(end))

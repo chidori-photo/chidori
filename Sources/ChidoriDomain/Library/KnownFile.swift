@@ -122,7 +122,7 @@ public struct KnownFile: Hashable, Sendable {
     }
 
     /// Rounds down, also before 1970, where Swift's division rounds up.
-    private static func second(of milliseconds: Int64) -> Int64 {
+    public static func second(of milliseconds: Int64) -> Int64 {
         let (seconds, rest) = milliseconds.quotientAndRemainder(dividingBy: 1_000)
         return rest < 0 ? seconds - 1 : seconds
     }

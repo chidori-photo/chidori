@@ -12,11 +12,13 @@ enum LibraryStatusControl: Hashable {
     case start(LibraryIndexAction)
 }
 
-/// Who started the check for changes that is going on.
+/// The check that is going on, and who started it.
 enum FolderCheck {
     case user
     /// chidori itself, because it was due.
     case automatic
+    /// chidori itself, but it looks at no folder. It reads photos that have no fingerprint yet.
+    case onlyReadingPhotos
 }
 
 /// What the window says about the index, and which index actions it offers.
@@ -61,9 +63,11 @@ struct LibraryStatus: Equatable {
             // There is no progress in the first moment.
             let progressText = progress.map(LibrarySummaryText.progressText) ?? "Starting to index"
             // A check of all folders waits until the job is done.
-            text = check != nil
-                ? "\(progressText). Checking for changes continues afterwards."
-                : progressText
+            text = switch check {
+            case nil: progressText
+            case .user, .automatic: "\(progressText). Checking for changes continues afterwards."
+            case .onlyReadingPhotos: "\(progressText). Reading photos to recognize moves continues afterwards."
+            }
             controls = [.pause] + (check != nil ? [.stopRescan] : [])
             more = []
         } else if volume == .unavailable {
@@ -95,12 +99,16 @@ struct LibraryStatus: Equatable {
             let actions = LibraryIndexActions(coverage: coverage, selection: selection)
             // Opening a folder checks it too, so only the text changes. The
             // buttons stay in place while a folder-open rescan runs.
-            text = isRescanning || check != nil ? "\(coverageText), checking for changes" : coverageText
+            text = switch check {
+            case .onlyReadingPhotos where !isRescanning: "\(coverageText), reading photos to recognize moves"
+            case nil where !isRescanning: coverageText
+            default: "\(coverageText), checking for changes"
+            }
             switch check {
             case nil:
                 controls = [.start(actions.primary)]
                 more = actions.more
-            case .automatic:
+            case .automatic, .onlyReadingPhotos:
                 // The user didn't start it, and it makes room for indexing. So the
                 // suggested next step stays.
                 controls = [.start(actions.primary), .stopRescan]

@@ -60,17 +60,18 @@ func aDueCheckStarts30SecondsAfterTheLaunchOrWithALookEvery5Minutes() async thro
     try await loop.pauses.waitForPause(1)
     #expect(loop.library.events.received.isEmpty)
     try await loop.look()
-    let events: [CheckEvents.Kind] = [
-        .started(isAutomatic: true), .ended(.gotThrough), .found([]), .over(.gotThrough),
-    ]
-    #expect(loop.library.events.received == events)
+    func events(found: Set<Int64>) -> [CheckEvents.Kind] {
+        [.started(isAutomatic: true), .ended(.gotThrough), .found(found), .over(.gotThrough)]
+    }
+    let first = events(found: [try loop.library.folder("A").id])
+    #expect(loop.library.events.received == first)
     #expect(try loop.library.savedTime == startTime)
 
     try await loop.look()
-    #expect(loop.library.events.received == events, "none is due")
+    #expect(loop.library.events.received == first, "none is due")
     loop.library.clock.advance(by: 24 * 60 * 60 * 1_000)
     try await loop.look()
-    #expect(loop.library.events.received == events + events)
+    #expect(loop.library.events.received == first + events(found: []))
     #expect(loop.pauses.lengths == [.seconds(30)] + Array(repeating: .seconds(5 * 60), count: 3))
     await loop.close()
 }

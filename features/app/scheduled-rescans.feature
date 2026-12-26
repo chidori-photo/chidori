@@ -102,6 +102,13 @@ Feature: Scheduled rescans
     Then it reads that photo before the others
     And the label follows if it is the same photo
 
+  @services
+  Scenario: A check recognizes a moved photo that I have seen in its new folder
+    Given a photo that was moved to another folder, next to other new photos
+    And I opened that folder, which reads no fingerprints
+    When all folders are checked for changes
+    Then the moved photo keeps its item, and the other photos are read later
+
   @ui
   Scenario: The window says when photos are only read
     Given new photos without fingerprints, and folders that were checked within the last day
