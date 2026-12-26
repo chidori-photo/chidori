@@ -629,7 +629,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
         ["Grid", "Loupe", "Zoom to 100%", "Enlarge Small Photos"],
         ["Previous Photo", "Next Photo", "First Photo", "Last Photo"],
         ["Show Photos in Subfolders", "Sort By", "Larger Thumbnails", "Smaller Thumbnails"],
-        ["Show Filter Bar", "Filter by Keyword…", "Filter by Color Label", "Clear Filter",
+        ["Show Filter Bar", "Filter by Keyword…", "Filter by Color Label", "Filter by Rating", "Clear Filter",
          "Save Filter as Smart Collection…"],
         ["Hide Sidebar", "Hide Filmstrip", "Taller Filmstrip", "Shorter Filmstrip", "Show Right Panel"],
     ])
@@ -671,7 +671,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     ]
     menus.forEach { $0.update() }
     let withSubmenu = menus.flatMap(\.items).filter { $0.submenu != nil }
-    #expect(withSubmenu.map(\.title) == ["Color Label", "Rating", "Sort By", "Filter by Color Label", "Folder Color Label"])
+    #expect(withSubmenu.map(\.title) == ["Color Label", "Rating", "Sort By", "Filter by Color Label", "Filter by Rating", "Folder Color Label"])
     // The items for ratings have keys without ⌘, which a menu takes even while they are gray.
     for item in withSubmenu where item.title != "Rating" {
         #expect(item.isEnabled, "\(item.title) opens")

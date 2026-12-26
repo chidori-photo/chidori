@@ -7,7 +7,7 @@ Feature: Smart collections in the sidebar
     @services
     Scenario: The smart collection has what the filter shows
       Given a folder, shown with or without the photos in its subfolders
-      And a filter with keywords, color labels or both
+      And a filter with keywords, color labels, a rating or several of these
       When I save the filter as a smart collection
       Then it has exactly the photos and videos that the filter shows, also missing ones
 

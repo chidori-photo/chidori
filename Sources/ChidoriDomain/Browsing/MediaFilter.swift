@@ -10,14 +10,28 @@ public struct MediaFilter: Hashable, Sendable {
     /// So a set with nil in it finds items without a label, and an empty set means
     /// that labels don't matter.
     public var labels: Set<Label?>
+    /// Nothing asks for it yet.
+    public var rating: RatingFilter?
 
-    public init(keywordIDs: Set<Int64> = [], labels: Set<Label?> = []) {
+    public init(keywordIDs: Set<Int64> = [], labels: Set<Label?> = [], rating: RatingFilter? = nil) {
         self.keywordIDs = keywordIDs
         self.labels = labels
+        self.rating = rating
     }
 
     /// Whether the filter hides nothing.
     public var isEmpty: Bool {
         keywordIDs.isEmpty && labels.isEmpty
     }
+}
+
+/// Which ratings an item may have to fit a filter.
+public enum RatingFilter: Hashable, Sendable {
+    case atLeast(Rating.Stars)
+    case unrated
+    case rejected
+    case notRejected
+
+    /// The rule of a smart collection that finds the same items.
+    public var rule: CollectionRule { .rejected }
 }

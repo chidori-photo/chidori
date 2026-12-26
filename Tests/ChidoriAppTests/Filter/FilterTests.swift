@@ -897,5 +897,9 @@ private func tree() throws -> KeywordTree {
     let filter = MediaFilter(keywordIDs: [3, 2, 9], labels: [.blue, nil, .red])
     #expect(FilterText.summary(filter, in: tree) == "Deleted keyword, Family, Italy > Rome, No label or Red or Blue")
     #expect(FilterText.summary(MediaFilter(keywordIDs: [3]), in: tree) == "Family")
+    #expect(FilterText.summary(
+        MediaFilter(keywordIDs: [3], labels: [.red], rating: .atLeast(.three)), in: tree)
+        == "Family, Red, 3 stars or more")
+    #expect(FilterText.summary(MediaFilter(rating: .notRejected), in: tree) == "Not rejected")
     #expect(FilterText.found(12, of: 3_500_000) == "12 of \(3_500_000.formatted()) photos")
 }

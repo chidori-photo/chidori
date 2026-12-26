@@ -161,6 +161,26 @@ Feature: Smart collections
       Then only the first one is in it
       And one for photos that aren't rejected has the other two
 
+    @services
+    Scenario: Photos with stars
+      Given a rejected photo, an unrated one, and photos with one, three and five stars
+      When I open a smart collection for photos with three stars or more
+      Then those with three and five stars are in it
+      And one for photos with one star or more has neither the rejected nor the unrated one
+
+    @services
+    Scenario Outline: A filter by rating as a smart collection
+      Given I filter by <rating>
+      When I open a smart collection with the rules of that filter
+      Then it has the same photos
+
+      Examples:
+        | rating          |
+        | 3 stars or more |
+        | no rating       |
+        | rejected        |
+        | not rejected    |
+
     @domain @services
     Scenario Outline: Text in the path
       Given my root folder "Photos" with the photos "Winter/a.jpg", "Winterberg/b.jpg" and "Trips/winter/c.jpg"

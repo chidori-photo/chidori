@@ -13,6 +13,8 @@ public indirect enum CollectionRule: Hashable, Sendable {
     case label(Label?)
     /// Is rejected. `not` around it finds all others, with and without stars.
     case rejected
+    /// Has so many stars or more. Rejected and unrated items have none.
+    case stars(atLeast: Rating.Stars)
     /// Has this keyword itself or, if `includesNested`, one nested in it.
     case keyword(Int64, includesNested: Bool)
     case noKeyword
@@ -29,7 +31,7 @@ public indirect enum CollectionRule: Hashable, Sendable {
         switch self {
         case .all(let rules), .any(let rules): rules
         case .not(let rule): [rule]
-        case .label, .rejected, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains, .collection: []
+        case .label, .rejected, .stars, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains, .collection: []
         }
     }
 
@@ -38,7 +40,7 @@ public indirect enum CollectionRule: Hashable, Sendable {
         case .keyword(let id, _): .keyword(id)
         case .folder(let id, _): .folder(id)
         case .collection(let id): .collection(id)
-        case .all, .any, .not, .label, .rejected, .noKeyword, .captured, .kind, .pathContains: nil
+        case .all, .any, .not, .label, .rejected, .stars, .noKeyword, .captured, .kind, .pathContains: nil
         }
     }
 }
