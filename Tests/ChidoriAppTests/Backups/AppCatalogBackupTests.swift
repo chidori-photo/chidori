@@ -82,7 +82,7 @@ private final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
     }
 }
 
-private struct TemporaryVolume: VolumeConnection {
+struct TemporaryVolume: VolumeConnection {
     let url: URL
 
     func currentMount(of volume: Volume) -> VolumeMount? {
@@ -458,7 +458,7 @@ func onlyABackupThatWasMadeIsAnnounced() async throws {
 
 /// Without the form of the Settings window, which doesn't list its texts to
 /// assistive apps in a window that is never shown.
-private struct BackupSettings: View {
+struct BackupSettings: View {
     let model: AppModel
 
     var body: some View {
@@ -631,7 +631,7 @@ private let restoreButtons = ["Show Backups in Finder", "How to Restore"]
 
 #if DEBUG
 @MainActor
-private func isBackUpNowInMenuEnabled(_ model: AppModel) throws -> Bool {
+func isBackUpNowInMenuEnabled(_ model: AppModel) throws -> Bool {
     let menu = NSHostingMenu(rootView: LibraryMenuItems(model: model))
     menu.update()
     return try #require(menu.items.first { $0.title == "Back Up Now" }).isEnabled

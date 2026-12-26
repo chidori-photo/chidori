@@ -117,6 +117,44 @@ Feature: Catalog backups
     When I choose it again and it works
     Then VoiceOver doesn't read the message again
 
+  @services @persistence
+  Scenario Outline: The catalog can't be read when a backup is due
+    When SQLite can't read the root folder because <reason>
+    Then no backup is made
+    And chidori says that <news>
+
+    Examples:
+      | reason                                    | news                            |
+      | that part of the catalog is damaged       | the catalog is damaged          |
+      | of something else, such as a locked file  | the catalog couldn't be copied  |
+
+  @ui
+  Scenario Outline: The catalog is too damaged to be opened
+    Given the catalog is so damaged that chidori can't open it
+    And <backups>
+    When I launch chidori
+    Then the window says so with the words and the symbol for a damaged catalog
+    And it offers <buttons>, and so does the Settings window
+    And VoiceOver says that it is urgent
+    And the files of the catalog are as they were
+
+    Examples:
+      | backups                                          | buttons                                    |
+      | I chose a backup folder, or copies to iCloud     | Show Backups in Finder and How to Restore  |
+      | chidori doesn't know where backups are           | How to Restore                             |
+
+  @ui
+  Scenario Outline: The catalog can't be used, and chidori can't tell that it is damaged
+    When I launch chidori and <problem>
+    Then the window says what to check first
+    And it <offers> the buttons for restoring a backup
+
+    Examples:
+      | problem                                     | offers        |
+      | the catalog can't be opened                 | offers        |
+      | the library can't be read from the catalog  | offers        |
+      | a newer version has changed the catalog     | doesn't offer |
+
   @services @ui
   Scenario Outline: The backups of a damaged catalog can't be reached
     Given the catalog is damaged and <problem>

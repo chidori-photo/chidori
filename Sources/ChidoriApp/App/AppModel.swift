@@ -191,6 +191,9 @@ public final class AppModel {
     private(set) var thumbnailCacheSettingsErrorSequence = 0
     /// Nil until it is known, and always in a development build.
     var catalogBackupStatus: CatalogBackupStatus?
+    /// Finds the backups if the catalog couldn't be opened. Nil otherwise, and always in a
+    /// development build.
+    @ObservationIgnored var backupsWithoutCatalog: CatalogBackups?
     /// Whether there was somewhere to back up when the catalog opened. The Library menu
     /// needs that before `catalogBackupStatus` is known, a minute later. Setting that one
     /// earlier would also show its message while the first photos appear.
@@ -415,6 +418,7 @@ public final class AppModel {
     let scheduledRescansEnabled: Bool
     /// How many files one check for changes may hash, whoever starts it.
     let rescanHashingLimit: Int
+    let makeBackupsWithoutCatalog: @Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?
     let catalogBackupLaunchDelay: Duration
     let catalogBackupCheckInterval: Duration
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
@@ -627,6 +631,7 @@ public final class AppModel {
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
+        makeBackupsWithoutCatalog: (@Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?)? = nil,
         catalogBackupLaunchDelay: Duration = .seconds(60),
         catalogBackupCheckInterval: Duration = .seconds(5 * 60),
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }
@@ -653,6 +658,11 @@ public final class AppModel {
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.pauseBetweenPhotoCounts = pauseBetweenPhotoCounts
+        self.makeBackupsWithoutCatalog = makeBackupsWithoutCatalog ?? { isDamaged in
+            AppBuild.current.backsUpCatalog
+                ? AppEnvironment.makeCatalogBackups(of: nil, isDamaged: isDamaged, settings: catalogBackupSettings)
+                : nil
+        }
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
         self.catalogBackupCheckInterval = catalogBackupCheckInterval
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore

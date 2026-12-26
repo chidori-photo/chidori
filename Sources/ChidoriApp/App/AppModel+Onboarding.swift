@@ -59,6 +59,7 @@ extension AppModel {
             phase = .ready(environment)
             await launchCheck?.value
         } catch let error as AppStartupError {
+            await findBackups(after: error)
             phase = .failed(error)
         } catch {
             phase = .failed(.unexpected)

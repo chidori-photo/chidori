@@ -329,12 +329,38 @@ final class BackupLab: Sendable {
         try catalog.write { try $0.execute(sql: "UPDATE folders SET display_path = '../x' WHERE id = 1") }
     }
 
+    /// Overwrites where the table with the root folder begins, and opens the catalog again. That
+    /// still works.
+    func damageRootFolder() throws -> CatalogDatabase {
+        let place = try catalog.read { db in
+            try UInt64.fetchOne(db, sql: """
+                SELECT (rootpage - 1) * page_size FROM sqlite_schema, pragma_page_size WHERE name = 'folders'
+                """)
+        }
+        try catalog.dbQueue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+        let path = url.appendingPathComponent("catalog/catalog.sqlite").path
+        let file = try #require(FileHandle(forUpdatingAtPath: path))
+        try file.seek(toOffset: #require(place))
+        try file.write(contentsOf: Data(repeating: 0xAB, count: 4_096))
+        try file.close()
+        return try CatalogDatabase(path: path)
+    }
+
+    /// Finds the backups of a catalog that couldn't be opened.
+    func makeBackupsWithoutCatalog(isDamaged: Bool) -> CatalogBackups {
+        CatalogBackups(
+            store: nil, copier: nil, files: files, iCloud: iCloud, connection: connection,
+            settings: settings, clock: clock, isCatalogDamaged: isDamaged
+        )
+    }
+
     /// A new one stands for chidori after it was opened again.
     func makeBackups(
+        store: (any CatalogStore)? = nil,
         reader: NASReader = NASReader(maxReads: 1, maxThreads: 4), partSize: Int = 16 * 1_024
     ) -> CatalogBackups {
         CatalogBackups(
-            store: catalog, copier: copier, files: files, iCloud: iCloud, connection: connection,
+            store: store ?? catalog, copier: copier, files: files, iCloud: iCloud, connection: connection,
             settings: settings, clock: clock, reader: reader, partSize: partSize
         )
     }

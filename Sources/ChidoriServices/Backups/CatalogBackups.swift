@@ -112,8 +112,9 @@ public actor CatalogBackups {
     /// copies the whole catalog.
     static let retryDelay: TimeInterval = 60 * 60
 
-    private let store: any CatalogStore
-    private let copier: any CatalogCopier
+    /// Nil without an open catalog, like `copier`.
+    private let store: (any CatalogStore)?
+    private let copier: (any CatalogCopier)?
     private let files: any BackupFileStore
     private let iCloudStore: any ICloudCopyStore
     private let connection: any VolumeConnection
@@ -156,16 +157,22 @@ public actor CatalogBackups {
     /// The newest backup seen in the folder since launch, for the connection check.
     private var knownBackup: CatalogBackupName?
 
-    /// - Parameter reader: One of its own, so that a blocked backup can't take the
-    ///   turns of indexing. Its low priority lets browsing and indexing go first.
+    /// - Parameters:
+    ///   - store: Nil if the catalog couldn't be opened. Then no backup is made, but
+    ///     `newestBackup()` finds the one to restore.
+    ///   - copier: Nil if `store` is.
+    ///   - isCatalogDamaged: Whether that is why it couldn't be opened.
+    ///   - reader: One of its own, so that a blocked backup can't take the
+    ///     turns of indexing. Its low priority lets browsing and indexing go first.
     public init(
-        store: any CatalogStore,
-        copier: any CatalogCopier,
+        store: (any CatalogStore)?,
+        copier: (any CatalogCopier)?,
         files: any BackupFileStore,
         iCloud: any ICloudCopyStore,
         connection: any VolumeConnection,
         settings: any CatalogBackupSettingsStore,
         clock: any CatalogClock,
+        isCatalogDamaged: Bool = false,
         reader: NASReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility),
         partSize: Int = 8 * 1_048_576
     ) {
@@ -361,9 +368,9 @@ public actor CatalogBackups {
         }
     }
 
-    /// Returns nil if there is no library yet, and so nothing to back up.
+    /// Returns nil if there is no library yet or no open catalog, and so nothing to back up.
     private func library() throws -> Library? {
-        guard let root = try store.rootFolder(), let volume = try store.volume(id: root.volumeID) else {
+        guard let store, let root = try store.rootFolder(), let volume = try store.volume(id: root.volumeID) else {
             return nil
         }
         return Library(volume: volume, root: root.path)
@@ -509,7 +516,7 @@ public actor CatalogBackups {
         var generator = SplitMix64(seed: UInt64.random(in: .min ... .max))
         // A file may be gone, so try up to three.
         for _ in 0..<3 {
-            guard let file = try? store.randomPresentItemPath(
+            guard let file = try? store?.randomPresentItemPath(
                 using: &generator, outside: [], notDirectlyIn: nil
             ) else {
                 return true
@@ -550,10 +557,12 @@ public actor CatalogBackups {
             return try prepared.get()
         }
         do {
+            guard let copier else {
+                throw CatalogBackupError.catalogNotCopied
+            }
             let folder = try await onMac { try $0.makeTemporaryFolder() }
             temporaryFolder = folder
             let path = folder + "/catalog.sqlite"
-            let copier = self.copier
             let time = now
             let number = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
             let copy = PreparedCopy(path: path, time: time, catalogNumber: number)

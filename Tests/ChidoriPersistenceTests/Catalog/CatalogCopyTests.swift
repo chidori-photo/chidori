@@ -30,6 +30,21 @@ private final class CatalogFolder {
     }
 
     deinit { try? FileManager.default.removeItem(at: url) }
+
+    /// Overwrites where a table begins in the file. Open connections may still know what was
+    /// there.
+    func damage(_ table: String) throws {
+        let (page, size) = try catalog.read { db in
+            (try #require(try UInt64.fetchOne(db, sql: "SELECT rootpage FROM sqlite_schema WHERE name = ?", arguments: [table])),
+             try #require(try UInt64.fetchOne(db, sql: "PRAGMA page_size")))
+        }
+        // Moves everything into the catalog file itself.
+        try catalog.dbQueue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+        let file = try FileHandle(forUpdating: catalogURL)
+        try file.seek(toOffset: (page - 1) * size)
+        try file.write(contentsOf: Data(repeating: 0xAB, count: Int(size)))
+        try file.close()
+    }
 }
 
 @Test func theCopyIsOneCompleteFile() throws {
@@ -155,4 +170,50 @@ func theCopyShowsOneMomentWhileTheCatalogIsWrittenTo() async throws {
     #expect(throws: CatalogBackupError.catalogDamaged) {
         _ = try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path)
     }
+}
+
+/// Opening the catalog still works, but not reading this table.
+@Test(arguments: ["folders", "volumes"])
+func aDamagedTableIsToldFromOtherProblems(table: String) throws {
+    let folder = try CatalogFolder()
+    func read(_ catalog: CatalogDatabase) throws {
+        _ = try catalog.rootFolder()
+        _ = try catalog.volume(id: 1)
+    }
+    try read(folder.catalog)
+    try folder.damage(table)
+    let damaged = try CatalogDatabase(path: folder.catalogURL.path)
+    #expect(throws: CatalogError.damaged) { try read(damaged) }
+
+    let closed = try CatalogFolder()
+    try closed.catalog.dbQueue.close()
+    #expect(throws: CatalogError.storageFailure) { try read(closed.catalog) }
+}
+
+/// What chidori finds out before it opens the catalog itself, which could change the files.
+@Test func aFileThatIsNoCatalogIsDamagedAndStaysAsItIs() throws {
+    let folder = try CatalogFolder()
+    let files = folder.url.appendingPathComponent("files")
+    try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+    let path = files.appendingPathComponent("catalog.sqlite")
+    try folder.catalog.dbQueue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+    let whole = try Data(contentsOf: folder.catalogURL)
+    let damages = [
+        Data(repeating: 0xAB, count: 8_192),
+        // The first page lists the tables.
+        whole.prefix(100) + Data(repeating: 0xAB, count: 3_996) + whole.dropFirst(4_096),
+        whole.prefix(4_096),
+    ]
+    for (number, content) in damages.enumerated() {
+        try content.write(to: path)
+        #expect("damage \(number)") {
+            _ = try CatalogDatabase(path: path.path)
+        } throws: { CatalogDatabase.meansDamage($0) }
+        #expect(try Data(contentsOf: path) == content)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: files.path) == ["catalog.sqlite"])
+    }
+    // A folder isn't a damaged catalog, but something else that is in the way.
+    #expect {
+        _ = try CatalogDatabase(path: folder.url.path)
+    } throws: { !CatalogDatabase.meansDamage($0) }
 }
