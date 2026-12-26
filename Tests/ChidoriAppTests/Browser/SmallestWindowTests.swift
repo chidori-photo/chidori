@@ -141,7 +141,7 @@ extension WindowTests {
             for (name, frame) in try app.focusedButtons() {
                 reached.insert(name)
                 let button = app.window.convertFromScreen(frame)
-                #expect(button.minY >= (try app.gridFrame().maxY), "\(name)")
+                #expect(button.minY >= (try app.barsEnd()), "\(name)")
                 #expect(button.maxY <= app.window.contentLayoutRect.maxY, "\(name)")
             }
         }
@@ -174,7 +174,7 @@ extension WindowTests {
         let model = PreviewFixtures.makeModel()
         model.showsRightPanel = showsPanel
         // The widest title below the photos.
-        model.folderSortOrder = .captureDate
+        model.folderSortOrder = .dateModified
         let app = await HostedApp(model, size: NSSize(width: 1_440, height: 850))
         defer { app.close() }
         func check(_ moment: String) throws {
@@ -256,8 +256,8 @@ extension WindowTests {
         let model = PreviewFixtures.makeModel()
         // It leaves the photos and their toolbar the least room.
         model.showsRightPanel = true
-        // The widest titles: Capture Date, and a purple label for the video.
-        model.folderSortOrder = .captureDate
+        // The widest titles: Date Modified, and a purple label for the video.
+        model.folderSortOrder = .dateModified
         let app = await HostedApp(model)
         defer { app.close() }
         try await app.select("clip.mkv")

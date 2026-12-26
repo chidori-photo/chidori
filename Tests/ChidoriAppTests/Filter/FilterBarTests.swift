@@ -137,7 +137,7 @@ extension WindowTests {
         if isLoupe { app.model.openLoupe() }
         await app.settle()
         func photosEnd() throws -> CGFloat {
-            try isLoupe ? app.largePhotoFrame().maxY : app.gridFrame().maxY
+            try isLoupe ? app.largePhotoFrame().maxY : app.uncoveredGridFrame().maxY
         }
         let end = try photosEnd()
         #expect(!app.showsControls)
@@ -348,7 +348,9 @@ extension WindowTests {
         await app.filter(keywords: Set(tree.keywords.map(\.id)), labels: [.red, .blue])
         try app.splitView().setPosition(1_000, ofDividerAt: 0)
         await app.settle()
-        let area = try app.gridFrame()
+        // It came after the folder was opened, so it covers a part of the first row.
+        try await app.scrollGrid(toEnd: false)
+        let area = try app.uncoveredGridFrame()
         #expect(area.width >= 410)
         #expect(app.model.gridRow.columns >= 2)
         #expect(try app.showsFullRow())
@@ -512,7 +514,8 @@ extension WindowTests {
         let app = try await openApp()
         defer { app.close() }
         await app.filter(labels: [nil])
-        try app.scrollGrid(to: 1_330)
+        // The first row in view begins right below the filter row.
+        try app.scrollGrid(to: 1_330 - FilterBar.height)
         await app.settle()
         let before = try app.photosInView()
         // Not in the middle, where the active photo would be shown after a jump.

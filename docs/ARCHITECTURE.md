@@ -26,7 +26,7 @@ Milestone tags refer to [docs/ROADMAP.md](ROADMAP.md); components for later rele
 
 | Component | Responsibility |
 |---|---|
-| Grid and filmstrip | `NSCollectionView` over an ID snapshot; recycled cells, thumbnail size slider. `PlaceAfterChange`, which knows no views, decides which photos stay where they are after a change |
+| Grid and filmstrip | `NSCollectionView` over an ID snapshot; recycled cells, thumbnail size slider. `PlaceAfterChange`, which knows no views, decides which photos stay where they are after a change, and `ScrollLimits` how far the grid may be scrolled |
 | Folder tree | AppKit outline presentation kit (`OutlineTreeView`, `OutlineTreeController`, `OutlineRowCellView`, `OutlineNodeSnapshot`) over stable-ID presentation snapshots. Every row has a folder symbol; what the marks and labels mean stays in the folder adapter |
 | Keyword List | Rows in the right panel's SwiftUI `List`, so that they scroll with its other sections; `KeywordListState` works them out from `KeywordTree`, and apart from them the marks for the selection |
 | Inspector panels | SwiftUI with `@Observable` view models; Lightroom-style single Library workspace |
@@ -278,6 +278,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | OS/NAS junk | Files and folders that are never indexed: hidden ones, whose names start with a dot (`.DS_Store`, `._*`, `.dtrash`), and `@eaDir`, `#recycle`, `Thumbs.db` and `lost+found`. |
 | Capture date | The local clock time when and where a photo or video was taken, read from a photo's EXIF or a video's container metadata. Stored in milliseconds as if that clock showed UTC, so it isn't an exact moment. Decision [0002](decisions/0002-video-metadata-backend.md#capture-date) says how a video's is found. |
 | Date added | When the catalog first indexed an item. |
+| Date modified | When a file on the NAS last changed, as the catalog recorded it while indexing or rescanning. Used only for the Date Modified sort order, never as a capture date (decision [0024](decisions/0024-date-modified-sort.md)). |
 | Label | One of the five named color labels (red, yellow, green, blue, purple), shared by folders and media items; each is always shown with its name and never by color alone. |
 | Rating | The user's rating: an integer from 0 to 5 stars, where 0 means unrated. |
 | Keyword | A word the user gives to photos and videos, such as "Rome", which can be nested in another, such as "Italy". Identified by ID; names are unique under the same parent and compared in NFC and without case. The user can't add any to an unsupported file, but one that it has from when it was a photo stays (decision [0021](decisions/0021-keywords-in-the-catalog.md)). |
@@ -315,7 +316,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Shuffle preset | Shuffle settings with a name: one that comes with chidori, or one the user saved. The seed isn't part of it. |
 | Shuffle seed | The number that makes a shuffle repeatable. There is one for the whole app, kept with the shuffle settings. Together with a folder's ID it decides how that folder is mixed, so folders with equally many photos still look different. A reshuffle replaces it, and so changes the order of every folder. |
 | Ordering session | One established order of a population: shuffled, with a configuration and seed, or sorted by filename or a date (decision [0022](decisions/0022-photos-in-subfolders.md)). It lasts until the user or a listed event replaces it. |
-| Stored sort order | Filename, capture date or date added: an order that follows from what the catalog knows about each item, unlike random order. Across folders, photos that are otherwise equal are ordered by the path of their folder. |
+| Stored sort order | Filename, capture date, date modified or date added: an order that follows from what the catalog knows about each item, unlike random order. Across folders, photos that are otherwise equal are ordered by the path of their folder. |
 | Thumbnail | An on-demand JPEG preview (512 px longest side) cached as a sharded local file within the user-set size cap, keyed by an immutable versioned cache key. Disposable; never in the catalog or backups. |
 | Thumbnail spec | The versioned format definition for a thumbnail: baseline JPEG, maximum pixel size, JPEG quality and renderer version. A spec change produces new cache keys. |
 | Thumbnail cache key | The immutable SHA-256 key derived from the thumbnail spec, volume ID, canonical path, file size, modification time and edit version; its hex characters determine the sharded cache path. |
