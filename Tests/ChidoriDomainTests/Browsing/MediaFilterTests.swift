@@ -35,7 +35,7 @@ func aViewIsPartialIfItCoversFoldersThatAreNotIndexed(
 ) throws {
     func folder(_ id: Int64, _ path: String, _ state: IndexState, isMissing: Bool = false, lastCheckedAt: Int64? = nil
     ) throws -> Folder {
-        Folder(
+        try Folder(
             id: id, volumeID: 1, parentID: id == 1 ? nil : id - 1, path: try RelativePath(path), indexState: state,
             lastCheckedAt: lastCheckedAt, isMissing: isMissing)
     }

@@ -8,7 +8,7 @@ private func folder(
     failure: FolderFailure? = nil,
     parentID: Int64? = 1
 ) throws -> Folder {
-    Folder(
+    try Folder(
         id: parentID == nil ? 1 : 2,
         volumeID: 1,
         parentID: parentID,

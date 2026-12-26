@@ -71,7 +71,7 @@ private extension HostedApp {
         let contents = try #require(model.folderContents)
         let folder = contents.folder
         model.folderContents = OpenFolderContents(
-            folder: Folder(
+            folder: try Folder(
                 id: folder.id, volumeID: folder.volumeID, parentID: folder.parentID,
                 path: try RelativePath(name), indexState: folder.indexState
             ),

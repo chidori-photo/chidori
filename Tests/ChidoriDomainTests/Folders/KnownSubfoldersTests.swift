@@ -3,7 +3,7 @@ import Testing
 import ChidoriDomain
 
 private func folder(_ state: IndexState, isMissing: Bool = false, subfoldersKnown: Bool = false) throws -> Folder {
-    Folder(
+    try Folder(
         id: 2,
         volumeID: 1,
         parentID: 1,

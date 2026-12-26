@@ -3,7 +3,7 @@ import ChidoriDomain
 
 @Test func folderColorLabelStartsUnsetAndCanBeSetAndCleared() throws {
     let path = try RelativePath("Library/Photos")
-    var folder = Folder(
+    var folder = try Folder(
         id: 2,
         volumeID: 1,
         parentID: 1,

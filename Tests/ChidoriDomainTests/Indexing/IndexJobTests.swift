@@ -43,7 +43,7 @@ private func library(
         (3, 2, "Library/A/Inner", inner),
     ]
     return try tree.map { id, parentID, path, state in
-        Folder(
+        try Folder(
             id: id,
             volumeID: 1,
             parentID: parentID,

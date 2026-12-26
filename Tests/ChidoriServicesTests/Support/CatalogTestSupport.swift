@@ -81,7 +81,7 @@ extension CatalogDatabase: FolderTestSeeding {
                     indexState.rawValue,
                 ]
             )
-            return Folder(
+            return try Folder(
                 id: db.lastInsertedRowID,
                 volumeID: volumeID,
                 parentID: parentID,

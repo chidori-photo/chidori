@@ -32,7 +32,7 @@ private func seedPagedItems<C: CatalogStore & CatalogWriter>(
     _ catalog: C
 ) throws -> Folder {
     let root = try pagedRoot(catalog)
-    let folder = Folder(
+    let folder = try Folder(
         id: root.id,
         volumeID: root.volumeID,
         parentID: nil,
@@ -144,7 +144,7 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
 @Test func pagedContentsFilterForeignItemsAndTolerateRowRemovalBetweenReads() throws {
     let fake = FakeCatalog()
     let root = try pagedRoot(fake)
-    let rootFolder = Folder(
+    let rootFolder = try Folder(
         id: root.id,
         volumeID: root.volumeID,
         parentID: nil,

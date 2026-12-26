@@ -3,7 +3,7 @@ import Testing
 import ChidoriDomain
 
 private func folder(_ id: Int64, _ path: String) throws -> Folder {
-    Folder(id: id, volumeID: 1, parentID: id == 1 ? nil : 1, path: try RelativePath(path), indexState: .indexed)
+    try Folder(id: id, volumeID: 1, parentID: id == 1 ? nil : 1, path: try RelativePath(path), indexState: .indexed)
 }
 
 private func item(in folderID: Int64, _ path: String, volumeID: Int64 = 1) throws -> MediaItem {

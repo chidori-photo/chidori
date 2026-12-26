@@ -23,11 +23,11 @@ extension WindowTests {
 
     @Test func smallestWindowShowsAFullRowOfPhotos() async throws {
         let contents = try #require(PreviewFixtures.makeModel().folderContents)
-        func show(_ state: IndexState, _ failure: FolderFailure?) -> AppModel {
+        func show(_ state: IndexState, _ failure: FolderFailure?) throws -> AppModel {
             let model = PreviewFixtures.makeFailedFoldersModel()
             let folder = contents.folder
             model.folderContents = OpenFolderContents(
-                folder: Folder(
+                folder: try Folder(
                     id: folder.id,
                     volumeID: folder.volumeID,
                     parentID: folder.parentID,
@@ -45,10 +45,10 @@ extension WindowTests {
             ("no problem", PreviewFixtures.makeModel()),
             ("a problem line", PreviewFixtures.makeFailedFoldersModel()),
             ("indexing", PreviewFixtures.makeIndexingModel()),
-            ("a problem line and a stale folder", show(.stale, nil)),
-            ("a folder that took too long", show(.stale, .timedOut)),
-            ("a folder that can't be opened", show(.stale, .permissionDenied)),
-            ("a damaged folder", show(.stale, .unreadable)),
+            ("a problem line and a stale folder", try show(.stale, nil)),
+            ("a folder that took too long", try show(.stale, .timedOut)),
+            ("a folder that can't be opened", try show(.stale, .permissionDenied)),
+            ("a damaged folder", try show(.stale, .unreadable)),
         ]
         for (name, model) in cases {
             for showsPanel in [false, true] {

@@ -99,7 +99,7 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
     }
 
     func folder(id: Int64) throws -> Folder? {
-        Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed)
+        try Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed)
     }
     func mediaItems(ids: [Int64]) throws -> [MediaItem] { try MadeUpCatalog().mediaItems(ids: ids) }
     func mediaItemIDs(inFolder folderID: Int64, sortedBy order: StoredSortOrder) throws -> [Int64] {
@@ -235,7 +235,7 @@ struct Bench {
         self.count = count
         self.environment = environment
         self.librarySnapshot = librarySnapshot
-        folder = Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed)
+        folder = try Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed)
         // Steps of a large prime visit all IDs in a scattered order, like a shuffle.
         snapshot = try MediaIDSnapshot(
             folderID: 1,

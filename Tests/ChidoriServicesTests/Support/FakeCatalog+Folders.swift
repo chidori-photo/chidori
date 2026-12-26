@@ -33,7 +33,7 @@ extension FakeCatalog {
             return existing
         }
         let parent = try requireParent(id: parentID, of: path, volumeID: volumeID)
-        let folder = Folder(
+        let folder = try Folder(
             id: nextFolderID,
             volumeID: volumeID,
             parentID: parentID,
@@ -154,7 +154,7 @@ extension FakeCatalog {
             volumes[command.volumeIdentity] = volume
             nextVolumeID += 1
         }
-        let root = Folder(
+        let root = try Folder(
             id: 1,
             volumeID: volume.id,
             parentID: nil,
@@ -186,7 +186,7 @@ extension FakeCatalog: FolderTestSeeding {
             }
             volumeID = root.volumeID
         }
-        let folder = Folder(
+        let folder = try Folder(
             id: nextFolderID,
             volumeID: volumeID,
             parentID: parentID,

@@ -308,14 +308,12 @@ extension CatalogDatabase {
             throw CatalogError.invalidStoredData
         }
         // Stored columns must already be canonical and self-consistent; never
-        // silently repair malformed data read from the catalog. The schema fixes
-        // the root folder to id 1 with no parent.
+        // silently repair malformed data read from the catalog.
         guard id > 0,
               volumeID > 0,
               path.displayPath == displayPath,
               path.canonicalKey == canonicalKey,
               displayName == path.lastComponent,
-              (parentID == nil) == (id == 1),
               parentID.map({ $0 > 0 && $0 != id }) ?? true,
               let indexState = IndexState(rawValue: stateRaw) else {
             throw CatalogError.invalidStoredData
@@ -338,20 +336,25 @@ extension CatalogDatabase {
         } else {
             failure = nil
         }
-        return Folder(
-            id: id,
-            volumeID: volumeID,
-            parentID: parentID,
-            path: path,
-            indexState: indexState,
-            colorLabel: colorLabel,
-            lastCheckedAt: lastCheckedAt,
-            failure: failure,
-            isMissing: isMissing,
-            otherName: otherName,
-            isChosen: isChosen,
-            subfoldersKnown: subfoldersKnown
-        )
+        do {
+            return try Folder(
+                id: id,
+                volumeID: volumeID,
+                parentID: parentID,
+                path: path,
+                indexState: indexState,
+                colorLabel: colorLabel,
+                lastCheckedAt: lastCheckedAt,
+                failure: failure,
+                isMissing: isMissing,
+                otherName: otherName,
+                isChosen: isChosen,
+                subfoldersKnown: subfoldersKnown
+            )
+        } catch {
+            // Facts that contradict each other.
+            throw CatalogError.invalidStoredData
+        }
     }
 
     /// Marks a folder completely indexed at `checkedAt`.
@@ -711,7 +714,7 @@ extension CatalogDatabase {
                 parent.isChosen,
             ]
         )
-        return Folder(
+        return try Folder(
             id: db.lastInsertedRowID,
             volumeID: volumeID,
             parentID: parentID,

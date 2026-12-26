@@ -378,7 +378,7 @@ func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: Shuf
             metadata: .photo(try PhotoMetadata()),
             fileSize: 1, modifiedAt: 1, dateAdded: 1, contentFingerprint: nil)
     }
-    let trip = Folder(
+    let trip = try Folder(
         id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library/Trip"),
         indexState: .indexed)
     #expect(try FolderSortText.subfolder(of: item("Library/Trip/a.jpg"), in: trip) == nil)
@@ -390,7 +390,7 @@ func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: Shuf
 
 @MainActor
 @Test func aFolderThatIsNotIndexedShowsItsIndexedSubfolders() throws {
-    let folder = Folder(
+    let folder = try Folder(
         id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .notIndexed)
     func contents(_ itemIDs: [Int64], includesSubfolders: Bool) throws -> OpenFolderContents {
         OpenFolderContents(

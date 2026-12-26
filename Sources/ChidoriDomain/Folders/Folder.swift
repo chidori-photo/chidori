@@ -31,6 +31,11 @@ public struct Folder: Hashable, Sendable {
     /// whether it has any, or whether the catalog has all of them.
     public private(set) var subfoldersKnown: Bool
 
+    /// Throws `CatalogError.invalidFolder` for facts that contradict each other. The `CHECK`s on
+    /// the catalog's table refuse the same ones.
+    ///
+    /// Only a folder that isn't `indexing` or `indexed` can have a failure or be missing. The
+    /// root folder has ID 1, is in no other one and is never missing.
     public init(
         id: Int64,
         volumeID: Int64,
@@ -44,7 +49,14 @@ public struct Folder: Hashable, Sendable {
         otherName: String? = nil,
         isChosen: Bool = false,
         subfoldersKnown: Bool = false
-    ) {
+    ) throws {
+        let canHaveAProblem = indexState == .notIndexed || indexState == .stale
+        guard (parentID == nil) == (id == 1),
+              canHaveAProblem || (failure == nil && !isMissing),
+              !isMissing || parentID != nil,
+              Self.isValidOtherName(otherName) else {
+            throw CatalogError.invalidFolder
+        }
         self.id = id
         self.volumeID = volumeID
         self.parentID = parentID
@@ -57,6 +69,11 @@ public struct Folder: Hashable, Sendable {
         self.otherName = otherName
         self.isChosen = isChosen
         self.subfoldersKnown = subfoldersKnown
+    }
+
+    /// Without a second name, it is nil, never empty.
+    private static func isValidOtherName(_ name: String?) -> Bool {
+        name?.isEmpty != true
     }
 
     /// Applies a color label change; nil clears the label.
@@ -74,7 +91,7 @@ public struct Folder: Hashable, Sendable {
     /// Takes over the folder's names from a listing of its parent. The path may
     /// only be spelled differently; another path would be another folder.
     public mutating func updateNames(path: RelativePath, otherName: String?) throws {
-        guard path.canonicalKey == self.path.canonicalKey else {
+        guard path.canonicalKey == self.path.canonicalKey, Self.isValidOtherName(otherName) else {
             throw CatalogError.invalidFolder
         }
         self.path = path

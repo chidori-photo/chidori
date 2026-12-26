@@ -48,7 +48,7 @@ import ChidoriServices
 @Test func folderRowsConvertToOutlineNodesWithStateDetails() throws {
     let rows = [
         LibraryFolderRow(
-            folder: Folder(
+            folder: try Folder(
                 id: 1,
                 volumeID: 1,
                 parentID: nil,
@@ -58,7 +58,7 @@ import ChidoriServices
             depth: 0
         ),
         LibraryFolderRow(
-            folder: Folder(
+            folder: try Folder(
                 id: 2,
                 volumeID: 1,
                 parentID: 1,
@@ -68,7 +68,7 @@ import ChidoriServices
             depth: 1
         ),
         LibraryFolderRow(
-            folder: Folder(
+            folder: try Folder(
                 id: 3,
                 volumeID: 1,
                 parentID: 2,

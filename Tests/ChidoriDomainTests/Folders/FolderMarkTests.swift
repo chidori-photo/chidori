@@ -17,7 +17,7 @@ private struct Tree {
     ) throws {
         let path = try RelativePath(path)
         let parent = folders.first { path.isDirectChild(of: $0.path) }
-        folders.append(Folder(
+        folders.append(try Folder(
             id: Int64(folders.count + 1),
             volumeID: 1,
             parentID: parent?.id,

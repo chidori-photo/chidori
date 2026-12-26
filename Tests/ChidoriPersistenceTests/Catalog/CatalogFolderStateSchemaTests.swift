@@ -65,6 +65,28 @@ func folderRefusesFactsThatContradictItsState(change: String) throws {
     }
 }
 
+/// The table's own checks refuse these, so turn them off.
+@Test(arguments: [
+    "UPDATE folders SET failure = 'unreadable', index_state = 'indexing' WHERE id = 2",
+    "UPDATE folders SET failure = 'unreadable', index_state = 'indexed', last_checked_at = 5 WHERE id = 2",
+    "UPDATE folders SET is_missing = 1, index_state = 'indexing' WHERE id = 2",
+    "UPDATE folders SET is_missing = 1, index_state = 'indexed', last_checked_at = 5 WHERE id = 2",
+    "UPDATE folders SET is_missing = 1 WHERE id = 1",
+    "UPDATE folders SET other_name = '' WHERE id = 2",
+    "DELETE FROM folders WHERE id = 2; UPDATE folders SET id = 3",
+])
+func foldersReadRejectsFactsThatContradictEachOther(damage: String) throws {
+    let database = try makeLibrary()
+    try database.write { db in
+        try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+        try db.execute(sql: damage)
+        try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.folders()
+    }
+}
+
 @Test func volumeRemembersItsLastRescan() throws {
     let database = try makeLibrary()
     let time = try database.write { db in

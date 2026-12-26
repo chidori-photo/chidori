@@ -85,7 +85,7 @@ extension WindowTests {
         defer { app.close() }
         let model = app.model
         let folder = try #require(model.folderRows.first).folder
-        let gone = Folder(
+        let gone = try Folder(
             id: 999_999, volumeID: folder.volumeID, parentID: folder.id,
             path: try RelativePath("Library/Gone"), indexState: .indexed)
         let announcements = RecordedAnnouncements()

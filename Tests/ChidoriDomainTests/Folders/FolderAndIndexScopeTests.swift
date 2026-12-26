@@ -7,7 +7,7 @@ private func folder(
     path: String,
     state: IndexState = .notIndexed
 ) throws -> Folder {
-    Folder(
+    try Folder(
         id: id,
         volumeID: 1,
         parentID: parentID,
@@ -189,14 +189,7 @@ private func folder(
     }
 }
 
-@Test func scopeRejectsMultipleRootsSelfParentAndNonRootRootID() throws {
-    let multipleRoots = [
-        try folder(id: 1, parentID: nil, path: "Library"),
-        try folder(id: 2, parentID: nil, path: "Other"),
-    ]
-    #expect(throws: CatalogError.invalidStoredData) {
-        _ = try IndexScope.everything.plan(rootID: 1, folders: multipleRoots)
-    }
+@Test func scopeRejectsSelfParentAndNonRootRootID() throws {
 
     let selfParent = [
         try folder(id: 1, parentID: nil, path: "Library"),
