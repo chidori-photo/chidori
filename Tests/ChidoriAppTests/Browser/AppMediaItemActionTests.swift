@@ -676,3 +676,23 @@ private func commandFromTheMenuOfAnUnselectedPhotoGoesOnWithoutTheActiveOne(chan
     await command.value
     #expect(performer.performed.map(\.item.id) == [library.video.id])
 }
+
+@MainActor
+@Test(.timeLimit(.minutes(4)))
+func commandFromTheMenuOfAnUnselectedPhotoGoesOnWhenItIsSelected() async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+    model.selectItem(library.photo.id)
+
+    let command = Task { await model.performMediaItemAction(.revealInFinder, forItemID: library.video.id) }
+    await waitUntil { files.hasStarted }
+    model.selectItem(library.video.id)
+    #expect(model.isPerformingMediaItemAction)
+    files.end()
+    await command.value
+    #expect(performer.performed.map(\.item.id) == [library.video.id])
+}

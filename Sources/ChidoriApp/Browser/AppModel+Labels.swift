@@ -118,7 +118,9 @@ extension AppModel {
 
     /// Labels these items and updates the loaded ones that the grid and the filmstrip
     /// show. Whatever the user selects meanwhile gets no label.
-    private func setLabel(_ label: Label?, for target: MediaSelection) async {
+    ///
+    /// - Parameter seen: The only item, as the user saw it. Nil for the loaded ones as they are now.
+    private func setLabel(_ label: Label?, for target: MediaSelection, seen: MediaItem? = nil) async {
         guard !target.isEmpty, let environment, canChangePhotos else {
             return
         }
@@ -139,7 +141,7 @@ extension AppModel {
         // A label is for the photos that the window shows, so their details go to the
         // catalog too. Of the others it needs only the IDs, also of the active one: its
         // details may still be on their way, but the user knows which photo it is.
-        let shown = selected.compactMap { contents.loadedItems[$0] }
+        let shown = seen.map { [$0] } ?? selected.compactMap { contents.loadedItems[$0] }
         let unseen = UnseenMediaItems(
             ids: selected.subtracting(shown.map(\.id)),
             in: FolderContents(
@@ -218,8 +220,15 @@ extension AppModel {
     }
 
     /// What choosing a label in a context menu does. If other photos are selected by now, the
-    /// title named other ones, so nothing changes.
-    func chooseLabel(_ label: Label?, for photos: MediaSelection) async {
+    /// title named other ones, so nothing changes. For a photo that wasn't selected, the
+    /// selection doesn't matter.
+    func chooseLabel(_ label: Label?, for photos: PhotosInMenu) async {
+        guard photos.areSelected else {
+            // An item can stand for another photo by now, which the catalog then refuses.
+            await setLabel(label, for: photos.selection, seen: photos.clicked)
+            return
+        }
+        let photos = photos.selection
         guard photos.itemIDs == itemsToLabel.itemIDs else {
             setLabelError(photos.count == 1 ? .itemMoved : .itemsMoved)
             return

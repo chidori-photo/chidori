@@ -320,10 +320,11 @@ extension AppModel {
             filtering.failed = nil
         }
         if selection != new.place.selection {
+            let activeBefore = selection.activeID
             selection = new.place.selection
             if isAnotherPhoto {
                 placeChanges.noteActivePhoto(by: .app)
-                endMediaItemAction()
+                endMediaItemAction(about: activeBefore)
             }
             recordBrowserStateChange()
         }

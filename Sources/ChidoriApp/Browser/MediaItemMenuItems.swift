@@ -22,17 +22,21 @@ struct MediaItemMenuItems: View {
     let model: AppModel
     /// The label and the keywords are for all of them, the rest is about the clicked one.
     let photos: PhotosInMenu
+    /// Selects only this photo, as a click on it does.
+    let select: (Int64) -> Void
 
     var body: some View {
         Menu(ColorLabelText.menuTitle(for: photos.count)) {
             ColorLabelMenuItems(isChecked: photos.isChecked) { label in
                 // Starts now, so that no key can change the photo before.
-                Task.immediate { await model.chooseLabel(label, for: photos.selection) }
+                Task.immediate { await model.chooseLabel(label, for: photos) }
             }
         }
         .off(because: model.whyLabelingIsOff)
         if photos.keywordCount != 0 {
-            Button(KeywordText.addTitle(for: photos.keywordCount)) { model.goToKeywordField() }
+            Button(KeywordText.addTitle(for: photos.keywordCount)) {
+                model.addKeywords(to: photos, selecting: select)
+            }
                 .off(because: model.isLeavingFolder ? AppModel.folderIsOpening : nil)
         }
         let folder = photos.clicked.flatMap(model.folderToGoTo)
@@ -68,23 +72,28 @@ private extension View {
 
 extension AppModel {
     /// The context menu for this photo. It is about all selected ones if this is one of them,
-    /// but in Loupe view only about the photo shown.
+    /// but in Loupe view only about the photo shown. Otherwise it is about this one alone.
     ///
-    /// - Parameter item: Nil while its details are loading.
-    func makePhotoMenu(for itemID: Int64, _ item: MediaItem?) -> NSMenu {
+    /// - Parameters:
+    ///   - item: Nil while its details are loading.
+    ///   - select: Selects only the photo with this ID. A view that is clicked gives its own, or
+    ///     it would scroll to the photo.
+    func makePhotoMenu(for itemID: Int64, _ item: MediaItem?, select: ((Int64) -> Void)? = nil) -> NSMenu {
         let target = itemsToLabel
-        // While another folder opens, a click selects nothing.
-        let photos = target.contains(itemID) ? target : MediaSelection(itemID)
+        let isSelected = target.contains(itemID)
+        let photos = PhotosInMenu(
+            isSelected ? target : MediaSelection(itemID), areSelected: isSelected, clicked: item, in: self)
         return NSHostingMenu(rootView: MediaItemMenuItems(
-            model: self, photos: PhotosInMenu(photos, clicked: item, in: self)))
+            model: self, photos: photos, select: select ?? { self.selectItem($0) }))
     }
 }
 
 extension NSView {
     /// Opens a context menu in the middle of what can be seen of this view, for VoiceOver.
     ///
+    /// - Parameter owner: Learns when the menu opens and closes. Without one, this view does.
     /// - Returns: Whether there is one.
-    func openForVoiceOver(_ menu: NSMenu?) -> Bool {
+    func openForVoiceOver(_ menu: NSMenu?, tellingTo owner: NSView? = nil) -> Bool {
         let middle = NSPoint(x: visibleRect.midX, y: visibleRect.midY)
         guard let menu, let window, let event = NSEvent.mouseEvent(
             with: .rightMouseDown, location: convert(middle, to: nil), modifierFlags: [],
@@ -93,7 +102,7 @@ extension NSView {
             return false
         }
         // Returns once the menu is closed.
-        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        NSMenu.popUpContextMenu(menu, with: event, for: owner ?? self)
         return true
     }
 }
@@ -104,7 +113,8 @@ extension NSView {
     model.selectAllItems(activating: nil)
     return Menu("Right-click") {
         MediaItemMenuItems(
-            model: model, photos: PhotosInMenu(model.selection, clicked: model.selectedItem, in: model))
+            model: model, photos: PhotosInMenu(model.selection, areSelected: true, clicked: model.selectedItem, in: model),
+            select: { model.selectItem($0) })
     }
     .padding(24)
 }

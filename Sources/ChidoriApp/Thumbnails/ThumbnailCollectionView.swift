@@ -46,6 +46,18 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
         coordinator?.makeContextMenu(for: indexPath(at: event))
     }
 
+    // AppKit calls these for every way to open a context menu and to close it.
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        coordinator?.menuWillOpen(menu)
+    }
+
+    override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
+        super.didCloseMenu(menu, with: event)
+        coordinator?.menuDidClose(menu)
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let indexPath = indexPath(at: event)

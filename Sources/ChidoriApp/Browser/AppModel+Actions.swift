@@ -61,7 +61,7 @@ extension AppModel {
         guard let itemID = forItemID ?? selectedItemID else {
             return
         }
-        await runMediaAction {
+        await runMediaAction(about: itemID) {
             .item(try await $0.execute(itemID: itemID, action: action))
         } name: {
             folderContents?.loadedItems[itemID]?.displayName
@@ -108,7 +108,7 @@ extension AppModel {
 
     /// Shows a folder of the tree in Finder.
     func revealFolder(_ folderID: Int64) async {
-        await runMediaAction(isAboutFolder: true) {
+        await runMediaAction(about: nil) {
             .folder(path: try await $0.findFolder(id: folderID))
         } name: {
             folderList.known([folderID]).first?.displayName
@@ -121,9 +121,11 @@ extension AppModel {
     /// Looking for it can take long while the NAS is slow. If the user goes on to
     /// another photo or folder meanwhile, `mediaActionRevision` changes and this does
     /// nothing more.
-    /// - Parameter name: What the message calls the photo, video or folder if it fails.
+    /// - Parameters:
+    ///   - itemID: Nil for a folder.
+    ///   - name: What the message calls the photo, video or folder if it fails.
     private func runMediaAction(
-        isAboutFolder: Bool = false,
+        about itemID: Int64?,
         _ find: @escaping @Sendable (ResolveMediaItemAction) async throws -> MediaActionTarget,
         name: () -> String?
     ) async {
@@ -131,7 +133,7 @@ extension AppModel {
             return
         }
         isPerformingMediaItemAction = true
-        isRevealingFolder = isAboutFolder
+        mediaActionItemID = itemID
         let actionRevision = mediaActionRevision
         defer {
             // Otherwise a newer command may be running.
@@ -170,9 +172,10 @@ extension AppModel {
     }
 
     /// The app itself made another photo active, for example because a filter hides the
-    /// former one. That ends a command about that photo, but not one about a folder.
-    func endMediaItemAction() {
-        if !isRevealingFolder {
+    /// former one. That ends a command about that photo, but not one about a folder or a photo
+    /// that wasn't selected.
+    func endMediaItemAction(about formerItemID: Int64?) {
+        if let formerItemID, formerItemID == mediaActionItemID {
             mediaActionRevision += 1
         }
     }

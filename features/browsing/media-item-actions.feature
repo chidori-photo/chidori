@@ -251,7 +251,7 @@ Feature: Media item browser actions
     Given Reveal in Finder waits for the NAS
     When its photo is gone after a check for changes, or a filter hides it, or another selected photo becomes the active one
     Then the file isn't shown later
-    But if I chose the command in the menu of a photo that isn't selected, it goes on
+    But if I chose the command in the menu of a photo that isn't selected, it goes on, also when I select that photo
 
   @ui
   Scenario: The window doesn't wait for another look at the file
