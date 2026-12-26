@@ -110,6 +110,12 @@ chmod +x "$work/bin/"*
 printf '#!/usr/bin/env bash\necho "${CATALOG_NUMBER:-7}"\n' > "$work/products/CatalogNumber"
 chmod +x "$work/products/CatalogNumber"
 export PATH="$work/bin:$PATH"
+# Some tools run scripts in a shell of their own, whose commands come before those in
+# PATH. The script would then find the real home folder.
+if [[ "$(bash -c 'id -un')" != /../account ]]; then
+  echo "This shell ignores the fakes. Run just test-scripts instead." >&2
+  exit 1
+fi
 
 # --- Repository -------------------------------------------------------------
 
