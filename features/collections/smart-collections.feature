@@ -7,7 +7,7 @@ Feature: Smart collections
 
     @domain @services @persistence
     Scenario: Saving a smart collection
-      Given rules about labels, keywords, capture dates, folders, kinds and other smart collections
+      Given rules about labels, rejected photos, keywords, capture dates, folders, kinds and other smart collections
       When I save them under a name
       Then the smart collection has that name and exactly these rules
       And renaming it changes none of its rules
@@ -149,10 +149,17 @@ Feature: Smart collections
 
     @services
     Scenario: Each rule and its opposite
-      Given photos, videos and other files with and without labels, keywords and capture dates
+      Given photos, videos and other files with and without labels, ratings, keywords and capture dates
       When I open a smart collection with one rule, and one with "not" around the same rule
       Then every item is in exactly one of them
       And photos whose file is missing are in them like all others
+
+    @services
+    Scenario: Rejected photos
+      Given a rejected photo, one with one star and an unrated one
+      When I open a smart collection for rejected photos
+      Then only the first one is in it
+      And one for photos that aren't rejected has the other two
 
     @domain @services
     Scenario Outline: Text in the path

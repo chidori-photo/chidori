@@ -133,7 +133,7 @@ The model isn't the real indexer, so it doesn't replace the tests in section 7.
 
 ### 3. Ratings
 
-Not in this migration. A rating is one column of `media_items`, which a later migration adds within seconds. Preparing it would mean deciding now about its index and its default, for something that comes after the MVP. [#252](https://github.com/chidori-photo/chidori/issues/252) follows the same rule: an item with a rating goes missing with it when its photo is replaced.
+Built since, with rejected photos: [decision 0025](0025-ratings-and-rejected-photos.md). At first it was left out here. A rating is one column of `media_items`, which a later migration adds within seconds. Preparing it would mean deciding now about its index and its default, for something that comes after the MVP. [#252](https://github.com/chidori-photo/chidori/issues/252) follows the same rule: an item with a rating goes missing with it when its photo is replaced.
 
 ### 4. Undo
 
@@ -221,7 +221,7 @@ Before a move or a new name, the catalog reads the place and the compared name o
 
 ### 7. Tests
 
-`RandomLabelSafetyTests` stays one test, with labels and keywords in the same library.
+`RandomLabelSafetyTests` stays one test, with labels, ratings and keywords in the same library.
 
 - **The user** also adds and removes one of three keywords, one of them nested, on one to three photos the window shows, deletes keywords, and undoes earlier steps. A refused change must leave everything as it was.
 - **After every step,** the keywords in the catalog are exactly those the user gave, each on the content it was given to. The test knows the content from the size and time it wrote each file with, and doesn't ask the catalog. There are no exceptions to this.

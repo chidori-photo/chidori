@@ -57,7 +57,7 @@ private func makeChain() throws -> CatalogDatabase {
         (.pathContains(try pathText("/Winter/")), #"{"pathContains":"/Winter/"}"#),
         // What looks like a rule inside the text is only text.
         (.pathContains(try pathText(#"É 5%_\{"collection":5}"#)), #"{"pathContains":"É 5%_\\{\"collection\":5}"}"#),
-        (.collection(5), #"{"collection":5}"#),
+        (.collection(5), #"{"collection":5}"#), (.rejected, #"{"rejected":true}"#),
     ]
     for (rule, text) in stored {
         let tree = try RuleTree(rule)
@@ -82,6 +82,7 @@ func theLargestRuleTreesCanBeStored(longest: CollectionRule) throws {
 }
 
 private let unknownRules: [String] = [
+    #"{"rejected":false}"#, #"{"rejected":1}"#, #"{"rejected":null}"#,
     #"{"rating":3}"#, #"{"label":"orange"}"#, #"{"label":"red","orKeyword":1}"#, #"{"keyword":1}"#,
     #"{"keyword":1,"nested":1}"#, #"{"keyword":null,"nested":true}"#, #"{"all":[]}"#,
     #"{"all":[{"label":"red"},{}]}"#, #"{"any":{"label":"red"}}"#, #"{"capturedFrom":5,"capturedBefore":5}"#,

@@ -326,6 +326,22 @@ extension CatalogDatabase {
                 ON media_items (folder_id, modified_at DESC, canonical_name)
                 """)
         }
+        migrator.registerMigration("v13_ratings", foreignKeyChecks: .immediate) { db in
+            // Stars and rejected photos (#540, decision 0025): -1 is rejected, 0 is unrated.
+            // SQLite only notes the default and writes no row. It reads all of them once for
+            // the check.
+            //
+            // The index for shuffles is made again with the rating, because `isAnnotatedSQL`
+            // asks for that. Without it there, looking for annotated photos would read the row of
+            // nearly every photo.
+            try db.execute(sql: """
+                ALTER TABLE media_items ADD COLUMN rating INTEGER NOT NULL DEFAULT 0
+                    CHECK (rating BETWEEN -1 AND 5);
+                DROP INDEX idx_media_items_shuffle;
+                CREATE INDEX idx_media_items_shuffle
+                    ON media_items (folder_id, is_missing, capture_date, color_label, kind, rating);
+                """)
+        }
         return migrator
     }
 

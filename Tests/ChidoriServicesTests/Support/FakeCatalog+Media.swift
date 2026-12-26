@@ -70,6 +70,7 @@ extension FakeCatalog {
                     contentFingerprint: fingerprint,
                     isProvisional: draft.isProvisional,
                     colorLabel: existing.colorLabel,
+                    rating: existing.rating,
                     hasKeywords: existing.hasKeywords,
                     otherName: draft.otherName
                 )
@@ -108,7 +109,7 @@ extension FakeCatalog {
     func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64> {
         Set(itemIDs.filter { id in
             guard let item = storedMediaItems[id], !item.isMissing else { return false }
-            return dueReads.isDue(id, having: item.colorLabel, keywordIDs: itemKeywords[id] ?? [])
+            return dueReads.isDue(id, having: item.colorLabel, rating: item.rating, keywordIDs: itemKeywords[id] ?? [])
         })
     }
 
@@ -244,7 +245,9 @@ extension FakeCatalog {
             items.removeValue(forKey: provisional.id)
             let handedOver = keywords.removeValue(forKey: provisional.id) ?? []
             if !handedOver.isEmpty { keywords[item.id, default: []].formUnion(handedOver) }
-            matches.add(toItem: item.id, label: provisional.colorLabel, keywordIDs: Array(handedOver))
+            matches.add(
+                toItem: item.id, label: provisional.colorLabel, rating: provisional.rating,
+                keywordIDs: Array(handedOver))
         }
         items[item.id] = adopted
         return adopted
@@ -282,6 +285,7 @@ extension MediaItem {
             isMissing: isMissing,
             isProvisional: isProvisional ?? self.isProvisional,
             colorLabel: colorLabel,
+            rating: rating,
             hasKeywords: hasKeywords,
             otherName: otherName
         )
@@ -303,6 +307,7 @@ extension MediaItem {
             isMissing: true,
             isProvisional: isProvisional,
             colorLabel: colorLabel,
+            rating: rating,
             hasKeywords: hasKeywords
         )
     }
@@ -322,6 +327,7 @@ extension MediaItem {
             isMissing: isMissing,
             isProvisional: isProvisional,
             colorLabel: colorLabel,
+            rating: rating,
             hasKeywords: hasKeywords ?? self.hasKeywords,
             otherName: otherName
         )
