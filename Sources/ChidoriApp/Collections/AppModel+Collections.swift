@@ -22,6 +22,14 @@ extension AppModel {
         }
     }
 
+    // MARK: - Opening one
+
+    /// Opens a smart collection. Not yet.
+    func openCollection(_ id: Int64) async {}
+
+    /// What the window's title names.
+    var openName: String? { openFolder?.displayName }
+
     // MARK: - Saving the filter
 
     var canSaveFilter: Bool { openContents != nil && !filtering.chosen.isEmpty }

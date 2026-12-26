@@ -9,6 +9,12 @@ public struct Population: Hashable, Sendable {
         self.includesSubfolders = includesSubfolders
     }
 
+    /// Those that a smart collection finds.
+    public static func collection(_ id: Int64) -> Population {
+        // Not yet.
+        Population(folderID: id)
+    }
+
     /// Whether an item just read from the catalog belongs to this population.
     ///
     /// An ID snapshot is older than the details that are read for it page by
