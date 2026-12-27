@@ -119,6 +119,16 @@ Follow the steps above, with these differences:
 
 - If the Mac is the same as before, turn off the copies in chidori's Settings, or copy the file somewhere else, until you are sure that the restored catalog is the right one. Each new copy pushes out an old one there as well.
 
+### An older backup than chidori keeps
+
+chidori keeps only a few days. The NAS itself is backed up with rustic, whose snapshots have the older files of the backup folder.
+
+1. Restore the backup folder, or one file from it, from a snapshot of the right day into a **new folder on the Mac**. Never restore into chidori's backup folder: chidori would count the old files as its own and delete some of them.
+2. Choose a file by the time and the number in its name, as above. Leave out files that end in `.unfinished`.
+3. Follow the steps above, with the restored file in step 3.
+
+An older catalog opens in a newer chidori, which upgrades it. What changed since then is lost, also labels and keywords, so keep `Chidori set aside`.
+
 ### If the catalog is missing or empty
 
 If chidori had a catalog and its file is missing or empty, it doesn't make a new one. The window says so, with the time of the newest backup if it knows one. Nothing was changed, so first check whether the folder `Chidori` in `~/Library/Application Support` was only moved. Otherwise restore a backup with the steps above. `just release` also stops then, before it builds or installs anything.
