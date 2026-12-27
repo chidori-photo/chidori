@@ -87,7 +87,7 @@ struct FilterRatingMenu: View {
         }
     }
     .controlSize(.small)
-    .font(.callout)
+    .font(.role(.explanation))
     .padding(24)
 }
 #endif

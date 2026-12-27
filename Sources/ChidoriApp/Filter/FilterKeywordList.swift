@@ -68,7 +68,7 @@ struct FilterKeywordList: View {
                 list(suggestions)
             }
         }
-        .font(.callout)
+        .font(.role(.explanation))
         .padding(12)
         .frame(width: 300, alignment: .leading)
         .onExitCommand {

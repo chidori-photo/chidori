@@ -51,7 +51,7 @@ struct GridToolbar: View {
                     // how many are selected.
                     if model.loupe != nil, let item {
                         Text(item.displayName)
-                            .font(.callout)
+                            .font(.role(.explanation))
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .layoutPriority(1)
@@ -130,7 +130,7 @@ struct GridToolbar: View {
             Text(count.formatted())
                 .minimumScaleFactor(0.6)
         }
-        .font(.callout)
+        .font(.role(.explanation))
         .monospacedDigit()
         .lineLimit(1)
         // Where it is matters less, so that is cut off first.
@@ -162,7 +162,7 @@ struct GridToolbar: View {
                 )
                 .truncationMode(.middle)
             }
-            .font(.callout)
+            .font(.role(.explanation))
             .lineLimit(1)
             .help(item.path.displayPath)
             .accessibilityElement(children: .ignore)

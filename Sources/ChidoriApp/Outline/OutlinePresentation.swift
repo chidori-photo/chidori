@@ -183,7 +183,7 @@ final class OutlineRowCellView: NSTableCellView {
         titleField.maximumNumberOfLines = 1
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detailField.translatesAutoresizingMaskIntoConstraints = false
-        detailField.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        detailField.font = .role(.small)
         // The secondary color would be too pale for small text on the sidebar's gray.
         detailField.textColor = .labelColor
         // The field is only as wide as its text. One that is cut off begins right after the dot.

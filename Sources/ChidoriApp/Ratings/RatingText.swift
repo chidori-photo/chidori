@@ -83,7 +83,7 @@ struct RatingMark: View {
                     EmptyView()
                 }
             }
-            .font(.callout)
+            .font(.role(.explanation))
             .fixedSize()
             .help(name)
             .accessibilityElement(children: .ignore)

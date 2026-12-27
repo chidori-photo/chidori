@@ -168,7 +168,7 @@ struct ChosenKeywordRow: View {
         if let chosen = model.chosenKeyword {
             VStack(alignment: .leading, spacing: 3) {
                 Text(KeywordText.chooseFieldName)
-                    .font(.callout)
+                    .font(.role(.explanation))
                     .accessibilityAddTraits(.isHeader)
                 Button {
                     model.toggleChosenKeyword()

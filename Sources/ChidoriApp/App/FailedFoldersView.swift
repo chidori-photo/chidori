@@ -16,7 +16,7 @@ struct FailedFoldersView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(LibrarySummaryText.failedFoldersText(count: folders.count))
-                .font(.headline)
+                .font(.role(.heading))
             List(folders, id: \.id, selection: $selection) { folder in
                 HStack(spacing: 12) {
                     Text(folder.path.displayPath)
@@ -31,7 +31,7 @@ struct FailedFoldersView: View {
                     }
                     .controlSize(.small)
                 }
-                .font(.callout)
+                .font(.role(.explanation))
                 .help(folder.path.displayPath)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(LibrarySummaryText.failedFolderLabel(folder))

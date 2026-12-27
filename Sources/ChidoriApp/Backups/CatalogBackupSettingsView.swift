@@ -157,7 +157,7 @@ struct CatalogBackupSettingsView: View {
     /// The same goes for what stands below a section.
     private func explanation(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
+            .font(.role(.smallest))
             .foregroundStyle(Color.primary)
             // Wraps onto more lines instead of being cut off.
             .fixedSize(horizontal: false, vertical: true)

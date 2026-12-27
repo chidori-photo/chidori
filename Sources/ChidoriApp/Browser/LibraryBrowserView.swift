@@ -54,7 +54,7 @@ struct FolderContentsView: View {
             } else if let error = model.browserError {
                 VStack(spacing: 12) {
                     Text(error.userMessage)
-                        .font(.callout)
+                        .font(.role(.explanation))
                         .multilineTextAlignment(.center)
                     if error == .loadFailed {
                         LoadFolderAgainButton(model: model)

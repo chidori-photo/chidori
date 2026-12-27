@@ -8,6 +8,20 @@ The project splits UI deliberately:
 - **SwiftUI** handles inspector panels and lightweight controls, using `@Observable` view models (`Observation` framework). A SwiftUI view is a value-typed description of UI; its `body` recomputes when observed state changes.
 - Future panels embed SwiftUI inside AppKit through `NSHostingView`; the MVVM/observable model stays in the app target.
 
+## Text sizes
+
+`TextRole` (`App/TextRole.swift`) has a name for each kind of text in [DESIGN.md](../../DESIGN.md#typography). SwiftUI's `Font` and AppKit's `NSFont` are different types, so an extension of each has the same function: `.font(.role(.small))` in a SwiftUI view, `field.font = .role(.small)` in an AppKit one. Swift finds `role` without the name of the type, because it knows which one is needed there.
+
+**The text size set in macOS** (System Settings > Accessibility > Display > Text size) doesn't reach chidori. Tried on 2026-12-27 with macOS 27.4 (26D5036l), with a small app that measured its texts while its own process was told that the largest size is set:
+
+| The app | `Text` in SwiftUI | `NSFont.preferredFont` |
+|---|---|---|
+| Any identifier, as chidori has | the same sizes | the same sizes |
+| Any identifier, with `UISupportsDynamicType` in its `Info.plist` | the same sizes | the same sizes |
+| An identifier of Apple (`com.apple.…`) with that key | up to three times as large | the same sizes |
+
+So macOS follows the setting only in Apple's apps, and there only SwiftUI's texts grew by themselves. The third row shows that the try works. The setting itself was not changed, and chidori itself not tried. Try again when a new macOS offers the setting to other apps: the lines below photos have fixed heights in `ThumbnailGridMetrics`, and would cut larger text off.
+
 ## SwiftUI app shell
 
 The app target now uses SwiftUI's `App` lifecycle:

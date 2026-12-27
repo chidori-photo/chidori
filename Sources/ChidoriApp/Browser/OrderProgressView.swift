@@ -17,7 +17,7 @@ struct OrderProgressView: View {
                 // The text says it already.
                 .accessibilityHidden(true)
             Text(progress.text)
-                .font(.callout)
+                .font(.role(.explanation))
             Button("Cancel") {
                 Task { await model.cancelOrder() }
             }

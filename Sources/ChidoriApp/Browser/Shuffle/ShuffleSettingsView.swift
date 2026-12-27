@@ -246,7 +246,7 @@ struct ShuffleSettingsView: View {
     private var subfoldersSection: some View {
         Section {
             Label(ShuffleText.turnsOnSubfolders, systemImage: "info.circle")
-                .font(.callout)
+                .font(.role(.explanation))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -322,7 +322,7 @@ struct ShuffleSettingsView: View {
     /// Smaller than the titles, because it has the same color. Gray would be hard to read.
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(.subheadline)
+            .font(.role(.small))
             // Wraps onto more lines instead of being cut off.
             .fixedSize(horizontal: false, vertical: true)
     }

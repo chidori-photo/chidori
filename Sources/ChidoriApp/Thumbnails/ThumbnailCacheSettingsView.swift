@@ -52,7 +52,7 @@ struct ThumbnailCacheSettingsView: View {
                 }
             }
             Text("With more space, fewer photos have to be loaded from the volume again. With a lower limit, chidori removes the thumbnails you haven't looked at for longest, and makes them again when you need them.")
-                .font(.caption)
+                .font(.role(.smallest))
                 .fixedSize(horizontal: false, vertical: true)
             if model.thumbnailCacheProblem == nil, model.isCatalogOpen {
                 emptyButton

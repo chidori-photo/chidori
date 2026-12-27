@@ -87,7 +87,7 @@ extension WindowTests {
             model.filtering.chosen.rating = rating
             let control = FilterRatingMenu(model: model, isShort: isShort)
             let needed = NSHostingView(
-                rootView: control.menu.fixedSize().controlSize(.small).font(.callout)).fittingSize.width
+                rootView: control.menu.fixedSize().controlSize(.small).font(.role(.explanation))).fittingSize.width
             #expect(needed > 20 && needed <= control.width, "\(rating.map(FilterText.rating) ?? "any"): \(needed)")
         }
     }
