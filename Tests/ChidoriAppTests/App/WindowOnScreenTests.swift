@@ -8,24 +8,43 @@ import Testing
 
 extension WindowTests {
     /// SwiftUI doesn't say whether a window gets its former place before or after its content.
-    @Test(arguments: [false, true])
-    func aWindowThatWasNarrowerOpensInsideTheScreen(contentComesFirst: Bool) async throws {
+    ///
+    /// macOS can save a window without the height of its toolbar, and then adds that again. It
+    /// does so here only if the content doesn't reach under the toolbar.
+    @Test(arguments: [false, true], [false, true])
+    func aWindowThatWasNarrowerOpensInsideTheScreen(contentComesFirst: Bool, reachesUnderToolbar: Bool) async throws {
         let screen = try #require(NSScreen.main).visibleFrame
-        // Not a `PretendWindow`, because macOS may move this one.
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1_440, height: 900),
-            styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        func makeWindow() -> (window: NSWindow, host: NSView) {
+            // Not a `PretendWindow`, because macOS may move this one.
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 1_440, height: 900),
+                styleMask: reachesUnderToolbar ? [.titled, .resizable, .fullSizeContentView] : [.titled, .resizable],
+                backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let host = NSHostingView(rootView: AppShellView(model: PreviewFixtures.makeModel()))
+            host.sceneBridgingOptions = .all
+            return (window, host)
+        }
+        let earlier = makeWindow()
+        defer { earlier.window.close() }
+        earlier.window.contentView = earlier.host
+        earlier.window.layoutIfNeeded()
+        try #require(earlier.window.toolbar != nil)
+        earlier.window.setFrame(
+            NSRect(x: screen.maxX - 720, y: screen.minY + 20, width: 960, height: 552), display: false)
+        // As macOS saves it: x, y, width and height, and then the screen it was on. The earlier
+        // chidori could be narrower.
+        var saved = earlier.window.frameDescriptor.split(separator: " ")
+        try #require(saved.count == 8 && saved[2] == "960")
+        saved[2] = "720"
+
+        let (window, host) = makeWindow()
         defer { window.close() }
-        let host = NSHostingView(rootView: AppShellView(model: PreviewFixtures.makeModel()))
-        host.sceneBridgingOptions = .all
         if contentComesFirst {
             window.contentView = host
             window.layoutIfNeeded()
         }
-        // As macOS saves it: the window, and then the screen it was on.
-        let saved = [screen.maxX - 720, screen.minY + 20, 720, 552, screen.minX, screen.minY, screen.width, screen.height]
-        window.setFrame(from: saved.map { "\(Int($0))" }.joined(separator: " ") + " ")
+        window.setFrame(from: saved.joined(separator: " ") + " ")
         window.contentView = host
         window.alphaValue = 0
         window.collectionBehavior = [.transient, .ignoresCycle]
