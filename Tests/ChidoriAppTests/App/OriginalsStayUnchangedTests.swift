@@ -10,15 +10,6 @@ import ChidoriFileSystem
 @testable import ChidoriServices
 @testable import ChidoriApp
 
-private let ffmpeg = "/opt/homebrew/bin/ffmpeg"
-/// As in the tests of the video adapters: the merge check sets the variable, so that a missing
-/// tool fails the test there instead of skipping it.
-///
-/// A closure, because Swift 6.4 refuses `AppBuildTests.swift` if a file of this module passes on a
-/// method of `FileManager` itself.
-private let canMakeVideos = ProcessInfo.processInfo.environment["CHIDORI_REQUIRE_FFMPEG"] == "1"
-    || [ffmpeg, "/opt/homebrew/bin/ffprobe"].allSatisfy { FileManager.default.isExecutableFile(atPath: $0) }
-
 private struct Failure: Error, CustomStringConvertible {
     let description: String
 
@@ -84,17 +75,9 @@ private struct TemporaryNAS {
     }
 
     private static func makeVideo(at url: URL, rate: Int) async throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: ffmpeg)
-        process.arguments = [
-            "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=\(rate):duration=1", "-c:v", "mpeg4", url.path,
-        ]
-        process.standardInput = FileHandle.nullDevice
-        let status = try await withCheckedThrowingContinuation { continuation in
-            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
-            do { try process.run() } catch { continuation.resume(throwing: error) }
-        }
-        guard status == 0 else { throw Failure("ffmpeg ended with \(status)") }
+        try await runFFmpeg([
+            "-f", "lavfi", "-i", "testsrc=size=64x48:rate=\(rate):duration=1", "-c:v", "mpeg4", url.path,
+        ])
     }
 
     /// A Finder tag, and a date that a rounded one or the current one would replace.

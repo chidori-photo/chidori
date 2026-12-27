@@ -25,6 +25,27 @@ Feature: Technical metadata readers
     And wrong field types, booleans, overflowing dimensions, negative durations, invalid codecs, and impossible, whitespace-padded or missing-timezone creation dates fail with an invalid metadata error
 
   @imaging
+  Scenario Outline: A video that my phone stored lying on its side
+    Given a video of 64 × 48 with a note to turn it by <turn>
+    When I read its technical metadata
+    Then its size is <size>
+
+    Examples:
+      | turn                            | size    |
+      | 90 degrees, in either direction | 48 × 64 |
+      | 270 degrees                     | 48 × 64 |
+      | 180 degrees                     | 64 × 48 |
+      | 45 degrees                      | 64 × 48 |
+      | something that isn't a number   | 64 × 48 |
+
+  @ui
+  Scenario: Such a video that was indexed before chidori knew about the note
+    Given a video with a color label, a rating and keywords is stored with the size of its lying picture
+    When I choose Reindex Folder for its folder
+    Then it has its size upright
+    And it keeps its label, its rating and its keywords
+
+  @imaging
   Scenario: Photos and videos of the same moment sort together
     Given a photo and a video taken at the same moment, in summer or in winter
     And the video recorded its time only in UTC

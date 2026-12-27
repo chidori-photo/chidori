@@ -196,6 +196,13 @@ Feature: Loupe view
       Then I see its still image
       And a button opens it in the external player
 
+    @ui
+    Scenario: A video that I filmed upright
+      Given my phone stored it lying on its side, with a note to turn it
+      When I show it in Loupe view
+      Then its still image is higher than wide, and nothing in it is stretched
+      And it has the same shape in the grid and in the filmstrip
+
   Rule: I look as closely as I want
 
     The levels are the whole photo (Fit), 50%, 100%, 200% and 400%. At 100%, one pixel of
