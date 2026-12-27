@@ -108,7 +108,7 @@ The tests that open windows need the main thread of their process, one after ano
 - **The log is shared.** Each line begins with the number of its process, as in `[2]✔ Test …`. `grep '^\[2\]'` shows one alone.
 - **Nothing replaces what they run.** SwiftPM lets one command at a time use a build, and the script holds SwiftPM's lock until the last process has ended. So a build in the same worktree waits for the whole run. If SwiftPM doesn't notice that lock, for example because a new version names it differently, the run fails and says so.
 - **A name in `own_process` without a file** fails the run before it builds anything, so correct the list when you rename or remove such a file.
-- **What they share:** each has its own home folder and sandbox, and with it its own `UserDefaults`. The folder for temporary files is the same for all, as for the worktrees, so tests give theirs a unique name. No test uses the pasteboard or a network port.
+- **What they share:** each has its own home folder and sandbox, and with it its own `UserDefaults`. The folder for temporary files is the same for all, as for the worktrees, so tests give theirs a unique name. No test uses the pasteboard, and the sandbox refuses network ports.
 - **One process,** as before, runs tests that arguments choose, all tests on GitHub's Mac with its three cores, and `just red-first`.
 
 ## Random tests
@@ -120,7 +120,14 @@ Most tests that try random changes run in full everywhere, above all those about
 `just test`, `just red-first` and the benchmarks give the code they run a temporary home folder and remove it at the end, so that a mistake can't reach the maintainer's catalog, caches or settings ([#568](https://github.com/chidori-photo/chidori/issues/568)). `scripts/with-temporary-home.sh` does it in two ways:
 
 - `CFFIXED_USER_HOME` makes Foundation find the temporary folder: `FileManager`, `URL`, `NSHomeDirectory()` and `~`. It doesn't cover `UserDefaults`, the Trash, `$HOME` or the user database.
-- A sandbox (`sandbox-exec`) therefore closes `Library` and `.Trash` in the real home, also for child processes, and the service that stores `UserDefaults`, which then keep their values only in memory. The same sandbox closes the service for alert sounds, or macOS would beep for each key that a test's window doesn't take. Everything else stays open, such as the rest of the home folder, `/Applications` and `/Volumes`.
+- A sandbox (`sandbox-exec`), which also holds for child processes, refuses what that doesn't cover:
+  - **The real home folder:** `Library` and `.Trash` are closed. In the rest, nothing can be written but the `.build` folder of the worktree ([#732](https://github.com/chidori-photo/chidori/issues/732)).
+  - **`/Volumes`,** with the NAS and every other disk: neither reading nor writing, not even the details of a file or a volume. macOS still tells which disks are mounted, and `statfs` works. A benchmark that is told to measure photos of yours (`CHIDORI_M2_SOURCE_DIR`, `CHIDORI_INDEX_FOLDERS`) may read there, but not write.
+  - **The network,** also connections within this Mac. A test may make a socket file, but can't connect to one.
+  - **The service that stores `UserDefaults`,** which then keep their values only in memory.
+  - **The service for alert sounds,** or macOS would beep for each key that a test's window doesn't take.
+
+Everything else stays open: reading the rest of the home folder, writing to `/Applications` and the folder for temporary files, which all worktrees share, and asking other apps and services of macOS to do something, which then happens outside the sandbox. If the sandbox can't start, nothing runs, and the run fails and says so.
 
 The build runs before, with the real home, because SwiftPM keeps its caches there. So `just test` refuses arguments that would change the build. `red-first.sh` has a copy of these lines, because it runs on its own. `just run` and releases use the real home. `Package.swift` makes every test target depend on `TestHome`, which ends the test process before its first test if the protection is missing, as with a plain `swift test` or in Xcode.
 

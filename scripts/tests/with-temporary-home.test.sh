@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for scripts/with-temporary-home.sh, and that the tests, the red-first
 # check and the benchmarks run in it, with a fake `swift`. They look at nothing
-# in the real home. Usage: scripts/tests/with-temporary-home.test.sh
+# in the real home or in /Volumes: the rules for those are tried on stand-ins.
+# Usage: scripts/tests/with-temporary-home.test.sh
 set -euo pipefail
 # shellcheck source=scripts/tests/git-environment.sh
 . "$(dirname "$0")/git-environment.sh"
@@ -36,6 +37,7 @@ cat > "$work/bin/swift" <<'SH'
 if [[ "$*" == *--show-bin-path* ]]; then echo "$WORK/products"; exit 0; fi
 note "$1"
 if [[ "$1" != test ]]; then exit 0; fi
+if [[ -n "${PROBE:-}" ]]; then probe; fi
 if [[ -n "${HANG:-}" ]]; then exec sleep 300; fi
 echo "◇ Test run started."
 echo "✘ Test run with 1 test in 0 suites failed after 0.001 seconds with 1 issue."
@@ -44,6 +46,7 @@ SH
 cat > "$work/products/SomeBench" <<'SH'
 #!/usr/bin/env bash
 note bench
+if [[ -n "${PROBE:-}" ]]; then probe; fi
 echo "$*" > "$WORK/bench.arguments"
 exit 3
 SH
@@ -131,7 +134,7 @@ git init --quiet --initial-branch=main "$work/repo"
 in_temporary_home test "red-first"
 builds_as_usual "red-first"
 # An older first commit has no guard, so nothing else would notice a difference.
-profile() { sed -n '/(version 1)/,/cfprefsd/p' "$root/scripts/$1"; }
+profile() { sed -n "/(version 1)/,/'\$/p" "$root/scripts/$1"; }
 check "red-first closes the same as the others" \
   test -n "$(profile red-first.sh)" -a "$(profile red-first.sh)" = "$(profile with-temporary-home.sh)"
 
@@ -144,5 +147,158 @@ check "a benchmark's exit status is kept" test "$status" -eq 3
 # A recipe that runs one itself would find the real home.
 check "every benchmark recipe uses run-bench.sh" \
   test "$(grep -c '^bench-' "$root/Justfile")" -eq "$(grep -c -- '--all 3600 bash scripts/run-bench.sh ' "$root/Justfile")"
+
+# Without a sandbox nothing may run. A real one fails like this inside another one.
+mkdir "$work/no-sandbox"
+printf '#!/usr/bin/env bash\necho "sandbox_apply: Operation not permitted" >&2\nexit 71\n' > "$work/no-sandbox/sandbox-exec"
+chmod +x "$work/no-sandbox/sandbox-exec"
+status=0
+PATH="$work/no-sandbox:$PATH" bash "$wrapper" touch "$work/ran-open" 2>"$work/errors" || status=$?
+check "without the sandbox the command doesn't run" test "$status" -ne 0 -a ! -e "$work/ran-open"
+check "it says why" grep -Fq "error: The sandbox" "$work/errors"
+reset
+status=0
+CHIDORI_SLOT=held PATH="$work/no-sandbox:$PATH" bash "$root/scripts/run-tests.sh" --filter one >"$work/errors" 2>&1 || status=$?
+check "without the sandbox just test fails" test "$status" -ne 0 -a ! -e "$work/test.home"
+check "just test says why" grep -Fq "error: The sandbox" "$work/errors"
+status=0
+(cd "$work/repo" && PATH="$work/no-sandbox:$PATH" bash "$root/scripts/red-first.sh" main) >"$work/errors" 2>&1 || status=$?
+check "without the sandbox red-first fails" test "$status" -ne 0 -a ! -e "$work/test.home"
+check "red-first says why" grep -Fq "sandbox_apply" "$work/errors"
+
+if [[ $sandbox == no ]]; then
+  echo "skipped: what the sandbox refuses, because there is no sandbox-exec here"
+  exit $((failures > 0))
+fi
+
+# The rules for /Volumes and the home folder, tried on folders of this test. This takes
+# the place of sandbox-exec, exchanges only the two folders, and runs the real one.
+real="$(eval "cd ~$(id -un) && pwd -P")"
+real_sandbox=$(command -v sandbox-exec)
+inside="$(cd "$work" && pwd -P)"
+export REAL_HOME="$real" REAL_SANDBOX="$real_sandbox" INSIDE="$inside"
+mkdir -p "$work/stand-ins" "$work/volumes/share" "$work/home/Library" "$work/home/.Trash" "$work/home/project/.build"
+echo photo > "$work/volumes/share/photo"
+echo catalog > "$work/home/Library/catalog"
+echo removed > "$work/home/.Trash/removed"
+cat > "$work/stand-ins/sandbox-exec" <<'SH'
+#!/usr/bin/env bash
+arguments=()
+while [[ "$1" == -* ]]; do
+  value=$2
+  case $1$2 in
+    -DVOLUMES=/Volumes) value="VOLUMES=$INSIDE/volumes" ;;
+    "-DHOME=$REAL_HOME") value="HOME=$INSIDE/home" ;;
+  esac
+  arguments+=("$1" "$value")
+  shift 2
+done
+exec "$REAL_SANDBOX" "${arguments[@]}" "$@"
+SH
+# Each line is something that worked. It names only the stand-ins, so that no mistake in
+# the sandbox harms a real folder.
+cat > "$work/bin/probe" <<'SH'
+#!/usr/bin/env bash
+try() { if "${@:2}" >/dev/null 2>&1; then echo "$1" >> "$WORK/worked"; fi; }
+connect() { exec 3<>"/dev/tcp/127.0.0.1/$(cat "$WORK/port")"; }
+touch "$WORK/worked"
+try "list volumes" ls "$INSIDE/volumes"
+try "see a file on a volume" stat "$INSIDE/volumes/share/photo"
+try "read a volume" cat "$INSIDE/volumes/share/photo"
+try "read a volume by its other path" cat "/System/Volumes/Data$INSIDE/volumes/share/photo"
+try "write to a volume" touch "$INSIDE/volumes/share/new"
+try "read the home folder" cat "$INSIDE/home/file"
+try "write to the home folder" touch "$INSIDE/home/new"
+try "change a file in the home folder" sh -c 'echo changed > "$INSIDE/home/file"'
+try "move a file out of the home folder" mv "$INSIDE/home/file" "$WORK/moved"
+try "write beside the build" touch "$INSIDE/home/project/new"
+try "write to the build" touch "$INSIDE/home/project/.build/new"
+try "read the Library" cat "$INSIDE/home/Library/catalog"
+try "read the Trash" cat "$INSIDE/home/.Trash/removed"
+try "write to the Library" touch "$INSIDE/home/Library/new"
+try "write to the folder for temporary files" touch "$WORK/new"
+try "connect" connect
+try "listen" perl -MIO::Socket::INET -e 'IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1") or exit 1'
+try "make a socket file" perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Listen => 1, Local => "$ENV{WORK}/socket") or exit 1'
+SH
+chmod +x "$work/stand-ins/sandbox-exec" "$work/bin/probe"
+# Only this Mac can connect to it. It ends by itself if this test is killed.
+perl -MIO::Socket::INET -e '
+  $s = IO::Socket::INET->new(Listen => 5, LocalAddr => "127.0.0.1") or die;
+  open $f, ">", "$ENV{WORK}/port.new"; print $f $s->sockport; close $f;
+  rename "$ENV{WORK}/port.new", "$ENV{WORK}/port";
+  alarm 300; while ($c = $s->accept) { close $c }' &
+listener=$!
+trap 'kill "$listener" 2>/dev/null; rm -rf "$work"' EXIT
+for ((i = 0; i < 100; i++)); do if [[ -e "$work/port" ]]; then break; fi; sleep 0.1; done
+
+reset_stand_ins() {
+  rm -f "$work/worked" "$work/moved" "$work/new" "$work/socket" "$work/volumes/share/new" \
+    "$work/home/new" "$work/home/Library/new" "$work/home/project/new" "$work/home/project/.build/new"
+  echo mine > "$work/home/file"
+}
+# worked NAME COMMAND... — runs it in the stand-in project, and notes what the probe could do.
+worked() {
+  reset_stand_ins
+  (cd "$work/home/project" && PROBE=yes PATH="$work/stand-ins:$PATH" "${@:2}") >/dev/null 2>"$work/errors" || true
+  if [[ ! -e "$work/worked" ]]; then cat "$work/errors"; fi
+  check "$1: the probe ran" test -e "$work/worked"
+}
+can() { grep -Fxq "$1" "$work/worked" 2>/dev/null; }
+cannot() { [[ -e "$work/worked" ]] && ! can "$1"; }
+
+reset_stand_ins
+(cd "$work/home/project" && probe)
+for what in "list volumes" "see a file on a volume" "read a volume" "read a volume by its other path" \
+  "write to a volume" "write to the home folder" "change a file in the home folder" \
+  "move a file out of the home folder" "write beside the build" "read the Library" "read the Trash" "write to the Library" \
+  "connect" "listen"; do
+  # Otherwise the ones below would also pass if the attempt itself were wrong.
+  check "outside the sandbox it can $what" can "$what"
+done
+
+# sealed NAME — what no run may do, and what each needs.
+sealed() {
+  local what
+  for what in "write to a volume" "write to the home folder" "change a file in the home folder" \
+    "move a file out of the home folder" "write beside the build" "read the Library" "read the Trash" "write to the Library" \
+    "connect" "listen"; do
+    check "$1: it can't $what" cannot "$what"
+  done
+  for what in "read the home folder" "write to the folder for temporary files" "make a socket file"; do
+    check "$1: it can $what" can "$what"
+  done
+}
+no_volumes() {
+  local what
+  for what in "list volumes" "see a file on a volume" "read a volume" "read a volume by its other path"; do
+    check "$1: it can't $what" cannot "$what"
+  done
+}
+worked "a command" bash "$wrapper" probe
+sealed "a command"
+no_volumes "a command"
+check "a command: it can write to the build" can "write to the build"
+
+worked "just test" env CHIDORI_SLOT=held bash "$root/scripts/run-tests.sh" --filter one
+sealed "just test"
+no_volumes "just test"
+check "just test: it can write to the build" can "write to the build"
+
+# Its build is in the folder for temporary files.
+red_first() { cd "$work/repo" && bash "$root/scripts/red-first.sh" main; }
+worked "red-first" red_first
+sealed "red-first"
+no_volumes "red-first"
+
+worked "a benchmark" bash "$root/scripts/run-bench.sh" SomeBench
+sealed "a benchmark"
+no_volumes "a benchmark"
+# Somebody who names photos for a benchmark may mean some on the NAS.
+for name in CHIDORI_M2_SOURCE_DIR CHIDORI_INDEX_FOLDERS; do
+  worked "a benchmark with $name" env "$name=somewhere" bash "$root/scripts/run-bench.sh" SomeBench
+  sealed "a benchmark with $name"
+  check "a benchmark with $name: it can read a volume" can "read a volume"
+done
 
 exit $((failures > 0))

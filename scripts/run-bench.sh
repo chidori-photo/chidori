@@ -10,4 +10,9 @@ build=(swift build -c release --force-resolved-versions --product "$product" "$@
 # The build keeps the real home, where SwiftPM has its caches.
 "${build[@]}"
 products=$("${build[@]}" --show-bin-path)
-bash "$(dirname "$0")/with-temporary-home.sh" "$products/$product"
+command=("$products/$product")
+# These name photos to measure, which may be on the NAS (docs/benchmarks/).
+if [[ -n "${CHIDORI_M2_SOURCE_DIR:-}${CHIDORI_INDEX_FOLDERS:-}" ]]; then
+  command=(--read-volumes "${command[@]}")
+fi
+bash "$(dirname "$0")/with-temporary-home.sh" "${command[@]}"
