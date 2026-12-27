@@ -55,6 +55,8 @@ import Testing
         let run = try test.run()
         #expect(try run.folderLabels() == ["library/a": .red, "library/two": .red])
         #expect(result("library/b", run) == .severalLabels && result("library/TWO", run) == .secondName)
+        // Two folders of chidori, by three names.
+        #expect(run.report.text.contains("  2 labels of folders (0 were there already)\n"))
     }
 
     @Test func aSecondRunLeavesLabelsOfFoldersAloneThatWereDecidedAndGivesTheOthers() throws {
@@ -117,6 +119,21 @@ import Testing
         // Again, it changes nothing.
         try test.putInPlace(second)
         #expect(try test.run().report.datesAdded == .init(given: 0, alreadyThere: 4))
+    }
+
+    /// What he deleted in LightCraft says nothing about the one that he sees there.
+    @Test func ofAPhotoThatWasImportedTwiceTheVisibleRecordCounts() throws {
+        let test = try TestTakeover()
+        func add(_ name: String, _ imported: String, isDeleted: Bool) {
+            test.add("library/" + name, isDeleted: isDeleted)
+            test.photos[test.photos.count - 1].imported = imported
+        }
+        let items = try ["a.jpg", "b.jpg"].map { try test.addItem("library/" + $0) }
+        add("a.jpg", "2024-01-01T00:00:00", isDeleted: true)
+        add("a.jpg", "2025-05-05T05:05:05", isDeleted: false)
+        add("b.jpg", "2025-06-01T00:00:00", isDeleted: true)
+        add("b.jpg", "2024-06-01T00:00:00", isDeleted: true)
+        #expect(try test.run().datesAdded() == [items[0]: milliseconds("2025-05-05T05:05:05"), items[1]: milliseconds("2024-06-01T00:00:00")])
     }
 
     // MARK: - Starting clean

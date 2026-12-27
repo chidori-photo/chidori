@@ -126,6 +126,44 @@ import Testing
         #expect(run.report.text.contains("library/Rome → library/rome — 1\n"))
     }
 
+    /// To Swift's `==`, the two names are the same text. Whichever photo comes first, each has to get the
+    /// answer for its own.
+    @Test(arguments: ["caf\u{E9}", " \u{304C}\u{5C71}", "\u{AC01}\u{F07C}", "\u{439}", "\u{FF21}\u{3071}\u{1F469}\u{200D}\u{1F4BB}"], [false, true])
+    func aSecondNameThatLooksTheSameIsAnotherOne(_ name: String, _ otherFirst: Bool) throws {
+        let test = try TestTakeover(), other = name.decomposedStringWithCanonicalMapping
+        try #require(!name.unicodeScalars.elementsEqual(other.unicodeScalars))
+        try test.addFolder("library/" + name)
+        try test.change { try $0.execute(sql: "UPDATE folders SET other_name = ? WHERE id = 2", arguments: [other]) }
+        let own = try test.addItem("library/\(name)/own.jpg")
+        try test.addItem("library/\(name)/other.jpg")
+        let photos = [(name, "own"), (other, "other")]
+        for (folder, file) in otherFirst ? photos.reversed() : photos { addRejected(test, "library/\(folder)/\(file).jpg") }
+        let run = try test.run()
+        #expect(try run.annotations().filter { $0.value != nothing } == [own: everything])
+        #expect(run.report[.found].all == 1 && run.report[.secondSpelling].all == 1)
+        #expect(run.report.respelledFolders.map(\.spelling.rawValue).sorted() == ["otherOfTwo", "sameOfTwo"])
+        #expect(run.report.respelledFolders.allSatisfy { $0.photos == 1 })
+        #expect(run.report.text.contains("with the same letters stored in another way"))
+    }
+
+    /// Both programs use the same name for the folder with two, so chidori would have the one inside it if it had
+    /// looked there.
+    @Test func aFolderInsideOneWithTwoNamesCanBeOneThatIsNotIndexedYet() throws {
+        let test = try TestTakeover()
+        try test.addFolder("library/rome", .stale)
+        try test.change { try $0.execute(sql: "UPDATE folders SET other_name = 'ROME' WHERE id = 2") }
+        for path in ["rome/new/1.jpg", "ROME/new/2.jpg"] { addRejected(test, "library/" + path) }
+        test.folderLabels = ["/Volumes/photos/library/rome/new": .red, "/Volumes/photos/library/ROME/new": .red]
+        var report = try test.run().report
+        #expect(report[.notIndexed].all == 1 && report[.secondSpelling].all == 1)
+        #expect(report.respelledFolders.map(\.path) == ["/Volumes/photos/library/ROME/new"])
+        #expect(report.folderLabels.map(\.result) == [.secondName, .unknownFolder])
+        // Now chidori knows everything that is in it, and this folder isn't.
+        try test.change { try $0.execute(sql: "UPDATE folders SET index_state = 'indexed'") }
+        report = try test.run().report
+        #expect(report[.gone].all == 1 && report[.secondSpelling].all == 1)
+    }
+
     @Test func foldersInAnotherCaseAreTakenAndListedApart() throws {
         let test = try TestTakeover()
         for folder in ["Rome", "Rome/Caf\u{E9}", "Paris"] { try test.addFolder("library/" + folder) }

@@ -248,11 +248,16 @@ final class TestTakeover {
                     last_checked_at, is_missing, subfolders_known)
                 VALUES (1, (SELECT id FROM folders WHERE canonical_key = ?), ?, ?, ?, ?, ?, ?, ?)
                 """, arguments: [
-                    path.canonicalKey.split(separator: "/").dropLast().joined(separator: "/"), path.lastComponent,
+                    folderKey(of: path), path.lastComponent,
                     path.displayPath, path.canonicalKey, state.rawValue, state == .notIndexed ? nil : 1, isMissing, knowsSubfolders,
                 ])
             return db.lastInsertedRowID
         }
+    }
+
+    /// Not with `split`, to which a slash with an accent after it is another character.
+    private func folderKey(of path: RelativePath) -> String {
+        RelativePath.components(of: path.canonicalKey).dropLast().joined(separator: "/")
     }
 
     /// Adds an item to a folder that is there.
@@ -263,7 +268,7 @@ final class TestTakeover {
         keywords: [[String]] = []
     ) throws -> Int64 {
         let path = try RelativePath(path)
-        let folder = path.canonicalKey.split(separator: "/").dropLast().joined(separator: "/")
+        let folder = folderKey(of: path)
         let isSupported = kind != .unsupported
         let id = try change { db in
             let folderID = try #require(try Int64.fetchOne(db, sql: "SELECT id FROM folders WHERE canonical_key = ?", arguments: [folder]))

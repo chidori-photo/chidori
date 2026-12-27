@@ -474,6 +474,8 @@ private struct SimpleRules {
         case "flag": return want != "pick"
         case "keywords": return op.hasSuffix("mpty") || isNamed { hasKeyword([$0], op == "notContains" ? "contains" : op, want) }
         case "keywordCount":
+            // LightCraft compares other numbers in a way of its own.
+            guard !((rule["value"] as? [Any]) ?? [rule["value"] as Any]).contains(where: { $0 as? Double == 0.5 }) else { return false }
             // chidori has to be able to say it with "has no keyword".
             let answers = Set((1...9).map { isCount($0, op, rule["value"]) })
             return answers == [!isCount(0, op, rule["value"])]

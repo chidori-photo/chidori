@@ -151,8 +151,8 @@ import Testing
     /// chidori only knows whether a photo has any keyword, however the rule says that.
     @Test(arguments: [
         Row(rule("keywordCount", "is", 0), "e"), Row(rule("keywordCount", "lte", 0), "e"), Row(rule("keywordCount", "lt", 1), "e"),
-        Row(rule("keywordCount", "lt", " 1 "), "e"), Row(rule("keywordCount", "lte", 0.5), "e"),
-        Row(rule("keywordCount", "between", [0, 0]), "e"), Row(rule("keywordCount", "between", [0.5, -1]), "e"),
+        Row(rule("keywordCount", "lt", " 1 "), "e"), Row(rule("keywordCount", "between", [0, 0]), "e"),
+        Row(rule("keywordCount", "between", [0, -1]), "e"),
         Row(rule("keywordCount", "gte", 1), "abcdf"), Row(rule("keywordCount", "gt", 0), "abcdf"), Row(rule("keywordCount", "isNot", 0), "abcdf"),
         Row(rule("keywordCount", "gte", "1.0"), "abcdf"),
         Row([rule("keywordCount", "is", 1)], refused: .keywordCount("is", "1")), Row([rule("keywordCount", "isNot", 2)], refused: .keywordCount("isNot", "2")),
@@ -160,6 +160,11 @@ import Testing
         Row([rule("keywordCount", "lte", 1)], refused: .keywordCount("lte", "1")), Row([rule("keywordCount", "lt", 2)], refused: .keywordCount("lt", "2")),
         Row([rule("keywordCount", "between", [1, 3])], refused: .keywordCount("between", "[1, 3]")),
         Row([rule("keywordCount", "between", [1, 0])], refused: .keywordCount("between", "[1, 0]")),
+        // LightCraft allows a little more or less (`num_op`): the first finds photos without any too, the second those with one.
+        Row([rule("keywordCount", "gte", 1e-10)], refused: .value(field: "keywordCount", "1e-10")),
+        Row([rule("keywordCount", "lte", 0.9999999999)], refused: .value(field: "keywordCount", "0.9999999999")),
+        Row([rule("keywordCount", "lte", 0.5)], refused: .value(field: "keywordCount", "0.5")),
+        Row([rule("keywordCount", "between", [0, "0.5"])], refused: .value(field: "keywordCount", "[0, 0.5]")),
         // These find everything or nothing in LightCraft.
         Row([rule("keywordCount", "gte", 0)], refused: .keywordCount("gte", "0")), Row([rule("keywordCount", "lt", 0)], refused: .keywordCount("lt", "0")),
         Row([rule("keywordCount", "is")], refused: .value(field: "keywordCount", "null")),
@@ -312,6 +317,15 @@ import Testing
         Row([rule("fileName", "contains", "winter")], refused: .field("fileName")),
     ])
     func paths(_ row: Row) async throws { try await check(row) }
+
+    /// To Swift, a backslash with an accent after it is another character than a backslash.
+    @Test func aBackslashBeforeAnAccentSeparatesNames() async throws {
+        let (test, _) = try makeTest()
+        test.add("library/Winter/\u{301}x.jpg")
+        let item = try test.addItem("library/Winter/\u{301}x.jpg"), album = test.addSmartAlbum([rule("filePath", "contains", "Winter\\\u{301}x")])
+        let run = try test.run()
+        #expect(try await run.items(in: #require(run.collection(album).id)) == [item])
+    }
 
     /// Nobody knows which of its two names each program has read.
     @Test func aFolderWithASecondSpellingIsRefused() throws {
