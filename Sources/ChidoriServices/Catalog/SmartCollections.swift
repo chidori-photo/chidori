@@ -79,6 +79,17 @@ public struct SmartCollections: Sendable {
         try writer.changeSmartCollection(id, to: name, rules: rules)
     }
 
+    /// Saves another smart collection with the same rules in the same folder, named as
+    /// `CollectionTree.nameOfCopy(of:)` says.
+    ///
+    /// Throws what `collection(_:)` and `save(_:as:inFolder:)` do. So one whose rules name something
+    /// that is gone can't be duplicated.
+    public func duplicate(_ id: Int64) throws -> SmartCollection {
+        let original = try catalog.smartCollection(id: id)
+        let name = try catalog.collectionTree().nameOfCopy(of: original.reference)
+        return try save(original.rules, as: name, inFolder: original.folderID)
+    }
+
     /// Deletes a smart collection, but none of its photos. Throws
     /// `CatalogError.smartCollectionInUse` while the rules of others name it.
     public func delete(_ id: Int64) throws {

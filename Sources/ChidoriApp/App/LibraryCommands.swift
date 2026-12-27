@@ -99,6 +99,12 @@ struct LibraryMenuItems: View {
             }
         }
         .disabled(model.collections.highlightedEntry == nil || model.collections.isAsking)
+        Button("Duplicate Smart Collection") {
+            if let collection = model.collections.highlightedCollection {
+                model.duplicate(collection)
+            }
+        }
+        .disabled(model.collections.highlightedCollection == nil || model.collections.isAsking)
         let isOff = model.collections.highlightedEntry == nil || model.collections.isAsking
         Button(model.collections.highlightedFolder == nil ? "Delete Smart Collection…" : CollectionText.deleteFolder) {
             deleteHighlightedCollection()

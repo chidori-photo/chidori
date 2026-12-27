@@ -224,6 +224,8 @@ enum CollectionActionError: Error, Equatable {
     case nameTaken(by: CollectionEntry)
     /// Its rules couldn't be read. Without a name, a new one couldn't be started.
     case notEditable(name: String?, CollectionProblem?)
+    /// Without a problem, trying again may help.
+    case notDuplicated(name: String, CollectionProblem?)
     case notDeleted(name: String)
     /// Others use it, whose names these are.
     case inUse(name: String, by: [String])
@@ -260,6 +262,9 @@ enum CollectionProblem: Equatable {
         case CatalogError.deletedTargets(let targets, let collection):
             self = .targetsDeleted(targets, of: other(collection))
         case CatalogError.unreadableSmartCollection(let collection): self = .unreadable(other(collection))
+        // Such rules can't be saved again.
+        case CatalogError.keywordNotFound(let keyword): self = .targetsDeleted([.keyword(keyword)], of: nil)
+        case CatalogError.folderNotFound(let folder): self = .targetsDeleted([.folder(folder)], of: nil)
         case CatalogError.smartCollectionTooLarge: self = .tooLarge
         case CatalogError.smartCollectionNotFound: self = .gone
         default: return nil
