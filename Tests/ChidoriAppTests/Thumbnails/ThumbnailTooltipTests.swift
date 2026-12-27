@@ -1,4 +1,4 @@
-// Scenarios: features/thumbnails/thumbnail-tooltips.feature
+// Scenarios: features/thumbnails/thumbnail-tooltips.feature, features/thumbnails/thumbnail-cells.feature
 import AppKit
 import Testing
 import ChidoriDomain
@@ -10,19 +10,6 @@ private let longName = "tz4a98xxat96iws9zmbrgj3a.jpg"
 
 private let missing = "The file is missing. Put it back, then choose Check for Changes."
 private let unsupported = "chidori can't show this kind of file."
-
-@MainActor
-private extension ThumbnailCollectionItem {
-    /// What macOS gets when it asks for the tooltip in the middle of one of the cell's parts, or of
-    /// the photo.
-    func tooltip(over part: NSView? = nil) -> String {
-        view.layoutSubtreeIfNeeded()
-        let part = part ?? view.subviews[0]
-        return tooltip(at: view.convert(NSPoint(x: part.bounds.midX, y: part.bounds.midY), from: part))
-    }
-
-    var line: NSView? { view.subviews.compactMap { $0 as? NSTextField }.last }
-}
 
 @MainActor
 @Test(arguments: CellPlace.allCases)
@@ -169,6 +156,30 @@ func theTooltipSaysWhyAThumbnailFailed(failure: Int, layout: ThumbnailGridViewLa
     model.requestThumbnail(for: a)
     await waitUntil { folder.thumbnail(of: a.id) != nil }
     #expect(model.thumbnails.failures.isEmpty, "loaded")
+}
+
+/// In the grid, the line is as wide as the cell, but beside the photo it says nothing about the label.
+@MainActor
+@Test(arguments: CellPlace.allCases)
+func theTooltipOfTheLineIsForWhatIsBelowThePhoto(place: CellPlace) throws {
+    let shown = CellOnScreen(place)
+    defer { shown.close() }
+    shown.show(
+        try cellItem(isMissing: true, label: .blue),
+        labels: ColorLabelText(names: try LabelNames().naming(.blue, LabelName("To print"))))
+    #expect(shown.cell.tooltip(over: shown.cell.line) == "To print (blue label)")
+    let line = try #require(shown.cell.line)
+    let width = place.cellSize.width
+    for x in [1, width - 1] {
+        #expect(shown.cell.tooltip(at: NSPoint(x: x, y: line.frame.midY)) == "beach.jpg\n\(missing)", "\(x)")
+    }
+    // Where macOS asks for it, and what it gets there, at a point in the line and not in the cell.
+    let area = try #require(line.trackingAreas.first?.rect)
+    let areaInCell = line.convert(area, to: shown.cell.view)
+    #expect([areaInCell.minX, areaInCell.maxX] == [2, width - 2])
+    let owner = try #require(shown.cell.view as? any NSViewToolTipOwner)
+    let edge = NSPoint(x: area.minX + 0.5, y: area.midY)
+    #expect(owner.view(line, stringForToolTip: 0, point: edge, userData: nil) == "To print (blue label)")
 }
 
 /// Each size has another cell. AppKit keeps the area of a tooltip when its view grows.

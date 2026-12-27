@@ -101,12 +101,12 @@ func aLongNameOfALabelLeavesTheCellAsItIs(place: CellPlace) throws {
             let afterDot = try #require(field.stringValue.split(separator: "● ").last)
             // Before a state, the smallest filmstrip has only room for the number.
             #expect(afterDot.hasPrefix(item.isMissing ? "3" : "3 P"), "\(field.stringValue)")
-            #expect(field.toolTip == "\(text.name(for: .blue)) (blue label)")
+            #expect(shown.cell.tooltip(over: field) == "\(text.name(for: .blue)) (blue label)")
         }
     }
     // Used again for another photo.
     shown.show(try cellItem(label: .red), try loadedThumbnail(.square))
-    #expect(try caption(of: shown).field.toolTip == nil)
+    #expect(!shown.cell.tooltip(over: try caption(of: shown).field).contains("label"))
 }
 
 @MainActor
@@ -188,7 +188,7 @@ func aNameOfALabelTakesNoMoreFromAStateThanItsColor(place: CellPlace) throws {
     #expect(long.hasPrefix("● Pr") && long.hasSuffix("… · Missing"), "\(long)")
     // Not even the first picture is as narrow as "Red". It stays, because a label is never only a color.
     #expect(try line(.red, "🖼️🖼️🖼️").text == "● 🖼️… · Missing")
-    #expect(shown.cell.view.subviews.compactMap { $0 as? NSTextField }.last?.toolTip == "🖼️🖼️🖼️ (red label)")
+    #expect(shown.cell.tooltip(over: shown.cell.line) == "🖼️🖼️🖼️ (red label)")
     #expect(shown.cell.view.accessibilityLabel()?.contains("🖼️🖼️🖼️ (red label)") == true)
 }
 

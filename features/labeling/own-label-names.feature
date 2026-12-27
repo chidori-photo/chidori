@@ -112,6 +112,13 @@ Feature: My own names for the color labels
     Then I read "Missing" in full below it, and as much of the label's name as fits before that
 
   @ui
+  Scenario: A photo with a long name on its label has five stars
+    Given a photo with five stars whose label has a long name
+    When I look at it in the grid with the smallest thumbnails
+    Then a star with the number is there in place of the five, so that more of the name fits
+    And that is so if the photo is missing too, and "Missing" isn't cut off
+
+  @ui
   Scenario: A photo with a name on its label is missing in the smallest filmstrip
     Given a missing photo in the smallest filmstrip, where "Missing" is cut off even beside a color
     When its label has a name of my own

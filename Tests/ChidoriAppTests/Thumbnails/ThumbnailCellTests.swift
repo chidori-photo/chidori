@@ -86,10 +86,10 @@ func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) t
         #expect(try !isCutOff(), "\(caption.stringValue)")
         shown.show(try cellItem(kind: .unsupported, label: label))
         let text = caption.stringValue
-        let nameRange = try #require(text.range(of: name))
+        let nameRange = try #require(text.range(of: "\(name.prefix(1))…"))
         let stateRange = try #require(text.range(of: "Unsupported"))
         #expect(nameRange.upperBound < stateRange.lowerBound, "\(text)")
-        // As much of the state as fits is shown, not just the name.
+        // As much of the state as fits is shown, not just the label.
         let picture = try shown.picture()
         let line = CGRect(x: 0, y: CellPlace.smallestInGrid.cellSize.height - 11, width: 104, height: 11)
         let words = try #require(picture.bounds(in: line) { $0.contrast(to: picture[0, 0]) > 1.3 })

@@ -185,7 +185,7 @@ Feature: Rating photos with one key
     Given photos with one to five stars, a rejected one and an unrated one
     When I look at the grid or the filmstrip
     Then each has its rating in the line below it, before its color label
-    And the grid shows as many stars as it has, and the filmstrip a star with the number
+    And the grid shows as many stars as it has if they have room, and the filmstrip a star with the number
     And no cell changes its size, and all texts stay easy to read, in light and dark
     And VoiceOver says the rating with the photo
 

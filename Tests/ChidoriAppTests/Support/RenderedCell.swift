@@ -101,6 +101,17 @@ extension ThumbnailCollectionItem {
     func configure(item: MediaItem, state: ThumbnailState?, layout: ThumbnailGridViewLayout = .grid) {
         configure(item: item, state: state, labels: .colors, layout: layout)
     }
+
+    /// What macOS gets when it asks for the tooltip in the middle of one of the cell's parts, or of
+    /// the photo.
+    func tooltip(over part: NSView? = nil) -> String {
+        view.layoutSubtreeIfNeeded()
+        let part = part ?? view.subviews[0]
+        return tooltip(at: view.convert(NSPoint(x: part.bounds.midX, y: part.bounds.midY), from: part))
+    }
+
+    /// The line below the photo, with rating, label and state.
+    var line: NSTextField? { view.subviews.compactMap { $0 as? NSTextField }.last }
 }
 
 /// A real cell with the size that the grid or filmstrip gives it, in a window
