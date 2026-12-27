@@ -1,0 +1,549 @@
+// Scenarios: features/browsing/shared-sidebar.feature
+#if DEBUG
+import AppKit
+import SwiftUI
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+/// A folder with this many others in it. The first ones have two folders each, so that opening them
+/// makes the tree higher.
+private func folderList(rows count: Int) throws -> FolderList {
+    func row(_ id: Int, _ parent: Int64?, _ path: String, depth: Int) throws -> LibraryFolderRow {
+        LibraryFolderRow(folder: try Folder(
+            id: Int64(id), volumeID: 1, parentID: parent, path: RelativePath(path), indexState: .notIndexed), depth: depth)
+    }
+    var rows = [try row(1, nil, "Library", depth: 0)]
+    for number in 1..<count {
+        let name = "Library/\(10_000 + number)"
+        rows.append(try row(1 + number, 1, name, depth: 1))
+        if number <= 3 {
+            rows.append(try row(100_000 + number, Int64(1 + number), "\(name)/A", depth: 2))
+            rows.append(try row(200_000 + number, Int64(1 + number), "\(name)/B", depth: 2))
+        }
+    }
+    return FolderList(rows: rows)
+}
+
+@MainActor
+private func openApp(
+    folders count: Int, collections: Int, size: NSSize = HostedApp.smallest, scrollBars: NSScroller.Style? = nil,
+    defaults: UserDefaults? = nil
+) async throws -> HostedApp {
+    let model = try PreviewFixtures.makeModel(using: PreviewFixtures.makeEnvironment(), loupeDefaults: defaults)
+    for number in 0..<collections { try model.addCollection("Trip \(1_001 + number)") }
+    model.folderList = try folderList(rows: count)
+    let app = await HostedApp(model, size: size, scrollBars: scrollBars)
+    await waitUntil { model.collections.isShown }
+    await app.settle()
+    try #require(app.folderTree().numberOfRows == count)
+    return app
+}
+
+@MainActor
+private extension HostedApp {
+    func collections() throws -> NSOutlineView {
+        try #require(views(NSOutlineView.self).first { $0.accessibilityLabel() == "Collections" })
+    }
+
+    /// Where a list is in the window. The folders go on under the toolbar and their heading.
+    func frame(_ list: NSOutlineView) throws -> NSRect {
+        let view = try #require(list.enclosingScrollView)
+        return view.convert(view.bounds, to: nil)
+    }
+
+    func frame(ofRow row: Int, in list: NSOutlineView) -> NSRect { list.convert(list.rect(ofRow: row), to: nil) }
+
+    func heading(_ name: String) throws -> NSRect {
+        let heading = try #require(try element("AXHeading", hasPrefix: name), "\(name)")
+        return window.convertFromScreen(try #require(heading.value(forKey: "accessibilityFrame") as? NSRect))
+    }
+
+    var edge: PaneEdgeView? {
+        views(PaneEdgeView.self).first { $0.accessibilityLabel() == "Collections size" }
+    }
+
+    /// The height of the line between the lists above the window's lower edge.
+    func line() throws -> CGFloat {
+        let edge = try #require(edge)
+        return edge.convert(edge.bounds, to: nil).minY + 5
+    }
+
+    /// The height of the sidebar below the window's toolbar.
+    var sidebarHeight: CGFloat { window.contentLayoutRect.height }
+
+    func mouse(_ type: NSEvent.EventType, y: CGFloat, clicks: Int = 1) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(
+            with: type, location: NSPoint(x: 100, y: y), modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
+    }
+
+    /// The view that gets a click there.
+    func view(atHeight y: CGFloat) throws -> NSView? {
+        let content = try #require(window.contentView)
+        let point = NSPoint(x: 100, y: y)
+        return content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+    }
+
+    func dragLine(by distances: CGFloat..., check: () throws -> Void = {}) async throws {
+        let start = try line()
+        let view = try #require(try view(atHeight: start) as? PaneEdgeView)
+        view.mouseDown(with: try mouse(.leftMouseDown, y: start))
+        for distance in distances {
+            view.mouseDragged(with: try mouse(.leftMouseDragged, y: start + distance))
+            await settle()
+            try check()
+        }
+        view.mouseUp(with: try mouse(.leftMouseUp, y: start + (distances.last ?? 0)))
+        await settle()
+    }
+
+    func doubleClickLine() async throws {
+        let view = try #require(try view(atHeight: line()) as? PaneEdgeView)
+        for clicks in 1...2 {
+            view.mouseDown(with: try mouse(.leftMouseDown, y: line(), clicks: clicks))
+            view.mouseUp(with: try mouse(.leftMouseUp, y: line(), clicks: clicks))
+        }
+        await settle()
+    }
+
+    func isEnabled(_ title: String) throws -> Bool {
+        let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
+        menu.update()
+        return try #require(menu.items.first { $0.title == title }, "\(title)").isEnabled
+    }
+
+    func chooseInMenu(_ title: String) async throws {
+        try #require(try isEnabled(title), "\(title)")
+        chooseItem(title, in: GridMenuItems(model: model))
+        await settle()
+    }
+
+    /// The first row that the toolbar doesn't cover, and where it is.
+    func firstRowInView(of list: NSOutlineView) throws -> NSRect {
+        let area = try frame(list)
+        let row = list.row(at: list.convert(NSPoint(x: area.midX, y: sidebarHeight - 1), from: nil))
+        try #require(row >= 0)
+        return frame(ofRow: row, in: list)
+    }
+
+    /// Presses the button of the heading, as a click on it does.
+    func pressHeading(_ name: String) async throws {
+        let button = try #require(try element("AXButton", name), "\(name)")
+        _ = button.perform(Selector(("accessibilityPerformPress")))
+        await settle()
+    }
+}
+
+private let toCollections = "More Room for Collections"
+private let toFolders = "More Room for Folders"
+private let automatic = "Share Sidebar Automatically"
+
+/// The line, a heading, three rows and the space below them.
+private let smallest: CGFloat = 1 + 26 + 3 * 24 + 10
+
+extension WindowTests {
+    // MARK: - Sharing
+
+    @Test(arguments: [HostedApp.smallest, NSSize(width: 960, height: 800)])
+    func manyCollectionsUseWhatFewFoldersLeave(size: NSSize) async throws {
+        let app = try await openApp(folders: 13, collections: 170, size: size)
+        defer { app.close() }
+        // The heading, the rows and the space below them.
+        let needed: CGFloat = 26 + 13 * 24 + 10
+        #expect(try app.line() == max(app.sidebarHeight - needed, (app.sidebarHeight * 0.4).rounded(.down)))
+        let last = try app.frame(ofRow: 12, in: app.folderTree())
+        if size.height == 800 {
+            #expect(last.minY - (try app.line()) == 10, "all folders are in view, with some space below")
+        }
+    }
+
+    @Test func manyFoldersUseWhatFewCollectionsLeave() async throws {
+        let app = try await openApp(folders: 5_000, collections: 1)
+        defer { app.close() }
+        #expect(try app.line() == smallest, "a single collection still has room for three")
+        #expect(try app.frame(app.folderTree()).minY == smallest)
+    }
+
+    /// All of them fit, and nothing is left empty below them.
+    @Test func theCollectionsTakeNoMoreThanTheyNeed() async throws {
+        let app = try await openApp(folders: 5_000, collections: 5)
+        defer { app.close() }
+        #expect(try app.line() == 27 + 5 * 24 + 10)
+        #expect(try app.frame(ofRow: 4, in: app.collections()).minY == 10, "some space below the last row")
+    }
+
+    @Test func whereBothNeedMoreTheFoldersGet60Percent() async throws {
+        let app = try await openApp(folders: 5_000, collections: 170)
+        defer { app.close() }
+        #expect(abs(try app.line() - app.sidebarHeight * 0.4) <= 1)
+        let list = try app.collections()
+        // At its end, some space is below the last row too.
+        list.scrollToEndOfDocument(nil)
+        await app.settle()
+        #expect(try app.frame(ofRow: 169, in: app.collections()).minY == 10)
+        #expect(app.window.contentLayoutRect.height == 500)
+    }
+
+    @Test func withoutCollectionsTheFoldersHaveTheRest() async throws {
+        let app = try await openApp(folders: 13, collections: 0)
+        defer { app.close() }
+        #expect(try app.line() == smallest)
+        #expect(app.names().contains("No collections yet."))
+    }
+
+    // MARK: - The headings
+
+    @Test func bothListsHaveTheSameHeadingAndInsets() async throws {
+        for scrollBars in [NSScroller.Style.overlay, .legacy] {
+            let app = try await openApp(
+                folders: 5, collections: 3, size: NSSize(width: 960, height: 600), scrollBars: scrollBars)
+            defer { app.close() }
+            let (folders, collections) = (try app.heading("Folders"), try app.heading("Collections"))
+            #expect(folders.minX == collections.minX)
+            #expect(folders.height == collections.height)
+            // The heading is right below the toolbar, and the first row right below the heading.
+            let first = try app.frame(ofRow: 0, in: app.folderTree())
+            #expect(first.maxY == app.sidebarHeight - 26)
+            #expect(folders.maxY <= app.sidebarHeight && folders.minY >= first.maxY)
+            // Neither has a scroll bar at its lower edge, because no row is too wide.
+            for list in try [app.folderTree(), app.collections()] {
+                let area = try #require(list.enclosingScrollView)
+                #expect(area.contentSize.height == area.frame.height, "\(scrollBars.rawValue)")
+            }
+            // Also after their rows have changed.
+            for step in ["at first", "with another folder", "with another collection"] {
+                let rows = try [app.folderTree(), app.collections()].map { app.frame(ofRow: 0, in: $0) }
+                #expect(
+                    rows[0].width == rows[1].width && rows[0].minX == rows[1].minX && rows[0].width == 260,
+                    "\(step), \(scrollBars.rawValue): \(rows)")
+                if step == "at first" {
+                    app.model.folderList = try folderList(rows: 6)
+                } else {
+                    try app.model.addCollection(step)
+                    await app.model.readCollections()
+                }
+                await app.settle()
+            }
+            // Only the collections can be hidden.
+            #expect(try app.element("AXButton", "Hide Collections") != nil)
+            #expect(try app.element("AXButton", "Hide Folders") == nil)
+        }
+    }
+
+    @Test func theFoldersStillScrollUnderTheToolbar() async throws {
+        let app = try await openApp(folders: 5_000, collections: 3)
+        defer { app.close() }
+        let tree = try app.folderTree()
+        #expect(try app.frame(tree).maxY == app.window.frame.height)
+        // A row that comes into view at the top isn't under the toolbar.
+        tree.scrollRowToVisible(4_000)
+        tree.scrollRowToVisible(2_000)
+        await app.settle()
+        let row = app.frame(ofRow: 2_000, in: tree)
+        #expect(row.maxY <= app.sidebarHeight && row.maxY > app.sidebarHeight - 50)
+        // The heading went away with the first row, and comes back with it.
+        #expect(try app.heading("Folders").minY > app.window.frame.height)
+        for back in ["the keyboard", "the mouse wheel"] {
+            tree.scrollRowToVisible(40)
+            await app.settle()
+            try #require(app.frame(ofRow: 0, in: tree).maxY > app.sidebarHeight)
+            if back == "the keyboard" {
+                tree.scrollRowToVisible(0)
+            } else {
+                try #require(tree.enclosingScrollView).scrollWheel(with: app.wheelUp())
+            }
+            await waitUntil { app.frame(ofRow: 0, in: tree).maxY == app.sidebarHeight - 26 }
+        }
+    }
+
+    // MARK: - Rows stay
+
+    @Test func openingAFolderMovesOnlyTheLine() async throws {
+        let app = try await openApp(folders: 5, collections: 170)
+        defer { app.close() }
+        let tree = try app.folderTree()
+        let before = try app.line()
+        let row = app.frame(ofRow: 1, in: tree)
+        tree.expandItem(tree.item(atRow: 1))
+        await app.settle()
+        #expect(try app.line() == before - 48, "the two folders in it")
+        #expect(app.frame(ofRow: 1, in: tree) == row)
+        tree.collapseItem(tree.item(atRow: 1))
+        await app.settle()
+        #expect(try app.line() == before)
+        #expect(app.frame(ofRow: 1, in: tree) == row)
+    }
+
+    @Test func theCollectionsStayWhileThePointerIsOverThem() async throws {
+        let app = try await openApp(folders: 5, collections: 170)
+        defer { app.close() }
+        let list = try app.collections()
+        let row = app.frame(ofRow: 3, in: list)
+        try app.movePointer(overCollections: true)
+        await app.settle()
+        // Indexing finds folders, and counts change.
+        app.model.folderList = try folderList(rows: 9)
+        app.model.photoCounts = [1: 12_345]
+        await app.settle()
+        try #require(app.folderTree().numberOfRows == 9)
+        #expect(app.frame(ofRow: 3, in: list) == row)
+        let line = try app.line()
+        let folder = try app.frame(ofRow: 1, in: app.folderTree())
+        try app.movePointer(overCollections: false)
+        await app.settle()
+        #expect(try app.line() == line - 4 * 24)
+        let after = try app.frame(ofRow: 1, in: app.folderTree())
+        #expect(after == folder, "\(after) \(folder)")
+    }
+
+    /// AppKit doesn't say then that the pointer left.
+    @Test(arguments: ["the sidebar", "the list", "the window"])
+    func hidingWhatIsUnderThePointerLetsTheLineMoveAgain(hidden: String) async throws {
+        let app = try await openApp(folders: 5, collections: 170)
+        defer { app.close() }
+        let line = try app.line()
+        try app.movePointer(overCollections: true)
+        switch hidden {
+        case "the sidebar":
+            let start = try app.gridFrame().minX
+            try await app.toggleSidebar(photosStartAt: 0)
+            try await app.toggleSidebar(photosStartAt: start)
+        case "the list":
+            try await app.pressHeading("Hide Collections")
+            try await app.pressHeading("Show Collections")
+        default:
+            app.closeForGood()
+            await app.reopen()
+        }
+        app.model.folderList = try folderList(rows: 9)
+        await app.settle()
+        #expect(try app.line() == line - 4 * 24)
+    }
+
+    /// The list then has more or fewer rows itself, and nothing else tells the sidebar.
+    @Test func closingACollectionFolderMovesTheLineOnceThePointerIsGone() async throws {
+        let app = try await openApp(folders: 13, collections: 4, size: NSSize(width: 960, height: 700))
+        defer { app.close() }
+        let folder = try app.model.addCollectionFolder("A")
+        for number in 1...3 { try app.model.addCollection("In A \(number)", in: folder) }
+        await app.model.readCollections()
+        await app.settle()
+        let list = try app.collections()
+        try #require(list.numberOfRows == 5)
+        #expect(try app.line() == 27 + 5 * 24 + 10)
+        list.expandItem(list.item(atRow: 0))
+        await app.settle()
+        try #require(list.numberOfRows == 8)
+        #expect(try app.line() == 27 + 8 * 24 + 10)
+        let row = app.frame(ofRow: 0, in: list)
+        try app.movePointer(overCollections: true)
+        list.collapseItem(list.item(atRow: 0))
+        await app.settle()
+        #expect(app.frame(ofRow: 0, in: list) == row)
+        try app.movePointer(overCollections: false)
+        await app.settle()
+        #expect(try app.line() == 27 + 5 * 24 + 10)
+    }
+
+    /// Rows above the first one in view, and also when that one is only just below the heading.
+    @Test func foldersFoundAboveDoNotMoveTheRowsInView() async throws {
+        let app = try await openApp(folders: 5_000, collections: 1)
+        defer { app.close() }
+        let tree = try app.folderTree()
+        for start in [CGFloat(80), 2_400] {
+            let area = try #require(tree.enclosingScrollView)
+            area.contentView.scroll(to: NSPoint(x: 0, y: start - area.contentInsets.top))
+            area.reflectScrolledClipView(area.contentView)
+            await app.settle()
+            let before = try app.firstRowInView(of: tree)
+            let item = tree.item(atRow: tree.row(at: tree.convert(NSPoint(x: before.midX, y: before.midY), from: nil)))
+            app.model.folderList = try folderList(rows: 5_000).without(start == 80 ? 1 : 2)
+            await app.settle()
+            #expect(app.frame(ofRow: tree.row(forItem: item), in: tree) == before, "\(start)")
+        }
+    }
+
+    // MARK: - The line
+
+    @Test func theLineFollowsThePointer() async throws {
+        let app = try await openApp(folders: 13, collections: 3)
+        defer { app.close() }
+        let start = try app.line()
+        try #require(start == smallest)
+        try await app.dragLine(by: 40)
+        #expect(try app.line() == start + 40)
+        try await app.dragLine(by: 1_000)
+        #expect(try app.line() == app.sidebarHeight - smallest)
+        #expect(app.edge?.cursor == .rowResize(directions: .down))
+        try await app.dragLine(by: -1_000)
+        #expect(try app.line() == smallest)
+        #expect(app.edge?.cursor == .rowResize(directions: .up))
+
+        // The lists don't move it any more.
+        try await app.dragLine(by: 60)
+        let tree = try app.folderTree()
+        tree.expandItem(tree.item(atRow: 1))
+        try app.model.addCollection("Zoo")
+        await app.model.readCollections()
+        await app.settle()
+        #expect(try app.line() == smallest + 60)
+
+        try await app.doubleClickLine()
+        #expect(try app.line() == 27 + 4 * 24 + 10)
+        #expect(try !app.isEnabled(automatic))
+    }
+
+    @Test func goingBackToWhereTheDragBeganChoosesNothing() async throws {
+        let app = try await openApp(folders: 5, collections: 170)
+        defer { app.close() }
+        let start = try app.line()
+        try await app.dragLine(by: -30, 0)
+        #expect(try !app.isEnabled(automatic))
+        let tree = try app.folderTree()
+        tree.expandItem(tree.item(atRow: 1))
+        await app.settle()
+        #expect(try app.line() == start - 48)
+    }
+
+    /// The edge lies over both lists, and is only as high as it has to be.
+    @Test func theEdgeTakesNoOtherClicks() async throws {
+        let app = try await openApp(folders: 13, collections: 170)
+        defer { app.close() }
+        let line = try app.line()
+        for (distance, isEdge) in [(-6.0, false), (-3, true), (0, true), (3, true), (5, false)] {
+            #expect(try app.view(atHeight: line + distance) is PaneEdgeView == isEdge, "\(distance)")
+        }
+    }
+
+    @Test func thePlaceIsRemembered() async throws {
+        let name = "chidori-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let size = NSSize(width: 960, height: 700)
+        let app = try await openApp(folders: 13, collections: 3, size: size, defaults: defaults)
+        try await app.dragLine(by: 100)
+        let place = smallest + 100
+        try #require(try app.line() == place)
+
+        // Without the list, there is nothing to divide.
+        try await app.pressHeading("Hide Collections")
+        #expect(app.edge == nil)
+        #expect(try app.frame(app.folderTree()).minY == 27)
+        for title in [toCollections, toFolders, automatic] { #expect(try !app.isEnabled(title), "\(title)") }
+        try await app.pressHeading("Show Collections")
+        #expect(try app.line() == place)
+
+        let start = try app.gridFrame().minX
+        try await app.toggleSidebar(photosStartAt: 0)
+        for title in [toCollections, toFolders, automatic] { #expect(try !app.isEnabled(title), "\(title)") }
+        try await app.toggleSidebar(photosStartAt: start)
+        #expect(try app.line() == place)
+        app.close()
+
+        let next = try await openApp(folders: 13, collections: 3, size: size, defaults: defaults)
+        defer { next.close() }
+        #expect(try next.line() == place)
+        try await next.doubleClickLine()
+        #expect(SidebarDivision(defaults: defaults).chosen == nil)
+    }
+
+    @Test func aLowWindowMovesTheLineForTheTimeBeing() async throws {
+        let app = try await openApp(folders: 13, collections: 170, size: NSSize(width: 960, height: 900))
+        defer { app.close() }
+        try await app.dragLine(by: 100)
+        let place = try app.line()
+        try #require(place > 600)
+        await app.resize(to: HostedApp.smallest)
+        #expect(try app.line() == 500 - smallest)
+        // Trying to give the collections more there, or going back to where the drag began, chooses nothing.
+        try await app.dragLine(by: 30)
+        #expect(try !app.isEnabled(toCollections))
+        await app.resize(to: NSSize(width: 960, height: 900))
+        #expect(try app.line() == place)
+    }
+
+    @Test func theLineMovesWithoutTheMouse() async throws {
+        let app = try await openApp(folders: 13, collections: 3)
+        defer { app.close() }
+        let edge = try #require(app.edge)
+        #expect(edge.accessibilityRole() == .splitter)
+        #expect(edge.accessibilityValueDescription() == "109 points")
+        #expect(edge.accessibilityMinValue() as? Double == 109)
+        #expect(edge.accessibilityMaxValue() as? Double == 391)
+        #expect(try !app.isEnabled(toFolders))
+        #expect(try !app.isEnabled(automatic))
+        try await app.chooseInMenu(toCollections)
+        #expect(try app.line() == smallest + 24)
+        #expect(edge.accessibilityPerformIncrement())
+        await app.settle()
+        #expect(try app.line() == smallest + 48)
+        try await app.chooseInMenu(toFolders)
+        #expect(try app.line() == smallest + 24)
+        try await app.chooseInMenu(automatic)
+        #expect(try app.line() == smallest)
+        #expect(!edge.accessibilityPerformDecrement())
+    }
+}
+
+@MainActor
+@Test(arguments: ["abc" as any Sendable, Double.nan, Double.infinity, [1, 2], -5.0, 0] as [any Sendable])
+func aSavedPlaceThatMakesNoSenseIsNone(saved: any Sendable) throws {
+    let name = "chidori-test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let division = SidebarDivision(defaults: defaults)
+    division.available = 500
+    division.step(1)
+    let key = try #require(defaults.persistentDomain(forName: name)?.keys.first)
+    defaults.set(saved, forKey: key)
+    #expect(SidebarDivision(defaults: defaults).chosen == nil)
+}
+
+/// The layout asks for these numbers while a window opens, when it can have any height.
+@Test func theShareIsNeverNegative() {
+    for height in [0.0, 50.0, 150.0, 500.0] {
+        for folders in [36.0, 120_000.0] {
+            for collections in [36.0, 4_080.0] {
+                #expect(SidebarShare.shared(in: height, folders: folders, collections: collections) >= SidebarShare.smallest)
+            }
+        }
+    }
+}
+
+private extension FolderList {
+    /// As if this folder of the root were gone, with what is in it.
+    func without(_ number: Int) -> FolderList {
+        let id = Int64(1 + number)
+        return FolderList(rows: rows.filter { $0.folder.id != id && $0.folder.parentID != id }, previous: self)
+    }
+}
+
+@MainActor
+private extension HostedApp {
+    /// All that VoiceOver reads in the window.
+    func names() -> [String] { (try? namesInVoiceOverOrder()) ?? [] }
+
+    /// A mouse wheel that turns up by many lines.
+    func wheelUp() throws -> NSEvent {
+        let event = try #require(CGEvent(
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 200, wheel2: 0, wheel3: 0))
+        // Without the modifier keys that someone holds down on this Mac right now.
+        event.flags = []
+        return try #require(NSEvent(cgEvent: event))
+    }
+
+    /// Tells the collections whether the pointer is over them, as macOS does.
+    func movePointer(overCollections isOver: Bool) throws {
+        let area = try #require(views(PointerAreaView.self).first)
+        let frame = area.convert(area.bounds, to: nil)
+        #expect(try frame.minY == 0 && frame.maxY == line(), "with their heading")
+        let event = try #require(NSEvent.enterExitEvent(
+            with: isOver ? .mouseEntered : .mouseExited, location: NSPoint(x: frame.midX, y: frame.midY),
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+            trackingNumber: 0, userData: nil))
+        isOver ? area.mouseEntered(with: event) : area.mouseExited(with: event)
+    }
+}
+#endif

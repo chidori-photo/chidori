@@ -1,6 +1,7 @@
 Feature: Smart collections in the sidebar
   I turn a filter that I need again into a smart collection. All of them are in the
-  sidebar, below the folder tree.
+  sidebar, below the folder tree. How the two share its height is in
+  browsing/shared-sidebar.feature.
 
   Rule: A filter can become a smart collection
 
@@ -61,11 +62,6 @@ Feature: Smart collections in the sidebar
     Scenario: No smart collections yet
       Given I never saved one
       Then below the folder tree, the sidebar says that there are none yet
-
-    @ui
-    Scenario: Many smart collections
-      Given more smart collections than fit into the sidebar
-      Then they take at most 40 percent of its height, and scroll by themselves
 
     @ui
     Scenario: Hiding the list

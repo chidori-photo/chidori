@@ -633,7 +633,8 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
         ["Show Photos in Subfolders", "Update Collection", "Sort By", "Larger Thumbnails", "Smaller Thumbnails"],
         ["Show Filter Bar", "Filter by Keyword…", "Filter by Color Label", "Filter by Rating", "Clear Filter",
          "Save Filter as Smart Collection…"],
-        ["Hide Sidebar", "Hide Filmstrip", "Taller Filmstrip", "Shorter Filmstrip", "Show Right Panel"],
+        ["Hide Sidebar", "More Room for Collections", "More Room for Folders", "Share Sidebar Automatically",
+         "Hide Filmstrip", "Taller Filmstrip", "Shorter Filmstrip", "Show Right Panel"],
     ])
     #expect(titles.first == "Grid", "nothing comes before it, not even a line")
 }
