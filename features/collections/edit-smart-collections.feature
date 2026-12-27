@@ -209,6 +209,13 @@ Feature: Editing smart collections
       But rules that are just being written can't be canceled
 
     @ui
+    Scenario: The rules can't be changed while saving waits
+      Given earlier changes are still being saved
+      When I save
+      Then I can't change the rules until that is done or I cancel it
+      And if I go on editing, the buttons are on and off as before
+
+    @ui
     Scenario: Quitting while the sheet is open
       Given I changed something in the sheet
       When I quit chidori or shut down the Mac

@@ -809,6 +809,30 @@ func aSaveThatWaitsIsTakenBack(key: String) async throws {
     #expect(try await thoseThatAreOn() == [])
 }
 
+/// The sheet gets to know the other smart collections while it is open, which draws the rows again.
+@MainActor
+@Test func noRuleCanBeChangedWhenTheRowsAreDrawnAgainWhileASaveWaits() async throws {
+    let model = PreviewFixtures.makeModel()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    model.holdChanges(until: gate)
+    let editor = try await model.edit(nil)
+    editor.name = "Rome"
+    let sheet = EditorWindow(model, editor)
+    defer { sheet.close() }
+    try #require(try await sheet.controls()["Add Rule"]?.isEnabled == true)
+    try #require(try await sheet.controls()["Remove Rule"]?.isEnabled == false, "the only rule stays")
+    model.saveEditedCollection()
+    try #require(editor.saving == .waiting)
+    try await model.create("Florence")
+    let isOn = try await sheet.controls().filter { $0.key != "Cancel" && $0.value.isEnabled }.keys.sorted()
+    #expect(isOn == [])
+    model.cancelEditing(editor)
+    try #require(!editor.isSaving)
+    #expect(try await sheet.controls()["Add Rule"]?.isEnabled == true)
+    #expect(try await sheet.controls()["Remove Rule"]?.isEnabled == false, "still the only rule")
+}
+
 /// What was taken back still has its turn among the changes.
 @MainActor
 @Test func onlyTheLastSaveCounts() async throws {
