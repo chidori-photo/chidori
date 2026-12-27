@@ -14,6 +14,8 @@ public struct LightCraftLibrary: Sendable {
     public let labelNames: [Label: String]
     /// Collections, smart ones, and the folders for both, by ID.
     public let albums: [LightCraftAlbum]
+    /// By path.
+    public let labeledFolders: [LightCraftFolder] = []
     /// All records: also browsed photos, recently deleted ones and virtual copies.
     public let photoCount: Int
     /// How many changes were only in the log.

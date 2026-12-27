@@ -21,7 +21,9 @@ import Testing
         let height: Int?
         let captured: Int64?
         let isMissing: Bool
-        let hasSecondSpelling: Bool
+        let hasSecondName: Bool
+        /// A folder above it has two names.
+        let isInDoubtfulFolder: Bool
         let isSupported: Bool
 
         var name: Substring { key.split(separator: "/").last ?? "" }
@@ -162,6 +164,7 @@ import Testing
                 rating: Int.random(in: 0...5, using: &random), isDeleted: Int.random(in: 0..<9, using: &random) == 0,
                 isBrowsed: Int.random(in: 0..<9, using: &random) == 0,
                 copyOf: Int.random(in: 0..<6, using: &random) == 0 ? test.photos.last?.id : nil)
+            test.photos[test.photos.count - 1].imported = "2025-0\(Int.random(in: 1...9, using: &random))-01T12:00:00"
         }
     }
 
@@ -197,6 +200,7 @@ import Testing
     private func check(_ run: TestTakeover.Run, of test: TestTakeover, leavesOutFamily: Bool, isFirst: Bool) throws {
         let before = try TestTakeover.annotations(test.catalog), after = try run.annotations()
         let items = try items(of: test)
+        let datesBefore = try TestTakeover.datesAdded(test.catalog), datesAfter = try run.datesAdded()
         #expect(Set(after.keys) == Set(before.keys))
         #expect(try TestTakeover.keywordPaths(test.catalog).isSubset(of: run.keywords()))
         #expect(try otherData(test.catalog) == otherData(run.after))
@@ -238,7 +242,11 @@ import Testing
             }
             #expect(gained.isEmpty && has.rating == had.rating || item.isSupported)
             #expect(!leavesOutFamily || !gained.contains { $0.hasPrefix("family") })
-            #expect(!item.hasSecondSpelling || has == had)
+            #expect(!item.hasSecondName || has == had)
+            if isFirst {
+                let imported = try records.filter { !$0.isBrowsed }.map { try milliseconds($0.imported) }.min()
+                #expect(datesAfter[item.id] == imported ?? datesBefore[item.id], "item \(item)")
+            }
 
             // And everything is there that one has.
             guard isFirst, !records.isEmpty else { continue }
@@ -264,6 +272,9 @@ import Testing
         return photo.path.lowercased()
     }
 
+    /// Only `library/a` ever has a second name, and chidori uses the one in small letters.
+    private func usesTheSameNames(_ photo: MadeUpPhoto) -> Bool { photo.path.contains("/a/") }
+
     private func isSame(_ photo: MadeUpPhoto, _ item: Item, withDate: Bool, orUnknownSize: Bool = false) -> Bool {
         guard photo.size == 0 ? orUnknownSize : Int64(photo.size) == item.size else { return false }
         if let width = item.width, let height = item.height, photo.width > 0,
@@ -275,7 +286,7 @@ import Testing
     /// Of the items at the photo's path that have its size, the present one is the only one that it can be.
     private func isFound(_ photo: MadeUpPhoto, as item: Item, _ items: [Item]) -> Bool {
         key(of: photo) == item.key && isSame(photo, item, withDate: false) && !items.contains { other in
-            other.key == item.key && (other.hasSecondSpelling || other.id != item.id && other.size == item.size
+            other.key == item.key && (other.hasSecondName || other.isInDoubtfulFolder && !usesTheSameNames(photo) || other.id != item.id && other.size == item.size
                 && (!other.isMissing || item.isMissing && isSame(photo, other, withDate: false)))
         }
     }
@@ -284,7 +295,7 @@ import Testing
         _ photo: MadeUpPhoto, to item: Item, _ items: [Item], _ photos: [MadeUpPhoto], _ folders: [KnownFolder]
     ) -> Bool {
         let own = key(of: photo), name = own.split(separator: "/").last
-        return item.name == name && !item.hasSecondSpelling && isSame(photo, item, withDate: true)
+        return item.name == name && !item.hasSecondName && !item.isInDoubtfulFolder && isSame(photo, item, withDate: true)
             && isGone(photo, items, folders)
             && !items.contains { $0.id != item.id && $0.name == name && isSame(photo, $0, withDate: true) }
             && !photos.contains { key(of: $0) == item.key }
@@ -297,11 +308,11 @@ import Testing
     /// Whether chidori knows everything that is at the photo's path, and the photo isn't.
     private func isGone(_ photo: MadeUpPhoto, _ items: [Item], _ folders: [KnownFolder]) -> Bool {
         let own = key(of: photo), above = folders.filter { own.hasPrefix($0.key + "/") }
-        guard photo.size > 0, !above.contains(where: \.hasSecondSpelling),
-              let nearest = above.max(by: { $0.key.count < $1.key.count }) else { return false }
+        guard photo.size > 0, let nearest = above.max(by: { $0.key.count < $1.key.count }) else { return false }
         let isInIt = !own.dropFirst(nearest.key.count + 1).contains("/")
+        guard !above.contains(where: \.hasSecondSpelling) || isInIt && usesTheSameNames(photo) else { return false }
         return nearest.isComplete && (isInIt || nearest.knowsSubfolders)
-            && !items.contains { $0.key == own && ($0.hasSecondSpelling || $0.size == Int64(photo.size)) }
+            && !items.contains { $0.key == own && ($0.hasSecondName || $0.size == Int64(photo.size)) }
     }
 
     private func knownFolders(of test: TestTakeover) throws -> [KnownFolder] {
@@ -320,12 +331,12 @@ import Testing
         try test.change { db in
             try Row.fetchAll(db, sql: """
                 SELECT items.id, display_path || '/' || items.display_name, file_size, width, height, capture_date, items.is_missing,
-                    items.other_name IS NOT NULL OR EXISTS (SELECT 1 FROM folders AS above WHERE above.other_name IS NOT NULL
+                    items.other_name IS NOT NULL, EXISTS (SELECT 1 FROM folders AS above WHERE above.other_name IS NOT NULL
                         AND folders.canonical_key || '/' LIKE above.canonical_key || '/%'), kind <> 'unsupported'
                 FROM media_items AS items JOIN folders ON folders.id = folder_id
                 """).map {
                 Item(id: $0[0], key: ($0[1] as String).lowercased(), size: $0[2], width: $0[3], height: $0[4], captured: $0[5], isMissing: $0[6],
-                     hasSecondSpelling: $0[7], isSupported: $0[8])
+                     hasSecondName: $0[7], isInDoubtfulFolder: $0[8], isSupported: $0[9])
             }
         }
     }
@@ -338,7 +349,7 @@ import Testing
             let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
                 .filter { !["media_item_keywords", "keywords", "sqlite_sequence", "label_names"].contains($0) }
             return try tables.flatMap { table in
-                let columns = try db.columns(in: table).map(\.name).filter { table != "media_items" || !["color_label", "rating"].contains($0) }
+                let columns = try db.columns(in: table).map(\.name).filter { table != "media_items" || !["color_label", "rating", "date_added"].contains($0) }
                 return try Row.fetchAll(db, sql: "SELECT \(columns.joined(separator: ", ")) FROM \(table) ORDER BY 1").map { "\(table) \($0)" }
             }
         }

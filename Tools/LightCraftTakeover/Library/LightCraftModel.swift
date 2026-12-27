@@ -31,6 +31,8 @@ public struct LightCraftPhoto: Equatable, Sendable {
     public internal(set) var isBrowsed: Bool
     /// The photo that this one is a virtual copy of.
     public internal(set) var copyOf: UInt64?
+    /// When LightCraft first knew the photo, in seconds since 1970.
+    public internal(set) var imported: Int64?
 }
 
 public struct LightCraftKeyword: Equatable, Sendable {

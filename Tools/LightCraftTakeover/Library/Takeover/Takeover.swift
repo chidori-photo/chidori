@@ -38,13 +38,16 @@ public struct Takeover {
     public let mountPoints: [String]
     /// Whether photos that aren't at their path anymore get what they had, too.
     public let includesMoved: Bool
+    /// Whether what the maintainer has added in chidori is removed first. Also what earlier runs gave.
+    public let startsClean: Bool
 
-    public init(library: URL, catalog: URL, folder: URL, mountPoints: [String], includesMoved: Bool = false) {
+    public init(library: URL, catalog: URL, folder: URL, mountPoints: [String], includesMoved: Bool = false, startsClean: Bool = false) {
         self.library = library
         self.catalog = catalog
         self.folder = folder
         self.mountPoints = mountPoints
         self.includesMoved = includesMoved
+        self.startsClean = startsClean
     }
 
     /// Returns the folder of the run and its report, or throws and leaves nothing.

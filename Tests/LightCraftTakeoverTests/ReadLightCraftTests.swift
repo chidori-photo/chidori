@@ -14,7 +14,7 @@ private func photo(
     LightCraftPhoto(
         id: id, path: path, fileSize: size, width: width, height: height, captured: "2019-07-14T19:21:0\(second)",
         keywords: keywords, storedKeywords: keywords.map { $0.joined(separator: "|") }, rating: rating, label: label, flag: flag,
-        isDeleted: isDeleted, isBrowsed: isBrowsed, copyOf: copyOf)
+        isDeleted: isDeleted, isBrowsed: isBrowsed, copyOf: copyOf, imported: secondsOfCapture("2026-12-27T12:20:46"))
 }
 
 @Test func allPhotosAreRead() throws {
@@ -101,6 +101,31 @@ func readingChangesNothingInTheLibrary(_ example: ExampleLibrary) throws {
     #expect(!FileManager.default.fileExists(atPath: refused.copy.path))
 }
 
+@Test func labelsOfFoldersAreRead() throws {
+    // As LightCraft itself wrote it into its log.
+    #expect(try TestLibrary(.log).read().labeledFolders == [.init(path: "/Volumes/photos/library/2001", label: .green)])
+
+    let test = try TestLibrary(.snapshot)
+    try test.change("catalog.snap") { root in
+        try member(["catalog"], of: root)["folder_records"] = [
+            "/a": ["label": "red"], "/a/b": ["made": "/a/B"], "/c": ["label": "blue", "made": "/c"], "/d": ["label": "yellow"],
+            "/e": ["label": "green"],
+        ]
+    }
+    try test.writeLog([
+        // The snapshot has paths as LightCraft compares them, the log as they were typed.
+        #"{"op":"setFolderRecord","folder":"//server/a","record":{"label":"green"}}"#,
+        #"{"op":"setFolderRecord","folder":"/a/x/..//./","record":{"label":"purple"}}"#,
+        #"{"op":"setFolderRecord","folder":"/c","record":null}"#, #"{"op":"setFolderRecord","folder":"/d","record":{}}"#,
+        #"{"op":"setFolderRecord","folder":"\\\\f\\g","record":{"label":"red"}}"#,
+        #"{"op":"setFolderRecord","folder":"/f\\g","record":{"label":"blue"}}"#,
+    ])
+    #expect(try test.read().labeledFolders == [
+        .init(path: "//f/g", label: .red), .init(path: "//server/a", label: .green), .init(path: "/a", label: .purple),
+        .init(path: "/e", label: .green), .init(path: "/f/g", label: .blue),
+    ])
+}
+
 /// Nothing takes stars over, so the report has to say how many photos have some.
 @Test func starsAreRead() throws {
     let test = try TestLibrary(.snapshot)
@@ -132,13 +157,19 @@ func aLibraryIsReadAsLightCraftReadsIt(_ example: ExampleLibrary) throws {
     let test = try TestLibrary(example), expected = try example.expected
     let library = try test.read()
     let photos = try withExtendedLifetime(test) { try library.photos }
+    // `expected.json` doesn't have the date of import. It is the same for all photos of a library.
+    let imported = switch example {
+    case .snapshot: "2026-12-27T12:20:46"
+    case .earlierBuild: "2026-09-28T09:30:00"
+    case .log, .random1, .random2, .upgraded: "2026-10-10T12:00:00"
+    }
     let expectedPhotos = try expected.photos.map { photo in
         LightCraftPhoto(
             id: photo.id, path: photo.path, fileSize: photo.fileSize, width: photo.width, height: photo.height,
             captured: photo.captured, keywords: photo.keywords.map(keywordLevels), storedKeywords: photo.keywords,
             rating: photo.rating,
             label: photo.label.flatMap(Label.init), flag: try #require(LightCraftPhoto.Flag(rawValue: photo.flag)),
-            isDeleted: photo.deleted, isBrowsed: photo.browsed, copyOf: photo.copyOf)
+            isDeleted: photo.deleted, isBrowsed: photo.browsed, copyOf: photo.copyOf, imported: secondsOfCapture(imported))
     }
     #expect(photos == expectedPhotos)
     #expect(photos.map { $0.keywords.map(scalars) } == expected.photos.map { $0.keywords.map { scalars(keywordLevels($0)) } })

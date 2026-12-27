@@ -86,6 +86,76 @@ public struct TakeoverReport: Encodable, Equatable, Sendable {
         public let result: Result
     }
 
+    /// A folder that has a color label in LightCraft.
+    public struct FolderLabel: Encodable, Equatable, Sendable {
+        public enum Result: Encodable, Equatable, Sendable {
+            case given, alreadyThere
+            /// chidori's stays.
+            case otherLabel(Label)
+            /// LightCraft has the folder more than once, with several labels, so it gets none.
+            case severalLabels
+            /// An earlier run gave it, or found another one, and it may have been changed since.
+            case takenBefore
+            /// chidori doesn't know the folder. A later run can.
+            case unknownFolder
+            case secondName
+            /// On another volume, or not below chidori's root folder.
+            case outsideRoot
+        }
+
+        /// In LightCraft.
+        public let path: String
+        public let label: Label
+        public let id: Int64?
+        public let chidoriPath: String?
+        public let result: Result
+    }
+
+    /// A folder with photos that has another name in LightCraft than in chidori, or two names on the NAS.
+    public struct RespelledFolder: Encodable, Equatable, Sendable {
+        public enum Spelling: String, Encodable, Sendable {
+            /// Only upper and lower case differ, and there is no other folder that it can be. Its photos
+            /// were taken.
+            case otherCase
+            /// It, or one above it, has a second name that differs only by case or accents. Both programs
+            /// use the same one, so its photos were taken.
+            case sameOfTwo
+            /// They don't, so nothing was taken.
+            case otherOfTwo
+        }
+
+        /// In LightCraft.
+        public let path: String
+        /// The folder that it is in chidori, or probably is.
+        public let chidoriPath: String?
+        public let spelling: Spelling
+        /// Directly in it, in LightCraft.
+        public internal(set) var photos: Int
+    }
+
+    /// What was in chidori and is gone, because the run was told to start clean.
+    public struct Removed: Encodable, Equatable, Sendable {
+        public struct Keyword: Encodable, Equatable, Sendable {
+            public let path: [String]
+            public let photos: Int
+        }
+
+        public struct FolderLabel: Encodable, Equatable, Sendable {
+            public let path: String
+            public let label: String
+        }
+
+        public internal(set) var keywords: [Keyword] = []
+        /// Each with the folders that it was in.
+        public internal(set) var collections: [[String]] = []
+        public internal(set) var collectionFolders: [[String]] = []
+        public internal(set) var folderLabels: [FolderLabel] = []
+        /// How many photos had each label.
+        public internal(set) var labels: [String: Int] = [:]
+        public internal(set) var starred = 0
+        public internal(set) var rejected = 0
+    }
+
     /// A smart collection of LightCraft.
     public struct Collection: Encodable, Equatable, Sendable {
         public enum State: String, Encodable, Sendable {
@@ -191,12 +261,19 @@ public struct TakeoverReport: Encodable, Equatable, Sendable {
     public var results: [String: PhotoCount] = [:]
     public var movedWereTaken = false
     public var moved: [Moved] = []
+    public var respelledFolders: [RespelledFolder] = []
+    /// Nil if the run wasn't told to start clean.
+    public var removed: Removed?
 
     // What was given
     public var keywords: [Keyword] = []
     public var labels = Given()
     public var rejections = Given()
     public var labelNames: [LabelName] = []
+    /// All folders that have a label in LightCraft.
+    public var folderLabels: [FolderLabel] = []
+    /// Photos that have LightCraft's date of import as Date Added now.
+    public var datesAdded = Given()
     /// All smart collections, also those that weren't given.
     public var collections: [Collection] = []
     public var newCollectionFolders = 0
