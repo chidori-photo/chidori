@@ -17,7 +17,7 @@ import Testing
     ]
     private static let takeover: [TakeoverRefusal] = [
         .programsOpen(["chidori", "LightCraft"]), .catalogOpen, .notACatalog, .otherCatalogNumber(1, expected: 2), .otherCatalogNumber(3, expected: 2),
-        .catalogDamaged, .catalogWithoutLogs, .noRootFolder, .invalidMountPoint("photos"), .anotherRun, .unknownKeywordsToLeaveOut(["x"]),
+        .catalogDamaged, .catalogWithoutLogs, .noRootFolder, .invalidMountPoint("photos"), .anotherRun, .runsBesideTheCatalog, .unknownKeywordsToLeaveOut(["x"]),
         .keywordNames([]), .takenIsMissing, .notTheCatalogOfTheLastRun, .interruptedMove("place", run: "run-1"),
     ]
     private static let swap: [SwapRefusal] = [
@@ -46,6 +46,8 @@ import Testing
         #expect(explanation(of: LibraryRefusal.unreadableLogLine(3)).contains("Line 3"))
         #expect(explanation(of: TakeoverRefusal.unknownKeywordsToLeaveOut(["Rome\u{200B}"])).contains("Rome\\u{200B}"))
         #expect(explanation(of: TakeoverRefusal.interruptedMove("back", run: "run-2")).contains("just take-over back CATALOG FOLDER/run-2"))
+        // `place` doesn't start without it.
+        #expect(explanation(of: TakeoverRefusal.interruptedMove("place", run: "run-2")).contains("just take-over place CATALOG FOLDER/run-2 --backups"))
         #expect(explanation(of: SwapRefusal.oldBackup("chidori-1", hours: 30)).contains("chidori-1, is 30 hours old"))
     }
 }

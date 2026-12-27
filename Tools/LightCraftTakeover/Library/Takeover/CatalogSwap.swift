@@ -50,6 +50,12 @@ public enum SwapRefusal: Error, Equatable, Sendable {
     }
 }
 
+/// The folder of the catalog changes places with another one, so nothing that has to stay may be in it.
+func requireRunsElsewhere(_ runs: URL, than catalog: URL) throws {
+    let folder = catalog.resolvingSymlinksInPath().deletingLastPathComponent()
+    guard !isInside(folder, runs.appending(path: RunFolder.move)) else { throw TakeoverRefusal.runsBesideTheCatalog }
+}
+
 /// Puts the catalog of a run in the place of chidori's, and takes it back (#470).
 ///
 /// The folder with the catalog from before gets another name, and stays beside the new one.
@@ -128,6 +134,8 @@ public struct CatalogSwap {
     public func putInPlace() throws -> URL {
         try requireClosed()
         guard run.lastPathComponent.wholeMatch(of: /run-[0-9]+/) != nil, exists(run) else { throw SwapRefusal.notARun }
+        // The folder can have been moved since the run.
+        try requireRunsElsewhere(base, than: catalog)
         return try RunFolder.lock(base) {
             if let finished = try settle(), finished.command == .place, finished.run == run.lastPathComponent { return before }
             guard !exists(before) else { throw SwapRefusal.alreadyInPlace }
@@ -153,6 +161,7 @@ public struct CatalogSwap {
     public func goBack() throws -> URL {
         try requireClosed()
         guard exists(run) else { throw SwapRefusal.notARun }
+        try requireRunsElsewhere(base, than: catalog)
         return try RunFolder.lock(base) {
             if let finished = try settle(), finished.command == .back, finished.run == run.lastPathComponent { return URL(filePath: finished.other) }
             guard exists(before), exists(catalog) else { throw SwapRefusal.notInPlace }

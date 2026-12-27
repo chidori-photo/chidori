@@ -74,6 +74,7 @@ public struct Takeover {
         guard open.isEmpty else { throw TakeoverRefusal.programsOpen(open) }
         // Before anything is made there.
         guard !isInside(library, folder.appending(path: RunFolder.taken)) else { throw LibraryRefusal.copyInsideLibrary }
+        try requireRunsElsewhere(folder, than: catalog)
         return try RunFolder.use(folder) { folder in
             let work = folder.work
             func file(_ name: String) -> URL { work.appending(path: name) }

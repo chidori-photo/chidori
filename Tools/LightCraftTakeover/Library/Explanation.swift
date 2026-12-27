@@ -115,6 +115,9 @@ private extension TakeoverRefusal {
         case .noRootFolder: "chidori has no photo library yet. Open it, choose the folder on the NAS, let it index the folders that you want, and start this again."
         case .invalidMountPoint(let path): "\(quoted(path)) isn't a full path. Name the place where the Mac shows the NAS, such as /Volumes/photos."
         case .anotherRun: "Another run, or “place” or “back”, uses the folder for the runs. Wait until it is done, and start this again."
+        case .runsBesideTheCatalog:
+            "The folder for the runs is in the folder of the catalog, which is moved aside when a run is put in place. "
+                + "Move the folder for the runs elsewhere, or name another one, and start this again."
         case .unknownKeywordsToLeaveOut(let lines):
             "\(lines.count) lines in \(Takeover.File.leaveOut) aren't a keyword of the library: \(lines.map(visible).joined(separator: ", ")). "
                 + "Write them as they are in \(Takeover.File.completeReportText), or delete the lines. Then start this again."
@@ -130,7 +133,7 @@ private extension TakeoverRefusal {
                 + "Put the one there that is in the folder of the run that this catalog came from. "
                 + "If it didn't come from any run, move the one in the folder elsewhere."
         case .interruptedMove(let command, let run):
-            "“\(command)” was interrupted for \(run). Start that once more: just take-over \(command) CATALOG FOLDER/\(run). It finishes or undoes it. Then start this again."
+            "“\(command)” was interrupted for \(run). Start that once more: just take-over \(command) CATALOG FOLDER/\(run)\(command == "place" ? " --backups BACKUPS" : ""). It finishes or undoes it. Then start this again."
         }
     }
 }

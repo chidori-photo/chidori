@@ -21,6 +21,9 @@ public enum TakeoverRefusal: Error, Equatable, Sendable {
     case invalidMountPoint(String)
     /// Another run uses the folder.
     case anotherRun
+    /// The folder for the runs is in the folder of the catalog. That one is moved aside when a run is put
+    /// in place, and the runs would go along.
+    case runsBesideTheCatalog
     /// The file with the keywords to leave out has lines that aren't a keyword of the library.
     case unknownKeywordsToLeaveOut([String])
     /// chidori can't have these names as they are.

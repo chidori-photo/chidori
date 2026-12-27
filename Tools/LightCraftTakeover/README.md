@@ -32,7 +32,7 @@ runs=~/Takeover
 
 2. If it stops because of names of keywords, change those in `keywords-to-rename.txt` in LightCraft, or write them into `leave-out.txt`. Both files are in the folder for the runs.
 
-3. Let the run be checked. A second program, which shares no code with the first, reads the LightCraft library again and works out what the new catalog has to have, and what is noted for later runs. It says PASSED or FAILED.
+3. Let the run be checked. A second program, which shares no code with the first, reads the run's copy of the LightCraft library and works out what the new catalog has to have, and what is noted for later runs. It says PASSED or FAILED.
 
    ```sh
    just take-over-check "$runs/run-1"

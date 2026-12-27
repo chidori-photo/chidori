@@ -119,6 +119,27 @@ import Testing
         #expect(try swap(test, run).goBack().lastPathComponent == "chidori with LightCraft run-1 2")
     }
 
+    /// The folder of the catalog is moved aside, and the runs would go along, with the note of how to finish.
+    @Test func theFolderForTheRunsCannotBeBesideTheCatalog() throws {
+        let (test, _) = try makeTest()
+        let run = try test.run()
+        try expectPassed(test.check(run))
+        let beside = test.catalog.deletingLastPathComponent().appending(path: "deeper/runs")
+        try test.writeLibrary()
+        let takeover = Takeover(library: test.library, catalog: test.catalog, folder: beside, mountPoints: test.mountPoints)
+        #expect(throws: TakeoverRefusal.runsBesideTheCatalog) { try takeover.run(openPrograms: { [] }) }
+        #expect(!FileManager.default.fileExists(atPath: beside.path), "nothing is made there")
+
+        // Or it was moved there after the run.
+        try FileManager.default.createDirectory(at: beside.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: test.folder, to: beside)
+        let before = try files(test)
+        let swap = CatalogSwap(catalog: test.catalog, run: beside.appending(path: run.folder.lastPathComponent), openPrograms: { [] })
+        #expect(throws: TakeoverRefusal.runsBesideTheCatalog) { try swap.putInPlace() }
+        #expect(throws: TakeoverRefusal.runsBesideTheCatalog) { try swap.goBack() }
+        #expect(try files(test) == before)
+    }
+
     @Test func aRunThatStartsCleanIsCheckedAndPutInPlace() throws {
         let (test, items) = try makeTest()
         let used = try test.open().createSmartCollection(named: CollectionName("Trial"), rules: RuleTree(.rejected), inFolder: nil)
