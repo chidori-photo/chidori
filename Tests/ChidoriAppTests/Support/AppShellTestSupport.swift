@@ -386,6 +386,8 @@ func makeTestEnvironment(
     volumeMonitor: any VolumeMonitor = FakeVolumeMonitor(),
     workActivity: any WorkActivity = FakeWorkActivity(),
     hasher: (any ContentHasher)? = nil,
+    // Without it, indexing never makes way, so that nothing a test holds slows it down.
+    userWaits: UserWaits? = nil,
     clock: any CatalogClock = FakeClock(value: 1_234),
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:]),
     thumbnailGenerator: any ThumbnailGenerator = FakeThumbnailGenerator(),
@@ -420,7 +422,8 @@ func makeTestEnvironment(
         workActivity: workActivity,
         contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint),
         // A read that a test holds must not fail after a minute.
-        indexingReader: NASReader(timeLimit: .never),
+        userWaits: userWaits ?? UserWaits(),
+        indexingReader: NASReader(timeLimit: .never, makesWayFor: userWaits),
         slowFolderStore: slowFolderStore,
         folderTreeReader: NASReader(maxReads: 4, maxThreads: 16, timeLimit: .never),
         clock: clock,

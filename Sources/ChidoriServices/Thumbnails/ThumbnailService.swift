@@ -79,7 +79,8 @@ public actor ThumbnailService {
         budget: ThumbnailCacheBudget,
         spec: ThumbnailSpec = .current,
         reader: NASReader = ThumbnailService.makeReader(),
-        maxConcurrentGenerations: Int = 8,
+        userWaits: UserWaits? = nil,
+        maxConcurrentGenerations: Int? = nil,
         accessBatchSize: Int = 32
     ) {
         self.generator = generator
@@ -90,7 +91,7 @@ public actor ThumbnailService {
         self.budget = budget
         self.spec = spec
         self.reader = reader
-        self.maxConcurrentGenerations = max(1, maxConcurrentGenerations)
+        self.maxConcurrentGenerations = maxConcurrentGenerations ?? reader.maxReads
         self.accessBatchSize = max(1, accessBatchSize)
     }
 
@@ -168,6 +169,13 @@ public actor ThumbnailService {
         )
         return try cachedResult(
             for: key, itemID: item.id, editVersion: editVersion, isMissing: item.isMissing)
+    }
+
+    public func requestThumbnail(
+        for request: ThumbnailRequest,
+        priority: CurrentThumbnailPriority
+    ) async throws -> ThumbnailResult {
+        try await requestThumbnail(for: request, priority: priority.value)
     }
 
     /// Returns cached thumbnail bytes or generates the missing thumbnail.

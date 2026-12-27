@@ -1,4 +1,5 @@
-// Covers features/browsing/large-photos.feature.
+// Covers features/browsing/large-photos.feature, and how the app connects Loupe view with
+// indexing for features/indexing/making-way.feature.
 import CoreGraphics
 import Foundation
 import Testing
@@ -47,7 +48,8 @@ struct AppLargePhotosTests {
 
     private func makeEnvironment(
         in directory: URL,
-        indexingReader: NASReader = NASReader(),
+        userWaits: UserWaits = UserWaits(),
+        indexingReader: NASReader? = NASReader(),
         folderTreeReader: NASReader = NASReader()
     ) throws -> AppEnvironment {
         let mountResolver = FakeMountResolver(path: "/Volumes/Test")
@@ -55,6 +57,7 @@ struct AppLargePhotosTests {
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             mountResolver: mountResolver,
             connection: FakeVolumeConnection(mountResolver: mountResolver),
+            userWaits: userWaits,
             indexingReader: indexingReader,
             folderTreeReader: folderTreeReader,
             thumbnailCacheDirectoryURL: directory.appendingPathComponent("Thumbnails"),
@@ -103,6 +106,35 @@ struct AppLargePhotosTests {
 
         _ = try await environment.largePhotos.show(photo, fitting: box)
         #expect(loader.readCount == 1)
+    }
+
+    @Test func indexingMakesWayForThePhotoInLoupeView() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let gate = AppTestGate()
+        defer { gate.open() }
+        loader.block(with: gate)
+        let held = OpenCounter()
+        let userWaits = UserWaits { _ in held.increment() }
+        let environment = try makeEnvironment(in: directory, userWaits: userWaits, indexingReader: nil)
+        let photo = try makePhoto(in: environment)
+        let call = Task { try await environment.largePhotos.show(photo, fitting: box) }
+        await waitUntil { loader.readCount == 1 }
+        #expect(userWaits.isWaiting)
+
+        let ended = OpenCounter()
+        let check = Task {
+            defer { ended.increment() }
+            var rescan = ScheduledRescan()
+            try await environment.indexer.rescanScheduledFolders(&rescan)
+        }
+        await waitUntil { held.value == 1 || ended.value == 1 }
+        #expect(ended.value == 0)
+        gate.open()
+        _ = try await call.value
+        _ = await check.result
+        #expect(held.value == 1)
+        #expect(!userWaits.isWaiting)
     }
 
     @Test func onlyAFewReadsWaitForAStalledNAS() async throws {

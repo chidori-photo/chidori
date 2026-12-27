@@ -48,7 +48,8 @@ public final class NASReader: @unchecked Sendable {
         maxReads: Int = 16,
         maxThreads: Int = 64,
         qualityOfService: QualityOfService = .userInitiated,
-        timeLimit: DispatchTimeInterval = .seconds(60)
+        timeLimit: DispatchTimeInterval = .seconds(60),
+        makesWayFor userWaits: UserWaits? = nil
     ) {
         let timer = DispatchQueue(label: "chidori.nas-reader.time-limit", qos: .userInitiated)
         self.init(
@@ -64,6 +65,7 @@ public final class NASReader: @unchecked Sendable {
         maxReads: Int,
         maxThreads: Int,
         qualityOfService: QualityOfService = .userInitiated,
+        makesWayFor userWaits: UserWaits? = nil,
         afterTimeLimit: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void
     ) {
         self.maxReads = max(1, maxReads)
@@ -74,6 +76,7 @@ public final class NASReader: @unchecked Sendable {
 
     /// Reads in progress that a caller still waits for.
     var runningCount: Int { lock.withLock { running } }
+    var stuckCount: Int { lock.withLock { stuck } }
     var waitingCount: Int { lock.withLock { waiting.count } }
 
     /// Runs blocking `work` on a thread of its own and waits for its result.

@@ -201,7 +201,8 @@ struct AppEnvironment: Sendable {
         volumeMonitor: any VolumeMonitor = SystemVolumeMonitor(),
         workActivity: any WorkActivity = SystemWorkActivity(),
         contentHasher: any ContentHasher = FileContentHasher(),
-        indexingReader: NASReader = NASReader(),
+        userWaits: UserWaits = UserWaits(),
+        indexingReader: NASReader? = nil,
         slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
         folderTreeReader: NASReader = AppEnvironment.makeFolderTreeReader(),
         clock: any CatalogClock = SystemCatalogClock(),
@@ -286,7 +287,7 @@ struct AppEnvironment: Sendable {
             contentHasher: contentHasher,
             clock: clock,
             randomSeed: randomSeed,
-            reader: indexingReader,
+            reader: indexingReader ?? NASReader(),
             slowFolderStore: slowFolderStore,
             forgetPictures: { item in
                 await thumbnailService.forgetThumbnail(of: item)

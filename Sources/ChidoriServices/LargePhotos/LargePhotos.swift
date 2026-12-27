@@ -112,6 +112,7 @@ public actor LargePhotos {
         loader: any LargePhotoLoader,
         reader: NASReader,
         decodingThreads: NASReader = NASReader(maxReads: 1, maxThreads: 2),
+        userWaits: UserWaits? = nil,
         memoryLimit: Int = 512 << 20,
         randomSeed: UInt64
     ) {

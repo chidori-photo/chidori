@@ -13,9 +13,7 @@ import ChidoriServices
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite")
     )
-    #expect(await environment.thumbnailService.currentConcurrencyLimit
-        == AppCacheLocation.defaultThumbnailConcurrency)
-    #expect(await environment.thumbnailService.currentConcurrencyLimit == 8)
+    #expect(await environment.thumbnailService.currentConcurrencyLimit == 16)
 }
 
 @Test func environmentBuildsThumbnailRequestsAndCreatesThumbnailCache() async throws {

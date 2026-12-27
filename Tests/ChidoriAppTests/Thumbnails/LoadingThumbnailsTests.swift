@@ -1,12 +1,14 @@
 // Covers "Thumbnails go on loading during a refresh" in features/browsing/folder-refresh.feature,
 // and "Thumbnails I scroll away from stop loading", "Thumbnails go on loading while I filter or
 // open another folder" and "Thumbnails that are loaded ahead make room after a refresh" in
-// features/thumbnails/thumbnail-app-integration.feature.
+// features/thumbnails/thumbnail-app-integration.feature. Also "Indexing doesn't slip in while I
+// scroll on" in features/indexing/making-way.feature.
 import AppKit
 import Foundation
+import Synchronization
 import Testing
 import ChidoriDomain
-import ChidoriServices
+@testable import ChidoriServices
 @testable import ChidoriApp
 
 private let names = (0..<100).map { String(format: "%03d.jpg", $0) }
@@ -19,9 +21,10 @@ private struct SlowFolder {
 
     var model: AppModel { folder.model }
 
-    init() async throws {
+    init(userWaits: UserWaits? = nil) async throws {
         folder = try await LargeFolder(
-            names: names, travelNames: (0..<10).map { "t\($0).jpg" }, thumbnailGenerator: generator)
+            names: names, travelNames: (0..<10).map { "t\($0).jpg" }, thumbnailGenerator: generator,
+            userWaits: userWaits)
     }
 
     func remove() {
@@ -85,6 +88,71 @@ func aRefreshDoesNotStartThumbnailsInViewAgain(layout: ThumbnailGridViewLayout, 
     }
     await slow.waitUntilLoading(in: view)
     #expect(Set(slow.requests.keys) == Set(view.shownItemIDs), "nothing out of view is loading")
+}
+
+/// The grid gives up the thumbnails out of view at once. But before it asks for those in view, the
+/// details of their photos are read from the catalog, and then chidori looks into the cache. All
+/// reads of an index job that were held up started in between.
+@MainActor
+@Test func noIndexReadStartsWhileOtherPhotosComeIntoView() async throws {
+    let queue = DispatchQueue(label: "test.user-waits")
+    let grace = Mutex<[@Sendable () -> Void]>([])
+    let userWaits = UserWaits(queue: queue) { _ in } afterGracePeriod: { end in
+        grace.withLock { $0.append(end) }
+    }
+    /// Lets each moment after the last wait pass that has begun so far.
+    func passGracePeriod() {
+        let ends = grace.withLock { ends in
+            defer { ends = [] }
+            return ends
+        }
+        ends.forEach { $0() }
+        // What was to happen once nobody waits has happened by then.
+        queue.sync {}
+    }
+    let slow = try await SlowFolder(userWaits: userWaits)
+    defer { slow.remove() }
+    let grid = SmallGrid(model: slow.model)
+    defer { grid.coordinator.tearDown() }
+    /// Returns once the thumbnail service has the requests for all photos in view.
+    func waitUntilAsked() async {
+        await slow.waitUntilLoading(in: grid)
+        await waitUntil { slow.model.thumbnails.requests.running.values.allSatisfy { $0.sentModifiedAt != nil } }
+        _ = await slow.folder.environment.thumbnailService.currentBudget
+    }
+    grid.update()
+    await waitUntilAsked()
+    try #require(userWaits.isWaiting)
+
+    let started = OpenCounter()
+    let indexing = NASReader(timeLimit: .never, makesWayFor: userWaits)
+    let reads = (0..<4).map { _ in
+        Task { try await indexing.read { started.increment() } }
+    }
+    await waitUntil { indexing.waitingCount == 4 }
+    for (number, isAtEnd) in [true, false, true, false].enumerated() {
+        let before = Set(grid.shownItemIDs)
+        isAtEnd ? grid.scrollToEnd() : grid.scrollToStart()
+        if number == 0 {
+            // The view doesn't have the details of these photos yet, so nothing is asked for.
+            await waitUntil { grace.withLock { !$0.isEmpty } }
+            queue.sync {}
+            #expect(userWaits.isWaiting)
+            #expect(started.value == 0)
+        }
+        await waitUntilAsked()
+        try #require(before.isDisjoint(with: grid.shownItemIDs))
+        #expect(Set(slow.requests.keys) == Set(grid.shownItemIDs))
+        passGracePeriod()
+        #expect(userWaits.isWaiting)
+        #expect(started.value == 0)
+    }
+
+    slow.generator.gate.open()
+    await waitUntil { slow.requests.isEmpty }
+    passGracePeriod()
+    for read in reads { try await read.value }
+    #expect(!userWaits.isWaiting)
 }
 
 @MainActor

@@ -77,12 +77,12 @@ struct ThumbnailRequests {
             return false
         }
 
-        fileprivate mutating func send(_ request: ThumbnailRequest, generation: Int) -> ThumbnailPriority? {
+        fileprivate mutating func send(_ request: ThumbnailRequest, generation: Int) -> CurrentThumbnailPriority? {
             guard self.generation == generation else {
                 return nil
             }
             sentModifiedAt = request.modifiedAt
-            return effectivePriority
+            return CurrentThumbnailPriority(effectivePriority)
         }
 
         fileprivate mutating func beginDecoding(generation: Int) -> CurrentThumbnailPriority? {
@@ -153,7 +153,9 @@ struct ThumbnailRequests {
     /// Notes that the task is about to ask the thumbnail service.
     ///
     /// - Returns: How urgent that is now, or nil if this task no longer counts.
-    mutating func send(_ request: ThumbnailRequest, for itemID: Int64, generation: Int) -> ThumbnailPriority? {
+    mutating func send(
+        _ request: ThumbnailRequest, for itemID: Int64, generation: Int
+    ) -> CurrentThumbnailPriority? {
         running[itemID]?.send(request, generation: generation)
     }
 

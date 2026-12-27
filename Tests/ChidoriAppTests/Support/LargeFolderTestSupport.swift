@@ -103,6 +103,7 @@ struct LargeFolder {
         maxDecodes: Int = 4,
         thumbnailMountResolver: (any VolumeMountResolver)? = nil,
         memoryPressure: FakeMemoryPressure = FakeMemoryPressure(),
+        userWaits: UserWaits? = nil,
         loadedItemLimit: Int = 5_000,
         thumbnailLimit: Int = 4_096,
         thumbnailByteLimit: Int64 = 1 << 30
@@ -118,6 +119,7 @@ struct LargeFolder {
             fileSystem: fileSystem,
             decoder: GatedDecoder(gate: gate),
             hasher: hasher ?? NameHasher(),
+            userWaits: userWaits,
             thumbnailGenerator: thumbnailGenerator
         )
         try addLibraryRoot(to: base)
