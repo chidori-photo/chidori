@@ -17,6 +17,20 @@ Feature: chidori works without its window
     Then nothing starts a second time
 
   @ui
+  Scenario Outline: chidori works as fast when nobody can see it
+    Given chidori <works>
+    Then macOS doesn't slow it down, whether or not its window can be seen
+    But the Mac still goes to sleep by itself
+    When that is done or fails, I pause or stop it, or the NAS goes away
+    Then chidori counts as idle again, unless something else is still going on
+
+    Examples:
+      | works                  |
+      | indexes folders        |
+      | checks for changes     |
+      | backs up the catalog   |
+
+  @ui
   Scenario: I close the window
     When I close the window with its red button or ⌘W
     Then chidori stays open, with its icon in the Dock

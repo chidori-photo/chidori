@@ -32,7 +32,9 @@ public final class AppModel {
     var libraryState: LibraryState = .loading
     var isAddingRootFolder = false
     var rootFolderError: RootFolderActionError?
-    var isIndexing = false
+    var isIndexing = false {
+        didSet { updateWorkActivity() }
+    }
     /// How far the running job is, or nil before its first update.
     var indexProgress: IndexProgress?
     /// The job that just finished. It stays until the user dismisses it or
@@ -40,10 +42,14 @@ public final class AppModel {
     var finishedIndexing: IndexingReport?
     var isChoosingIndexFolders = false
     /// Whether a folder that the user opened is being checked for changes.
-    var isRescanning = false
+    var isRescanning = false {
+        didSet { updateWorkActivity() }
+    }
     /// What the check of all indexed folders was doing when it last said something. Only
     /// for showing it: `ChangeChecks` decides what may run.
-    var checkStatus = ChangeChecks.Status.idle
+    var checkStatus = ChangeChecks.Status.idle {
+        didSet { updateWorkActivity() }
+    }
     /// Whether there is such a check, also while it has made way for something else and
     /// waits to go on.
     var isCheckingFolders: Bool { checkStatus != .idle }
@@ -230,7 +236,11 @@ public final class AppModel {
     /// earlier would also show its message while the first photos appear. Only a damaged
     /// catalog is worth that.
     var hadBackupPlaceAtLaunch = false
-    var isBackingUpCatalog = false
+    var isBackingUpCatalog = false {
+        didSet { updateWorkActivity() }
+    }
+    /// Tells macOS that chidori is at work, for as long as it is here (`updateWorkActivity`).
+    @ObservationIgnored var workActivity: (any Sendable)?
     /// The backup that is running, or else the last one that ran.
     @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
     /// The check of the catalog after the launch. Tests wait for its end.

@@ -84,6 +84,7 @@ private struct ReleaseApp {
             fileSystem: FakeFileSystem([:]),
             mountResolver: FakeMountResolver(path: "/Volumes/Test"),
             volumeMonitor: FakeVolumeMonitor(),
+            workActivity: FakeWorkActivity(),
             folderLocationResolver: FakeFolderLocationResolver(outcomes: ["/nas/Library": .success(location)]),
             thumbnailCacheDirectoryURL: nil,
             observeMemoryPressure: { _ in 0 },
