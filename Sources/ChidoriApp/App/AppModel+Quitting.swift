@@ -15,7 +15,8 @@ extension AppModel {
         /// Whether something failed that isn't counted there, because ⌘Z after it doesn't
         /// mean it: the label of a folder, or an undo that was refused.
         var hasOtherFailure = false
-        /// The last messages about failures. A later change that succeeds takes them away.
+        /// The last messages about failures. A later change that succeeds takes them away, and so
+        /// does one that came too early (`stillChanging`), which isn't kept here.
         var labelError: LabelActionError?
         var ratingError: RatingActionError?
         var keywordError: KeywordActionError?
@@ -53,9 +54,9 @@ extension AppModel {
             return false
         }
         self.quitting = nil
-        labelError = labelError ?? quitting.labelError
-        ratingError = ratingError ?? quitting.ratingError
-        keywordError = keywordError ?? quitting.keywordError
+        labelError = quitting.labelError ?? labelError
+        ratingError = quitting.ratingError ?? ratingError
+        keywordError = quitting.keywordError ?? keywordError
         if undoReport?.kind != .problem, let problem = quitting.undoProblem {
             undoReport = problem
         }
