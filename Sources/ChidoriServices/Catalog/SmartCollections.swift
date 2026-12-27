@@ -37,6 +37,17 @@ public struct SmartCollections: Sendable {
         CollectionChanges(from: shown, to: try await catalog.itemIDs(inSmartCollection: id))
     }
 
+    /// How many items a smart collection would have with these rules. Interrupts the search if the
+    /// task is canceled.
+    ///
+    /// Throws what `SmartCollectionCatalog.matchCount(of:editing:)` does.
+    ///
+    /// `@concurrent` keeps it off the main thread.
+    @concurrent
+    public func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        try await catalog.matchCount(of: rules, editing: id)
+    }
+
     /// Saves a new smart collection in a collection folder, or at the top level for nil.
     ///
     /// Throws `CatalogError.keywordNotFound` or `folderNotFound` if its rules name something that

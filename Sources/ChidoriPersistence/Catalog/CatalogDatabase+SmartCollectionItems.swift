@@ -24,6 +24,11 @@ extension CatalogDatabase {
         }
     }
 
+    // Only a stub so far.
+    public func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        throw CatalogError.storageFailure
+    }
+
     /// The query for a smart collection as it is now. Throws what `itemIDs(inSmartCollection:)`
     /// does, before it looks at any item.
     static func query(_ db: Database, forSmartCollection id: Int64) throws -> SmartCollectionQuery {

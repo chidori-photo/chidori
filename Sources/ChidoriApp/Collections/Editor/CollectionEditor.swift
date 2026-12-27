@@ -37,6 +37,8 @@ final class CollectionEditor: Identifiable {
     private var placeBefore: Int64?
     private(set) var draft: RuleDraft
     private(set) var context: RuleContext
+    /// How many photos fit the rules.
+    let matches = MatchCounter()
     /// The groups whose rules aren't shown.
     private(set) var closed: Set<Int> = []
     /// The row that the keys are about.

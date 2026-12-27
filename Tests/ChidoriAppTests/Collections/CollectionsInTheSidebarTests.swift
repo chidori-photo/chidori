@@ -24,6 +24,9 @@ private final class UnreadableCollections: SmartCollectionCatalog, @unchecked Se
     func collectionUses() throws -> CollectionUses { throw CatalogError.storageFailure }
     func smartCollection(id: Int64) throws -> SmartCollection { throw CatalogError.storageFailure }
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { throw CatalogError.storageFailure }
+    func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        throw CatalogError.storageFailure
+    }
 }
 
 /// The first read of the collections finds none, and is held up until the test opens the gate.
@@ -49,6 +52,9 @@ private final class SlowFirstRead: SmartCollectionCatalog, @unchecked Sendable {
     func collectionUses() throws -> CollectionUses { try base.collectionUses() }
     func smartCollection(id: Int64) throws -> SmartCollection { try base.smartCollection(id: id) }
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
+    func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        try await base.matchCount(of: rules, editing: id)
+    }
 }
 
 @MainActor

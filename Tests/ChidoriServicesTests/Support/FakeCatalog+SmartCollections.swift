@@ -121,6 +121,24 @@ extension FakeCatalog: SmartCollectionCatalog {
         try items(inSmartCollection: id).map(\.id)
     }
 
+    func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        try requireTargets(of: rules)
+        let uses = CollectionUses(storedSmartCollections.mapValues(\.rules.usedCollectionIDs))
+        if let id, let loop = uses.loop(from: id, using: rules.usedCollectionIDs) {
+            throw CatalogError.smartCollectionLoop(try loop.map { try smartCollection(id: $0).reference })
+        }
+        // As if they were saved, under an ID that no other has.
+        let id = nextSmartCollectionID
+        storedSmartCollections[id] = SmartCollection(id: id, folderID: nil, name: try CollectionName("Edited"), rules: rules)
+        defer { storedSmartCollections[id] = nil }
+        do {
+            let items = try items(inSmartCollection: id)
+            return RuleMatchCount(total: items.count, unsupportedCount: items.count { $0.kind == .unsupported })
+        } catch CatalogError.smartCollectionTooLarge {
+            throw CatalogError.smartCollectionTooLarge(nil)
+        }
+    }
+
     func items(inSmartCollection id: Int64) throws -> [MediaItem] {
         let collection = try smartCollection(id: id)
         let uses = CollectionUses(storedSmartCollections.mapValues(\.rules.usedCollectionIDs))

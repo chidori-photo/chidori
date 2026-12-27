@@ -89,6 +89,11 @@ extension AppModel {
         editor.show(context)
     }
 
+    /// Below the rules: how many photos fit. Only a stub so far.
+    ///
+    /// - Parameter below: What stands beside Save, so that the same isn't there twice.
+    func matchText(for editor: CollectionEditor, above below: String?) -> String { "" }
+
     /// The day that the user's calendar shows, in the form of capture dates.
     private var today: CaptureDay {
         .today(at: environment?.clock.nowMilliseconds() ?? 0, in: .current)
