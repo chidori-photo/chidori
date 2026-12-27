@@ -31,6 +31,8 @@ Milestone tags refer to [docs/ROADMAP.md](ROADMAP.md); components for later rele
 | Keyword List | Rows in the right panel's SwiftUI `List`, so that they scroll with its other sections; `KeywordListState` works them out from `KeywordTree`, and has apart from them the marks for the selection and the photo counts |
 | Inspector panels | SwiftUI with `@Observable` view models; Lightroom-style single Library workspace |
 
+`AppModel` is the one model of the window. It connects small parts, each of which owns its state and rules and knows neither `AppModel` nor another part (decision [0028](decisions/0028-state-in-small-parts.md)).
+
 The app calls services and renders domain values. It owns no SQL, no NAS access and no file operations beyond the services. The composition root in the app target is the only place that wires concrete adapters to ports.
 
 ### Services — imperative shell, Swift actors

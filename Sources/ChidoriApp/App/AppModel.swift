@@ -5,6 +5,9 @@ import ChidoriDomain
 import ChidoriServices
 
 /// Main-actor startup, onboarding and indexing state for the app shell.
+///
+/// It connects small parts, each with its own state. New state goes into such a part, never here
+/// (docs/decisions/0028-state-in-small-parts.md).
 @MainActor
 @Observable
 public final class AppModel {
