@@ -11,8 +11,13 @@ build=(swift build -c release --force-resolved-versions --product "$product" "$@
 "${build[@]}"
 products=$("${build[@]}" --show-bin-path)
 command=("$products/$product")
-# These name photos to measure, which may be on the NAS (docs/benchmarks/).
-if [[ -n "${CHIDORI_M2_SOURCE_DIR:-}${CHIDORI_INDEX_FOLDERS:-}" ]]; then
+# These two can measure photos that somebody names, which may be on the NAS (docs/benchmarks/).
+case $product in
+  M2Bench) photos=${CHIDORI_M2_SOURCE_DIR:-} ;;
+  IndexReadBench) photos=${CHIDORI_INDEX_FOLDERS:-} ;;
+  *) photos="" ;;
+esac
+if [[ -n "$photos" ]]; then
   command=(--read-volumes "${command[@]}")
 fi
 bash "$(dirname "$0")/with-temporary-home.sh" "${command[@]}"

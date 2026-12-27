@@ -14,6 +14,7 @@
 # - write anywhere else in the real home, except in .build of the current folder;
 # - read or write in /Volumes, where the NAS is. With --read-volumes it may read there,
 #   for a benchmark with photos that somebody names;
+# - write in /Applications, where the installed chidori is;
 # - use the network, also within this Mac. Making a socket file stays possible, because
 #   a test needs one, but not connecting to it;
 # - use the service for alert sounds. macOS plays one for each key that nothing in a test's
@@ -46,6 +47,7 @@ profile='
   (version 1)
   (allow default)
   (deny file-read* file-write* (subpath (param "VOLUMES")))
+  (deny file-write* (subpath (param "APPLICATIONS")))
   (deny file-write* (subpath (param "HOME")))
   (allow file-write* (subpath (param "BUILD")))
   (deny file-read* file-write*
@@ -59,7 +61,8 @@ profile='
 if [[ $read_volumes == yes ]]; then
   profile+=' (allow file-read* (subpath (param "VOLUMES")))'
 fi
-sandbox=(sandbox-exec -D VOLUMES=/Volumes -D "HOME=$real" -D "BUILD=$(pwd -P)/.build" -p "$profile")
+sandbox=(sandbox-exec -D VOLUMES=/Volumes -D APPLICATIONS=/Applications -D "HOME=$real"
+  -D "BUILD=$(pwd -P)/.build" -p "$profile")
 if ! "${sandbox[@]}" true; then
   echo "error: The sandbox that keeps tests away from your files, the NAS and the network can't start, so nothing ran." >&2
   exit 1

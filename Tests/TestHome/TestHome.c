@@ -24,12 +24,17 @@ bool preferencesServiceIsReachable(void) {
     return true;
 }
 
+bool volumesAreReadable(void) {
+    return access("/Volumes", R_OK) == 0;
+}
+
 /// Runs when macOS loads the test bundle, before any test, and ends the process
-/// if the tests could reach the real home. A failing test would be too late: the
+/// if the tests could reach the real home or the NAS. A failing test would be too late: the
 /// others run beside it.
-__attribute__((constructor)) static void stopUnlessHomeIsTemporary(void) {
-    if (getenv("CFFIXED_USER_HOME") != NULL && !preferencesServiceIsReachable() && !realLibraryIsWritable()) return;
-    fputs("error: These tests could reach your real home folder, so none of them ran. "
+__attribute__((constructor)) static void stopUnlessProtected(void) {
+    if (getenv("CFFIXED_USER_HOME") != NULL && !preferencesServiceIsReachable() && !realLibraryIsWritable()
+        && !volumesAreReadable()) return;
+    fputs("error: These tests could reach your real home folder or the disks in /Volumes, so none of them ran. "
           "Use `just test`, not `swift test`.\n", stderr);
     _exit(1);
 }

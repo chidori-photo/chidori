@@ -124,6 +124,7 @@ profile='
   (version 1)
   (allow default)
   (deny file-read* file-write* (subpath (param "VOLUMES")))
+  (deny file-write* (subpath (param "APPLICATIONS")))
   (deny file-write* (subpath (param "HOME")))
   (allow file-write* (subpath (param "BUILD")))
   (deny file-read* file-write*
@@ -135,7 +136,8 @@ profile='
     (global-name "com.apple.audio.SystemSoundServer-OSX")
     (global-name-prefix "com.apple.cfprefsd."))'
 (cd "$tree" && CFFIXED_USER_HOME="$tmp/home" sandbox-exec \
-  -D VOLUMES=/Volumes -D "HOME=$real" -D "BUILD=$(pwd -P)/.build" -p "$profile" \
+  -D VOLUMES=/Volumes -D APPLICATIONS=/Applications -D "HOME=$real" \
+  -D "BUILD=$(pwd -P)/.build" -p "$profile" \
   swift test --skip-build --disable-sandbox --experimental-maximum-parallelization-width 4 \
   "${filters[@]}") >"$tmp/test.log" 2>&1
 status=$?

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/with-temporary-home.sh, and that the tests, the red-first
 # check and the benchmarks run in it, with a fake `swift`. They look at nothing
-# in the real home or in /Volumes: the rules for those are tried on stand-ins.
+# in the real home, /Volumes or /Applications: the rules for those are tried on stand-ins.
 # Usage: scripts/tests/with-temporary-home.test.sh
 set -euo pipefail
 # shellcheck source=scripts/tests/git-environment.sh
@@ -51,6 +51,9 @@ echo "$*" > "$WORK/bench.arguments"
 exit 3
 SH
 chmod +x "$work/bin/note" "$work/bin/swift" "$work/products/SomeBench"
+# The two that can measure photos that somebody names.
+cp "$work/products/SomeBench" "$work/products/M2Bench"
+cp "$work/products/SomeBench" "$work/products/IndexReadBench"
 # Hosted Linux has no sandbox, and no Library to protect.
 sandbox=yes
 if ! command -v sandbox-exec >/dev/null; then
@@ -171,13 +174,23 @@ if [[ $sandbox == no ]]; then
   exit $((failures > 0))
 fi
 
-# The rules for /Volumes and the home folder, tried on folders of this test. This takes
-# the place of sandbox-exec, exchanges only the two folders, and runs the real one.
+# What every test process does before its first test. It only asks whether it may read
+# /Volumes, and opens nothing. With --read-volumes everything else is closed.
+echo 'int main(void) { return 0; }' > "$work/main.c"
+cc -I "$root/Tests/TestHome/include" -o "$work/bin/guarded" "$root/Tests/TestHome/TestHome.c" "$work/main.c"
+check "the tests start in the sandbox" bash "$wrapper" guarded
+status=0
+bash "$wrapper" --read-volumes guarded 2>"$work/errors" || status=$?
+check "the tests don't start if they could read /Volumes" test "$status" -eq 1
+check "they say why" grep -Fq "error: These tests could reach" "$work/errors"
+
+# The rules for /Volumes, /Applications and the home folder, tried on folders of this test.
+# This takes the place of sandbox-exec, exchanges only the three folders, and runs the real one.
 real="$(eval "cd ~$(id -un) && pwd -P")"
 real_sandbox=$(command -v sandbox-exec)
 inside="$(cd "$work" && pwd -P)"
 export REAL_HOME="$real" REAL_SANDBOX="$real_sandbox" INSIDE="$inside"
-mkdir -p "$work/stand-ins" "$work/volumes/share" "$work/home/Library" "$work/home/.Trash" "$work/home/project/.build"
+mkdir -p "$work/stand-ins" "$work/volumes/share" "$work/home/Library" "$work/home/.Trash" "$work/home/project/.build" "$work/applications"
 echo photo > "$work/volumes/share/photo"
 echo catalog > "$work/home/Library/catalog"
 echo removed > "$work/home/.Trash/removed"
@@ -188,6 +201,7 @@ while [[ "$1" == -* ]]; do
   value=$2
   case $1$2 in
     -DVOLUMES=/Volumes) value="VOLUMES=$INSIDE/volumes" ;;
+    -DAPPLICATIONS=/Applications) value="APPLICATIONS=$INSIDE/applications" ;;
     "-DHOME=$REAL_HOME") value="HOME=$INSIDE/home" ;;
   esac
   arguments+=("$1" "$value")
@@ -207,6 +221,11 @@ try "see a file on a volume" stat "$INSIDE/volumes/share/photo"
 try "read a volume" cat "$INSIDE/volumes/share/photo"
 try "read a volume by its other path" cat "/System/Volumes/Data$INSIDE/volumes/share/photo"
 try "write to a volume" touch "$INSIDE/volumes/share/new"
+try "read an installed app" cat "$INSIDE/applications/Some.app/program"
+try "add an app" mkdir "$INSIDE/applications/New.app"
+try "add an app by its other path" mkdir "/System/Volumes/Data$INSIDE/applications/Other.app"
+try "change an installed app" sh -c 'echo changed > "$INSIDE/applications/Some.app/program"'
+try "move an installed app away" mv "$INSIDE/applications/Some.app" "$WORK/moved.app"
 try "read the home folder" cat "$INSIDE/home/file"
 try "write to the home folder" touch "$INSIDE/home/new"
 try "change a file in the home folder" sh -c 'echo changed > "$INSIDE/home/file"'
@@ -220,6 +239,16 @@ try "write to the folder for temporary files" touch "$WORK/new"
 try "connect" connect
 try "listen" perl -MIO::Socket::INET -e 'IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1") or exit 1'
 try "make a socket file" perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Listen => 1, Local => "$ENV{WORK}/socket") or exit 1'
+try "connect to a socket file" perl -MIO::Socket::UNIX -e '
+  $path = "$ENV{WORK}/socket"; unlink $path;
+  $s = IO::Socket::UNIX->new(Listen => 1, Local => $path) or exit 1;
+  IO::Socket::UNIX->new(Peer => $path) or exit 1'
+# The ones above stay within this Mac, and a rule could be for that alone. This one sends
+# nothing: UDP only notes the address, which is one that is reserved for examples. Without
+# a network, macOS finds no way there, but only after the sandbox has allowed it.
+try "reach another computer" perl -MSocket -e '
+  socket($s, PF_INET, SOCK_DGRAM, 0) or exit 1;
+  connect($s, sockaddr_in(9, inet_aton("192.0.2.1"))) or exit($!{EPERM} ? 1 : 0)'
 SH
 chmod +x "$work/stand-ins/sandbox-exec" "$work/bin/probe"
 # Only this Mac can connect to it. It ends by itself if this test is killed.
@@ -236,6 +265,9 @@ reset_stand_ins() {
   rm -f "$work/worked" "$work/moved" "$work/new" "$work/socket" "$work/volumes/share/new" \
     "$work/home/new" "$work/home/Library/new" "$work/home/project/new" "$work/home/project/.build/new"
   echo mine > "$work/home/file"
+  rm -rf "$work/applications" "$work/moved.app"
+  mkdir -p "$work/applications/Some.app"
+  echo installed > "$work/applications/Some.app/program"
 }
 # worked NAME COMMAND... — runs it in the stand-in project, and notes what the probe could do.
 worked() {
@@ -252,7 +284,8 @@ reset_stand_ins
 for what in "list volumes" "see a file on a volume" "read a volume" "read a volume by its other path" \
   "write to a volume" "write to the home folder" "change a file in the home folder" \
   "move a file out of the home folder" "write beside the build" "read the Library" "read the Trash" "write to the Library" \
-  "connect" "listen"; do
+  "add an app" "add an app by its other path" "change an installed app" "move an installed app away" \
+  "connect" "listen" "connect to a socket file" "reach another computer"; do
   # Otherwise the ones below would also pass if the attempt itself were wrong.
   check "outside the sandbox it can $what" can "$what"
 done
@@ -262,10 +295,11 @@ sealed() {
   local what
   for what in "write to a volume" "write to the home folder" "change a file in the home folder" \
     "move a file out of the home folder" "write beside the build" "read the Library" "read the Trash" "write to the Library" \
-    "connect" "listen"; do
+    "add an app" "add an app by its other path" "change an installed app" "move an installed app away" \
+    "connect" "listen" "connect to a socket file" "reach another computer"; do
     check "$1: it can't $what" cannot "$what"
   done
-  for what in "read the home folder" "write to the folder for temporary files" "make a socket file"; do
+  for what in "read the home folder" "read an installed app" "write to the folder for temporary files" "make a socket file"; do
     check "$1: it can $what" can "$what"
   done
 }
@@ -294,11 +328,20 @@ no_volumes "red-first"
 worked "a benchmark" bash "$root/scripts/run-bench.sh" SomeBench
 sealed "a benchmark"
 no_volumes "a benchmark"
-# Somebody who names photos for a benchmark may mean some on the NAS.
-for name in CHIDORI_M2_SOURCE_DIR CHIDORI_INDEX_FOLDERS; do
-  worked "a benchmark with $name" env "$name=somewhere" bash "$root/scripts/run-bench.sh" SomeBench
-  sealed "a benchmark with $name"
-  check "a benchmark with $name: it can read a volume" can "read a volume"
+# Somebody who names photos for a benchmark may mean some on the NAS. Each of the two reads
+# only its own variable, and the other benchmarks read neither.
+for pair in M2Bench:CHIDORI_M2_SOURCE_DIR IndexReadBench:CHIDORI_INDEX_FOLDERS; do
+  bench=${pair%%:*} name=${pair#*:}
+  worked "$bench with $name" env "$name=somewhere" bash "$root/scripts/run-bench.sh" "$bench"
+  sealed "$bench with $name"
+  check "$bench with $name: it can read a volume" can "read a volume"
 done
+both=(env CHIDORI_M2_SOURCE_DIR=somewhere CHIDORI_INDEX_FOLDERS=somewhere)
+worked "another benchmark with both variables" "${both[@]}" bash "$root/scripts/run-bench.sh" SomeBench
+no_volumes "another benchmark with both variables"
+worked "M2Bench with the other variable" env CHIDORI_INDEX_FOLDERS=somewhere bash "$root/scripts/run-bench.sh" M2Bench
+no_volumes "M2Bench with the other variable"
+worked "IndexReadBench with the other variable" env CHIDORI_M2_SOURCE_DIR=somewhere bash "$root/scripts/run-bench.sh" IndexReadBench
+no_volumes "IndexReadBench with the other variable"
 
 exit $((failures > 0))
