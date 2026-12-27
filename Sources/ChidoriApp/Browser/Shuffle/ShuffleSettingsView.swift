@@ -3,21 +3,15 @@ import ChidoriDomain
 
 /// Lets the user choose how photos are shuffled, for a sheet.
 ///
-/// The view keeps a draft and hands it over only when the user applies it. Changes
-/// to the presets take effect at once, because each has a question or button of its
-/// own. The owner saves them and passes the new `presets` back in.
+/// The view keeps a draft and hands it over only when the user applies it.
 struct ShuffleSettingsView: View {
-    let presets: ShufflePresets
     let makeSeed: () -> ShuffleSeed
-    let onPresetsChange: (ShufflePresets) -> Void
     let onApply: (ShuffleSettingsChange) -> Void
     let onCancel: () -> Void
 
     // SwiftUI keeps `@State` while the view is on screen and ignores the initial
     // value of later copies, so a refresh of the app never resets the draft.
     @State private var draft: ShuffleSettingsDraft
-    @State private var naming: PresetNaming?
-    @State private var isConfirmingDelete = false
     @State private var isEnteringSeed = false
 
     /// - Parameters:
@@ -26,17 +20,13 @@ struct ShuffleSettingsView: View {
     ///   - onApply: Also called if nothing changed.
     init(
         draft: ShuffleSettingsDraft,
-        presets: ShufflePresets,
         makeSeed: @escaping () -> ShuffleSeed,
-        onPresetsChange: @escaping (ShufflePresets) -> Void,
         onApply: @escaping (ShuffleSettingsChange) -> Void,
         onCancel: @escaping () -> Void
     ) {
         // `_draft` is the storage behind `draft`. Only an initializer sets it.
         _draft = State(initialValue: draft)
-        self.presets = presets
         self.makeSeed = makeSeed
-        self.onPresetsChange = onPresetsChange
         self.onApply = onApply
         self.onCancel = onCancel
     }
@@ -44,7 +34,6 @@ struct ShuffleSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                presetSection
                 strategySection
                 if draft.strategy.hasRunLimit {
                     optionsSection
@@ -62,116 +51,6 @@ struct ShuffleSettingsView: View {
         .frame(minWidth: 520, minHeight: 400, idealHeight: 760)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Shuffle Settings")
-        .sheet(item: $naming) { naming in
-            TextEntryView(
-                title: naming.title,
-                label: "Name",
-                text: naming.currentName,
-                action: "Save",
-                problem: { name in
-                    presets.nameProblem(name, renaming: naming.presetID).map(ShuffleText.problem)
-                },
-                onEnter: { name in
-                    savePreset(naming, as: name)
-                    self.naming = nil
-                },
-                onCancel: { self.naming = nil }
-            )
-        }
-    }
-
-    // MARK: - Presets
-
-    private var preset: ShufflePreset? {
-        draft.preset(in: presets)
-    }
-
-    /// The chosen preset if it is one that can be renamed and deleted.
-    private var namedPreset: NamedShufflePreset? {
-        if case let .named(preset) = preset { preset } else { nil }
-    }
-
-    private var presetSection: some View {
-        Section {
-            Picker("Preset", selection: presetSelection) {
-                if preset == nil {
-                    // `nil as T?` gives the tag the type of the selection. With
-                    // another type, the picker wouldn't find it.
-                    Text(ShuffleText.custom).tag(nil as ShufflePreset.ID?)
-                }
-                ForEach(presets.all) { preset in
-                    if preset.id == presets.named.first.map({ .named($0.id) }) {
-                        Divider()
-                    }
-                    Text(preset.name).tag(preset.id as ShufflePreset.ID?)
-                }
-            }
-            // A form shows the title of a control as separate text. The label ties
-            // it to the control, here and below.
-            .accessibilityLabel("Preset")
-            // Side by side, or one below the other if larger text needs it.
-            ViewThatFits(in: .horizontal) {
-                HStack { presetButtons }
-                VStack(alignment: .leading) { presetButtons }
-            }
-        }
-    }
-
-    /// Reads the preset from the draft, and changes the draft when one is chosen.
-    private var presetSelection: Binding<ShufflePreset.ID?> {
-        Binding(
-            get: { preset?.id },
-            set: { id in
-                if let preset = presets.all.first(where: { $0.id == id }) {
-                    draft.use(preset)
-                }
-            }
-        )
-    }
-
-    @ViewBuilder
-    private var presetButtons: some View {
-        Button("Save as Preset…") {
-            naming = .save
-        }
-        Button("Rename…") {
-            naming = namedPreset.map(PresetNaming.rename)
-        }
-        .disabled(namedPreset == nil)
-        .accessibilityLabel("Rename Preset")
-        Button("Delete…") {
-            isConfirmingDelete = true
-        }
-        .disabled(namedPreset == nil)
-        .accessibilityLabel("Delete Preset")
-        .confirmationDialog(
-            "Delete the preset “\(namedPreset?.name.rawValue ?? "")”?",
-            isPresented: $isConfirmingDelete,
-            presenting: namedPreset
-        ) { preset in
-            Button("Delete Preset", role: .destructive) {
-                var changed = presets
-                changed.delete(preset.id)
-                onPresetsChange(changed)
-            }
-        } message: { _ in
-            Text("You can’t undo this. The settings stay as they are.")
-        }
-    }
-
-    private func savePreset(_ naming: PresetNaming, as name: String) {
-        var changed = presets
-        do {
-            switch naming {
-            case .save:
-                try draft.savePreset(as: name, in: &changed)
-            case let .rename(preset):
-                try changed.rename(preset.id, to: name)
-            }
-            onPresetsChange(changed)
-        } catch {
-            // The name was checked while it was typed, so this can't happen.
-        }
     }
 
     // MARK: - Strategy and options
@@ -195,13 +74,17 @@ struct ShuffleSettingsView: View {
         Section {
             if draft.strategy.hasGrouping {
                 VStack(alignment: .leading) {
-                    Picker("Balance by", selection: $draft.grouping) {
+                    Picker("Balance by", selection: $draft.options.grouping) {
                         ForEach(ShuffleGrouping.allCases, id: \.self) { grouping in
                             Text(ShuffleText.name(grouping)).tag(grouping)
                         }
                     }
+                    // A form shows the title of a control as separate text. The label ties
+                    // it to the control, here and below.
                     .accessibilityLabel("Balance by")
-                    if let explanation = ShuffleText.explanation(draft.grouping) {
+                    if let explanation = ShuffleText.explanation(
+                        draft.options.grouping, inCollection: draft.isForCollection
+                    ) {
                         note(explanation)
                     }
                 }
@@ -209,11 +92,11 @@ struct ShuffleSettingsView: View {
             if draft.strategy.hasStrength {
                 VStack(alignment: .leading) {
                     LabeledContent("Strength") {
-                        Slider(value: $draft.strengthPercent, in: 0...100, step: 10)
+                        Slider(value: $draft.options.strengthPercent, in: 0...100, step: 10)
                             .accessibilityLabel("Strength")
-                            .accessibilityValue("\(Int(draft.strengthPercent)) percent")
+                            .accessibilityValue("\(Int(draft.options.strengthPercent)) percent")
                             .accessibilityHint(ShuffleText.strengthExplanation)
-                        Text("\(Int(draft.strengthPercent))%")
+                        Text("\(Int(draft.options.strengthPercent))%")
                             .monospacedDigit()
                             // The slider gives way instead of the number.
                             .fixedSize()
@@ -223,17 +106,17 @@ struct ShuffleSettingsView: View {
                 }
             }
             VStack(alignment: .leading) {
-                Toggle("Limit photos in a row", isOn: $draft.limitsRuns)
+                Toggle("Limit photos in a row", isOn: $draft.options.limitsRuns)
                     .accessibilityLabel("Limit photos in a row")
                     .accessibilityHint(ShuffleText.runLimitExplanation)
-                if draft.limitsRuns {
+                if draft.options.limitsRuns {
                     let limit = ShuffleText.runLimit(
-                        draft.runLimit, grouping: draft.settings.configuration.grouping)
+                        draft.options.runLimit, grouping: draft.settings.configuration.grouping)
                     Stepper(
                         limit,
-                        value: $draft.runLimit,
+                        value: $draft.options.runLimit,
                         // A saved limit may be higher than anyone would set here.
-                        in: 1...max(100, draft.runLimit)
+                        in: 1...max(100, draft.options.runLimit)
                     )
                     .monospacedDigit()
                     .accessibilityLabel(limit)
@@ -328,30 +211,6 @@ struct ShuffleSettingsView: View {
     }
 }
 
-/// What the name that is being typed is for. `Identifiable` lets a sheet show it.
-private enum PresetNaming: Identifiable {
-    case save
-    case rename(NamedShufflePreset)
-
-    /// The preset that is renamed. A new one has none yet.
-    var presetID: UUID? {
-        if case let .rename(preset) = self { preset.id } else { nil }
-    }
-
-    var id: UUID? { presetID }
-
-    var title: String {
-        switch self {
-        case .save: "Save as Preset"
-        case .rename: "Rename Preset"
-        }
-    }
-
-    var currentName: String {
-        if case let .rename(preset) = self { preset.name.rawValue } else { "" }
-    }
-}
-
 #if DEBUG
 #Preview("Uniform") {
     ShuffleSettingsPreview(.uniform)
@@ -382,24 +241,6 @@ private enum PresetNaming: Identifiable {
         text: "twelve",
         action: "Use Seed",
         problem: { ShuffleSeed(typed: $0) == nil ? ShuffleText.seedProblem : nil },
-        onEnter: { _ in },
-        onCancel: {}
-    )
-}
-
-#Preview("Named presets") {
-    ShuffleSettingsPreview(
-        .distributed(by: .captureDay), showsSubfolders: true,
-        presets: PreviewFixtures.shufflePresets())
-}
-
-#Preview("Preset name that is taken") {
-    TextEntryView(
-        title: "Save as Preset",
-        label: "Name",
-        text: "trips",
-        action: "Save",
-        problem: { PreviewFixtures.shufflePresets().nameProblem($0).map(ShuffleText.problem) },
         onEnter: { _ in },
         onCancel: {}
     )

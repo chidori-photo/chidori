@@ -234,8 +234,7 @@ extension WindowTests {
         let shuffled = PreviewFixtures.makeShuffledModel()
         let draft = try #require(await shuffled.makeShuffleSettingsDraft())
         try await check(ShuffleSettingsView(
-            draft: draft, presets: shuffled.shufflePresets, makeSeed: { draft.seed },
-            onPresetsChange: { _ in }, onApply: { _ in }, onCancel: {}
+            draft: draft, makeSeed: { draft.seed }, onApply: { _ in }, onCancel: {}
         ), width: 520, height: 820, expecting: String(ShuffleText.seedExplanation.prefix(20)))
 
         let failed = PreviewFixtures.makeFailedFoldersModel(nameConflicts: PreviewFixtures.nameConflicts())

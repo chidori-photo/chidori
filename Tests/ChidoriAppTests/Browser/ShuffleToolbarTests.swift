@@ -7,7 +7,7 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-private let custom = ShuffleSettings(configuration: .distributed(by: .kind))
+private let byKind = ShuffleSettings(configuration: .distributed(by: .kind))
 
 @MainActor
 private extension HostedApp {
@@ -67,6 +67,37 @@ private func menu(_ view: some View) -> NSMenu {
     return menu
 }
 
+/// What the shuffle menu of the toolbar has now. A menu stays as it was when it was made, so each
+/// look at it needs a new one.
+@MainActor
+private func shuffleItems(_ model: AppModel) throws -> [NSMenuItem] {
+    // As an item of another menu, it shows what it has.
+    let shuffle = try #require(menu(ShuffleMenu(model: model)).items.first?.submenu)
+    shuffle.update()
+    // The first item has no title, because it stands for that of the menu. Separators have none.
+    return shuffle.items.filter { !$0.title.isEmpty }
+}
+
+@MainActor
+private func shuffleItem(_ title: String, _ model: AppModel) throws -> NSMenuItem {
+    try #require(try shuffleItems(model).first { $0.title == title }, "\(title)")
+}
+
+/// The items below Balance by.
+@MainActor
+private func groupings(_ model: AppModel) throws -> [NSMenuItem] {
+    let menu = try #require(try shuffleItem("Balance by", model).submenu)
+    menu.update()
+    return menu.items
+}
+
+@MainActor
+private func checked(_ items: [NSMenuItem]) -> [String] {
+    items.filter { $0.state == .on }.map(\.title)
+}
+
+private let strategies = ["Uniform", "Stratified", "Weighted", "Distributed", "Hierarchical"]
+
 @MainActor
 private func choose(_ item: NSMenuItem) throws {
     #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
@@ -84,14 +115,9 @@ extension WindowTests {
         await model.setFolderSortOrder(.random)
         await app.settle()
         #expect(value(of: try app.shuffleMenu()) == "Uniform")
-        await model.applyShuffleSettings(ShuffleSettingsChange(settings: custom, seed: .kept))
+        await model.applyShuffleSettings(ShuffleSettingsChange(settings: byKind, seed: .kept))
         await app.settle()
-        #expect(value(of: try app.shuffleMenu()) == "Custom")
-        var presets = model.shufflePresets
-        try presets.save(custom, as: "Trips")
-        model.saveShufflePresets(presets)
-        await app.settle()
-        #expect(value(of: try app.shuffleMenu()) == "Trips")
+        #expect(value(of: try app.shuffleMenu()) == "Distributed by kind")
         await model.setFolderSortOrder(.captureDate)
         await app.settle()
         #expect(try app.element("AXMenuButton", "Shuffle") == nil)
@@ -110,38 +136,132 @@ extension WindowTests {
         #expect(browser.shown != before)
     }
 
-    @Test func theShuffleMenuHasAllPresetsAndTheSettings() async throws {
-        let browser = try await ShuffledBrowser()
+    @Test func theShuffleMenuHasTheFiveStrategies() async throws {
+        let browser = try await ShuffledBrowser(showsSubfolders: true)
         defer { browser.remove() }
         let model = browser.model
-        model.saveShufflePresets(PreviewFixtures.shufflePresets())
-        // As an item of another menu, the toolbar's menu shows what it has. It stays as it
-        // was then, so each look at it makes a new one.
-        func shuffle() throws -> NSMenu {
-            let shuffle = try #require(menu(ShuffleMenu(model: model, nameWidth: nil)).items.first?.submenu)
-            shuffle.update()
-            return shuffle
+        #expect(try shuffleItems(model).map(\.title) == strategies + ["Balance by", "Shuffle Settings…"])
+        #expect(try checked(shuffleItems(model)) == ["Uniform"])
+        for title in strategies.reversed() {
+            let requests = model.lastOrderRequest
+            try choose(try shuffleItem(title, model))
+            await waitUntil { ShuffleText.name(ShuffleStrategy(model.shuffleSettings.configuration)) == title }
+            #expect(try checked(shuffleItems(model)) == [title])
+            #expect(model.lastOrderRequest == requests + 1, "one choice makes one new order")
+            #expect(try await browser.shown == browser.freshOrder(of: browser.trip, model.shuffleSettings))
+            // Choosing it again keeps the check mark.
+            try choose(try shuffleItem(title, model))
+            #expect(try checked(shuffleItems(model)) == [title])
         }
-        func checked() throws -> [String] {
-            try shuffle().items.filter { $0.state == .on }.map(\.title)
-        }
-        // The first item has no title, because it stands for that of the menu.
-        #expect(try shuffle().items.map(\.title).filter { !$0.isEmpty } == [
-            "Shuffle Presets", "Uniform", "Balanced Folders", "Balanced Capture Years", "Hierarchical Folders", "Trips",
-            "Favorites from Every Label", "Shuffle Settings…",
-        ])
-        #expect(try checked() == ["Uniform"])
+        #expect(browser.savedSeed == ShuffleSeed(rawValue: 500), "the seed stays")
 
-        try choose(try #require(try shuffle().items.first { $0.title == "Trips" }))
-        await waitUntil { model.shufflePresetInUse?.name == "Trips" }
-        #expect(try checked() == ["Trips"])
-        // Choosing it again keeps the check mark.
-        try choose(try #require(try shuffle().items.first { $0.title == "Trips" }))
-        #expect(try checked() == ["Trips"])
-
-        try choose(try #require(try shuffle().items.last))
+        try choose(try shuffleItem("Shuffle Settings…", model))
         await waitUntil { model.shuffleSettingsSheet != nil }
         #expect(model.shuffleSettingsSheet?.draft.settings == model.shuffleSettings)
+    }
+
+    @Test func eachStrategyInTheMenuSaysWhatItDoes() throws {
+        let model = PreviewFixtures.makeShuffledModel()
+        #expect(ShuffleStrategy.allCases.count == strategies.count)
+        for strategy in ShuffleStrategy.allCases {
+            let item = try shuffleItem(ShuffleText.name(strategy), model)
+            #expect(item.toolTip == ShuffleText.explanation(strategy))
+        }
+    }
+
+    @Test func balanceByHasWhatTheStrategyTreatsAsGroups() async throws {
+        let browser = try await ShuffledBrowser(settings: try weightedSettings(), showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        #expect(try groupings(model).map(\.title) == [
+            "Folder", "Top-Level Folder", "Capture Year", "Capture Month", "Capture Day", "Color Label", "Kind",
+        ])
+        #expect(try checked(groupings(model)) == ["Color Label"])
+        let requests = model.lastOrderRequest
+        try choose(try #require(try groupings(model).last))
+        await waitUntil { model.lastOrderRequest > requests && model.pendingOrder == nil }
+        #expect(model.lastOrderRequest == requests + 1)
+        #expect(try checked(groupings(model)) == ["Kind"])
+        #expect(model.shuffleSettings.configuration
+            == .weighted(by: .kind, strength: try strength(0.3), runLimit: try runLimit(3)))
+        #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
+    }
+
+    @Test(arguments: [
+        (ShuffleConfiguration.uniform, "Uniform treats all photos alike, without groups."),
+        (.hierarchical(), "Hierarchical always follows the folder tree."),
+    ])
+    func balanceByIsGrayWithTheReasonWithoutAChoice(configuration: ShuffleConfiguration, reason: String) async throws {
+        let model = PreviewFixtures.makeShuffledModel()
+        #expect(try shuffleItem("Balance by", model).isEnabled)
+        model.shuffleSettings = ShuffleSettings(configuration: configuration)
+        let item = try shuffleItem("Balance by", model)
+        #expect(!item.isEnabled)
+        #expect(item.submenu == nil)
+        #expect(item.toolTip == reason)
+        // Nor does anything else choose it.
+        await model.balanceShuffle(by: .kind)
+        #expect(model.shuffleSettings.configuration == configuration)
+        #expect(model.shuffleOptions.grouping == .folder)
+    }
+
+    /// The next choice starts from the strategy chosen last, so the item does too.
+    @Test func balanceByFollowsAStrategyThatIsNotShownYet() async throws {
+        let browser = try await ShuffledBrowser(showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        #expect(try !shuffleItem("Balance by", model).isEnabled)
+        let weighting = try await browser.startHeld { await $0.chooseShuffleStrategy(.weighted) }
+        #expect(try checked(shuffleItems(model)) == ["Uniform"], "what is shown")
+        #expect(try checked(groupings(model)) == ["Folder"])
+        browser.catalog.release()
+        await weighting.value
+
+        let leveling = try await browser.startHeld { await $0.chooseShuffleStrategy(.uniform) }
+        #expect(try checked(shuffleItems(model)) == ["Weighted"])
+        #expect(try !shuffleItem("Balance by", model).isEnabled)
+        browser.catalog.release()
+        await leveling.value
+    }
+
+    /// Sorted photos are shuffled at once by a choice in the View menu, so it says the same there.
+    @Test(arguments: [FolderSortOrder.random, .filename])
+    func theMenuSaysBeforeThatBalancingFoldersShowsSubfolders(order: FolderSortOrder) async throws {
+        let note = "Balancing folders turns on Show Photos in Subfolders"
+        let model = PreviewFixtures.makeShuffledModel()
+        model.folderSortOrder = order
+        #expect(try !shuffleItems(model).map(\.title).contains(note))
+        model.showsSubfolders = false
+        for configuration in [ShuffleConfiguration.stratified(by: .kind), .hierarchical()] {
+            model.shuffleSettings = ShuffleSettings(configuration: configuration)
+            #expect(try !shuffleItem(note, model).isEnabled, "it is only a text")
+        }
+        // Without groups, there is nothing to balance.
+        model.shuffleSettings = .uniform
+        #expect(try !shuffleItems(model).map(\.title).contains(note))
+        // The rules of a smart collection say themselves whether subfolders count.
+        model.shuffleSettings = ShuffleSettings(configuration: .stratified(by: .folder))
+        model.selectedSource = .collection(1)
+        try #require(!model.canShowSubfolders)
+        #expect(try !shuffleItems(model).map(\.title).contains(note))
+    }
+
+    /// Also from Uniform, where the line about balancing isn't there.
+    @Test(arguments: [
+        (ShuffleGrouping.folder, ["Stratified", "Weighted", "Distributed", "Hierarchical"]),
+        (.kind, ["Hierarchical"]),
+    ])
+    func aStrategyThatShowsSubfoldersSaysSoInItsTooltip(grouping: ShuffleGrouping, names: [String]) throws {
+        let model = PreviewFixtures.makeShuffledModel()
+        model.shuffleSettings = ShuffleSettings(configuration: .stratified(by: grouping))
+        model.shuffleSettings = .uniform
+        func saying() throws -> [String] {
+            try shuffleItems(model).filter { $0.toolTip?.hasSuffix(" Turns on Show Photos in Subfolders.") == true }
+                .map(\.title)
+        }
+        #expect(try saying() == [])
+        model.showsSubfolders = false
+        #expect(try saying() == names)
     }
 
     @Test func onlyTheViewMenuHasTheShuffleBesideTheSortOrders() throws {
@@ -156,10 +276,8 @@ extension WindowTests {
         let sorting = try #require(view.items.first { $0.title == "Sort By" }?.submenu as? NSMenu)
         sorting.update()
         let titles = Set(sorting.items.map(\.title))
-        #expect(titles.isSuperset(of: orders + [
-            "Uniform", "Balanced Folders", "Balanced Capture Years", "Hierarchical Folders",
-            "Shuffle Settings…", "Reshuffle",
-        ]))
+        #expect(titles.isSuperset(of: orders + strategies + ["Balance by", "Shuffle Settings…", "Reshuffle"]))
+        #expect(checked(sorting.items) == ["Random", "Stratified"])
     }
 
     @Test func theShuffleCanNotBeChangedWhileThePhotosAreRead() async throws {
@@ -178,7 +296,7 @@ extension WindowTests {
         #expect(try enabled() == [false, false, false, false])
 
         // Nor in the View menu.
-        let names = FolderSortOrder.allCases.map(FolderSortText.name) + model.shufflePresets.all.map(\.name)
+        let names = FolderSortOrder.allCases.map(FolderSortText.name) + strategies
             + ["Shuffle Settings…", "Reshuffle"]
         for isUpdating in [true, false] {
             model.isUpdatingSort = isUpdating
@@ -308,7 +426,7 @@ extension WindowTests {
         }
         #expect(try tooltip("AXCheckBox", "Show Photos in Subfolders") == "Show Photos in Subfolders")
         #expect(try tooltip("AXMenuButton", "Sort order") == "Sort: Random")
-        #expect(try tooltip("AXMenuButton", "Shuffle") == "Shuffle: Balanced Folders")
+        #expect(try tooltip("AXMenuButton", "Shuffle") == "Shuffle: Stratified by folder")
         #expect(try tooltip("AXButton", "Reshuffle") == "Reshuffle: show the photos in a new random order")
         #expect(try tooltip("AXMenuButton", "Color label for beach.jpg") == "Color label for beach.jpg")
         #expect(try tooltip("AXSlider", "Thumbnail size") == "Thumbnail size")
@@ -335,12 +453,9 @@ extension WindowTests {
 
     /// In the narrowest place, on both sides of each limit in `GridToolbarRoom`, and in a wide
     /// window.
-    @Test(arguments: [HostedApp.narrowestPhotos, 519, 520, 749, 750, 799, 800, 1_139])
+    @Test(arguments: [HostedApp.narrowestPhotos, 519, 520, 679, 680, 729, 730, 1_139])
     func nothingInTheToolbarOverlapsOrMovesTheLabel(width: CGFloat) async throws {
         let model = PreviewFixtures.makeShuffledModel()
-        var presets = PreviewFixtures.shufflePresets()
-        try presets.save(custom, as: "Everything from the Last Ten Years, but Balanced by Kind and Spread Out")
-        model.shufflePresets = presets
         let app = await HostedApp(model)
         defer { app.close() }
         try await app.resizePhotos(to: width)
@@ -368,25 +483,24 @@ extension WindowTests {
         try await app.select("beach.jpg")
         let slider = try #require(try sliderFrame())
         for order in FolderSortOrder.allCases {
-            for settings in order == .random ? presets.all.map(\.settings) + [ShuffleSettings(
-                configuration: .stratified(by: .captureDay))] : [.uniform] {
+            for strategy in order == .random ? ShuffleStrategy.allCases : [.uniform] {
                 model.folderSortOrder = order
-                model.shuffleSettings = settings
+                model.shuffleSettings = ShuffleOptions().settings(for: strategy)
                 model.selectItem(model.selectedItemID)
                 await app.settle()
                 if order == .random {
                     _ = try (app.shuffleMenu(), app.reshuffleButton())
                 }
-                try check("\(order), \(model.shufflePresetInUse?.name ?? "-")")
+                try check("\(order), \(strategy)")
                 model.selectAllItems(activating: nil)
                 await app.settle()
-                try check("\(order), \(model.shufflePresetInUse?.name ?? "-"), all selected")
+                try check("\(order), \(strategy), all selected")
                 #expect(try app.texts().contains(SelectionText.count(model.selection.count, of: model.selection.count)))
                 let place = try #require(try sliderFrame())
                 #expect(abs(place.minX - slider.minX) <= 1 && abs(place.maxX - slider.maxX) <= 1)
                 model.openLoupe()
                 await app.settle()
-                try check("\(order), \(model.shufflePresetInUse?.name ?? "-"), Loupe view")
+                try check("\(order), \(strategy), Loupe view")
                 model.closeLoupe()
                 await app.settle()
             }
@@ -394,16 +508,16 @@ extension WindowTests {
     }
 
     /// Each limit in `GridToolbarRoom` from both sides.
-    @Test func aNarrowWindowHasNoWordForSortAndThenNoNameOfThePreset() async throws {
+    @Test func aNarrowWindowHasNoWordForSortAndThenNoNameOfTheStrategy() async throws {
         let model = PreviewFixtures.makeShuffledModel()
         let app = await HostedApp(model)
         defer { app.close() }
         for (width, titles) in [
-            (900, ["Sort: Random", "Balanced Folders", "Red label"]),
-            (800, ["Sort: Random", "Balanced Folders", "Red label"]),
-            (799, ["Random", "Balanced Folders", "Red label"]),
-            (750, ["Random", "Balanced Folders", "Red label"]),
-            (749, ["Random", "", "Red label"]),
+            (900, ["Sort: Random", "Stratified", "Red label"]),
+            (730, ["Sort: Random", "Stratified", "Red label"]),
+            (729, ["Random", "Stratified", "Red label"]),
+            (680, ["Random", "Stratified", "Red label"]),
+            (679, ["Random", "", "Red label"]),
             (520, ["Random", "", "Red label"]),
             (519, ["Random", "", "Red"]),
             (HostedApp.narrowestPhotos, ["Random", "", "Red"]),
@@ -411,7 +525,7 @@ extension WindowTests {
             try await app.resizePhotos(to: width)
             try await app.select("beach.jpg")
             #expect(try app.menuTitles() == titles, "\(width) points")
-            #expect(value(of: try app.shuffleMenu()) == "Balanced Folders")
+            #expect(value(of: try app.shuffleMenu()) == "Stratified by folder")
         }
         // Without the shuffle, there is room for the word longer.
         model.folderSortOrder = .captureDate

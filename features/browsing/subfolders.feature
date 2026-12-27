@@ -36,7 +36,7 @@ Feature: Photos in subfolders
       Given I left version 0.1.3 with photos <sorted>, and my shuffle settings <included> subfolders
       When I open this version
       Then the switch is <state>
-      And my shuffle settings and presets are as before
+      And my shuffle settings are as before
 
       Examples:
         | sorted             | included       | state |
@@ -162,7 +162,7 @@ Feature: Photos in subfolders
     @ui
     Scenario: Choosing something else in the meantime
       Given a large folder that is being sorted together with its subfolders
-      When I choose another sort order or preset, turn the switch off again, or open another folder
+      When I choose another sort order or shuffle strategy, turn the switch off again, or open another folder
       Then I see only what I chose last
 
     @ui
@@ -181,9 +181,9 @@ Feature: Photos in subfolders
 
     @ui
     Scenario: The order that I chose before appears after all
-      Given I chose a preset, and its photos are about to appear
+      Given I chose a shuffle strategy, and its photos are about to appear
       When I choose another sort order, and that fails
-      Then I see the photos of the preset, and VoiceOver says so
+      Then I see the photos in random order, and VoiceOver says so
       And the message doesn't say that nothing changed
 
     @ui
@@ -201,8 +201,8 @@ Feature: Photos in subfolders
       But it does when I choose something, open a folder or refresh the library
 
     @ui
-    Scenario: Giving up a preset that needs subfolders
-      Given the switch is off, and I chose a preset that turns it on
+    Scenario: Giving up a shuffle that needs subfolders
+      Given the switch is off, and I chose a shuffle strategy that turns it on
       When I choose to sort by capture date before the photos are shuffled
       Then the switch stays off
 
@@ -226,27 +226,34 @@ Feature: Photos in subfolders
     @ui
     Scenario Outline: Choosing a shuffle
       Given the switch is off
-      When I choose the preset <preset>, or its settings in the shuffle settings
+      When I choose <shuffle> in the shuffle menu or the shuffle settings
       Then the switch is <state>
 
       Examples:
-        | preset                 | state     |
-        | Balanced Folders       | on        |
-        | Hierarchical Folders   | on        |
-        | Balanced Capture Years | still off |
-        | Uniform                | still off |
+        | shuffle                    | state     |
+        | Stratified by folder       | on        |
+        | Hierarchical               | on        |
+        | Stratified by capture year | still off |
+        | Uniform                    | still off |
+
+    @ui
+    Scenario: Choosing to balance folders while the photos are sorted
+      Given the switch is off, and the photos are sorted by filename
+      When I choose Folder under Balance by in the View menu
+      Then the photos are shuffled at once, and the switch is on
 
     @ui
     Scenario: The switch stays on after the shuffle
-      Given the preset Balanced Folders turned the switch on
-      When I sort by filename, or choose the preset Uniform
+      Given shuffling by folder turned the switch on
+      When I sort by filename, or choose the strategy Uniform
       Then I still see the photos of subfolders
 
     @ui
     Scenario: Turning the switch off while folders are balanced
-      Given the photos are shuffled with the preset Balanced Folders
+      Given the photos are balanced by folder
       When I turn the switch off
-      Then I see only the folder's own photos, and the preset is still chosen
+      Then I see only the folder's own photos, and the strategy is still chosen
+      But choosing the strategy again turns the switch on again
 
   Rule: A folder without photos of its own says where they are
 

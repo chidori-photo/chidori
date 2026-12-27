@@ -18,10 +18,11 @@
 
 It is stored apart from the shuffle settings, which lose their own choice.
 
-- **A shuffle that balances folders or follows the folder tree turns the switch on** when it is chosen, by preset or in the shuffle settings, which say so before. That follows from its configuration alone. It never turns the switch off, and other shuffles leave it alone, also Balanced Capture Years.
-- **The switch can be turned off while such a shuffle is shown.** All photos are in one group then, and the result is like a uniform shuffle. Choosing the preset again turns it on again; choosing random order doesn't.
-- **A preset that is given up before its order is there** doesn't leave the switch on. If the user turned it on, it counts for whatever is chosen next.
-- **The first start** with the version that has the switch takes over the old choice if the photos were in random order, and otherwise starts with the switch off. The answer is saved at once, so that another sort order can't change it later. Old settings and presets are read without that choice.
+- **A shuffle that balances folders or follows the folder tree turns the switch on** when it is chosen, in the menu or in the shuffle settings, which both say so before. That follows from its configuration alone. It never turns the switch off, and other shuffles leave it alone, such as balancing by capture year.
+- **Choosing what is balanced counts as choosing the shuffle:** it shuffles at once, also while the photos are sorted. If it only counted from the next shuffle on, choosing random order later would balance folders with the switch off.
+- **The switch can be turned off while such a shuffle is shown.** All photos are in one group then, and the result is like a uniform shuffle. Choosing the strategy again turns it on again; choosing random order doesn't.
+- **A shuffle that is given up before its order is there** doesn't leave the switch on. If the user turned it on, it counts for whatever is chosen next.
+- **The first start** with the version that has the switch takes over the old choice if the photos were in random order, and otherwise starts with the switch off. The answer is saved at once, so that another sort order can't change it later. Old settings are read without that choice.
 - **The place stays.** Turning the switch on or off changes which photos are shown, not where the user is. So the active photo stays at its height if it is in view, or else the topmost one. Another sort order goes to the active photo, as before.
 - **If the first order after launch is canceled or fails,** there is no view to go back to. The folder then shows only its own photos until the app quits, and what is saved stays.
 

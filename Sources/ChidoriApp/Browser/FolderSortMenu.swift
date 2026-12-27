@@ -36,11 +36,6 @@ struct FolderSortMenu: View {
 }
 
 extension AppModel {
-    /// The preset in use, if the photos are shuffled with the settings of one.
-    var shufflePresetInUse: ShufflePreset? {
-        folderSortOrder == .random ? shufflePresets.preset(matching: shuffleSettings) : nil
-    }
-
     func openShuffleSettings() async {
         if let draft = await makeShuffleSettingsDraft() {
             shuffleSettingsSheet = ShuffleSettingsSheet(draft: draft)
@@ -69,7 +64,9 @@ struct FolderSortMenuItems: View {
     var body: some View {
         // Several views without a container become several menu items.
         SortOrderItems(model: model)
-        ShuffleMenuItems(model: model)
+        Section("Shuffle") {
+            ShuffleMenuItems(model: model)
+        }
         ReshuffleButton(model: model)
     }
 }
@@ -88,9 +85,7 @@ extension View {
         return sheet(item: $model.shuffleSettingsSheet) { sheet in
             ShuffleSettingsView(
                 draft: sheet.draft,
-                presets: model.shufflePresets,
                 makeSeed: { model.makeShuffleSeed() },
-                onPresetsChange: { model.saveShufflePresets($0) },
                 onApply: { change in
                     model.shuffleSettingsSheet = nil
                     Task { await model.applyShuffleSettings(change) }

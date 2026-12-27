@@ -209,7 +209,7 @@ struct GivenUpSessionTests {
         try await browser.expectTripIsUpToDate()
     }
 
-    /// A preset is complete, and what I choose instead fails. So I see the preset.
+    /// A shuffle is complete, and what I choose instead fails. So I see that shuffle.
     @Test(arguments: [FolderSortOrder.filename, .random])
     func theMessageDoesNotSayThatNothingChangedIfAnotherOrderAppears(order: FolderSortOrder) async throws {
         let browser = try await ShuffledBrowser()
@@ -356,7 +356,7 @@ struct GivenUpSessionTests {
         try await browser.expectTripIsUpToDate()
     }
 
-    /// A preset is complete when I choose a sort order, and I open another folder before I
+    /// A shuffle is complete when I choose a sort order, and I open another folder before I
     /// see that.
     @Test func anOrderThatNothingShowsIsNotKeptWhenAnotherFolderOpens() async throws {
         let browser = try await ShuffledBrowser(order: .filename)
@@ -373,7 +373,7 @@ struct GivenUpSessionTests {
         #expect(try await !browser.hasSession(includesSubfolders: true))
     }
 
-    /// A preset is complete, but gives way to something else that comes to nothing.
+    /// A shuffle is complete, but gives way to something else that comes to nothing.
     @Test(arguments: GivenUpAfterCompletion.allCases)
     func anOrderThatNothingShowsIsNotKept(way: GivenUpAfterCompletion) async throws {
         let browser = try await ShuffledBrowser(order: .filename)

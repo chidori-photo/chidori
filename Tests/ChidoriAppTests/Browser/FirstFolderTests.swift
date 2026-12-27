@@ -71,14 +71,14 @@ private func removeOther(from browser: ShuffledBrowser) throws {
 enum FirstFolderChoice: CaseIterable {
     case reshuffle
     /// Turns the switch for subfolders on.
-    case preset
+    case shuffle
     case subfoldersOn
     case subfoldersOff
     /// Sorted, so that no ordering session is needed anymore.
     case subfoldersOffWhileSorted
 
     var orderBefore: FolderSortOrder { self == .subfoldersOffWhileSorted ? .filename : .random }
-    var showsSubfoldersBefore: Bool { self != .preset && self != .subfoldersOn }
+    var showsSubfoldersBefore: Bool { self != .shuffle && self != .subfoldersOn }
     var showsSubfoldersAfter: Bool { self != .subfoldersOff && self != .subfoldersOffWhileSorted }
 
     @MainActor
@@ -86,7 +86,7 @@ enum FirstFolderChoice: CaseIterable {
         switch self {
         case .reshuffle:
             await model.reshuffleCurrentFolder()
-        case .preset:
+        case .shuffle:
             await model.applyShuffleSettings(
                 ShuffleSettingsChange(settings: ShuffledBrowser.balanced, seed: .kept))
         case .subfoldersOn, .subfoldersOff, .subfoldersOffWhileSorted:
@@ -465,7 +465,7 @@ struct FirstFolderTests {
 
         #expect(model.folderSortOrder == choice.orderBefore)
         #expect(model.showsSubfolders == choice.showsSubfoldersAfter)
-        #expect(model.shuffleSettings == (choice == .preset ? ShuffledBrowser.balanced : .uniform))
+        #expect(model.shuffleSettings == (choice == .shuffle ? ShuffledBrowser.balanced : .uniform))
         #expect(browser.savedSeed == ShuffleSeed(rawValue: choice == .reshuffle ? 1_000 : 500))
         #expect(browser.shown == (choice.orderBefore == .random
             ? try await browser.freshOrder(of: browser.trip, model.shuffleSettings)

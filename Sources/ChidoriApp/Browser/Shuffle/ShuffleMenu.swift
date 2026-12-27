@@ -2,40 +2,39 @@ import SwiftUI
 import ChidoriDomain
 
 /// Chooses how the photos are shuffled, beside the sort menu in the grid's toolbar. Its
-/// title is the preset in use.
+/// title is the strategy in use.
 struct ShuffleMenu: View {
     let model: AppModel
-    /// The most that the menu may take with the name of the preset, or nil if there is only
-    /// room for the symbol.
-    let nameWidth: CGFloat?
+    /// Whether there is room for more than the symbol.
+    var showsName = true
 
     /// VoiceOver takes a menu's name from the picture in its title.
     private static let icon =
         NSImage(systemSymbolName: "shuffle", accessibilityDescription: "Shuffle") ?? NSImage()
 
     var body: some View {
-        let name = model.shufflePresetInUse?.name ?? ShuffleText.custom
-        AtMost(width: nameWidth ?? .infinity) {
-            Menu {
-                ShuffleMenuItems(model: model)
-            } label: {
-                if nameWidth == nil {
+        let settings = model.shuffleSettings
+        let inUse = ShuffleText.inUse(settings)
+        Menu {
+            ShuffleMenuItems(model: model)
+                // The tooltip of a menu, set below, takes those of all its items away. An
+                // empty one in between gives them back.
+                .help("")
+        } label: {
+            if showsName {
+                Label {
+                    Text(ShuffleText.name(ShuffleStrategy(settings.configuration)))
+                } icon: {
                     Image(nsImage: Self.icon)
-                } else {
-                    Label {
-                        Text(name)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    } icon: {
-                        Image(nsImage: Self.icon)
-                    }
                 }
+            } else {
+                Image(nsImage: Self.icon)
             }
         }
         .disabled(model.isUpdatingSort)
-        .help("Shuffle: \(name)")
+        .help("Shuffle: \(inUse)")
         .accessibilityLabel("Shuffle")
-        .accessibilityValue(name)
+        .accessibilityValue(inUse)
         .accessibilityHint("Chooses how photos are shuffled.")
     }
 }
@@ -58,28 +57,56 @@ struct ReshuffleButton: View {
     }
 }
 
-/// The items of the shuffle menu: all presets and the settings.
+/// The items of the shuffle menu: the strategies, what they balance, and the settings.
+///
+/// A menu item has no hint for VoiceOver. It reads the tooltip instead.
 struct ShuffleMenuItems: View {
     let model: AppModel
 
     var body: some View {
+        // Not what is shown: a choice in this menu starts from the one before, even if its order
+        // isn't there yet.
+        let requested = model.requestedShuffle
         Group {
-            Section("Shuffle Presets") {
-                ForEach(model.shufflePresets.all) { preset in
-                    CheckedItem(preset.name, isChecked: preset.id == model.shufflePresetInUse?.id) {
-                        await model.applyShuffleSettings(
-                            ShuffleSettingsChange(settings: preset.settings, seed: .kept))
-                    }
-                    .accessibilityHint("Shows this folder in random order with this preset.")
+            ForEach(ShuffleStrategy.allCases, id: \.self) { strategy in
+                CheckedItem(ShuffleText.name(strategy), isChecked: strategy == model.shuffleStrategyInUse) {
+                    await model.chooseShuffleStrategy(strategy)
                 }
+                .help(ShuffleText.explanation(
+                    strategy,
+                    turnsOnSubfolders: model.turnsOnSubfolders(requested.options.settings(for: strategy))))
+            }
+            Divider()
+            balanceBy(for: requested.strategy)
+            // Uniform has no groups, so there it would only be a riddle below a gray item.
+            // Hierarchical has none to choose either, but turns the switch on if it is chosen again.
+            if model.balancingFoldersTurnsOnSubfolders, requested.strategy != .uniform {
+                // Becomes a gray item. A tooltip alone would come too late for a quick click.
+                Text(ShuffleText.balancingTurnsOnSubfolders)
             }
             Divider()
             Button("Shuffle Settings…") {
                 Task { await model.openShuffleSettings() }
             }
-            .accessibilityHint("Chooses how photos are shuffled.")
         }
         .disabled(model.isUpdatingSort)
+    }
+
+    @ViewBuilder
+    private func balanceBy(for strategy: ShuffleStrategy) -> some View {
+        if let reason = ShuffleText.whyNothingToBalance(strategy) {
+            // Not a disabled `Menu`: only the items inside it would be gray.
+            Button("Balance by") {}
+                .off(because: reason)
+        } else {
+            Menu("Balance by") {
+                ForEach(ShuffleGrouping.allCases, id: \.self) { grouping in
+                    CheckedItem(ShuffleText.name(grouping), isChecked: grouping == model.shuffleOptions.grouping) {
+                        await model.balanceShuffle(by: grouping)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -102,31 +129,13 @@ struct CheckedItem: View {
     }
 }
 
-/// Lets a view be as wide as it likes up to a limit. `frame(maxWidth:)` would take the
-/// whole width even if the view needs less.
-struct AtMost: Layout {
-    let width: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let view = subviews.first else { return .zero }
-        let ideal = view.sizeThatFits(.unspecified)
-        return CGSize(width: min(ideal.width, width), height: ideal.height)
-    }
-
-    func placeSubviews(
-        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-    ) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-    }
-}
-
 #if DEBUG
 #Preview("Shuffle menu and Reshuffle") {
     let model = PreviewFixtures.makeShuffledModel()
     return VStack(alignment: .leading) {
-        ForEach([nil, 90, 200] as [CGFloat?], id: \.self) { width in
+        ForEach([false, true], id: \.self) { showsName in
             HStack {
-                ShuffleMenu(model: model, nameWidth: width)
+                ShuffleMenu(model: model, showsName: showsName)
                 ReshuffleButton(model: model)
                     .labelStyle(.iconOnly)
             }

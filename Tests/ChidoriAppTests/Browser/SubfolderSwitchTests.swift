@@ -406,9 +406,9 @@ func sortedPhotosOfSubfoldersAppearWhileTheyAreIndexed(isPaused: Bool) async thr
     #expect(browser.shown.count == 13, "opening it also looked for new photos")
 }
 
-/// The preset turned the switch on, so it goes with the preset.
+/// The shuffle turned the switch on, so it goes with the shuffle.
 @MainActor
-@Test func aPresetThatIsGivenUpDoesNotLeaveTheSwitchOn() async throws {
+@Test func aShuffleThatIsGivenUpDoesNotLeaveTheSwitchOn() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
     let model = browser.model
@@ -530,20 +530,25 @@ func theFirstFolderAloneThatCannotBeSortedSaysNothingAboutSubfolders(order: Fold
 
 @MainActor
 @Test(arguments: [
-    (BuiltInShufflePreset.balancedFolders, true), (.hierarchicalFolders, true),
-    (.balancedCaptureYears, false), (.uniform, false),
+    (ShuffleStrategy.stratified, ShuffleGrouping.folder, true), (.weighted, .topLevelFolder, true),
+    (.hierarchical, .captureYear, true), (.distributed, .captureYear, false), (.uniform, .folder, false),
 ])
-func onlyAPresetThatBalancesFoldersTurnsTheSwitchOn(preset: BuiltInShufflePreset, isOn: Bool) async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
+func onlyAShuffleThatBalancesFoldersTurnsTheSwitchOn(
+    strategy: ShuffleStrategy, grouping: ShuffleGrouping, isOn: Bool
+) async throws {
+    let browser = try await ShuffledBrowser(
+        order: .filename, settings: ShuffleSettings(configuration: .stratified(by: grouping)))
     defer { browser.remove() }
     let model = browser.model
-    await apply(preset.settings, model)
+    #expect(model.balancingFoldersTurnsOnSubfolders)
+    await model.chooseShuffleStrategy(strategy)
     #expect(model.showsSubfolders == isOn)
     #expect(browser.shown.count == (isOn ? 17 : 12))
-    #expect(model.shufflePresetInUse?.id == .builtIn(preset))
+    #expect(model.balancingFoldersTurnsOnSubfolders == !isOn, "the menu says it before")
+    #expect(model.shuffleStrategyInUse == strategy)
     #expect(browser.sortStore.showsSubfolders { !isOn } == isOn, "it is remembered")
 
-    // The other presets leave it alone, and so do the other sort orders.
+    // Uniform leaves it alone, and so do the other sort orders.
     try await turn(true, browser)
     await apply(.uniform, model)
     #expect(model.showsSubfolders)
@@ -557,16 +562,40 @@ func onlyAPresetThatBalancesFoldersTurnsTheSwitchOn(preset: BuiltInShufflePreset
     let browser = try await ShuffledBrowser(settings: balanced)
     defer { browser.remove() }
     let model = browser.model
-    await apply(balanced, model)
-    #expect(model.showsSubfolders, "choosing the preset again turns it on")
+    await model.chooseShuffleStrategy(.stratified)
+    #expect(model.showsSubfolders, "choosing the strategy again turns it on")
     try await turn(false, browser)
     #expect(browser.shown.count == 12)
-    #expect(model.shufflePresetInUse?.id == .builtIn(.balancedFolders))
-    // Random order alone doesn't choose the preset again.
+    #expect(model.shuffleStrategyInUse == .stratified)
+    // Random order alone doesn't choose the strategy again.
     await model.setFolderSortOrder(.filename)
     await model.setFolderSortOrder(.random)
     #expect(!model.showsSubfolders)
     #expect(model.shuffleSettings == balanced)
+}
+
+/// A shuffle that isn't there yet is given up for the next choice, and what it turned on too.
+@MainActor
+@Test func theMenuSaysThatTheSwitchTurnsOnUntilItIsOn() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let stratifying = try await browser.startHeld { await apply(balanced, $0) }
+    #expect(model.balancingFoldersTurnsOnSubfolders)
+    #expect(await model.makeShuffleSettingsDraft()?.turnsOnSubfolders == true)
+    let balancing = Task { await model.balanceShuffle(by: .topLevelFolder) }
+    await stratifying.value
+    browser.catalog.release()
+    await balancing.value
+    #expect(model.showsSubfolders)
+    #expect(!model.balancingFoldersTurnsOnSubfolders)
+
+    // If I turn it on myself, no later choice gives that up.
+    try await turn(false, browser)
+    let turning = try await browser.startHeld { await $0.setShowsSubfolders(true) }
+    #expect(!model.balancingFoldersTurnsOnSubfolders)
+    browser.catalog.release()
+    await turning.value
 }
 
 @Test func theNeedForSubfoldersFollowsFromTheConfiguration() throws {
