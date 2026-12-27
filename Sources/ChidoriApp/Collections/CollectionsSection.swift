@@ -62,6 +62,7 @@ struct CollectionsSection: View {
                     onCommandDelete: { model.collections.highlightedEntry.map(model.askToDelete) },
                     onKeyboard: { model.collections.hasKeyboard = $0 },
                     dragging: dragging,
+                    openID: model.collections.requested.map(CollectionRowID.collection),
                     revealed: model.collections.revealed,
                     memory: model.collections.memory
                 )

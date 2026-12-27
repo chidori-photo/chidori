@@ -128,6 +128,23 @@ private extension HostedApp {
         return frame(ofRow: row, in: list)
     }
 
+    /// Scrolls to this distance from the first row, or as far as the list goes.
+    func scroll(_ list: NSOutlineView, to y: CGFloat) async throws {
+        let area = try #require(list.enclosingScrollView)
+        let clip = area.contentView
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: NSPoint(x: 0, y: y), size: clip.bounds.size)).origin)
+        area.reflectScrolledClipView(clip)
+        await settle()
+    }
+
+    /// Where the rows are that are whole in view, below the toolbar.
+    func framesInView(of list: NSOutlineView) throws -> [Int: NSRect] {
+        var area = try frame(list)
+        area.size.height = min(area.maxY, sidebarHeight) - area.minY
+        let frames = (0..<list.numberOfRows).map { ($0, frame(ofRow: $0, in: list)) }
+        return Dictionary(uniqueKeysWithValues: frames.filter { area.contains($0.1) })
+    }
+
     /// Presses the button of the heading, as a click on it does.
     func pressHeading(_ name: String) async throws {
         let button = try #require(try element("AXButton", name), "\(name)")
@@ -276,6 +293,127 @@ extension WindowTests {
         #expect(app.frame(ofRow: 1, in: tree) == row)
     }
 
+    /// The line covers some of them, or shows more. AppKit would move all of them with it.
+    @Test(arguments: [0, 1_200, 10_000])
+    func theCollectionsStayOnTheScreenWhenAFolderOpens(start: CGFloat) async throws {
+        let app = try await openApp(folders: 5, collections: 170, size: NSSize(width: 960, height: 800))
+        defer { app.close() }
+        let (tree, list) = (try app.folderTree(), try app.collections())
+        try await app.scroll(list, to: start)
+        let before = try app.framesInView(of: list)
+        try #require(before.count > 20)
+        if start == 10_000 { #expect(before[169]?.minY == 10, "nothing scrolls further") }
+        tree.expandItem(tree.item(atRow: 1))
+        await app.settle()
+        let after = try app.framesInView(of: list)
+        #expect(after.count == before.count - 2, "the line covers two of them")
+        for (row, frame) in after { #expect(before[row] == frame, "\(row)") }
+        #expect(after.keys.max() == before.keys.max())
+        tree.collapseItem(tree.item(atRow: 1))
+        await app.settle()
+        #expect(try app.framesInView(of: list) == before)
+    }
+
+    /// Nothing is above the first row that could come into view instead.
+    @Test func atTheStartTheCollectionsMoveNoFurtherThanNeeded() async throws {
+        let app = try await openApp(folders: 7, collections: 170)
+        defer { app.close() }
+        let (tree, list) = (try app.folderTree(), try app.collections())
+        tree.expandItem(tree.item(atRow: 1))
+        await app.settle()
+        try await app.scroll(list, to: 14)
+        let before = app.frame(ofRow: 5, in: list)
+        tree.collapseItem(tree.item(atRow: 1))
+        await app.settle()
+        #expect(app.frame(ofRow: 5, in: list) == before.offsetBy(dx: 0, dy: 48 - 14))
+        #expect(try app.frame(ofRow: 0, in: list).maxY == app.line() - 27)
+    }
+
+    /// They move with what stays in view, but no further. The open one can be another one than the
+    /// highlighted one. One that is cut off stays in view just as far.
+    @Test(arguments: [
+        (highlighted: 1, open: Int?.none, start: 0, first: 1), (40, 1, 0, 1), (1, 40, 0, 1), (0, 2, 0, 0), (0, nil, 14, 0),
+    ])
+    func theHighlightedAndTheOpenCollectionStayInView(
+        highlighted: Int, open: Int?, start: CGFloat, first: Int
+    ) async throws {
+        let app = try await openApp(folders: 5, collections: 170, size: NSSize(width: 960, height: 800))
+        defer { app.close() }
+        let (tree, list) = (try app.folderTree(), try app.collections())
+        let rows = app.model.collections.nodes.map(\.id)
+        app.model.collections.highlighted = rows[highlighted]
+        if let open, case .collection(let id) = rows[open] { app.model.collections.requested = id }
+        await app.settle()
+        try await app.scroll(list, to: start)
+        tree.expandItem(tree.item(atRow: 1))
+        await app.settle()
+        #expect(try app.frame(ofRow: first, in: list).maxY == app.line() - 27 + start)
+    }
+
+    /// The same for the folders, whose lower edge moves.
+    @Test(arguments: [[Int](), [12], [0, 12]])
+    func theFoldersStayWhenACollectionFolderOpens(selected: [Int]) async throws {
+        let app = try await openApp(folders: 13, collections: 4)
+        defer { app.close() }
+        let folder = try app.model.addCollectionFolder("A")
+        for number in 1...3 { try app.model.addCollection("In A \(number)", in: folder) }
+        await app.model.readCollections()
+        app.model.selectedFolderIDs = selected.map { app.model.folderList.rows.filter { $0.depth < 2 }[$0].folder.id }
+        await app.settle()
+        let (tree, list) = (try app.folderTree(), try app.collections())
+        try #require(tree.selectedRowIndexes == IndexSet(selected))
+        try await app.scroll(tree, to: -78)
+        let before = app.frame(ofRow: 3, in: tree)
+        let line = try app.line()
+        list.expandItem(list.item(atRow: 0))
+        await app.settle()
+        try #require(try app.line() > line)
+        if selected == [12] {
+            #expect(try app.frame(ofRow: 12, in: tree).minY == app.line())
+        } else {
+            // There is no room for the last one with the first one.
+            #expect(app.frame(ofRow: 3, in: tree) == before)
+        }
+    }
+
+    /// The whole list is lower or higher on the screen then.
+    @Test func theCollectionsMoveWithTheWindow() async throws {
+        let size = NSSize(width: 960, height: 700)
+        let app = try await openApp(folders: 5, collections: 170, size: size)
+        defer { app.close() }
+        let list = try app.collections()
+        func distance() throws -> CGFloat { try app.line() - app.frame(ofRow: 30, in: list).maxY }
+        for isChosen in [false, true] {
+            if isChosen { try await app.dragLine(by: -100) }
+            try await app.scroll(list, to: 600)
+            let before = try distance()
+            for height in [900.0, 600, 700] {
+                await app.resize(to: NSSize(width: 960, height: height))
+                #expect(try distance() == before, "\(isChosen), \(height)")
+            }
+        }
+        // It knows its new place, also if it kept its height.
+        await app.resize(to: NSSize(width: 960, height: 900))
+        let before = app.frame(ofRow: 30, in: list)
+        try await app.dragLine(by: 30)
+        #expect(app.frame(ofRow: 30, in: list) == before)
+    }
+
+    /// What the line covered comes back with it.
+    @Test func draggingTheLineLeavesTheRowsWhereTheyAre() async throws {
+        let app = try await openApp(folders: 30, collections: 170, size: NSSize(width: 960, height: 800))
+        defer { app.close() }
+        let (tree, list) = (try app.folderTree(), try app.collections())
+        let before = (app.frame(ofRow: 9, in: tree), app.frame(ofRow: 9, in: list))
+        try await app.dragLine(by: -20, -130, -50) {
+            #expect(app.frame(ofRow: 9, in: tree) == before.0)
+            #expect(app.frame(ofRow: 9, in: list) == before.1)
+        }
+        try await app.dragLine(by: 50)
+        #expect(app.frame(ofRow: 9, in: list) == before.1)
+        #expect(try app.frame(ofRow: 0, in: list).maxY == app.line() - 27)
+    }
+
     @Test func theCollectionsStayWhileThePointerIsOverThem() async throws {
         let app = try await openApp(folders: 5, collections: 170)
         defer { app.close() }
@@ -407,6 +545,19 @@ extension WindowTests {
         app.model.folderList = try folderList(rows: 9)
         await app.settle()
         #expect(try app.line() == line - 4 * 24)
+    }
+
+    /// macOS puts the scroll bar where the list is between its start and its end, and lets a trackpad's
+    /// scrolling end there. Both would leave out the heading.
+    @Test func theHeadingBelongsToWhatScrolls() async throws {
+        let app = try await openApp(folders: 5_000, collections: 3)
+        defer { app.close() }
+        let tree = try app.folderTree()
+        let bar = try #require(tree.enclosingScrollView?.verticalScroller)
+        #expect(bar.doubleValue == 0)
+        try await app.scroll(tree, to: -52)
+        try #require(try app.frame(ofRow: 0, in: tree).maxY == app.sidebarHeight)
+        #expect(bar.doubleValue > 0, "the heading is above the first row in view")
     }
 
     /// The list then has more or fewer rows itself, and nothing else tells the sidebar.
@@ -600,6 +751,24 @@ func aSavedPlaceThatMakesNoSenseIsNone(saved: any Sendable) throws {
     let key = try #require(defaults.persistentDomain(forName: name)?.keys.first)
     defaults.set(saved, forKey: key)
     #expect(SidebarDivision(defaults: defaults).chosen == nil)
+}
+
+/// While a window opens, a list can be lower than the selected row in it.
+@MainActor
+@Test func aListLowerThanItsRowsIsSafe() {
+    let controller = OutlineTreeController<Int>()
+    let window = PretendWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 260, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView?.addSubview(controller.scrollView)
+    controller.setNodes((0..<50).map { OutlineNodeSnapshot(id: $0, title: "Folder \($0)", detail: nil, children: []) })
+    controller.setSelection([3])
+    for height in [400.0, 10, 1, 400] {
+        controller.scrollView.frame = NSRect(x: 0, y: 0, width: 260, height: height)
+        controller.scrollView.layoutSubtreeIfNeeded()
+    }
+    #expect(controller.selectedIDs == [3])
 }
 
 /// The layout asks for these numbers while a window opens, when it can have any height.

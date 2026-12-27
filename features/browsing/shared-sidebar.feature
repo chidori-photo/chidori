@@ -30,6 +30,14 @@ Feature: Folders and collections share the sidebar
       And if it is a row of the collections, the lists only share the height anew once the pointer has left them
 
     @ui
+    Scenario: The rows stay on the screen
+      When the line between the lists moves, by itself or because I drag it
+      Then the rows of both lists stay where they are on the screen
+      And the line only covers some of them, or shows more
+      And what is open or highlighted stays in view if it was
+      And at the start and the end of a list, the rows move no further than they have to
+
+    @ui
     Scenario Outline: The line stays while I need it there
       Given the pointer is over the collections or the line above them
       When <I am busy> and indexing finds folders
