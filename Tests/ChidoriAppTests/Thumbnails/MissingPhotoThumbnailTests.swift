@@ -35,7 +35,8 @@ func aMissingPhotoIsPalerAndSaysSo(place: CellPlace, appearance: NSAppearance.Na
         #expect(pale.saturation > 0.1, "\(kind): its colors can still be told")
         #expect(pale.contrast(to: background) < strong.contrast(to: background) / 1.5, "\(kind): paler")
         #expect(shown.caption.hasSuffix("Missing"))
-        #expect(shown.cell.view.accessibilityLabel() == "beach.jpg, Missing")
+        let name = kind == .video ? "beach.jpg, Video, Missing" : "beach.jpg, Missing"
+        #expect(shown.cell.view.accessibilityLabel() == name)
         #expect(shown.cell.missingBadge != nil)
 
         // The same cell for the next photos.
