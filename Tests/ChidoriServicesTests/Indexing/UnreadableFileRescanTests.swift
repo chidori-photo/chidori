@@ -45,8 +45,9 @@ struct UnreadableFileRescanTests {
         #expect(decoder.photoCallPaths == [photoPath])
     }
 
-    @Test func corruptFileIsReadOncePerScheduledRescanAndNeverOnOpen() async throws {
-        try addUnsupportedItem("photo.jpg", fingerprint: fingerprint("a"))
+    @Test(arguments: ["photo.jpg", "scan.tif"])
+    func corruptFileIsReadOncePerScheduledRescanAndNeverOnOpen(name: String) async throws {
+        try addUnsupportedItem(name, fingerprint: fingerprint("a"))
         decoder.setPhotoError(.unreadable)
         let before = try items()
 
@@ -80,6 +81,55 @@ struct UnreadableFileRescanTests {
         #expect(item.kind == (canBeRead ? .photo : .unsupported))
         #expect(item.contentFingerprint == (try fingerprint("a")))
         #expect(decoder.photoCallPaths == [rescanAbsolute("Library/2024/PHOTO.jpg")])
+    }
+
+    /// Its ending didn't count as a photo when it was indexed. Nothing in the catalog says so:
+    /// it looks like any photo that couldn't be read.
+    @Test(arguments: [true, false])
+    func fileWhoseEndingCountsAsAPhotoByNowBecomesOneOnce(byReindexing: Bool) async throws {
+        // With different times, or they would be twins, which each check reads again.
+        let files: [(name: String, kind: MediaKind, modifiedAt: Int64, hash: Character)] = [
+            ("photo.jpg", .photo, 10_000, "a"), ("raw.dng", .unsupported, 20_000, "b"),
+            ("scan.TIF", .unsupported, 30_000, "c"),
+        ]
+        try catalog.database.upsertMediaItems(files.map {
+            try draft(
+                "Library/2024/" + $0.name, in: catalog.folder.id, kind: $0.kind,
+                fingerprint: fingerprint($0.hash), modifiedAt: $0.modifiedAt
+            )
+        })
+        _ = try catalog.database.setMediaItemColorLabels(items(), label: .green)
+        fileSystem.set(rescanAbsolute("Library"), [directory("2024"), directory("Other")])
+        fileSystem.set(rescanAbsolute("Library/Other"), [regularEntry("known.jpg")])
+        fileSystem.set(rescanAbsolute("Library/2024"), files.map { regularEntry($0.name, modified: $0.modifiedAt) })
+        let before = try items()
+
+        if byReindexing {
+            let scope = IndexScope.everything
+            _ = try catalog.database.applyIndexScopePlan(
+                scope.plan(rootID: catalog.root.id, folders: catalog.database.folders()), scope: scope
+            )
+            _ = try await indexer().runNextJob()
+        } else {
+            _ = try await rescan(.scheduled)
+            #expect(decoder.photoCallPaths == [rescanAbsolute("Library/2024/scan.TIF")])
+        }
+
+        let after = try items()
+        #expect(after.map(\.displayName) == files.map(\.name))
+        #expect(after.map(\.kind) == [.photo, .unsupported, .photo])
+        #expect(after.last?.metadata == .photo(
+            try PhotoMetadata(captureDate: 100, width: 200, height: 100, orientation: .up)
+        ))
+        #expect(after.map(\.id) == before.map(\.id))
+        #expect(after.map(\.dateAdded) == before.map(\.dateAdded))
+        #expect(after.map(\.colorLabel) == [.green, .green, .green])
+        #expect(after.map(\.contentFingerprint) == before.map(\.contentFingerprint))
+
+        let reads = decoder.photoCallPaths.count
+        #expect(try await !rescan(.scheduled).itemsChanged)
+        #expect(decoder.photoCallPaths.count == reads)
+        #expect(try items() == after)
     }
 
     @Test func fileOfAnUnknownTypeIsNotReadAgain() async throws {
@@ -128,14 +178,17 @@ struct UnreadableFileRescanTests {
     // MARK: - Helpers
 
     private func rescan(_ policy: RescanPolicy, hasher: RescanHasher? = nil) async throws -> RescanReport {
-        let hasher = try hasher ?? RescanHasher(outcomes: [photoPath: .success(fingerprint("a"))])
-        return try await makeRescanIndexer(
+        try await indexer(hasher: hasher).rescanFolder(catalog.folder.id, policy: policy)
+    }
+
+    private func indexer(hasher: RescanHasher? = nil) throws -> CatalogIndexer {
+        try makeRescanIndexer(
             catalog: catalog,
             fileSystem: fileSystem,
             decoder: decoder,
-            hasher: hasher,
+            hasher: hasher ?? RescanHasher(outcomes: [photoPath: .success(fingerprint("a"))]),
             connection: connection
-        ).rescanFolder(catalog.folder.id, policy: policy)
+        )
     }
 
     private func items() throws -> [MediaItem] {
@@ -154,7 +207,8 @@ struct UnreadableFileRescanTests {
         _ path: String,
         in folderID: Int64,
         kind: MediaKind,
-        fingerprint: ContentFingerprint?
+        fingerprint: ContentFingerprint?,
+        modifiedAt: Int64 = 1_000
     ) throws -> MediaItemDraft {
         try MediaItemDraft(
             volumeID: catalog.root.volumeID,
@@ -163,7 +217,7 @@ struct UnreadableFileRescanTests {
             path: try RelativePath(path),
             metadata: kind == .photo ? .photo(PhotoMetadata(width: 100, height: 50)) : .unsupported,
             fileSize: 100,
-            modifiedAt: 1_000,
+            modifiedAt: modifiedAt,
             dateAdded: 4_000,
             contentFingerprint: fingerprint
         )

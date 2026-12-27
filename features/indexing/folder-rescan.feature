@@ -107,6 +107,21 @@ Feature: Folder rescan for external changes
     Then it is read once and still shown as an unsupported file
 
   @services
+  Scenario Outline: Files of a format that chidori learned to show become photos
+    Given a TIFF with a color label that an earlier version took for an unsupported file
+    When <what happens>
+    Then it is a photo with its details
+    And it has its color label and the date it was added
+    And nothing else in the folder has changed
+    When another scheduled rescan runs
+    Then the TIFF isn't read again
+
+    Examples:
+      | what happens                |
+      | a scheduled rescan runs     |
+      | I reindex its folder        |
+
+  @services
   Scenario Outline: Videos keep what they have while the tool for videos is missing
     Given a video with <what it has>
     And the tool for videos is missing

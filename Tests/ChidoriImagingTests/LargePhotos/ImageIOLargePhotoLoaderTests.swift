@@ -133,7 +133,7 @@ struct LargePhotoDecodingTests {
         8: [.green, .white, .red, .blue],
     ]
 
-    @Test(arguments: 1...8, [UTType.jpeg, .heic, .png])
+    @Test(arguments: 1...8, [UTType.jpeg, .heic, .png, .tiff])
     func photosAreUpright(orientation: Int, type: UTType) throws {
         let file = try encode(
             makeQuarters(), as: type, [kCGImagePropertyOrientation: orientation]
@@ -176,7 +176,7 @@ struct LargePhotoDecodingTests {
         }
     }
 
-    @Test(arguments: [UTType.jpeg, .heic, .png])
+    @Test(arguments: [UTType.jpeg, .heic, .png, .tiff])
     func colorsBeyondSRGBStay(type: UTType) throws {
         let photo = try loader.decode(encode(makeQuarters(), as: type), at: .full)
         #expect(photo.quarters[0].isClose(to: .red), "\(photo.quarters)")
@@ -277,7 +277,7 @@ struct LargePhotoDecodingTests {
 
     // MARK: - Damaged and dangerous files
 
-    @Test(arguments: [UTType.jpeg, .heic, .png, .gif], [0.3, 0.9, 0.99])
+    @Test(arguments: [UTType.jpeg, .heic, .png, .gif, .tiff], [0.3, 0.9, 0.99])
     func photoThatWasCutOffIsDamaged(type: UTType, part: Double) throws {
         let file = try encode(
             makeQuarters(width: 1_000, height: 1_000), as: type, [kCGImageDestinationEmbedThumbnail: true]
@@ -325,7 +325,7 @@ struct LargePhotoDecodingTests {
         }
     }
 
-    @Test(arguments: [UTType.jpeg, .heic, .png])
+    @Test(arguments: [UTType.jpeg, .heic, .png, .tiff])
     func blackPhotoIsntDamaged(type: UTType) throws {
         // New memory is black.
         let image = try #require(makeContext(width: 400, height: 200).makeImage())
