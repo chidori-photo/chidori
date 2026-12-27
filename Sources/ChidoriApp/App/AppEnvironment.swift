@@ -256,6 +256,7 @@ struct AppEnvironment: Sendable {
         let thumbnailCache = OpenedThumbnailCache.open(in: cacheDirectory)
         let thumbnailService = ThumbnailService(
             generator: thumbnailGenerator,
+            fileSystem: fileSystem,
             fileStore: thumbnailCache.fileStore,
             cacheIndex: thumbnailCache.index,
             clock: clock,

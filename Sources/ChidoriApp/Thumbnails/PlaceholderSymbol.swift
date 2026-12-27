@@ -2,7 +2,7 @@ import AppKit
 import ChidoriDomain
 
 /// The symbols that stand in for a thumbnail, and the one below a video in the
-/// filmstrip, below a rejected photo or on a badge. Each is drawn once, and all cells share the picture.
+/// filmstrip, below a rejected photo or on the badges. Each is drawn once, and all cells share the picture.
 ///
 /// A symbol from the system is a drawing, not a picture, so AppKit draws it anew
 /// for every image view and size. That took about half of the main thread's time
@@ -22,6 +22,8 @@ enum PlaceholderSymbol {
     case rejectedInText
     /// The one on the badge of a photo with keywords.
     case keywordsOnBadge
+    /// The one on the badge of a missing photo that still has its thumbnail.
+    case missingOnBadge
 
     /// What stands in for the thumbnail of this item.
     static func standIn(for item: MediaItem, hasFailed: Bool) -> PlaceholderSymbol {
@@ -44,6 +46,7 @@ enum PlaceholderSymbol {
         case .unsupported: "doc"
         case .rejectedInText: RatingText.rejectedSymbol
         case .keywordsOnBadge: "tag.fill"
+        case .missingOnBadge: "exclamationmark.triangle.fill"
         }
     }
 
@@ -51,7 +54,7 @@ enum PlaceholderSymbol {
     /// show the same picture without scaling it.
     private var pointSize: CGFloat {
         switch self {
-        case .videoInText, .rejectedInText, .keywordsOnBadge: 9
+        case .videoInText, .rejectedInText, .keywordsOnBadge, .missingOnBadge: 9
         // The mark at its corner makes it wider than the others.
         case .failed: 17
         case .photo, .video, .missing, .unsupported: 20

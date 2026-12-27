@@ -1,8 +1,8 @@
 Feature: Thumbnail app integration
   The app builds thumbnail requests from catalog items and the mounted root
   volume, wires the thumbnail service with a local cache, and requests
-  thumbnails for visible cells while unsupported and missing items get a
-  symbol of their own.
+  thumbnails for visible cells while unsupported files, and missing items
+  that aren't in the cache, get a symbol of their own.
 
   @services
   Scenario: A catalog item becomes a thumbnail request with its mounted path
@@ -25,7 +25,7 @@ Feature: Thumbnail app integration
     When the model requests thumbnails for those items
     Then the photo becomes a loaded thumbnail
     And the unsupported item becomes unavailable without calling the generator
-    And a missing item also becomes unavailable without calling the generator
+    And a missing item that isn't in the cache also becomes unavailable without calling the generator
 
   @ui
   Scenario: Thumbnails I scroll away from stop loading

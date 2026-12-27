@@ -24,6 +24,10 @@ private struct Folders {
     ) throws -> AppEnvironment {
         try makeTestEnvironment(
             databaseURL: catalog,
+            // The files of `request`. A thumbnail is kept only if its file is still the same.
+            fileSystem: FakeFileSystem(["/Volumes/Test/Library": (1...50).map {
+                FileEntry(name: "\($0).jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000)
+            }]),
             thumbnailGenerator: generator,
             thumbnailCacheDirectoryURL: cache,
             thumbnailBudget: budget

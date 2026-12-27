@@ -142,6 +142,9 @@ public struct ThumbnailCacheEntry: Hashable, Sendable {
     public let editVersion: Int64
     public let fileSize: Int64
     public let lastAccess: Int64
+    /// Whether the photo's file was still the one that the catalog knows after the thumbnail was
+    /// made. If nobody looked, the thumbnail may show another photo that took the file's name.
+    public let isChecked: Bool
 
     public init(
         key: ThumbnailKey,
@@ -149,7 +152,8 @@ public struct ThumbnailCacheEntry: Hashable, Sendable {
         spec: ThumbnailSpec,
         editVersion: Int64,
         fileSize: Int64,
-        lastAccess: Int64
+        lastAccess: Int64,
+        isChecked: Bool = false
     ) throws {
         guard itemID > 0, editVersion >= 0, fileSize > 0, lastAccess >= 0 else {
             throw CatalogError.invalidThumbnailCacheEntry
@@ -160,6 +164,7 @@ public struct ThumbnailCacheEntry: Hashable, Sendable {
         self.editVersion = editVersion
         self.fileSize = fileSize
         self.lastAccess = lastAccess
+        self.isChecked = isChecked
     }
 }
 

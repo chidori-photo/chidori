@@ -24,7 +24,8 @@ private func cacheEntry(
     spec: ThumbnailSpec = .current,
     editVersion: Int64 = 0,
     fileSize: Int64 = 123,
-    lastAccess: Int64 = 10
+    lastAccess: Int64 = 10,
+    isChecked: Bool = false
 ) throws -> ThumbnailCacheEntry {
     try ThumbnailCacheEntry(
         key: key,
@@ -32,7 +33,8 @@ private func cacheEntry(
         spec: spec,
         editVersion: editVersion,
         fileSize: fileSize,
-        lastAccess: lastAccess
+        lastAccess: lastAccess,
+        isChecked: isChecked
     )
 }
 
@@ -66,7 +68,8 @@ private final class FakeThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked Sen
                 spec: old.spec,
                 editVersion: old.editVersion,
                 fileSize: old.fileSize,
-                lastAccess: timestamp
+                lastAccess: timestamp,
+                isChecked: old.isChecked
             )
         }
     }
@@ -140,7 +143,8 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
         spec: spec,
         editVersion: 4,
         fileSize: 200,
-        lastAccess: 100
+        lastAccess: 100,
+        isChecked: true
     )
     let entryB = try cacheEntry(key: keyB, itemID: 22, fileSize: 300, lastAccess: 50)
 
@@ -168,8 +172,9 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
     )
     try index.upsert(entryA2)
     #expect(try index.totalBytes() == 560)
-    #expect(try index.entry(for: keyA) == entryA2)
+    #expect(try index.entry(for: keyA) == entryA2, "no longer checked either")
     #expect(try index.oldestEntries(limit: .max).count == 2)
+    try index.upsert(try cacheEntry(key: keyB, itemID: 22, fileSize: 300, lastAccess: 50, isChecked: true))
 
     try index.touch(keys: [keyA, keyB, keyMissing], at: 250)
     let touchedA = try #require(try index.entry(for: keyA))
@@ -180,6 +185,7 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
     #expect(touchedA.spec == spec)
     #expect(touchedA.editVersion == 4)
     #expect(touchedB.fileSize == 300)
+    #expect(touchedB.isChecked && !touchedA.isChecked)
     #expect(throws: ThumbnailCacheError.invalidEntry) {
         try index.touch(keys: [keyA], at: -1)
     }
@@ -530,6 +536,34 @@ private func withSharedCacheFile(_ body: (URL) throws -> Void) throws {
         #expect(try database.totalBytes() == 500)
         try database.remove(keys: [try cacheKey("a")])
         #expect(try database.totalBytes() == 300)
+    }
+}
+
+/// Version 0.1.9 doesn't look for migrations that it doesn't know, so it goes on using the index.
+@Test func whatTheLastReleaseAddsAfterwardsIsUnchecked() throws {
+    try withSharedCacheFile { url in
+        let entry = try cacheEntry(key: try cacheKey("a"), itemID: 1)
+        _ = try ThumbnailCacheDatabase(path: url.path)
+        try DatabaseQueue(path: url.path).write { db in
+            // As version 0.1.9 does it.
+            try db.execute(
+                sql: """
+                    INSERT INTO thumbnail_cache (
+                        key, item_id, spec_version, spec_format,
+                        spec_max_pixel_size, spec_jpeg_quality_bits,
+                        renderer_version, edit_version, file_size, last_access
+                    ) VALUES (?, 1, 1, 'jpeg-baseline', 512, ?, 1, 0, 123, 10)
+                    """,
+                arguments: [entry.key.hex, Int64(bitPattern: Double(0.8).bitPattern)]
+            )
+        }
+        let database = try ThumbnailCacheDatabase(path: url.path)
+        #expect(try database.entry(for: entry.key) == entry)
+        #expect(try database.totalBytes() == 123)
+        // The column is there, and holds both values.
+        let checked = try cacheEntry(key: entry.key, itemID: 1, isChecked: true)
+        try database.upsert(checked)
+        #expect(try database.entry(for: entry.key) == checked)
     }
 }
 

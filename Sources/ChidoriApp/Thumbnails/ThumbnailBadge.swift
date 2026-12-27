@@ -1,0 +1,62 @@
+import AppKit
+
+/// A badge over the lower right corner of a photo: a white symbol on a dark square (The Badge
+/// Rule in DESIGN.md).
+///
+/// It leaves clicks to the collection view behind it, as the rest of the cell does. All badges
+/// with the same symbol share one picture, so nothing is drawn while scrolling.
+class ThumbnailBadge: NSView {
+    static let side: CGFloat = 16
+    /// How far the first one is from the edges of the photo. The outline of a selected one is in
+    /// between.
+    static let inset: CGFloat = 4
+    /// How far two of them are apart.
+    static let gap: CGFloat = 2
+
+    private let symbol: PlaceholderSymbol
+
+    init(_ symbol: PlaceholderSymbol) {
+        self.symbol = symbol
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    // A layer with a picture and not `draw`, which would draw each badge anew.
+    override var wantsUpdateLayer: Bool { true }
+
+    /// AppKit calls it again when the appearance changes, also for Increase Contrast.
+    override func updateLayer() {
+        // Over a white photo, the lighter one still has a contrast of 7:1 to the symbol.
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(CountStyle.increasesContrast() ? 1 : 0.65).cgColor
+        layer?.contents = Self.picture(of: symbol)
+    }
+
+    private static var pictures: [PlaceholderSymbol: Any] = [:]
+
+    /// As large as the badge, so that it fits at every resolution.
+    private static func picture(of symbol: PlaceholderSymbol) -> Any? {
+        if let picture = pictures[symbol] {
+            return picture
+        }
+        guard let image = symbol.image else {
+            return nil
+        }
+        let picture = NSImage(size: NSSize(width: side, height: side), flipped: false) { area in
+            // Whole points, so that no pixel is only half covered.
+            image.draw(at: NSPoint(
+                x: ((area.width - image.size.width) / 2).rounded(), y: ((area.height - image.size.height) / 2).rounded()),
+                from: .zero, operation: .sourceOver, fraction: 1)
+            NSColor.white.set()
+            area.fill(using: .sourceAtop)
+            return true
+        }
+        let contents = picture.layerContents(forContentsScale: 2)
+        pictures[symbol] = contents
+        return contents
+    }
+}

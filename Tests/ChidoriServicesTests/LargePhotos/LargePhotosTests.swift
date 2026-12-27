@@ -500,11 +500,15 @@ struct LargePhotosTests {
         let video = try addItem("clip.mov", kind: .video)
         let unsupported = try addItem("notes.xyz", kind: .unsupported)
         var missing = try addItem("gone.jpg")
-        try catalog.database.markMediaItemsMissing(ids: [missing.id])
+        // Its thumbnail alone wouldn't say that it can't be played.
+        var missingVideo = try addItem("gone.mov", kind: .video)
+        try catalog.database.markMediaItemsMissing(ids: [missing.id, missingVideo.id])
+        missingVideo = try #require(try catalog.database.mediaItems(ids: [missingVideo.id]).first)
         missing = try #require(try catalog.database.mediaItems(ids: [missing.id]).first)
         let photos = makePhotos()
         for (item, error) in [
             (video, LargePhotoError.showThumbnail), (unsupported, .unsupported), (missing, .missing),
+            (missingVideo, .missing),
         ] {
             await #expect(throws: error) {
                 try await photos.show(item, fitting: Self.box)

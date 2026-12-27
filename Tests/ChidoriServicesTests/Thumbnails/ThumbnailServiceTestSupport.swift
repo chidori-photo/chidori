@@ -288,7 +288,8 @@ final class TestCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
                 spec: old.spec,
                 editVersion: old.editVersion,
                 fileSize: old.fileSize,
-                lastAccess: timestamp
+                lastAccess: timestamp,
+                isChecked: old.isChecked
             )
         }
     }

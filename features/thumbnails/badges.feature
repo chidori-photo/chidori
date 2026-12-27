@@ -1,6 +1,7 @@
 Feature: Badges over thumbnails
   A badge over the lower right corner of a photo says that it has something that I can't see in
-  the thumbnail. So far there is one, for keywords.
+  the thumbnail. So far there are two, for keywords and for
+  missing photos (missing-photos.feature).
 
   @ui
   Scenario Outline: A photo with keywords has a badge

@@ -580,7 +580,8 @@ private final class PreviewThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked 
                 spec: old.spec,
                 editVersion: old.editVersion,
                 fileSize: old.fileSize,
-                lastAccess: timestamp
+                lastAccess: timestamp,
+                isChecked: old.isChecked
             )
         }
     }
