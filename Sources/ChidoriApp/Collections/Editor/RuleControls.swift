@@ -230,7 +230,6 @@ struct RuleButton: NSViewRepresentable {
     let label: String
     let look: Look
     var help = ""
-    var isEnabled = true
     let place: RulePlace
     let action: () -> Void
 
@@ -267,11 +266,6 @@ struct RuleButton: NSViewRepresentable {
         }
         button.toolTip = help.isEmpty ? nil : help
         button.setAccessibilityLabel(label)
-        if button.isEnabled != isEnabled {
-            let hadKeyboard = button.window?.firstResponder === button
-            button.isEnabled = isEnabled
-            if hadKeyboard { Task { [focus = place.focus] in focus.returnToList() } }
-        }
     }
 
     @MainActor
@@ -283,6 +277,16 @@ struct RuleButton: NSViewRepresentable {
 
     private final class PushButton: NSButton {
         weak var focus: RuleFocus?
+
+        /// SwiftUI turns the button on and off by itself, with every `.disabled` on it and around it.
+        /// When that happens, only the button knows whether it had the keyboard.
+        override var isEnabled: Bool {
+            willSet {
+                if isEnabled, !newValue, window?.firstResponder === self {
+                    Task { [focus] in focus?.returnToList() }
+                }
+            }
+        }
 
         override var acceptsFirstResponder: Bool { isEnabled }
 

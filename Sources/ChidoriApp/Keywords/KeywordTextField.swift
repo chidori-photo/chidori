@@ -161,6 +161,8 @@ struct KeywordTextField: NSViewRepresentable {
         if field.stringValue != text {
             field.stringValue = text
         }
+        // Off in a disabled area too. SwiftUI has set that by then, and this must not turn it on again.
+        let isEnabled = isEnabled && context.environment.isEnabled
         if field.isEnabled != isEnabled {
             // Only when it is turned off: one that was off has no editor.
             let hadKeyboard = field.currentEditor() != nil

@@ -286,12 +286,13 @@ private struct RuleRow: View {
     private func addButton(_ title: String, _ symbol: String, isGroup: Bool, column: Int) -> some View {
         let isEnabled = editor.draft.canAdd(group: isGroup, to: id)
         return RuleButton(
-            label: title, look: .symbol(symbol), help: isEnabled ? title : EditorText.full, isEnabled: isEnabled,
+            label: title, look: .symbol(symbol), help: isEnabled ? title : EditorText.full,
             place: place(column)
         ) {
             editor.add(group: isGroup, to: id)
             editor.focus.returnToList()
         }
+        .disabled(!isEnabled)
         .frame(width: 22, height: 22)
     }
 
@@ -306,11 +307,12 @@ private struct RuleRow: View {
             let isEnabled = editor.draft.canRemove(id)
             RuleButton(
                 label: title, look: .symbol("minus"), help: isEnabled ? title : EditorText.lastRule,
-                isEnabled: isEnabled, place: place(9)
+                place: place(9)
             ) {
                 editor.remove(id)
                 editor.focus.returnToList()
             }
+            .disabled(!isEnabled)
             .frame(width: 22, height: 22)
         }
     }
