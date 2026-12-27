@@ -21,12 +21,14 @@ struct MadeUpPhoto {
     var isDeleted = false
     var isBrowsed = false
     var copyOf: UInt64?
+    /// One of the pictures that LightCraft draws itself, which have no path.
+    var isDrawn = false
 
     /// As LightCraft writes it: what the photo doesn't have is left out.
     var json: String {
         get throws {
             var photo: [String: Any] = [
-                "id": id, "source": ["type": "file", "path": path], "file_name": "", "format": "JPEG", "width": width,
+                "id": id, "source": isDrawn ? ["type": "demo", "scene": 1] : ["type": "file", "path": path] as [String: Any], "file_name": "", "format": "JPEG", "width": width,
                 "height": height, "imported": imported, "develop": [:] as [String: Any],
             ]
             if size > 0 { photo["file_size"] = size }

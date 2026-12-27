@@ -71,7 +71,7 @@ import Testing
         #expect(try TestTakeover.annotations(run.folder.appending(path: "before.sqlite"))[item] == .init(label: .green))
         #expect(try run.annotations()[item] == .init(label: .green, rating: -1, keywords: ["Places|Rome", "Family"]))
         #expect(try Set(FileManager.default.contentsOfDirectory(atPath: run.folder.path)) == [
-            "before.sqlite", "after.sqlite", "photos.sqlite", "taken.sqlite", "report.json", "report.txt", "report-complete.txt", "library",
+            "before.sqlite", "after.sqlite", "photos.sqlite", "taken.sqlite", "report.json", "report.txt", "report-complete.txt", "library", "leave-out.txt",
         ])
     }
 

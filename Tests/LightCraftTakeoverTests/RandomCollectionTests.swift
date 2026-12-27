@@ -151,6 +151,9 @@ import Testing
 
         let run = try test.run()
         #expect(run.report.collections.count == 16 && run.report.comparedPhotos == reasons.count)
+        // Works out those rules once more that it knows, and says which it doesn't.
+        let answer = try test.check(run)
+        #expect(answer.passed, "seed \(seed): \(answer.text)")
         var known = lightCraft, counts = Counts()
         for album in test.albums {
             let collection = try run.collection(album.id)

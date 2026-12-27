@@ -75,8 +75,14 @@ import Testing
         #expect(aside == test.base.appending(path: "chidori before LightCraft run-1", directoryHint: .isDirectory))
         #expect(try files(test)["chidori before LightCraft run-1/catalog.sqlite"] == original)
 
+        // Now `taken.sqlite` beside the runs is this run's own. The check has the one from before.
+        try expectPassed(test.check(run))
+
         // The maintainer goes on, and a later run takes the folder that is indexed now.
-        try test.change { try $0.execute(sql: "UPDATE media_items SET color_label = NULL WHERE id = \(items[0])") }
+        try test.change { try $0.execute(sql: """
+            UPDATE media_items SET color_label = NULL WHERE id = \(items[0]);
+            UPDATE folders SET color_label = NULL
+            """) }
         try test.addFolder("library/later")
         let later = try test.addItem("library/later/3.jpg")
         let second = try test.run()
@@ -85,7 +91,7 @@ import Testing
         _ = try swap(test, second).putInPlace()
         #expect(try TestTakeover.annotations(test.catalog)[items[0]]?.label == nil)
         #expect(try TestTakeover.annotations(test.catalog)[later] == .init(label: .blue, keywords: ["Places|Paris"]))
-        #expect(try TestTakeover.folderLabels(test.catalog)["library/later"] == .red)
+        #expect(try TestTakeover.folderLabels(test.catalog) == ["library/later": .red])
         let before = try files(test)
 
         // And back, one after the other.
@@ -145,8 +151,8 @@ import Testing
 
     // MARK: - What the check finds
 
-    private func change(_ run: TestTakeover.Run, _ sql: String) throws {
-        let queue = try DatabaseQueue(path: run.after.path)
+    private func change(_ run: TestTakeover.Run, in file: String = "after.sqlite", _ sql: String) throws {
+        let queue = try DatabaseQueue(path: run.folder.appending(path: file).path)
         // The mistake can be one that the catalog itself refuses.
         try queue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA foreign_keys = OFF; " + sql) }
         try queue.close()
@@ -163,6 +169,10 @@ import Testing
         ("DELETE FROM media_items WHERE display_name = 'only here.jpg'", "Nothing else"),
         ("UPDATE folders SET index_state = 'stale' WHERE display_name = 'new'", "Nothing else"),
         ("DROP INDEX idx_media_items_file_size", "Nothing else"),
+        ("""
+        INSERT INTO media_items (folder_id, kind, display_name, canonical_name, file_size, modified_at, date_added)
+        VALUES (1, 'photo', 'x.jpg', 'x.jpg', 1, 1, 1)
+        """, "Nothing else"),
         ("UPDATE media_items SET folder_id = 99 WHERE display_name = 'only here.jpg'", "isn't damaged"),
         ("UPDATE media_items SET date_added = 2 WHERE display_name = 'only here.jpg'", "Date Added"),
         ("UPDATE media_items SET date_added = 1 WHERE display_name = '1.jpg'", "Date Added"),
@@ -185,6 +195,13 @@ import Testing
         ("UPDATE folders SET color_label = 'red' WHERE display_name = 'new'", "Folders have the labels"),
         ("UPDATE label_names SET name = 'Other', canonical_name = 'other'", "The names of the labels"),
         ("DELETE FROM smart_collections", "The rules of the smart collections"),
+        (#"UPDATE smart_collections SET rules = '{"label":"yellow"}'"#, "The rules of the smart collections"),
+        (#"UPDATE smart_collections SET rules = '{"kind":"video"}'"#, "The rules of the smart collections"),
+        ("UPDATE smart_collections SET name = 'Trips', canonical_name = 'trips', folder_id = NULL", "Smart collections and their folders"),
+        ("UPDATE smart_collections SET folder_id = NULL", "Smart collections and their folders"),
+        ("UPDATE smart_collections SET name = 'Red 2', canonical_name = 'red 2'", "Smart collections and their folders"),
+        ("UPDATE collection_folders SET name = 'Trips', canonical_name = 'trips'", "Smart collections and their folders"),
+        ("INSERT INTO collection_folders (name, canonical_name) VALUES ('More', 'more')", "Smart collections and their folders"),
     ])
     func theCheckFindsAMistake(_ sql: String, _ title: String) throws {
         let (test, _) = try makeTest()
@@ -195,6 +212,190 @@ import Testing
         #expect(!answer.passed)
         #expect(answer.checks.contains { !$0.problems.isEmpty && $0.title.contains(title) }, "\(answer.text)")
         #expect(refusal { try swap(test, run).putInPlace() } == .checkFailed)
+    }
+
+    /// Later runs believe it, and later checks do too. So a mistake in it would show nowhere else.
+    @Test(arguments: [
+        "DELETE FROM photos WHERE photo_id = 1",
+        "INSERT INTO photos VALUES (99, 3, 1000, 1, 7)",
+        "UPDATE photos SET item_id = 3 WHERE photo_id = 1",
+        // One of the three things that it has was forgotten, or one that chidori can't have is noted.
+        "UPDATE photos SET aspects = 3 WHERE photo_id = 1",
+        "UPDATE photos SET aspects = 7 WHERE photo_id = 4",
+        "UPDATE photos SET path_check = path_check + 1 WHERE photo_id = 1",
+        "UPDATE photos SET file_size = 1 WHERE photo_id = 1",
+        // The ID of another keyword.
+        "UPDATE keywords SET keyword_id = (SELECT keyword_id FROM keywords WHERE path = CAST('places' AS BLOB)) WHERE path = CAST('family' AS BLOB)",
+        "DELETE FROM keywords WHERE path = CAST('places|paris' AS BLOB)",
+        "INSERT INTO keywords VALUES (CAST('more' AS BLOB), 1)",
+        "DELETE FROM labeled_folders", "INSERT INTO labeled_folders VALUES (1)",
+        "DELETE FROM label_names", "INSERT INTO label_names VALUES ('blue')",
+        "DELETE FROM collections", "UPDATE collections SET rules = CAST('{}' AS BLOB)", #"UPDATE collections SET path = CAST('["Red"]' AS BLOB)"#,
+        "UPDATE collections SET collection_id = 99", "UPDATE collection_folders SET folder_id = 99", "PRAGMA user_version = 5",
+    ])
+    func theCheckFindsAMistakeInWhatLaterRunsBelieve(_ sql: String) throws {
+        let (test, _) = try makeTest()
+        let run = try test.run()
+        try expectPassed(test.check(run))
+        try change(run, in: "taken.sqlite", sql)
+        let answer = try test.check(run)
+        #expect(!answer.passed && answer.checks.contains { !$0.problems.isEmpty && ($0.title.contains("later runs") || $0.title.contains("Smart collections")) }, "\(answer.text)")
+    }
+
+    @Test func aSecondRunIsComparedWithWhatTheFirstHasDecided() throws {
+        let (test, items) = try makeTest()
+        let first = try test.run()
+        try test.putInPlace(first)
+        // The maintainer removes, renames and changes things in chidori. In LightCraft, a number belongs to another file by now.
+        try test.change { try $0.execute(sql: """
+            UPDATE media_items SET color_label = NULL, rating = 0 WHERE id = \(items[0]);
+            UPDATE folders SET color_label = NULL;
+            UPDATE keywords SET name = 'Travel', canonical_name = 'travel' WHERE name = 'Places';
+            DELETE FROM media_item_keywords WHERE keyword_id = (SELECT id FROM keywords WHERE name = 'Rome');
+            DELETE FROM keywords WHERE name = 'Rome';
+            UPDATE smart_collections SET rules = '{"kind":"photo"}'
+            """) }
+        let other = try test.addItem("library/other.jpg")
+        test.photos[1].path = "/Volumes/photos/library/other.jpg"
+        test.add("library/Rome/2.jpg", keywords: ["Family", "Places|Rome|Forum"], label: .red)
+        let run = try test.run()
+        #expect(run.report[.otherFileBefore].all == 1)
+        #expect(try run.annotations()[items[0]] == .init(keywords: ["Family"]) && run.annotations()[other] == .init())
+        let answer = try test.check(run)
+        expectPassed(answer)
+        #expect(answer.checks.flatMap(\.notChecked).contains("places|paris, which chidori calls Travel|Paris since an earlier run"))
+        #expect(answer.checks.flatMap(\.notChecked).contains { $0.hasPrefix("Colors > Red (number ") && $0.contains("One of the two was changed since") })
+
+        // Everything that a later run could bring back.
+        for sql in [
+            "UPDATE media_items SET color_label = 'red' WHERE id = \(items[0])", "UPDATE media_items SET rating = -1 WHERE id = \(items[0])",
+            "UPDATE folders SET color_label = 'yellow' WHERE display_name = 'Rome'",
+            "INSERT INTO media_item_keywords SELECT \(items[0]), id FROM keywords WHERE name = 'Travel'",
+            "UPDATE media_items SET color_label = 'red' WHERE id = \(other)",
+        ] {
+            let after = try Data(contentsOf: run.after)
+            try change(run, sql)
+            #expect(try !test.check(run).passed, "\(sql)")
+            try after.write(to: run.after)
+        }
+        // It has to come from the same run as the catalog.
+        try change(run, in: "taken-before.sqlite", "PRAGMA user_version = 5")
+        #expect(try !test.check(run).passed)
+    }
+
+    // MARK: - What was left out
+
+    @Test func whatWasLeftOutIsTheListThatTheRunHasCopied() throws {
+        let test = try TestTakeover()
+        for number in 1...3 { try test.addItem("library/\(number).jpg") }
+        // To chidori, the first two are one keyword. He keeps the first.
+        test.add("library/1.jpg", keywords: ["Caf\u{E9}", "Places|Rome"])
+        test.add("library/2.jpg", keywords: ["Cafe\u{301}", "Private|Rome"])
+        test.add("library/3.jpg", keywords: ["PRIVATE|Rome|Forum", "Zero\u{200B}width"])
+        try test.leaveOut("Cafe\u{301}\nprivate\r\n\nZero\\u{200B}width\n")
+        let run = try test.run()
+        #expect(try run.annotations() == [1: .init(keywords: ["Caf\u{E9}", "Places|Rome"]), 2: .init(), 3: .init()])
+        // He goes on with the list for another run.
+        try test.leaveOut("Family")
+        try expectPassed(test.check(run))
+        try Data("Family".utf8).write(to: run.folder.appending(path: "leave-out.txt"))
+        let answer = try test.check(run)
+        #expect(!answer.passed && answer.text.contains("Family is in leave-out.txt, but isn't in LightCraft"))
+    }
+
+    /// The program would have forgotten one, and says that he left it out.
+    @Test func aKeywordThatOnlyTheReportCallsLeftOutIsMissing() throws {
+        let (test, _) = try makeTest()
+        let run = try test.run()
+        try change(run, """
+            DELETE FROM media_item_keywords WHERE keyword_id = (SELECT id FROM keywords WHERE name = 'Family');
+            DELETE FROM keywords WHERE name = 'Family'
+            """)
+        try change(run, in: "taken.sqlite", "DELETE FROM keywords WHERE path = CAST('family' AS BLOB)")
+        try changeReport(run) { report in
+            let keyword = try #require((report["keywords"] as? [NSMutableDictionary])?.first { $0["path"] as? [String] == ["Family"] })
+            keyword["state"] = "leftOut"
+            for name in ["id", "chidoriPath"] { keyword.removeObject(forKey: name) }
+        }
+        let answer = try test.check(run)
+        #expect(!answer.passed && answer.text.contains("family is missing"))
+    }
+
+    /// Such as LightCraft's own pictures, which have no path. Their keywords come along all the same.
+    @Test func keywordsOfAPictureWithoutAPathAreNoMistake() throws {
+        let (test, _) = try makeTest()
+        test.add("", keywords: ["Drawn"])
+        test.photos[test.photos.count - 1].isDrawn = true
+        let run = try test.run()
+        #expect(try run.keywords().contains("Drawn"))
+        try expectPassed(test.check(run))
+    }
+
+    // MARK: - Smart collections
+
+    /// Photos and smart collections with every rule that the check knows, and one that it doesn't.
+    private func addCollections(_ test: TestTakeover) throws -> (known: [UInt64], unknown: UInt64) {
+        test.add("library/plain.jpg", captured: "2019-07-14T12:00:00")
+        try test.addItem("library/plain.jpg", captured: "2019-07-14T12:00:00")
+        let rules: [[String: Any]] = [
+            rule("label", "is", "to print"), rule("label", "isNot", "none"), rule("flag", "is", "rejected"), rule("keywords", "is", "Rome"),
+            rule("keywords", "startsWith", "places"), rule("keywords", "contains", "fam"), rule("keywords", "notContains", "place"),
+            rule("keywords", "isEmpty"), rule("keywordCount", "gte", 1), rule("filePath", "contains", "Rome"),
+            rule("filePath", "notContains", "/Volumes/photos/library/Rome/"), group("none", [rule("label", "is", "red"), rule("flag", "is", "reject")]),
+        ]
+        var known = rules.enumerated().map { test.addSmartAlbum("Rule \($0)", [$1]) }
+        known.append(test.addSmartAlbum("Nested", match: "any", [rule("album", "is", Int(known[0])), rule("album", "isNot", Int(known[5]))]))
+        known.append(test.addSmartAlbum("Filter", nil, filter: ["labels": ["red", "blue"], "flag": "reject", "keyword": "PLACES"]))
+        return (known, test.addSmartAlbum("Date", [rule("captureDate", "is", "2019")]))
+    }
+
+    @Test func theRulesOfSmartCollectionsAreWorkedOutOnceMore() throws {
+        let (test, _) = try makeTest()
+        let (known, unknown) = try addCollections(test)
+        let run = try test.run()
+        let answer = try test.check(run)
+        expectPassed(answer)
+        // Nobody has to believe that these were checked.
+        let number = try #require(try run.collection(unknown).id)
+        #expect(answer.checks.flatMap(\.notChecked) == ["Date (number \(number)): it has a rule “captureDate is”, which this check doesn't know"])
+        #expect(answer.text.hasPrefix("PASSED, BUT 1 OF 16 SMART COLLECTIONS WERE NOT CHECKED."))
+
+        // The opposite rules, one collection at a time.
+        let after = try Data(contentsOf: run.after)
+        for album in known {
+            let id = try #require(try run.collection(album).id)
+            try change(run, #"UPDATE smart_collections SET rules = '{"not":' || rules || '}' WHERE id = \#(id)"#)
+            let answer = try test.check(run)
+            #expect(!answer.passed && answer.text.contains("(number \(id)): its rules in chidori are wrong for "), "\(answer.text)")
+            try after.write(to: run.after)
+        }
+    }
+
+    /// He decides by these numbers whether a collection is right.
+    @Test func theCheckCountsTheDifferencesOfSmartCollectionsItself() throws {
+        let (test, _) = try makeTest()
+        let run = try test.run()
+        #expect(run.report.collections[0].differences.map(\.fewer) == [1])
+        try changeReport(run) { report in
+            let collection = try #require((report["collections"] as? NSMutableArray)?.firstObject as? NSMutableDictionary)
+            collection["differences"] = [] as [Any]
+        }
+        let answer = try test.check(run)
+        #expect(!answer.passed && answer.text.contains("the report says that chidori finds 0 more and 0 fewer of 2 photos, but it is 0 more and 1 fewer of 2"), "\(answer.text)")
+    }
+
+    // MARK: - The rest
+
+    /// Both programs agree that the photo is this one, but it has another name or size than in LightCraft.
+    @Test(arguments: ["display_name = 'x.jpg', canonical_name = 'x.jpg'", "file_size = 1"])
+    func aMovedPhotoHasTheSameNameAndSize(_ change: String) throws {
+        let (test, items) = try makeTest()
+        test.includesMoved = true
+        let run = try test.run()
+        try expectPassed(test.check(run))
+        for file in ["before.sqlite", "after.sqlite"] { try self.change(run, in: file, "UPDATE media_items SET \(change) WHERE id = \(items[3])") }
+        let answer = try test.check(run)
+        #expect(!answer.passed && answer.text.contains("was taken for a moved photo, but has another name or size"))
     }
 
     @Test func aPhotoThatWasTakenForAMovedOneIsComparedAgain() throws {
@@ -223,14 +424,14 @@ import Testing
         let run = try test.run()
         let answer = try test.check(run)
         expectPassed(answer)
-        #expect(answer.checks.flatMap(\.notChecked) == ["Purple: no photo in it could be compared"])
-        #expect(answer.text.contains("NOT CHECKED COMPLETELY: The rules of the smart collections") && answer.text.hasPrefix("PASSED"))
+        #expect(answer.checks.flatMap(\.notChecked) == ["Purple (number 2): no photo that both programs have is in it"])
+        #expect(answer.text.contains("NOT CHECKED COMPLETELY: The rules of the smart collections") && answer.text.hasPrefix("PASSED, BUT 1 OF 2 SMART"))
         try changeReport(run) { report in
             let collection = try #require((report["collections"] as? NSMutableArray)?.firstObject as? NSMutableDictionary)
             collection["differences"] = [["reason": "wrongTranslation", "more": 1, "fewer": 0, "paths": []] as [String: Any]]
         }
         let failed = try test.check(run)
-        #expect(!failed.passed && failed.text.hasPrefix("FAILED") && failed.text.contains("Colors > Red: its rules in chidori are wrong"))
+        #expect(!failed.passed && failed.text.hasPrefix("FAILED") && failed.text.contains("Colors > Red (number 1): its rules in chidori are wrong"))
     }
 
     /// Such as after a wrong mount point. Then every comparison is right, because there is nothing to compare.
@@ -239,6 +440,26 @@ import Testing
         test.mountPoints = ["/Volumes/photo"]
         let answer = try test.check(test.run())
         #expect(!answer.passed && answer.text.contains("Is the mount point right?"))
+    }
+
+    // MARK: - Numbers of keywords
+
+    /// chidori's settings remember the keywords used last, and the one for ⇧K, by their numbers.
+    @Test func afterGoingBackNoKeywordGetsTheNumberOfAnotherOne() throws {
+        let (test, items) = try makeTest()
+        let original = try files(test)["chidori/catalog.sqlite"]
+        let run = try test.run()
+        try expectPassed(test.check(run))
+        _ = try swap(test, run).putInPlace()
+        try test.give(items[2], [["Later"]])
+        let numbers = try test.change { try Set(TestTakeover.keywordPaths($0).keys) }
+        _ = try swap(test, run).goBack()
+        #expect(try files(test)["chidori/catalog.sqlite"] == original)
+        for number in 1...20 { try test.give(items[2], [["Other \(number)"]]) }
+        let old = try test.change { try TestTakeover.keywordPaths($0) }
+        #expect(old.filter { numbers.contains($0.key) }.map(\.value) == ["Mine"])
+        // Another run makes others too.
+        #expect(try DatabaseQueue(path: test.run().after.path).read { try TestTakeover.keywordPaths($0) }.filter { numbers.contains($0.key) }.map(\.value) == ["Mine"])
     }
 
     // MARK: - Refusing
@@ -265,7 +486,7 @@ import Testing
         #expect(asked == 2)
         #expect(refusal { try CatalogSwap(catalog: test.catalog, run: test.folder, openPrograms: { [] }).putInPlace() } == .notARun)
 
-        for name in ["after.sqlite", "taken.sqlite", "before.sqlite"] {
+        for name in ["after.sqlite", "taken.sqlite", "before.sqlite", "leave-out.txt"] {
             let file = run.folder.appending(path: name), whole = try Data(contentsOf: file)
             try (whole + [0]).write(to: file)
             try expectRefused(.changedSinceTheCheck(name))
