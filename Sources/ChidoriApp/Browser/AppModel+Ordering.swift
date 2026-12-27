@@ -288,7 +288,6 @@ extension AppModel {
         let isAnotherChoice = pending.choice != orderChoice
         if isAnotherChoice {
             use(pending.choice)
-            selection.endRange()
         }
         // Undo can change photos of this folder while another one is still shown.
         showFolderContents(withLabelsSetDuringLoad(ReadPhotos(contents)))
@@ -375,7 +374,6 @@ extension AppModel {
         shownSeed = order.session.seed
         shownOrder = order
         shownOrderRevision = order.revision
-        selection.endRange()
         showFolderContents(withLabelsSetDuringLoad(ReadPhotos(
             opened: page.opened, snapshot: order.session.snapshot, items: page.items,
             hasPhotosInSubfolders: page.hasPhotosInSubfolders)))
@@ -409,6 +407,7 @@ extension AppModel {
         onlySwitched.showsSubfolders = choice.showsSubfolders
         if isReshuffled || choice != onlySwitched {
             placeChanges.expectPhotos(because: .order)
+            selection.endRange()
         }
         if folderSortOrder != choice.sortOrder {
             folderSortOrder = choice.sortOrder
