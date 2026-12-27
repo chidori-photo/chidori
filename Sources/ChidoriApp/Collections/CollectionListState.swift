@@ -86,7 +86,11 @@ final class CollectionListState {
     /// The sheet that asks for a name.
     var naming: CollectionNaming?
     /// The sheet for a new smart collection or the rules of an old one.
-    var editor: CollectionEditor?
+    var editor: CollectionEditor? {
+        didSet {
+            if oldValue !== editor { oldValue?.matches.stop() }
+        }
+    }
     /// The smart collection whose rules this version can't read. The user is asked whether to
     /// replace them.
     var toReplaceRules: CollectionReference?
@@ -268,7 +272,9 @@ enum CollectionProblem: Equatable {
     case gone
 
     /// Nil if the error is about something else, such as a catalog that can't be read.
-    init?(_ error: any Error, of id: Int64) {
+    ///
+    /// - Parameter id: Nil for a new one that isn't saved yet.
+    init?(_ error: any Error, of id: Int64?) {
         func other(_ collection: CollectionReference) -> String? {
             collection.id == id ? nil : CollectionText.name(collection.name)
         }

@@ -61,9 +61,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
         try requireTargets(db, of: rules)
         // The trigger `check_new_smart_collection_use` refuses it too, but can't say
         // which collections are on the way.
-        if let loop = try fetchUses(db).loop(from: id, using: rules.usedCollectionIDs) {
-            throw CatalogError.smartCollectionLoop(try loop.map { try fetchReference(db, id: $0) })
-        }
+        try requireNoLoop(db, of: rules, for: id, in: fetchUses(db))
         try db.execute(
             sql: "UPDATE smart_collections SET rules = ? WHERE id = ?",
             arguments: [try StoredRule.text(of: rules), id])
@@ -154,7 +152,13 @@ extension CatalogDatabase: SmartCollectionCatalog {
         return name?.text.utf8.elementsEqual(stored) == true ? name : nil
     }
 
-    private static func requireTargets(_ db: Database, of rules: RuleTree) throws {
+    static func requireNoLoop(_ db: Database, of rules: RuleTree, for id: Int64, in uses: CollectionUses) throws {
+        if let loop = uses.loop(from: id, using: rules.usedCollectionIDs) {
+            throw CatalogError.smartCollectionLoop(try loop.map { try fetchReference(db, id: $0) })
+        }
+    }
+
+    static func requireTargets(_ db: Database, of rules: RuleTree) throws {
         for target in rules.targets {
             switch target {
             case .keyword(let id): try requireKeyword(db, id)

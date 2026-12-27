@@ -12,6 +12,8 @@ struct CollectionEditorView: View {
 
     var body: some View {
         let why = editor.whyNotSaved(in: tree)
+        let waits = editor.saving == .waiting ? EditorText.waits : nil
+        let matches = model.matchText(for: editor, above: editor.failure ?? waits ?? why)
         VStack(alignment: .leading, spacing: 10) {
             Text(EditorText.title(isNew: editor.collection == nil))
                 .font(.headline)
@@ -25,6 +27,11 @@ struct CollectionEditorView: View {
                 .disabled(editor.isSaving)
             RuleList(model: model, editor: editor) { model.cancelEditing(editor) }
                 .disabled(editor.isSaving)
+            Text(matches)
+                .font(.callout)
+                .monospacedDigit()
+                .lineLimit(1)
+                .help(matches)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 // The reason stands beside the button that is off. It may take two lines, for which
                 // there is always room.
@@ -33,7 +40,6 @@ struct CollectionEditorView: View {
                         Image(systemName: MessageKind.problem.symbol)
                             .accessibilityHidden(true)
                     }
-                    let waits = editor.saving == .waiting ? EditorText.waits : nil
                     Text(editor.failure ?? waits ?? why ?? "")
                         .lineLimit(2)
                         .accessibilityLabel(editor.failure.map(MessageKind.problem.spoken) ?? waits ?? why ?? "")
@@ -69,6 +75,7 @@ struct CollectionEditorView: View {
         .onChange(of: editor.saving) { _, saving in
             if saving == .waiting { Announcement.post(EditorText.waits) }
         }
+        .onChange(of: editor.matches.newsCount) { Announcement.post(model.spokenMatches(of: editor)) }
         .onChange(of: editor.shownNameProblem(in: tree)) { _, problem in
             if let problem { Announcement.post(problem) }
         }

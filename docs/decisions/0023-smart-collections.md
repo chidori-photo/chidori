@@ -1,6 +1,6 @@
 # 0023: Smart collections
 
-- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection), delete and [edit](#9-the-editor) one, rename, duplicate and move them, and make and delete [folders](#10-folders-in-the-window) for them. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
+- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection), delete and [edit](#9-the-editor) one while it says how many photos fit, rename, duplicate and move them, and make and delete [folders](#10-folders-in-the-window) for them. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
 - **Date:** 2026-12-24
 - **Decides:** which rules a smart collection can have, how they are stored, what keeps collections that use each other sound, and how folders hold them ([#300](https://github.com/chidori-photo/chidori/issues/300), [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path, and [#469](https://github.com/chidori-photo/chidori/issues/469) for folders; domain invariants D15 and D20).
 
@@ -170,6 +170,12 @@ Rejected: a collection as a filter on the root folder. It is less code, but woul
 - **What a rule names stays in it, whatever happens to it.** A deleted folder or collection has to be replaced or the rule removed. A missing folder is only marked, because the rule still finds its photos: on the NAS it may only have another name now. While the sheet is open, chidori looks into the catalog again if a folder, collection or keyword that the rules name changes in the window, and not for every other folder that indexing finds. Only the newest look counts, so that an older one can't take back what a refused save has marked.
 - **Folders and collections are shown with their paths,** because only those tell equal names apart. Both are written like any folder on the NAS, as `Trips/Italy`, and VoiceOver reads the same.
 - **Saving other rules for the open collection updates it,** because the user asked for other photos. One that uses the edited collection is only compared.
+- **The number of photos that fit is counted in the background** (`MatchCounter`), with the same query as for opening the collection, and for rules that aren't saved yet. So it is as large as the collection will be, also with missing photos and other files.
+    - **It begins once the rules have been the same for half a second,** because it can take up to two seconds. A change interrupts SQLite, and the next search begins only once that one has ended. So there is never more than one, and opening a folder always finds a free connection to the catalog. Reading never holds up saving a label. The search has a low priority in Swift, but SQLite itself runs with the same one for all reads.
+    - **The number from before stays with "Counting…",** as for a filter. While a value is missing, there is none, because it would be about rules that are gone.
+    - **What can't be saved or opened isn't counted either.** If the edited collection used itself by now, its rules from before would count, so that is an error, as are a deleted keyword in a collection that the rules use and too many collections. The sheet says why. An unreadable catalog is no 0 either.
+    - **Labels and keywords that are still being saved, and indexing, change the number too.** Then chidori counts again, with the pauses of a [comparison](#8-an-open-collection), because indexing goes on for hours. That neither interrupts a search nor makes one wait longer, and VoiceOver doesn't say the number then.
+    - **Nothing is counted while the sheet is closed.** Closing it interrupts the search.
 
 ### 10. Folders in the window
 
