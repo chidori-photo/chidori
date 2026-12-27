@@ -116,7 +116,7 @@ func everyRuleFindsItsItemsAndNotFindsAllOthers(kind: CatalogKind) async throws 
     let printed = try library.create(.label(.red))
     let cases: [(CollectionRule, String)] = [
         (.label(.red), "cr"), (.label(nil), "abfgu"), (.label(.green), ""),
-        (.rejected, "af"), (.any([.rejected, .label(.red)]), "acfr"),
+        (.rejected, "af"), (.stars(atLeast: .one), "br"), (.stars(atLeast: .two), ""), (.any([.rejected, .label(.red)]), "acfr"),
         // Nested keywords count only if the rule says so, and never the other way around.
         (try library.keyword("Italy"), "abcf"), (try library.keyword("Italy", nested: false), "b"),
         (try library.keyword("Rome"), "acf"), (.noKeyword, "gruv"),
@@ -432,7 +432,9 @@ private struct TwinLibraries {
             return .keyword(id, includesNested: .random(using: &random))
         case 6, 7: return some(collectionIDs).map { .collection($0) } ?? .noKeyword
         case 8: return pathText().map { .pathContains($0) } ?? .noKeyword
-        case 9: return .rejected
+        case 9:
+            return Bool.random(using: &random)
+                ? .rejected : .stars(atLeast: Rating.Stars.allCases.randomElement(using: &random) ?? .one)
         case 10, 11: return .not(try rule(depth: depth + 1))
         case let choice:
             var rules: [CollectionRule] = []

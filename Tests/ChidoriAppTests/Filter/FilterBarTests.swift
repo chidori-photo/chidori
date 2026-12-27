@@ -345,7 +345,9 @@ extension WindowTests {
         }
         let tree = try #require(app.model.environment).photoKeywords.all()
         await app.model.loadFilterKeywords()
-        await app.filter(keywords: Set(tree.keywords.map(\.id)), labels: [.red, .blue])
+        await app.model.filter(
+            keywords: Set(tree.keywords.map(\.id)), labels: [.red, .blue], rating: .atLeast(.four))
+        await app.settle()
         try app.splitView().setPosition(1_000, ofDividerAt: 0)
         await app.settle()
         // It came after the folder was opened, so it covers a part of the first row.
@@ -359,7 +361,7 @@ extension WindowTests {
             .mapValues { app.window.convertFromScreen($0) }
         #expect(Set(bar.keys).isSuperset(of: [
             "Keywords", "3 keywords", "No label", "Red label", "Yellow label", "Green label",
-            "Blue label", "Purple label", "Clear Filter",
+            "Blue label", "Purple label", "Rating", "Clear Filter",
         ]))
         let frames = Array(bar)
         for (index, one) in frames.enumerated() {

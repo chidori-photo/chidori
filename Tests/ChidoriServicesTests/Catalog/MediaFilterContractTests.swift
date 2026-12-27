@@ -166,3 +166,41 @@ func aChangeShowsWhenTheViewIsFilteredAgain(kind: CatalogKind) async throws {
     _ = try catalog.setMediaItemColorLabels(ids: ids("c"), label: nil)
     #expect(try await shown(red) == ids("ar"))
 }
+
+/// Scenario: Filtering by rating. A smart collection made of the filter finds the same.
+@Test(arguments: CatalogKind.allCases)
+func aFilterFindsPhotosByRating(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let collections = try #require(catalog as? any SmartCollectionCatalog)
+    // f is missing, u can't get a rating, and b, d, g and u have none.
+    for (rating, names) in [
+        (Rating.rejected, "ae"), (.stars(.one), "c"), (.stars(.three), "f"), (.stars(.five), "r"),
+    ] {
+        _ = try catalog.setMediaItemRatings(
+            names.map { try #require(library.items[String($0)]) }, rating: rating)
+    }
+    let cases: [(rating: RatingFilter?, labels: Set<Label?>, names: String)] = [
+        (.atLeast(.one), [], "cfr"), (.atLeast(.two), [], "fr"), (.atLeast(.three), [], "fr"),
+        (.atLeast(.four), [], "r"), (.atLeast(.five), [], "r"),
+        (.unrated, [], "bdgu"), (.rejected, [], "ae"), (.notRejected, [], "bcdfgru"),
+        (nil, [], "abcdefgru"),
+        // Together with the rest of the filter.
+        (.atLeast(.one), [.red], "cr"), (.rejected, [.green], "e"), (.rejected, [.red], ""),
+    ]
+    for (rating, labels, names) in cases {
+        let filter = MediaFilter(labels: labels, rating: rating)
+        #expect(filter.isEmpty == (rating == nil && labels.isEmpty))
+        #expect(try await library.matches(filter, in: library.whole) == names, "\(filter)")
+        guard !filter.isEmpty else { continue }
+        // What Save Filter as Smart Collection… saves.
+        let collection = try catalog.createSmartCollection(
+            named: CollectionName("\(filter)".prefix(100).description), rules: RuleTree(filter, in: library.whole))
+        let ids = Set(try await collections.itemIDs(inSmartCollection: collection.id))
+        #expect(library.items.filter { ids.contains($0.value.id) }.keys.sorted().joined() == names, "\(filter)")
+        try catalog.deleteSmartCollection(collection.id)
+    }
+    let both = try library.filter(["Rome"])
+    #expect(try await library.matches(
+        MediaFilter(keywordIDs: both.keywordIDs, rating: .rejected), in: library.whole) == "ae")
+}

@@ -43,12 +43,13 @@ final class FilterState {
 
 /// What a change to photos was about, for `AppModel.filterAfterChange`.
 enum FilteredChange {
-    case labels, keywords
+    case labels, ratings, keywords
 
     /// Whether other photos may fit this filter afterward.
     func matters(to filter: MediaFilter) -> Bool {
         switch self {
         case .labels: !filter.labels.isEmpty
+        case .ratings: filter.rating != nil
         case .keywords: !filter.keywordIDs.isEmpty
         }
     }

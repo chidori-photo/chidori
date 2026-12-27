@@ -19,6 +19,7 @@ A rule tree (`RuleTree`) has groups and rules about an item:
 | All of, any of, not | What the rules inside it say |
 | Color label | Items with this label, or without any |
 | Rejected | Items that are [rejected](0025-ratings-and-rejected-photos.md). With "not" around it, all others, with and without stars |
+| Stars | Items with so many stars or more, never rejected or unrated ones. "No rating" is "not" around one star or more and rejected |
 | Keyword | Items with it, with or without those nested in it |
 | No keyword | Items without any keyword |
 | Capture date | Items taken from one moment until right before another. Either can be missing |
@@ -54,7 +55,7 @@ The rule for a folder names one by its ID. "Path contains" finds everything in f
 | `smart_collection_uses` | Which collection names which other one in its rules |
 | `collection_folders` | Each [collection folder](#7-folders) with its name and the one it is in |
 
-- **JSON, not a table of rules.** Rules are always read and saved as a whole, and SQLite never searches them. A new kind of rule, such as one for ratings, needs no migration. The one for the path needed none.
+- **JSON, not a table of rules.** Rules are always read and saved as a whole, and SQLite never searches them. A new kind of rule needs no migration. Those for the path and for stars needed none.
 - **Every rule has its own key,** such as `{"keyword":12,"nested":true}` or `{"label":null}`. `StoredRule` has all of them, and a test has the text of each. Catalogs keep these texts, so a key never changes its meaning.
 - **What a version doesn't know, it refuses.** Without a migration, an older version opens a catalog with newer rules. Leaving a rule out would show other photos than the user asked for. So that collection gives an error with its name. It stays in the list and can be renamed, deleted or given new rules, and all others work. It still protects the ones it uses, because the triggers find the key `collection` anywhere in the rules.
 - **Older rules stay readable,** because a new kind of rule only adds a key, such as `pathContains`, and changes no other. Version 0.1.5 has the same tables but doesn't know this one, so there a collection with it gives that error.

@@ -134,7 +134,7 @@ struct SmartCollectionQuery {
         case .all(let rules), .any(let rules): for rule in rules { countUses(rule, in: &counts) }
         case .not(let rule): countUses(rule, in: &counts)
         case .collection(let id): counts[id, default: 0] += 1
-        case .label, .rejected, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: break
+        case .label, .rejected, .stars, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: break
         }
     }
 
@@ -302,6 +302,9 @@ struct SmartCollectionQuery {
             return Condition(sql: "(items.color_label IS \(argument(label?.rawValue)))", columns: ["color_label"])
         case .rejected:
             return Condition(sql: "(items.rating = \(argument(Rating.rejected.stored)))", columns: ["rating"])
+        case .stars(let stars):
+            // The numbers for rejected and unrated are smaller.
+            return Condition(sql: "(items.rating >= \(argument(Rating.stars(stars).stored)))", columns: ["rating"])
         case .kind(let kind):
             return Condition(sql: "(items.kind = \(argument(kind.rawValue)))", columns: ["kind"])
         case .captured(let range):

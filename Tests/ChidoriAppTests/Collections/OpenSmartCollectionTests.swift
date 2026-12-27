@@ -760,7 +760,10 @@ extension WindowTests {
         #expect(!model.showsFilterRow)
         #expect(browser.shown.count == 4)
         let gray = grayItems(NSHostingMenu(rootView: FilterMenuItems(model: model)))
-        for title in ["Filter by Keyword…", "Filter by Color Label", "Clear Filter", "Save Filter as Smart Collection…"] {
+        for title in [
+            "Filter by Keyword…", "Filter by Color Label", "Filter by Rating", "Clear Filter",
+            "Save Filter as Smart Collection…",
+        ] {
             #expect(gray[title] != nil, "\(title)")
         }
         model.toggleFilterLabel(.blue)

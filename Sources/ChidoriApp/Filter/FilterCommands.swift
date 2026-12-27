@@ -26,6 +26,10 @@ struct FilterMenuItems: View {
             ColorLabelMenuItems(isChecked: chosen.contains, onSelect: model.toggleFilterLabel)
         }
         .disabled(!model.canFilter)
+        Menu("Filter by Rating") {
+            FilterRatingItems(model: model)
+        }
+        .disabled(!model.canFilter)
         Button(FilterText.clear) {
             model.clearFilter()
         }
