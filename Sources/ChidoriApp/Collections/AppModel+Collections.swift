@@ -141,7 +141,7 @@ extension AppModel {
                     try service.save(filter.rules, as: name, inFolder: filter.folderID)
                 }.value
                 await model.readCollections()
-                model.expandsCollections = true
+                model.sidebar.showsCollections = true
                 model.collections.show(.collection(saved.id))
                 model.say(CollectionText.saved(name.text))
             } catch CatalogError.keywordNotFound, CatalogError.folderNotFound {
@@ -172,7 +172,7 @@ extension AppModel {
                     try service.duplicate(collection.id)
                 }.value
                 await model.readCollections()
-                model.expandsCollections = true
+                model.sidebar.showsCollections = true
                 model.collections.show(.collection(copy.id))
                 model.say(CollectionText.duplicated(name, as: copy.name.text))
             } catch {

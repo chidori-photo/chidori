@@ -7,7 +7,7 @@ import Observation
 /// a permanent scroll bar makes the strip shorter only for the time being.
 @MainActor
 @Observable
-final class FilmstripSize {
+final class FilmstripSize: PaneHeight {
     /// The size that the user chose, in points.
     private(set) var chosen: Double {
         didSet {
@@ -50,17 +50,13 @@ final class FilmstripSize {
         min(chosen, largest)
     }
 
-    // MARK: - Steps
-
-    /// Whether the strip can get taller (1) or shorter (-1).
-    func canStep(_ step: Int) -> Bool {
-        guard let largest else {
-            return false
-        }
-        return step > 0 ? drawn < largest : drawn > ThumbnailGridMetrics.minimumFilmstripSide
+    var limits: ClosedRange<Double>? {
+        // The upper one can't be below the lower one, or the range would end the app.
+        largest.map { ThumbnailGridMetrics.minimumFilmstripSide...max(ThumbnailGridMetrics.minimumFilmstripSide, $0) }
     }
 
-    /// Makes the strip taller (1) or shorter (-1), starting from what the user sees.
+    // MARK: - Steps
+
     func step(_ step: Int) {
         if canStep(step) {
             chosen = limited(drawn + Double(step) * ThumbnailGridMetrics.filmstripStep)
@@ -73,7 +69,6 @@ final class FilmstripSize {
         drag = Drag(drawn: drawn, chosen: chosen)
     }
 
-    /// - Parameter distance: How far above the place where the drag began the pointer is.
     func drag(by distance: Double) {
         guard let drag else {
             return

@@ -51,7 +51,7 @@ private extension HostedApp {
 
     /// Whether the edge gets a click there.
     func isEdge(at point: NSPoint) throws -> Bool {
-        try view(at: point) is FilmstripEdgeView
+        try view(at: point) is PaneEdgeView
     }
 
     /// The view that gets a click there.
@@ -60,33 +60,18 @@ private extension HostedApp {
         return content.hitTest(content.superview?.convert(point, from: nil) ?? point)
     }
 
-    func mouse(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+    func mouse(_ type: NSEvent.EventType, _ point: NSPoint, clicks: Int = 1) throws -> NSEvent {
         try #require(NSEvent.mouseEvent(
             with: type, location: point, modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-    }
-
-    /// A mouse wheel that turns in both directions. It counts lines, because macOS ends the
-    /// test process for one that counts points, as a trackpad does, and has no window.
-    func scroll(at point: NSPoint) throws -> NSEvent {
-        let event = try #require(CGEvent(
-            scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: -5, wheel2: -5, wheel3: 0))
-        // It comes with the modifier keys that someone holds down on this Mac right now, and
-        // with Shift, macOS turns the wheel sideways, where the grid has nothing to scroll.
-        event.flags = []
-        // Without a window, AppKit gives the place on the screen, counted from below.
-        event.location = .zero
-        let top = try #require(NSEvent(cgEvent: event)).locationInWindow.y
-        event.location = CGPoint(x: point.x, y: top - point.y)
-        return try #require(NSEvent(cgEvent: event))
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
     }
 
     /// Presses the mouse button on the edge. As in a window in front, the view under the
     /// mouse gets that event and all until the button is released.
-    func pressEdge() throws -> FilmstripEdgeView {
+    func pressEdge() throws -> PaneEdgeView {
         let place = try edge()
         // Other views could wait for the button to be released.
-        let view = try #require(try view(at: place) as? FilmstripEdgeView)
+        let view = try #require(try view(at: place) as? PaneEdgeView)
         view.mouseDown(with: try mouse(.leftMouseDown, place))
         return view
     }
@@ -136,8 +121,8 @@ private extension HostedApp {
         return try #require(menu.items.first { $0.title == title }, "\(title)").isEnabled
     }
 
-    func edgeForVoiceOver() throws -> FilmstripEdgeView {
-        try #require(views(FilmstripEdgeView.self).first)
+    func edgeForVoiceOver() throws -> PaneEdgeView {
+        try #require(views(PaneEdgeView.self).first { $0.accessibilityLabel() == "Filmstrip size" })
     }
 
     func isWhole(_ item: Int) throws -> Bool {
@@ -174,6 +159,21 @@ extension WindowTests {
             let cell = try app.cellFrame(ofItem: 2, in: app.strip())
             #expect(after.maxY - cell.maxY == 4 && cell.minY - after.minY >= 4, "\(cell) in \(after)")
         }
+    }
+
+    /// macOS counts the second one as a double-click, which does nothing here.
+    @Test func aQuickSecondPressDragsTheEdgeToo() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let edge = try app.edge()
+        let view = try app.pressEdge()
+        view.mouseUp(with: try app.mouse(.leftMouseUp, edge))
+        view.mouseDown(with: try app.mouse(.leftMouseDown, edge, clicks: 2))
+        view.mouseDragged(with: try app.mouse(.leftMouseDragged, NSPoint(x: edge.x, y: edge.y + 20)))
+        await app.settle()
+        #expect(try app.stripSide() == 92)
+        view.mouseUp(with: try app.mouse(.leftMouseUp, NSPoint(x: edge.x, y: edge.y + 20)))
+        #expect(!app.model.filmstripSize.isDragging)
     }
 
     @Test func theFilmstripStopsAtItsLimits() async throws {
@@ -506,7 +506,7 @@ extension WindowTests {
         for (y, area, other) in [(-3.0, strip, grid), (3, grid, strip)] {
             let point = NSPoint(x: edge.x, y: edge.y + y)
             let before = (area.contentView.bounds.origin, other.contentView.bounds.origin)
-            let view = try #require(try app.view(at: point) as? FilmstripEdgeView)
+            let view = try #require(try app.view(at: point) as? PaneEdgeView)
             view.scrollWheel(with: try app.scroll(at: point))
             await app.settle()
             #expect(area.contentView.bounds.origin != before.0, "\(y)")
@@ -518,7 +518,7 @@ extension WindowTests {
         app.model.openLoupe()
         await app.settle()
         let above = NSPoint(x: edge.x, y: edge.y + 3)
-        try #require(try app.view(at: above) as? FilmstripEdgeView).scrollWheel(with: try app.scroll(at: above))
+        try #require(try app.view(at: above) as? PaneEdgeView).scrollWheel(with: try app.scroll(at: above))
         #expect(app.model.loupe != nil)
     }
 }

@@ -38,11 +38,16 @@ struct LibraryFolderListView: View {
         )
     }
 
+    private let heading = SectionHeading(title: "Folders")
+
     var body: some View {
         if model.folderNodes.isEmpty {
-            Text("No folders yet")
-                .font(.role(.explanation))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) {
+                heading
+                Text("No folders yet")
+                    .font(.role(.explanation))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         } else {
             OutlineTreeView(
                 nodes: model.folderNodes,
@@ -52,6 +57,7 @@ struct LibraryFolderListView: View {
                 spokenCount: LibrarySummaryText.mediaText,
                 selection: selection,
                 accessibilityLabel: "Folders",
+                heading: heading,
                 onExpand: { await model.listSubfolders(of: $0) },
                 menuItems: { model.folderMenu(for: $0) }
             )

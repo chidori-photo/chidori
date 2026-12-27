@@ -56,14 +56,14 @@ func aNewFolderIsMadeAndHighlighted(way: String) async throws {
     #expect(sheet.spokenNames(.staticText).contains(
         "It will be \(place). It can hold smart collections and other collection folders."))
 
-    model.expandsCollections = false
+    model.sidebar.showsCollections = false
     try await model.enterFolderName(" Family  photos ")
     #expect(model.collections.naming == nil)
     #expect(model.collectionRows == (way == "context menu"
         ? ["Trips(Family photos, Italy)", "Best"] : ["Family photos", "Trips(Italy)", "Best"]))
     let made = try #require(model.collections.highlightedFolder)
     #expect(made.name?.text == "Family photos" && model.collections.revealed?.id == .folder(made.id))
-    #expect(model.expandsCollections)
+    #expect(model.sidebar.showsCollections)
     #expect(model.spokenText?.text == "Made the collection folder “Family photos”")
     #expect(model.folderContents?.snapshot == shown, "the photos stay")
 }
@@ -676,7 +676,7 @@ extension WindowTests {
 
         // Nor does a list that is hidden take it.
         #expect(model.collections.hasKeyboard)
-        model.expandsCollections = false
+        model.sidebar.showsCollections = false
         await app.settle()
         #expect(!model.collections.hasKeyboard)
     }
@@ -694,10 +694,10 @@ extension WindowTests {
         func hideAndShow(_ change: () -> Void = {}) async throws -> NSOutlineView {
             let before = try app.collectionList()
             if what == "the list" {
-                model.expandsCollections = false
+                model.sidebar.showsCollections = false
                 await app.settle()
                 change()
-                model.expandsCollections = true
+                model.sidebar.showsCollections = true
             } else {
                 app.closeForGood()
                 change()

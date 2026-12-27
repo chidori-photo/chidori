@@ -107,7 +107,7 @@ extension AppModel {
                 if model.collections.naming === naming {
                     model.collections.naming = nil
                 }
-                model.expandsCollections = true
+                model.sidebar.showsCollections = true
                 model.collections.show(row)
                 if case .collection(let id) = row {
                     // It couldn't be opened while its name couldn't be read.

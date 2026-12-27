@@ -7,7 +7,7 @@ Feature: Renaming smart collections
     Given <this> is highlighted, or I right-click it
     When I choose <title> in the Library menu, or Rename… in the context menu
     Then a sheet has its name, and I can type another one
-    And after saving, it is in the order of its new name, highlighted and in view
+    And after saving, it is in the order of its new name, highlighted and in view, also if the list was hidden
     And VoiceOver says both names
 
     Examples:

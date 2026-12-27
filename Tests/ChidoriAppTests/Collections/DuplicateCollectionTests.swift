@@ -20,7 +20,7 @@ func aCopyIsBesideTheOldOneAndHighlighted(fromMenuBar: Bool) async throws {
     try browser.requireOpen("Italy")
     let shown = browser.shown
     model.selectItem(shown[3])
-    model.expandsCollections = false
+    model.sidebar.showsCollections = false
     let changes = browser.comparison.changeCount
     if fromMenuBar {
         chooseItem("Duplicate Smart Collection", in: LibraryMenuItems(model: model))
@@ -31,7 +31,7 @@ func aCopyIsBesideTheOldOneAndHighlighted(fromMenuBar: Bool) async throws {
     #expect(model.collectionRows == ["Trips(Italy, Italy copy)"])
     let copy = try #require(model.collections.highlightedCollection)
     #expect(copy.name?.text == "Italy copy" && copy.id != id)
-    #expect(model.expandsCollections)
+    #expect(model.sidebar.showsCollections)
     let service = try #require(model.environment?.smartCollections)
     #expect(try service.collection(copy.id).rules.root == rule)
     #expect(model.spokenText?.text == "Duplicated “Italy” as “Italy copy”")

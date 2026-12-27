@@ -1,6 +1,7 @@
 Feature: Smart collections in the sidebar
   I turn a filter that I need again into a smart collection. All of them are in the
-  sidebar, below the folder tree.
+  sidebar, below the folder tree. How the two share its height is in
+  browsing/shared-sidebar.feature.
 
   Rule: A filter can become a smart collection
 
@@ -63,15 +64,29 @@ Feature: Smart collections in the sidebar
       Then below the folder tree, the sidebar says that there are none yet
 
     @ui
-    Scenario: Many smart collections
-      Given more smart collections than fit into the sidebar
-      Then they take at most 40 percent of its height, and scroll by themselves
-
-    @ui
     Scenario: Hiding the list
       When I click the heading Collections
       Then only the heading is left, also after I open chidori again
       And saving another smart collection shows the list again
+
+    @ui
+    Scenario Outline: What is in the hidden list
+      Given <state>
+      When I hide the list with its heading
+      Then the heading says <text>, and VoiceOver reads that with it
+
+      Examples:
+        | state                                                | text                           |
+        | the smart collection "Italy" is open                 | "Collections · Italy"          |
+        | "Italy" is open and I rename it to "Rome"            | "Collections · Rome"           |
+        | a folder is open and I have 95 smart collections     | "Collections · 95"             |
+        | a folder is open and they can't be read              | "Collections" and nothing else |
+
+    @ui
+    Scenario: A long name in the heading of the hidden list
+      Given a smart collection whose name is longer than the sidebar is wide is open
+      When I hide the list with its heading
+      Then the name is cut off at its end, and the tooltip has all of it
 
     @ui
     Scenario: Highlighting a smart collection

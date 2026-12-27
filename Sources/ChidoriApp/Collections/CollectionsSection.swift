@@ -1,42 +1,8 @@
 import SwiftUI
 import ChidoriDomain
 
-/// The sidebar: the folder tree, and below it the smart collections.
-struct LibrarySidebar: View {
-    let model: AppModel
-
-    var body: some View {
-        FoldersAboveCollections {
-            // Always the first one, so that it stays the same view when the section comes or goes.
-            LibraryFolderListView(model: model)
-            if model.collections.isShown {
-                CollectionsSection(model: model)
-            }
-        }
-        .task { await model.readCollections() }
-    }
-}
-
-/// Gives the collections as much height as they need, but at most 40 percent, and the folder
-/// tree the rest.
-private struct FoldersAboveCollections: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let most = ProposedViewSize(width: bounds.width, height: bounds.height * 0.4)
-        let height = subviews.dropFirst().first?.sizeThatFits(most).height ?? 0
-        let edge = bounds.maxY - height
-        subviews.first?.place(
-            at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: edge - bounds.minY))
-        subviews.dropFirst().first?.place(
-            at: CGPoint(x: bounds.minX, y: edge), proposal: ProposedViewSize(width: bounds.width, height: height))
-    }
-}
-
 /// The heading, which hides the list, and the smart collections in their folders.
-private struct CollectionsSection: View {
+struct CollectionsSection: View {
     let model: AppModel
 
     private var highlighted: Binding<[CollectionRowID]> {
@@ -46,35 +12,22 @@ private struct CollectionsSection: View {
         )
     }
 
+    private var isOpen: Binding<Bool> {
+        Binding(get: { model.sidebar.showsCollections }, set: { model.sidebar.showsCollections = $0 })
+    }
+
     private var dragging: OutlineDragging<CollectionRowID> {
         OutlineDragging(
             holdsOthers: { if case .folder = $0 { true } else { false } },
             canMove: { model.collections.canMove($0, to: $1?.folderID) },
-            onMove: { model.move($0, to: $1?.folderID) })
+            onMove: { model.move($0, to: $1?.folderID) },
+            onDragging: { model.sidebar.isDraggingCollection = $0 })
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Divider()
-            HStack(spacing: 0) {
-                Button {
-                    model.expandsCollections.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: model.expandsCollections ? "chevron.down" : "chevron.right")
-                            .imageScale(.small)
-                            .frame(width: 14)
-                        Text("Collections")
-                            .fontWeight(.semibold)
-                    }
-                    .font(.role(.small))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(model.expandsCollections ? "Hide" : "Show") Collections")
+            SectionHeading(title: "Collections", isOpen: isOpen, summary: model.collections.summary) {
                 Menu {
                     CollectionAddItems(model: model)
                 } label: {
@@ -87,11 +40,10 @@ private struct CollectionsSection: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .disabled(!model.canEditCollections)
-                .padding(.trailing, 8)
                 .help(CollectionText.addHelp)
                 .accessibilityLabel(CollectionText.add)
             }
-            if model.expandsCollections {
+            if model.sidebar.showsCollections {
                 if model.collections.couldNotRead {
                     unreadable
                 }
@@ -109,8 +61,8 @@ private struct CollectionsSection: View {
                     allowsSeveral: false,
                     onCommandDelete: { model.collections.highlightedEntry.map(model.askToDelete) },
                     onKeyboard: { model.collections.hasKeyboard = $0 },
-                    fitsRows: true,
                     dragging: dragging,
+                    openID: model.collections.requested.map(CollectionRowID.collection),
                     revealed: model.collections.revealed,
                     memory: model.collections.memory
                 )
@@ -233,18 +185,6 @@ struct SaveFilterView: View {
 }
 
 #if DEBUG
-#Preview("Smart collections") {
-    LibrarySidebar(model: PreviewFixtures.makeCollectionsModel())
-        .frame(width: 260, height: 500)
-}
-
-#Preview("Couldn't be read") {
-    let model = PreviewFixtures.makeModel()
-    model.collections.couldNotRead = true
-    return LibrarySidebar(model: model)
-        .frame(width: 260, height: 500)
-}
-
 #Preview("The menu of the +") {
     VStack(alignment: .leading) { CollectionAddItems(model: PreviewFixtures.makeCollectionsModel()) }
         .padding()

@@ -173,5 +173,25 @@ extension WindowTests {
         await app.settle()
         #expect(list.rows(in: list.visibleRect).contains(0))
     }
+
+    /// Showing it then makes a new list, which has no height yet.
+    @Test func theRenamedOneIsInViewAlsoIfTheListWasHidden() async throws {
+        let model = PreviewFixtures.makeModel()
+        for number in 1...170 { try model.addCollection("Collection \(1_000 + number)") }
+        await model.readCollections()
+        let app = await HostedApp(model)
+        defer { app.close() }
+        let row = CollectionRowID.collection(try #require(model.collections.tree?.collections[159]).id)
+        model.collections.highlighted = row
+        await app.settle()
+        model.sidebar.showsCollections = false
+        await app.settle()
+        try await model.rename(row, to: "Collection 1160 again")
+        await app.settle()
+        try #require(model.sidebar.showsCollections)
+        let list = try #require(app.views(NSOutlineView.self).first { $0.accessibilityLabel() == "Collections" })
+        #expect(list.selectedRow == 159)
+        #expect(list.visibleRect.contains(list.rect(ofRow: 159)))
+    }
 }
 #endif

@@ -540,8 +540,10 @@ struct Bench {
         model.selectItem(snapshot.itemIDs[count / 2])
         if isLoupe { model.openLoupe() }
         Self.runLoop(for: 1)
-        func edge(in view: NSView) -> FilmstripEdgeView? {
-            view as? FilmstripEdgeView ?? view.subviews.lazy.compactMap(edge(in:)).first
+        func edge(in view: NSView) -> PaneEdgeView? {
+            // The line in the sidebar is another one.
+            if let edge = view as? PaneEdgeView, edge.accessibilityLabel() == "Filmstrip size" { return edge }
+            return view.subviews.lazy.compactMap(edge(in:)).first
         }
         guard let edge = window.contentView.flatMap(edge(in:)) else { fatalError("no edge") }
         func event(_ type: NSEvent.EventType, _ height: Double) -> NSEvent {

@@ -54,7 +54,7 @@ extension AppModel {
             do {
                 try await Task.detached(priority: .userInitiated) { try service.move(entry, toFolder: folderID) }.value
                 await model.readCollections()
-                model.expandsCollections = true
+                model.sidebar.showsCollections = true
                 model.collections.show(row)
                 model.say(CollectionText.moved(
                     name, into: folderID.map { CollectionText.path(ofFolder: $0, in: model.collections.tree) }))
