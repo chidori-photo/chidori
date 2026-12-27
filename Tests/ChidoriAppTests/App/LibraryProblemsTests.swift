@@ -27,24 +27,7 @@ private func problems(_ folderCount: Int, _ conflicts: [NameConflict] = [], back
     #expect(all.summary
         == "Backups need attention · 300 folders couldn't be read · 3 names exist in two spellings")
     #expect(try problems(999).badge == "999")
-    #expect(try problems(1_000).badge == "999+", "no wider than the toolbar has room for")
-}
-
-/// The symbols before the number, as they are drawn.
-@MainActor
-@Test func theTriangleStaysWhileTheNumberChanges() throws {
-    func start(_ count: String?, part: Double = 0.5) throws -> Data {
-        let image = try #require(ImageRenderer(content: LibraryDetailsSymbol(isWorking: false, problemCount: count)).cgImage)
-        let width = Double(image.width) * part
-        let symbols = try #require(image.cropping(to: CGRect(x: 0, y: 0, width: width.rounded(), height: Double(image.height))))
-        return try #require(NSBitmapImageRep(cgImage: symbols).tiffRepresentation)
-    }
-    let one = try start("1")
-    #expect(try start("300") == one)
-    #expect(try start("999+") == one)
-    // The list alone, before the first problem comes and with it.
-    #expect(try start(nil, part: 0.25) == start("1", part: 0.25))
-    #expect(try start(nil) != one, "without a triangle")
+    #expect(try problems(1_000).badge == "999+", "longer ones would cover the symbol")
 }
 
 @MainActor
@@ -176,8 +159,12 @@ extension WindowTests {
             }
             return found
         }
+        func badge() -> String? { app.window.toolbar?.items.compactMap(\.badge?.text).joined(separator: ", ") }
         let status = try #require(model.libraryStatus).text
         #expect(try detailsValue() == status)
+        // Only a symbol, so it is as wide as the other one, with nothing beside it.
+        #expect(frames["Index Details"]?.size == frames["More Index Actions"]?.size)
+        #expect(badge() == "")
         for count in [1, 9, 10, 300, 1_234, 1, 0] {
             let failed = PreviewFixtures.makeFailedFoldersModel(folderCount: count)
             model.currentSnapshot = failed.currentSnapshot
@@ -188,6 +175,7 @@ extension WindowTests {
             #expect(try app.cellFrame(ofItem: 0) == photo, "\(count)")
             let details = try #require(try app.buttons()["Index Details"])
             #expect(details == frames["Index Details"], "\(count)")
+            #expect(badge() == [0: "", 1_234: "999+"][count, default: "\(count)"])
             #expect(try app.buttons()["More Index Actions"]?.maxX == frames["More Index Actions"]?.maxX, "\(count)")
             let words = count == 0 ? nil : LibrarySummaryText.failedFoldersText(count: count)
             #expect(try detailsValue() == [words, model.libraryStatus?.text].compactMap(\.self).joined(separator: ". "))

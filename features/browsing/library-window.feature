@@ -404,7 +404,7 @@ Feature: The library window
       Given a folder without problems is open
       When <problem>
       Then no message is above the photos
-      And the details button at the end of the toolbar has a triangle and the number of problems
+      And the details button at the end of the toolbar has a badge with the number of problems
       And its tooltip and VoiceOver say the problems in words, and VoiceOver says a new one once
 
       Examples:
