@@ -288,6 +288,24 @@ func theButtonSaysWhatIsKnown(fit: CollectionFit, text: String) {
     #expect(browser.comparison.fit == .allFit)
 }
 
+/// The rules are about the labels, and not about what these are called
+/// (features/labeling/own-label-names.feature).
+@MainActor
+@Test func aNewNameOfALabelStartsNoComparison() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    _ = try await browser.openItaly()
+    let catalog = try browser.watchComparisons()
+    let changeCount = browser.comparison.changeCount
+    model.labelNaming.type("To print", for: .red)
+    model.saveLabelName(.red)
+    await model.newestChange?.value
+    #expect(model.labelText.name(for: .red) == "To print")
+    #expect(browser.comparison.changeCount == changeCount && browser.comparison.isUpToDate)
+    #expect(catalog.searchCount == 0)
+}
+
 /// Those that open were read before the change.
 @MainActor
 @Test func aChangeWhileACollectionOpensIsComparedAfterwards() async throws {

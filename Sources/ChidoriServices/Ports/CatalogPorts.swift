@@ -623,6 +623,13 @@ public protocol CatalogWriter: Sendable {
     func markFolderStale(folderID: Int64) throws -> Folder
     /// Sets or clears a folder's color label.
     func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder
+    /// Gives a color label a name of the user's own, or takes it away for nil, and returns the
+    /// names of all of them (`LabelNames.naming`). It checks and writes in one transaction, and
+    /// removes names that were damaged.
+    ///
+    /// - Throws: `CatalogError.labelNameTaken` if another label is called that, and
+    ///   `labelNameMeansNone`. Then nothing changes.
+    func setLabelName(_ name: LabelName?, for label: Label) throws -> LabelNames
     /// Sets or clears the color labels of media items as the user sees them.
     ///
     /// `shown` are the items the window shows. Matching can give an item another

@@ -352,6 +352,8 @@ public final class AppModel {
     }
     /// The filter of the open folder and its bar.
     let filtering = FilterState()
+    /// The user's names for the color labels.
+    let labelNaming = LabelNaming()
     /// The smart collections in the sidebar.
     let collections = CollectionListState()
     /// Whether the sidebar shows more of them than the heading.

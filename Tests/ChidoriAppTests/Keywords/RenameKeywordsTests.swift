@@ -59,7 +59,7 @@ private extension AppModel {
     #expect(model.spokenText?.text == "Renamed “Rome” to “Roma”")
     #expect(model.recentKeywords.map(\.path) == ["Italy > Roma"])
     #expect(model.chosenKeyword?.path == "Italy > Roma")
-    #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords) == "Italy > Roma")
+    #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords, labels: .colors) == "Italy > Roma")
     #expect(model.folderContents?.snapshot.itemIDs == photos)
     await model.readKeywords(of: model.itemsForKeywords)
     #expect(model.shownKeywords?.entries?.map(\.path) == ["Italy > Roma"])

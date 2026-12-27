@@ -67,6 +67,12 @@ public enum CatalogError: Error, Equatable, Sendable {
     case invalidKeywordMoves
     /// None of the items can get keywords (`MediaItem.canGetKeywords`).
     case noItemCanGetKeywords
+    /// The name for a color label is longer than `LabelName.maxLength`.
+    case labelNameTooLong
+    /// This other color label is called that, or it is the word for its color.
+    case labelNameTaken(by: Label)
+    /// A color label can't be called what the choice without a label is called.
+    case labelNameMeansNone
     /// Nothing visible is left of the name of a collection or a collection folder.
     case invalidCollectionName
     /// The rules of a smart collection have an empty group, too many levels or too many rules.

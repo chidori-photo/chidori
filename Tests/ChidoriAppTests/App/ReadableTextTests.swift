@@ -220,13 +220,13 @@ extension WindowTests {
         var backups = PreviewFixtures.overdueCatalogBackupStatus
         backups.iCloud = ICloudCopyStatus(isOn: true, lastCopy: .now)
         settings.catalogBackupStatus = backups
-        try await check(SettingsView(model: settings), width: 420, height: 860, expecting: "The five newest copies")
+        try await check(SettingsView(model: settings), width: 420, height: 1_200, expecting: "The five newest copies")
         try await check(
             SettingsView(model: PreviewFixtures.makeModelWithoutThumbnailCache()),
-            width: 420, height: 760, expecting: "chidori can't use its cache")
+            width: 420, height: 1_100, expecting: "chidori can't use its cache")
         let notOpened = PreviewFixtures.makeStartupFailureModel()
         try await check(
-            SettingsView(model: notOpened), width: 420, height: 640,
+            SettingsView(model: notOpened), width: 420, height: 980,
             expecting: MessageKind.problem.spoken(try #require(notOpened.catalogBackupUnavailableReason)))
 
         let shuffled = PreviewFixtures.makeShuffledModel()

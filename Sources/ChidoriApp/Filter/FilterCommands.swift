@@ -23,7 +23,8 @@ struct FilterMenuItems: View {
         // because the row in its place names the filter.
         Menu("Filter by Color Label") {
             let chosen = model.filtering.chosen.labels
-            ColorLabelMenuItems(isChecked: chosen.contains, onSelect: model.toggleFilterLabel)
+            ColorLabelMenuItems(
+                text: model.labelText, isChecked: chosen.contains, onSelect: model.toggleFilterLabel)
         }
         .disabled(!model.canFilter)
         Menu("Filter by Rating") {

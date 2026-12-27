@@ -3,7 +3,14 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-extension FakeCatalog {
+extension FakeCatalog: LabelNameCatalog {
+    func labelNames() throws -> LabelNames { storedLabelNames }
+
+    func setLabelName(_ name: LabelName?, for label: Label) throws -> LabelNames {
+        storedLabelNames = try storedLabelNames.naming(label, name)
+        return storedLabelNames
+    }
+
     func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder {
         guard var folder = storedFolders[folderID] else {
             throw CatalogError.folderNotFound(folderID)

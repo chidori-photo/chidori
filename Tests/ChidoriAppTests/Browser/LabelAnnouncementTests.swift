@@ -141,7 +141,7 @@ extension WindowTests {
         await model.chooseSelectedItemLabel(.green)
         #expect(saidBefore == nil)
         await waitUntil { model.selectedItem?.displayName == "clip.mkv" }
-        let next = isLoupe ? try #require(model.selectedItem.map(LoupeText.description)) : "clip.mkv selected"
+        let next = isLoupe ? try #require(model.selectedItem.map { LoupeText.description(of: $0, labels: .colors) }) : "clip.mkv selected"
         #expect(await announcements.said(in: app) == ["Green label set for 1 photo or video. \(next)."])
     }
 

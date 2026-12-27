@@ -116,7 +116,7 @@ extension AppModel {
     /// In Loupe view that is the photo shown, once its details are there.
     var selectionAnnouncement: String? {
         if loupe != nil, !selection.isEmpty {
-            return selectedItem.map(LoupeText.description)
+            return selectedItem.map { LoupeText.description(of: $0, labels: labelText) }
         }
         return SelectionText.announcement(selection, activeName: selectedItem?.displayName)
     }

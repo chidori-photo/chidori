@@ -257,7 +257,7 @@ extension WindowTests {
     model.extendSelection(to: ids[7])
     try await model.press(.eight, .shift)
     let question = try #require(model.labelToConfirm)
-    #expect(question.title == "Set the color label Green for 8 photos and videos?")
+    #expect(question.title(.colors) == "Set the color label Green for 8 photos and videos?")
     #expect(try model.savedLabels(ids).allSatisfy { $0 == nil })
     #expect(model.selection.count == 8, "it goes on only once I confirm")
     // A key pressed right before the question opened doesn't change what its button does.

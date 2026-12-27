@@ -342,6 +342,25 @@ extension CatalogDatabase {
                     ON media_items (folder_id, is_missing, capture_date, color_label, kind, rating);
                 """)
         }
+        migrator.registerMigration("v14_label_names", foreignKeyChecks: .immediate) { db in
+            // The user's names for the color labels (#471, decision 0027). A label without a row is
+            // called by its color.
+            //
+            // canonical_name is the name as it is compared. No two labels are called the same, so
+            // it is never the word for a color either: another label is called that, or could be.
+            // The choice without a label is called "No label".
+            try db.execute(sql: """
+                CREATE TABLE label_names (
+                    label TEXT NOT NULL PRIMARY KEY
+                        CHECK (label IN ('red', 'yellow', 'green', 'blue', 'purple')),
+                    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 50),
+                    canonical_name TEXT NOT NULL UNIQUE CHECK (
+                        length(canonical_name) > 0
+                        AND canonical_name NOT IN ('red', 'yellow', 'green', 'blue', 'purple', 'no label')
+                    )
+                ) STRICT, WITHOUT ROWID
+                """)
+        }
         return migrator
     }
 

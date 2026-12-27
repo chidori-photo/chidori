@@ -241,6 +241,13 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Label Message") { model.labelError = nil }
             }
         }
+        ForEach(ChidoriDomain.Label.allCases, id: \.self) { label in
+            if let problem = model.labelNaming.problem(with: label) {
+                LibraryMessage(.problem, problem) {
+                    dismissButton("Dismiss Label Name Message") { model.labelNaming.forgetRefused(label) }
+                }
+            }
+        }
         if let error = model.ratingError {
             LibraryMessage(.problem, error.userMessage) {
                 dismissButton("Dismiss Rating Message") { model.ratingError = nil }

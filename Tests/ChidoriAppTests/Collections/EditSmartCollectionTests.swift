@@ -46,7 +46,7 @@ private extension AppModel {
 
 @MainActor
 private extension CollectionEditor {
-    var texts: [String] { lines.map { EditorText.spoken($0, isClosed: closed.contains($0.id), in: context) } }
+    var texts: [String] { lines.map { EditorText.spoken($0, isClosed: closed.contains($0.id), in: context, labels: .colors) } }
 }
 
 /// The sheet's view in a window that is never shown, with its AppKit controls.
@@ -1447,6 +1447,28 @@ extension WindowTests {
         let with = try await window.picture(showing: [edge])
         #expect(with.contrast(in: edge) >= 3)
         #expect(with.largestDifference(from: without, in: edge) > 100, "it is blue now")
+    }
+
+    /// Scenario: Naming a label, in features/labeling/own-label-names.feature. Settings can be open
+    /// beside the sheet.
+    @Test func aRuleSaysTheUsersNameOfALabelAtOnce() async throws {
+        let model = PreviewFixtures.makeModel()
+        let editor = try await model.edit(nil)
+        let window = EditorWindow(model, editor)
+        defer { window.close() }
+        let id = editor.lines[1].id
+        editor.setRule(DraftRule(.label(.blue)), of: id)
+        #expect((try await window.controls()["Color label"] as? NSPopUpButton)?.titleOfSelectedItem == "Blue")
+        model.labelNaming.type("To print", for: .blue)
+        model.saveLabelName(.blue)
+        await model.newestChange?.value
+        let menu = try #require(try await window.controls()["Color label"] as? NSPopUpButton)
+        #expect(menu.titleOfSelectedItem == "To print (blue label)")
+        #expect(menu.itemTitles == ["No label", "Red", "Yellow", "Green", "To print (blue label)", "Purple"])
+        #expect(menu.selectedItem?.image?.accessibilityDescription == "To print (blue label)")
+        let line = try #require(editor.lines.first { $0.id == id })
+        #expect(EditorText.spoken(line, isClosed: false, in: editor.context, labels: model.labelText)
+            .contains("is To print (blue label)"))
     }
 
     @Test func eachKindHasItsControls() async throws {

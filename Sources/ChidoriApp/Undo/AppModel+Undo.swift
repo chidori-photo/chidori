@@ -9,8 +9,13 @@ extension AppModel {
     ///
     /// Read what the change is for before calling this: the user may select other photos
     /// while it waits.
+    ///
+    /// - Parameter mayChangePhotos: Whether an open smart collection may find other photos
+    ///   afterwards. If so, it compares all of its photos.
     @discardableResult
-    func afterEarlierChanges(_ change: @escaping @MainActor (AppModel) async -> Void) -> Task<Void, Never> {
+    func afterEarlierChanges(
+        mayChangePhotos: Bool = true, _ change: @escaping @MainActor (AppModel) async -> Void
+    ) -> Task<Void, Never> {
         let earlier = newestChange
         if runningChangeCount == 0 {
             // Some failures are told at once, without a change that runs.
@@ -24,7 +29,9 @@ extension AppModel {
             await change(self)
             runningChangeCount -= 1
             toldFailureCount = failedChangeCount
-            collectionMayHaveChanged(byUser: true)
+            if mayChangePhotos {
+                collectionMayHaveChanged(byUser: true)
+            }
         }
         newestChange = task
         return task
@@ -65,10 +72,10 @@ extension AppModel {
         }
         return UndoMenu(
             undo: undoState.undo.map {
-                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeUndo < newestFolderLabel)
+                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeUndo < newestFolderLabel, labels: labelText)
             },
             redo: undoState.redo.map {
-                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeRedo < newestFolderLabel)
+                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeRedo < newestFolderLabel, labels: labelText)
             }
         )
     }
@@ -121,13 +128,13 @@ extension AppModel {
             let hasLeftOut = result.undone.leftOutCount > 0 || result.undone.takenName != nil
                 || !result.undone.newNames.isEmpty || !result.undone.notMoved.isEmpty
             report(UndoReport(
-                text: UndoText.report(result, direction),
+                text: UndoText.report(result, direction, labels: labelText),
                 isShown: hasLeftOut || isAfterEmptyChange || visibleItemIDs.isDisjoint(with: itemIDs),
                 kind: hasLeftOut ? .problem : .done
             ))
         } catch {
             let action = direction == .undo ? undoState.undo : undoState.redo
-            report(UndoReport(text: UndoText.failure(action, direction), isShown: true, kind: .problem))
+            report(UndoReport(text: UndoText.failure(action, direction, labels: labelText), isShown: true, kind: .problem))
         }
     }
 

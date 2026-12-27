@@ -198,9 +198,9 @@ extension AppModel {
             await filterAfterChange(.labels)
             // Only now, so that it is said together with what the filter selects.
             if undoState.isAfterEmptyChange {
-                reportEmptyChange(UndoText.alreadyLabeled(label, photos.count))
+                reportEmptyChange(UndoText.alreadyLabeled(label, photos.count, labels: labelText))
             } else {
-                say(ColorLabelText.changed(label, KeywordText.photos(photos.count)))
+                say(labelText.changed(label, KeywordText.photos(photos.count)))
             }
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             // Matching gave an item another place, or removed it because an older item belongs to
@@ -219,9 +219,9 @@ extension AppModel {
         /// Whether the next photo follows.
         var goesOn = false
 
-        var title: String {
+        func title(_ labels: ColorLabelText) -> String {
             let count = "\(selection.count.formatted()) photos and videos"
-            return label.map { "Set the color label \(ColorLabelText.name(for: $0)) for \(count)?" }
+            return label.map { "Set the color label \(labels.quoted($0)) for \(count)?" }
                 ?? "Remove the color labels of \(count)?"
         }
     }

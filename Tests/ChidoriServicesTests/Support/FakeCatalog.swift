@@ -33,6 +33,7 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     /// How the names of folders are compared whose own name can't be read. Collections in the
     /// fake always have a readable one.
     var unreadableFolderNames: [Int64: String] = [:]
+    var storedLabelNames = LabelNames()
     var matches = MatchHistory()
     var dueReads = DueReads()
     var lastRescanAt: [Int64: Int64] = [:]

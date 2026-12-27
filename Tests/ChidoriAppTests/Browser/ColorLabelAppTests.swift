@@ -7,13 +7,13 @@ import ChidoriServices
 @testable import ChidoriApp
 
 @Test func colorLabelTextNamesAndFolderDetails() throws {
-    #expect(ColorLabelText.name(for: .red) == "Red")
-    #expect(ColorLabelText.name(for: .yellow) == "Yellow")
-    #expect(ColorLabelText.name(for: .green) == "Green")
-    #expect(ColorLabelText.name(for: .blue) == "Blue")
-    #expect(ColorLabelText.name(for: .purple) == "Purple")
-    #expect(ColorLabelText.labelText(for: nil) == "No label")
-    #expect(ColorLabelText.labelText(for: .red) == "Red label")
+    #expect(ColorLabelText.colors.name(for: .red) == "Red")
+    #expect(ColorLabelText.colors.name(for: .yellow) == "Yellow")
+    #expect(ColorLabelText.colors.name(for: .green) == "Green")
+    #expect(ColorLabelText.colors.name(for: .blue) == "Blue")
+    #expect(ColorLabelText.colors.name(for: .purple) == "Purple")
+    #expect(ColorLabelText.colors.labelText(for: nil) == "No label")
+    #expect(ColorLabelText.colors.labelText(for: .red) == "Red label")
 
     let folder = try Folder(
         id: 2,
@@ -54,8 +54,8 @@ private func folderRow(_ label: ChidoriDomain.Label?) throws -> OutlineRowCellVi
     for label in ChidoriDomain.Label.allCases {
         let row = try folderRow(label)
         #expect(dots(row) == [label.nsColor], "\(label)")
-        #expect(row.detailText == ColorLabelText.name(for: label))
-        #expect(row.accessibilityLabel() == "Library, Indexed, \(ColorLabelText.labelText(for: label))")
+        #expect(row.detailText == ColorLabelText.colors.name(for: label))
+        #expect(row.accessibilityLabel() == "Library, Indexed, \(ColorLabelText.colors.labelText(for: label))")
     }
     let unlabeled = try folderRow(nil)
     #expect(dots(unlabeled).isEmpty)
@@ -69,7 +69,7 @@ private func folderRow(_ label: ChidoriDomain.Label?) throws -> OutlineRowCellVi
     let dot = try #require(row.subviews.compactMap { $0 as? NSImageView }.last)
     let title = try #require(row.subviews.compactMap { $0 as? NSTextField }.first)
     let name = String(repeating: "long name ", count: 10)
-    let red = ColorLabelText.outlineDetail(for: .red)
+    let red = ColorLabelText.colors.outlineDetail(for: .red)
     func titleEnd() -> CGFloat {
         row.layoutSubtreeIfNeeded()
         return title.frame.maxX

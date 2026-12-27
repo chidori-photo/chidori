@@ -5,7 +5,7 @@ extension View {
     /// in `model`.
     func confirmsLabels(model: AppModel) -> some View {
         confirmationDialog(
-            model.labelToConfirm?.title ?? "",
+            model.labelToConfirm?.title(model.labelText) ?? "",
             // The dialog wants a Bool; showing it means there is a label.
             isPresented: Binding(
                 get: { model.labelToConfirm != nil },

@@ -86,7 +86,7 @@ func aFilterByRatingIsOneRule(rating: RatingFilter) throws {
     let draft = RuleDraft(filter)
     #expect(try draft.saved() == filter.root)
     let context = try makeContext()
-    let texts = draft.lines().map { EditorText.spoken($0, isClosed: false, in: context) }
+    let texts = draft.lines().map { EditorText.spoken($0, isClosed: false, in: context, labels: .colors) }
     try #require(texts.count == 3)
     let name = rating == .notRejected ? "is not Rejected" : "is \(FilterText.rating(rating))"
     #expect(texts[2] == "Rating \(name). Rule 2 of 2 in All of")
@@ -333,7 +333,7 @@ func voiceOverReadsARule(rule: DraftRule, text: String) throws {
     let id = draft.ids[2]
     draft.setRule(rule, of: id)
     let line = try #require(draft.lines().first { $0.id == id })
-    #expect(EditorText.spoken(line, isClosed: false, in: try makeContext()) == "\(text). Rule 2 of 3 in Any of")
+    #expect(EditorText.spoken(line, isClosed: false, in: try makeContext(), labels: .colors) == "\(text). Rule 2 of 3 in Any of")
 }
 
 /// Such as 1/1/2024, 6:30:05 PM. Capture dates have no time zone.
@@ -347,7 +347,7 @@ private func moment(_ milliseconds: Int64) -> String {
     func text(_ from: Int64?, _ before: Int64?, isNegated: Bool = false) throws -> String {
         let rule = DraftRule(of: try dates(from, before), isNegated: isNegated)
         try #require(rule.kind == nil)
-        return EditorText.value(of: rule, in: try makeContext())
+        return EditorText.value(of: rule, in: try makeContext(), labels: .colors)
     }
     let (first, last) = (1_704_067_200_000 + Int64(5_000), 1_704_067_200_000 + day + 65_000)
     #expect(try text(first, last) == "Date is from \(moment(first)) until \(moment(last))")

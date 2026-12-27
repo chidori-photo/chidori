@@ -143,6 +143,9 @@ struct ThumbnailGridView: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        // SwiftUI calls this function again when something changes that it read from the model, here
+        // the names of the labels.
+        context.coordinator.labels = model.labelText
         context.coordinator.cover(coveredAtTop, gainedAtBottom: gainedAtBottom)
         context.coordinator.update(
             source: source,

@@ -516,6 +516,10 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.setFolderColorLabel(folderID: folderID, label: label)
     }
 
+    func setLabelName(_ name: LabelName?, for label: Label) throws -> LabelNames {
+        try base.setLabelName(name, for: label)
+    }
+
     func setMediaItemColorLabels(
         _ shown: [MediaItem], label: Label?
     ) throws -> (items: [MediaItem], change: ColorLabelChange) {

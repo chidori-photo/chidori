@@ -59,7 +59,7 @@ struct LibraryMenuItems: View {
     private var folderItems: some View {
         let labels = model.selectionLabelMenu
         Menu(labels.menuBarTitle) {
-            ColorLabelMenuItems(isChecked: labels.isChecked) { label in
+            ColorLabelMenuItems(text: model.labelText, isChecked: labels.isChecked) { label in
                 // At once, so that quitting right after it waits for it.
                 Task.immediate { await model.setFolderLabel(label, for: labels) }
             }

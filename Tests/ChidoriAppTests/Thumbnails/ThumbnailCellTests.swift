@@ -63,7 +63,7 @@ func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) t
         let words = try #require(picture.bounds(in: line) { $0.contrast(to: background) > 1.3 })
         #expect(abs(words.midX - place.cellSize.width / 2) <= 2, "\(label): \(words)")
         let caption = try texts(of: shown.cell).caption
-        #expect(caption.stringValue.contains(ColorLabelText.name(for: label)))
+        #expect(caption.stringValue.contains(ColorLabelText.colors.name(for: label)))
     }
 }
 
@@ -79,7 +79,7 @@ func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) t
         return cell.expansionFrame(withFrame: caption.bounds, in: caption) != .zero
     }
     for label in ChidoriDomain.Label.allCases {
-        let name = ColorLabelText.name(for: label)
+        let name = ColorLabelText.colors.name(for: label)
         shown.show(try cellItem(label: label), try loadedThumbnail(.square))
         #expect(try !isCutOff(), "\(caption.stringValue)")
         shown.show(try cellItem(isMissing: true, label: label))
@@ -148,7 +148,7 @@ func cellsKeepTheirSizeAndTheirTextsInPlace(place: CellPlace) throws {
         #expect(try shown.picture().colors(in: below).count == 1, "\(file)")
     }
     for label in ChidoriDomain.Label.allCases.map(Optional.some) + [nil] {
-        let text = label.map(ColorLabelText.name(for:)) ?? "no label"
+        let text = label.map(ColorLabelText.colors.name(for:)) ?? "no label"
         for state: ThumbnailState? in [nil, .loading, .unavailable, try loadedThumbnail(.square)] {
             shown.show(try cellItem(label: label), state)
             try check("\(text), \(state.map { "\($0)".prefix(12) } ?? "no thumbnail yet")")
