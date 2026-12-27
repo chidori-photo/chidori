@@ -46,6 +46,12 @@ struct PhotosInMenuTests {
         #expect(!photos.isChecked(.rejected))
         photos.show(labels: nil, ratings: [.rejected])
         #expect(photos.isChecked(.rejected) && !photos.isChecked(nil))
+
+        // Only the labels were asked for. One of these files still has a rating to remove.
+        let files = menu(
+            PhotoSummary(labels: [nil], ratings: [.stars(.two), .rejected], isComplete: false), keywordCount: 0)
+        files.show(labels: [nil], ratings: nil)
+        #expect(files.canBeRated)
     }
 
     /// The title must never have a wrong number.
