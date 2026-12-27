@@ -35,6 +35,9 @@ public actor UndoableChanges {
     /// change it.
     public var state: UndoHistory.State { history.state }
 
+    /// The number of the change that `undo` would take back (`UndoHistory.newestStep`).
+    public var newestStep: Int? { history.newestStep }
+
     /// Makes one change.
     ///
     /// - Parameter folderLabels: How many labels the user had chosen for folders before asking for

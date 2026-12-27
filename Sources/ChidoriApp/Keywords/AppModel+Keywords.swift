@@ -260,7 +260,7 @@ enum KeywordText {
     /// Says that a keyword doesn't reach the files that can't get any, as undo says what it
     /// leaves out. Without the period at the end.
     ///
-    /// - Parameter isDone: False in the question before.
+    /// - Parameter isDone: False in the question before a rating.
     static func leftOut(_ count: Int, isDone: Bool = true) -> String {
         count == 1
             ? "1 file \(isDone ? "was" : "is") left out, because chidori can't show it"
@@ -339,21 +339,45 @@ enum KeywordText {
         return said(message, highlighted)
     }
 
-    /// What VoiceOver says after a change.
+    /// What a message and VoiceOver say after a change.
     ///
-    /// - Parameter count: How many files were selected.
-    static func changed(_ names: [String], change: KeywordChange, of count: Int) -> String {
+    /// - Parameters:
+    ///   - count: How many files were selected.
+    ///   - unseenCount: How many of the photos that got a keyword weren't in view.
+    static func changed(
+        _ names: [String], change: KeywordChange, of count: Int, notInView unseenCount: Int
+    ) -> String {
         let done = switch (change.kind, change.photos.count) {
         case (.added, 0) where change.isEmpty:
             "Nothing changed, because \(count - change.leftOutCount == 1 ? "it already has" : "all of them already have") \(names.count > 1 ? "all " : "")\(list(names))"
         // Something was moved, which is said before this.
         case (.added, 0): alreadyThere(names, on: count - change.leftOutCount)
-        case (.added, let changed): "Added \(list(names)) to \(photos(changed))"
+        case (.added, let changed):
+            "\(photos(changed)) got \(given(names, change))" + notInView(unseenCount, of: changed)
         case (.removed, 0):
             "Nothing changed, because \(count == 1 ? "it doesn't have" : "none of them has") \(list(names))"
         case (.removed, let changed): "Removed \(list(names)) from \(photos(changed, others: change.otherCount))"
         }
         return change.leftOutCount == 0 ? done : "\(done). \(leftOut(change.leftOutCount))"
+    }
+
+    /// What the photos got. Some can have had a part of the keywords before, so a number that isn't
+    /// true for each of them is the largest.
+    private static func given(_ names: [String], _ change: KeywordChange) -> String {
+        let counts = change.photos.map(\.keywordIDs.count)
+        guard names.count > 1, let least = counts.min(), let most = counts.max() else {
+            return list(names)
+        }
+        return "\(least == most ? "" : "up to ")\(most == 1 ? "1 keyword" : "\(most.formatted()) keywords")"
+    }
+
+    private static func notInView(_ unseen: Int, of count: Int) -> String {
+        switch unseen {
+        case 0: ""
+        case count: count == 1 ? ". It wasn't in view" : ". None of them was in view"
+        case 1: ". 1 of them wasn't in view"
+        default: ". \(unseen.formatted()) of them weren't in view"
+        }
     }
 
     static func remove(_ entry: SelectionKeywords.Entry) -> String { "Remove \(entry.path)" }

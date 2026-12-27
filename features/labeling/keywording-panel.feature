@@ -181,7 +181,7 @@ Feature: The Keywording panel
 
     @ui
     Scenario: Going on before a question is answered
-      Given a keyword needs a question, about its name or because of many photos
+      Given a keyword needs a question, about its name or because I take it away from many photos
       When I add another one meanwhile
       Then the question that I see stays as it is
       And I read what wasn't added
@@ -223,15 +223,33 @@ Feature: The Keywording panel
     Scenario: Many photos
       Given I selected 100 photos or more, or some that I never scrolled to
       When I add a keyword
-      Then I am asked first, with the number of photos
+      Then all of them get it, and I am asked nothing
+      And a message says first how many photos got it, and then how many of them weren't in view
+      And I read that also if the panel shows the keywords, but not for a few photos that I all see
+      And the message stays when I open another folder or refresh the library, until I change something, press Undo or dismiss it
       But with more than 100,000, I read that these are too many, and nothing changes
       And in Loupe view the photo shown gets it, also while its details are still loading
 
     @ui
-    Scenario: Going on before I confirm many photos
+    Scenario: Undo in the message
+      Given I added a keyword, and a message says to how many photos
+      When I press Undo in the message, also with VoiceOver
+      Then the photos lose what they just got, as with Command-Z, and the message is gone
+      But the button is gone as soon as I change something else, and never takes back another change
+      And if another change was waiting when I pressed it, nothing is undone, and I read why
+      But if Command-Z undid the same change right before, I only read what that did
+
+    @ui
+    Scenario: The number of keywords in the message
+      Given one of the selected photos has Boats already
+      When I add Boats and Sea
+      Then the message says that the photos got up to 2 keywords
+
+    @ui
+    Scenario: Going on after I added a keyword to many photos
       Given I selected 100 photos or more and pressed Return
-      When other photos are selected before I am asked, or before I confirm
-      Then no photo gets the keyword, and I read which one wasn't added and why
+      When other photos are selected before the keyword is saved
+      Then the ones that were selected before get it, and the others don't
 
     @ui
     Scenario: Adding keywords while a filter is on
@@ -338,13 +356,13 @@ Feature: The Keywording panel
       Given I am asked whether to move Rome into Travel
       When Rome is deleted, and I pick moving it
       Then nothing changes, I read why, and the text is in the field again
-      And that is also so if a text means another keyword by the time I confirm many photos
+      And that is also so if a text means another keyword by the time of the change
 
     @ui
     Scenario: Many photos
       Given I selected many photos, and picked moving Rome into Travel
-      Then the question before many photos also says that Rome is moved, and with how many photos
-      And if a keyword with a name that I typed comes back before I confirm, I am asked about that first
+      Then the message about them also says that Rome was moved, after the number
+      And if a keyword with a name that I typed comes back right before the change, I am asked about that first
 
     @ui
     Scenario: Everything that uses the keyword follows
@@ -401,6 +419,7 @@ Feature: The Keywording panel
       Given I selected 100 photos or more, or some that I never scrolled to
       When I remove a keyword
       Then I am asked first, with the number of photos
+      And if other photos are selected before I confirm, nothing changes, and I read why
 
     @ui
     Scenario: Removing from a photo that isn't the one I selected
@@ -426,7 +445,7 @@ Feature: The Keywording panel
       When I add a keyword
       Then the photos have it, and a message says that 1 file was left out and why
       And the keyword has no number beside it and no plus button, because all of the photos have it
-      And if I am asked first because I selected many, the question has both numbers
+      And if I selected many, the message has both numbers
 
     @ui
     Scenario: Only files that chidori can't show are selected
@@ -537,6 +556,7 @@ Feature: The Keywording panel
       When I press Option-1
       Then a message says which keyword was added and to how many photos
       And it goes away with the next change, or when I dismiss it or show the panel
+      But if it is about many photos, or about some that weren't in view, it stays when I show the panel
       But selecting a photo leaves it there
       And if no photo is selected, a message says so
 
@@ -575,7 +595,7 @@ Feature: The Keywording panel
       Then no photo and no keyword changes, and I read why
       And I am asked whether I mean the one at the top or a new one
       And Shift-K uses my answer from then on, without asking again
-      And that is also so if it comes while I am asked about many photos
+      And that is also so if it comes right before the change
 
     @ui
     Scenario: No keyword is chosen

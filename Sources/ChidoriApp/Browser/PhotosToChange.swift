@@ -70,14 +70,20 @@ struct UnseenSelection: Sendable {
 /// collections. The catalog then refuses the change if one is something else by now.
 struct PhotosToChange: Sendable {
     let itemIDs: Set<Int64>
+    /// Those that were in view when the user acted. The others can be selected without the user
+    /// remembering it.
+    let inView: Set<Int64>
     private let seen: [MediaItem]
     private let unseen: [UnseenSelection.Batch]
 
     var count: Int { itemIDs.count }
     var hasUnseen: Bool { !unseen.isEmpty }
 
-    fileprivate init(itemIDs: Set<Int64>, seen: [MediaItem], unseen: [UnseenSelection.Batch]) {
+    fileprivate init(
+        itemIDs: Set<Int64>, inView: Set<Int64>, seen: [MediaItem], unseen: [UnseenSelection.Batch]
+    ) {
         self.itemIDs = itemIDs
+        self.inView = inView
         self.seen = seen
         self.unseen = unseen
     }
@@ -191,7 +197,8 @@ extension AppModel {
                 unseen.append(.init(ids: unknown, read: readDetails(of: unknown, in: contents, using: environment)))
             }
         }
-        return PhotosToChange(itemIDs: itemIDs, seen: seen, unseen: unseen)
+        return PhotosToChange(
+            itemIDs: itemIDs, inView: visibleItemIDs.intersection(itemIDs), seen: seen, unseen: unseen)
     }
 
     /// Reads the photos again after a change to them was refused, and shows them. Those

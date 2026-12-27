@@ -53,13 +53,16 @@ private extension AppModel {
 @Test func onlyThePhotosOfAMixedSelectionGetTheKeyword() async throws {
     let (model, _) = try makeKeywordModel()
     model.showsRightPanel = true
+    model.seePhotos()
     let selected = ["harbor.jpg", "sunset.jpg", unsupportedFile]
     try model.select(selected)
     await model.readMarks()
     await model.addKeywords("Boats")
     #expect(try model.savedKeywords(of: selected) == [["Boats"], ["Boats", "Family"], []])
-    let message = "Added “Boats” to 2 photos and videos. 1 file was left out, because chidori can't show it."
-    #expect(model.keywordNotice == KeywordNotice(kind: .problem, text: message), "also with the panel, which doesn't say it")
+    let message = "2 photos and videos got “Boats”. 1 file was left out, because chidori can't show it."
+    #expect(model.keywordNotice?.kind == .problem)
+    #expect(model.keywordNotice?.text == message, "also with the panel, which doesn't say it")
+    #expect(model.keywordNotice?.undoStep != nil)
     #expect(model.spokenText?.text.hasPrefix("Problem: \(message.dropLast())") == true)
 
     // Adding ended in a check mark, so nothing is left to add.
@@ -111,24 +114,21 @@ private extension AppModel {
     #expect(model.spokenText?.text == "Removed “Family” from 2 photos and videos", "the other file didn't have it")
 }
 
-/// The question names what happens, and not how much is selected.
+/// The message names what happened, and not how much was selected.
 @MainActor
-@Test func theQuestionBeforeManyFilesSaysHowManyKeywordsCannotReach() async throws {
+@Test func theMessageAfterManyFilesSaysHowManyTheKeywordCouldNotReach() async throws {
     let folder = try await LargeFolder(names: ["1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.nef", "6.nef"])
     defer { folder.remove() }
     let model = folder.model
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.seePhotos(Array(ids.prefix(2)))
     model.selectAllItems(activating: nil)
     await model.addKeywords("Boats")
-    let question = try #require(model.keywordsToConfirm)
-    #expect(question.title == "Add “Boats” to 4 photos and videos?")
-    #expect(question.message == "They keep the keywords they have now. 2 files are left out, because chidori can't show them.")
-    model.keywordsToConfirm = nil
-    model.confirmKeywords(question)
-    await model.newestChange?.value
-    let ids = try #require(model.folderContents?.snapshot.itemIDs)
     #expect(try ids.map(model.savedKeywords) == Array(repeating: ["Boats"], count: 4) + [[], []])
-    #expect(model.keywordNotice?.text
-        == "Added “Boats” to 4 photos and videos. 2 files were left out, because chidori can't show them.")
+    #expect(model.keywordNotice?.text == """
+        4 photos and videos got “Boats”. 2 of them weren't in view. \
+        2 files were left out, because chidori can't show them.
+        """)
 
     // The other files are selected too, although they don't have it.
     model.changeSelectedKeyword(.remove(try model.keywordID("Boats")))
@@ -234,8 +234,7 @@ func unsupportedFilesThatINeverScrolledToGetNoKeyword(showsPanel: Bool) async th
     #expect(try folder.environment.photoKeywords.all().keywords.isEmpty)
 }
 
-/// The window can be behind the catalog, which decides as it is now. Too many to change without
-/// a question, but nothing is asked about files that the window would leave out.
+/// The window can be behind the catalog, which decides as it is now.
 @MainActor
 @Test(arguments: [false, true])
 func aFileThatTheWindowStillTakesForUnsupportedGetsTheKeyword(showsPanel: Bool) async throws {
@@ -252,7 +251,7 @@ func aFileThatTheWindowStillTakesForUnsupportedGetsTheKeyword(showsPanel: Bool) 
     let ids = try #require(model.folderContents?.snapshot.itemIDs)
     #expect(try ids.map(model.savedKeywords) == [["Boats"], [], [], [], [], []])
     #expect(model.keywordNotice?.text
-        == "Added “Boats” to 1 photo or video. 5 files were left out, because chidori can't show them.")
+        == "1 photo or video got “Boats”. It wasn't in view. 5 files were left out, because chidori can't show them.")
 }
 
 /// The panel has read what they are by now, but the window still has the details of photos.
@@ -272,10 +271,9 @@ func aFileThatTheWindowStillTakesForUnsupportedGetsTheKeyword(showsPanel: Bool) 
     #expect(model.keywordError?.userMessage == "“Boats” wasn't added. \(cantGetKeywords)")
 }
 
-/// That another file can't get keywords says nothing about the photos the change is for. They
-/// are too many to change without the question, which would now be about other files.
+/// That another file can't get keywords says nothing about the photos the change is for.
 @MainActor
-@Test func selectingAnUnsupportedFileDoesNotSkipTheQuestionAboutThePhotosBefore() async throws {
+@Test func selectingAnUnsupportedFileLeavesTheKeywordToThePhotosBefore() async throws {
     let folder = try await LargeFolder(names: ["0.nef"] + (1...6).map { "\($0).jpg" })
     defer { folder.remove() }
     let model = folder.model
@@ -288,11 +286,12 @@ func aFileThatTheWindowStillTakesForUnsupportedGetsTheKeyword(showsPanel: Bool) 
     model.selectItem(other)
     try #require(model.cannotGetKeywords)
     await model.newestChange?.value
-    #expect(model.keywordError == .notAdded(["Boats"], .selectionChanged))
-    #expect(try folder.environment.photoKeywords.all().keywords.isEmpty)
+    #expect(model.keywordError == nil)
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    #expect(try ids.map(model.savedKeywords) == [[]] + Array(repeating: ["Boats"], count: 6))
 }
 
-/// Without a question, too, and whatever adds the keyword.
+/// Whatever adds the keyword.
 @MainActor
 @Test(arguments: [false, true])
 func everyKeyAsksTheCatalogWhetherAFileCanGetAKeyword(showsPanel: Bool) async throws {

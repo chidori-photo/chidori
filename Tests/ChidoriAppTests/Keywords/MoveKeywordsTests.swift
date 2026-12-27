@@ -56,6 +56,7 @@ private let photos = ["harbor.jpg", "beach.jpg"]
 @Test func iMoveAKeywordThatExistsElsewhere() async throws {
     let (model, _) = try await makeModel(adding: "Italy > Rome > Forum")
     let (rome, before) = (try model.keywordID("Italy > Rome"), try model.paths)
+    model.seePhotos()
     await model.addKeywords("Travel > rome")
     #expect(model.keywordQuestions?.current?.text
         == "“Rome” already exists in “Italy”. Move it, or create a second one?")
@@ -76,7 +77,7 @@ private let photos = ["harbor.jpg", "beach.jpg"]
     #expect(try model.paths == ["Family", "Italy", "Travel", "Travel > Rome", "Travel > Rome > Forum"])
     #expect(try model.keywordID("Travel > Rome") == rome)
     #expect(try model.savedKeywords(of: photos) == [["Travel > Rome"], ["Family", "Travel > Rome"]])
-    #expect(model.spokenText?.text == "Moved “Rome” into “Travel”. Added “Rome” to 1 photo or video")
+    #expect(model.spokenText?.text == "1 photo or video got “Rome”. Moved “Rome” into “Travel”")
     #expect(model.keywordEntry.text.isEmpty && model.keywordQuestions == nil)
 
     #expect(model.undoMenu.undo == "Move Keyword")
@@ -225,6 +226,7 @@ func whatAMoveBringsFollowsFromTheAnswersBefore(typed: String, first: Int?, brin
 @MainActor
 @Test func aPlaceIsShownAsTheAnswersBeforeLeaveIt() async throws {
     let (model, _) = try await makeModel(adding: "Japan, Asia > Kyoto")
+    model.seePhotos()
     await model.addKeywords("Travel > Japan > Kyoto")
     try await model.answer(0)
     #expect(model.answers == [
@@ -233,7 +235,7 @@ func whatAMoveBringsFollowsFromTheAnswersBefore(typed: String, first: Int?, brin
     ])
     try await model.answer(0)
     #expect(model.spokenText?.text == """
-        Moved “Japan” into “Travel” and “Kyoto” into “Travel > Japan”. Added “Kyoto” to 1 photo or video
+        1 photo or video got “Kyoto”. Moved “Japan” into “Travel” and “Kyoto” into “Travel > Japan”
         """)
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Travel > Japan > Kyoto"]])
 
@@ -372,8 +374,15 @@ func ifTheKeywordsChangeIAmAskedAgain(case: String) async throws {
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Travel > Rome"]])
 }
 
-/// The question before many photos stays open for long. Something can bring back a Rome that
-/// the text would then make a second one of.
+/// What a text means for the selected photos, before something else changes the keywords.
+@MainActor
+private func read(_ typed: String, in model: AppModel) throws -> KeywordQuestions {
+    let text = TypedKeywordText(
+        paths: try KeywordPath.list(in: typed), chosen: nil, entry: .init(text: typed), photos: model.photosToChange)
+    return try KeywordQuestions(text, from: try #require(model.environment).photoKeywords)
+}
+
+/// Something can bring back a Rome that the text would then make a second one of.
 @MainActor
 @Test func aSecondOneIsNeverCreatedWithoutAsking() async throws {
     let folder = try await LargeFolder(names: ["a.jpg", "b.jpg", "c.jpg", "d.jpg"])
@@ -381,51 +390,39 @@ func ifTheKeywordsChangeIAmAskedAgain(case: String) async throws {
     let model = folder.model
     let ids = try #require(model.folderContents?.snapshot.itemIDs)
     model.selectAllItems(activating: nil)
-    await model.addKeywords("Travel > Rome")
-    let question = try #require(model.keywordsToConfirm)
-    model.keywordsToConfirm = nil
+    let questions = try read("Travel > Rome", in: model)
     let item = try #require(try folder.environment.catalogStore.mediaItems(ids: [ids[0]]).first)
     try model.change { _ = try $0.add([.new(KeywordPath(KeywordName("Rome")), inside: nil)], to: [item]) }
-    model.confirmKeywords(question)
-    await model.newestChange?.value
+    await model.confirmOrChange(
+        try #require(questions.edit), of: model.photosToChange, text: questions.text.entry, questions: questions)
     #expect(try model.paths == ["Rome"])
     #expect(model.answers.count == 2)
 
-    // The dialog says what else happens.
+    // The message says what else happened, after the number.
     try await model.answer(0)
-    #expect(model.keywordsToConfirm?.title == "Add “Rome” to 4 photos and videos?")
-    #expect(model.keywordsToConfirm?.message
-        == """
-        This also moves “Rome” into “Travel”. Its 1 photo or video goes with it. \
-        The selected ones keep the keywords they have now.
-        """)
-    #expect(try model.paths == ["Rome"])
-    let again = try #require(model.keywordsToConfirm)
-    model.keywordsToConfirm = nil
-    model.confirmKeywords(again)
-    await model.newestChange?.value
+    #expect(model.keywordsToConfirm == nil)
+    #expect(model.keywordNotice?.text
+        == "3 photos and videos got “Rome”. None of them was in view. Moved “Rome” into “Travel”.")
     #expect(try model.paths == ["Travel", "Travel > Rome"])
     #expect(try ids.map(model.savedKeywords(ofItem:)) == Array(repeating: ["Travel > Rome"], count: 4))
 }
 
-/// There was no Boats when I typed it. By the time that I confirm, it means the one in Travel.
+/// There was no Boats when I typed it. By the time of the change, it means the one in Travel.
 @MainActor
 @Test func aNameThatMeansSomethingElseByNowIsNotAdded() async throws {
     let folder = try await LargeFolder(names: ["a.jpg", "b.jpg", "c.jpg", "d.jpg"])
     defer { folder.remove() }
     let model = folder.model
     model.selectAllItems(activating: nil)
-    await model.addKeywords("Boats")
-    let question = try #require(model.keywordsToConfirm)
-    model.keywordsToConfirm = nil
+    let questions = try read("Boats", in: model)
     let id = try #require(model.folderContents?.snapshot.itemIDs.first)
     let item = try #require(try folder.environment.catalogStore.mediaItems(ids: [id]).first)
     try model.change {
         let path = KeywordPath(try KeywordName("Travel"), [try KeywordName("Boats")])
         _ = try $0.add([.new(path, inside: nil)], to: [item])
     }
-    model.confirmKeywords(question)
-    await model.newestChange?.value
+    await model.confirmOrChange(
+        try #require(questions.edit), of: model.photosToChange, text: questions.text.entry, questions: questions)
     #expect(try model.paths == ["Travel", "Travel > Boats"])
     #expect(model.keywordError == .notAdded(["Boats"], .keywordsChanged))
     #expect(model.keywordEntry.text == "Boats")

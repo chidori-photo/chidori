@@ -36,6 +36,24 @@ private let nothing = AnnotationChange.colorLabels(ColorLabelChange(photos: []))
     #expect(history.state == .init(undo: .addKeywords(count: 2)))
 }
 
+/// Whoever offers to undo one change must not undo another one.
+@Test func eachStepHasANumberOfItsOwn() throws {
+    var history = UndoHistory()
+    #expect(history.newestStep == nil)
+    history.record(.setLabel(.red), change(1...1))
+    let first = try #require(history.newestStep)
+    history.record(.setLabel(.red), nothing)
+    #expect(history.newestStep == first, "that left no step")
+    history.record(.setLabel(.red), change(1...1))
+    let second = try #require(history.newestStep)
+    #expect(second != first)
+    _ = history.undo { _ in inverse(1...1) }
+    #expect(history.newestStep == first)
+    // Done again, it is another change.
+    _ = history.redo { _ in UndoneChange(change: change(1...1), leftOutCount: 0) }
+    #expect(![first, second].contains(history.newestStep))
+}
+
 @Test func onlyARealChangeEndsRedo() {
     var history = UndoHistory()
     history.record(.removeLabel, change(1...1))

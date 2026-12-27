@@ -101,9 +101,30 @@ extension AppModel {
         }
     }
 
-    private func takeBackNow(_ direction: UndoDirection) async {
+    /// Undoes what a message is about, as ⌘Z does, but only as long as nothing else was changed since
+    /// then. Another change can be waiting or running when the user presses the button.
+    ///
+    /// - Parameter step: The number of that change (`UndoHistory.newestStep`).
+    func undo(only step: Int) {
+        // At the press, because the change is as good as undone, and a second press has nothing to do.
+        keywordNotice = nil
+        afterEarlierChanges { await $0.takeBackNow(.undo, only: step) }
+    }
+
+    private func takeBackNow(_ direction: UndoDirection, only step: Int? = nil) async {
         guard let environment else {
             return
+        }
+        // Changes run one after the other, so none can come in between from here on.
+        if let step {
+            let newest = await environment.undoableChanges.newestStep ?? 0
+            if newest != step {
+                // The numbers only grow. If the newest is older, ⌘Z was faster and has said what it did.
+                if newest > step {
+                    report(UndoReport(text: UndoText.changedSince, isShown: true, kind: .note))
+                }
+                return
+            }
         }
         // The user may mean the change that did nothing, so has to be told which one it was.
         let isAfterEmptyChange = undoState.isAfterEmptyChange

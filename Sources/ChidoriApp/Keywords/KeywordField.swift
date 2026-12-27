@@ -452,7 +452,7 @@ private struct KeywordListMenuItems: View {
 }
 
 extension View {
-    /// Asks before keywords go to many photos.
+    /// Asks before a keyword is taken away from many photos.
     func confirmsKeywords(model: AppModel) -> some View {
         confirmationDialog(
             model.keywordsToConfirm?.title ?? "",

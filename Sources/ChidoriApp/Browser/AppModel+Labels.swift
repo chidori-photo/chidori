@@ -226,7 +226,8 @@ extension AppModel {
         }
     }
 
-    /// Whether a label or keywords for so many photos need a question first.
+    /// Whether a label or rating for so many photos, or taking a keyword away from them, needs a
+    /// question first. Adding keywords doesn't, because it overwrites nothing (decision 0021).
     func asksBeforeChanging(_ count: Int, hasUnseen: Bool) -> Bool {
         count >= 100 || count > 1 && hasUnseen
     }

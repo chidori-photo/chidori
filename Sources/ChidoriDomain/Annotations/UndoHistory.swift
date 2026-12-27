@@ -51,6 +51,7 @@ public struct UndoHistory: Sendable {
     }
 
     private struct Step {
+        let number: Int
         let action: Action
         let change: AnnotationChange
         let folderLabelsBefore: Int
@@ -61,6 +62,8 @@ public struct UndoHistory: Sendable {
     private var undoSteps: [Step] = []
     private var redoSteps: [Step] = []
     private var isAfterEmptyChange = false
+    /// How many steps there ever were.
+    private var stepCount = 0
 
     /// A photo takes 32 bytes in a step, and arrays have room for up to twice as many as
     /// they hold. So a million photos take 64 MB at most. The newest step always stays,
@@ -77,6 +80,11 @@ public struct UndoHistory: Sendable {
             folderLabelsBeforeRedo: redoSteps.last?.folderLabelsBefore ?? 0)
     }
 
+    /// The number of the change that undo would take back, or nil if there is none. Each step has one
+    /// of its own, also one that redo did again. So whoever offers to undo one change can tell whether
+    /// it still is the newest.
+    public var newestStep: Int? { undoSteps.last?.number }
+
     /// Adds a change that the user made, and forgets what could be redone. A change
     /// that did nothing isn't one, so it leaves both as they are. It is only remembered that
     /// it came last, because the user can take it for what undo would take back.
@@ -87,7 +95,8 @@ public struct UndoHistory: Sendable {
         isAfterEmptyChange = change.isEmpty
         guard !change.isEmpty else { return }
         redoSteps = []
-        undoSteps.append(Step(action: action, change: change, folderLabelsBefore: folderLabels))
+        stepCount += 1
+        undoSteps.append(Step(number: stepCount, action: action, change: change, folderLabelsBefore: folderLabels))
         var photoCount = undoSteps.reduce(0) { $0 + $1.change.photoCount }
         while undoSteps.count > 1, undoSteps.count > maxSteps || photoCount > maxPhotos {
             photoCount -= undoSteps.removeFirst().change.photoCount
@@ -98,12 +107,12 @@ public struct UndoHistory: Sendable {
     ///
     /// `restore` writes to the catalog. If it throws, the step stays where it is.
     public mutating func undo(_ restore: (AnnotationChange) throws -> UndoneChange) rethrows -> Result? {
-        try finish(Self.move(from: &undoSteps, to: &redoSteps, restore))
+        try finish(Self.move(from: &undoSteps, to: &redoSteps, numbered: &stepCount, restore))
     }
 
     /// Takes back the last undo in the same way.
     public mutating func redo(_ restore: (AnnotationChange) throws -> UndoneChange) rethrows -> Result? {
-        try finish(Self.move(from: &redoSteps, to: &undoSteps, restore))
+        try finish(Self.move(from: &redoSteps, to: &undoSteps, numbered: &stepCount, restore))
     }
 
     /// From now on, the undo or redo that is done is what the user did last.
@@ -115,15 +124,17 @@ public struct UndoHistory: Sendable {
     }
 
     private static func move(
-        from steps: inout [Step], to others: inout [Step], _ restore: (AnnotationChange) throws -> UndoneChange
+        from steps: inout [Step], to others: inout [Step], numbered stepCount: inout Int,
+        _ restore: (AnnotationChange) throws -> UndoneChange
     ) rethrows -> Result? {
         guard let step = steps.last else { return nil }
         let undone = try restore(step.change)
         steps.removeLast()
         // If every photo was left out, there is nothing to take back.
         if !undone.change.isEmpty {
+            stepCount += 1
             others.append(Step(
-                action: step.action, change: undone.change, folderLabelsBefore: step.folderLabelsBefore))
+                number: stepCount, action: step.action, change: undone.change, folderLabelsBefore: step.folderLabelsBefore))
         }
         return Result(action: step.action, undone: undone)
     }

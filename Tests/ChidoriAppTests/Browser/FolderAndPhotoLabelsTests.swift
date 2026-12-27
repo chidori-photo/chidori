@@ -32,7 +32,7 @@ func aFoldersLabelLeavesTheMessagesAboutPhotos(isGone: Bool) async throws {
     await model.setSelectedItemLabel(.red)
     await model.takeBack(.undo).value
     let report = try #require(model.undoReport)
-    let notice = KeywordNotice(kind: .done, text: "Added “Rome” to 1 photo or video.")
+    let notice = KeywordNotice(kind: .done, text: "1 photo or video got “Rome”.")
     model.keywordNotice = notice
     await model.setFolderLabel(.red, for: folders)
     #expect(model.undoReport == report)

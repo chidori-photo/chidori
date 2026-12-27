@@ -323,10 +323,10 @@ func aPlaceThatAKeywordCannotGetSaysWhy(path: String, typed: String, target: Str
     let boats = try model.keywordID("Boats")
     model.selectAllItems(activating: nil)
     try model.startMoving("Boats")
-    model.changeSelectedKeyword(.add([.existing(boats)]))
+    model.changeSelectedKeyword(.remove(boats))
     await model.newestChange?.value
     #expect(model.keywordsToConfirm == nil && model.keywordList.moving != nil)
-    #expect(model.keywordError == .notAdded(["Boats"], .questionWasOpen(["Boats"])))
+    #expect(model.keywordError == .notRemoved(["Boats"], .questionWasOpen(["Boats"])))
 }
 
 // MARK: - In the window

@@ -100,6 +100,11 @@ extension AppModel {
         }
     }
 
+    /// Without a window, no photo would count as in view.
+    func seePhotos(_ ids: [Int64]? = nil) {
+        visibleItemIDsByView[UUID()] = { [weak self] in ids ?? self?.folderContents?.snapshot.itemIDs ?? [] }
+    }
+
     /// The keywords of each of these photos, as the catalog has them.
     func savedKeywords(of names: [String]) throws -> [[String]] {
         let items = try #require(folderContents).items

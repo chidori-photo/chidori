@@ -553,8 +553,6 @@ private extension HostedApp {
     try #require(shown < ids.count)
     model.selectAllItems(activating: nil)
     await model.addKeywords("Boats")
-    model.confirmKeywords(try #require(model.keywordsToConfirm))
-    await model.newestChange?.value
     #expect(folder.items.count == shown && folder.items.allSatisfy(\.hasKeywords))
     model.loadItemsIfNeeded(ids: [ids[299]])
     await waitUntil { folder.item(ids[299]) != nil }
@@ -645,8 +643,6 @@ func deletingAKeywordOfManyPhotosReadsOnlyThoseInTheWindow(isUndo: Bool) async t
     let ids = try #require(model.folderContents?.snapshot.itemIDs)
     model.selectAllItems(activating: nil)
     await model.addKeywords("Boats")
-    model.confirmKeywords(try #require(model.keywordsToConfirm))
-    await model.newestChange?.value
     model.selectItem(nil)
     func deleteKeyword() async throws {
         let boats = try model.keywordID("Boats")

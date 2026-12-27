@@ -79,10 +79,8 @@ extension WindowTests {
     let model = folder.model
     let ids = Set(try #require(model.folderContents?.snapshot.itemIDs))
     model.selectAllItems(activating: nil)
-    await model.addKeywords("Boats")
-    let question = try #require(model.keywordsToConfirm)
-    model.keywordsToConfirm = nil
-    model.confirmKeywords(question)
+    model.keywordEntry.text = "Boats"
+    model.takeKeywordText()
     // While it is being added, that is the change I mean.
     await model.takeBack(.undo).value
     #expect(try folder.environment.photoKeywords.counts(ofSelection: ids).onAll.isEmpty)
@@ -132,7 +130,7 @@ func aKeywordThatChangedNothingSaysSoAndLeavesNothingToUndo(adds: Bool, showsPan
         text: "Undid “Add Keyword” for 1 photo or video.", isShown: true, kind: .done))
 }
 
-/// ⌘Z was meant for "Sea", so "Boats" stays.
+/// ⌘Z was meant for what I did last, so "Boats" stays.
 @MainActor
 @Test(arguments: ["is refused", "is asked about", "has a name in several places"])
 func undoRightAfterAKeywordThatIsNotAddedLeavesTheOneBefore(case: String) async throws {
@@ -155,9 +153,15 @@ func undoRightAfterAKeywordThatIsNotAddedLeavesTheOneBefore(case: String) async 
     } else {
         model.selectAllItems(activating: nil)
     }
-    model.keywordEntry.text = "Sea"
-    model.takeKeywordText()
+    if `case` == "is asked about" {
+        // Only taking one away from many photos is.
+        model.changeSelectedKeyword(.remove(try model.keywordID("Boats")))
+    } else {
+        model.keywordEntry.text = "Sea"
+        model.takeKeywordText()
+    }
     await model.takeBack(.undo).value
+    #expect((model.keywordsToConfirm != nil) == (`case` == "is asked about"))
     #expect(model.undoReport?.kind == .problem)
     #expect((model.keywordQuestions != nil) == isAmbiguous)
     #expect(try model.savedKeywords(ofItem: ids[1]).contains("Boats"))

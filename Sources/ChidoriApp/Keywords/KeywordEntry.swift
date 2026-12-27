@@ -162,17 +162,6 @@ struct KeywordEntry: Sendable {
         return Typed(text: text, taken: taken)
     }
 
-    /// Takes a text out again that was put back.
-    mutating func remove(_ typed: Typed) {
-        if isChoosing {
-            if textBefore == typed.text {
-                (textBefore, takenBefore) = ("", nil)
-            }
-        } else if text == typed.text {
-            text = ""
-        }
-    }
-
     /// Puts a text back, unless there is another one by now. While the field is used to
     /// choose a keyword, the text of what is added waits until that is over.
     ///

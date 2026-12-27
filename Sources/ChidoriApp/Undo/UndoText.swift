@@ -99,6 +99,9 @@ enum UndoText {
         "Nothing was \(direction == .undo ? "undone" : "redone"), because the change before failed."
     }
 
+    /// When the user pressed Undo in a message that was about an older change by then.
+    static let changedSince = "Nothing was undone, because something else was changed since then."
+
     /// When the change before it left the photos as they were.
     static func nothingToTakeBack(_ direction: UndoDirection) -> String {
         "Nothing was \(direction == .undo ? "undone" : "redone"), because the change before didn't change anything."
