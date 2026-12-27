@@ -264,7 +264,8 @@ struct AppLaunchFolderCheckTests {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
         browser.addNewPhoto(toFolderAt: tripPath)
-        try browser.quit()
+        // A check that still runs when the volume is back can miss that. The next one finds it.
+        try browser.quit(connectionCheckInterval: .milliseconds(5))
         browser.fileSystem.resetCalls()
         let mount = browser.mount
         if goesAwayDuringLaunch {

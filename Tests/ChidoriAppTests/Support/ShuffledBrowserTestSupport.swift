@@ -248,11 +248,12 @@ final class ShuffledBrowser {
         _ environment: AppEnvironment, _ sortStore: FolderSortPreferenceStore,
         _ settingsStore: ShuffleSettingsStore, _ stateStore: BrowserStateStore,
         _ progressDelay: Duration, _ pollInterval: Duration = .milliseconds(5),
-        _ folderListInterval: Duration = .seconds(5)
+        _ folderListInterval: Duration = .seconds(5), connectionCheckInterval: Duration = .seconds(30)
     ) -> AppModel {
         AppModel(
             openEnvironment: { environment }, pollInterval: pollInterval, folderListInterval: folderListInterval,
             scheduledRescansEnabled: false,
+            pauseBetweenConnectionChecks: { try await Task.sleep(for: connectionCheckInterval) },
             sortPreferenceStore: sortStore, shuffleSettingsStore: settingsStore,
             orderProgressDelay: progressDelay, browserStateStore: stateStore,
             browserStateSaveDelay: .zero)
@@ -260,11 +261,17 @@ final class ShuffledBrowser {
 
     /// Quits, and opens the catalog again as after a launch. The new model hasn't
     /// started yet.
-    func quit(progressDelay: Duration = .seconds(3_600)) throws {
+    ///
+    /// - Parameter connectionCheckInterval: By default that of the app.
+    func quit(
+        progressDelay: Duration = .seconds(3_600), connectionCheckInterval: Duration = .seconds(30)
+    ) throws {
         model.flushBrowserStateSave()
         (environment, catalog, store, pages, items) = try Self.open(
             directory, fileSystem, lateGate, mount, settingsStore, seeds)
-        model = Self.makeModel(environment, sortStore, settingsStore, stateStore, progressDelay)
+        model = Self.makeModel(
+            environment, sortStore, settingsStore, stateStore, progressDelay,
+            connectionCheckInterval: connectionCheckInterval)
     }
 
     func relaunch() async throws {
