@@ -154,19 +154,8 @@ public final class AppModel {
     /// Goes up with every error, so that the same one is announced again when trying
     /// again fails too.
     var browserErrorSequence = 0
-    /// Thumbnails that are loaded, loading or unavailable. Only items whose
-    /// details are loaded have one.
-    var thumbnailStates: [Int64: ThumbnailState] = [:] {
-        didSet {
-            thumbnailChangeCount += 1
-        }
-    }
-    /// Why thumbnails couldn't be loaded, for their tooltips. Has only those that are `.unavailable`,
-    /// because `forgetThumbnailState(of:)` removes both together.
-    @ObservationIgnored var thumbnailFailures: [Int64: any Error] = [:]
-    /// Goes up with every change to `thumbnailStates`. SwiftUI compares this
-    /// number instead of all thumbnails to see whether the grid needs an update.
-    private(set) var thumbnailChangeCount = 0
+    /// The thumbnails in memory. `connectThumbnails` connects them with the rest.
+    let thumbnails: ThumbnailsInMemory
     /// The selected photos and videos, and which of them is active.
     var selection = MediaSelection() {
         didSet {
@@ -560,7 +549,8 @@ public final class AppModel {
     var newPhotosAbove = 0
     @ObservationIgnored var environment: AppEnvironment? {
         didSet {
-            freeThumbnailsWhenMemoryIsShort()
+            thumbnails.source = environment.map(ThumbnailSource.init)
+            thumbnails.releaseHiddenWhenMemoryIsShort(environment?.observeMemoryPressure)
             showFoundPhotos()
             watchVolume()
             changeChecks = environment.map {
@@ -620,21 +610,6 @@ public final class AppModel {
     @ObservationIgnored var outage = OutageLosses()
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false
-    @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
-    @ObservationIgnored var thumbnailRetiredTasks: [Int64: [Task<Void, Never>]] = [:]
-    @ObservationIgnored var thumbnailRequests: [Int64: ThumbnailRequest] = [:]
-    @ObservationIgnored var thumbnailOwners: [Int64: [UUID: ThumbnailPriority]] = [:]
-    @ObservationIgnored var thumbnailPriorities: [Int64: ThumbnailPriority] = [:]
-    /// How urgent the thumbnails are that are loaded and wait to be decoded, or are being decoded.
-    @ObservationIgnored var thumbnailDecodePriorities: [Int64: CurrentThumbnailPriority] = [:]
-    @ObservationIgnored var thumbnailGenerations: [Int64: Int] = [:]
-    /// The items with a loaded thumbnail, by when it was last shown.
-    @ObservationIgnored var thumbnailRecency = RecencyList()
-    /// What their decoded pictures take in memory.
-    @ObservationIgnored var thumbnailLoadedBytes: Int64 = 0
-    /// Works for as long as the model holds it.
-    @ObservationIgnored var thumbnailMemoryObserver: (any Sendable)?
-    @ObservationIgnored var nextThumbnailGeneration = 0
     @ObservationIgnored var pendingItemLoads: Set<Int64> = []
     @ObservationIgnored var queuedItemLoadIDs: Set<Int64> = []
     @ObservationIgnored var itemLoadFlushTask: Task<Void, Never>?
@@ -683,14 +658,6 @@ public final class AppModel {
     /// for a folder.
     @ObservationIgnored var mediaActionItem: MediaItem?
     var hasStarted = false
-    /// How many bytes of decoded thumbnails to keep, for the grid, the filmstrip and Loupe
-    /// view together.
-    ///
-    /// A 6K display shows about 330 of the smallest ones in a full-screen window. With
-    /// 512 by 384 pixels of 4 bytes each, that is 260 MB. The default is twice that, so one
-    /// can scroll a whole screen away and back without loading any again.
-    let thumbnailMemoryByteLimit: Int64
-    let thumbnailMemoryCountLimit: Int
     /// How many photos and videos keep their details in memory, about 2 KB each.
     /// It must be well above what is on screen, and above the number of
     /// thumbnails in memory, because releasing the details releases those too.
@@ -823,8 +790,9 @@ public final class AppModel {
         self.showsSubfolders = sortPreferenceStore.showsSubfolders {
             sortOrder == .random && shuffleSettingsStore.savedSettingsIncludeSubfolders
         }
-        self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
-        self.thumbnailMemoryCountLimit = thumbnailMemoryCountLimit
+        self.thumbnails = ThumbnailsInMemory(
+            byteLimit: thumbnailMemoryByteLimit, countLimit: thumbnailMemoryCountLimit)
         self.loadedItemLimit = loadedItemLimit
+        connectThumbnails()
     }
 }

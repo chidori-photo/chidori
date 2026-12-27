@@ -42,12 +42,12 @@ import ChidoriServices
 
     model.requestThumbnail(for: photo, priority: .visible)
     await waitUntil {
-        if case .loaded = model.thumbnailStates[photo.id] {
+        if case .loaded = model.thumbnails[photo.id] {
             return true
         }
         return false
     }
-    guard case .loaded(let thumbnail) = model.thumbnailStates[photo.id] else {
+    guard case .loaded(let thumbnail) = model.thumbnails[photo.id] else {
         Issue.record("expected loaded thumbnail")
         return
     }
@@ -58,7 +58,7 @@ import ChidoriServices
     #expect(generator.callCount == 1)
 
     model.requestThumbnail(for: unsupported, priority: .visible)
-    #expect(model.thumbnailStates[unsupported.id] == .unavailable)
+    #expect(model.thumbnails[unsupported.id] == .unavailable)
     #expect(generator.callCount == 1)
 
     let missing = try MediaItem(
@@ -76,8 +76,8 @@ import ChidoriServices
     )
     model.requestThumbnail(for: missing, priority: .visible)
     // It isn't in the cache either.
-    await waitUntil { model.thumbnailStates[missing.id] != .loading }
-    #expect(model.thumbnailStates[missing.id] == .unavailable)
+    await waitUntil { model.thumbnails[missing.id] != .loading }
+    #expect(model.thumbnails[missing.id] == .unavailable)
     #expect(generator.callCount == 1)
 }
 
@@ -115,29 +115,29 @@ import ChidoriServices
     let item = try #require(model.folderContents?.items.first)
     model.requestThumbnail(for: item)
     await waitUntil {
-        if case .loaded = model.thumbnailStates[item.id] {
+        if case .loaded = model.thumbnails[item.id] {
             return true
         }
         return false
     }
-    #expect(model.thumbnailStates[item.id] != nil)
+    #expect(model.thumbnails[item.id] != nil)
     model.selectItem(item.id)
     #expect(model.selectedItemID == item.id)
 
     // A forced refresh keeps unchanged thumbnails and selection.
     await model.refreshLibrary()
-    #expect(model.thumbnailStates[item.id] != nil)
+    #expect(model.thumbnails[item.id] != nil)
     #expect(model.selectedItemID == item.id)
 
     // A failed selection restores the previous folder and keeps its thumbnails.
     await model.selectFolder(999_999)
     #expect(model.browserError == .folderNotFound)
     #expect(model.selectedFolderID == folderA.id)
-    #expect(model.thumbnailStates[item.id] != nil)
+    #expect(model.thumbnails[item.id] != nil)
 
     await model.selectFolder(folderB.id)
     #expect(model.selectedFolderID == folderB.id)
-    #expect(model.thumbnailStates.isEmpty)
+    #expect(model.thumbnails.states.isEmpty)
     #expect(model.selectedItemID == nil)
 }
 
@@ -182,25 +182,25 @@ import ChidoriServices
     for item in items {
         model.requestThumbnail(for: item)
         await waitUntil {
-            if case .loaded = model.thumbnailStates[item.id] {
+            if case .loaded = model.thumbnails[item.id] {
                 return true
             }
             return false
         }
     }
-    #expect(model.thumbnailStates[items[0].id] == nil)
-    #expect(model.thumbnailStates[items[1].id] != nil)
-    #expect(model.thumbnailStates[items[2].id] != nil)
+    #expect(model.thumbnails[items[0].id] == nil)
+    #expect(model.thumbnails[items[1].id] != nil)
+    #expect(model.thumbnails[items[2].id] != nil)
 
     model.requestThumbnail(for: items[0])
     await waitUntil {
-        if case .loaded = model.thumbnailStates[items[0].id] {
+        if case .loaded = model.thumbnails[items[0].id] {
             return true
         }
         return false
     }
-    #expect(model.thumbnailStates[items[0].id] != nil)
-    #expect(model.thumbnailStates[items[1].id] == nil)
+    #expect(model.thumbnails[items[0].id] != nil)
+    #expect(model.thumbnails[items[1].id] == nil)
 }
 
 @MainActor
@@ -237,14 +237,14 @@ import ChidoriServices
     model.requestThumbnail(for: item, priority: .visible, owner: gridOwner)
     await generator.waitUntilStarted("/Volumes/Test/Library/Photos/a.jpg")
     model.requestThumbnail(for: item, priority: .visible, owner: filmstripOwner)
-    model.cancelThumbnailRequest(for: item.id, priority: .visible, owner: filmstripOwner)
-    #expect(model.thumbnailStates[item.id] == .loading)
+    model.thumbnails.cancelRequest(for: item.id, priority: .visible, owner: filmstripOwner)
+    #expect(model.thumbnails[item.id] == .loading)
 
     // Upgrading the same owner from prefetch to visible retires the old
     // waiter; clearing cancels both the active and retired waiters.
     model.requestThumbnail(for: item, priority: .prefetch, owner: gridOwner)
-    model.cancelThumbnailRequest(for: item.id, priority: .visible, owner: gridOwner)
-    #expect(model.thumbnailStates[item.id] == nil)
+    model.thumbnails.cancelRequest(for: item.id, priority: .visible, owner: gridOwner)
+    #expect(model.thumbnails[item.id] == nil)
     await waitUntil { generator.cancelledCount == 1 }
     generator.gate.open()
     #expect(generator.callCount == 1)
@@ -256,11 +256,14 @@ import ChidoriServices
 private func upgradeToVisible(
     _ item: MediaItem, in model: AppModel, _ environment: AppEnvironment
 ) async {
-    model.thumbnailRequests[item.id] = nil
+    let before = model.thumbnails.requests.running[item.id]?.generation
     model.requestThumbnail(for: item, priority: .visible)
-    // The model notes the request right before it calls the service. The service
+    // The model notes the new request right before it calls the service. The service
     // is an actor, so it answers this question after that call.
-    await waitUntil { model.thumbnailRequests[item.id] != nil }
+    await waitUntil {
+        guard let request = model.thumbnails.requests.running[item.id] else { return false }
+        return request.generation != before && request.sentModifiedAt != nil
+    }
     _ = await environment.thumbnailService.currentBudget
 }
 
@@ -296,7 +299,7 @@ private func upgradeToVisible(
     for item in items {
         model.requestThumbnail(for: item)
         await waitUntil {
-            if case .loaded = model.thumbnailStates[item.id] {
+            if case .loaded = model.thumbnails[item.id] {
                 return true
             }
             return false
@@ -317,8 +320,8 @@ private func upgradeToVisible(
         contentFingerprint: nil
     )
     model.showReadItems([changed, items[1]])
-    #expect(model.thumbnailStates[items[0].id] == nil)
-    #expect(model.thumbnailStates[items[1].id] != nil)
+    #expect(model.thumbnails[items[0].id] == nil)
+    #expect(model.thumbnails[items[1].id] != nil)
     #expect(model.selectedItemID == items[0].id)
 }
 
@@ -355,8 +358,8 @@ private func upgradeToVisible(
     await generator.waitUntilStarted("/Volumes/Test/Library/Photos/a.jpg")
     await upgradeToVisible(item, in: model, environment)
     #expect(generator.cancelledCount == 0)
-    model.cancelThumbnailRequest(for: item.id, priority: .visible)
-    #expect(model.thumbnailStates[item.id] == nil)
+    model.thumbnails.cancelRequest(for: item.id, priority: .visible)
+    #expect(model.thumbnails[item.id] == nil)
     // The service cancels the generator once neither request is left.
     await waitUntil { generator.cancelledCount == 1 }
     generator.gate.open()
@@ -398,7 +401,7 @@ private func upgradeToVisible(
     #expect(generator.callCount == 1)
     generator.gate.open()
     await waitUntil {
-        if case .loaded = model.thumbnailStates[item.id] {
+        if case .loaded = model.thumbnails[item.id] {
             return true
         }
         return false
@@ -439,16 +442,16 @@ private func upgradeToVisible(
 
     resolver.setPath(nil)
     model.requestThumbnail(for: item)
-    await waitUntil { model.thumbnailStates[item.id] == .unavailable }
-    #expect(model.thumbnailStates[item.id] == .unavailable)
+    await waitUntil { model.thumbnails[item.id] == .unavailable }
+    #expect(model.thumbnails[item.id] == .unavailable)
     #expect(generator.callCount == 0)
 
     resolver.setPath("/Volumes/Test")
     await model.refreshLibrary()
-    #expect(model.thumbnailStates.isEmpty)
+    #expect(model.thumbnails.states.isEmpty)
     model.requestThumbnail(for: item)
     await waitUntil {
-        if case .loaded = model.thumbnailStates[item.id] {
+        if case .loaded = model.thumbnails[item.id] {
             return true
         }
         return false
@@ -487,15 +490,15 @@ private func upgradeToVisible(
     let item = try #require(model.folderContents?.items.first)
 
     model.requestThumbnail(for: item)
-    await waitUntil { model.thumbnailStates[item.id] == .unavailable }
-    #expect(model.thumbnailStates[item.id] == .unavailable)
+    await waitUntil { model.thumbnails[item.id] == .unavailable }
+    #expect(model.thumbnails[item.id] == .unavailable)
 
     generator.setFailure(nil)
     await model.refreshLibrary()
-    #expect(model.thumbnailStates.isEmpty)
+    #expect(model.thumbnails.states.isEmpty)
     model.requestThumbnail(for: item)
     await waitUntil {
-        if case .loaded = model.thumbnailStates[item.id] {
+        if case .loaded = model.thumbnails[item.id] {
             return true
         }
         return false
@@ -544,9 +547,9 @@ private func catalogedPhoto(
     let thumbnail = try loadedThumbnail(.square)
     func keepsThumbnail(_ after: MediaItem) -> Bool {
         model.showReadItems([before])
-        model.thumbnailStates[before.id] = thumbnail
+        model.thumbnails[before.id] = thumbnail
         model.showReadItems([after])
-        return model.thumbnailStates[before.id] != nil
+        return model.thumbnails[before.id] != nil
     }
 
     #expect(keepsThumbnail(before))

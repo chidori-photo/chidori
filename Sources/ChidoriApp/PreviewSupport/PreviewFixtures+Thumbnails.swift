@@ -54,9 +54,10 @@ extension PreviewFixtures {
                 throw PreviewFixtureError.missingFolder("Photos")
             }
             if mixedStates {
-                model.thumbnailStates = mixedThumbnailStates(
-                    for: contents.snapshot.itemIDs.compactMap { contents.loadedItems[$0] }
-                )
+                let items = contents.snapshot.itemIDs.compactMap { contents.loadedItems[$0] }
+                for (itemID, state) in mixedThumbnailStates(for: items) {
+                    model.thumbnails[itemID] = state
+                }
             }
             let label: String
             let height: CGFloat

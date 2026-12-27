@@ -671,7 +671,7 @@ struct Bench {
             return !visible.isEmpty && visible.allSatisfy { path in
                 guard let square = grid.item(at: path)?.view.subviews.lazy
                     .compactMap({ $0 as? NSImageView }).first, let layer = square.layer else { return false }
-                return switch model.thumbnailStates[snapshot.itemIDs[path.item]] {
+                return switch model.thumbnails[snapshot.itemIDs[path.item]] {
                 case .loaded(let thumbnail): square.image === thumbnail.image && isDrawn(layer)
                 case .unavailable: isDrawn(layer)
                 case .loading, nil: false
@@ -707,7 +707,7 @@ struct Bench {
         longest.sort()
         print("| \(count) | \(grid.indexPathsForVisibleItems().count) | \(busy.cpuRow)| "
             + String(format: "%.1f | %.1f | ", longest[longest.count / 2], longest[longest.count - 1])
-            + "\(model.thumbnailRecency.count) | \(model.thumbnailLoadedBytes >> 20) | "
+            + "\(model.thumbnails.loadedCount) | \(model.thumbnails.byteCount >> 20) | "
             + "\((Self.memoryInUse() - before) >> 20) |")
     }
 
@@ -742,7 +742,7 @@ struct Bench {
             }
             shown = max(shown, grid.indexPathsForVisibleItems().map(\.item).max() ?? 0)
         }
-        print("| \(count) | \(shown) | " + parts.map(\.cpuRow).joined(separator: "| ") + "| \(model.folderContents?.loadedItems.count ?? 0) | \(model.thumbnailRecency.count) |")
+        print("| \(count) | \(shown) | " + parts.map(\.cpuRow).joined(separator: "| ") + "| \(model.folderContents?.loadedItems.count ?? 0) | \(model.thumbnails.loadedCount) |")
     }
 }
 

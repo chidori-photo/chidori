@@ -16,7 +16,7 @@ import ChidoriServices
     #expect(contents.items.contains { $0.colorLabel == .red })
     #expect(contents.items.contains { $0.kind == .video && $0.colorLabel == .purple })
     #expect(contents.items.contains { $0.isMissing })
-    #expect(!model.thumbnailStates.isEmpty)
+    #expect(!model.thumbnails.states.isEmpty)
 
     let partial = PreviewFixtures.makeModel(includePartialFolders: true)
     #expect(partial.folderRows.contains { $0.folder.indexState == .notIndexed })

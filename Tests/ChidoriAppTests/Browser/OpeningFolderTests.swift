@@ -562,7 +562,7 @@ extension WindowTests {
         browser.pages.afterNextItemIDsRead { gates.sort.pass() }
         let sorting = Task { await model.setFolderSortOrder(.dateAdded) }
         await waitUntil { gates.sort.didEnter }
-        model.thumbnailStates[browser.shown[0]] = .unavailable
+        model.thumbnails[browser.shown[0]] = .unavailable
         browser.pages.afterNextItemIDsRead { gates.refresh.pass() }
         let refresh = Task { _ = await model.loadLibrary(using: browser.environment, refreshing: .contents) }
         await waitUntil { gates.refresh.didEnter }
@@ -571,7 +571,7 @@ extension WindowTests {
         gates.refresh.release()
         await refresh.value
         #expect(model.folderSortOrder == .dateAdded)
-        #expect(model.thumbnailStates.isEmpty)
+        #expect(model.thumbnails.states.isEmpty)
     }
 
     /// New photos come several times a second then, and would start the read over each time.

@@ -85,7 +85,7 @@ extension WindowTests {
         await browser.model.start()
         await app.settle()
         #expect(!browser.model.isWindowClosed)
-        await waitUntil { !browser.model.thumbnailStates.isEmpty }
+        await waitUntil { !browser.model.thumbnails.states.isEmpty }
     }
 
     @Test(arguments: [false, true])
@@ -104,31 +104,31 @@ extension WindowTests {
         let model = AppModel(openEnvironment: { environment }, scheduledRescansEnabled: false)
         await model.start()
         let app = await HostedApp(model)
-        await waitUntil { model.thumbnailOwners.count == 5 && generator.callCount > 0 }
+        await waitUntil { model.thumbnails.requests.running.count == 5 && generator.callCount > 0 }
 
         app.closeForGood()
         await app.settle()
-        try #require(model.thumbnailTasks.isEmpty)
-        #expect(model.thumbnailStates.isEmpty)
+        try #require(model.thumbnails.requests.running.isEmpty)
+        #expect(model.thumbnails.states.isEmpty)
         await waitUntil { generator.cancelledCount > 0 }
         // A check finds something new, which shows the photos again.
         model.folderSnapshotRevision += 1
         await app.settle()
-        #expect(model.thumbnailTasks.isEmpty)
+        #expect(model.thumbnails.requests.running.isEmpty)
 
         generator.gate.open()
         let next = hasSameViews ? app : await HostedApp(model)
         if hasSameViews { await app.reopen() }
         func loadedCount() -> Int {
-            model.thumbnailStates.values.count { if case .loaded = $0 { true } else { false } }
+            model.thumbnails.states.values.count { if case .loaded = $0 { true } else { false } }
         }
         await waitUntil { loadedCount() == 5 }
-        #expect(model.thumbnailLoadedBytes > 0)
+        #expect(model.thumbnails.byteCount > 0)
 
         next.closeForGood()
         await next.settle()
         #expect(loadedCount() == 0)
-        #expect(model.thumbnailLoadedBytes == 0)
+        #expect(model.thumbnails.byteCount == 0)
     }
 
     @Test(arguments: [false, true])
@@ -212,7 +212,7 @@ extension WindowTests {
         let next = await HostedApp(model)
         defer { next.closeForGood() }
         await waitUntil { next.sharpNumber == 7 }
-        #expect(model.thumbnailStates[10_007] != nil, "it stands in for the photo")
+        #expect(model.thumbnails[10_007] != nil, "it stands in for the photo")
     }
 
     @Test func theFilterStaysAndUndoStillWorks() async throws {

@@ -638,7 +638,7 @@ func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
     await waitUntil { folder.showsDetailsAndThumbnails(of: loaded) }
     // A photo that isn't loaded never has this. Here it counts the photos that the main
     // thread doesn't go through.
-    for id in unloaded { model.thumbnailGenerations[id] = 0 }
+    for id in unloaded { model.thumbnails[id] = .loading }
 
     model.selectAllItems(activating: nil)
     model.showFolderContents(FolderContents(
@@ -648,8 +648,7 @@ func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
     #expect(model.selection.itemIDs == Set(staying))
     #expect(contents.loadedItems.count == staying.count)
     #expect(folder.showsDetailsAndThumbnails(of: staying))
-    #expect(Set(model.thumbnailStates.keys) == Set(staying))
-    #expect(model.thumbnailGenerations.count == unloaded.count)
+    #expect(Set(model.thumbnails.states.keys) == Set(staying).union(unloaded))
 }
 #endif
 

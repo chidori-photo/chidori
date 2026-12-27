@@ -362,8 +362,8 @@ func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: Shuf
     await model.setSelectedItemLabel(.green)
     #expect(model.folderContents?.loadedItems[photo]?.colorLabel == .green)
     model.requestThumbnail(forItemID: photo, priority: .visible, owner: UUID())
-    await waitUntil { model.thumbnailStates[photo] != nil && model.thumbnailStates[photo] != .loading }
-    guard case .loaded = model.thumbnailStates[photo] else {
+    await waitUntil { model.thumbnails[photo] != nil && model.thumbnails[photo] != .loading }
+    guard case .loaded = model.thumbnails[photo] else {
         Issue.record("no thumbnail for a photo of a subfolder")
         return
     }
@@ -445,7 +445,7 @@ func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: Shuf
     model.loadItemsIfNeeded(ids: order)
     await waitUntil { model.folderContents?.items.count == order.count }
     for item in model.folderContents?.items ?? [] { model.requestThumbnail(for: item) }
-    await waitUntil { model.thumbnailStates.count == order.count }
+    await waitUntil { model.thumbnails.states.count == order.count }
     model.selectItem(selected)
     await model.setSelectedItemLabel(.red)
     await model.setFolderLabel(.blue, for: [browser.trip.id])

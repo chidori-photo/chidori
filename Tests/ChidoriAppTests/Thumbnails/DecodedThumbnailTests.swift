@@ -37,7 +37,7 @@ private final class RealThumbnailGenerator: ThumbnailGenerator, @unchecked Senda
 
 @MainActor
 private func isLoaded(_ id: Int64, in model: AppModel) -> Bool {
-    if case .loaded? = model.thumbnailStates[id] { true } else { false }
+    if case .loaded? = model.thumbnails[id] { true } else { false }
 }
 
 // One after another, because a held decoder blocks one of Swift's few shared threads.
@@ -107,7 +107,7 @@ struct DecodedThumbnailTests {
         let (folder, decoder) = try await holdDecoding(gate, [.visible, .prefetch, .visible])
         defer { folder.remove() }
         let ids = folder.items.map(\.id)
-        #expect(ids.map { folder.model.thumbnailStates[$0] } == [.loading, .loading, .loading])
+        #expect(ids.map { folder.model.thumbnails[$0] } == [.loading, .loading, .loading])
         gate.open()
         await waitUntil { folder.showsDetailsAndThumbnails(of: ids) }
         let decoded = decoder.files.map(FakeThumbnailDecoder.pixels)
@@ -135,7 +135,7 @@ struct DecodedThumbnailTests {
         let ids = folder.items.map(\.id)
         // It scrolls out of the grid, but the filmstrip still loads it ahead.
         folder.model.requestThumbnail(for: folder.items[1], priority: .prefetch, owner: UUID())
-        folder.model.cancelThumbnailRequest(for: ids[1])
+        folder.model.thumbnails.cancelRequest(for: ids[1])
         gate.open()
         await waitUntil { folder.showsDetailsAndThumbnails(of: ids) }
         let decoded = decoder.files.map(FakeThumbnailDecoder.pixels)
@@ -149,14 +149,14 @@ struct DecodedThumbnailTests {
         defer { folder.remove() }
         let (changed, gone, last) = (folder.items[0], folder.items[1], folder.items[2])
         // The first is being decoded, which can't be stopped.
-        folder.model.invalidateThumbnail(for: changed.id)
-        folder.model.cancelThumbnailRequest(for: gone.id)
+        folder.model.thumbnails.remove(changed.id)
+        folder.model.thumbnails.cancelRequest(for: gone.id)
         gate.open()
         await waitUntil { folder.thumbnail(of: last.id) != nil }
         #expect(decoder.callCount == 2)
         await waitUntilMainThreadIsIdle()
-        #expect(folder.model.thumbnailStates[changed.id] == nil)
-        #expect(folder.model.thumbnailStates[gone.id] == nil)
+        #expect(folder.model.thumbnails[changed.id] == nil)
+        #expect(folder.model.thumbnails[gone.id] == nil)
     }
 
     /// What the model noted about the first wait must not count for the second one.
@@ -170,7 +170,7 @@ struct DecodedThumbnailTests {
         if afterAnotherFolder {
             folder.model.clearThumbnailState()
         } else {
-            folder.model.cancelThumbnailRequest(for: item.id)
+            folder.model.thumbnails.cancelRequest(for: item.id)
         }
         folder.model.requestThumbnail(for: item)
         gate.open()
@@ -189,7 +189,7 @@ struct DecodedThumbnailTests {
         await waitUntil { folder.items.count == 3 }
         for item in folder.items {
             folder.model.requestThumbnail(for: item)
-            await waitUntil { ![nil, .loading].contains(folder.model.thumbnailStates[item.id]) }
+            await waitUntil { ![nil, .loading].contains(folder.model.thumbnails[item.id]) }
         }
         #expect(folder.items.map { isLoaded($0.id, in: folder.model) } == [false, true, true])
     }
@@ -238,7 +238,7 @@ struct DecodedThumbnailTests {
             }
             try #require(!inView.isEmpty)
             let expected = grid.shownItemIDs.map { id in
-                if case .loaded(let thumbnail)? = folder.model.thumbnailStates[id] { thumbnail.image } else { nil as NSImage? }
+                if case .loaded(let thumbnail)? = folder.model.thumbnails[id] { thumbnail.image } else { nil as NSImage? }
             }
             #expect(zip(inView, expected).allSatisfy { $1 != nil && picture(in: $0) === $1 }, "\(step)")
             let waiting = grid.collectionView.subviews.filter { cell in !inView.contains { $0 === cell } }
@@ -322,7 +322,7 @@ struct DecodedThumbnailTests {
         let grid = SmallGrid(model: folder.model)
         defer { grid.coordinator.tearDown() }
         grid.update()
-        await waitUntil { ![nil, .loading].contains(folder.model.thumbnailStates[item.id]) }
+        await waitUntil { ![nil, .loading].contains(folder.model.thumbnails[item.id]) }
         grid.update()
         #expect(generator.callCount == 2)
         let cell = try #require(grid.collectionView.item(at: IndexPath(item: 0, section: 0)))

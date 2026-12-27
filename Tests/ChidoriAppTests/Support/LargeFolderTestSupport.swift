@@ -230,7 +230,7 @@ struct LargeFolder {
 
     /// The pixels of a photo's thumbnail.
     func thumbnail(of id: Int64) -> Data? {
-        if case .loaded(let thumbnail)? = model.thumbnailStates[id] {
+        if case .loaded(let thumbnail)? = model.thumbnails[id] {
             return thumbnail.photo.pixels
         }
         return nil

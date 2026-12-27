@@ -233,7 +233,7 @@ private struct FolderWithLabeledPhoto {
         for id in ids {
             model.requestThumbnail(forItemID: id, priority: .visible, owner: UUID())
         }
-        await waitUntil { ids.allSatisfy { ![nil, .loading].contains(model.thumbnailStates[$0]) } }
+        await waitUntil { ids.allSatisfy { ![nil, .loading].contains(model.thumbnails[$0]) } }
     }
 }
 
@@ -252,7 +252,7 @@ private struct FolderWithLabeledPhoto {
     // Another time, as after opening the folder again.
     folder.model.releaseThumbnails()
     folder.model.requestThumbnail(forItemID: photo.id, priority: .visible, owner: UUID())
-    await waitUntil { folder.model.thumbnailStates[photo.id] != .loading }
+    await waitUntil { folder.model.thumbnails[photo.id] != .loading }
     #expect(folder.thumbnail(of: photo.id) == before)
     #expect(test.files.paths == paths)
     #expect(test.mounts.lookups == lookups)
@@ -271,7 +271,7 @@ private struct FolderWithLabeledPhoto {
     defer { folder.remove() }
     let photo = try #require(folder.item(named: "a.jpg"))
     try await test.change(to: [LargeFolder.file("b.jpg")])
-    #expect(folder.model.thumbnailStates[photo.id] == .unavailable)
+    #expect(folder.model.thumbnails[photo.id] == .unavailable)
     #expect(test.files.paths == [LargeFolder.photosPath + "/b.jpg"])
     // Nothing tries it again as if the NAS had been away.
     #expect(folder.model.outage.isEmpty)
@@ -301,7 +301,7 @@ private struct DecoderForDamagedFile: ThumbnailDecoder {
     isDamaged.set()
     try await test.change(to: ["a.jpg", "b.jpg"].filter { $0 != photo.displayName }.map { LargeFolder.file($0) })
     #expect(folder.item(photo.id)?.isMissing == true)
-    #expect(folder.model.thumbnailStates[photo.id] == .unavailable)
+    #expect(folder.model.thumbnails[photo.id] == .unavailable)
     #expect(test.files.paths == paths)
     #expect(test.mounts.lookups == lookups)
 }
@@ -342,7 +342,7 @@ private final class AppTestFlag: @unchecked Sendable {
 
     try await test.change(to: files)
     #expect(folder.item(old.id)?.isMissing == true)
-    #expect(folder.model.thumbnailStates[old.id] == .unavailable)
+    #expect(folder.model.thumbnails[old.id] == .unavailable)
     let new = try #require(folder.items.first { $0.displayName == "a.jpg" && $0.id != old.id })
     #expect(folder.thumbnail(of: new.id) != nil)
 }
@@ -353,7 +353,7 @@ extension WindowTests {
     @Test func loupeViewSaysThatAPhotoWithAThumbnailIsMissing() async throws {
         let model = PreviewFixtures.makeModel()
         let missing = try model.itemID("missing.jpg")
-        model.thumbnailStates[missing] = PreviewFixtures.loadedThumbnail(seed: missing)
+        model.thumbnails[missing] = PreviewFixtures.loadedThumbnail(seed: missing)
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
         defer { app.close() }
         model.selectItem(missing)

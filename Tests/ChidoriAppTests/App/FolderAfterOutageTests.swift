@@ -168,7 +168,7 @@ struct FolderAfterOutageTests {
         await model.selectFolder(library.photos.id)
         let damaged = try #require(model.folderContents?.items.first { $0.displayName == "damaged.jpg" })
         model.requestThumbnail(for: damaged)
-        await waitUntil { model.thumbnailStates[damaged.id] == .unavailable }
+        await waitUntil { model.thumbnails[damaged.id] == .unavailable }
         await waitUntil { model.recovery == nil }
         library.fileSystem.setListing(
             ["a.jpg", "damaged.jpg", "new.jpg"].map { LargeFolder.file($0) }, at: OutageLibrary.photosPath)
@@ -178,7 +178,7 @@ struct FolderAfterOutageTests {
         try await library.end(.noticed)
 
         #expect(library.shownNames?.count == 3)
-        #expect(model.thumbnailStates[damaged.id] == .unavailable)
+        #expect(model.thumbnails[damaged.id] == .unavailable)
         #expect(library.nas.askedNames == ["damaged.jpg"])
     }
 

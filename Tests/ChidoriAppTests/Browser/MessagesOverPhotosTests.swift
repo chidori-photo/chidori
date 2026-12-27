@@ -1193,7 +1193,7 @@ extension WindowTests {
         app.window.appearance = NSAppearance(named: appearance)
         for photo in [NSColor.white, .black] {
             for number in 1...200 {
-                app.model.thumbnailStates[Int64(10_000 + number)] = try loadedThumbnail(.square, color: photo)
+                app.model.thumbnails[Int64(10_000 + number)] = try loadedThumbnail(.square, color: photo)
             }
             try app.scrollGrid(to: 1_330)
             BarChange.filterRow.apply(to: app.model)

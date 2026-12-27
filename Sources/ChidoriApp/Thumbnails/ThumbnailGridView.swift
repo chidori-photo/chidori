@@ -62,7 +62,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.snapshotRevision = snapshotRevision
         self.loadedItems = loadedItems
         itemChangeCount = loadedItems.changeCount
-        thumbnailChangeCount = model.thumbnailChangeCount
+        thumbnailChangeCount = model.thumbnails.changeCount
         self.unavailableItemIDs = unavailableItemIDs
         self.selection = selection
         self.layout = layout

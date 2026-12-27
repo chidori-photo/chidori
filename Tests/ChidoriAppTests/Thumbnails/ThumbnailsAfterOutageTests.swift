@@ -50,7 +50,7 @@ private struct OutageFolder {
     var availability: VolumeAvailability? { model.currentSnapshot?.volumeStatus?.availability }
 
     func isLoaded(_ id: Int64) -> Bool {
-        if case .loaded? = model.thumbnailStates[id] { true } else { false }
+        if case .loaded? = model.thumbnails[id] { true } else { false }
     }
 
     func name(_ id: Int64) -> String? { model.folderContents?.loadedItems[id]?.displayName }
@@ -70,13 +70,13 @@ private struct OutageFolder {
     }
 
     func waitUntilShownSettled() async {
-        await waitUntilShown { isLoaded($0) || model.thumbnailStates[$0] == .unavailable }
+        await waitUntilShown { isLoaded($0) || model.thumbnails[$0] == .unavailable }
     }
 
     var showsAllThumbnails: Bool { grid.shownItemIDs.allSatisfy(isLoaded) }
 
     func waitUntilShownFailed() async {
-        await waitUntilShown { model.thumbnailStates[$0] == .unavailable }
+        await waitUntilShown { model.thumbnails[$0] == .unavailable }
     }
 
     func unmount() async {
@@ -112,7 +112,7 @@ struct ThumbnailsAfterOutageTests {
         await folder.waitUntilShownFailed()
         let inView = grid.shownItemIDs
         try #require(Set(inView).isDisjoint(with: outOfView + fine))
-        #expect(Set(model.thumbnailFailures.keys).isSuperset(of: inView + outOfView))
+        #expect(Set(model.thumbnails.failures.keys).isSuperset(of: inView + outOfView))
         let offset = grid.offset
         let asked = folder.nas.askedNames.count
 
@@ -120,7 +120,7 @@ struct ThumbnailsAfterOutageTests {
         await folder.waitUntilRecovered()
 
         #expect(folder.showsAllThumbnails)
-        #expect(model.thumbnailFailures.isEmpty, "also of those out of view")
+        #expect(model.thumbnails.failures.isEmpty, "also of those out of view")
         #expect(folder.availability == .available)
         #expect(grid.shownItemIDs == inView)
         #expect(grid.offset == offset)
@@ -215,7 +215,7 @@ struct ThumbnailsAfterOutageTests {
         defer { folder.remove() }
         await folder.waitUntilShownSettled()
         let damaged = try #require(folder.grid.shownItemIDs.first)
-        #expect(folder.model.thumbnailStates[damaged] == .unavailable)
+        #expect(folder.model.thumbnails[damaged] == .unavailable)
         await waitUntil { folder.model.recovery == nil }
 
         await folder.unmount()
@@ -228,7 +228,7 @@ struct ThumbnailsAfterOutageTests {
         folder.grid.scroll(toOffset: 0)
         folder.grid.update()
         await waitUntilMainThreadIsIdle()
-        #expect(folder.model.thumbnailStates[damaged] == .unavailable)
+        #expect(folder.model.thumbnails[damaged] == .unavailable)
         #expect(folder.nas.askedNames.count { $0 == "000.jpg" } == 1)
     }
 
@@ -241,7 +241,22 @@ struct ThumbnailsAfterOutageTests {
             await folder.waitUntilRecovered()
         }
         let slow = try #require(folder.grid.shownItemIDs.first)
-        #expect(folder.model.thumbnailStates[slow] == .unavailable)
+        #expect(folder.model.thumbnails[slow] == .unavailable)
         #expect(folder.nas.askedNames.count { $0 == "000.jpg" } == 2)
+    }
+
+    /// Otherwise it would stay unavailable the next time that the NAS is slow for a moment.
+    @Test func aPhotoThatLoadedCanBeTriedOnceMoreAgain() async throws {
+        let folder = try await OutageFolder(failing: ["000.jpg": .timedOut])
+        defer { folder.remove() }
+        await folder.waitUntilShownSettled()
+        await folder.waitUntilRecovered()
+        let slow = try #require(folder.grid.shownItemIDs.first)
+        try #require(folder.model.outage.triedAgain == [slow])
+
+        folder.nas.fail("000.jpg", with: nil)
+        folder.model.clearUnavailableThumbnailStates()
+        await folder.waitUntilShown { folder.isLoaded($0) }
+        #expect(folder.model.outage.triedAgain.isEmpty)
     }
 }

@@ -437,7 +437,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             return ThumbnailTooltip.detailsUnavailable
         }
         return configuredItem.flatMap {
-            ThumbnailTooltip.problem(with: $0, configuredState, failure: model?.thumbnailFailures[$0.id])
+            ThumbnailTooltip.problem(with: $0, configuredState, failure: model?.thumbnails.failures[$0.id])
         }
     }
 

@@ -141,7 +141,7 @@ struct LoupeView: View {
         }
         .onChange(of: thumbnailRequest(item), initial: true) { old, new in
             if old.itemID != new.itemID, let itemID = old.itemID {
-                model.cancelThumbnailRequest(for: itemID, owner: ownerID)
+                model.thumbnails.cancelRequest(for: itemID, owner: ownerID)
             }
             if new.isNeeded, let itemID = new.itemID {
                 model.requestThumbnail(forItemID: itemID, priority: .visible, owner: ownerID)
@@ -164,7 +164,7 @@ struct LoupeView: View {
     private func close() {
         model.visibleItemIDsByView.removeValue(forKey: ownerID)
         if let itemID = model.selectedItemID {
-            model.cancelThumbnailRequest(for: itemID, owner: ownerID)
+            model.thumbnails.cancelRequest(for: itemID, owner: ownerID)
         }
         let photos = model.environment?.largePhotos
         Task { await photos?.freeMemory() }
@@ -201,7 +201,7 @@ struct LoupeView: View {
             let hasFailed = model.selectedItemID.map(model.unavailableItemIDs.contains) ?? false
             return hasFailed ? .failed : .photo
         }
-        let hasFailed = problem(with: item) != nil && model.thumbnailStates[item.id] == .unavailable
+        let hasFailed = problem(with: item) != nil && model.thumbnails[item.id] == .unavailable
         return .standIn(for: item, hasFailed: hasFailed)
     }
 
@@ -214,7 +214,7 @@ struct LoupeView: View {
         }
         let loaded = loadedPhoto(of: item)
         var thumbnail: CGImage?
-        if loaded == nil, case .loaded(let decoded)? = model.thumbnailStates[item.id] {
+        if loaded == nil, case .loaded(let decoded)? = model.thumbnails[item.id] {
             thumbnail = decoded.cgImage
         }
         let isZoomed = model.isLoupeZoomed
@@ -300,7 +300,7 @@ struct LoupeView: View {
 
     private func thumbnailRequest(_ item: MediaItem?) -> ThumbnailRequest {
         ThumbnailRequest(
-            itemID: item?.id, isNeeded: item.map { model.thumbnailStates[$0.id] == nil } ?? false
+            itemID: item?.id, isNeeded: item.map { model.thumbnails[$0.id] == nil } ?? false
         )
     }
 

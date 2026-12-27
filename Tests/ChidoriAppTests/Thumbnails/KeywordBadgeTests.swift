@@ -320,7 +320,7 @@ extension WindowTests {
         defer { app.close() }
         let model = app.model
         let missing = try model.itemID("missing.jpg")
-        model.thumbnailStates[missing] = PreviewFixtures.loadedThumbnail(seed: missing)
+        model.thumbnails[missing] = PreviewFixtures.loadedThumbnail(seed: missing)
         try await app.select("harbor.jpg")
         await app.settle()
         let photos = try app.photos(in: place)
@@ -477,7 +477,7 @@ extension WindowTests {
 
         // Nothing about its keywords.
         let reads = probe.readCount
-        model.thumbnailStates[try model.itemID("sunset.jpg")] = PreviewFixtures.loadedThumbnail(seed: 99)
+        model.thumbnails[try model.itemID("sunset.jpg")] = PreviewFixtures.loadedThumbnail(seed: 99)
         await app.settle()
         #expect(badge.tooltip == "Keywords: Family", "after another thumbnail")
         await model.setSelectedItemLabel(.green)
