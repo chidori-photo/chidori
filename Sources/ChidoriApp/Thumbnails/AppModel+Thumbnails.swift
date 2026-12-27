@@ -135,6 +135,7 @@ extension AppModel {
                     return
                 }
                 self.removeLoadedThumbnailAccounting(for: itemID)
+                self.thumbnailFailures[itemID] = error
                 self.thumbnailStates[itemID] = .unavailable
                 self.finishThumbnailRequest(itemID: itemID)
                 self.noteFailedThumbnail(itemID, error)
@@ -234,6 +235,7 @@ extension AppModel {
         thumbnailRecency.removeAll()
         thumbnailLoadedBytes = 0
         thumbnailStates.removeAll()
+        thumbnailFailures.removeAll()
         outage.forgetThumbnails()
     }
 
@@ -247,8 +249,15 @@ extension AppModel {
             return
         }
         for (itemID, state) in thumbnailStates where state == .unavailable {
-            thumbnailStates.removeValue(forKey: itemID)
+            forgetThumbnailState(of: itemID)
         }
+    }
+
+    /// Lets a view ask for this thumbnail again, and forgets why it failed. A thumbnail that failed
+    /// can only load after this, so no reason stays with one that is shown.
+    func forgetThumbnailState(of itemID: Int64) {
+        thumbnailStates.removeValue(forKey: itemID)
+        thumbnailFailures.removeValue(forKey: itemID)
     }
 
     /// Cancels and removes one item's thumbnail state and accounting. The item
@@ -258,7 +267,7 @@ extension AppModel {
         removeLoadedThumbnailAccounting(for: itemID)
         // Even removing nothing would count as a change and update the views.
         if thumbnailStates[itemID] != nil {
-            thumbnailStates.removeValue(forKey: itemID)
+            forgetThumbnailState(of: itemID)
         }
     }
 

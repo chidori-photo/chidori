@@ -112,6 +112,7 @@ struct ThumbnailsAfterOutageTests {
         await folder.waitUntilShownFailed()
         let inView = grid.shownItemIDs
         try #require(Set(inView).isDisjoint(with: outOfView + fine))
+        #expect(Set(model.thumbnailFailures.keys).isSuperset(of: inView + outOfView))
         let offset = grid.offset
         let asked = folder.nas.askedNames.count
 
@@ -119,6 +120,7 @@ struct ThumbnailsAfterOutageTests {
         await folder.waitUntilRecovered()
 
         #expect(folder.showsAllThumbnails)
+        #expect(model.thumbnailFailures.isEmpty, "also of those out of view")
         #expect(folder.availability == .available)
         #expect(grid.shownItemIDs == inView)
         #expect(grid.offset == offset)

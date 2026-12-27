@@ -67,7 +67,7 @@ func theTriangleSaysInWordsWhatItMeans(place: CellPlace) throws {
     defer { shown.close() }
     shown.show(try cellItem(isMissing: true), try loadedThumbnail(.square))
     let badge = try #require(shown.cell.missingBadge)
-    #expect(badge.toolTip == "The file is missing.")
+    #expect(badge.toolTip == nil, "the tooltip of the photo says it (thumbnail-tooltips.feature)")
     #expect(badge.accessibilityLabel() == "Missing")
     #expect(ExposedElement(shown.cell.view).all.map(\.text) == ["beach.jpg, Missing"], "and nothing else")
 }

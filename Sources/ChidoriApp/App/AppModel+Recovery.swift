@@ -125,7 +125,7 @@ extension AppModel {
         outage.triedAgain.formUnion(doubtful)
         // Only a view that shows such a photo asks for it again, now or once it is scrolled there.
         for itemID in again where thumbnailStates[itemID] == .unavailable {
-            thumbnailStates.removeValue(forKey: itemID)
+            forgetThumbnailState(of: itemID)
         }
         // After the thumbnails, because the check can take a while.
         if let folderID = outage.folderID {
