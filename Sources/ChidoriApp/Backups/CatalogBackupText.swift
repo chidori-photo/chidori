@@ -6,6 +6,7 @@ enum CatalogBackupText {
     static let noFolder = "Your keywords, color labels and everything else in the catalog aren't backed up yet. Choose a folder on the volume for the backups."
     static let bothOff = "Your keywords, color labels and everything else in the catalog aren't backed up, because both backups are off in Settings. Turn on at least one."
     static let backedUp = "The catalog is backed up."
+    static let copiedToICloud = "The catalog is copied to iCloud Drive. macOS uploads the copy by itself."
     static let catalogNotOpen = "The catalog isn't open yet."
     static let catalogNotOpened = "The catalog couldn't be opened, so it isn't backed up."
     static let developmentBuild = "A development build doesn't back up its catalog."
@@ -65,14 +66,26 @@ enum CatalogBackupText {
         }
         var dates: [Date] = []
         var missing: [String] = []
-        func look(_ date: Date?, _ place: String) {
-            if let date { dates.append(date) } else { missing.append(place) }
+        var expected: [String] = []
+        if status.isFolderOn {
+            if let date = status.lastBackup { dates.append(date) } else { missing.append("in the folder") }
         }
-        if status.isFolderOn { look(status.lastBackup, "in the folder") }
-        if status.iCloud.isOn { look(status.iCloud.lastCopy, "in iCloud Drive") }
+        if status.iCloud.isOn {
+            // A copy that is only on this Mac would be lost with it (decision 0014).
+            if let date = status.iCloud.lastUploaded {
+                dates.append(date)
+            } else if status.iCloud.lastCopy == nil {
+                missing.append("in iCloud Drive")
+            } else {
+                expected.append("The copy in iCloud Drive isn't uploaded yet. macOS does that by itself.")
+            }
+        }
+        if !missing.isEmpty {
+            expected.insert("There is no backup \(missing.joined(separator: " or ")) yet. chidori makes one by itself.", at: 0)
+        }
         // The older one, because what was added after it isn't in both places.
-        guard missing.isEmpty, let date = dates.min() else {
-            return (.waiting, "There is no backup \(missing.joined(separator: " or ")) yet. chidori makes one by itself.")
+        guard expected.isEmpty, let date = dates.min() else {
+            return (.waiting, expected.joined(separator: " "))
         }
         return (.done, "Backed up \(now.flatMap { relativeDate(date, now: $0) } ?? "on \(dateText(date))")")
     }

@@ -226,7 +226,8 @@ extension AppModel {
             sayAboutBackups(result)
             return
         }
-        if result != CatalogBackupText.backedUp, !isCatalogDamaged {
+        let isMade = [CatalogBackupText.backedUp, CatalogBackupText.copiedToICloud].contains(result)
+        if !isMade, !isCatalogDamaged {
             // They have the reason, and what helps. Otherwise the user would only see a number.
             showDetails()
         }
@@ -236,7 +237,7 @@ extension AppModel {
         let problems = catalogBackupProblems
         let isSaidByTheWindow = isCatalogDamaged
             ? !wasDamaged : !problems.isEmpty && !problems.contains(where: before.contains)
-        if result == CatalogBackupText.backedUp || !isSaidByTheWindow {
+        if isMade || !isSaidByTheWindow {
             say(result)
         }
     }

@@ -42,7 +42,7 @@ private let folder = PreviewFixtures.backupFolder
         == "Yesterday at \(time(day(19, 9))), not uploaded yet")
 }
 
-@Test func theStatusIsAboutEveryChosenPlace() throws {
+@Test func theStatusIsAboutEveryPlaceThatIsOn() throws {
     let now = try day(20)
     func expect(
         _ status: CatalogBackupStatus, _ kind: MessageKind, _ text: String,
@@ -53,14 +53,16 @@ private let folder = PreviewFixtures.backupFolder
         #expect(found.text == text, sourceLocation: sourceLocation)
     }
     let (early, late) = (try day(19, 9), try day(20, 11))
-    let copied = ICloudCopyStatus(isOn: true, lastCopy: late, upload: .waiting)
+    let copied = ICloudCopyStatus(isOn: true, lastCopy: late, upload: .done, lastUploaded: late)
     expect(CatalogBackupStatus(folder: folder, lastBackup: late), .done, "Backed up today at \(time(late))")
     expect(CatalogBackupStatus(folder: folder, lastBackup: late, iCloud: copied), .done, "Backed up today at \(time(late))")
     // What was added since is only in one of them.
     expect(CatalogBackupStatus(folder: folder, lastBackup: early, iCloud: copied), .done,
            "Backed up yesterday at \(time(early))")
+    // The newer copy hasn't left the Mac.
     var status = CatalogBackupStatus(folder: folder, lastBackup: late, iCloud: copied)
-    status.iCloud.lastCopy = early
+    status.iCloud.upload = .waiting
+    status.iCloud.lastUploaded = early
     expect(status, .done, "Backed up yesterday at \(time(early))")
 
     // The first backup is made by itself.
@@ -91,6 +93,29 @@ private let folder = PreviewFixtures.backupFolder
         == "The last backup of your catalog in the folder is from \(fullDate(day(16))).")
     #expect(CatalogBackupText.settingsStatus(CatalogBackupStatus(folder: folder, lastBackup: late), now: nil).text
         == "Backed up on \(fullDate(late))")
+}
+
+/// Until then it would be lost together with the Mac.
+@Test func aCopyInICloudDriveIsABackupOnlyOnceItIsUploaded() throws {
+    let now = try day(20)
+    let late = try day(20, 11)
+    let notUploaded = "The copy in iCloud Drive isn't uploaded yet. macOS does that by itself."
+    for upload in [nil, .waiting] as [ICloudUpload?] {
+        let copied = ICloudCopyStatus(isOn: true, lastCopy: late, upload: upload)
+        for (status, text) in [
+            (CatalogBackupStatus(folder: folder, isFolderOff: true, lastBackup: late, iCloud: copied), notUploaded),
+            (CatalogBackupStatus(folder: folder, lastBackup: late, iCloud: copied), notUploaded),
+            (CatalogBackupStatus(folder: folder, iCloud: copied),
+             "There is no backup in the folder yet. chidori makes one by itself. \(notUploaded)"),
+        ] {
+            let found = CatalogBackupText.settingsStatus(status, now: now)
+            #expect(found.kind == .waiting)
+            #expect(found.text == text)
+        }
+    }
+    let earlier = try ICloudCopyStatus(isOn: true, lastCopy: late, upload: .waiting, lastUploaded: day(18))
+    #expect(CatalogBackupText.settingsStatus(CatalogBackupStatus(folder: nil, iCloud: earlier), now: now).text
+        == "Backed up 2 days ago")
 }
 
 @MainActor
@@ -155,13 +180,14 @@ private func fourPlaces(_ early: Date, _ late: Date) -> [Places] {
 
 /// Settings, the details and the menu agree.
 @MainActor
-@Test func onlyPlacesThatAreOnAreMentioned() throws {
+@Test func onlyPlacesThatAreOnCountAndWhatIsKnownOfTheOthersStays() throws {
     let (now, early, late) = (try day(20), try day(19, 9), try day(20, 11))
     for places in fourPlaces(early, late) {
         let isAnyOn = places.folder || places.iCloud
         let model = makeModel(CatalogBackupStatus(
             folder: folder, isFolderOff: !places.folder, lastBackup: early, lastBackupDuration: 252,
-            iCloud: ICloudCopyStatus(isOn: places.iCloud, lastCopy: late, lastCopyDuration: 2)))
+            iCloud: ICloudCopyStatus(
+                isOn: places.iCloud, lastCopy: late, lastCopyDuration: 2, lastUploaded: places.iCloud ? late : nil)))
         let window = OffscreenWindow(BackupSettings(model: model, now: { now }))
         defer { window.close() }
         let texts = window.spokenNames(.staticText)
@@ -271,7 +297,8 @@ private func fourPlaces(_ early: Date, _ late: Date) -> [Places] {
     let now = try day(18, 10)
     let window = OffscreenWindow(BackupSettings(
         model: makeModel(CatalogBackupStatus(
-            folder: folder, lastBackup: backup, iCloud: ICloudCopyStatus(isOn: true, lastCopy: copy, upload: .done))),
+            folder: folder, lastBackup: backup,
+            iCloud: ICloudCopyStatus(isOn: true, lastCopy: copy, upload: .done, lastUploaded: copy))),
         now: { now }))
     defer { window.close() }
     #expect(window.spokenNames(.staticText).first == "Backed up 2 days ago")

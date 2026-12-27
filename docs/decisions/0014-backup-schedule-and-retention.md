@@ -72,7 +72,7 @@ Added on 2026-12-23 with [#239](https://github.com/chidori-photo/chidori/issues/
 - **Never the open catalog.** iCloud could upload a database halfway through a change. The copy is the same checked file on the Mac that is sent to the NAS. It appears in iCloud Drive in one step (`clonefile`), so nothing has to be checked or renamed afterwards.
 - **Each place has its own schedule, retries and errors.** With the NAS away, the copy in iCloud Drive is still made, and a problem with iCloud never fails the backup on the NAS. If both are due, the NAS comes first, so that a stalled iCloud Drive can't hold it up.
 - **Same names, and the same ones are kept.** The newest uploaded copy always stays too, or copies that never leave the Mac would push it out. While uploads fail, that can be one more file. Removed ones stay in "Recently Deleted" of iCloud Drive for a while.
-- **What counts is the upload.** macOS says for each file whether it is uploaded. chidori warns if a copy has waited for three days, or for one day if none was uploaded since iCloud Drive was switched on, and at once if the iCloud storage is full.
+- **What counts is the upload.** macOS says for each file whether it is uploaded. chidori warns if a copy has waited for three days, or for one day if none was uploaded since iCloud Drive was switched on, and at once if the iCloud storage is full. Settings call the catalog backed up only as of the newest copy that is uploaded, and say so if none is yet.
 - **No iCloud entitlement.** iCloud Drive is an ordinary folder on the Mac. chidori has no network code for this.
 
 ### A switch for each place

@@ -1467,6 +1467,21 @@ func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
     #expect(app.backupCount(in: iCloudFolder) == 1)
 }
 
+/// With the folder as well, there is a backup whatever becomes of the upload.
+@MainActor
+@Test func backUpNowSaysThatACopyInICloudDriveAloneIsNotUploadedYet() async throws {
+    let app = try BackupApp(hasFolder: false)
+    defer { app.remove() }
+    let model = app.model
+    await model.start()
+    await model.setCopiesBackupsToICloud(true)
+    #expect(await model.backUpCatalogNow()
+        == "The catalog is copied to iCloud Drive. macOS uploads the copy by itself.")
+    await model.backUpCatalogFromMenu()
+    #expect(model.problems.detailsRequest == nil, "nothing is wrong")
+    #expect(app.backupCount(in: iCloudFolder) == 3)
+}
+
 /// The message about it is the one of the folder.
 @MainActor
 @Test func turningICloudOnSaysThatTheCatalogCannotBeCopied() async throws {

@@ -266,7 +266,8 @@ extension AppModel {
     /// wouldn't notice otherwise that it worked, or nil for nothing.
     func backUpCatalogNow() async -> String? {
         if await backUpCatalog() {
-            return CatalogBackupText.backedUp
+            // In iCloud Drive alone, it is no backup until macOS has uploaded it.
+            return catalogBackupStatus?.isFolderOn == false ? CatalogBackupText.copiedToICloud : CatalogBackupText.backedUp
         }
         // Without a failure, the folder was changed or a place was switched off meanwhile, or
         // another backup is still running.

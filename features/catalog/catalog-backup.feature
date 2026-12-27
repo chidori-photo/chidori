@@ -342,6 +342,8 @@ Feature: Catalog backups
       | moment                                                      | status                                                          |
       | every place that is on has a backup                         | when the catalog was last backed up in all of them              |
       | a place has none yet, and nothing went wrong                | that there is none in that place yet, and that chidori makes it |
+      | no copy in iCloud Drive is uploaded yet                     | that macOS uploads it by itself, but not that it is backed up   |
+      | an older copy in iCloud Drive is uploaded, the newest isn't | when the older one was made                                     |
       | I haven't chosen a backup folder, and iCloud Drive is off   | that problem                                                    |
       | both places are switched off                                | that problem                                                    |
       | the volume with the backup folder isn't mounted             | that, with the symbol for a volume that is away                 |
@@ -378,6 +380,7 @@ Feature: Catalog backups
     When I choose Back Up Now in the Library menu
     Then a backup is made
     And VoiceOver says once that it was made, or why not
+    But if it is only in iCloud Drive, VoiceOver says that macOS still uploads it
 
   @ui
   Scenario Outline: Back Up Now is in the menu whenever it is in the settings
