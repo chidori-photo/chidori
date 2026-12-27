@@ -88,14 +88,14 @@ func aPhotoThatLosesTheKeywordOfTheFilterStaysUntilUpdate(with: String) async th
     await browser.finishComparing()
     #expect(browser.shown == photos && model.selection == MediaSelection(photos[0]))
     #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [[], ["Rome"], ["Rome"]])
-    await model.updateCollection()
+    await model.updatePhotos()
     #expect(browser.shown == Array(photos.dropFirst()))
     #expect(model.selection == MediaSelection(photos[1]))
 
     await model.takeBack(.undo).value
     await browser.finishComparing()
     #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [["Rome"], ["Rome"], ["Rome"]])
-    #expect(browser.shown == Array(photos.dropFirst()) && model.canUpdateCollection)
+    #expect(browser.shown == Array(photos.dropFirst()) && model.canUpdatePhotos)
     #expect(model.keywordError == nil)
 }
 

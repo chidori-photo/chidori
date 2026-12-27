@@ -1,6 +1,7 @@
-/// How an open smart collection differs from what its rules find now.
-public struct CollectionChanges: Equatable, Sendable {
-    /// How many of its items no longer fit.
+/// How the photos in view differ from those that fit now: the rules of the open smart collection, or
+/// the filter of the open folder.
+public struct FitChanges: Equatable, Sendable {
+    /// How many of them no longer fit.
     public let leavingCount: Int
     /// How many new ones do.
     public let arrivingCount: Int

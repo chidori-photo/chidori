@@ -45,7 +45,7 @@ final class FilterState {
     /// How many changes to photos weren't done yet when the user asked for that. The search may
     /// have been too early to know them.
     @ObservationIgnored var earlierChangeCount = 0
-    /// How many changes were known then (`CollectionComparison.changeCount`).
+    /// How many changes were known then (`PhotoComparison.changeCount`).
     @ObservationIgnored var knownChangeCount = 0
     /// All photos that the ones in view were chosen from, or nil without a filter. What isn't among
     /// them is new when a refresh finds it.

@@ -59,10 +59,10 @@ struct GridMenuItems: View {
             set: { shows in Task { await model.setShowsSubfolders(shows) } }
         ))
         .disabled(model.openContents == nil || model.isUpdatingSort || !model.canShowSubfolders)
-        Button(CollectionText.update) {
-            Task { await model.updateCollection() }
+        Button(FitText.update) {
+            Task { await model.updatePhotos() }
         }
-        .disabled(!model.canUpdateCollection)
+        .disabled(!model.canUpdatePhotos)
         Menu("Sort By") {
             FolderSortMenuItems(model: model)
         }

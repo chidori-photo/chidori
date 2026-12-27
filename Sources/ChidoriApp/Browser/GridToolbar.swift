@@ -31,7 +31,7 @@ struct GridToolbar: View {
             if model.canShowSubfolders {
                 SubfolderSwitch(model: model)
             } else {
-                UpdateCollectionButton(model: model)
+                UpdatePhotosButton(model: model)
             }
             FolderSortMenu(model: model, showsWord: room.showsSortWord)
                 .fixedSize()

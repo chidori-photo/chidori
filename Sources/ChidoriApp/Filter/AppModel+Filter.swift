@@ -10,7 +10,7 @@ import ChidoriServices
 ///
 /// Photos in view that no longer fit stay until the user chooses Update, as in a smart
 /// collection (decision 0023, section 8). So only what the user asks for leaves photos out:
-/// another filter, another order, or Update (`searchForWhatFits`). `CollectionComparison` tells
+/// another filter, another order, or Update (`searchForWhatFits`). `PhotoComparison` tells
 /// whether Update would change something. A search after a refresh finds that out too.
 extension AppModel {
     /// Whether the photos in view can be filtered. In a smart collection that is still missing.
@@ -303,7 +303,7 @@ extension AppModel {
         filtering.showsOnlyWhatFits = false
         if filtering.request == request {
             filtering.search = nil
-            compareCollectionIfNeeded()
+            compareIfNeeded()
         } else {
             startSearch()
         }
@@ -312,7 +312,7 @@ extension AppModel {
     /// The photos stay, and a message says so. If the user didn't ask for others, it is said only
     /// once, and not after each further label.
     ///
-    /// - Parameter count: `CollectionComparison.changeCount` from before the search.
+    /// - Parameter count: `PhotoComparison.changeCount` from before the search.
     func noteFailure(of filter: MediaFilter, after count: Int) {
         let isInView = filter == folderContents?.filter
         let isAsked = filtering.showsOnlyWhatFits || !isInView
@@ -349,12 +349,12 @@ extension AppModel {
 
     /// - Parameters:
     ///   - all: What was searched. It can be older than `folderContents` by now.
-    ///   - changeCount: `CollectionComparison.changeCount` from before the search.
+    ///   - changeCount: `PhotoComparison.changeCount` from before the search.
     private func show(
         _ fitting: MediaIDSnapshot, of filter: MediaFilter, in all: MediaIDSnapshot, after changeCount: Int
     ) async {
         var found = fitting
-        var changes = CollectionChanges(leavingCount: 0, arrivingCount: 0)
+        var changes = FitChanges(leavingCount: 0, arrivingCount: 0)
         if !filtering.showsOnlyWhatFits, let shown = folderContents, shown.filter == filter,
            let searched = filtering.searched {
             (found, changes) = await Self.keeping(
@@ -429,9 +429,9 @@ extension AppModel {
     private nonisolated static func keeping(
         _ shown: MediaIDSnapshot, of searched: MediaIDSnapshot, addingNew found: MediaIDSnapshot,
         in all: MediaIDSnapshot, replacements: [Int64: Int64]
-    ) async -> (MediaIDSnapshot, CollectionChanges) {
+    ) async -> (MediaIDSnapshot, FitChanges) {
         let kept = all.keepingInView(shown, of: searched, addingNew: found, replacements: replacements)
-        return (kept, CollectionChanges(from: kept.itemIDs, to: found.itemIDs))
+        return (kept, FitChanges(from: kept.itemIDs, to: found.itemIDs))
     }
 
     /// Lets the grid and the filmstrip go to these places at their next update.

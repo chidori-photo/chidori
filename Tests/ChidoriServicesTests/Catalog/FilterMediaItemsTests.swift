@@ -71,7 +71,7 @@ func aCanceledFilterHasNoResult(isAnswered: Bool) async throws {
     let all = try MediaIDSnapshot(folderID: 1, itemIDs: [1, 2, 3, 4, 5])
     let red = MediaFilter(labels: [.red])
     let changes = try await filterItems.changes(red, in: all, since: all.keeping([1, 3, 4]))
-    #expect(changes == CollectionChanges(leavingCount: 2, arrivingCount: 2))
+    #expect(changes == FitChanges(leavingCount: 2, arrivingCount: 2))
     #expect(try await filterItems.changes(red, in: all, since: all.keeping([2, 3, 5])).isEmpty)
     let failing = FilterMediaItems(catalog: StubCatalog { throw CatalogError.storageFailure })
     await #expect(throws: CatalogError.storageFailure) { _ = try await failing.changes(red, in: all, since: all) }

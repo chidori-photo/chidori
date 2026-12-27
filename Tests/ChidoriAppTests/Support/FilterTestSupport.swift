@@ -70,7 +70,7 @@ extension AppModel {
         comparison.wait = { _ in }
         await filterAfterChange(change)
         await waitUntil { comparison.isUpToDate }
-        await updateCollection()
+        await updatePhotos()
     }
 
     /// Returns once all changes are done, and fails if they wait for the filter.

@@ -64,7 +64,7 @@ struct FilterBar: View {
             count(room)
                 .fixedSize()
             // Also without a filter, when it is gray, so that nothing moves with the first one.
-            UpdateCollectionButton(model: model)
+            UpdatePhotosButton(model: model)
             clearButton(room)
                 .fixedSize()
         }

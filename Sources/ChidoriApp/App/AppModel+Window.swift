@@ -16,7 +16,7 @@ extension AppModel {
             Task { showDetails() }
         }
         updateMenuBar()
-        compareCollectionIfNeeded()
+        compareIfNeeded()
     }
 
     func windowDidClose() {

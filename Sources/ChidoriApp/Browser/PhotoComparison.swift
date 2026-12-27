@@ -28,12 +28,12 @@ struct ComparisonPace {
 }
 
 /// What is known about the photos of the open smart collection or filtered folder.
-enum CollectionFit: Equatable {
+enum PhotoFit: Equatable {
     /// They are what the rules or the filter find, and nothing has changed since that was found out.
     case allFit
     /// They were others when they were compared last. The numbers stay until there are newer
     /// ones, so that Update doesn't go off and on with each label.
-    case differs(CollectionChanges)
+    case differs(FitChanges)
     /// Something may have changed, and they haven't been compared since.
     case notCompared
     /// Comparing them failed.
@@ -45,8 +45,8 @@ enum CollectionFit: Equatable {
 /// photo.
 @MainActor
 @Observable
-final class CollectionComparison {
-    var fit: CollectionFit {
+final class PhotoComparison {
+    var fit: PhotoFit {
         if let changes {
             return .differs(changes)
         }
@@ -57,7 +57,7 @@ final class CollectionComparison {
     }
     /// What Update would change, by the last comparison that succeeded, or nil if there is
     /// nothing or nobody knows.
-    private(set) var changes: CollectionChanges?
+    private(set) var changes: FitChanges?
     /// Whether the last comparison failed.
     private(set) var hasFailed = false
     /// Whether Update is working.
@@ -112,7 +112,7 @@ final class CollectionComparison {
     }
 
     /// - Parameter found: Nil if that failed. Numbers from before stay then.
-    func photosWereCompared(after count: Int, _ found: CollectionChanges?) {
+    func photosWereCompared(after count: Int, _ found: FitChanges?) {
         consideredChangeCount = count
         hasFailed = found == nil
         if let found {
@@ -125,11 +125,11 @@ final class CollectionComparison {
 /// Update for an open smart collection (decision 0023, section 8) and for a filtered folder
 /// (decision 0021, section 9).
 extension AppModel {
-    private var comparison: CollectionComparison { collections.comparison }
+    private var comparison: PhotoComparison { collections.comparison }
 
     /// Whether Update would change something. Not while another filter is on its way, which shows
     /// what fits anyway.
-    var canUpdateCollection: Bool {
+    var canUpdatePhotos: Bool {
         guard let contents = openContents, comparison.changes != nil, !comparison.isUpdating else {
             return false
         }
@@ -139,8 +139,8 @@ extension AppModel {
 
     /// Shows what the rules of the open smart collection, or the filter, find now: photos that no
     /// longer fit leave, and new ones come. What was in view stays where it is.
-    func updateCollection() async {
-        guard canUpdateCollection else {
+    func updatePhotos() async {
+        guard canUpdatePhotos else {
             return
         }
         if openContents?.source.collectionID != nil {
@@ -157,7 +157,7 @@ extension AppModel {
         comparison.isUpdating = true
         defer {
             comparison.isUpdating = false
-            compareCollectionIfNeeded()
+            compareIfNeeded()
         }
         filtering.failed = nil
         searchForWhatFits()
@@ -165,7 +165,7 @@ extension AppModel {
         // Another folder or filter says itself what it shows, and a failure has a message.
         if let new = openContents, new.source == contents.source, new.filter == contents.filter,
            filtering.failed == nil {
-            say(CollectionText.updated(count: new.snapshot.count))
+            say(FitText.updated(count: new.snapshot.count))
         }
     }
 
@@ -198,7 +198,7 @@ extension AppModel {
         comparison.isUpdating = true
         defer {
             comparison.isUpdating = false
-            compareCollectionIfNeeded()
+            compareIfNeeded()
         }
         do {
             let update = try await environment.shuffle.sessions.refresh(.update, of: contents.allItems.population)
@@ -227,7 +227,7 @@ extension AppModel {
                     return
                 }
             }
-            say(CollectionText.updated(count: folderContents?.allItems.count ?? 0))
+            say(FitText.updated(count: folderContents?.allItems.count ?? 0))
         } catch {
             if openContents?.source == contents.source {
                 showUpdateError(error, ofCollection: id, otherwise: CollectionActionError.couldNotUpdate)
@@ -281,7 +281,7 @@ extension AppModel {
     func fitMayHaveChanged(byUser: Bool) {
         comparison.noteChange()
         if comparison.task == nil || byUser && !comparison.isComparing {
-            compareCollectionIfNeeded()
+            compareIfNeeded()
         }
     }
 
@@ -294,7 +294,7 @@ extension AppModel {
 
     /// Compares after a pause, unless nothing has changed, or an order or the answer to a filter
     /// is on its way. Without the window nobody sees the numbers, and indexing can go on for hours.
-    func compareCollectionIfNeeded() {
+    func compareIfNeeded() {
         guard comparison.isNeeded, !comparison.isComparing, pendingOrder == nil, filtering.search == nil,
               !comparison.isUpdating, !isWindowClosed else {
             return
@@ -304,12 +304,12 @@ extension AppModel {
         comparison.task = Task { [weak self] in
             try? await wait(pause)
             if !Task.isCancelled {
-                await self?.compareCollection()
+                await self?.compareNow()
             }
         }
     }
 
-    private func compareCollection() async {
+    private func compareNow() async {
         guard let environment, let smartCollections = environment.smartCollections, let contents = folderContents,
               contents.source.collectionID != nil || !contents.filter.isEmpty else {
             // A folder without a filter is shown, which needs no comparison.
@@ -320,7 +320,7 @@ extension AppModel {
         let changeCount = comparison.changeCount
         comparison.isComparing = true
         let start = ContinuousClock.now
-        let result: Result<CollectionChanges, any Error>
+        let result: Result<FitChanges, any Error>
         do {
             let changes = if let id = contents.source.collectionID {
                 try await smartCollections.changes(in: id, since: contents.allItems.itemIDs)
@@ -341,7 +341,7 @@ extension AppModel {
         comparison.pace.note(from: start, to: .now)
         // Another view can have opened without canceling this.
         guard let current = folderContents, current.source == contents.source, current.filter == contents.filter else {
-            compareCollectionIfNeeded()
+            compareIfNeeded()
             return
         }
         switch result {
@@ -360,15 +360,15 @@ extension AppModel {
                 noteFailure(of: contents.filter, after: changeCount)
             }
         }
-        compareCollectionIfNeeded()
+        compareIfNeeded()
     }
 
     /// VoiceOver says it once, and not again after each further label.
-    func showComparison(_ changes: CollectionChanges, after changeCount: Int) {
+    func showComparison(_ changes: FitChanges, after changeCount: Int) {
         let isNews = comparison.changes == nil && !changes.isEmpty
         comparison.photosWereCompared(after: changeCount, changes)
         if isNews, !isWindowClosed {
-            say(CollectionText.changes(changes))
+            say(FitText.changes(changes))
         }
     }
 

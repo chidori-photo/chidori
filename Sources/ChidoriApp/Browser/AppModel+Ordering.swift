@@ -45,7 +45,7 @@ struct PendingOrder {
     /// Whether this opens a folder or smart collection. Until then, the window shows another
     /// one or none.
     let isOpening: Bool
-    /// What the photos take into account (`CollectionComparison`), because they are read later.
+    /// What the photos take into account (`PhotoComparison`), because they are read later.
     let changeCount: Int
     /// Whether photos may have changed in the catalog since the request began, or since it
     /// last read the folder, so that what it reads is too old (`loadLibrary`).
@@ -344,7 +344,7 @@ extension AppModel {
         // `defer` runs after the value to return was read.
         defer { orderProgress = nil }
         // The photos in view stay, or others were read that may be out of date already.
-        compareCollectionIfNeeded()
+        compareIfNeeded()
         return orderProgress
     }
 

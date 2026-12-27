@@ -58,7 +58,7 @@ extension [OutlineMenuItem] {
 /// Smart collections of the made-up library, whose folders have the IDs 1 to 4.
 @MainActor
 extension ShuffledBrowser {
-    var comparison: CollectionComparison { model.collections.comparison }
+    var comparison: PhotoComparison { model.collections.comparison }
 
     /// Returns once chidori knows whether something is different, or that it can't find out.
     func finishComparing() async { await waitUntil { self.comparison.isUpToDate } }

@@ -41,7 +41,7 @@ public struct FilterMediaItems: Sendable {
     @concurrent
     public func changes(
         _ filter: MediaFilter, in all: MediaIDSnapshot, since shown: MediaIDSnapshot
-    ) async throws -> CollectionChanges {
-        CollectionChanges(from: shown.itemIDs, to: try await execute(filter, in: all).itemIDs)
+    ) async throws -> FitChanges {
+        FitChanges(from: shown.itemIDs, to: try await execute(filter, in: all).itemIDs)
     }
 }

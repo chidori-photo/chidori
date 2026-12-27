@@ -87,7 +87,7 @@ extension PreviewFixtures {
     /// The smart collection Italy is open, and Update would change this. Its photos are made up,
     /// because previews can't wait for an ordering session.
     @MainActor
-    static func makeOpenCollectionModel(changes: CollectionChanges? = nil) -> AppModel {
+    static func makeOpenCollectionModel(changes: FitChanges? = nil) -> AppModel {
         let model = makeCollectionsModel()
         if let contents = model.folderContents, let italy = model.collections.tree?.collections.first,
            let snapshot = try? MediaIDSnapshot(population: .collection(italy.id), itemIDs: contents.snapshot.itemIDs) {

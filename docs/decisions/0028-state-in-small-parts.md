@@ -38,7 +38,7 @@ These are the parts that `AppModel` holds, as of 2026-12-27, by the code and its
 | `LoadedMediaItems` | No | What a menu is told about many photos, and which details have to be read again. Which ones are released is tested without it |
 | `KeywordListState` | No | Nearly all. Only what happens to the rows when a keyword moves is tested without it |
 | `CollectionListState` | No | All |
-| `CollectionComparison` | No | When to compare is in an extension of `AppModel`. Only the pause before it is tested without it |
+| `PhotoComparison` | No | When to compare is in an extension of `AppModel`. Only the pause before it is tested without it |
 | `LabelNaming` | No | All. Saving a name is in an extension of `AppModel` |
 | `FilmstripSize`, `SidebarDivision` | No | Steps, dragging and limits. Only reading a saved value is tested without it |
 | `LoupeZoom` | No | Which size of a photo counts, and which level is remembered. Only the setting for small photos is tested without it |

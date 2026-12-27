@@ -104,12 +104,12 @@ private extension ShuffledBrowser {
     defer { browser.remove() }
     let model = browser.model
     let shown = try await browser.openItaly().shown
-    #expect(!model.canUpdateCollection)
+    #expect(!model.canUpdatePhotos)
 
     await browser.setLabel(.blue, of: shown[1])
     await browser.finishComparing()
-    #expect(model.canUpdateCollection)
-    #expect(browser.comparison.changes == CollectionChanges(leavingCount: 1, arrivingCount: 0))
+    #expect(model.canUpdatePhotos)
+    #expect(browser.comparison.changes == FitChanges(leavingCount: 1, arrivingCount: 0))
     #expect(model.spokenText?.text == "1 photo no longer fits")
     let spoken = model.spokenText?.number
     #expect(browser.shown == shown)
@@ -123,7 +123,7 @@ private extension ShuffledBrowser {
     await model.takeBack(.undo).value
     await model.takeBack(.undo).value
     await browser.finishComparing()
-    #expect(!model.canUpdateCollection && browser.comparison.changes == nil)
+    #expect(!model.canUpdatePhotos && browser.comparison.changes == nil)
     #expect(browser.shown == shown)
 }
 
@@ -166,14 +166,14 @@ private extension ShuffledBrowser {
     // Two levels, but one keyword.
     await model.addKeywords("Places > Rome")
     await browser.finishComparing()
-    #expect(!model.canUpdateCollection)
+    #expect(!model.canUpdatePhotos)
     await model.addKeywords("Family")
     await browser.finishComparing()
-    #expect(browser.comparison.changes == CollectionChanges(leavingCount: 1, arrivingCount: 0))
+    #expect(browser.comparison.changes == FitChanges(leavingCount: 1, arrivingCount: 0))
     #expect(browser.shown == shown)
     await model.takeBack(.undo).value
     await browser.finishComparing()
-    #expect(!model.canUpdateCollection)
+    #expect(!model.canUpdatePhotos)
 }
 
 @MainActor
@@ -185,7 +185,7 @@ private extension ShuffledBrowser {
     try browser.label(.red, try browser.ids(in: browser.trip).suffix(2))
     await model.loadLibrary(using: browser.environment, refreshing: .contents)
     await browser.finishComparing()
-    #expect(browser.comparison.changes == CollectionChanges(leavingCount: 0, arrivingCount: 2))
+    #expect(browser.comparison.changes == FitChanges(leavingCount: 0, arrivingCount: 2))
     #expect(browser.shown == shown)
 }
 
@@ -202,7 +202,7 @@ private extension ShuffledBrowser {
     await model.indexEverything()
     await waitUntil { !model.isIndexing }
     await browser.finishComparing()
-    #expect(browser.comparison.changes == CollectionChanges(leavingCount: 0, arrivingCount: 4))
+    #expect(browser.comparison.changes == FitChanges(leavingCount: 0, arrivingCount: 4))
     #expect(browser.shown == shown)
 }
 
@@ -212,17 +212,17 @@ private extension ShuffledBrowser {
     (1, 1, "1 photo no longer fits, 1 new one does"), (3, 12, "3 photos no longer fit, 12 new ones do"),
 ])
 func theTextSaysHowMany(leaving: Int, arriving: Int, text: String) {
-    #expect(CollectionText.changes(CollectionChanges(leavingCount: leaving, arrivingCount: arriving)) == text)
+    #expect(FitText.changes(FitChanges(leavingCount: leaving, arrivingCount: arriving)) == text)
 }
 
 @Test(arguments: [
-    (CollectionFit.allFit, "All photos fit, and no others do."),
-    (.differs(CollectionChanges(leavingCount: 3, arrivingCount: 0)), "3 photos no longer fit"),
+    (PhotoFit.allFit, "All photos fit, and no others do."),
+    (.differs(FitChanges(leavingCount: 3, arrivingCount: 0)), "3 photos no longer fit"),
     (.notCompared, "Finding out which photos fit."),
     (.unknown, "Couldn't find out which photos fit."),
 ])
-func theButtonSaysWhatIsKnown(fit: CollectionFit, text: String) {
-    #expect(CollectionText.state(fit) == text)
+func theButtonSaysWhatIsKnown(fit: PhotoFit, text: String) {
+    #expect(FitText.state(fit) == text)
 }
 
 /// It is said by the button, but not by VoiceOver on its own.
@@ -237,7 +237,7 @@ func theButtonSaysWhatIsKnown(fit: CollectionFit, text: String) {
     let waits = browser.holdBackComparisons()
     await browser.setLabel(.red, of: shown[1])
     let spoken = model.spokenText?.number
-    #expect(browser.comparison.fit == .notCompared && !model.canUpdateCollection)
+    #expect(browser.comparison.fit == .notCompared && !model.canUpdatePhotos)
     waits.open()
     await browser.finishComparing()
     #expect(browser.comparison.fit == .allFit)
@@ -246,11 +246,11 @@ func theButtonSaysWhatIsKnown(fit: CollectionFit, text: String) {
     // The numbers from before stay until there are others.
     await browser.setLabel(.blue, of: shown[1])
     await browser.finishComparing()
-    let changes = CollectionChanges(leavingCount: 1, arrivingCount: 0)
+    let changes = FitChanges(leavingCount: 1, arrivingCount: 0)
     #expect(browser.comparison.fit == .differs(changes))
     let more = browser.holdBackComparisons()
     await browser.setLabel(.blue, of: shown[2])
-    #expect(browser.comparison.fit == .differs(changes) && model.canUpdateCollection)
+    #expect(browser.comparison.fit == .differs(changes) && model.canUpdatePhotos)
     more.open()
 }
 
@@ -297,7 +297,7 @@ func theButtonSaysWhatIsKnown(fit: CollectionFit, text: String) {
     browser.catalog.release()
     try #require(browser.shown == shown)
     await browser.finishComparing()
-    #expect(catalog.searchCount == 2 && model.canUpdateCollection)
+    #expect(catalog.searchCount == 2 && model.canUpdatePhotos)
 }
 
 /// Its photos were read after the label, so nothing is left to find out.
@@ -366,7 +366,7 @@ func anotherOrderForgetsTheNumbers(isGivenUp: Bool) async throws {
     let shown = try await browser.openItaly().shown
     await browser.setLabel(.blue, of: shown[1])
     await browser.finishComparing()
-    try #require(model.canUpdateCollection)
+    try #require(model.canUpdatePhotos)
     // No comparison corrects the numbers.
     let waits = browser.holdBackComparisons()
     if isGivenUp {
@@ -382,7 +382,7 @@ func anotherOrderForgetsTheNumbers(isGivenUp: Bool) async throws {
         try #require(model.folderSortOrder == .random)
     }
     #expect(browser.shown.count == 3 && !browser.shown.contains(shown[1]))
-    #expect(browser.comparison.fit == .allFit && !model.canUpdateCollection)
+    #expect(browser.comparison.fit == .allFit && !model.canUpdatePhotos)
     #expect(waits.all.isEmpty)
 }
 
@@ -442,7 +442,7 @@ func aComparisonForPhotosThatAreGoneIsForgotten(opensFolder: Bool) async throws 
     }
     catalog.gate.open()
     await model.leaveTurns()
-    #expect(browser.comparison.changes == nil && !model.canUpdateCollection)
+    #expect(browser.comparison.changes == nil && !model.canUpdatePhotos)
     #expect(model.spokenText?.text.contains("fit") != true)
 }
 
@@ -462,7 +462,7 @@ func aComparisonForPhotosThatAreGoneIsForgotten(opensFolder: Bool) async throws 
     browser.catalog.release()
     #expect(browser.shown == shown)
     await browser.finishComparing()
-    #expect(model.canUpdateCollection)
+    #expect(model.canUpdatePhotos)
 }
 
 // MARK: - Without the window
@@ -511,7 +511,7 @@ func aComparisonForPhotosThatAreGoneIsForgotten(opensFolder: Bool) async throws 
     model.windowDidOpen()
     await browser.finishComparing()
     #expect(catalog.searchCount == 1)
-    #expect(browser.comparison.changes == CollectionChanges(leavingCount: 0, arrivingCount: 4))
+    #expect(browser.comparison.changes == FitChanges(leavingCount: 0, arrivingCount: 4))
 }
 
 /// - Parameter isRunning: Or else it still waits for a pause.
@@ -561,22 +561,22 @@ func anUpdateShowsWhatFitsNow(order: FolderSortOrder) async throws {
     model.selectItem(shown[2])
     model.toggleItem(shown[1])
     await browser.finishComparing()
-    try #require(browser.comparison.changes == CollectionChanges(leavingCount: 1, arrivingCount: 2))
+    try #require(browser.comparison.changes == FitChanges(leavingCount: 1, arrivingCount: 2))
 
-    await model.updateCollection()
+    await model.updatePhotos()
     let stayed = shown.filter { $0 != shown[1] }
     #expect(Set(browser.shown) == Set(stayed + new) && browser.shown.count == 5)
     #expect(browser.shown.filter { !new.contains($0) } == stayed)
     if order == .random { #expect(browser.shown.prefix(3) == stayed[...]) }
     #expect(model.selection.itemIDs == [shown[2]] && model.selectedItemID == shown[2])
-    #expect(!model.canUpdateCollection)
+    #expect(!model.canUpdatePhotos)
     #expect(model.spokenText?.text == "Updated, 5 photos")
     #expect(model.openContents?.source == .collection(id))
 
     // It can say so again.
     await browser.setLabel(.blue, of: shown[2])
     await browser.finishComparing()
-    try #require(model.canUpdateCollection)
+    try #require(model.canUpdatePhotos)
     #expect(model.spokenText?.text == "1 photo no longer fits")
 }
 
@@ -592,8 +592,8 @@ func anUpdateShowsWhatFitsNow(order: FolderSortOrder) async throws {
     let waits = browser.holdBackComparisons()
     await browser.setLabel(.red, of: shown[1])
     await waitUntil { waits.all.count == 1 }
-    try #require(model.canUpdateCollection)
-    await model.updateCollection()
+    try #require(model.canUpdatePhotos)
+    await model.updatePhotos()
     await model.leaveTurns()
     #expect(browser.shown == shown && browser.comparison.fit == .allFit)
     #expect(waits.all.count == 1, "the update has read what is newest")
@@ -608,15 +608,15 @@ func anUpdateShowsWhatFitsNow(order: FolderSortOrder) async throws {
     let shown = try await browser.openItaly().shown
     await browser.setLabel(.blue, of: shown[1])
     await browser.finishComparing()
-    try #require(model.canUpdateCollection)
-    let update = try await browser.startHeld { await $0.updateCollection() }
-    #expect(!model.canUpdateCollection, "one at a time")
+    try #require(model.canUpdatePhotos)
+    let update = try await browser.startHeld { await $0.updatePhotos() }
+    #expect(!model.canUpdatePhotos, "one at a time")
     await browser.setLabel(.blue, of: shown[2])
     browser.catalog.release()
     await update.value
     #expect(browser.shown.count == 3)
     await browser.finishComparing()
-    try #require(model.canUpdateCollection)
+    try #require(model.canUpdatePhotos)
     #expect(browser.comparison.changes?.leavingCount == 1)
 }
 
@@ -629,8 +629,8 @@ func aFolderThatOpensDuringAnUpdateCounts(order: FolderSortOrder) async throws {
     let shown = try await browser.openItaly().shown
     await browser.setLabel(.blue, of: shown[1])
     await browser.finishComparing()
-    try #require(model.canUpdateCollection)
-    let update = try await browser.startHeld { await $0.updateCollection() }
+    try #require(model.canUpdatePhotos)
+    let update = try await browser.startHeld { await $0.updatePhotos() }
     let opening = Task { await model.selectFolder(browser.other.id) }
     await waitUntil { model.selectedSource == .folder(browser.other.id) }
     browser.catalog.release()
@@ -661,7 +661,7 @@ func aFolderThatOpensDuringAnUpdateCounts(order: FolderSortOrder) async throws {
     let message = "The photos of “Not Rome” stay as they are, because its rules name a deleted keyword."
     #expect(model.collections.error?.userMessage == message)
     #expect(model.spokenText?.text == "Problem: \(message)")
-    #expect(browser.shown == shown && !model.canUpdateCollection)
+    #expect(browser.shown == shown && !model.canUpdatePhotos)
 
     model.collections.error = nil
     let catalog = try browser.watchComparisons()
@@ -708,7 +708,7 @@ func aFolderThatOpensDuringAnUpdateCounts(order: FolderSortOrder) async throws {
     model.compareCollectionAgain()
     #expect(model.collections.error == nil)
     await browser.finishComparing()
-    #expect(model.canUpdateCollection)
+    #expect(model.canUpdatePhotos)
 }
 
 @MainActor
@@ -719,15 +719,15 @@ func aFolderThatOpensDuringAnUpdateCounts(order: FolderSortOrder) async throws {
     let shown = try await browser.openItaly().shown
     await browser.setLabel(.blue, of: shown[1])
     await browser.finishComparing()
-    try #require(model.canUpdateCollection)
+    try #require(model.canUpdatePhotos)
     for _ in 0..<2 {
         browser.catalog.setOrderFailure(CatalogError.storageFailure)
-        await model.updateCollection()
+        await model.updatePhotos()
         #expect(model.collections.error?.userMessage == "Couldn't update the smart collection “Italy”. Try again.")
-        #expect(browser.shown == shown && model.canUpdateCollection)
+        #expect(browser.shown == shown && model.canUpdatePhotos)
     }
     browser.catalog.setOrderFailure(nil)
-    await model.updateCollection()
+    await model.updatePhotos()
     #expect(browser.shown.count == 3 && model.collections.error == nil)
 }
 
@@ -740,12 +740,12 @@ func aFolderThatOpensDuringAnUpdateCounts(order: FolderSortOrder) async throws {
     let shown = try await browser.openItaly().shown
     await browser.setLabel(.blue, of: shown[1])
     await browser.finishComparing()
-    try #require(model.canUpdateCollection)
+    try #require(model.canUpdatePhotos)
     let spoken = try #require(model.spokenText?.number)
     let catalog = try browser.watchComparisons()
     catalog.setFails(true)
     browser.catalog.setOrderFailure(CatalogError.storageFailure)
-    await model.updateCollection()
+    await model.updatePhotos()
     await browser.finishComparing()
     #expect(model.collections.error == .couldNotUpdate(name: "Italy"))
     #expect(model.spokenText?.number == spoken + 1)
@@ -762,10 +762,10 @@ func aChangeIsComparedAlsoIfTheUpdateFails(isDuring: Bool) async throws {
     let shown = try await browser.openItaly().shown
     await browser.setLabel(.blue, of: shown[1])
     await browser.finishComparing()
-    try #require(model.canUpdateCollection)
+    try #require(model.canUpdatePhotos)
     let waits = browser.holdBackComparisons()
     if !isDuring { await browser.setLabel(.blue, of: shown[2]) }
-    let update = try await browser.startHeld { await $0.updateCollection() }
+    let update = try await browser.startHeld { await $0.updatePhotos() }
     if isDuring { await browser.setLabel(.blue, of: shown[2]) }
     browser.catalog.setOrderFailure(CatalogError.storageFailure)
     browser.catalog.release()
@@ -849,10 +849,10 @@ extension WindowTests {
         try browser.label(nil, [gone])
         await model.afterEarlierChanges { _ in }.value
         await browser.finishComparing()
-        try #require(model.canUpdateCollection)
+        try #require(model.canUpdatePhotos)
         await app.settle()
         #expect(try app.cellFrame(ofItem: first + 1) == place)
-        await model.updateCollection()
+        await model.updatePhotos()
         await app.settle()
         let index = try #require(browser.shown.firstIndex(of: photo))
         #expect(index == first + 7)
@@ -887,7 +887,7 @@ extension WindowTests {
         await app.settle()
         let height = try app.cellFrame(ofItem: inView.lowerBound).minY
         #expect(height == place.minY)
-        await model.updateCollection()
+        await model.updatePhotos()
         await app.settle()
         #expect(browser.shown[inView.lowerBound] == next)
         #expect(abs(try app.cellFrame(ofItem: inView.lowerBound).minY - height) < 1)
@@ -910,7 +910,7 @@ extension WindowTests {
         await model.afterEarlierChanges { _ in }.value
         await browser.finishComparing()
         try #require(browser.comparison.changes?.leavingCount == 4)
-        await model.updateCollection()
+        await model.updatePhotos()
         await app.settle()
         #expect(browser.shown.isEmpty && model.selection.isEmpty && model.loupe == nil)
         #expect(try app.texts().contains("No photo fits the rules of this collection."))
@@ -946,8 +946,8 @@ extension WindowTests {
         try browser.label(nil, gone.map { shown[$0] })
         await model.afterEarlierChanges { _ in }.value
         await browser.finishComparing()
-        try #require(model.canUpdateCollection)
-        await model.updateCollection()
+        try #require(model.canUpdatePhotos)
+        await model.updatePhotos()
         await app.settle()
         #expect(browser.shown == shown.indices.filter { !gone.contains($0) }.map { shown[$0] })
         #expect(model.selection == MediaSelection(shown[next]))
@@ -971,7 +971,7 @@ extension WindowTests {
         try browser.label(.red, [new])
         await model.afterEarlierChanges { _ in }.value
         await browser.finishComparing()
-        await model.updateCollection()
+        await model.updatePhotos()
         #expect(browser.shown == [new])
         #expect(model.selection.isEmpty && model.loupe == nil)
     }
@@ -985,7 +985,7 @@ extension WindowTests {
         await browser.finishComparing()
         model.openLoupe()
         model.selectItem(nil)
-        await model.updateCollection()
+        await model.updatePhotos()
         #expect(browser.shown.count == 3 && model.selection.isEmpty && model.loupe != nil)
     }
 
@@ -998,13 +998,13 @@ extension WindowTests {
         await browser.setLabel(.blue, of: shown[3])
         await browser.setLabel(.blue, of: shown[0])
         await browser.finishComparing()
-        try #require(model.canUpdateCollection)
+        try #require(model.canUpdatePhotos)
         // Another one that leaves.
         model.filtering.whilePlacing = {
             model.filtering.whilePlacing = nil
             model.selectItem(shown[3])
         }
-        await model.updateCollection()
+        await model.updatePhotos()
         #expect(browser.shown == [shown[1], shown[2]])
         #expect(model.selection == MediaSelection(shown[2]))
     }
@@ -1027,7 +1027,7 @@ extension WindowTests {
         let error: CollectionActionError
         if isUpdate {
             error = .couldNotUpdate(name: "Italy")
-            let update = try await browser.startHeld { await $0.updateCollection() }
+            let update = try await browser.startHeld { await $0.updatePhotos() }
             app.closeForGood()
             await app.settle()
             browser.catalog.setOrderFailure(CatalogError.storageFailure)
@@ -1069,7 +1069,7 @@ extension WindowTests {
         let button = try #require(try app.element("AXButton", "Try Again to Compare the Smart Collection"))
         _ = button.perform(Selector(("accessibilityPerformPress")))
         await browser.finishComparing()
-        #expect(model.canUpdateCollection)
+        #expect(model.canUpdatePhotos)
     }
 }
 #endif

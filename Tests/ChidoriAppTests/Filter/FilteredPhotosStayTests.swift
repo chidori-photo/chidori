@@ -77,13 +77,13 @@ func myChangeMovesNoPhotoInAFilteredFolder(order: FolderSortOrder, change: Chang
     await browser.finishComparing()
     #expect(browser.shown == shown && model.selection == selection)
     #expect(model.folderSnapshotRevision == revision, "the views don't look again either")
-    #expect(browser.changes == [2, 0] && model.canUpdateCollection)
+    #expect(browser.changes == [2, 0] && model.canUpdatePhotos)
 
-    await model.updateCollection()
+    await model.updatePhotos()
     let left = shown.filter { !selection.contains($0) }
     #expect(browser.shown == left)
     #expect(model.selection == MediaSelection(shown[6]), "the next one")
-    #expect(!model.canUpdateCollection && browser.comparison.fit == .allFit)
+    #expect(!model.canUpdatePhotos && browser.comparison.fit == .allFit)
     #expect(model.spokenText?.text == "Updated, 15 photos")
 }
 
@@ -159,7 +159,7 @@ func afterUpdateTheNextPhotoIsActive(isLoupe: Bool) async throws {
     #expect(model.selectedItemID == shown[4] && (model.loupe != nil) == isLoupe)
     await browser.finishComparing()
     #expect(browser.changes == [isLoupe ? 1 : 3, 0], "in Loupe view only the one shown")
-    await model.updateCollection()
+    await model.updatePhotos()
     #expect(model.selectedItemID == (isLoupe ? shown[7] : shown[5]))
     #expect(model.selection.count == (isLoupe ? 2 : 1))
     #expect((model.loupe != nil) == isLoupe)
@@ -171,7 +171,7 @@ func afterUpdateTheNextPhotoIsActive(isLoupe: Bool) async throws {
     if let question = model.labelToConfirm { await model.confirmLabel(question) }
     if isLoupe { model.openLoupe() }
     await browser.finishComparing()
-    await model.updateCollection()
+    await model.updatePhotos()
     #expect(browser.shown.isEmpty && model.selection.isEmpty && model.loupe == nil)
 }
 
@@ -186,13 +186,13 @@ func afterUpdateTheNextPhotoIsActive(isLoupe: Bool) async throws {
     try #require(browser.changes == [1, 0])
     await model.takeBack(.undo).value
     await browser.finishComparing()
-    #expect(browser.shown == shown && browser.changes == [0, 0] && !model.canUpdateCollection)
+    #expect(browser.shown == shown && browser.changes == [0, 0] && !model.canUpdatePhotos)
     await model.takeBack(.redo).value
     await browser.finishComparing()
     #expect(browser.shown == shown && browser.changes == [1, 0])
 
     // Once it is gone, it only comes back with Update.
-    await model.updateCollection()
+    await model.updatePhotos()
     let left = Array(shown.dropFirst())
     #expect(browser.shown == left)
     await model.takeBack(.undo).value
@@ -200,7 +200,7 @@ func afterUpdateTheNextPhotoIsActive(isLoupe: Bool) async throws {
     #expect(browser.shown == left && browser.changes == [0, 1])
     #expect(model.undoReport?.isShown == true, "I read what was undone, because I don't see it")
     #expect(model.spokenText?.text == "1 new photo fits")
-    await model.updateCollection()
+    await model.updatePhotos()
     #expect(browser.shown == shown)
 }
 
@@ -266,11 +266,11 @@ private extension AppModel {
     #expect(model.spokenText?.text == "1 photo no longer fits")
     let spoken = model.spokenText?.number
     var wasOff = false
-    model.filtering.whilePlacing = { wasOff = wasOff || !model.canUpdateCollection }
+    model.filtering.whilePlacing = { wasOff = wasOff || !model.canUpdatePhotos }
     for number in 1...3 {
         try browser.save(Int64(number), as: "z\(number).jpg", in: browser.trip)
         await browser.refresh()
-        #expect(model.canUpdateCollection && browser.changes == [1, 0])
+        #expect(model.canUpdatePhotos && browser.changes == [1, 0])
     }
     #expect(!wasOff)
     #expect(browser.shown.count == shown.count + 3 && browser.shown.contains(shown[3]))
@@ -301,7 +301,7 @@ private extension AppModel {
     #expect(browser.shown == [new[0]] + shown)
     #expect(model.openContents?.allItems.count == 13)
     #expect(browser.changes == [2, 1])
-    await model.updateCollection()
+    await model.updatePhotos()
     #expect(browser.shown == (try browser.ids(in: browser.trip)).filter { ![all[1], all[2], all[7], new[1]].contains($0) })
 }
 
@@ -345,7 +345,7 @@ private extension AppModel {
     await model.filterAfterChange(.keywords)
     await browser.finishComparing()
     #expect(browser.shown == [all[1]] && browser.changes == [0, 2])
-    await model.updateCollection()
+    await model.updatePhotos()
     #expect(browser.shown == [all[1], all[3], all[6]])
 }
 
@@ -380,7 +380,7 @@ func anotherOrderShowsWhatFitsNow(view: NewView) async throws {
     let all = try #require(model.openContents).allItems.itemIDs
     #expect(all.count == (view == .subfolders ? 17 : 12))
     #expect(browser.shown == all.filter { $0 != shown[3] })
-    #expect(browser.comparison.fit == .allFit && !model.canUpdateCollection)
+    #expect(browser.comparison.fit == .allFit && !model.canUpdatePhotos)
 }
 
 @MainActor
@@ -400,7 +400,7 @@ func anotherOrderShowsWhatFitsNow(view: NewView) async throws {
     model.clearFilter()
     await model.waitForFilter()
     #expect(browser.shown == all)
-    #expect(!model.canUpdateCollection)
+    #expect(!model.canUpdatePhotos)
 }
 
 /// The label was still waiting when I chose the filter.
@@ -449,7 +449,7 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     let shown = browser.shown
     for photo in shown.prefix(4) { await browser.setLabel(.red, of: photo) }
     #expect(probe.searches.isEmpty && browser.comparison.fit == .notCompared)
-    #expect(!model.canUpdateCollection)
+    #expect(!model.canUpdatePhotos)
     pause.open()
     await browser.finishComparing()
     #expect(probe.searches.count == 1 && browser.changes == [4, 0])
@@ -479,7 +479,7 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     defer { next.open() }
     probe.holdNextSearch(with: next)
     model.setFilter(MediaFilter(labels: [.blue]))
-    #expect(!model.canUpdateCollection)
+    #expect(!model.canUpdatePhotos)
     next.open()
     await model.waitForFilter()
 }
@@ -498,12 +498,12 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     probe.holdNextSearch(with: gate)
     var hasEnded = false
     let update = Task {
-        await model.updateCollection()
+        await model.updatePhotos()
         hasEnded = true
     }
     await waitUntil { probe.searches.count == 1 || hasEnded }
     try #require(probe.searches.count == 1)
-    #expect(!model.canUpdateCollection, "it is working on it")
+    #expect(!model.canUpdatePhotos, "it is working on it")
     try await browser.setLabelWithoutAnswer(.red, of: shown[4])
     gate.open()
     await update.value
@@ -561,10 +561,10 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     try await browser.setLabelWithoutAnswer(.red, of: shown[4])
     await waitUntil { probe.searches.count == 1 || browser.comparison.isUpToDate }
     await model.selectFolder(browser.other.id)
-    #expect(!model.canUpdateCollection)
+    #expect(!model.canUpdatePhotos)
     gate.open()
     await browser.finishComparing()
-    #expect(browser.shown.count == 6 && !model.canUpdateCollection)
+    #expect(browser.shown.count == 6 && !model.canUpdatePhotos)
     await model.filter(labels: [nil])
     #expect(browser.shown.count == 6 && browser.comparison.fit == .allFit)
 }
@@ -683,8 +683,8 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     await browser.finishComparing()
     let probe = try #require(model.probeFilter())
     probe.setFails(true)
-    await model.updateCollection()
-    #expect(browser.shown == shown && model.canUpdateCollection)
+    await model.updatePhotos()
+    #expect(browser.shown == shown && model.canUpdatePhotos)
     #expect(model.filterFailureText == FilterText.notUpdated)
     probe.setFails(false)
     // I wanted other photos, and don't have them yet.
@@ -696,7 +696,7 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     await model.waitForFilter()
     #expect(browser.shown == shown && browser.changes == [1, 0])
     probe.setFails(true)
-    await model.updateCollection()
+    await model.updatePhotos()
     probe.setFails(false)
     model.tryFilterAgain()
     await model.waitForFilter()
@@ -781,8 +781,8 @@ func inAnyOrderOfChangesTheViewIsThatOfASimpleModel(seed: UInt64) async throws {
             }
             log.append("redo")
         case 10..<13:
-            #expect(model.canUpdateCollection == (simple.changes != [0, 0]), "\(log)")
-            await model.updateCollection()
+            #expect(model.canUpdatePhotos == (simple.changes != [0, 0]), "\(log)")
+            await model.updatePhotos()
             simple.shown = simple.fitting
             log.append("update")
         case 13:
@@ -826,9 +826,9 @@ func inAnyOrderOfChangesTheViewIsThatOfASimpleModel(seed: UInt64) async throws {
         try #require(Set(all) == simple.inFolder, "\(log)")
         try #require(browser.shown == all.filter(simple.shown.contains), "\(log)")
         try #require(simple.filter.isEmpty || browser.changes == simple.changes, "\(log)")
-        try #require(model.canUpdateCollection == (simple.changes != [0, 0]), "\(log)")
+        try #require(model.canUpdatePhotos == (simple.changes != [0, 0]), "\(log)")
         try #require(model.selection.itemIDs.isSubset(of: simple.shown), "\(log)")
-        if model.canUpdateCollection { expectedOffers += 1 }
+        if model.canUpdatePhotos { expectedOffers += 1 }
     }
     #expect(expectedOffers > 0, "something was offered")
 }
