@@ -280,6 +280,17 @@ struct BackupSwitchesTests {
         #expect(lab.iCloudNames().count == 1)
     }
 
+    /// The places have today's backup, so nothing copies the catalog again until tomorrow.
+    @Test func aCatalogThatCanBeReadButNotCopiedIsStillReported() async throws {
+        let lab = try BackupLab()
+        let backups = await lab.makeBackups(on: PlacesOn(folder: true, iCloud: true))
+        try CatalogTrouble.cannotBeCopied.begin(in: lab)
+        #expect(await !backups.backUp())
+        lab.clock.advance(by: 2 * 60 * 60)
+        #expect(await !backups.isBackupDue())
+        #expect(await backups.status().failure == .catalogNotCopied)
+    }
+
     /// The backup in the folder ends before anything is copied.
     @Test func aCatalogThatCannotBeCopiedIsSaidBesideAFolderThatIsAway() async throws {
         let lab = try BackupLab()
@@ -290,6 +301,40 @@ struct BackupSwitchesTests {
         #expect(await !backups.backUp())
         #expect(await backups.status().failure == .notConnected)
         #expect(await backups.status().iCloud.failure == .catalog(.catalogNotCopied))
+    }
+
+    /// The place has a problem of its own, and before or after that the catalog has one.
+    @Test(arguments: CatalogTrouble.allCases, [true, false])
+    func onlyTheNewestReasonIsSaidAboutAPlace(trouble: CatalogTrouble, isFolder: Bool) async throws {
+        let lab = try BackupLab(choosesFolder: isFolder)
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(!isFolder)
+        lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.nasFull } }
+        lab.iCloud.setBeforeAdding { throw ICloudCopyError.failed }
+        func expect(ownReason: Bool, _ comment: Comment) async {
+            #expect(await !backups.backUp())
+            let status = await backups.status()
+            #expect(status.failure == (isFolder ? ownReason ? .nasFull : .catalogNotCopied : nil), comment)
+            #expect(status.iCloud.failure == (isFolder ? nil : ownReason ? .failed : .catalog(.catalogNotCopied)), comment)
+        }
+        await expect(ownReason: true, "before")
+        try trouble.begin(in: lab)
+        await expect(ownReason: false, "during")
+        try trouble.end(in: lab)
+        await expect(ownReason: true, "after")
+    }
+
+    @Test func iCloudDriveThatIsOffIsSaidAfterACatalogThatCouldNotBeCopied() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+        try CatalogTrouble.cannotBeCopied.begin(in: lab)
+        await backups.backUp()
+        #expect(await backups.status().iCloud.failure == .catalog(.catalogNotCopied))
+        // The next backup ends before anything is copied.
+        lab.iCloud.setFailure(.unavailable)
+        await backups.backUp()
+        #expect(await backups.status().iCloud.failure == .unavailable)
     }
 
     /// The copy on the Mac takes 5 seconds, sending it 200, and the one in iCloud Drive 2.
