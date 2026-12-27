@@ -92,7 +92,7 @@ Feature: Folder and media item color labels
   Scenario Outline: A key right after a refused change never goes to another photo
     Given a selected photo whose place another photo took, which is still there or was moved since
     And <a change> to it that was refused, also while chidori wanted to quit
-    When I rate, label or add a keyword before chidori has found out which photo this is
+    When I rate, label or add a keyword before chidori has found out which photo this is, or right after
     Then the other photo doesn't change
     And I read that the photo I chose has moved or changed
     And I have to select the other one before I can change it

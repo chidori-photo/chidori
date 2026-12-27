@@ -37,6 +37,12 @@ private enum Place: CaseIterable {
     case sameName, movedToSubfolder
 }
 
+/// What the window shows when I press the next key. It is still reading, because of the refused
+/// change.
+private enum Shown: CaseIterable {
+    case myPhoto, theOtherOne
+}
+
 /// A selected photo that another one replaced, which has its ID now. The window doesn't show that
 /// yet. A change that I made before waits in line, and is refused once `line` opens.
 @MainActor
@@ -81,13 +87,20 @@ private struct ReplacedPhoto {
         return isLoading || !items.isEmpty ? "library: \(isLoading), photos: \(items)" : nil
     }
 
-    /// Lets the change be refused. The window can't find out what became of the photo before the
-    /// catalog is released.
-    func refuse() async {
+    /// Lets the change be refused, and goes on when the window shows this. It can't finish reading
+    /// before `browser.releaseReads`.
+    func refuse(showing shown: Shown = .myPhoto) async throws {
         let failures = model.failedChangeCount
-        browser.catalog.hold(refreshes: true)
+        let details = await browser.holdReadsOfSelectedPhoto()
         line.open()
-        await waitUntil { model.failedChangeCount > failures && browser.catalog.isHolding }
+        await waitUntil {
+            model.failedChangeCount > failures && browser.catalog.isHolding && details.didEnter
+        }
+        try #require(model.selection.itemIDs == [id], "reading \(reads ?? "nothing"), item \(shownSize)")
+        if shown == .theOtherOne {
+            details.release()
+            await waitUntil { model.folderContents?.loadedItems[id]?.fileSize == 2 }
+        }
     }
 
     var shownSize: String { model.folderContents?.loadedItems[id].map { "of size \($0.fileSize)" } ?? "not loaded" }
@@ -104,25 +117,26 @@ private struct ReplacedPhoto {
     }
 }
 
-/// All pairs of changes, for each place.
-private let pairs = Place.allCases.flatMap { place in
-    PhotoChange.allCases.flatMap { refused in PhotoChange.allCases.map { (place, refused, $0) } }
+/// All pairs of changes, for each place and moment.
+private let pairs = Shown.allCases.flatMap { shown in
+    Place.allCases.flatMap { place in
+        PhotoChange.allCases.flatMap { refused in PhotoChange.allCases.map { (shown, place, refused, $0) } }
+    }
 }
 
 /// After a refused change, the window reads the photo again. Until it has found out that this is
-/// another photo, its ID is still selected.
+/// another photo, its ID is still selected. Then it shows that one, and reads on for a moment.
 @MainActor
 @Test(arguments: pairs)
 private func nothingChangesThePhotoThatTookThePlaceOfARefusedOne(
-    place: Place, refused: PhotoChange, next: PhotoChange
+    shown: Shown, place: Place, refused: PhotoChange, next: PhotoChange
 ) async throws {
     let photo = try await ReplacedPhoto(refusing: refused, place)
     defer { photo.remove() }
     let model = photo.model
-    await photo.refuse()
-    try #require(model.selection.itemIDs == [photo.id], "reading \(photo.reads ?? "nothing"), item \(photo.shownSize)")
+    try await photo.refuse(showing: shown)
     try next.make(in: model)
-    photo.browser.catalog.release()
+    photo.browser.releaseReads()
     await model.newestChange?.value
     try photo.expectNoChange()
     #expect(refused.isRefused(in: model))
@@ -141,20 +155,19 @@ private func nothingChangesThePhotoThatTookThePlaceOfARefusedOne(
 @MainActor
 @Test(arguments: pairs)
 private func norAfterChidoriStayedOpenBecauseOfIt(
-    place: Place, refused: PhotoChange, next: PhotoChange
+    shown: Shown, place: Place, refused: PhotoChange, next: PhotoChange
 ) async throws {
     let photo = try await ReplacedPhoto(refusing: refused, place)
     defer { photo.remove() }
     let model = photo.model
     var answer: Bool?
     #expect(!model.canQuit { answer = $0 })
-    await photo.refuse()
+    try await photo.refuse(showing: shown)
     await waitUntil { answer != nil }
     #expect(answer == false)
     #expect(refused.isRefused(in: model))
-    try #require(model.selection.itemIDs == [photo.id])
     try next.make(in: model)
-    photo.browser.catalog.release()
+    photo.browser.releaseReads()
     await waitUntil { model.canChangePhotos }
     #expect(!model.selection.contains(photo.id))
     await model.newestChange?.value
@@ -190,7 +203,7 @@ private func aKeyPressedWhileQuittingDoesNotHideTheRefusal(place: Place, change:
     model.afterEarlierChanges { _ in await gate.wait() }
     var answer: Bool?
     #expect(!model.canQuit { answer = $0 })
-    await photo.refuse()
+    try await photo.refuse()
     await waitUntil { change.isRefused(in: model) }
     // It says something else for the moment.
     try change.make(in: model)
@@ -198,7 +211,7 @@ private func aKeyPressedWhileQuittingDoesNotHideTheRefusal(place: Place, change:
     await waitUntil { answer != nil }
     #expect(answer == false)
     #expect(change.isRefused(in: model))
-    photo.browser.catalog.release()
+    photo.browser.releaseReads()
     await waitUntil { model.canChangePhotos }
     #expect(!model.selection.contains(photo.id))
     try photo.expectNoChange()
@@ -219,9 +232,9 @@ private func aKeyThatDoesNothingWhileQuittingDoesNotHideTheRefusal(
     model.afterEarlierChanges { _ in await gate.wait() }
     var answer: Bool?
     #expect(!model.canQuit { answer = $0 })
-    await photo.refuse()
+    try await photo.refuse()
     await waitUntil { change.isRefused(in: model) }
-    photo.browser.catalog.release()
+    photo.browser.releaseReads()
     await waitUntil { model.canChangePhotos }
     model.selection = tooManyAreSelected ? MediaSelection(Set(1...100_001), activeID: 1) : MediaSelection()
     try change.make(in: model)
