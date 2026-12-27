@@ -394,6 +394,9 @@ class ChidoriRules:
             numbers = self.with_inside("keywords", rule["keyword"]) if rule["nested"] else str(int(rule["keyword"]))
             return f"(i.id IN (SELECT item_id FROM after.media_item_keywords WHERE keyword_id IN ({numbers})))"
         if len(kinds) == 1 and kinds <= self.NUMBERS.keys() or kinds == {"keywordCountFrom", "keywordCountTo"}:
+            # chidori can't open a collection with another number, such as 2.5 or true.
+            if any(type(number) is not int for number in rule.values()):
+                raise ValueError(f"a number of keywords that chidori can't read: {rule}")
             count = "(SELECT count(*) FROM after.media_item_keywords k WHERE k.item_id = i.id)"
             return f"({' AND '.join(f'{count} {self.NUMBERS[kind]} {int(number)}' for kind, number in rule.items())})"
         if kinds == {"folder", "subfolders"}:

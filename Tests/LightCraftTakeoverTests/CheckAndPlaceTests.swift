@@ -554,6 +554,13 @@ import Testing
                 try after.write(to: run.after)
             }
         }
+        // chidori can't open these, so they aren't right either.
+        let id = try #require(try run.collection(albums[0]).id)
+        for wrong in [#"{"keywordCount":2.5}"#, #"{"keywordCount":true}"#] {
+            try change(run, "UPDATE smart_collections SET rules = '\(wrong)' WHERE id = \(id)")
+            #expect(try !test.check(run).passed, "\(wrong)")
+            try after.write(to: run.after)
+        }
     }
 
     /// He decides by these numbers whether a collection is right.
