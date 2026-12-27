@@ -507,7 +507,7 @@ extension AppModel {
     /// Whether the user can see the keywords of the selection.
     var showsKeywording: Bool { showsRightPanel && expandsKeywording }
 
-    /// The title of its menu item.
+    /// What its menu item and its button in the toolbar are called.
     var rightPanelTitle: String { showsRightPanel ? "Hide Right Panel" : "Show Right Panel" }
 
     /// Gives the keyboard to the field for adding keywords, and shows it if it is hidden.
@@ -559,6 +559,7 @@ extension AppModel {
         announceKeywords(KeywordText.cantGetKeywords)
     }
 
+    /// What F8, the menu item and the button in the toolbar do.
     func toggleRightPanel() {
         if showsRightPanel {
             panels?.rightPanelWillHide()

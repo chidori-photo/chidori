@@ -141,7 +141,7 @@ extension NSWindow {
 }
 
 extension WindowTests {
-    /// Here and in every other folder, only the button at the end of the toolbar says so.
+    /// Here and in every other folder, only the button for the details says so.
     @Test func aProblemElsewhereIsOnlyInTheToolbar() async throws {
         let model = PreviewFixtures.makeModel()
         let app = await HostedApp(model)

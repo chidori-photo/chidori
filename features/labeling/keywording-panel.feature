@@ -7,7 +7,7 @@ Feature: The Keywording panel
 
     @ui
     Scenario: Showing and hiding the panel
-      When I press F8 or choose it in the View menu
+      When I press F8, choose it in the View menu or click its button in the window's toolbar
       Then the panel appears beside the photos, or goes away
       And the photos I was looking at stay in view
       And pressing F8 twice quickly shows and hides it

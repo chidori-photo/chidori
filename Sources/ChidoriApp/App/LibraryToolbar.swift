@@ -3,7 +3,7 @@ import ChidoriDomain
 import ChidoriServices
 
 /// The controls on the right side of the window's toolbar: what to do next with
-/// the index, and the details behind the short subtitle.
+/// the index, the details behind the short subtitle, and the right panel.
 ///
 /// `ToolbarContent` is to a toolbar what `View` is to a window. macOS draws the
 /// glass behind the buttons and moves those that have no room into a menu.
@@ -17,10 +17,14 @@ struct LibraryToolbar: ToolbarContent {
                 LibraryIndexButtons(model: model)
             }
         }
-        // Without it, both groups would share one piece of glass.
+        // Without these, all of them would share one piece of glass.
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
             LibraryDetailsButton(model: model, snapshot: snapshot)
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
+            RightPanelButton(model: model)
         }
     }
 }
@@ -139,6 +143,23 @@ struct LibraryDetailsSymbol: View {
                         .accessibilityHidden(true)
                 }
             }
+    }
+}
+
+/// Shows and hides the right panel, as F8 does. It is the last one, above the panel, as macOS's own
+/// button for the sidebar is above that.
+///
+/// A plain button and not a `Toggle`, which would be filled while the panel is shown. Like the
+/// one for the sidebar, it says in its name what a click does.
+private struct RightPanelButton: View {
+    let model: AppModel
+
+    var body: some View {
+        Button(model.rightPanelTitle, systemImage: "sidebar.trailing") {
+            model.toggleRightPanel()
+        }
+        .help("\(model.rightPanelTitle) (F8)")
+        .accessibilityValue(model.showsRightPanel ? "Shown" : "Hidden")
     }
 }
 
