@@ -327,14 +327,14 @@ func quittingWaitsForASmartCollection(isRefused: Bool) async throws {
     let environment = try PreviewFixtures.makeEnvironment()
     func open() throws -> AppModel { try PreviewFixtures.makeModel(using: environment, loupeDefaults: defaults) }
     let model = try open()
-    #expect(model.expandsCollections)
-    model.expandsCollections = false
+    #expect(model.sidebar.showsCollections)
+    model.sidebar.showsCollections = false
     let next = try open()
-    #expect(!next.expandsCollections)
+    #expect(!next.sidebar.showsCollections)
     await next.filter(labels: [.red])
     try await next.saveFilter(as: "Red")
-    #expect(next.expandsCollections)
-    #expect(try open().expandsCollections)
+    #expect(next.sidebar.showsCollections)
+    #expect(try open().sidebar.showsCollections)
 }
 
 // MARK: - Deleting
@@ -470,22 +470,6 @@ extension WindowTests {
         #expect(try app.buttons()["Dismiss Smart Collection Message"] != nil)
     }
 
-    @Test func manySmartCollectionsLeaveRoomForTheFolders() async throws {
-        let model = PreviewFixtures.makeModel()
-        for number in 1...60 { try model.create("Collection \(number)") }
-        try await model.requireReadableCollections()
-        let app = await HostedApp(model)
-        defer { app.close() }
-        await waitUntil { model.collections.nodes.count == 60 }
-        await app.settle()
-        let list = try app.frame(#require(app.collectionList()))
-        let height = app.window.contentLayoutRect.height
-        #expect(list.height < height * 0.4)
-        #expect(list.height > height * 0.3)
-        let tree = try app.frame(app.folderTree())
-        #expect(tree.height > height * 0.6 - 1)
-    }
-
     @Test func theFirstSmartCollectionComesIntoTheListAndTheFolderTreeStaysAsItWas() async throws {
         let model = PreviewFixtures.makeModel()
         try await model.requireReadableCollections()
@@ -515,9 +499,9 @@ extension WindowTests {
         let window = OffscreenWindow(LibrarySidebar(model: model), width: 260, height: 500)
         defer { window.close() }
         try #require(window.pressButton("Hide Collections"))
-        #expect(!model.expandsCollections)
+        #expect(!model.sidebar.showsCollections)
         await waitUntil { window.pressButton("Show Collections") }
-        #expect(model.expandsCollections)
+        #expect(model.sidebar.showsCollections)
     }
 
     @Test func theSidebarSaysThatTheSmartCollectionsCantBeRead() async throws {

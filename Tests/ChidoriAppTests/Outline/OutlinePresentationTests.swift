@@ -425,7 +425,6 @@ private func pictures(in cell: OutlineRowCellView) -> [NSImageView] {
     var nextID = 0
     let deep = snapshot(node, id: &nextID)
     let controller = OutlineTreeController<Int>()
-    #expect(controller.scrollView.hasHorizontalScroller)
     controller.setNodes([deep])
     // Collapsed, none of the deep rows needs any room yet.
     #expect((controller.outlineView.tableColumns.first?.width ?? 0) < 220 + 20 * 12)
@@ -434,6 +433,7 @@ private func pictures(in cell: OutlineRowCellView) -> [NSImageView] {
     }
     let deepColumnWidth = controller.outlineView.tableColumns.first?.width ?? 0
     #expect(deepColumnWidth >= 220 + 20 * 12)
+    #expect(controller.scrollView.hasHorizontalScroller)
     #expect(controller.outlineView.frame.width >= deepColumnWidth + 16)
 
     let shallow = OutlineTreeController<Int>()

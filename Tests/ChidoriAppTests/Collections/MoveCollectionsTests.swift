@@ -53,7 +53,7 @@ func somethingGoesIntoAnotherFolder(isFolder: Bool, way: String) async throws {
     } else {
         func library() -> NSMenu { NSHostingMenu(rootView: LibraryMenuItems(model: model)) }
         #expect(grayItems(library())["Move Smart Collection to"] != nil, "none is highlighted")
-        model.expandsCollections = false
+        model.sidebar.showsCollections = false
         model.collections.highlighted = row
         let title = isFolder ? "Move Collection Folder to" : "Move Smart Collection to"
         let menu = library()
@@ -68,7 +68,7 @@ func somethingGoesIntoAnotherFolder(isFolder: Bool, way: String) async throws {
     }
     #expect(model.collectionRows == (isFolder
         ? ["Trips(Asia(Europe(Rome), Japan))", "Italy"] : ["Europe(Rome)", "Trips(Asia(Italy, Japan))"]))
-    #expect(model.collections.highlighted == row && model.expandsCollections)
+    #expect(model.collections.highlighted == row && model.sidebar.showsCollections)
     #expect(model.spokenText?.text == "Moved “\(isFolder ? "Europe" : "Italy")” into “Trips/Asia”")
     #expect(model.folderContents?.snapshot == shown)
     if way == "context menu" {

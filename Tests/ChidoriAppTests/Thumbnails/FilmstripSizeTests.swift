@@ -51,7 +51,7 @@ private extension HostedApp {
 
     /// Whether the edge gets a click there.
     func isEdge(at point: NSPoint) throws -> Bool {
-        try view(at: point) is FilmstripEdgeView
+        try view(at: point) is PaneEdgeView
     }
 
     /// The view that gets a click there.
@@ -83,10 +83,10 @@ private extension HostedApp {
 
     /// Presses the mouse button on the edge. As in a window in front, the view under the
     /// mouse gets that event and all until the button is released.
-    func pressEdge() throws -> FilmstripEdgeView {
+    func pressEdge() throws -> PaneEdgeView {
         let place = try edge()
         // Other views could wait for the button to be released.
-        let view = try #require(try view(at: place) as? FilmstripEdgeView)
+        let view = try #require(try view(at: place) as? PaneEdgeView)
         view.mouseDown(with: try mouse(.leftMouseDown, place))
         return view
     }
@@ -136,8 +136,8 @@ private extension HostedApp {
         return try #require(menu.items.first { $0.title == title }, "\(title)").isEnabled
     }
 
-    func edgeForVoiceOver() throws -> FilmstripEdgeView {
-        try #require(views(FilmstripEdgeView.self).first)
+    func edgeForVoiceOver() throws -> PaneEdgeView {
+        try #require(views(PaneEdgeView.self).first { $0.accessibilityLabel() == "Filmstrip size" })
     }
 
     func isWhole(_ item: Int) throws -> Bool {
@@ -506,7 +506,7 @@ extension WindowTests {
         for (y, area, other) in [(-3.0, strip, grid), (3, grid, strip)] {
             let point = NSPoint(x: edge.x, y: edge.y + y)
             let before = (area.contentView.bounds.origin, other.contentView.bounds.origin)
-            let view = try #require(try app.view(at: point) as? FilmstripEdgeView)
+            let view = try #require(try app.view(at: point) as? PaneEdgeView)
             view.scrollWheel(with: try app.scroll(at: point))
             await app.settle()
             #expect(area.contentView.bounds.origin != before.0, "\(y)")
@@ -518,7 +518,7 @@ extension WindowTests {
         app.model.openLoupe()
         await app.settle()
         let above = NSPoint(x: edge.x, y: edge.y + 3)
-        try #require(try app.view(at: above) as? FilmstripEdgeView).scrollWheel(with: try app.scroll(at: above))
+        try #require(try app.view(at: above) as? PaneEdgeView).scrollWheel(with: try app.scroll(at: above))
         #expect(app.model.loupe != nil)
     }
 }

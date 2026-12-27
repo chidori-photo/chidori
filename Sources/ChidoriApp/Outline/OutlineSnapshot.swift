@@ -241,6 +241,9 @@ func sharesStorage<Element>(_ first: [Element], _ second: [Element]) -> Bool {
 /// Shared metrics for outline rows so folder and keyword trees stay consistent.
 enum OutlinePresentationMetrics {
     static let indentationPerLevel: CGFloat = 12
+    static let rowHeight: CGFloat = 24
+    /// What a list in the look of a sidebar leaves free below its last row.
+    static let spaceBelowRows: CGFloat = 10
     /// The dot before a row's detail.
     static let dotSize: CGFloat = 8
     /// A detail that is longer than this gives the title room first. "Purple" needs less.

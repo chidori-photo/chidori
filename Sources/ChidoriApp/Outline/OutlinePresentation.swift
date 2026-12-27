@@ -391,10 +391,47 @@ private final class ClosureMenuItem: NSMenuItem {
 @MainActor
 final class OutlineScrollView: NSScrollView {
     var onLayout: (() -> Void)?
+    /// The heading above the first row, if there is one.
+    fileprivate(set) var heading: NSView?
 
     override func layout() {
         super.layout()
         onLayout?()
+    }
+
+    /// AppKit only names the list and the scroll bars.
+    override func accessibilityChildren() -> [Any]? {
+        (heading.map { [$0] } ?? []) + (super.accessibilityChildren() ?? [])
+    }
+}
+
+/// What scrolls, with a place for a heading above the first row.
+///
+/// Its insets stay as they are, because macOS fades all rows in them, as it does under the toolbar.
+@MainActor
+private final class OutlineClipView: NSClipView {
+    var headingHeight: CGFloat = 0
+    /// The place that shows the heading right below the toolbar. The first row is at 0.
+    var start: CGFloat { -contentInsets.top - headingHeight }
+
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var allowed = super.constrainBoundsRect(proposedBounds)
+        let firstRowAtTop = -contentInsets.top
+        if headingHeight > 0, proposedBounds.minY <= firstRowAtTop {
+            // Going up to the first row, such as with the arrow keys, ends at the heading.
+            let goesToFirstRow = proposedBounds.minY == firstRowAtTop && bounds.minY > firstRowAtTop
+            allowed.origin.y = goesToFirstRow ? start : max(proposedBounds.minY, start)
+        }
+        return allowed
+    }
+
+    /// With a trackpad, macOS lets the rows bounce back to the edges of this, and doesn't ask
+    /// `constrainBoundsRect`.
+    override var documentRect: NSRect {
+        var content = super.documentRect
+        content.origin.y -= headingHeight
+        content.size.height += headingHeight
+        return content
     }
 }
 
@@ -462,6 +499,7 @@ struct OutlineDragging<ID> {
 @MainActor
 final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     private let outlineScrollView = OutlineScrollView()
+    private let clipView = OutlineClipView()
     let outlineView: NSOutlineView = OutlineListView()
 
     var scrollView: NSScrollView {
@@ -539,6 +577,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
     }
     private var hasAppliedInitialNodes = false
+    /// A node to scroll to as soon as the view has a height.
+    private var awaitingScrollID: ID?
+    /// Where the list began when it was laid out last, or nil before it had a height.
+    private var laidOutStart: CGFloat?
     /// The selection of the SwiftUI binding, or nil if the tree doesn't show any of
     /// it yet.
     private var syncedSelection: [ID]?
@@ -570,6 +612,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         outlineView.outlineTableColumn = outlineColumn
         outlineView.headerView = nil
         outlineView.intercellSpacing = NSSize(width: 0, height: 0)
+        outlineView.rowHeight = OutlinePresentationMetrics.rowHeight
         outlineView.indentationPerLevel = OutlinePresentationMetrics.indentationPerLevel
         outlineView.columnAutoresizingStyle = .noColumnAutoresizing
         // The look of a sidebar, with rounded selections and an inset.
@@ -597,17 +640,32 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         outlineView.setDraggingSourceOperationMask(.move, forLocal: true)
         outlineView.setDraggingSourceOperationMask([], forLocal: false)
 
+        outlineScrollView.contentView = clipView
         outlineScrollView.documentView = outlineView
         outlineScrollView.hasVerticalScroller = true
-        // Deep untrusted folder trees can outgrow the pane width; keep the
-        // title reachable with horizontal scrolling instead of clipping it.
-        outlineScrollView.hasHorizontalScroller = true
         outlineScrollView.autohidesScrollers = true
         outlineScrollView.drawsBackground = false
         outlineScrollView.borderType = .noBorder
         outlineScrollView.onLayout = { [weak self] in
             self?.fitColumnWidth()
+            self?.keepAtStart()
         }
+    }
+
+    /// Puts a heading above the first row. It scrolls with the rows, so it never covers one, and
+    /// the rows can still go on under the window's toolbar.
+    ///
+    /// The clip view is what scrolls: all views in it move together. It counts from the first row,
+    /// so what is above that has a negative place.
+    func setHeading(_ view: NSHostingView<some View>) {
+        // SwiftUI would keep its text out from under the toolbar.
+        view.safeAreaRegions = []
+        view.frame = NSRect(
+            x: 0, y: -SectionHeadingMetrics.height, width: clipView.bounds.width, height: SectionHeadingMetrics.height)
+        view.autoresizingMask = .width
+        clipView.addSubview(view)
+        clipView.headingHeight = view.frame.height
+        outlineScrollView.heading = view
     }
 
     @objc private func choose() {
@@ -638,6 +696,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         let fits = columnWidth(forDeepestRow: 140) + overhang <= viewport
         let documentWidth = fits ? viewport : max(viewport, scrollingColumnWidth + overhang)
         let columnWidth = max(0, documentWidth - overhang)
+        // Deep untrusted folder trees can outgrow the pane width; keep the title reachable with
+        // horizontal scrolling instead of clipping it. Not always, or a Mac that always shows
+        // scroll bars would show one here for nothing.
+        if outlineScrollView.hasHorizontalScroller == fits {
+            outlineScrollView.hasHorizontalScroller = !fits
+        }
         if abs(outlineColumn.width - columnWidth) > 0.5 {
             outlineColumn.width = columnWidth
         }
@@ -662,10 +726,18 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
     }
 
-    /// The height of all rows, with the space that a sidebar leaves above and below them.
+    /// The height of the heading and all rows, with the space below them. AppKit works out the place of the last
+    /// one without looking at the others, because all are equally high.
     var rowsHeight: CGFloat {
         let last = outlineView.numberOfRows - 1
-        return last < 0 ? 0 : outlineView.rect(ofRow: last).maxY + outlineView.rect(ofRow: 0).minY
+        return clipView.headingHeight + (last < 0 ? 0 : outlineView.rect(ofRow: last).maxY + OutlinePresentationMetrics.spaceBelowRows)
+    }
+
+    /// Lets SwiftUI ask for the size of the view again. Several calls before it does count as one.
+    private func rowsChanged() {
+        outlineScrollView.invalidateIntrinsicContentSize()
+        // AppKit has made the list a few points wider than the view, and with it the highlight.
+        outlineScrollView.needsLayout = true
     }
 
     var visibleRowCount: Int {
@@ -704,6 +776,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             }
         }
         isApplyingState = false
+        rowsChanged()
         if !nodes.isEmpty {
             hasAppliedInitialNodes = true
             memory.isInUse = true
@@ -1011,9 +1084,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// AppKit keeps the distance from the top instead, so rows that appear
     /// further up would push everything down.
     private func keepingRowsInPlace(_ change: () -> Void) {
-        let clipView = outlineScrollView.contentView
-        let firstRow = outlineView.row(at: NSPoint(x: 1, y: clipView.bounds.minY))
-        guard clipView.bounds.minY > 0,
+        // Below the toolbar, which covers rows.
+        let top = clipView.bounds.minY + clipView.contentInsets.top
+        let firstRow = outlineView.row(at: NSPoint(x: 1, y: top))
+        guard top > 0,
               let box = outlineView.item(atRow: firstRow) as? OutlineNodeBox<ID> else {
             change()
             return
@@ -1085,8 +1159,32 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             return
         }
         outlineView.selectRowIndexes(rows, byExtendingSelection: false)
-        if let first = rows.first {
+        guard let first = rows.first else {
+            return
+        }
+        if laidOutStart != nil {
             outlineView.scrollRowToVisible(first)
+        } else {
+            awaitingScrollID = (outlineView.item(atRow: first) as? OutlineNodeBox<ID>)?.id
+        }
+    }
+
+    /// Shows the heading and the first rows until something scrolls away from them. The toolbar
+    /// covers the list only once it is in the window. Then it also scrolls to the node that was
+    /// selected before, but no further than needed.
+    private func keepAtStart() {
+        guard clipView.bounds.height > 0 else {
+            return
+        }
+        let start = clipView.start
+        if laidOutStart.map({ clipView.bounds.minY <= $0 && $0 != start }) ?? true {
+            clipView.scroll(to: NSPoint(x: clipView.bounds.minX, y: start))
+            outlineScrollView.reflectScrolledClipView(clipView)
+        }
+        laidOutStart = start
+        if let id = awaitingScrollID, outlineScrollView.window != nil {
+            awaitingScrollID = nil
+            row(for: id).map(outlineView.scrollRowToVisible)
         }
     }
 
@@ -1337,6 +1435,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         guard let box = notification.userInfo?["NSObject"] as? OutlineNodeBox<ID> else {
             return
         }
+        rowsChanged()
         memory.expandedIDs.insert(box.id)
         awaitingExpansionIDs.remove(box.id)
         makeRoomForChildren(of: box)
@@ -1358,6 +1457,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// really collapses them all but looks the same here, so a later reload
     /// expands them again.
     func outlineViewItemDidCollapse(_ notification: Notification) {
+        rowsChanged()
         guard let box = notification.userInfo?["NSObject"] as? OutlineNodeBox<ID>,
               box.parent.map(outlineView.isItemExpanded) ?? true else {
             return
@@ -1381,6 +1481,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     /// The selected nodes from top to bottom.
     let selection: Binding<[ID]>
     let accessibilityLabel: String
+    /// Above the first row, with which it scrolls. It stays as it is at first.
+    var heading: SectionHeading<EmptyView>?
     var initiallyExpandsRoot: Bool = true
     /// Finds the children of a node that the user expanded, and returns false if
     /// that failed. See `OutlineTreeController.onExpand`.
@@ -1405,8 +1507,6 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var onKeyboard: ((Bool) -> Void)?
     /// Whether it gets the keyboard as soon as it is in a window.
     var takesKeyboard = false
-    /// Whether the view is only as high as its rows, if it is offered more.
-    var fitsRows = false
     /// See `OutlineTreeController.dragging`.
     var dragging: OutlineDragging<ID>?
     /// See `OutlineTreeController.reveal`.
@@ -1423,6 +1523,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         if let memory { controller.memory = memory }
         controller.takesKeyboard = takesKeyboard
         controller.expandsOnlyKnown = expandsOnlyKnown
+        if let heading { controller.setHeading(NSHostingView(rootView: heading)) }
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
         controller.setReplacedMarks(replacedMarks)
@@ -1446,12 +1547,13 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
     }
 
-    /// Without a size from here, it takes all it is offered.
+    /// Whoever offers it endless height learns how much its rows need. Otherwise it takes all it is
+    /// offered.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
-        guard fitsRows, let width = proposal.width else {
+        guard let width = proposal.width, proposal.height == .infinity else {
             return nil
         }
-        return CGSize(width: width, height: min(context.coordinator.controller.rowsHeight, proposal.height ?? .infinity))
+        return CGSize(width: width, height: context.coordinator.controller.rowsHeight)
     }
 
     /// SwiftUI calls this when the view goes away.

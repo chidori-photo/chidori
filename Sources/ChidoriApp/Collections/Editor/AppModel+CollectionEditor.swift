@@ -193,7 +193,7 @@ extension AppModel {
                 await model.readCollections()
                 model.closeEditor(editor)
                 model.collections.unopenable.remove(saved.id)
-                model.expandsCollections = true
+                model.sidebar.showsCollections = true
                 model.collections.show(.collection(saved.id))
                 model.say(CollectionText.saved(name.text))
                 if model.openContents?.source == .collection(saved.id) {

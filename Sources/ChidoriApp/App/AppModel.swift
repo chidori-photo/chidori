@@ -350,13 +350,8 @@ public final class AppModel {
     let labelNaming = LabelNaming()
     /// The smart collections in the sidebar.
     let collections = CollectionListState()
-    /// Whether the sidebar shows more of them than the heading.
-    var expandsCollections: Bool {
-        didSet {
-            loupeDefaults?.set(expandsCollections, forKey: Self.expandsCollectionsKey)
-        }
-    }
-    private static let expandsCollectionsKey = "expandsCollections"
+    /// How they share the sidebar with the folders.
+    let sidebar: SidebarDivision
     /// Whether the user wants the filmstrip. In a low window it still has no room.
     var showsFilmstrip: Bool {
         didSet {
@@ -774,7 +769,7 @@ public final class AppModel {
         self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
         self.expandsRecentKeywords = loupeDefaults?.object(forKey: Self.expandsRecentKeywordsKey) as? Bool ?? true
         self.expandsKeywordList = loupeDefaults?.object(forKey: Self.expandsKeywordListKey) as? Bool ?? true
-        self.expandsCollections = loupeDefaults?.object(forKey: Self.expandsCollectionsKey) as? Bool ?? true
+        self.sidebar = SidebarDivision(defaults: loupeDefaults)
         self.recentKeywordIDs = loupeDefaults?.array(forKey: Self.recentKeywordsKey) as? [Int64] ?? []
         self.chosenKeywordSetting = (loupeDefaults?.object(forKey: Self.chosenKeywordKey) as? Int64)
             .map { ChosenKeyword(.existing($0)) }

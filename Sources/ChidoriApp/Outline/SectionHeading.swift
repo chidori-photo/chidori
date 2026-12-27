@@ -1,0 +1,81 @@
+import SwiftUI
+
+/// The heading of a section in a list at the side of the window: its name, a triangle if the section
+/// can be closed, and room for a button at its end.
+///
+/// It knows nothing of what is in the section, so that all of them look the same.
+///
+/// `Accessory` stands for whatever view the button is. `@ViewBuilder` lets the caller write it in
+/// braces, as in the views of SwiftUI.
+struct SectionHeading<Accessory: View>: View {
+    let title: String
+    /// Whether the section is open, or nil for one that always is.
+    var isOpen: Binding<Bool>?
+    @ViewBuilder var accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: 0) {
+            name
+                .padding(.leading, SectionHeadingMetrics.inset + SectionHeadingMetrics.triangle)
+                .padding(.trailing, SectionHeadingMetrics.inset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .overlay { isOpen.map(triangle) }
+            accessory
+                .padding(.trailing, 8)
+        }
+        .frame(height: SectionHeadingMetrics.height)
+    }
+
+    private var name: some View {
+        Text(title)
+            .fontWeight(.semibold)
+            .font(.role(.small))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// A button over the whole heading and not around its text: VoiceOver would then read only the
+    /// button and find no heading.
+    private func triangle(_ isOpen: Binding<Bool>) -> some View {
+        Button {
+            isOpen.wrappedValue.toggle()
+        } label: {
+            Image(systemName: isOpen.wrappedValue ? "chevron.down" : "chevron.right")
+                .imageScale(.small)
+                .font(.role(.small))
+                .frame(width: 14)
+                .padding(.leading, SectionHeadingMetrics.inset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(isOpen.wrappedValue ? "Hide" : "Show") \(title)")
+    }
+}
+
+extension SectionHeading where Accessory == EmptyView {
+    /// Without a button at its end.
+    init(title: String, isOpen: Binding<Bool>? = nil) {
+        self.init(title: title, isOpen: isOpen) { EmptyView() }
+    }
+}
+
+/// Beside the view, because a generic type can't store static values.
+enum SectionHeadingMetrics {
+    static let height: Double = 26
+    /// Before the triangle, and after the name.
+    static let inset: Double = 10
+    /// For the triangle, with the gap before the name. Kept free where there is none, so that all
+    /// names begin at the same place.
+    static let triangle: Double = 18
+}
+
+#if DEBUG
+#Preview("Headings of sections") {
+    VStack(spacing: 0) {
+        SectionHeading(title: "Folders")
+        SectionHeading(title: "Collections", isOpen: .constant(true)) { Image(systemName: "plus") }
+        SectionHeading(title: "Collections", isOpen: .constant(false)) { Image(systemName: "plus") }
+    }
+    .frame(width: 260)
+}
+#endif

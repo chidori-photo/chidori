@@ -42,6 +42,20 @@ extension PreviewFixtures {
         return model
     }
 
+    /// More smart collections than fit into the sidebar.
+    @MainActor
+    static func makeManyCollectionsModel(_ count: Int = 170) -> AppModel {
+        let model = makeModel()
+        if let writer = model.environment?.catalogStore as? any CatalogWriter {
+            for number in 0..<count {
+                _ = try? writer.createSmartCollection(
+                    named: CollectionName("Trip \(1_001 + number)"), rules: RuleTree(.label(.red)), inFolder: nil)
+            }
+        }
+        model.collections.tree = try? model.environment?.smartCollections?.tree()
+        return model
+    }
+
     /// The sheet for a new smart collection, or for one with this rule.
     @MainActor
     static func makeEditor(of rule: CollectionRule?) throws -> CollectionEditor {
