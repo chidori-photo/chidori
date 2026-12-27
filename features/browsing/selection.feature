@@ -186,6 +186,30 @@ Feature: Select several photos
       Then the others stay selected
       And if it was the active one, the nearest selected photo becomes active
 
+    @domain @ui
+    Scenario Outline: The order changes under a range
+      Given I selected a range with the Shift key
+      When <change>
+      Then the same photos stay selected
+      When I select with the Shift key again
+      Then a new range starts at the active photo, and only what I see in it is added
+
+      Examples:
+        | change                                                                   |
+        | indexing ends and the photos are shuffled again                          |
+        | an order that was ready before I canceled another one appears            |
+        | I reshuffle the photos                                                   |
+        | I choose another sort order                                              |
+        | a photo gets another date and leaves the middle of the range or joins it |
+        | I clear a filter and hidden photos appear in the range                   |
+
+    @domain @ui
+    Scenario: A range goes on while its photos stay together
+      Given I selected a range with the Shift key
+      When photos appear outside it, or some of its photos leave the view
+      And I click a photo in it with the Shift key
+      Then the range ends there
+
     @ui
     Scenario: Opening chidori again
       Given several photos were selected when I quit

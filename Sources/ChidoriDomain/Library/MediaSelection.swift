@@ -101,12 +101,18 @@ public struct MediaSelection: Equatable, Sendable {
         )
     }
 
-    /// Lets the next range start anew, because the items have another order now.
+    /// Lets the next range start anew, because the user chose another order. Nothing depends on
+    /// it: `follow` ends a range whose items aren't together anymore. But few of them can still
+    /// be side by side by chance, and then the next range would replace them.
     public mutating func endRange() {
         rangeEndID = nil
     }
 
     /// Drops the items that are no longer in the view, and returns them.
+    ///
+    /// The range goes on only if its items are still together in the same order. Otherwise the
+    /// next one starts anew, and what is selected stays so. Every new order has to come through
+    /// here, because `extend` works out the old range from the places in the order it gets.
     ///
     /// With a million items selected, two costs remain: a lookup for each item of
     /// `newOrder` until all selected ones are found, and a new set of those that are gone.
@@ -120,6 +126,7 @@ public struct MediaSelection: Equatable, Sendable {
     ) -> Set<Int64> {
         let gone = Self.items(itemIDs, missingFrom: newOrder)
         guard !gone.isEmpty else {
+            rangeEndID = rangeEnd(from: oldOrder, to: newOrder) { _ in nil }
             return []
         }
         // Through the replacements, which are few, and not through all that is gone.
@@ -135,15 +142,45 @@ public struct MediaSelection: Equatable, Sendable {
             itemIDs.subtract(gone)
         }
         itemIDs.formUnion(arrived)
-        if let end = rangeEndID, gone.contains(end) {
-            rangeEndID = replacement(of: end)
-        }
         if let active = activeID, gone.contains(active) {
             activeID = replacement(of: active) ?? nearest(to: active, in: oldOrder)
                 ?? firstSelected(in: newOrder)
             rangeEndID = nil
+        } else {
+            rangeEndID = rangeEnd(from: oldOrder, to: newOrder, replacement: replacement)
         }
         return gone
+    }
+
+    /// Where the range ends in `newOrder`, or nil if it doesn't go on there. If the item at its
+    /// end is gone, the last one that is left takes its place.
+    ///
+    /// Call it once those that are gone aren't selected anymore. It goes through the range only,
+    /// and up to the first difference.
+    private func rangeEnd(
+        from oldOrder: [Int64], to newOrder: [Int64], replacement: (Int64) -> Int64?
+    ) -> Int64? {
+        guard let rangeEndID, let activeID,
+              let oldStart = oldOrder.firstIndex(of: activeID), let oldEnd = oldOrder.firstIndex(of: rangeEndID),
+              var place = newOrder.firstIndex(of: activeID) else {
+            return nil
+        }
+        let step = oldStart <= oldEnd ? 1 : -1
+        var end = activeID
+        for index in stride(from: oldStart, through: oldEnd, by: step) {
+            let itemID = oldOrder[index]
+            let isNext = newOrder.indices.contains(place)
+                && (newOrder[place] == itemID || newOrder[place] == replacement(itemID))
+            if isNext {
+                end = newOrder[place]
+                place += step
+            } else if contains(itemID) || replacement(itemID) != nil {
+                return nil
+            }
+            // Otherwise it is gone, or it was deselected because it stands for another photo
+            // (`remove`). Then it makes no difference where it is.
+        }
+        return end
     }
 
     /// Drops the items that are no longer in the view, as `follow` does. If none is left, the
