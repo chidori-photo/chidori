@@ -258,12 +258,9 @@ extension WindowTests {
             await waitUntil { model.shownKeywords != nil }
             reason = "Files that chidori can't show can't get keywords."
         case .stillChanging:
-            let filter = try #require(model.probeFilter())
-            await model.filter(keywords: [try model.keywordID("Family")])
             await waitUntil { model.keywordList.marks != nil }
-            filter.holdNextSearch(with: gate)
-            model.toggleKeyword(try model.keywordID("Italy"))
-            await waitUntil { filter.searches.count == 2 }
+            // The photos of a refused change are being read again.
+            model.refusedReadCount = 1
             reason = "An earlier change to the photos isn't finished yet."
         }
         await app.settle()

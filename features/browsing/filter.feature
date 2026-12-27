@@ -117,7 +117,7 @@ Feature: Filter the open folder
     @services
     Scenario: I change photos while I filter
       Given I filter by Rome
-      When I remove Rome from a photo in view and give Forum to a hidden one
+      When I remove Rome from a photo in view and give Forum to a hidden one, and update the photos
       Then the first is hidden and the other one is back in its place
       And all others keep their order
 

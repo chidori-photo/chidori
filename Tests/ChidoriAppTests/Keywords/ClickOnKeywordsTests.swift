@@ -400,20 +400,13 @@ extension WindowTests {
         // Without these, the waits below would never end.
         try #require(try app.contextMenu(of: "Italy > Rome").choices == off)
 
-        // While a filter looks for the photos that fit after a change.
-        await model.filter(keywords: [try model.keywordID("Family")])
+        // While the photos of a refused change are read again.
         try await app.select("beach.jpg")
         await waitUntil { (try? app.contextMenu(of: "Family").choices[1]) == "Remove “Family”" }
-        let filter = try #require(model.probeFilter())
-        let search = AppTestGate()
-        defer { search.open() }
-        filter.holdNextSearch(with: search)
-        model.toggleKeyword(try model.keywordID("Family"))
-        await waitUntil { filter.searches.count == 1 }
+        model.refusedReadCount = 1
         await app.settle()
         #expect(try app.contextMenu(of: "Family").choices[1].hasSuffix("(off)"))
-        search.open()
-        await model.newestChange?.value
+        model.refusedReadCount = 0
         await waitUntil { (try? app.contextMenu(of: "Family").choices[1].hasSuffix("(off)")) == false }
     }
 

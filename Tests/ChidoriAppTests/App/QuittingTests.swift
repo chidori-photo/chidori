@@ -434,7 +434,7 @@ private extension ShuffledBrowser {
         await waitUntil { model.endedLoadGeneration == model.loadGeneration }
     }
 
-    /// With a filter, a change ends only once the photos that fit it are found.
+    /// Which photos fit the filter is only looked for once the change is saved.
     @Test func quittingDoesNotWaitForTheFilter() async throws {
         let (browser, _) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
@@ -444,6 +444,7 @@ private extension ShuffledBrowser {
         let gate = AppTestGate()
         defer { gate.open() }
         probe.holdNextSearch(with: gate)
+        browser.comparison.wait = { _ in }
         model.changeSelectedKeyword(.remove(rome))
         await waitUntil { probe.searches.count == 1 }
         model.takeBack(.undo)
@@ -589,18 +590,22 @@ private extension ShuffledBrowser {
         #expect(quitting.ask() == .terminateNow)
     }
 
-    /// Until the search has started, a click would still get through (`canChangePhotos`).
+    /// Until the photos of a refused change are read again, a click would get through
+    /// (`canChangePhotos`).
     @Test(arguments: [false, true])
-    func theSearchAfterAChangeStartsAtOnce(isQuitting: Bool) async throws {
+    func readingRefusedPhotosAgainStartsAtOnce(isQuitting: Bool) async throws {
         let (browser, _) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
         let model = browser.model
         _ = try await filterByRome([3, 6], in: browser)
         if isQuitting { model.quitting = .init(failuresBefore: 0) }
-        let request = model.filtering.request
-        Task.immediate { await model.filterAfterChange(.keywords) }
-        #expect(model.filtering.request == request + 1)
-        await model.waitForFilter()
+        let photos = model.photosToChange
+        let reading = Task.immediate {
+            await model.unlessQuitting { await $0.readRefusedItems(photos, known: [], using: browser.environment) }
+        }
+        #expect(!model.canChangePhotos)
+        await reading.value
+        await waitUntil { model.canChangePhotos }
     }
 
     @Test func quittingTwiceStillSavesFirstAndQuitsOnce() async throws {

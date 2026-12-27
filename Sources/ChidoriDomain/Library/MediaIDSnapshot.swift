@@ -61,6 +61,14 @@ public struct MediaIDSnapshot: Hashable, Sendable {
         MediaIDSnapshot(population: population, checkedItemIDs: itemIDs.filter(kept.contains))
     }
 
+    /// What a filtered view shows after a refresh. Not written yet: it is still what fits.
+    public func keepingInView(
+        _ shown: MediaIDSnapshot, of known: MediaIDSnapshot, addingNew found: MediaIDSnapshot,
+        replacements: [Int64: Int64] = [:]
+    ) -> MediaIDSnapshot {
+        found
+    }
+
     /// The item of `kept` that is where this one was: the item itself if it was kept, or
     /// else the next one after it, or the last one before it. Nil if this snapshot
     /// doesn't have the item, or if nothing was kept.

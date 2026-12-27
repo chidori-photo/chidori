@@ -34,4 +34,12 @@ public struct FilterMediaItems: Sendable {
             throw Task.isCancelled ? CancellationError() : error
         }
     }
+
+    /// How the items in view differ from those of `all` that match the filter now. Not written yet.
+    @concurrent
+    public func changes(
+        _ filter: MediaFilter, in all: MediaIDSnapshot, since shown: MediaIDSnapshot
+    ) async throws -> CollectionChanges {
+        CollectionChanges(leavingCount: 0, arrivingCount: 0)
+    }
 }

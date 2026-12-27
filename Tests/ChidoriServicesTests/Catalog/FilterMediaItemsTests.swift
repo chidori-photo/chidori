@@ -64,3 +64,15 @@ func aCanceledFilterHasNoResult(isAnswered: Bool) async throws {
     let task = Task { try await filterItems.execute(MediaFilter(labels: [.red]), in: snapshot) }
     await #expect(throws: CancellationError.self) { _ = try await task.value }
 }
+
+/// Scenarios: features/browsing/filtered-photos-stay.feature
+@Test func aFilterSaysHowManyPhotosNoLongerFit() async throws {
+    let filterItems = FilterMediaItems(catalog: StubCatalog { [2, 3, 5, 99] })
+    let all = try MediaIDSnapshot(folderID: 1, itemIDs: [1, 2, 3, 4, 5])
+    let red = MediaFilter(labels: [.red])
+    let changes = try await filterItems.changes(red, in: all, since: all.keeping([1, 3, 4]))
+    #expect(changes == CollectionChanges(leavingCount: 2, arrivingCount: 2))
+    #expect(try await filterItems.changes(red, in: all, since: all.keeping([2, 3, 5])).isEmpty)
+    let failing = FilterMediaItems(catalog: StubCatalog { throw CatalogError.storageFailure })
+    await #expect(throws: CatalogError.storageFailure) { _ = try await failing.changes(red, in: all, since: all) }
+}

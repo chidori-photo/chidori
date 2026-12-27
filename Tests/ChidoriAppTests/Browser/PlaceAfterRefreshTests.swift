@@ -344,7 +344,7 @@ extension WindowTests {
         #expect(abs(try app.stripPlace(of: left) - place) <= 93)
     }
 
-    /// Such as after undoing a label: all photos in view disappear, and others before them.
+    /// Update after undoing a label: all photos in view disappear, and others before them.
     @Test func theNextPhotosTakeThePlaceOfThoseThatDisappear() async throws {
         let app = try await openApp()
         defer { app.close() }
@@ -355,13 +355,13 @@ extension WindowTests {
         let height = try app.height(of: app.itemIDs[inView.lowerBound])
         let next = app.itemIDs[inView.upperBound + 10]
         try await app.hideEveryThird(besides: Set(app.itemIDs[20..<inView.upperBound + 10]))
-        await app.model.filterAfterChange(.labels)
+        await app.model.updateFilteredPhotos()
         await app.settle()
         try #require(app.itemIDs[20] == next)
         #expect(abs(try app.height(of: next) - height) < 1)
     }
 
-    /// The user gives the active photo a label, but has scrolled away from it.
+    /// The user gave the active photo a label, but has scrolled away from it and chooses Update.
     @Test func thePhotoAfterOneThatDisappearsComesIntoView() async throws {
         let app = try await openApp()
         defer { app.close() }
@@ -373,7 +373,7 @@ extension WindowTests {
         await app.settle()
         try #require(try !app.showsWholeCell(ofItem: 20))
         try await app.hideEveryThird(besides: [photo])
-        await app.model.filterAfterChange(.labels)
+        await app.model.updateFilteredPhotos()
         await app.settle()
         try #require(app.itemIDs[20] == next && app.model.selectedItemID == next)
         #expect(try app.showsWholeCell(ofItem: 20))
@@ -397,7 +397,7 @@ extension WindowTests {
         }
         try await app.hideEveryThird(besides: [photo])
         // As after a label, which changes what the same filter finds.
-        await app.model.filterAfterChange(.labels)
+        await app.model.updateFilteredPhotos()
         await app.settle()
         try #require(!app.itemIDs.contains(photo) && app.model.selectedItemID == app.itemIDs[20])
         #expect(abs(try app.height(of: seen) - height) < 1)

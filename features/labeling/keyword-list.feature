@@ -106,7 +106,7 @@ Feature: The Keyword List
       Then I am asked before I take a keyword away from many photos
       And if one of the photos isn't the one I selected, nothing changes, and I read why
       And I can undo each change
-      And while I filter by the keyword, a photo that loses it makes room for the next one
+      And while I filter by the keyword, a photo that loses it stays until I choose Update Photos
 
     @ui
     Scenario: Nothing is selected

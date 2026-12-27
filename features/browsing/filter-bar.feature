@@ -1,7 +1,8 @@
 Feature: Filter the photos in the window
   I narrow the open folder down with a bar above the photos, as in Lightroom Classic. I
   always see that a filter hides photos, and never change a photo that I don't see. Which
-  photos fit a filter is in filter.feature.
+  photos fit a filter is in filter.feature, and what becomes of them when I change them in
+  filtered-photos-stay.feature.
 
   Rule: The bar appears and disappears with one key
 
@@ -156,15 +157,6 @@ Feature: Filter the photos in the window
       Then the photos and the filter stay as they were
       And chidori says so and offers to try again
 
-    @ui
-    Scenario: The photos couldn't be found again after a label
-      Given I filter by "no label", and the catalog can't be read
-      When I label a photo
-      Then it stays in view
-      And chidori says that some photos may not fit the filter, and offers to try again
-      When the photos are found again
-      Then the message is gone
-
   Rule: Everything follows the photos I see
 
     @ui
@@ -211,85 +203,6 @@ Feature: Filter the photos in the window
       Given I filter by red, and a red photo is selected
       When that photo turns out to be in another folder now
       Then nothing is selected
-
-  Rule: The view follows my changes
-
-    @ui
-    Scenario Outline: Labeling one photo after another
-      Given I filter by "no label", and <view> is shown
-      When I give the active photo a label
-      Then it disappears, and the next one is active
-      And after the last one, the one before it is
-
-      Examples:
-        | view          |
-        | the grid      |
-        | a large photo |
-
-    @ui
-    Scenario Outline: Rating one photo after another
-      Given I filter by "no rating", and <view> is shown
-      When I press X, with or without Shift
-      Then the photo disappears, and the next one is active, and none is skipped
-      When I undo that
-      Then the photo is back in its place
-
-      Examples:
-        | view          |
-        | the grid      |
-        | a large photo |
-
-    @ui
-    Scenario: Rejected photos until I filter
-      Given I rejected a photo
-      Then it stays where it is
-      When I filter by "not rejected"
-      Then it is gone, and it comes back once I clear the filter
-
-    @ui
-    Scenario: Rating very quickly
-      Given I filter by "no rating", and the photo I just rejected is still in view
-      When I press 3
-      Then no photo gets it, and I read that the change before wasn't finished
-
-    @ui
-    Scenario: The grid doesn't jump
-      Given I filter by "no label", and scrolled down
-      When the photo I label disappears
-      Then the photos before it stay where they are
-
-    @ui
-    Scenario: Labeling very quickly
-      Given the photo I just labeled is still in view
-      When I choose another label
-      Then it doesn't go to that photo
-      And the same is true after a changed keyword or a refused label
-
-    @ui
-    Scenario: Undo and redo
-      Given I filter by "no label", and a photo disappeared because I labeled it
-      When I undo that
-      Then it is back in its place
-      When I redo it
-      Then it disappears again
-
-    @ui
-    Scenario: A change that the filter ignores
-      Given I filter by Rome in a very large view
-      When I label a photo
-      Then I can label the next one at once, without a search
-
-    @ui
-    Scenario: Several photos in a large view
-      Given several photos are selected, and one of them is shown large
-      When I label it and it disappears
-      Then the next selected one is shown
-
-    @ui
-    Scenario: Keywords
-      Given I filter by Rome
-      When a photo in view loses Rome and a hidden one gets it
-      Then the first disappears and the other one is back in its place
 
   Rule: I never see the photos of another filter or folder
 

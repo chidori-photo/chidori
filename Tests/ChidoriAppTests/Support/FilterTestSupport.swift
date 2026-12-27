@@ -64,6 +64,21 @@ extension AppModel {
         await waitUntil { !self.isLookingForPhotos && self.filtering.search == nil }
     }
 
+    /// Looks at once for what fits now, as after a change that the user made, and chooses Update.
+    func updateFilteredPhotos(after change: FilteredChange = .labels) async {
+        let comparison = collections.comparison
+        comparison.wait = { _ in }
+        await filterAfterChange(change)
+        await waitUntil { comparison.isUpToDate }
+        await updateCollection()
+    }
+
+    /// Returns once all changes are done, and fails if they wait for the filter.
+    func requireChangesToEnd() async throws {
+        await waitUntil { self.runningChangeCount == 0 || !self.canChangePhotos }
+        try #require(runningChangeCount == 0, "a change waits for the filter")
+    }
+
     /// Gives everything that could go on without waiting plenty of turns.
     func leaveTurns() async {
         for _ in 0..<300 { await Task.yield() }

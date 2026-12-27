@@ -216,10 +216,10 @@ func theTextSaysHowMany(leaving: Int, arriving: Int, text: String) {
 }
 
 @Test(arguments: [
-    (CollectionFit.allFit, "All photos fit the rules, and no others do."),
+    (CollectionFit.allFit, "All photos fit, and no others do."),
     (.differs(CollectionChanges(leavingCount: 3, arrivingCount: 0)), "3 photos no longer fit"),
-    (.notCompared, "Finding out which photos fit the rules."),
-    (.unknown, "Couldn't find out which photos fit the rules."),
+    (.notCompared, "Finding out which photos fit."),
+    (.unknown, "Couldn't find out which photos fit."),
 ])
 func theButtonSaysWhatIsKnown(fit: CollectionFit, text: String) {
     #expect(CollectionText.state(fit) == text)
@@ -570,7 +570,7 @@ func anUpdateShowsWhatFitsNow(order: FolderSortOrder) async throws {
     if order == .random { #expect(browser.shown.prefix(3) == stayed[...]) }
     #expect(model.selection.itemIDs == [shown[2]] && model.selectedItemID == shown[2])
     #expect(!model.canUpdateCollection)
-    #expect(model.spokenText?.text == "Updated the collection, 5 photos")
+    #expect(model.spokenText?.text == "Updated, 5 photos")
     #expect(model.openContents?.source == .collection(id))
 
     // It can say so again.
@@ -787,17 +787,17 @@ extension WindowTests {
         defer { app.close() }
         let switchPlace = try #require(try app.controls(["AXCheckBox"])["Show Photos in Subfolders"])
         let sortPlace = try #require(try app.menus()["Filename"])
-        func menuIsGray() -> Bool { grayItems(NSHostingMenu(rootView: GridMenuItems(model: model)))["Update Collection"] != nil }
+        func menuIsGray() -> Bool { grayItems(NSHostingMenu(rootView: GridMenuItems(model: model)))["Update Photos"] != nil }
         #expect(menuIsGray())
 
         let shown = try await browser.openItaly().shown
         await app.settle()
         #expect(try app.controls(["AXCheckBox"])["Show Photos in Subfolders"] == nil)
-        #expect(try app.buttons()["Update Collection"] == switchPlace)
+        #expect(try app.buttons()["Update Photos"] == switchPlace)
         #expect(try app.menus()["Filename"] == sortPlace)
-        func button() throws -> NSObject { try #require(try app.element("AXButton", "Update Collection")) }
+        func button() throws -> NSObject { try #require(try app.element("AXButton", "Update Photos")) }
         #expect(try button().value(forKey: "accessibilityEnabled") as? Bool == false)
-        #expect(try button().value(forKey: "accessibilityValue") as? String == "All photos fit the rules, and no others do.")
+        #expect(try button().value(forKey: "accessibilityValue") as? String == "All photos fit, and no others do.")
         #expect(menuIsGray())
 
         await browser.setLabel(.blue, of: shown[1])
@@ -807,9 +807,9 @@ extension WindowTests {
         #expect(try button().value(forKey: "accessibilityValue") as? String == "1 photo no longer fits")
         #expect(!menuIsGray())
         let place = app.window.convertFromScreen(switchPlace)
-        #expect(try app.tooltip(at: NSPoint(x: place.midX, y: place.midY)) == "Update Collection: 1 photo no longer fits")
+        #expect(try app.tooltip(at: NSPoint(x: place.midX, y: place.midY)) == "Update Photos: 1 photo no longer fits")
 
-        try await app.focusButton("Update Collection")
+        try await app.focusButton("Update Photos")
         _ = try button().perform(Selector(("accessibilityPerformPress")))
         await waitUntil { browser.shown.count == 3 }
         await app.settle()
@@ -818,7 +818,7 @@ extension WindowTests {
 
         await model.selectFolder(browser.trip.id)
         await app.settle()
-        #expect(try app.buttons()["Update Collection"] == nil)
+        #expect(try app.buttons()["Update Photos"] == nil)
         #expect(try app.controls(["AXCheckBox"])["Show Photos in Subfolders"] == switchPlace)
     }
 
@@ -914,7 +914,7 @@ extension WindowTests {
         await app.settle()
         #expect(browser.shown.isEmpty && model.selection.isEmpty && model.loupe == nil)
         #expect(try app.texts().contains("No photo fits the rules of this collection."))
-        #expect(model.spokenText?.text == "Updated the collection, 0 photos")
+        #expect(model.spokenText?.text == "Updated, 0 photos")
         #expect(browser.comparison.fit == .allFit)
     }
 

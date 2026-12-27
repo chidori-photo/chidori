@@ -335,10 +335,9 @@ extension WindowTests {
     #expect(!model.selection.contains(old))
 }
 
-/// Otherwise a second key would label a photo that is about to disappear, although I mean the
-/// next one.
+/// The photo stays in view, so nobody has to wait for the filter.
 @MainActor
-@Test func aLabelKeyWaitsForTheFilterAndSaysSo() async throws {
+@Test func labelKeysNeedNoAnswerOfTheFilter() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
     let model = browser.model
@@ -349,16 +348,16 @@ extension WindowTests {
     let gate = AppTestGate()
     defer { gate.open() }
     probe.holdNextSearch(with: gate)
-    #expect(model.performPhotoKey(try TypedKey.six.event()))
-    let first = try #require(model.newestChange)
+    await model.refreshLibrary()
     await waitUntil { probe.searches.count == 1 }
+    #expect(model.performPhotoKey(try TypedKey.six.event()))
     #expect(model.performPhotoKey(try TypedKey.nine.event(.shift)))
-    #expect(model.labelError?.userMessage == stillChanging)
-    #expect(model.selectedItemID == all[0])
-    gate.open()
-    await first.value
-    #expect(model.selectedItemID == all[1])
-    #expect(try all.map { try browser.item($0).colorLabel } == all.map { $0 == all[0] ? .red : nil })
+    #expect(model.performPhotoKey(try TypedKey.six.event()))
+    #expect(model.labelError == nil)
+    try await model.requireChangesToEnd()
+    #expect(probe.endedCount == 0)
+    #expect(browser.shown == all && model.selectedItemID == all[1])
+    #expect(try all.map { try browser.item($0).colorLabel } == [.blue, .red] + Array(repeating: nil, count: 10))
 }
 
 // MARK: - The menus
