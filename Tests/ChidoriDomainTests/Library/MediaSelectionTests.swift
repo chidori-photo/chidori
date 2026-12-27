@@ -99,6 +99,21 @@ private func selection(_ ids: Set<Int64>, active: Int64) -> MediaSelection {
     #expect(kept == MediaSelection())
 }
 
+/// The items that are left can have another order, and new ones among them.
+@Test func theNextItemIsSelectedIfNoneIsLeft() throws {
+    let all = try MediaIDSnapshot(folderID: 1, itemIDs: order)
+    for (item, new, next) in [
+        (Int64(7), [9, 11, 1, 10], Int64(1)), (9, [1, 11, 10], 1), (7, [11, 10], 10), (7, [11], nil), (12, [10], nil),
+    ] as [(Int64, [Int64], Int64?)] {
+        var selected = MediaSelection(item)
+        #expect(selected.goOn(from: order, to: new, in: all, keeping: { all.keeping(Set(new)) }) == next)
+        #expect(selected == MediaSelection(next), "\(item) to \(new)")
+    }
+    var kept = selection([3, 7], active: 7)
+    #expect(kept.goOn(from: order, to: [10, 3, 1], in: all, keeping: { all.keeping([10, 3, 1]) }) == 1)
+    #expect(kept == MediaSelection(3), "another selected one is left")
+}
+
 @Test func replacementsAreSelectedInsteadOfWhatIsGone() {
     var replaced = selection([3, 7], active: 7)
     replaced.follow(from: order, to: [10, 3, 70, 1], replacements: [7: 70, 3: 1])

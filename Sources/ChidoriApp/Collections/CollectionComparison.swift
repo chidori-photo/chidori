@@ -145,13 +145,22 @@ extension AppModel {
         }
         do {
             let update = try await environment.shuffle.sessions.refresh(.update, of: contents.allItems.population)
+            let newSelection = await selection(after: update, of: contents.allItems)
             // Something else may be open or opening by now.
             guard pendingOrder == nil, openContents?.source == contents.source else {
                 return
             }
             if let update {
+                let hadSelection = !selection.isEmpty
                 noteOrder(update)
                 showNewestOrder()
+                if hadSelection, selection.isEmpty {
+                    changeSelection(byUser: false) { selection, _ in selection = newSelection }
+                    if newSelection.isEmpty {
+                        // As if nothing were left at all: there is no photo to go on with.
+                        loupe = nil
+                    }
+                }
                 collections.unopenable.remove(id)
                 // Also if the order is still the same, and so wasn't shown anew.
                 comparison.photosWereRead(after: changeCount)
@@ -167,6 +176,35 @@ extension AppModel {
                 showUpdateError(error, ofCollection: id, otherwise: CollectionActionError.couldNotUpdate)
             }
         }
+    }
+
+    /// What is selected once this update is shown: the same as after a filter has hidden what is
+    /// gone. `shown` are the photos in view.
+    private func selection(after update: OrderingUpdate?, of shown: MediaIDSnapshot) async -> MediaSelection {
+        while true {
+            let before = selection
+            guard let found = update?.session.snapshot, !before.isEmpty else {
+                return before
+            }
+            let new = await Self.selection(before, from: shown, to: found, replacements: selectionReplacements)
+            filtering.whilePlacing?()
+            // The user may have selected something else meanwhile.
+            if selection == before {
+                return new
+            }
+        }
+    }
+
+    /// Off the main actor, because it goes through all photos of the view.
+    @concurrent
+    private nonisolated static func selection(
+        _ old: MediaSelection, from shown: MediaIDSnapshot, to found: MediaIDSnapshot, replacements: [Int64: Int64]
+    ) async -> MediaSelection {
+        var new = old
+        new.goOn(
+            from: shown.itemIDs, to: found.itemIDs, in: shown, keeping: { shown.keeping(Set(found.itemIDs)) },
+            replacements: replacements)
+        return new
     }
 
     /// Call it when the photos that a smart collection finds may be others: after a change of

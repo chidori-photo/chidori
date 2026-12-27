@@ -146,6 +146,32 @@ public struct MediaSelection: Equatable, Sendable {
         return gone
     }
 
+    /// Drops the items that are no longer in the view, as `follow` does. If none is left, the
+    /// next item after the active one is selected, or else the last one before it.
+    ///
+    /// - Parameters:
+    ///   - all: Tells where the active item was. Nothing is selected if it doesn't have it.
+    ///   - kept: Those of `all` that are in the view now, in the same order. Only asked for if
+    ///     another item is active then, because finding them can take long.
+    /// - Returns: The item of `kept` nearest to the one that isn't active anymore, whether or
+    ///   not it is selected now.
+    @discardableResult
+    public mutating func goOn(
+        from oldOrder: [Int64], to newOrder: [Int64], in all: MediaIDSnapshot, keeping kept: () -> MediaIDSnapshot,
+        replacements: [Int64: Int64] = [:]
+    ) -> Int64? {
+        let before = activeID
+        follow(from: oldOrder, to: newOrder, replacements: replacements)
+        guard let before, activeID != before else {
+            return nil
+        }
+        let nearest = all.nearest(to: before, in: kept())
+        if isEmpty {
+            self = MediaSelection(nearest)
+        }
+        return nearest
+    }
+
     /// Drops these items. If the active one is among them, the nearest selected one
     /// in `order` follows it.
     public mutating func remove(_ gone: Set<Int64>, in order: [Int64]) {
