@@ -43,6 +43,25 @@ func oneReadDecides(result: UncachedReadResult, verdict: ConnectionCheck.Verdict
     #expect(mounted(ConnectionCheck(mount: mount)).step == .chooseFromCatalog(gone: nil))
 }
 
+/// It was there a moment ago, so it says more than a random one.
+@Test func aListedFileComesNextIfTheOneThatWasReadIsGone() throws {
+    let known = try file("a.jpg"), listed = [try file("b.jpg")]
+    var check = mounted(ConnectionCheck(mount: mount, knownFile: known, listedFiles: listed))
+    check.read(known, .gone)
+    #expect(check.step == .chooseFile(listed))
+    check.chose(listed[0])
+    check.read(listed[0], .gone)
+    #expect(check.step == .chooseFromCatalog(gone: listed[0]))
+}
+
+/// Then their folder was renamed after it was listed, and the others in it are gone too.
+@Test func noListedFileComesNextIfTheOneThatWasReadIsAmongThem() throws {
+    let known = try file("a.jpg")
+    var check = mounted(ConnectionCheck(mount: mount, knownFile: known, listedFiles: [known, try file("b.jpg")]))
+    check.read(known, .gone)
+    #expect(check.step == .chooseFromCatalog(gone: known))
+}
+
 @Test func aFileThatIsGoneProvesNothingAndTheThirdOneEndsTheCheck() throws {
     var check = mounted(ConnectionCheck(mount: mount))
     for name in ["a.jpg", "b.jpg", "c.jpg"] {

@@ -439,6 +439,39 @@ struct BadFolderTests {
         await #expect(throws: expected) { try await indexer.rescanFolder(folderA.id) }
     }
 
+    enum Failure: CaseIterable, Sendable {
+        case folder
+        /// After another photo in the same folder was read.
+        case photo
+    }
+
+    /// Many photos were moved, and chidori hasn't noticed yet. Random ones would all be gone,
+    /// which looks like an outage. The check has just read another photo.
+    @Test(arguments: Failure.allCases)
+    func rescanChecksTheConnectionWithAFileItHasRead(failure: Failure) async throws {
+        try addFolders(["A", "B", "Moved"])
+        fileSystem.set(absolute("Library/Moved"), (1...500).map { file("\($0).jpg") })
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+        // It has changed, so the rescan reads it.
+        let read = absolute("Library/A/photo.jpg")
+        fileSystem.set(absolute("Library/A"), [file("photo.jpg", size: 200)])
+        switch failure {
+        case .folder: fileSystem.fail(absolute("Library/B"), .permissionDenied)
+        case .photo: fileSystem.set(absolute("Library/B"), [file("a.jpg"), file("broken.jpg"), file("photo.jpg")])
+        }
+        connection.setResult(.gone)
+        connection.setResult(.succeeded, atPath: read)
+
+        // Without fingerprints, which these files don't have.
+        var rescan = ScheduledRescan(hashingLimit: 0)
+        try await indexer.rescanScheduledFolders(&rescan)
+
+        #expect(connection.readPaths == [read])
+        #expect(try state("B") == (failure == .folder ? .stale : .indexed))
+        #expect(try catalog.database.mediaItems(inFolder: folder("B").id).count == (failure == .folder ? 1 : 3))
+    }
+
     // MARK: - Helpers
 
     /// Puts folders with one photo each below Library on the NAS.
