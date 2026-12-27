@@ -79,6 +79,11 @@ struct KeywordTreeBuilder {
         entries[position].isPerson = isPerson
     }
 
+    mutating func add(_ keyword: ListedKeyword) {
+        add(listed: keyword.levels, synonymCount: keyword.info.synonymCount, hasExportOptions: keyword.info.hasExportOptions,
+            isPerson: keyword.info.isPerson)
+    }
+
     mutating func add(_ photo: LightCraftPhoto) {
         for levels in photo.keywords { add(levels, isHidden: photo.isDeleted || photo.isBrowsed) }
     }
@@ -123,6 +128,18 @@ struct KeywordTreeBuilder {
         }
         return keywords
     }
+}
+
+/// What LightCraft's keyword list says about a keyword.
+struct KeywordInfo {
+    var synonymCount = 0
+    var hasExportOptions = false
+    var isPerson = false
+}
+
+struct ListedKeyword {
+    let levels: [String]
+    let info: KeywordInfo
 }
 
 func readKeywordList(_ snapshot: Snapshot, into tree: inout KeywordTreeBuilder) throws {

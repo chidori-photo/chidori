@@ -158,10 +158,13 @@ import Testing
         #expect(try FileManager.default.subpathsOfDirectory(atPath: test.library.path) == names)
     }
 
-    /// The libraries that LightCraft itself has made, in both layouts.
-    @Test(arguments: ExampleLibrary.allCases)
-    func aRealLibraryIsTakenOver(_ example: ExampleLibrary) throws {
-        let test = try TestTakeover(), files = try TestLibrary(example)
+    /// A library that LightCraft itself has made, with changes in the log.
+    @Test func aRealLibraryIsTakenOver() throws {
+        let test = try TestTakeover(), files = try TestLibrary(.snapshot)
+        try files.writeLog([
+            #"{"op":"setLabel","id":3,"label":"blue"}"#, #"{"op":"setMeta","id":2,"meta":{"keywords":["Dinner"]}}"#,
+        ])
+        try files.write("x", to: "catalog.snap.v14-10")
         try test.change { try $0.execute(sql: """
             UPDATE folders SET display_name = 'lightcraft-example', display_path = 'lightcraft-example', canonical_key = 'lightcraft-example'
             """) }
@@ -174,18 +177,16 @@ import Testing
         let before = try files.state()
         let takeover = Takeover(library: files.library, catalog: test.catalog, folder: test.folder, mountPoints: ["/tmp"])
 
-        // The library has "Café" in two ways of storing the accent.
         #expect(refusal { try takeover.run(openPrograms: { [] }) } == .keywordNames([
             .init(path: ["Cafe\u{301}"], reason: .changed(to: "Caf\u{E9}")),
-            .init(path: ["Cafe\u{301}"], reason: .sameAs(["Caf\u{E9}"])),
         ]))
         try test.leaveOut("Cafe\u{301}")
         let (folder, report) = try takeover.run(openPrograms: { [] })
         let run = TestTakeover.Run(folder: folder, report: report)
         #expect(try run.annotations() == [
             arch: .init(label: .red, keywords: ["Places|Italy|Rome|Forum", "Family"]),
-            cafe: .init(keywords: ["Places|Italy|Rome", "Caf\u{E9}"]),
-            tower: .init(rating: -1, keywords: ["Family|Rome"]),
+            cafe: .init(keywords: ["Dinner"]),
+            tower: .init(label: .blue, rating: -1, keywords: ["Family|Rome"]),
             dog: .init(label: .purple, keywords: ["Say \"cheese\" \\ smile"]),
         ])
         #expect(try run.keywords().count == 11)
@@ -193,6 +194,7 @@ import Testing
         // outside of the root folder's folders that chidori has.
         #expect(report[.found].all == 5 && report[.gone].all == 2)
         #expect(report.labelNames.map(\.result) == [.given("To print"), .given("Send to Anna")])
+        #expect(report.text.contains("1 copies from before LightCraft upgraded it"))
         #expect(try files.state() == before)
     }
 

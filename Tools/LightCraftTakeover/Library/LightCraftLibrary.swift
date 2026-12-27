@@ -18,6 +18,9 @@ public struct LightCraftLibrary: Sendable {
     public let photoCount: Int
     /// Logs that LightCraft couldn't read once and set aside. Changes may be lost there.
     public let damagedLogs: [String]
+    /// Not counted yet.
+    public let changesInLog = 0
+    public let keptCopies = 0
 
     private let snapshot: Snapshot
     private let keywordPositions: [[ExactText]: Int]

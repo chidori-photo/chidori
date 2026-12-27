@@ -2,19 +2,71 @@ import Foundation
 import Testing
 @testable import LightCraftTakeover
 
-/// The two libraries in `Libraries/`. `make.sh` there says how LightCraft made them.
+/// The libraries in `Libraries/`, written by the maintainer's build of LightCraft. `make.sh` there
+/// says how.
 enum ExampleLibrary: String, CaseIterable {
-    /// By LightCraft's `main`: the photos are in `catalog.snap`, with every field.
-    case oneFile = "one-file"
-    /// By its pull request 2983: the photos are in segments, without empty fields.
-    case segments
+    /// Right after a snapshot, when the log still has all that is in it.
+    case snapshot
+    /// With several segments, and one change of each kind that is only in the log.
+    case log
+    /// Hundreds of random changes, the last quarter only in the log. Some of them undo others.
+    case random1 = "random-1", random2 = "random-2"
+    /// From format 14, whose files LightCraft has kept beside it.
+    case upgraded
+    /// From the maintainer's build before, which gave another number to the same segments.
+    case earlierBuild = "earlier-build"
 
-    var folder: URL {
+    var base: URL {
         get throws {
             let resources = try #require(Bundle.module.resourceURL)
             return resources.appending(path: "Libraries/\(rawValue)", directoryHint: .isDirectory)
         }
     }
+    var folder: URL { get throws { try base.appending(path: "library", directoryHint: .isDirectory) } }
+
+    /// What LightCraft itself had after it opened the library.
+    var expected: ExpectedLibrary {
+        get throws {
+            try JSONDecoder().decode(ExpectedLibrary.self, from: Data(contentsOf: base.appending(path: "expected.json")))
+        }
+    }
+}
+
+struct ExpectedLibrary: Decodable {
+    struct Photo: Decodable {
+        let id: UInt64
+        let path: String?
+        let fileSize: UInt64
+        let width: UInt32
+        let height: UInt32
+        let captured: String?
+        let keywords: [String]
+        let rating: UInt8
+        let label: String?
+        let flag: String
+        let deleted: Bool
+        let browsed: Bool
+        let copyOf: UInt64?
+    }
+
+    struct Album: Decodable {
+        let id: UInt64
+        let name: String
+        let parent: UInt64?
+        let folder: Bool
+        let photos: [UInt64]
+        let cover: UInt64?
+        let order: UInt32?
+    }
+
+    let photos: [Photo]
+    let albums: [Album]
+    /// The tree without the keywords that only browsed or deleted photos have.
+    let keywords: [[String]]
+    let synonyms: Int
+    let labelNames: [String: String]
+    /// How many changes were only in the log.
+    let replayed: Int
 }
 
 /// A copy of an example library in a temporary folder, which a test may damage.
@@ -51,7 +103,7 @@ final class TestLibrary {
         try write(text.replacingOccurrences(of: old, with: new, options: .literal), to: name)
     }
 
-    /// The only segment of the example. Afterwards the snapshot has its new size and checksum,
+    /// The only segment of the example `snapshot`. Afterwards the snapshot has its new size and checksum,
     /// as if LightCraft itself had written it like this.
     func replaceInSegment(_ old: String, with new: String) throws {
         let before = try segmentEntry()
@@ -85,8 +137,17 @@ final class TestLibrary {
         return "\"bytes\":\(data.count),\"crc\":\(data.withUnsafeBytes(crc32))"
     }
 
-    func segmentEntryIfAny() throws -> String? {
-        FileManager.default.fileExists(atPath: library.appending(path: "segments").path) ? try segmentEntry() : nil
+    /// Writes a line of the log anew after a change to it, with the checksum that belongs to it.
+    func changeLogLine(_ index: Int, _ change: (String) throws -> String) throws {
+        var lines = try text("catalog.log").split(separator: "\n").map(String.init)
+        let parts = try #require(try lines[index].wholeMatch(of: /\{"seq":([0-9]+),"crc":[0-9]+,"op":(.*)\}/))
+        lines[index] = logLine(try #require(UInt64(parts.1)), try change(String(parts.2)))
+        try write(lines.map { $0 + "\n" }.joined(), to: "catalog.log")
+    }
+
+    /// Adds changes to an empty log, after the 25 that the snapshot has.
+    func writeLog(_ changes: [String]) throws {
+        try write(zip(26..., changes).map { logLine($0, $1) + "\n" }.joined(), to: "catalog.log")
     }
 
     /// Everything that a change to the library would change: names, bytes, and the times of the
@@ -116,6 +177,10 @@ extension LightCraftLibrary {
             return photos
         }
     }
+}
+
+func logLine(_ number: UInt64, _ change: String) -> String {
+    "{\"seq\":\(number),\"crc\":\(Data(change.utf8).withUnsafeBytes(crc32)),\"op\":\(change)}"
 }
 
 /// The object at a place in JSON, where the elements of an array count from 0.

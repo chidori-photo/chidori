@@ -16,6 +16,9 @@ public enum LibraryRefusal: Error, Equatable, Sendable {
     case copyExists
     /// The copy would be a change to the library.
     case copyInsideLibrary
+    /// LightCraft was stopped while it moved files, and this many notes about it are in the folder
+    /// `moves`. Nothing refuses it yet.
+    case unfinishedMoves(Int)
 
     // The layout
     /// This isn't the JSON that LightCraft writes, from this byte on.
@@ -43,6 +46,10 @@ public enum LibraryRefusal: Error, Equatable, Sendable {
     /// This many changes are only in the log. File > Optimize Library in LightCraft writes them
     /// into the snapshot.
     case changesAfterSnapshot(Int)
+    /// The next three are for the maintainer's own build. Nothing throws them yet.
+    case unsupportedVersion(file: String, UInt32)
+    case missingChange(beforeLine: Int)
+    case impossibleChange(line: Int)
 
     // What LightCraft would repair without a word
     /// It is stored under another ID than its own.

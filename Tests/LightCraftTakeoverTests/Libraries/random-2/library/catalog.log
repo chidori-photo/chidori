@@ -1,0 +1,100 @@
+{"seq":301,"crc":3048707663,"op":{"op":"setLabel","id":27,"label":null}}
+{"seq":302,"crc":987999699,"op":{"op":"setDeleted","id":6,"deleted":false}}
+{"seq":303,"crc":1911817717,"op":{"op":"addPhoto","photo":{"id":11,"source":{"type":"file","path":"/Volumes/photos/library/2011/IMG_0011.jpg"},"file_name":"IMG_0011.jpg","format":"JPEG","width":4032,"height":3024,"file_size":1000011,"captured":"2019-07-12T15:21:07","imported":"2026-10-10T12:00:00","meta":{"camera":"Made Up 1","keywords":["dog","a|b"]},"develop":{"process":6}}}}
+{"seq":304,"crc":2452552647,"op":{"op":"setLabelName","label":"red","name":"Name 303"}}
+{"seq":305,"crc":1229305353,"op":{"op":"setLabelName","label":"blue","name":"Name 304"}}
+{"seq":306,"crc":694560496,"op":{"op":"setLabel","id":26,"label":"purple"}}
+{"seq":307,"crc":3009062828,"op":{"op":"batch","ops":[{"op":"setLabelName","label":"red","name":null},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":308,"crc":2948013899,"op":{"op":"setMeta","id":28,"meta":{"camera":"Made Up 1","keywords":["a|b","Italy|Rome","italy|rome|Forum"]}}}
+{"seq":309,"crc":3825552342,"op":{"op":"setFlag","id":9,"flag":"pick"}}
+{"seq":310,"crc":1445112119,"op":{"op":"setMeta","id":15,"meta":{"camera":"Made Up 1"}}}
+{"seq":311,"crc":2396102929,"op":{"op":"batch","ops":[{"op":"relink","id":5,"file_name":"x.jpg","source":{"type":"file","path":"/Volumes/photos/4/x.jpg"}},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":312,"crc":3920528172,"op":{"op":"batch","ops":[{"op":"setContent","id":7,"width":55,"height":7,"file_size":961,"content_hash":null},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":313,"crc":602188703,"op":{"op":"batch","ops":[{"op":"setContent","id":11,"width":72,"height":7,"file_size":697,"content_hash":null},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":314,"crc":1418153170,"op":{"op":"setKeyword","path":" A || B ","info":{"synonyms":["x"],"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}}}
+{"seq":315,"crc":305297637,"op":{"op":"setAlbumPhotos","id":5,"photos":[10]}}
+{"seq":316,"crc":2919619864,"op":{"op":"relink","id":6,"file_name":"x.jpg","source":{"type":"file","path":"/Volumes/photos/7/x.jpg"}}}
+{"seq":317,"crc":3614448950,"op":{"op":"relink","id":2,"file_name":"x.jpg","source":{"type":"file","path":"/Volumes/photos/3/x.jpg"}}}
+{"seq":318,"crc":3141467951,"op":{"op":"setMeta","id":25,"meta":{"camera":"Made Up 1","keywords":["οδος","Café"]}}}
+{"seq":319,"crc":2423759864,"op":{"op":"setFlag","id":29,"flag":"none"}}
+{"seq":320,"crc":1948304465,"op":{"op":"setRating","id":17,"rating":1}}
+{"seq":321,"crc":1662028320,"op":{"op":"setLabel","id":16,"label":"red"}}
+{"seq":322,"crc":56866878,"op":{"op":"batch","ops":[{"op":"setKeyword","path":"dog","info":{"synonyms":["x"],"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":323,"crc":1595668147,"op":{"op":"batch","ops":[{"op":"setBrowsed","folder":"/a","at":null},{"op":"setKeyword","path":"dog","info":{"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}}]}}
+{"seq":324,"crc":4267821500,"op":{"op":"setKeyword","path":"dog","info":{"synonyms":["x","x"],"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}}}
+{"seq":325,"crc":509180819,"op":{"op":"setKeyword","path":"Italy","info":null}}
+{"seq":326,"crc":875476169,"op":{"op":"addAlbum","album":{"id":1,"name":"Album 325","parent":null,"folder":false,"photos":[],"cover":null}}}
+{"seq":327,"crc":1518991733,"op":{"op":"setKeyword","path":"a|b","info":{"synonyms":["x","x"],"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}}}
+{"seq":328,"crc":900466255,"op":{"op":"relink","id":2,"file_name":"x.jpg","source":{"type":"file","path":"/Volumes/photos/4/x.jpg"}}}
+{"seq":329,"crc":695659767,"op":{"op":"setMeta","id":23,"meta":{"camera":"Made Up 1","keywords":["italy|rome|Forum","Dog"]}}}
+{"seq":330,"crc":3431848174,"op":{"op":"setContent","id":22,"width":48,"height":7,"file_size":829,"content_hash":null}}
+{"seq":331,"crc":4217952692,"op":{"op":"setKeyword","path":"Italy","info":{"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}}}
+{"seq":332,"crc":2447723491,"op":{"op":"setKeyword","path":"Café","info":null}}
+{"seq":333,"crc":1353312522,"op":{"op":"setKeyword","path":" A || B ","info":null}}
+{"seq":334,"crc":2205936801,"op":{"op":"setKeyword","path":"Café","info":{"synonyms":["x"],"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}}}
+{"seq":335,"crc":4024527988,"op":{"op":"batch","ops":[{"op":"setKeyword","path":"italy|rome|Forum","info":{"synonyms":["x","x"],"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":336,"crc":2007212774,"op":{"op":"setContent","id":6,"width":90,"height":7,"file_size":5,"content_hash":null}}
+{"seq":337,"crc":134193990,"op":{"op":"removeAlbum","id":2}}
+{"seq":338,"crc":2057285261,"op":{"op":"setDeleted","id":10,"deleted":true}}
+{"seq":339,"crc":2570507201,"op":{"op":"setFlag","id":12,"flag":"none"}}
+{"seq":340,"crc":245411174,"op":{"op":"setMeta","id":3,"meta":{"camera":"Made Up 1","keywords":["ITALY","Café","Café"]}}}
+{"seq":341,"crc":3565998699,"op":{"op":"setMeta","id":3,"meta":{"camera":"Made Up 1","keywords":["Café"," A || B ","οδος"]}}}
+{"seq":342,"crc":46229842,"op":{"op":"setAlbumPhotos","id":5,"photos":[23]}}
+{"seq":343,"crc":71308944,"op":{"op":"relink","id":27,"file_name":"x.jpg","source":{"type":"file","path":"/Volumes/photos/2/x.jpg"}}}
+{"seq":344,"crc":447903864,"op":{"op":"setMeta","id":23,"meta":{"camera":"Made Up 1","keywords":["Dog"]}}}
+{"seq":345,"crc":1721039176,"op":{"op":"setLocal","id":20,"local":false}}
+{"seq":346,"crc":1709678230,"op":{"op":"relink","id":22,"file_name":"x.jpg","source":{"type":"file","path":"/Volumes/photos/4/x.jpg"}}}
+{"seq":347,"crc":2706214130,"op":{"op":"addPhoto","photo":{"id":14,"source":{"type":"file","path":"/Volumes/photos/library/2014/IMG_0014.jpg"},"file_name":"IMG_0014.jpg","format":"JPEG","width":4032,"height":3024,"file_size":1000014,"captured":"2019-07-15T15:21:07","imported":"2026-10-10T12:00:00","meta":{"camera":"Made Up 1","keywords":["ITALY"]},"label":"green","develop":{"process":6}}}}
+{"seq":348,"crc":3314039312,"op":{"op":"setMeta","id":7,"meta":{"camera":"Made Up 1","keywords":["οδος","Dog"]}}}
+{"seq":349,"crc":775849941,"op":{"op":"batch","ops":[{"op":"setMeta","id":7,"meta":{"camera":"Made Up 1"}},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":350,"crc":2100680382,"op":{"op":"relink","id":23,"file_name":"x.jpg","source":{"type":"file","path":"/Volumes/photos/6/x.jpg"}}}
+{"seq":351,"crc":3232726001,"op":{"op":"relink","id":23,"file_name":"IMG_0023.jpg","source":{"type":"file","path":"/Volumes/photos/library/2003/IMG_0023.jpg"}}}
+{"seq":352,"crc":1667040875,"op":{"op":"batch","ops":[{"op":"moveAlbum","id":1,"parent":null},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":353,"crc":157497255,"op":{"op":"batch","ops":[{"op":"batch","ops":[{"op":"setBrowsed","folder":"/a","at":null},{"op":"moveAlbum","id":1,"parent":null}]},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":354,"crc":2725976762,"op":{"op":"setLabel","id":9,"label":"red"}}
+{"seq":355,"crc":2569853305,"op":{"op":"batch","ops":[{"op":"setContent","id":8,"width":93,"height":7,"file_size":213,"content_hash":null},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":356,"crc":540365601,"op":{"op":"setRating","id":2,"rating":1}}
+{"seq":357,"crc":3951197614,"op":{"op":"relink","id":27,"file_name":"x.jpg","source":{"type":"file","path":"/Volumes/photos/3/x.jpg"}}}
+{"seq":358,"crc":2191216151,"op":{"op":"setRating","id":16,"rating":2}}
+{"seq":359,"crc":1386297746,"op":{"op":"setLabelName","label":"blue","name":null}}
+{"seq":360,"crc":2882599979,"op":{"op":"moveAlbum","id":4,"parent":null}}
+{"seq":361,"crc":3153065878,"op":{"op":"setLocal","id":29,"local":false}}
+{"seq":362,"crc":68970364,"op":{"op":"setRating","id":28,"rating":2}}
+{"seq":363,"crc":4152793786,"op":{"op":"setContent","id":29,"width":77,"height":7,"file_size":777,"content_hash":null}}
+{"seq":364,"crc":50839889,"op":{"op":"batch","ops":[{"op":"setContent","id":29,"width":4,"height":7,"file_size":294,"content_hash":null},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":365,"crc":3413338919,"op":{"op":"setLabelName","label":"green","name":"Name 364"}}
+{"seq":366,"crc":518296071,"op":{"op":"removeAlbum","id":3}}
+{"seq":367,"crc":1566764781,"op":{"op":"setLabelName","label":"purple","name":null}}
+{"seq":368,"crc":586249420,"op":{"op":"batch","ops":[{"op":"setFlag","id":22,"flag":"reject"},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":369,"crc":1956050507,"op":{"op":"relink","id":4,"file_name":"x.jpg","source":{"type":"file","path":"/Volumes/photos/0/x.jpg"}}}
+{"seq":370,"crc":747732352,"op":{"op":"setLabel","id":6,"label":"red"}}
+{"seq":371,"crc":947896731,"op":{"op":"batch","ops":[{"op":"setLabel","id":2,"label":null},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":372,"crc":3973168961,"op":{"op":"setRating","id":9,"rating":2}}
+{"seq":373,"crc":2997782447,"op":{"op":"setLocal","id":12,"local":false}}
+{"seq":374,"crc":2997782447,"op":{"op":"setLocal","id":12,"local":false}}
+{"seq":375,"crc":2070294186,"op":{"op":"relink","id":5,"file_name":"x.jpg","source":{"type":"file","path":"/Volumes/photos/8/x.jpg"}}}
+{"seq":376,"crc":1510963095,"op":{"op":"setMeta","id":15,"meta":{"camera":"Made Up 1","keywords":["Italy|Rome","Dog"]}}}
+{"seq":377,"crc":1978877463,"op":{"op":"batch","ops":[{"op":"setKeyword","path":"Italy|Rome","info":null},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":378,"crc":1574051841,"op":{"op":"setLabel","id":24,"label":"purple"}}
+{"seq":379,"crc":2737055298,"op":{"op":"batch","ops":[{"op":"setMeta","id":24,"meta":{"camera":"Made Up 1","keywords":["ITALY","Italy|Rome","ΟΔΟΣ"]}},{"op":"setBrowsed","folder":"/a","at":null}]}}
+{"seq":380,"crc":1020988998,"op":{"op":"setFlag","id":4,"flag":"reject"}}
+{"seq":381,"crc":2048909621,"op":{"op":"addAlbum","album":{"id":6,"name":"Album 380","parent":null,"folder":true,"photos":[],"cover":null}}}
+{"seq":382,"crc":3329695106,"op":{"op":"setLabelName","label":"yellow","name":null}}
+{"seq":383,"crc":369313758,"op":{"op":"setLabel","id":13,"label":null}}
+{"seq":384,"crc":1670604354,"op":{"op":"removeAlbum","id":6}}
+{"seq":385,"crc":3586821480,"op":{"op":"setMeta","id":24,"meta":{"camera":"Made Up 1","keywords":["italy|rome|Forum","italy|rome|Forum"]}}}
+{"seq":386,"crc":1730003266,"op":{"op":"setRating","id":8,"rating":4}}
+{"seq":387,"crc":2239518648,"op":{"op":"setMeta","id":2,"meta":{"camera":"Made Up 1","keywords":["Café","Café","Dog"]}}}
+{"seq":388,"crc":3222154002,"op":{"op":"setLabel","id":22,"label":"purple"}}
+{"seq":389,"crc":2818092189,"op":{"op":"setMeta","id":14,"meta":{"camera":"Made Up 1"}}}
+{"seq":390,"crc":1226052726,"op":{"op":"setLocal","id":11,"local":true}}
+{"seq":391,"crc":1847053231,"op":{"op":"setAlbumPhotos","id":5,"photos":[8]}}
+{"seq":392,"crc":2385592833,"op":{"op":"setDeleted","id":15,"deleted":true}}
+{"seq":393,"crc":3959559436,"op":{"op":"setContent","id":9,"width":96,"height":7,"file_size":857,"content_hash":null}}
+{"seq":394,"crc":1724864764,"op":{"op":"setAlbumPhotos","id":5,"photos":[5]}}
+{"seq":395,"crc":619328217,"op":{"op":"setMeta","id":4,"meta":{"camera":"Made Up 1","keywords":["italy|rome|Forum","οδος"]}}}
+{"seq":396,"crc":1208399229,"op":{"op":"setLabel","id":3,"label":null}}
+{"seq":397,"crc":1109533825,"op":{"op":"setRating","id":12,"rating":2}}
+{"seq":398,"crc":1202485599,"op":{"op":"setKeyword","path":"italy|rome|Forum","info":{"synonyms":["x","x"],"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}}}
+{"seq":399,"crc":1202485599,"op":{"op":"setKeyword","path":"italy|rome|Forum","info":{"synonyms":["x","x"],"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}}}
+{"seq":400,"crc":3047164599,"op":{"op":"setMeta","id":22,"meta":{"camera":"Made Up 1"}}}

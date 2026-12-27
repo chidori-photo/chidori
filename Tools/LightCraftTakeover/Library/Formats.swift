@@ -117,4 +117,6 @@ extension MemberNames {
 
     static let segment = MemberNames(always: ["name", "first", "photos", "bytes", "crc"])
     static let logLine = MemberNames(always: ["seq", "crc", "op"])
+    /// What each kind of change in the log has. None is known yet.
+    static let changes: [String: MemberNames] = [:]
 }
