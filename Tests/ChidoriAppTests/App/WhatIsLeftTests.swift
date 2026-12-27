@@ -94,19 +94,21 @@ func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre(hasOwnPhoto: Bool) 
     if hasOwnPhoto {
         library.fileSystem.setListing([folder("Travel"), folder("Work"), file("own.jpg")], at: root)
     }
+    // The top folder is open and has a message of its own until it is indexed.
+    let aboutTopFolder = "Dismiss Message about This Folder"
     try await library.expandTopFolder()
     try await library.index("Travel")
     #expect(library.message
         == "“Travel” and its subfolders are indexed: 2 folders with 2 photos and videos." + othersAreLeft)
     #expect(library.suggested == .start(.chooseFolders))
-    #expect(try library.messageButtons() == ["Choose Folders…", "Dismiss Indexing Message"])
+    #expect(try library.messageButtons() == [aboutTopFolder, "Choose Folders…", "Dismiss Indexing Message"])
 
     try await library.index("Work")
     #expect(library.message == "“Work” is indexed: 1 photo or video."
         + " Photos directly in “Library”, if there are any, aren't indexed yet.")
     #expect(library.suggested == .start(.checkForChanges))
     #expect(library.model.libraryStatus?.highlightedControl == nil)
-    #expect(try library.messageButtons() == ["Index Remaining…", "Dismiss Indexing Message"])
+    #expect(try library.messageButtons() == [aboutTopFolder, "Index Remaining…", "Dismiss Indexing Message"])
     #expect(library.model.canPerform(.start(.indexRemaining)))
     // The details don't say more than that.
     #expect(library.model.libraryStatus?.text == "Everything you chose is indexed (3 folders)")
