@@ -45,6 +45,8 @@ struct PendingOrder {
     /// Whether this opens a folder or smart collection. Until then, the window shows another
     /// one or none.
     let isOpening: Bool
+    /// What the photos take into account (`CollectionComparison`), because they are read later.
+    let changeCount: Int
     /// Whether photos may have changed in the catalog since the request began, or since it
     /// last read the folder, so that what it reads is too old (`loadLibrary`).
     var isOutdated = false
@@ -144,7 +146,8 @@ extension AppModel {
             // As in `OrderingSessions`: a sorted order gives a reshuffle up.
             hasNewSeed: seed != .kept || choice.sortOrder == .random && pendingOrder?.hasNewSeed == true,
             turnsOnSubfolders: turnsOnSubfolders,
-            isOpening: folderContents?.source != source)
+            isOpening: folderContents?.source != source,
+            changeCount: collections.comparison.changeCount)
         pendingOrder = pending
         collections.comparison.stop()
         isUpdatingSort = pending.plainOrder != nil && choice != orderChoice
@@ -357,6 +360,8 @@ extension AppModel {
         let hasNewSeed = pendingOrder?.hasNewSeed == true
         var choice = choice(of: order.session)
         if let pendingOrder {
+            // Before the request ends, or the photos would be compared for older changes too.
+            collections.comparison.photosWereRead(after: pendingOrder.changeCount)
             if case .collection = page.opened {
                 // The user can have changed it in a folder right before.
                 choice.showsSubfolders = pendingOrder.choice.showsSubfolders
@@ -374,7 +379,6 @@ extension AppModel {
         showFolderContents(withLabelsSetDuringLoad(ReadPhotos(
             opened: page.opened, snapshot: order.session.snapshot, items: page.items,
             hasPhotosInSubfolders: page.hasPhotosInSubfolders)))
-        collections.comparison.forgetChanges()
         if isOutdated {
             folderContents?.loadedItems.markAllOutdated()
         }

@@ -54,7 +54,9 @@ extension PreviewFixtures {
                 opened: .collection(italy), snapshot: snapshot, allItems: snapshot, filter: MediaFilter(),
                 loadedItems: contents.loadedItems, hasPhotosInSubfolders: nil)
         }
-        model.collections.comparison.changes = changes
+        if let changes {
+            model.collections.comparison.photosWereCompared(after: 0, changes)
+        }
         return model
     }
 

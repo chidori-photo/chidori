@@ -45,19 +45,33 @@ enum CollectionFit: Equatable {
 @MainActor
 @Observable
 final class CollectionComparison {
-    /// What Update would change, or nil if that is nothing or nobody knows yet.
-    var changes: CollectionChanges?
-    var fit: CollectionFit { changes.map(CollectionFit.differs) ?? .allFit }
+    var fit: CollectionFit {
+        if let changes {
+            return .differs(changes)
+        }
+        if isNeeded {
+            return .notCompared
+        }
+        return hasFailed ? .unknown : .allFit
+    }
+    /// What Update would change, by the last comparison that succeeded, or nil if there is
+    /// nothing or nobody knows.
+    private(set) var changes: CollectionChanges?
+    private var hasFailed = false
     /// Whether Update is working.
-    var isUpdating = false
+    fileprivate(set) var isUpdating = false
 
     /// Whether nothing may have changed since the photos in view were compared or read. Tests wait
     /// for it.
     var isUpToDate: Bool { !isNeeded && task == nil }
 
-    /// Whether something may have changed since the last comparison began, or since the photos
-    /// in view were read.
-    @ObservationIgnored fileprivate var isNeeded = false
+    /// Counts everything after which a smart collection may find other photos. Whoever reads
+    /// photos or compares them remembers the number from before that. So a change meanwhile is
+    /// never lost, and nothing has to be put back if the reading fails or is canceled.
+    private(set) var changeCount = 0
+    /// How many of them the photos in view or their comparison take into account.
+    private var consideredChangeCount = 0
+    fileprivate var isNeeded: Bool { changeCount > consideredChangeCount }
     /// Waits, or compares. Nil while there is nothing to do.
     @ObservationIgnored fileprivate var task: Task<Void, Never>?
     @ObservationIgnored fileprivate var isComparing = false
@@ -67,21 +81,40 @@ final class CollectionComparison {
     /// Waits before a comparison. A variable, so that a test doesn't have to.
     @ObservationIgnored var wait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
+    fileprivate func noteChange() { changeCount += 1 }
+
     /// Stops what is going on, because other photos are about to be read. If something may have
     /// changed, that is still known.
     func stop() {
         task?.cancel()
         task = nil
-        if isComparing {
-            isComparing = false
-            isNeeded = true
-        }
+        isComparing = false
     }
 
     /// Other photos are shown now, or the same ones after an update.
+    ///
+    /// - Parameter count: `changeCount` from before they were read.
+    func photosWereRead(after count: Int) {
+        consideredChangeCount = count
+        forgetChanges()
+    }
+
+    /// Photos are shown that were read some time ago. So it isn't known which changes they take
+    /// into account, and they are compared after any.
     func forgetChanges() {
         changes = nil
+        hasFailed = false
         toldError = nil
+    }
+
+    /// - Parameter found: Nil if that failed. Numbers from before stay then.
+    func photosWereCompared(after count: Int, _ found: CollectionChanges?) {
+        consideredChangeCount = count
+        hasFailed = found == nil
+        if let found {
+            changes = found.isEmpty ? nil : found
+            toldError = nil
+        }
     }
 }
 
@@ -104,8 +137,7 @@ extension AppModel {
         collections.error = nil
         comparison.toldError = nil
         comparison.stop()
-        // What is read from here on is newer.
-        comparison.isNeeded = false
+        let changeCount = comparison.changeCount
         comparison.isUpdating = true
         defer {
             comparison.isUpdating = false
@@ -121,7 +153,8 @@ extension AppModel {
                 noteOrder(update)
                 showNewestOrder()
                 collections.unopenable.remove(id)
-                comparison.forgetChanges()
+                // Also if the order is still the same, and so wasn't shown anew.
+                comparison.photosWereRead(after: changeCount)
             } else {
                 // Its session was closed for an order that couldn't be shown after all.
                 guard await showOrder(of: contents.source, orderChoice) else {
@@ -130,7 +163,6 @@ extension AppModel {
             }
             say(CollectionText.updated(count: folderContents?.allItems.count ?? 0))
         } catch {
-            comparison.isNeeded = true
             if openContents?.source == contents.source {
                 showUpdateError(error, ofCollection: id, otherwise: CollectionActionError.couldNotUpdate)
             }
@@ -146,7 +178,7 @@ extension AppModel {
         guard openSource?.collectionID != nil else {
             return
         }
-        comparison.isNeeded = true
+        comparison.noteChange()
         if comparison.task == nil || byUser && !comparison.isComparing {
             compareCollectionIfNeeded()
         }
@@ -177,11 +209,12 @@ extension AppModel {
     private func compareCollection() async {
         guard let service = environment?.smartCollections, let contents = folderContents,
               case .collection(let id) = contents.source else {
+            // A folder is shown, which needs no comparison.
             comparison.task = nil
-            comparison.isNeeded = false
+            comparison.photosWereRead(after: comparison.changeCount)
             return
         }
-        comparison.isNeeded = false
+        let changeCount = comparison.changeCount
         comparison.isComparing = true
         let start = ContinuousClock.now
         let shown = contents.allItems.itemIDs
@@ -201,13 +234,13 @@ extension AppModel {
         switch result {
         case .success(let changes):
             let isNews = comparison.changes == nil && !changes.isEmpty
-            comparison.changes = changes.isEmpty ? nil : changes
-            comparison.toldError = nil
+            comparison.photosWereCompared(after: changeCount, changes)
             collections.unopenable.remove(id)
             if isNews {
                 say(CollectionText.changes(changes))
             }
         case .failure(let error):
+            comparison.photosWereCompared(after: changeCount, nil)
             showUpdateError(error, ofCollection: id, otherwise: CollectionActionError.couldNotCompare)
         }
         compareCollectionIfNeeded()

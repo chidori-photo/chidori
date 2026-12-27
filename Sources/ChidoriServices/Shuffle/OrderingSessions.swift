@@ -414,7 +414,7 @@ public actor OrderingSessions {
                 if newer.itemIDs.isEmpty || isTooEarly { return result }
             }
             let (all, sorting) = try await sortedItemIDs(of: session.population, by: order, catalog, now)
-            result.isChanged = try result.session.match(all, afterIndexing: reason != .afterChanges && reason != .update)
+            result.isChanged = try result.session.match(all, afterIndexing: reason != .afterChanges)
             result.lastSorting = sorting
         case .shuffled where reason == .whileIndexing:
             result.isChanged = try result.session.append(
