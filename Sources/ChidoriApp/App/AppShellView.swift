@@ -105,6 +105,9 @@ public struct AppShellView: View {
         .onNews(of: model.labelErrorSequence, in: model) { _, _ in
             announceProblem(model.labelError?.userMessage)
         }
+        .onNews(of: model.folderLabelErrorSequence, in: model) { _, _ in
+            announceProblem(model.folderLabelError?.userMessage)
+        }
         .onNews(of: model.undoReportSequence, in: model) { _, _ in
             announce(model.undoReport?.spokenText)
         }

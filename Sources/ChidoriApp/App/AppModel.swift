@@ -247,9 +247,13 @@ public final class AppModel {
     /// Why the folder that was just chosen can't be the backup folder.
     var backupFolderError: BackupFolderActionError?
     var labelError: LabelActionError? {
-        didSet { if let labelError { quitting?.labelError = labelError } }
+        didSet { if let labelError, labelError != .stillChanging { quitting?.labelError = labelError } }
     }
     var labelErrorSequence = 0
+    /// Apart from `labelError`, so that neither takes the other away.
+    var folderLabelError: FolderLabelError?
+    var folderLabelErrorSequence = 0
+    /// Whether a label for folders is being saved.
     var isUpdatingLabel = false
     /// How many refused changes the window is reading the photos again for (`readRefusedItems`).
     var refusedReadCount = 0
@@ -278,8 +282,13 @@ public final class AppModel {
     @ObservationIgnored var quitting: Quitting?
     /// Set while the next change waits for the window (`unlessQuitting`).
     @ObservationIgnored var windowUpdate: CheckedContinuation<Void, Never>?
-    /// Whether a folder got its label after the change that Undo would take back.
-    var labeledFolderLast = false
+    /// How many labels the user has chosen for folders. Each change to photos remembers how many
+    /// there were (`UndoHistory`), so that the menu knows what came later.
+    @ObservationIgnored var folderLabelCount = 0
+    /// The same when the user asked for the change to photos that runs now.
+    @ObservationIgnored var folderLabelsBeforeChange = 0
+    /// Which of them a folder got last.
+    var newestFolderLabel = 0
     /// What the last undo or redo did, or that a change did nothing and so can't be undone.
     /// Until the user dismisses it or goes on.
     var undoReport: UndoReport? {

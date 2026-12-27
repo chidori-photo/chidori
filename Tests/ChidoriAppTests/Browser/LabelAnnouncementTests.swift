@@ -99,10 +99,10 @@ extension WindowTests {
 
         await model.setFolderLabel(.red, for: FolderLabelMenu(folders: [folder, gone]))
         #expect(await announcements.said(in: app) == [
-            "Red label set for 1 of 2 folders. Problem: \(AppModel.LabelActionError.folderNotFound.userMessage)",
+            "Red label set for 1 of 2 folders. Problem: \(AppModel.FolderLabelError.notFound.userMessage)",
         ])
         await model.setFolderLabel(.red, for: FolderLabelMenu(folders: [gone, folder]))
-        #expect(await announcements.said(in: app) == ["Problem: \(AppModel.LabelActionError.folderNotFound.userMessage)"])
+        #expect(await announcements.said(in: app) == ["Problem: \(AppModel.FolderLabelError.notFound.userMessage)"])
 
         let tooMany = AppModel.labelLimit + 1
         model.selection = MediaSelection(Set(1...Int64(tooMany)), activeID: 1)

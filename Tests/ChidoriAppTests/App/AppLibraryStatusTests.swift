@@ -509,6 +509,11 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
     #expect(window.pressButton("Dismiss Label Message"))
     #expect(model.labelError == nil)
 
+    model.folderLabelError = .failed
+    #expect(isShown("Problem: \(AppModel.FolderLabelError.failed.userMessage)"))
+    #expect(window.pressButton("Dismiss Folder Label Message"))
+    #expect(model.folderLabelError == nil)
+
     model.sortError = .notChanged(.sorting)
     #expect(isShown("Problem: \(AppModel.SortActionError.notChanged(.sorting).userMessage)"))
     #expect(window.pressButton("Dismiss Sort Message"))

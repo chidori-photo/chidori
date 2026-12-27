@@ -6,9 +6,11 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-/// The keys of a keyboard in the United States that rate photos, and a few others.
+/// The keys of a keyboard in the United States that rate or label photos, and another one.
 enum TypedKey: String, CaseIterable {
-    case zero = "0", one = "1", two = "2", three = "3", four = "4", five = "5", x = "x", six = "6", c = "c"
+    case zero = "0", one = "1", two = "2", three = "3", four = "4", five = "5", x = "x"
+    case six = "6", seven = "7", eight = "8", nine = "9", p = "p", u = "u"
+    case c = "c"
 
     private var code: UInt16 {
         switch self {
@@ -20,6 +22,11 @@ enum TypedKey: String, CaseIterable {
         case .five: 23
         case .x: 7
         case .six: 22
+        case .seven: 26
+        case .eight: 28
+        case .nine: 25
+        case .p: 35
+        case .u: 32
         case .c: 8
         }
     }
@@ -34,6 +41,11 @@ enum TypedKey: String, CaseIterable {
         case .five: "%"
         case .x: "X"
         case .six: "^"
+        case .seven: "&"
+        case .eight: "*"
+        case .nine: "("
+        case .p: "P"
+        case .u: "U"
         case .c: "C"
         }
     }
@@ -91,6 +103,19 @@ extension AppModel {
         let ids = try #require(folderContents).snapshot.itemIDs
         let items = try #require(environment).catalogStore.mediaItems(ids: ids)
         return Dictionary(uniqueKeysWithValues: items.filter { $0.rating != .unrated }.map { ($0.displayName, $0.rating) })
+    }
+
+    /// The color labels of these photos in the catalog.
+    func savedLabels(_ ids: [Int64]) throws -> [ChidoriDomain.Label?] {
+        let items = try #require(environment).catalogStore.mediaItems(ids: ids)
+        return try ids.map { id in try #require(items.first { $0.id == id }).colorLabel }
+    }
+
+    /// The same by name, only for those that have one.
+    func savedLabels() throws -> [String: ChidoriDomain.Label] {
+        let ids = try #require(folderContents).items.map(\.id)
+        let items = try #require(environment).catalogStore.mediaItems(ids: ids)
+        return Dictionary(uniqueKeysWithValues: items.compactMap { item in item.colorLabel.map { (item.displayName, $0) } })
     }
 
     func itemID(_ name: String) throws -> Int64 {

@@ -535,7 +535,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     let gone = try Folder(id: 999, volumeID: 1, parentID: 1, path: try RelativePath("Gone"), indexState: .notIndexed)
     let known = model.folderList.known([try library.id("Library/B")])
     await model.setFolderLabel(.green, for: FolderLabelMenu(folders: [gone] + known))
-    #expect(model.labelError == .folderNotFound)
+    #expect(model.folderLabelError == .notFound)
     #expect(model.folderList.known([try library.id("Library/B")]).map(\.colorLabel) == [.red])
 }
 
@@ -554,7 +554,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(folders().map(\.colorLabel) == [.red, .red, .red])
     #expect(model.folderContents?.folder?.colorLabel == .red)
     #expect(model.folderList.buildCount == before + 1)
-    #expect(model.labelError == nil)
+    #expect(model.folderLabelError == nil)
     #expect(model.folderList.settingColorLabel(.blue, of: [999]) === model.folderList, "not in the list")
 }
 
@@ -575,14 +575,14 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(labels() == [.red, .red, nil])
     #expect(try ids.map { try library.environment.catalogStore.folder(id: $0)?.colorLabel } == [.red, .red, nil])
     #expect(model.folderContents?.folder?.colorLabel == .red)
-    #expect(model.labelError == .folderNotFound)
+    #expect(model.folderLabelError == .notFound)
     #expect(model.spokenText?.text.contains("2 of 4 folders") == true)
     #expect(model.folderList.buildCount == before + 1)
 
     // Nothing was saved, so there is nothing new to show.
     await model.setFolderLabel(.blue, for: FolderLabelMenu(folders: folders.reversed().suffix(3)))
     #expect(labels() == [.red, .red, nil])
-    #expect(model.labelError == .folderNotFound)
+    #expect(model.folderLabelError == .notFound)
     #expect(model.folderList.buildCount == before + 1)
 }
 
@@ -603,10 +603,10 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(selection.count == 3)
     shortcuts += selection
     let photo = shortcutsInMenu(PhotoMenuItems(model: model))
-    let ratings = shortcutsInMenu(PhotoRatingMenu(model: model, count: nil, photos: nil, isInMenuBar: true))
-    #expect(ratings.count == 14, "0 to 5 and X, each also with Shift")
-    #expect(Set(photo) == Set(MediaItemCommands.shortcuts.values).union(ratings))
-    shortcuts += ratings
+    let withoutCommand = photo.filter { !$0.modifiers.contains(.command) }
+    #expect(withoutCommand.count == 26, "0 to 9, X, P and U, each also with Shift")
+    #expect(Set(photo) == Set(MediaItemCommands.shortcuts.values).union(withoutCommand))
+    shortcuts += withoutCommand
     // Delete has a key only then.
     await model.readKeywordTree()
     _ = model.moveInKeywordList(forward: true)
@@ -672,8 +672,8 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     menus.forEach { $0.update() }
     let withSubmenu = menus.flatMap(\.items).filter { $0.submenu != nil }
     #expect(withSubmenu.map(\.title) == ["Color Label", "Rating", "Sort By", "Filter by Color Label", "Filter by Rating", "Folder Color Label"])
-    // The items for ratings have keys without ⌘, which a menu takes even while they are gray.
-    for item in withSubmenu where item.title != "Rating" {
+    // These two have keys without ⌘, which a menu takes even while its items are gray.
+    for item in withSubmenu where !["Color Label", "Rating"].contains(item.title) {
         #expect(item.isEnabled, "\(item.title) opens")
         let submenu = try #require(item.submenu)
         submenu.update()

@@ -138,7 +138,7 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 | `⌘Z`, `⇧⌘Z` | Undo, redo | [#249](https://github.com/chidori-photo/chidori/issues/249) |
 | `\` | Show or hide the filter bar. The filter stays on | [#250](https://github.com/chidori-photo/chidori/issues/250) |
 | `⌘F` | Filter by a keyword | [#250](https://github.com/chidori-photo/chidori/issues/250) |
-| `6` to `9` | Red, yellow, green, blue label; with `⇧` also go to the next photo | [#252](https://github.com/chidori-photo/chidori/issues/252) |
+| `6` to `9`, `P`, `U` | Red, yellow, green, blue or purple label, or remove it; with `⇧` also go to the next photo | [#252](https://github.com/chidori-photo/chidori/issues/252) |
 | `1` to `5`, `X`, `0` | Give stars, reject, or take either away; with `⇧` also go to the next photo | [#541](https://github.com/chidori-photo/chidori/issues/541) |
 | `F6`, `F7` | Show or hide the filmstrip, the sidebar | [#276](https://github.com/chidori-photo/chidori/issues/276) |
 | `⌘R` | Reveal the active photo in Finder | [#207](https://github.com/chidori-photo/chidori/issues/207) |
@@ -155,9 +155,9 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 - **`F7` replaces macOS's `⌃⌘S`** for the sidebar, because an item has only one key. When a hidden panel had the keyboard, the photos take it.
 - **`Tab` doesn't hide the panels,** unlike in Lightroom. On the Mac it moves between controls.
 - **`⌘Z` belongs to the text while one is edited,** also when there is nothing in it to undo. In sheets and the settings it never changes photos. Holding it down undoes one change.
-- **The keys for ratings belong to the photos:** while the folder tree has the keyboard, a 2 looks for a folder such as 2024. Holding one down rates only once, because with `⇧` it would go through the folder.
-- **`⇧` goes to the photo that `→` goes to,** at once and without waiting for the catalog. After several selected photos in the grid, that is the one after the active photo. If chidori asks before rating many photos, it goes on once the user has confirmed.
-- **Purple has no key,** as in Lightroom. It is in the menu.
+- **The keys for ratings and color labels belong to the photos:** while the folder tree has the keyboard, a 2 looks for a folder such as 2024, and no key labels a folder. Holding one down works only once, because with `⇧` it would go through the folder. Pressing one again changes nothing. `U` leaves the rating alone, and `0` the label.
+- **`⇧` goes to the photo that `→` goes to,** at once and without waiting for the catalog. After several selected photos in the grid, that is the one after the active photo. If chidori asks before rating or labeling many photos, it goes on once the user has confirmed.
+- **`P` and `U` aren't those of Lightroom Classic,** which has no key for purple. There, both are about flags, which chidori doesn't have, and pressing the key of a label again removes it. The maintainer chose this on 2026-12-26, for now.
 - **The arrow keys stay within several selected photos in Loupe view,** as in Lightroom, and stop at the first and the last. In the grid they select the next photo alone.
 - **A frame around the large photo, the grid or the filmstrip** shows which of them has the keyboard, in the blue of the selection. It lies between the bars, where nothing covers it, and moves no photo. While another window is in front, there is none.
 - **The zoom stays** when going to another photo, as in Lightroom.

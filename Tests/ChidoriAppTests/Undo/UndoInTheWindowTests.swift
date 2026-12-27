@@ -145,6 +145,39 @@ func undoCallsUnsupportedFilesFiles(count: Int64, others: Int, leftOut: Int, lef
     #expect(model.undoMenu.undo == "Set Blue Label")
 }
 
+/// What counts is when I chose a label, not when it was saved, and not what I have undone since.
+@MainActor
+@Test func theMenuNamesThePhotosOnlyIfTheFolderCameAfterWhatUndoTakesBack() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    model.selectItem(browser.shown[0])
+    // The photo's label waits, and the folder's doesn't.
+    let gate = AppTestGate()
+    defer { gate.open() }
+    model.afterEarlierChanges { _ in await gate.wait() }
+    let first = Task.immediate { await model.setSelectedItemLabel(.red) }
+    await model.setFolderLabel(.yellow, for: [browser.other.id])
+    gate.open()
+    await first.value
+    #expect(model.undoMenu == UndoMenu(undo: "Set Red Label on Photos", redo: nil))
+
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.undoMenu == UndoMenu(undo: "Set Blue Label", redo: nil))
+    await model.takeBack(.undo).value
+    #expect(model.undoMenu == UndoMenu(undo: "Set Red Label on Photos", redo: "Set Blue Label"))
+    await model.takeBack(.redo).value
+    #expect(model.undoMenu == UndoMenu(undo: "Set Blue Label", redo: nil))
+
+    let folder = Task.immediate { await model.setFolderLabel(.green, for: [browser.other.id]) }
+    await model.setSelectedItemLabel(.purple)
+    #expect(await folder.value == 1)
+    #expect(model.undoMenu.undo == "Set Purple Label")
+    // It got none, so there is nothing that the menu could seem to mean.
+    await model.setFolderLabel(.red, for: [999_999])
+    #expect(model.undoMenu.undo == "Set Purple Label")
+}
+
 /// I press ⌘Z for the blue label, which is still being written and then fails.
 @MainActor
 @Test func undoingAChangeThatFailsLeavesTheOneBefore() async throws {
@@ -268,10 +301,9 @@ func aLabelThatChangedNothingSaysSoAndLeavesNothingToUndo(count: Int) async thro
     #expect(model.undoMenu == UndoMenu(undo: "Set Red Label", redo: "Set Blue Label"))
 }
 
-/// Neither goes through the changes that can be undone, which take the message away themselves.
+/// It doesn't go through the changes that can be undone, which take the message away themselves.
 @MainActor
-@Test(arguments: ["a folder's label", "a folder that is gone", "photos that moved"])
-func aLaterLabelOrItsErrorEndsTheMessagesBeforeIt(later: String) async throws {
+@Test func aLabelThatIsRefusedAtOnceEndsTheMessagesBeforeIt() async throws {
     let browser = try await ShuffledBrowser.opened()
     defer { browser.remove() }
     let model = browser.model
@@ -280,18 +312,9 @@ func aLaterLabelOrItsErrorEndsTheMessagesBeforeIt(later: String) async throws {
     await model.setSelectedItemLabel(.red)
     try #require(model.undoReport != nil)
     model.keywordNotice = KeywordNotice(kind: .done, text: "Added “Rome” to 1 photo or video.")
-    switch later {
-    case "a folder's label": await model.setFolderLabel(.red, for: [browser.other.id])
-    case "a folder that is gone": await model.setFolderLabel(.red, for: [999_999])
     // I was asked about another photo than the one that is selected by now.
-    default: await model.confirmLabel(.init(label: .blue, selection: MediaSelection(browser.shown[1])))
-    }
-    let error: AppModel.LabelActionError? = switch later {
-    case "a folder's label": nil
-    case "a folder that is gone": .folderNotFound
-    default: .itemsMoved
-    }
-    #expect(model.labelError == error)
+    await model.confirmLabel(.init(label: .blue, selection: MediaSelection(browser.shown[1])))
+    #expect(model.labelError == .itemsMoved)
     #expect(model.undoReport == nil)
     #expect(model.keywordNotice == nil)
 }

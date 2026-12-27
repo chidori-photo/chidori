@@ -1,39 +1,5 @@
-import AppKit
 import SwiftUI
 import ChidoriDomain
-
-/// A key that rates photos, as in Lightroom Classic: 1 to 5 for stars, X rejects, and 0 takes
-/// either away. With Shift, the next photo follows.
-struct RatingKey: Equatable {
-    let rating: Rating
-    let goesOn: Bool
-
-    /// Nil if the event is another key.
-    @MainActor
-    init?(_ event: NSEvent) {
-        guard event.type == .keyDown, event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else {
-            return nil
-        }
-        // With Shift, the key for 1 types an exclamation mark, so the key itself counts too.
-        let characters = [event.charactersIgnoringModifiers, event.characters(byApplyingModifiers: [])]
-        let found = RatingText.choices.first { characters.contains(Self.character(for: $0)) }
-            // Caps Lock types an X.
-            ?? (characters.contains("X") ? .rejected : nil)
-        guard let found else {
-            return nil
-        }
-        rating = found
-        goesOn = event.modifierFlags.contains(.shift)
-    }
-
-    static func character(for rating: Rating) -> String {
-        switch rating {
-        case .unrated: "0"
-        case .rejected: "x"
-        case .stars(let stars): "\(stars.rawValue)"
-        }
-    }
-}
 
 /// Rating for photos, in the context menu and in the menu bar. The only place that decides what
 /// both offer.
@@ -60,26 +26,19 @@ struct PhotoRatingMenu: View {
             if isInMenuBar {
                 Divider()
                 ForEach(RatingText.choices, id: \.self) { rating in
-                    Button(RatingText.nameWithNextPhoto(rating)) { choose(rating, goesOn: true) }
-                        .keyboardShortcut(key(for: rating, .shift))
+                    Button(AnnotationKey.nameWithNextPhoto(RatingText.name(for: rating))) { choose(rating, goesOn: true) }
+                        .keyboardShortcut(key(for: rating, goesOn: true))
                 }
             }
         }
     }
 
-    private func key(for rating: Rating, _ modifiers: EventModifiers = []) -> KeyboardShortcut? {
-        model.keyInWindow(KeyEquivalent(Character(RatingKey.character(for: rating))), modifiers)
+    private func key(for rating: Rating, goesOn: Bool = false) -> KeyboardShortcut? {
+        AnnotationKey.shortcut(for: .rating(rating), goesOn: goesOn, in: model)
     }
 
     private func choose(_ rating: Rating, goesOn: Bool) {
-        guard let event = NSApp.currentEvent, let key = RatingKey(event) else {
-            // Chosen in the open menu, whose title named the photos.
-            model.chooseRating(rating, for: photos, goesOn: goesOn)
-            return
-        }
-        // The key counts and not the item, because macOS can take 1 for the item with Shift. And
-        // nobody has read a title, so it is about what is selected now.
-        SelectionMenuItems.ifForPhotos(event: event) { model.rate(with: key) }
+        AnnotationKey.perform(in: model) { model.chooseRating(rating, for: photos, goesOn: goesOn) }
     }
 }
 

@@ -36,9 +36,6 @@ enum RatingText {
         return "Rating for \(photoCount.formatted()) Photos"
     }
 
-    /// The same as a rating's key with Shift.
-    static func nameWithNextPhoto(_ rating: Rating) -> String { "\(name(for: rating)), then next photo" }
-
     /// What was done, without the period at the end.
     ///
     /// - Parameters:

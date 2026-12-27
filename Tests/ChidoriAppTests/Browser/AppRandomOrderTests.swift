@@ -1063,7 +1063,7 @@ extension WindowTests {
     #expect(model.selectedItemID == photo)
 
     let labeling = Task { await model.setSelectedItemLabel(.red) }
-    await waitUntil { model.isUpdatingLabel || model.labelError != nil }
+    await waitUntil { model.runningChangeCount > 0 || model.labelError != nil }
     browser.catalog.release()
     await labeling.value
     await refresh.value

@@ -1,4 +1,3 @@
-import AppKit
 import ChidoriDomain
 import ChidoriServices
 
@@ -75,14 +74,6 @@ struct RatingToConfirm {
 /// Rating and rejecting photos (decision 0025). A rating goes only to photos that
 /// are still as the user saw or selected them, by the same rule as a label (`photosToChange`).
 extension AppModel {
-    /// What a key for ratings does to the photos that are selected now.
-    func rate(with key: RatingKey) {
-        // Holding it down with Shift would rate one photo after the other.
-        if !NSApplication.shared.isKeyHeldDown {
-            rateSelectedPhotos(key.rating, goesOn: key.goesOn)
-        }
-    }
-
     /// Rates the selection, but in Loupe view only the photo shown. Asks first if that reaches many
     /// photos, as for a label.
     ///

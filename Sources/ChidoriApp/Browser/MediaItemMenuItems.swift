@@ -68,19 +68,36 @@ struct PhotoLabelMenu: View {
     /// Nil in the menu bar while that is closed. Then it is about whatever is selected, and
     /// nothing is checked, because nobody has looked at the labels.
     let photos: PhotosInMenu?
+    /// Only the menu bar has the keys, and what they do with Shift.
+    var isInMenuBar = false
 
     var body: some View {
         Menu(ColorLabelText.menuTitle(for: count)) {
-            ColorLabelMenuItems(isChecked: { photos?.isChecked($0) == true }) { label in
-                // Starts now, so that no key can change the photo before.
-                Task.immediate {
-                    if let photos {
-                        await model.chooseLabel(label, for: photos)
-                    } else {
-                        await model.chooseSelectedItemLabel(label)
+            ColorLabelMenuItems(
+                isChecked: { photos?.isChecked($0) == true },
+                key: { isInMenuBar ? key(for: $0) : nil },
+                onSelect: { choose($0, goesOn: false) })
+            if isInMenuBar {
+                Divider()
+                ForEach(ColorLabelText.choices, id: \.self) { label in
+                    Button { choose(label, goesOn: true) } label: {
+                        ColorLabelMenuItemLabel(
+                            label: label, name: AnnotationKey.nameWithNextPhoto(ColorLabelText.labelText(for: label)))
                     }
+                    .keyboardShortcut(key(for: label, goesOn: true))
                 }
             }
+        }
+    }
+
+    private func key(for label: ChidoriDomain.Label?, goesOn: Bool = false) -> KeyboardShortcut? {
+        AnnotationKey.shortcut(for: .label(label), goesOn: goesOn, in: model)
+    }
+
+    private func choose(_ label: ChidoriDomain.Label?, goesOn: Bool) {
+        AnnotationKey.perform(in: model) {
+            // Starts now, so that no key can change the photo before.
+            Task.immediate { await model.chooseLabel(label, for: photos, goesOn: goesOn) }
         }
     }
 }

@@ -36,10 +36,10 @@ struct PhotoMenuItems: View {
 
     @ViewBuilder
     private var items: some View {
-        PhotoLabelMenu(model: model, count: model.itemsToLabel.count, photos: model.photosInMenuBar)
-            // Also while the details of the photo are on their way.
-            .disabled(!model.canLabelSelectedItem)
-        // Only gray without the window, because its items have keys without ⌘ (`PhotoRatingMenu`).
+        // These two are only gray without the window, because their items have keys without ⌘. A
+        // gray one would take its key from a text.
+        PhotoLabelMenu(
+            model: model, count: model.itemsToLabel.count, photos: model.photosInMenuBar, isInMenuBar: true)
         PhotoRatingMenu(
             model: model, count: model.photosInMenuBar?.keywordCount, photos: model.photosInMenuBar, isInMenuBar: true)
         Divider()

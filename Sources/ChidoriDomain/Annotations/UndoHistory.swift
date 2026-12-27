@@ -26,11 +26,20 @@ public struct UndoHistory: Sendable {
         /// Whether the user's last change did nothing. Then both are older than what the user
         /// may want to take back.
         public let isAfterEmptyChange: Bool
+        /// How many labels the user had chosen for folders before each of the two. Those can't be
+        /// undone, so the menu says so if one came later.
+        public let folderLabelsBeforeUndo: Int
+        public let folderLabelsBeforeRedo: Int
 
-        public init(undo: Action? = nil, redo: Action? = nil, isAfterEmptyChange: Bool = false) {
+        public init(
+            undo: Action? = nil, redo: Action? = nil, isAfterEmptyChange: Bool = false,
+            folderLabelsBeforeUndo: Int = 0, folderLabelsBeforeRedo: Int = 0
+        ) {
             self.undo = undo
             self.redo = redo
             self.isAfterEmptyChange = isAfterEmptyChange
+            self.folderLabelsBeforeUndo = folderLabelsBeforeUndo
+            self.folderLabelsBeforeRedo = folderLabelsBeforeRedo
         }
     }
 
@@ -44,6 +53,7 @@ public struct UndoHistory: Sendable {
     private struct Step {
         let action: Action
         let change: AnnotationChange
+        let folderLabelsBefore: Int
     }
 
     private let maxSteps: Int
@@ -62,17 +72,22 @@ public struct UndoHistory: Sendable {
 
     public var state: State {
         State(
-            undo: undoSteps.last?.action, redo: redoSteps.last?.action, isAfterEmptyChange: isAfterEmptyChange)
+            undo: undoSteps.last?.action, redo: redoSteps.last?.action, isAfterEmptyChange: isAfterEmptyChange,
+            folderLabelsBeforeUndo: undoSteps.last?.folderLabelsBefore ?? 0,
+            folderLabelsBeforeRedo: redoSteps.last?.folderLabelsBefore ?? 0)
     }
 
     /// Adds a change that the user made, and forgets what could be redone. A change
     /// that did nothing isn't one, so it leaves both as they are. It is only remembered that
     /// it came last, because the user can take it for what undo would take back.
-    public mutating func record(_ action: Action, _ change: AnnotationChange) {
+    ///
+    /// - Parameter folderLabels: How many labels the user had chosen for folders before
+    ///   (`State`). A step keeps it when it is undone or done again.
+    public mutating func record(_ action: Action, _ change: AnnotationChange, after folderLabels: Int = 0) {
         isAfterEmptyChange = change.isEmpty
         guard !change.isEmpty else { return }
         redoSteps = []
-        undoSteps.append(Step(action: action, change: change))
+        undoSteps.append(Step(action: action, change: change, folderLabelsBefore: folderLabels))
         var photoCount = undoSteps.reduce(0) { $0 + $1.change.photoCount }
         while undoSteps.count > 1, undoSteps.count > maxSteps || photoCount > maxPhotos {
             photoCount -= undoSteps.removeFirst().change.photoCount
@@ -107,7 +122,8 @@ public struct UndoHistory: Sendable {
         steps.removeLast()
         // If every photo was left out, there is nothing to take back.
         if !undone.change.isEmpty {
-            others.append(Step(action: step.action, change: undone.change))
+            others.append(Step(
+                action: step.action, change: undone.change, folderLabelsBefore: step.folderLabelsBefore))
         }
         return Result(action: step.action, undone: undone)
     }

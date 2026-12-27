@@ -87,8 +87,10 @@ extension WindowTests {
         defer { app.close() }
         try await app.select("beach.jpg")
         let menu = try app.labelMenu(place)
+        let labels = ["Red label", "Yellow label", "Green label", "Blue label", "Purple label"]
+        // The menu bar offers them once more with the next photo.
         #expect(menu.items.filter(showsImage).map(\.title)
-            == ["Red label", "Yellow label", "Green label", "Blue label", "Purple label"])
+            == labels + (place == .photoMenu ? labels.map { "\($0), then next photo" } : []))
         #expect(try #require(menu.items.first { $0.title == "No label" }).image == nil)
         for label in ChidoriDomain.Label.allCases {
             let item = try #require(menu.items.first { $0.title == ColorLabelText.labelText(for: label) })

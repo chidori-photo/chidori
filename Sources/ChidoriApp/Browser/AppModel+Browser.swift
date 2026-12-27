@@ -15,6 +15,7 @@ extension AppModel {
         }
         unavailableItemIDs.removeAll()
         labelError = nil
+        folderLabelError = nil
         ratingError = nil
         keywordError = nil
         keywordNotice = nil
@@ -109,6 +110,7 @@ extension AppModel {
     func beginOpening() {
         selectionGeneration += 1
         labelError = nil
+        folderLabelError = nil
         ratingError = nil
         keywordError = nil
         keywordNotice = nil

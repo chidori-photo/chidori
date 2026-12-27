@@ -172,7 +172,7 @@ extension AppModel {
     }
 
     private var isChangeLocked: Bool {
-        isUpdatingLabel || refusedReadCount > 0 || runningChangeCount > 0 && isFiltering
+        refusedReadCount > 0 || runningChangeCount > 0 && isFiltering
     }
 
     /// Every change to labels, ratings or keywords of photos ends with this, inside
