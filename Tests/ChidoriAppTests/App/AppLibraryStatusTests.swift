@@ -460,9 +460,9 @@ private func messageHeight(_ model: AppModel) throws -> CGFloat {
         defer { window.close() }
         return window.spokenNames(.staticText)
     }
-    let wait = "Note: " + LibrarySummaryText.waitForJobText(isIndexing: false, hasFailed: false)
+    let wait = "Note: " + LibrarySummaryText.notIndexedText(isRoot: true, chance: .afterUnfinishedJob)
     #expect(try texts(PreviewFixtures.makeNotIndexedModel(job: .interrupted)).contains(wait))
-    #expect(try !texts(PreviewFixtures.makeDisconnectedModel()).contains(wait))
+    #expect(try !texts(PreviewFixtures.makeDisconnectedModel()).contains { $0.contains("index job") })
 }
 
 @MainActor
@@ -485,7 +485,7 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
 
     let unloaded = PreviewFixtures.makeModel()
     unloaded.browserError = .loadFailed
-    #expect(try buttons(unloaded) == ["Try Again to Load the Folder"])
+    #expect(try buttons(unloaded) == ["Try Again to Load the Folder", "Dismiss Folder Message"])
 }
 
 @MainActor
@@ -494,7 +494,7 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
     let window = try messageWindow(model)
     defer { window.close() }
     #expect(window.pressButton("Show Details"))
-    #expect(model.detailsRequest != nil)
+    #expect(model.problems.detailsRequest != nil)
 }
 
 @MainActor
@@ -524,10 +524,59 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
     #expect(window.pressButton("Dismiss Folder Message"))
     #expect(model.browserError == nil)
 
+    model.browserError = .loadFailed
+    #expect(isShown("Problem: \(AppModel.BrowserError.loadFailed.userMessage)"))
+    #expect(window.pressButton("Dismiss Folder Message"))
+    #expect(model.browserError == nil)
+
+    model.backupFolderError = .notOnNAS
+    #expect(isShown("Problem: \(BackupFolderActionError.notOnNAS.userMessage)"))
+    #expect(window.pressButton("Dismiss Message about Backups"))
+    #expect(model.backupFolderError == nil)
+
     model.rootFolderError = .rootAlreadyExists
     #expect(isShown("Note: \(AppModel.RootFolderActionError.rootAlreadyExists.userMessage)"))
     #expect(window.pressButton("Dismiss Root Folder Message"))
     #expect(model.rootFolderError == nil)
+}
+
+@MainActor
+@Test func aMessageAboutTheOpenFolderCanBeDismissed() throws {
+    let model = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
+    let window = try messageWindow(model)
+    defer { window.close() }
+    let text = "Problem: " + LibrarySummaryText.failureNotice(.timedOut, showsItems: true)
+    #expect(window.spokenNames(.staticText).contains(text))
+    #expect(window.pressButton("Dismiss Message about This Folder"))
+    #expect(!window.spokenNames(.staticText).contains(text))
+    #expect(model.openFolderNotice?.message == .timedOut, "the folder is as before")
+}
+
+/// Until indexing is done, a gray button would need another line that explains it.
+@MainActor
+@Test(arguments: [(true, IndexChance.afterIndexing), (false, .now)])
+func tryAgainIsThereOnlyWhenItWorks(isIndexing: Bool, chance: IndexChance) throws {
+    let model = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
+    model.isIndexing = isIndexing
+    let window = try messageWindow(model)
+    defer { window.close() }
+    let aboutFolder = window.spokenNames(.staticText).filter { $0.contains("folder took") || $0.contains("Indexing is in progress") }
+    #expect(aboutFolder == ["Problem: " + LibrarySummaryText.failureNotice(.timedOut, showsItems: true, chance: chance)])
+    #expect(window.spokenNames(.button).contains("Try Again to Read Photos") == !isIndexing)
+}
+
+/// Otherwise it would look like a folder that has no photos.
+@MainActor
+@Test func aFolderWithoutPhotosStillSaysWhyAfterDismissing() throws {
+    let model = PreviewFixtures.makeFailedFoldersModel(selection: .archive, failure: .permissionDenied)
+    let notice = try #require(model.openFolderNotice)
+    let window = OffscreenWindow(FolderContentsView(model: model, snapshot: try #require(model.currentSnapshot)))
+    defer { window.close() }
+    #expect(!window.spokenNames(.staticText).contains(notice.text))
+    #expect(window.pressButton("Dismiss Message about This Folder"))
+    #expect(!window.spokenNames(.staticText).contains("Problem: \(notice.text)"))
+    #expect(window.spokenNames(.staticText).contains(notice.text))
+    #expect(window.spokenNames(.button).filter { $0.hasPrefix("Try Again to Read") }.count == 1)
 }
 
 /// Indexing needs the volume, so the message about that comes first.
@@ -544,21 +593,22 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
         == ["Indexing is paused. Mount the volume in Finder to resume it.", "Note: Not indexed yet."])
     #expect(try texts(PreviewFixtures.makeNotIndexedModel()).contains { $0.contains("Choose folders to index") })
 
-    #expect(LibrarySummaryText.staleText(wasFinished: false, canIndex: false) == "Partly indexed.")
-    #expect(LibrarySummaryText.staleText(wasFinished: true, canIndex: false)
+    #expect(LibrarySummaryText.staleText(wasFinished: false, chance: .withoutVolume) == "Partly indexed.")
+    #expect(LibrarySummaryText.staleText(wasFinished: true, chance: .withoutVolume)
         == "May have changed. The photos below were indexed earlier.")
 
     // A folder that couldn't be read, and the count of all of them.
     let failed = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
+    let dismiss = "Dismiss Message about This Folder"
     #expect(try messageWindow(failed).spokenNames(.button)
-        == ["Retry Failed Folders", "Show Details", "Try Again to Read Photos"])
+        == ["Retry Failed Folders", "Show Details", "Try Again to Read Photos", dismiss])
     let snapshot = try #require(failed.currentSnapshot)
     let status = try #require(snapshot.volumeStatus)
     failed.currentSnapshot = LibrarySnapshot(
         rootFolder: snapshot.rootFolder, coverage: snapshot.coverage,
         volumeStatus: VolumeStatus(volumeID: status.volumeID, identity: status.identity, availability: .unavailable)
     )
-    #expect(try messageWindow(failed).spokenNames(.button) == ["Check Volume Again", "Show Details"])
+    #expect(try messageWindow(failed).spokenNames(.button) == ["Check Volume Again", "Show Details", dismiss])
     #expect(try !texts(failed).contains { $0.contains("try again") })
 }
 

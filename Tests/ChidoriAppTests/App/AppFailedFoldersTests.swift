@@ -1,4 +1,5 @@
-// Covers failed folders and abandoning in features/indexing/indexing-flow.feature.
+// Covers failed folders and abandoning in features/indexing/indexing-flow.feature, and what
+// dismissing a message about a folder does in features/browsing/library-window.feature.
 import AppKit
 import SwiftUI
 import Testing
@@ -15,7 +16,9 @@ private struct OpenedLibrary {
     let fileSystem: FakeFileSystem
     let environment: AppEnvironment
 
-    init(directory: URL, failing names: [String], error: FileSystemError) async throws {
+    init(
+        directory: URL, failing names: [String], error: FileSystemError, defaults: UserDefaults? = nil
+    ) async throws {
         let folders = (1...5).map { "Bad\($0)" } + ["Good"]
         var listing = [
             rootPath: folders.map { FileEntry(name: $0, kind: .directory, modifiedAt: 1_000) },
@@ -35,7 +38,7 @@ private struct OpenedLibrary {
         )
         self.environment = environment
         try addLibraryRoot(to: environment)
-        model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+        model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5), loupeDefaults: defaults)
         await model.start()
     }
 
@@ -105,13 +108,67 @@ private struct OpenedLibrary {
     #expect(!library.model.isIndexing)
 }
 
-@Test func jobNoticeNamesTheButtonThatIsShown() {
-    #expect(LibrarySummaryText.waitForJobText(isIndexing: true, hasFailed: false)
-        == "Indexing is in progress. Index this folder after the active job finishes.")
-    #expect(LibrarySummaryText.waitForJobText(isIndexing: true, hasFailed: true)
-        == "Indexing is in progress. Try this folder again after the active job finishes.")
-    #expect(LibrarySummaryText.waitForJobText(isIndexing: false, hasFailed: true)
-        == "Finish or abandon the active index job before trying this folder again.")
+@MainActor
+@Test func aDismissedFailureComesBackOnlyIfTheFolderFailsAgain() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let name = "chidori-test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let library = try await OpenedLibrary(
+        directory: directory, failing: ["Bad2", "Bad4"], error: .permissionDenied, defaults: defaults)
+    let model = library.model
+    await model.indexEverything()
+    let folders = try #require(library.coverage?.failedFolders)
+    await model.selectFolder(folders[0].id)
+    let notice = try #require(model.shownFolderNotice)
+    #expect(notice.message == .permissionDenied)
+    model.problems.dismiss(notice.message, of: notice.folderID)
+    #expect(model.shownFolderNotice == nil)
+
+    await model.selectFolder(folders[1].id)
+    #expect(model.shownFolderNotice?.message == .permissionDenied, "that one wasn't dismissed")
+    await model.selectFolder(folders[0].id)
+    await model.checkVolume()
+    #expect(model.shownFolderNotice == nil)
+
+    let environment = library.environment
+    let reopened = AppModel(
+        openEnvironment: { environment }, pollInterval: .milliseconds(5), loupeDefaults: defaults)
+    await reopened.start()
+    await reopened.selectFolder(folders[0].id)
+    #expect(reopened.openFolderNotice != nil)
+    #expect(reopened.shownFolderNotice == nil)
+    // Only the other one is tried again.
+    await reopened.retryFolder(folders[1].id)
+    #expect(reopened.shownFolderNotice == nil)
+    await reopened.retryFolder(folders[0].id)
+    #expect(reopened.shownFolderNotice?.message == .permissionDenied)
+}
+
+/// Each text is all that the window says about the folder, so it has the reason and what to do.
+@Test func oneLineSaysWhatCanBeDoneNow() {
+    func text(_ failure: FolderFailure, _ chance: IndexChance) -> String {
+        LibrarySummaryText.failureNotice(failure, showsItems: false, chance: chance)
+    }
+    #expect(text(.timedOut, .now)
+        == "This folder took too long to answer. Wait until the NAS is less busy, then try again.")
+    #expect(text(.timedOut, .afterIndexing)
+        == "This folder took too long to answer. You can try again once indexing is done.")
+    #expect(text(.permissionDenied, .afterIndexing)
+        == "chidori has no permission to open this folder. Change its permissions on the NAS, then try again once indexing is done.")
+    #expect(text(.timedOut, .afterUnfinishedJob)
+        == "This folder took too long to answer. Wait until the NAS is less busy, then finish or abandon the paused index job and try again.")
+    #expect(text(.timedOut, .withoutVolume) == "This folder took too long to answer.")
+
+    #expect(LibrarySummaryText.notIndexedText(isRoot: false, chance: .afterIndexing)
+        == "Not indexed yet. You can index this folder once indexing is done.")
+    #expect(LibrarySummaryText.notIndexedText(isRoot: true, chance: .afterUnfinishedJob)
+        == "Not indexed yet. To choose folders to index, first finish or abandon the paused index job.")
+    #expect(LibrarySummaryText.notIndexedText(isRoot: false, showsSubfolders: true, chance: .afterIndexing)
+        == "This folder isn't indexed yet. You see the photos of its indexed subfolders. You can index this folder once indexing is done.")
+    #expect(LibrarySummaryText.staleText(wasFinished: false, chance: .afterIndexing)
+        == "Partly indexed. You can index the folder again once indexing is done.")
 }
 
 @Test(arguments: [

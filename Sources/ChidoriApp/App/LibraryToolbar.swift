@@ -86,12 +86,12 @@ private struct LibraryDetailsButton: View {
 
     var body: some View {
         // `@Bindable` makes bindings to the properties of an observable object.
-        @Bindable var model = model
+        @Bindable var problems = model.problems
         Button {
-            if model.detailsRequest == nil {
-                model.showDetails()
+            if problems.detailsRequest == nil {
+                problems.showDetails()
             } else {
-                model.detailsRequest = nil
+                problems.detailsRequest = nil
             }
         } label: {
             LibraryDetailsSymbol(isWorking: model.isWorking)
@@ -101,9 +101,9 @@ private struct LibraryDetailsButton: View {
         // The subtitle is short, so VoiceOver reads the whole status here.
         .accessibilityValue(model.libraryStatus?.text ?? "")
         .accessibilityHint("Shows the index status, the open folder, the selected photo and problems.")
-        .popover(item: $model.detailsRequest, arrowEdge: .bottom) { _ in
+        .popover(item: $problems.detailsRequest, arrowEdge: .bottom) { _ in
             LibraryDetails(model: model, snapshot: snapshot) { folderID in
-                model.detailsRequest = nil
+                problems.detailsRequest = nil
                 Task { await model.selectFolder(folderID) }
             }
         }

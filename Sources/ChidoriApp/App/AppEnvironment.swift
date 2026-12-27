@@ -122,6 +122,9 @@ enum AppCacheLocation {
 /// `CatalogDatabase` instance as both store and writer.
 struct AppEnvironment: Sendable {
     var catalogStore: any CatalogStore
+    /// Tells this catalog's file from another one that takes its place, such as a restored backup:
+    /// each new file has a number of its own (`CatalogCopier.catalogFileID`). Nil in previews.
+    var catalogFileID: UInt64?
     let folderLocationResolver: any FolderLocationResolver
     let addRootFolder: AddRootFolder
     let chooseIndexScope: ChooseIndexScope
@@ -292,6 +295,7 @@ struct AppEnvironment: Sendable {
         )
         return AppEnvironment(
             catalogStore: database,
+            catalogFileID: database.catalogFileID,
             folderLocationResolver: folderLocationResolver,
             addRootFolder: AddRootFolder(store: database, writer: database),
             chooseIndexScope: ChooseIndexScope(store: database, writer: database),

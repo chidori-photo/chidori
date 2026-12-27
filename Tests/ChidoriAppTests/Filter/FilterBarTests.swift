@@ -433,6 +433,16 @@ extension WindowTests {
         }
         #expect(texts.contains(FilterText.nothingFound))
         #expect(texts.filter { $0 == "Note: \(FilterText.mayLackPhotos)" }.count == 1)
+
+        // In this folder it stays away until there is another filter.
+        let folderID = try #require(contents.folder).id
+        app.model.filtering.dismissedWarnings.insert(folderID)
+        await app.settle()
+        #expect(try !app.textFrames().keys.contains("Note: \(FilterText.mayLackPhotos)"))
+        await app.filter(labels: [.red])
+        #expect(app.model.filtering.dismissedWarnings == [folderID])
+        await app.filter(labels: [.blue])
+        #expect(try app.textFrames().keys.contains("Note: \(FilterText.mayLackPhotos)"))
     }
 
     /// The photos of the filter stay until all others are there.

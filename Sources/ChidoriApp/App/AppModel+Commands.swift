@@ -10,12 +10,6 @@ struct LibraryMenuItem {
     var shortcut: KeyboardShortcut?
 }
 
-/// One time that the details are asked for. SwiftUI opens a popover for each new
-/// `Identifiable` value.
-struct DetailsRequest: Identifiable, Equatable {
-    let id: Int
-}
-
 /// The indexing actions, which the toolbar, the messages and the menus share.
 extension AppModel {
     /// What the window says about the index and offers now, or nil without a root folder.
@@ -49,15 +43,6 @@ extension AppModel {
             items: shownContents.flatMap(LibrarySummaryText.itemsText),
             includesSubfolders: shownContents?.snapshot.population.includesSubfolders ?? false
         )
-    }
-
-    /// Opens the details. If they are open, they stay so.
-    ///
-    /// The popover belongs to a button in the toolbar. While that isn't there, as in
-    /// full screen, macOS can't open it and doesn't say so. The next request is a
-    /// new one, so SwiftUI sees a change and tries again.
-    func showDetails() {
-        detailsRequest = DetailsRequest(id: (detailsRequest?.id ?? 0) + 1)
     }
 
     /// Whether something runs that only one of can run at a time. A check of all

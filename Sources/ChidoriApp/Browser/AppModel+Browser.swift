@@ -296,7 +296,10 @@ extension AppModel {
             }
             let selectionStillCurrent = selectedSource == preferredSelection
                 && selectionGeneration == selectionGenerationAtStart
+            // A failure has its time before it is in the catalog, so this has it for each one read.
+            let failureTimes = environment.indexer.failureTimes
             guard let loadedList = workspace.folderList else {
+                updateProblems(failureTimes: failureTimes, isListCurrent: isListCurrent)
                 // The folder list wasn't read: nothing changed, only the
                 // selected folder's contents were reloaded, or a poll left the
                 // list for later.
@@ -321,6 +324,7 @@ extension AppModel {
                 folderList = loadedList
             }
             folderListSnapshot = workspace.snapshot
+            updateProblems(failureTimes: failureTimes, isListCurrent: true)
             folderListReadAt = .now
             if workspace.snapshot.rootFolder == nil {
                 selectedSource = nil

@@ -155,6 +155,29 @@ struct SlowFolderTests {
         #expect(try await indexer.runNextJob() == nil)
     }
 
+    /// Otherwise one that only answered slowly would bring back what the user dismissed.
+    @Test(arguments: [1, 2])
+    func aSlowFolderHasATimeOnlyOnceItFailed(slowAnswers: Int) async throws {
+        nas.addFolders(["Slow", "Z"])
+        if slowAnswers == 1 { nas.answer(.tooSlow, for: "Slow") } else { nas.answer(.tooSlow, .tooSlow, for: "Slow") }
+        let clock = AdjustableClock()
+        let indexer = makeIndexer(
+            catalog: catalog, fileSystem: nas, decoder: TestDecoder(), connection: connection, clock: clock,
+            slowFolderStore: slowFolders)
+        let timesMeanwhile = Failures()
+        nas.setBeforeAnswer { _ in
+            timesMeanwhile.add(indexer.failureTimes.count)
+            clock.advance(by: 100)
+            return nil
+        }
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+
+        #expect(nas.listings == ["", "Slow", "Z", "Slow"])
+        #expect(timesMeanwhile.count == 0, "not after the first try")
+        #expect(indexer.failureTimes == (slowAnswers == 1 ? [:] : [try folder("Slow").id: 5_400]))
+    }
+
     @Test(arguments: [(FileSystemError.permissionDenied, FolderFailure.permissionDenied), (.ioFailure(5), .unreadable)])
     func aFolderWithAnotherReasonIsNotTriedAgain(error: FileSystemError, failure: FolderFailure) async throws {
         nas.addFolders(["Bad", "Z"])

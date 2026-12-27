@@ -141,8 +141,12 @@ struct FolderContentsView: View {
         _ contents: OpenFolderContents, coveredAtTop: CGFloat, gainedAtBottom: CGFloat
     ) -> some View {
         if !Self.showsItems(of: contents) {
-            // The message above says why there are no photos.
-            Color.clear
+            // The message above says why there are no photos, until the user dismisses it.
+            if model.shownFolderNotice == nil, let notice = model.openFolderNotice {
+                DismissedFolderNotice(model: model, notice: notice)
+            } else {
+                Color.clear
+            }
         } else if contents.snapshot.isEmpty, !contents.filter.isEmpty, !contents.allItems.isEmpty {
             NothingFoundView(model: model)
         } else if contents.snapshot.isEmpty {
