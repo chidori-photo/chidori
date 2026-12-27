@@ -26,7 +26,7 @@ while (($# > 0)); do
   shift
 done
 # Perl, because grep doesn't know all that Swift's regular expressions can do.
-grep -rl '@Test' Tests | sort | sed -E 's#^Tests/([^/]+)/(.*/)?([^/]+)$#\1.Suite/works()/\3:3:6#' |
+grep -rl '@Test' Tests | LC_ALL=C sort | sed -E 's#^Tests/([^/]+)/(.*/)?([^/]+)$#\1.Suite/works()/\3:3:6#' |
   perl -ne 'BEGIN { @filters = splice @ARGV } $id = $_; print if grep { $id =~ /$_/ } @filters' \
     "${filters[@]}" > "$WORK/ran"
 echo "✔ Test run with 1 test in 0 suites passed after 0.001 seconds."

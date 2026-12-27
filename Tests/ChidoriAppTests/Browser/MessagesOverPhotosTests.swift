@@ -1094,24 +1094,31 @@ extension WindowTests {
     /// What goes takes less time than what comes, so each has a time of its own.
     @Test(arguments: [false, true])
     func aMessageHasOneTimeForComingAndAnotherForGoing(isReduced: Bool) async throws {
-        let app = try await HostedApp.open()
-        defer { app.close() }
-        app.model.filtering.showsBar = true
-        await app.settle()
-        try await withStoppedMotion(.coming, isReduced: isReduced) { () async throws in
-            app.model.sortError = .notChanged(.sorting)
-            await waitUntil { app.messageArea != nil }
-            app.model.sortError = nil
-            // Not `settle`, because the filter row is still on its way.
-            await waitUntil { app.messageArea == nil }
-        }
-        try await withStoppedMotion(.going, isReduced: isReduced) { () async throws in
-            app.model.sortError = .notChanged(.sorting)
+        /// In a window of its own each time. The filter row is still on its way after the first
+        /// part, so `settle` in the second one could take a minute.
+        func openWithFilterRow() async throws -> HostedApp {
+            let app = try await HostedApp.open()
+            app.model.filtering.showsBar = true
             await app.settle()
-            app.model.sortError = nil
-            await waitUntil { (try? app.buttons()["Dismiss Sort Message"]) == nil }
+            return app
+        }
+        let coming = try await openWithFilterRow()
+        defer { coming.close() }
+        try await withStoppedMotion(.coming, isReduced: isReduced) { () async throws in
+            coming.model.sortError = .notChanged(.sorting)
+            await waitUntil { coming.messageArea != nil }
+            coming.model.sortError = nil
+            await waitUntil { coming.messageArea == nil }
+        }
+        let going = try await openWithFilterRow()
+        defer { going.close() }
+        try await withStoppedMotion(.going, isReduced: isReduced) { () async throws in
+            going.model.sortError = .notChanged(.sorting)
+            await going.settle()
+            going.model.sortError = nil
+            await waitUntil { (try? going.buttons()["Dismiss Sort Message"]) == nil }
             await waitUntilMainThreadIsIdle()
-            #expect(app.messageArea != nil)
+            #expect(going.messageArea != nil)
         }
     }
 
