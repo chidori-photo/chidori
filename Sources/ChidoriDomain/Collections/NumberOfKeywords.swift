@@ -10,6 +10,7 @@ public struct NumberOfKeywords: Hashable, Comparable, Sendable {
 
     /// Nil below 0 and above `largest`, so that whoever has a `NumberOfKeywords` never has to check it.
     public init?(_ value: Int) {
+        guard (0...Self.largest).contains(value) else { return nil }
         self.value = value
     }
 
@@ -31,7 +32,7 @@ public struct NumberOfKeywords: Hashable, Comparable, Sendable {
 
         /// Puts the two numbers in order.
         public static func between(_ one: NumberOfKeywords, and other: NumberOfKeywords) -> Condition {
-            .between(one...one)
+            .between(min(one, other)...max(one, other))
         }
     }
 }

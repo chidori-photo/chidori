@@ -22,6 +22,7 @@ A rule tree (`RuleTree`) has groups and rules about an item:
 | Stars | Items with so many stars or more, never rejected or unrated ones. "No rating" is "not" around one star or more and rejected |
 | Keyword | Items with it, with or without those nested in it |
 | No keyword | Items without any keyword |
+| Number of keywords | Items that were given exactly, fewer than, at most, at least or more than so many keywords, or from one number to another |
 | Capture date | Items taken from one moment until right before another. Either can be missing |
 | Kind | Photos, videos or other files |
 | Folder | Items directly in it, with or without those in subfolders |
@@ -32,6 +33,15 @@ A rule tree (`RuleTree`) has groups and rules about an item:
 - **A group needs a rule.** "All of nothing" would find the whole library, and "any of nothing" no photo.
 - **At most 10 levels and 200 rules.** That is more than anyone builds by hand. SQLite limits how deep a query can be, and a damaged catalog mustn't use up the memory. For the same reason, chidori doesn't read rules whose text has more than 200,000 bytes.
 - **A date range has no last moment, but a first one after it.** So a range of days can't leave out the last second.
+
+#### Number of keywords
+
+The maintainer decided on 2026-12-27 ([#968](https://github.com/chidori-photo/chidori/issues/968)) that a rule can ask for this.
+
+- **What an item stores counts** (D11), and not what is implied: "Places > Rome" is one keyword. LightCraft counts the same way.
+- **Whole numbers from 0 to 9,999,** which is more than any photo has. `NumberOfKeywords` can't hold another one. Of the two for "is between", the smaller one is always first.
+- **Each comparison is stored as the user chose it,** although "less than 3" and "at most 2" find the same. "Is not" is "not" around "is", as for other rules.
+- **"Is 0" finds the same as "no keyword",** also for files that can't get any. Both stay, because catalogs have the older one, and "has none" and "has any" need no number.
 
 #### Text in the path
 
@@ -55,7 +65,7 @@ The rule for a folder names one by its ID. "Path contains" finds everything in f
 | `smart_collection_uses` | Which collection names which other one in its rules |
 | `collection_folders` | Each [collection folder](#7-folders) with its name and the one it is in |
 
-- **JSON, not a table of rules.** Rules are always read and saved as a whole, and SQLite never searches them. A new kind of rule needs no migration. Those for the path and for stars needed none.
+- **JSON, not a table of rules.** Rules are always read and saved as a whole, and SQLite never searches them. A new kind of rule needs no migration. Those for the path, for stars and for the number of keywords needed none.
 - **Every rule has its own key,** such as `{"keyword":12,"nested":true}` or `{"label":null}`. `StoredRule` has all of them, and a test has the text of each. Catalogs keep these texts, so a key never changes its meaning.
 - **What a version doesn't know, it refuses.** Without a migration, an older version opens a catalog with newer rules. Leaving a rule out would show other photos than the user asked for. So that collection gives an error with its name. It stays in the list and can be renamed, deleted or given new rules, and all others work. It still protects the ones it uses, because the triggers find the key `collection` anywhere in the rules.
 - **Older rules stay readable,** because a new kind of rule only adds a key, such as `pathContains`, and changes no other. Version 0.1.5 has the same tables but doesn't know this one, so there a collection with it gives that error.
@@ -160,6 +170,7 @@ Rejected: a collection as a filter on the root folder. It is less code, but woul
 - **A sheet, because half-finished rules mustn't change what the grid shows.** Nothing is saved before Save, and the name, the [folder](#10-folders-in-the-window) and the rules are saved in one transaction, so neither changes without the other. If that is refused, the sheet stays and says why.
 - **While they are edited, rules are a `RuleDraft`,** whose values can be missing. Only saving makes a `RuleTree` of it, which checks them. A group also says "none of" and "not all of": both are stored as "not" around a group. The outermost rule is always a group. A stored rule alone gets one, which finds the same.
 - **A rating has the words and the order of the filter** ([decision 0025](0025-ratings-and-rejected-photos.md)): so many stars or more, no rating, rejected. The filter's "not rejected" is "is not" and "rejected" here. "No rating" is several rules in the catalog, but one in the editor, so none of one star or more and rejected in a group is shown as that too. With "is not" before stars, a line says that rejected and unrated photos are found as well.
+- **A number of keywords is typed.** A new rule begins with "is 1", so that it can be saved and counted at once. A line below says what counts, with an example. "Is not" is only offered for "is", because each of the others has an opposite in the same menu.
 - **What the editor can't change, it shows in words and saves as it was:** capture dates that aren't whole days, with their times.
 - **Rules that this version can't read are replaced only after a question.** If the name can't be read, the rules may be good, so the editor doesn't open.
 - **Cancel takes back a save that still waits** for earlier changes, because one of them can wait for the NAS. Once the rules are being written, nothing stops them. That takes a moment and closes the sheet.

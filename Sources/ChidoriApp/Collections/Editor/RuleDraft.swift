@@ -367,7 +367,7 @@ struct DraftRule: Equatable {
         case .rejected: .rating(.rejected)
         case .keyword(let id, let includesNested): .keyword(id, includesNested: includesNested)
         case .noKeyword: .noKeyword
-        case .numberOfKeywords: .numberOfKeywords(DraftNumbers(form: .exactly, first: "", last: ""))
+        case .numberOfKeywords(let condition): .numberOfKeywords(DraftNumbers(condition))
         case .captured(let range): DraftDates(range).map(Value.captured) ?? .fixed(rule)
         case .kind(let kind): .kind(kind)
         case .pathContains(let text): .path(text.text)
@@ -387,7 +387,10 @@ struct DraftRule: Equatable {
             guard let id else { throw .noKeywordChosen }
             guard context.hasKeyword(id) else { throw .keywordDeleted }
             rule = .keyword(id, includesNested: includesNested)
-        case .noKeyword, .numberOfKeywords: rule = .noKeyword
+        case .noKeyword: rule = .noKeyword
+        case .numberOfKeywords(let numbers):
+            guard let condition = numbers.condition else { throw .noSuchNumber }
+            rule = .numberOfKeywords(condition)
         case .captured(let dates):
             guard let range = dates.range else { throw .daysReversed }
             rule = .captured(range)
@@ -415,7 +418,7 @@ struct DraftRule: Equatable {
 
 /// What the first menu of a rule offers.
 enum RuleKind: CaseIterable, Sendable {
-    case label, rating, keyword, keywordCount, date, kind, folder, path, collection
+    case label, rating, keyword, anyKeyword, numberOfKeywords, date, kind, folder, path, collection
 }
 
 extension DraftRule {
@@ -425,8 +428,8 @@ extension DraftRule {
         case .label: .label
         case .rating: .rating
         case .keyword: .keyword
-        case .noKeyword: .keywordCount
-        case .numberOfKeywords: nil
+        case .noKeyword: .anyKeyword
+        case .numberOfKeywords: .numberOfKeywords
         case .captured: .date
         case .kind: .kind
         case .path: .path
@@ -442,7 +445,8 @@ extension DraftRule {
         case .label: .label(.red)
         case .rating: .rating(.atLeast(.one))
         case .keyword: .keyword(nil, includesNested: true)
-        case .keywordCount: .noKeyword
+        case .anyKeyword: .noKeyword
+        case .numberOfKeywords: .numberOfKeywords(DraftNumbers(form: .exactly, first: "1", last: "1"))
         case .date: .captured(DraftDates(form: .between, first: today, last: today))
         case .kind: .kind(.photo)
         case .path: .path("")
@@ -537,6 +541,40 @@ struct DraftNumbers: Equatable {
     /// The only one, except for "is between".
     var first: String
     var last: String
+
+    init(form: Form, first: String, last: String) {
+        self.form = form
+        self.first = first
+        self.last = last
+    }
+
+    init(_ condition: NumberOfKeywords.Condition) {
+        let (form, first, last): (Form, NumberOfKeywords, NumberOfKeywords) = switch condition {
+        case .exactly(let number): (.exactly, number, number)
+        case .lessThan(let number): (.lessThan, number, number)
+        case .atMost(let number): (.atMost, number, number)
+        case .atLeast(let number): (.atLeast, number, number)
+        case .moreThan(let number): (.moreThan, number, number)
+        case .between(let numbers): (.between, numbers.lowerBound, numbers.upperBound)
+        }
+        self.init(form: form, first: String(first.value), last: String(last.value))
+    }
+
+    /// Nil if a text is no number that a rule can have.
+    fileprivate var condition: NumberOfKeywords.Condition? {
+        func number(_ typed: String) -> NumberOfKeywords? {
+            Int(typed.trimmingCharacters(in: .whitespaces)).flatMap { NumberOfKeywords($0) }
+        }
+        guard let first = number(first) else { return nil }
+        return switch form {
+        case .exactly: .exactly(first)
+        case .lessThan: .lessThan(first)
+        case .atMost: .atMost(first)
+        case .atLeast: .atLeast(first)
+        case .moreThan: .moreThan(first)
+        case .between: number(last).map { .between(first, and: $0) }
+        }
+    }
 }
 
 /// Why the rules can't be saved yet, and at which one the user has to do something.

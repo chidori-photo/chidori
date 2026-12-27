@@ -11,6 +11,7 @@ enum EditorText {
     static let nestedHelp = "Also finds photos with a keyword inside this one"
     static let datesLeaveOut = "Also finds photos without a capture date."
     static let starsLeaveOut = "Also finds rejected photos and those without a rating."
+    static let countsAsOne = "Places > Rome counts as one keyword."
     static let pathHint = "/Winter/ finds folders with exactly this name."
     static let replaces = "The rules from before can't be read. Saving replaces them with these."
     static let subfolders = "Subfolders"
@@ -44,7 +45,8 @@ enum EditorText {
         case .label: "Label"
         case .rating: FilterText.ratingName
         case .keyword: "Keyword"
-        case .keywordCount: "Keywords"
+        case .anyKeyword: "Keywords"
+        case .numberOfKeywords: "Number of Keywords"
         case .date: "Date"
         case .kind: "Kind"
         case .path: "Path"
@@ -74,6 +76,18 @@ enum EditorText {
         case .label, .rating, .kind: return pair("is", "is not")
         case .keyword: return pair("has", "doesn't have")
         case .noKeyword: return pair("has none", "has any")
+        case .numberOfKeywords(let numbers):
+            func relation(_ form: DraftNumbers.Form, isNegated: Bool) -> (name: String, rule: DraftRule) {
+                var numbers = numbers
+                numbers.form = form
+                return (name: name(form, isNegated), rule: DraftRule(.numberOfKeywords(numbers), isNegated: isNegated))
+            }
+            var relations = DraftNumbers.Form.allCases.map { relation($0, isNegated: false) }
+            relations.insert(relation(.exactly, isNegated: true), at: 1)
+            // The editor makes no other "is not", because "is at least" says the same as "is not less
+            // than". But a stored one has to say what it means.
+            if rule.isNegated, numbers.form != .exactly { relations.append(relation(numbers.form, isNegated: true)) }
+            return relations
         case .path: return pair("contains", "doesn't contain")
         case .folder, .collection: return pair("is in", "is not in")
         case .captured(let dates):
@@ -84,8 +98,20 @@ enum EditorText {
                     return (name: relation(form, isNegated), rule: DraftRule(.captured(dates), isNegated: isNegated))
                 }
             }
-        case .numberOfKeywords, .fixed: return []
+        case .fixed: return []
         }
+    }
+
+    private static func name(_ form: DraftNumbers.Form, _ isNegated: Bool) -> String {
+        let name = switch form {
+        case .exactly: ""
+        case .lessThan: " less than"
+        case .atMost: " at most"
+        case .atLeast: " at least"
+        case .moreThan: " more than"
+        case .between: " between"
+        }
+        return (isNegated ? "is not" : "is") + name
     }
 
     private static func relation(_ form: DraftDates.Form, _ isNegated: Bool) -> String {
@@ -109,6 +135,7 @@ enum EditorText {
         case .captured where rule.isNegated: datesLeaveOut
         case .rating(.atLeast) where rule.isNegated: starsLeaveOut
         case .path: pathHint
+        case .numberOfKeywords: countsAsOne
         default: nil
         }
     }
@@ -117,7 +144,7 @@ enum EditorText {
         switch reason {
         case .noKeywordChosen: "Choose a keyword."
         case .keywordDeleted: "A keyword was deleted. Choose another."
-        case .noSuchNumber: ""
+        case .noSuchNumber: "Enter a whole number from 0 to \(NumberOfKeywords.largest.formatted())."
         case .daysReversed: "The last day is before the first one."
         case .noPathText: "Enter a text for the path."
         case .pathTextTooLong: "The text for the path is too long."
@@ -201,7 +228,10 @@ enum EditorText {
             // A comma reads better than the arrow.
             let path = FilterText.keyword(id, in: context.keywords).replacing(" > ", with: ", ")
             return includesNested && context.hasKeyword(id) ? "\(path), with nested ones" : path
-        case .noKeyword, .numberOfKeywords: return ""
+        case .noKeyword: return ""
+        case .numberOfKeywords(let numbers):
+            func number(_ typed: String) -> String { typed.isEmpty ? "no number" : typed }
+            return numbers.form == .between ? "\(number(numbers.first)) and \(number(numbers.last))" : number(numbers.first)
         case .captured(let dates):
             return dates.form == .between ? "\(day(dates.first)) and \(day(dates.last))" : day(dates.first)
         case .kind(let kind): return name(kind)

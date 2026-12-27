@@ -74,7 +74,8 @@ extension PreviewFixtures {
     static func ruleOfEveryKind() -> CollectionRule {
         let from2024 = CaptureDateRange(from: 1_704_067_200_000, before: nil).map(CollectionRule.captured)
         return .all([
-            .keyword(1, includesNested: true), .not(.noKeyword), .not(.rejected), RatingFilter.unrated.rule,
+            .keyword(1, includesNested: true), .not(.noKeyword),
+            NumberOfKeywords(3).map { .numberOfKeywords(.atLeast($0)) } ?? .noKeyword, .not(.rejected), RatingFilter.unrated.rule,
             .any([
                 .label(.red), .stars(atLeast: .three), .kind(.video),
                 PathText("/Winter/").map(CollectionRule.pathContains) ?? .noKeyword,
