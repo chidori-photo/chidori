@@ -70,6 +70,25 @@ Feature: Smart collections in the sidebar
       And saving another smart collection shows the list again
 
     @ui
+    Scenario Outline: What is in the hidden list
+      Given <state>
+      When I hide the list with its heading
+      Then the heading says <text>, and VoiceOver reads that with it
+
+      Examples:
+        | state                                                | text                           |
+        | the smart collection "Italy" is open                 | "Collections · Italy"          |
+        | "Italy" is open and I rename it to "Rome"            | "Collections · Rome"           |
+        | a folder is open and I have 95 smart collections     | "Collections · 95"             |
+        | a folder is open and they can't be read              | "Collections" and nothing else |
+
+    @ui
+    Scenario: A long name in the heading of the hidden list
+      Given a smart collection whose name is longer than the sidebar is wide is open
+      When I hide the list with its heading
+      Then the name is cut off at its end, and the tooltip has all of it
+
+    @ui
     Scenario: Highlighting a smart collection
       When I go to a smart collection with the mouse or the arrow keys
       Then only that one is highlighted
