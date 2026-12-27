@@ -74,8 +74,17 @@ jobs:
           just build
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
 
+      # Without what is inside `#if DEBUG`, and optimized. Otherwise `just release` would be
+      # the first to build it. Before the tests, because tests that run into their limit can
+      # leave a process behind that holds up every other build in this folder.
+      - name: Build the release version
+        timeout-minutes: 15
+        run: just build-release
+
       - name: Test
         id: test
+        # Also if only the release version doesn't build.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         # A hung test must fail this step, not cancel the job at its own limit:
         # a canceled job runs neither the summary nor the upload.
         timeout-minutes: 25
@@ -92,13 +101,6 @@ jobs:
           just test --no-parallel --xunit-output "$report/tests.xml" 2>&1 | tee "$report/test.log" || status=$?
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
           exit "$status"
-
-      # Without what is inside `#if DEBUG`, and optimized. Otherwise `just release` would be
-      # the first to build it.
-      - name: Build the release version
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        run: just build-release
 
       - name: Summarize tests
         if: ${{ !cancelled() }}
