@@ -33,6 +33,15 @@ extension AppModel {
         queuedItemLoadIDs.removeAll()
         itemLoadFlushTask?.cancel()
         itemLoadFlushTask = nil
+        readItemsElsewhereAgain()
+    }
+
+    /// Call it when other photos come into view. Those that weren't in its folders before, such as the
+    /// photos of subfolders, can be among them.
+    func readItemsElsewhereAgain() {
+        if let elsewhere = folderContents?.loadedItems.takeItemsElsewhere(), !elsewhere.isEmpty {
+            unavailableItemIDs.subtract(elsewhere)
+        }
     }
 
     /// Shows contents just read from the catalog.
@@ -278,11 +287,11 @@ extension AppModel {
             }
             let foundIDs = Set(validFetched.map(\.id))
             let goneIDs = requested.subtracting(foundIDs)
-            // One that was read but has left the view, such as with the photos of subfolders, can come
-            // back with them and is then read again.
-            let elsewhere = goneIDs.intersection(fetched.map(\.id))
-            let stillShown = elsewhere.isEmpty ? [] : current.snapshot.itemIDs.filter(elsewhere.contains)
-            self.unavailableItemIDs.formUnion(goneIDs.subtracting(elsewhere).union(stillShown))
+            // Its cell can still be there, and would ask again and again. But the photo can come back,
+            // such as with those of subfolders. To look for it in the view would take long with
+            // millions of photos.
+            self.unavailableItemIDs.formUnion(goneIDs)
+            current.loadedItems.noteElsewhere(goneIDs.intersection(fetched.map(\.id)))
             self.showReadItems(validFetched, removing: goneIDs)
         }
     }

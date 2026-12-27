@@ -65,6 +65,31 @@ func aPhotoThatWentWithTheSubfoldersIsShownAgainWithThem(isFiltered: Bool) async
     #expect(model.folderContents?.loadedItems[photo]?.id == photo)
 }
 
+/// The cell asks while the filter still looks through the photos of the subfolders.
+@MainActor
+@Test func aPhotoThatWasAskedForTooEarlyIsShownWithTheSubfolders() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    await model.filter(labels: [nil])
+    let photo = try browser.ids(in: browser.day)[4]
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    try await turn(true, browser)
+    await waitUntil { probe.searches.count == 1 }
+    model.loadItemsIfNeeded(ids: [photo])
+    await waitUntil { model.itemLoadFlushTask == nil && model.pendingItemLoads.isEmpty }
+    try #require(model.unavailableItemIDs == [photo] && !browser.shown.contains(photo))
+    gate.open()
+    await model.waitForFilter()
+    try #require(browser.shown.contains(photo))
+    model.loadItemsIfNeeded(ids: [photo])
+    await waitUntil { model.itemLoadFlushTask == nil && model.pendingItemLoads.isEmpty }
+    #expect(model.folderContents?.loadedItems[photo]?.id == photo)
+}
+
 /// It has left the folder, but the window doesn't know that yet. So its cell says that it can't be read,
 /// instead of asking again and again.
 @MainActor

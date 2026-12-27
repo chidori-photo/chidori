@@ -416,6 +416,7 @@ extension AppModel {
 
         let isAnotherPhoto = selection.activeID != new.place.selection.activeID
         let returnCause = contents.filter == filter ? new.returnCause : .filter
+        readItemsElsewhereAgain()
         folderContents = OpenFolderContents(
             opened: contents.opened, snapshot: found, allItems: contents.allItems, filter: filter,
             loadedItems: contents.loadedItems, hasPhotosInSubfolders: contents.hasPhotosInSubfolders
