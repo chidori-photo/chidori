@@ -46,6 +46,8 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         )
     }
 
+    func loadIsFolderOff() -> Bool { false }
+    func saveIsFolderOff(_ isOff: Bool) {}
     func loadHistory() -> CatalogBackupHistory {
         CatalogBackupHistory(
             lastBackup: defaults.object(forKey: Self.lastBackupKey) as? Date,
@@ -92,6 +94,8 @@ final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @un
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
+    func loadIsFolderOff() -> Bool { false }
+    func saveIsFolderOff(_ isOff: Bool) {}
     func loadHistory() -> CatalogBackupHistory { lock.withLock { history } }
     func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
     func loadICloudCopies() -> ICloudCopyHistory { lock.withLock { iCloudCopies } }

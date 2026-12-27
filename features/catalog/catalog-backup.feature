@@ -1,7 +1,7 @@
 Feature: Catalog backups
   My labels are only in the catalog on this Mac. chidori copies it to the NAS
-  every day, so that a broken disk doesn't lose them. If I want, it also puts a
-  copy into iCloud Drive, in case the Mac and the NAS are lost together.
+  every day, so that a broken disk doesn't lose them. It can also put a copy into
+  iCloud Drive, in case the Mac and the NAS are lost together. Each has a switch.
 
   @services @ui
   Scenario: I choose the backup folder
@@ -12,7 +12,7 @@ Feature: Catalog backups
 
   @services @ui
   Scenario: I haven't chosen a backup folder yet
-    When I use chidori without choosing a backup folder
+    When I use chidori without choosing a backup folder or turning on iCloud Drive
     Then no backup is made
     And the details say that my keywords, color labels and everything else in the catalog aren't backed up, and lets me choose a folder
     And the Settings window says the same
@@ -243,8 +243,10 @@ Feature: Catalog backups
       | what chidori remembers                    |
       | I had a library, but never a backup       |
       | I chose a backup folder                   |
+      | I chose one and switched it off           |
       | chidori made a backup                     |
       | copies to iCloud Drive are on             |
+      | chidori once made a copy there            |
 
   @ui
   Scenario: I launch chidori for the first time
@@ -330,9 +332,10 @@ Feature: Catalog backups
 
     Examples:
       | moment                                                      | status                                                          |
-      | every place has a backup                                    | when the catalog was last backed up in all of them              |
+      | every place that is on has a backup                         | when the catalog was last backed up in all of them              |
       | a place has none yet, and nothing went wrong                | that there is none in that place yet, and that chidori makes it |
-      | I haven't chosen a backup folder                            | that problem                                                    |
+      | I haven't chosen a backup folder, and iCloud Drive is off   | that problem                                                    |
+      | both places are switched off                                | that problem                                                    |
       | the volume with the backup folder isn't mounted             | that, with the symbol for a volume that is away                 |
       | a backup failed in one place, or in both                    | the problem of each, with the symbol of a problem               |
       | there has been no backup for days                           | how old the last one is                                         |
@@ -377,7 +380,8 @@ Feature: Catalog backups
       | moment                                                         | state     |
       | I chose a backup folder, and chidori has just started          | available |
       | only copies to iCloud Drive are on                             | available |
-      | there is neither a backup folder nor a copy in iCloud Drive    | gray      |
+      | there is no backup folder, and iCloud Drive is off             | gray      |
+      | the backup folder and iCloud Drive are both switched off       | gray      |
       | a backup is being made                                         | gray      |
       | there is no library yet                                        | gray      |
       | the catalog is damaged                                         | gray      |
@@ -404,6 +408,7 @@ Feature: Catalog backups
 
   @services @filesystem @ui
   Scenario: I turn on copies in iCloud Drive
+    Given there was never a copy in iCloud Drive
     When I turn on copies to iCloud Drive in the Settings window
     Then a copy is made there at once, in the folder "Chidori Backups"
     And there is a new one for each day, and the same ones are kept as on the NAS
@@ -453,6 +458,93 @@ Feature: Catalog backups
   Scenario: I keep files of my own next to the copies in iCloud Drive
     When old copies are removed
     Then my files and folders are still there
+
+  @services @ui
+  Scenario Outline: I choose where the catalog is backed up
+    Given the backup folder is switched <folder> and iCloud Drive is switched <iCloud>
+    And both have a backup from four days ago
+    Then the Settings window says <status>
+    And what counts as overdue is <overdue>
+    When a backup is due, or I choose Back Up Now
+    Then <new backups> new
+
+    Examples:
+      | folder | iCloud | status                                | overdue           | new backups               |
+      | on     | on     | how old the last one in each is       | each of them      | one in each is            |
+      | on     | off    | how old the last one in the folder is | only the folder   | only one in the folder is |
+      | off    | on     | how old the last one in iCloud is     | only iCloud Drive | only one in iCloud is     |
+      | off    | off    | that the catalog isn't backed up      | nothing           | none is                   |
+
+  @services @ui
+  Scenario: Both backups are off
+    When I switch off the backup folder and iCloud Drive
+    Then the Settings window and the details say that my keywords, color labels and everything else in the catalog aren't backed up, because both are off
+    And the details have a button that opens the Settings window
+    And I can go on using chidori
+
+  @services @ui
+  Scenario: I switch a place off and on again
+    Given a place has a backup
+    When I switch it off
+    Then the Settings window still shows the folder, when its last backup was made and how long that took
+    And no backup there is removed
+    When I switch it on again
+    Then the next backup is due once the last one is a day old
+    And chidori doesn't call it overdue because of the days while it was off
+
+  @services @ui
+  Scenario: I switch the folder on without having chosen one
+    When I switch on the backup to a folder
+    Then I am asked for the folder, and a backup is made there
+    But if I cancel, the switch stays off
+
+  @services
+  Scenario: I choose a folder while it is switched off
+    When I choose a folder in the Settings window
+    Then its switch is on
+
+  @services
+  Scenario Outline: I switch a place off while a backup is made
+    Given a backup to the folder is running
+    When I switch off <place>
+    Then <what happens>
+    And nothing unfinished is left
+    And I am not told that the catalog is backed up
+
+    Examples:
+      | place        | what happens                                          |
+      | the folder   | that backup ends, and I am told of no problem with it |
+      | iCloud Drive | no copy is made there                                 |
+
+  @services @ui
+  Scenario: A place that is off says nothing
+    Given one place is switched off
+    When its volume or iCloud Drive can't be reached
+    Then I am told nothing about it
+    But I am still told what is wrong with the other one, also that the catalog can't be read
+
+  @services
+  Scenario: I look for a backup in a place that is off
+    Given both places have backups, and both are switched off
+    When I choose Show Backups in Finder
+    Then Finder shows the newest one of both
+
+  @services @ui
+  Scenario: I compare how long the backups take
+    When a backup is made in the folder and in iCloud Drive
+    Then the Settings window shows for each how long it took, also after I open chidori again
+    And for iCloud Drive it says that this is without the upload, which macOS makes afterwards
+    But for a backup from before chidori measured this, it shows nothing
+
+  @ui
+  Scenario Outline: The settings of the switches fit other versions of chidori
+    When I <change> chidori
+    Then <result>
+
+    Examples:
+      | change                                    | result                                                   |
+      | update, with a backup folder              | its switch is on, and its last backup is still known     |
+      | go back to a version without the switches | it still finds the folder, also if I had switched it off |
 
   @ui
   Scenario: A development build never writes to the NAS

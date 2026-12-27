@@ -10,6 +10,7 @@ public struct ICloudCopyHistory: Equatable, Sendable {
     public var turnedOn: Date?
     /// When the newest copy was put into iCloud Drive on this Mac.
     public var lastCopy: Date?
+    public var copyDuration: TimeInterval?
     /// When the newest copy was made that macOS has uploaded.
     public var lastUploaded: Date?
 
@@ -17,7 +18,7 @@ public struct ICloudCopyHistory: Equatable, Sendable {
     public var waitingSince: Date?
 
     public init(
-        turnedOn: Date? = nil, lastCopy: Date? = nil, lastUploaded: Date? = nil, waitingSince: Date? = nil
+        turnedOn: Date? = nil, lastCopy: Date? = nil, copyDuration: TimeInterval? = nil, lastUploaded: Date? = nil, waitingSince: Date? = nil
     ) {
         self.turnedOn = turnedOn
         self.lastCopy = lastCopy
@@ -32,8 +33,10 @@ public struct ICloudCopyHistory: Equatable, Sendable {
         isOn && CatalogBackupHistory(lastBackup: lastCopy).isDue(at: now)
     }
 
+    public mutating func turnOn(at now: Date) {}
+
     /// Notes that there is a new copy.
-    public mutating func add(copyFrom time: Date) {
+    public mutating func add(copyFrom time: Date, took duration: TimeInterval? = nil) {
         lastCopy = time
         waitingSince = waitingSince ?? time
     }

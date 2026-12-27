@@ -298,13 +298,14 @@ struct ICloudCopyTests {
         gate.open()
         await asking.value
 
-        #expect(lab.settings.loadICloudCopies() == ICloudCopyHistory())
+        #expect(!lab.settings.loadICloudCopies().isOn)
     }
 
-    /// The first copy after turning it on again has a day for its upload.
+    /// The first copy after turning it on again has time for its upload.
     @Test func copiesFromAnEarlierTimeDoNotCount() async throws {
         let lab = try BackupLab(choosesFolder: false)
         let backups = lab.makeBackups()
+        let earlier = lab.clock.date
         await backups.setCopiesToICloud(true)
         await lab.check(backups)
         await backups.setCopiesToICloud(false)
@@ -315,7 +316,7 @@ struct ICloudCopyTests {
         await lab.check(backups)
 
         #expect(await backups.status().iCloud == ICloudCopyStatus(
-            isOn: true, lastCopy: lab.clock.date, upload: .waiting
+            isOn: true, lastCopy: lab.clock.date, upload: .waiting, lastUploaded: earlier
         ))
     }
 
@@ -382,13 +383,14 @@ struct ICloudCopyTests {
         let backups = lab.makeBackups()
         await backups.setCopiesToICloud(true)
         await backups.backUp()
+        let time = lab.clock.date
 
         await backups.setCopiesToICloud(false)
         lab.clock.advance(by: 9 * BackupLab.day)
 
         #expect(await !backups.isBackupDue())
         #expect(await !backups.backUp())
-        #expect(await backups.newestStatus() == CatalogBackupStatus(folder: nil))
+        #expect(await backups.newestStatus() == CatalogBackupStatus(folder: nil, iCloud: ICloudCopyStatus(lastCopy: time)))
         #expect(lab.iCloudNames().count == 1)
 
         await backups.setCopiesToICloud(true)
@@ -409,6 +411,7 @@ struct ICloudCopyTests {
         gate.open()
 
         #expect(await !running.value)
-        #expect(lab.settings.loadICloudCopies() == ICloudCopyHistory())
+        #expect(await backups.status().iCloud == ICloudCopyStatus(lastCopy: lab.clock.date), "it is there all the same")
+        #expect(lab.iCloudNames().count == 1)
     }
 }

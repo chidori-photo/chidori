@@ -5,6 +5,7 @@ import ChidoriServices
 enum CatalogBackupText {
     static let noFolder = "Your keywords, color labels and everything else in the catalog aren't backed up yet. Choose a folder on the volume for the backups."
     static let noFolderButICloud = "Your keywords, color labels and everything else in the catalog are only copied to iCloud Drive. Choose a folder on the volume for the backups too."
+    static let bothOff = "A stub."
     static let backedUp = "The catalog is backed up."
     static let catalogNotOpen = "The catalog isn't open yet."
     static let catalogNotOpened = "The catalog couldn't be opened, so it isn't backed up."
@@ -15,6 +16,9 @@ enum CatalogBackupText {
     static func folder(_ folder: FolderLocation) -> String {
         "\(folder.volumeIdentity.displayName)/\(folder.relativePath.displayPath)"
     }
+
+    static func duration(_ seconds: TimeInterval) -> String { "" }
+    static func iCloudDuration(_ seconds: TimeInterval) -> String { "" }
 
     static func lastBackup(_ status: CatalogBackupStatus, now: Date) -> String {
         status.lastBackup.map { rowText($0, now: now) } ?? "None yet"

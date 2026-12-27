@@ -107,6 +107,8 @@ public protocol CatalogBackupSettingsStore: Sendable {
     /// Nil until the user has chosen a folder.
     func loadFolder() -> FolderLocation?
     func saveFolder(_ folder: FolderLocation)
+    func loadIsFolderOff() -> Bool
+    func saveIsFolderOff(_ isOff: Bool)
     func loadHistory() -> CatalogBackupHistory
     func saveHistory(_ history: CatalogBackupHistory)
     /// Whether copies go to iCloud Drive as well, and when that last happened.

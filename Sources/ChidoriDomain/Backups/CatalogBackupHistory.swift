@@ -11,9 +11,11 @@ public struct CatalogBackupHistory: Equatable, Sendable {
     /// When the folder was chosen.
     public var folderChosen: Date?
 
+    public var duration: TimeInterval?
+
     static let day: TimeInterval = 24 * 60 * 60
 
-    public init(lastBackup: Date? = nil, folderChosen: Date? = nil) {
+    public init(lastBackup: Date? = nil, duration: TimeInterval? = nil, folderChosen: Date? = nil) {
         self.lastBackup = lastBackup
         self.folderChosen = folderChosen
     }

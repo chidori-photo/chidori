@@ -129,6 +129,10 @@ extension AppModel {
         await backUpWhatIsDueAfterTheRunningBackup(backups)
     }
 
+    /// A stub.
+    @discardableResult
+    func setBacksUpToFolder(_ isOn: Bool) async -> String? { nil }
+
     /// Turns the copies in iCloud Drive on, which makes the first one, or off.
     /// Returns what VoiceOver says if that failed or what stays, or nil for nothing.
     @discardableResult

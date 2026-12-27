@@ -31,3 +31,13 @@ private let hour: TimeInterval = 60 * 60
     #expect(CatalogBackupHistory(lastBackup: now + hour).isOverdue(at: now))
     #expect(CatalogBackupHistory(folderChosen: now + hour).isOverdue(at: now))
 }
+
+/// Nothing was missed while they were switched off.
+@Test func afterSwitchingOnAgainThereIsADayForTheNextBackup() {
+    func isOverdue(switchedOnHoursAgo hours: Double) -> Bool {
+        CatalogBackupHistory(lastBackup: now - 900 * hour, folderChosen: now - hours * hour).isOverdue(at: now)
+    }
+    #expect(!isOverdue(switchedOnHoursAgo: 23))
+    #expect(isOverdue(switchedOnHoursAgo: 25))
+    #expect(CatalogBackupHistory(lastBackup: now - 900 * hour, folderChosen: now).isDue(at: now))
+}

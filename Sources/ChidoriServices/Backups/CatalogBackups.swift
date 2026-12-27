@@ -6,7 +6,9 @@ import ChidoriDomain
 public struct CatalogBackupStatus: Equatable, Sendable {
     /// Where backups go. Without a folder, none are made.
     public var folder: FolderLocation?
+    public var isFolderOff: Bool
     public var lastBackup: Date?
+    public var lastBackupDuration: TimeInterval?
     /// Whether there has been no backup for several days.
     public var isOverdue: Bool
     /// Why the newest attempt failed, or nil if it worked or there was none.
@@ -20,7 +22,9 @@ public struct CatalogBackupStatus: Equatable, Sendable {
 
     public init(
         folder: FolderLocation?,
+        isFolderOff: Bool = false,
         lastBackup: Date? = nil,
+        lastBackupDuration: TimeInterval? = nil,
         isOverdue: Bool = false,
         failure: CatalogBackupError? = nil,
         wasFailureAskedFor: Bool = false,
@@ -28,6 +32,8 @@ public struct CatalogBackupStatus: Equatable, Sendable {
         isCatalogDamaged: Bool = false
     ) {
         self.folder = folder
+        self.isFolderOff = isFolderOff
+        self.lastBackupDuration = lastBackupDuration
         self.lastBackup = lastBackup
         self.isOverdue = isOverdue
         self.failure = failure
@@ -37,10 +43,16 @@ public struct CatalogBackupStatus: Equatable, Sendable {
     }
 }
 
+extension CatalogBackupStatus {
+    /// A stub.
+    public var isFolderOn: Bool { folder != nil }
+}
+
 /// What the window shows about the copies in iCloud Drive.
 public struct ICloudCopyStatus: Equatable, Sendable {
     public var isOn: Bool
     public var lastCopy: Date?
+    public var lastCopyDuration: TimeInterval?
     /// How far the newest copy is, or nil if that isn't known.
     public var upload: ICloudUpload?
     /// When the newest copy was made that is uploaded.
@@ -53,6 +65,7 @@ public struct ICloudCopyStatus: Equatable, Sendable {
     public init(
         isOn: Bool = false,
         lastCopy: Date? = nil,
+        lastCopyDuration: TimeInterval? = nil,
         upload: ICloudUpload? = nil,
         lastUploaded: Date? = nil,
         isOverdue: Bool = false,
@@ -60,6 +73,7 @@ public struct ICloudCopyStatus: Equatable, Sendable {
     ) {
         self.isOn = isOn
         self.lastCopy = lastCopy
+        self.lastCopyDuration = lastCopyDuration
         self.upload = upload
         self.lastUploaded = lastUploaded
         self.isOverdue = isOverdue
@@ -241,6 +255,9 @@ public actor CatalogBackups {
         settings.saveFolder(folder)
         settings.saveHistory(CatalogBackupHistory(folderChosen: now))
     }
+
+    /// A stub.
+    public func setBacksUpToFolder(_ isOn: Bool) {}
 
     /// Turns the copies in iCloud Drive on or off. The first one is then due at
     /// once. Copies that are already there stay when this is turned off.

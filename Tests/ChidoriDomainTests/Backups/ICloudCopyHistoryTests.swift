@@ -66,3 +66,35 @@ private func day(_ number: Double) -> Date { start + number * 24 * 60 * 60 }
     #expect(!history.isDue(at: day(9)))
     #expect(!history.isOverdue(at: day(9)))
 }
+
+@Test func turningCopiesOnAgainGoesOnWithTheHistory() {
+    var history = ICloudCopyHistory(turnedOn: start)
+    history.add(copyFrom: day(1), took: 2)
+    history.turnedOn = nil
+    #expect(!history.isDue(at: day(9)))
+
+    history.turnOn(at: day(1.5))
+    #expect(!history.isDue(at: day(1.9)))
+    #expect(history.isDue(at: day(2)))
+    #expect(history.copyDuration == 2)
+    // macOS uploaded it while the copies were off, or does so now.
+    history.update(uploaded: [day(1)], waiting: [], at: day(1.6))
+    #expect(history.lastUploaded == day(1))
+    #expect(history.waitingSince == nil)
+}
+
+/// Neither copies nor uploads were missing while they were off.
+@Test func afterTurningCopiesOnAgainThereIsADayForTheNextOne() {
+    var history = ICloudCopyHistory(turnedOn: start)
+    history.add(copyFrom: start)
+    history.turnedOn = nil
+    history.turnOn(at: day(30))
+    #expect(!history.isOverdue(at: day(30.9)))
+    #expect(history.isOverdue(at: day(31.1)))
+}
+
+@Test func timesFromTheFutureAreForgottenWhenCopiesAreTurnedOn() {
+    var history = ICloudCopyHistory(lastCopy: day(400), copyDuration: 2, lastUploaded: day(399), waitingSince: day(400))
+    history.turnOn(at: start)
+    #expect(history == ICloudCopyHistory(turnedOn: start))
+}
