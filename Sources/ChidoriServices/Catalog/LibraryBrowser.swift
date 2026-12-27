@@ -254,7 +254,8 @@ public struct GetFolderContentsPage: Sendable {
 }
 
 /// Use case: read media item models for requested snapshot IDs, preserving
-/// the requested order and skipping IDs that are no longer in the catalog.
+/// the requested order and skipping IDs that are no longer in the catalog. For
+/// many items, it also tells which labels and ratings they have, without reading each.
 public struct GetMediaItems: Sendable {
     private let store: any CatalogStore
 
@@ -277,5 +278,15 @@ public struct GetMediaItems: Sendable {
             byID[item.id] = item
         }
         return ids.compactMap { byID[$0] }
+    }
+
+    /// The different color labels of these items, where nil stands for no label.
+    public func colorLabels(of ids: Set<Int64>) throws -> Set<Label?> {
+        try store.colorLabels(ofItems: ids)
+    }
+
+    /// The different ratings of these items, without those that can't get one and have none.
+    public func ratings(of ids: Set<Int64>) throws -> Set<Rating> {
+        try store.ratings(ofItems: ids)
     }
 }

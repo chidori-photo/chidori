@@ -52,20 +52,8 @@ final class LoadedMediaItems {
         entries.keys(among: ids)
     }
 
-    /// What a menu says about many items, found out in one pass through them.
-    struct Summary {
-        /// The different labels of those that are loaded, where nil stands for no label.
-        var labels: Set<Label?> = []
-        /// Their different ratings, without those of files that can't get one and have none.
-        var ratings: Set<Rating> = []
-        /// How many of those can't get keywords.
-        var countWithoutKeywords = 0
-        /// Whether all of them are loaded.
-        var isComplete = true
-    }
-
-    func summary(of ids: Set<Int64>) -> Summary {
-        var summary = Summary()
+    func summary(of ids: Set<Int64>) -> PhotoSummary {
+        var summary = PhotoSummary()
         for id in ids {
             guard let item = entries[id]?.item else {
                 summary.isComplete = false
@@ -159,6 +147,18 @@ final class LoadedMediaItems {
         }
         return released
     }
+}
+
+/// What a menu says about many items, found out in one pass through them.
+struct PhotoSummary {
+    /// The different labels of those that are loaded, where nil stands for no label.
+    var labels: Set<Label?> = []
+    /// Their different ratings, without those of files that can't get one and have none.
+    var ratings: Set<Rating> = []
+    /// How many of those can't get keywords.
+    var countWithoutKeywords = 0
+    /// Whether all of them are loaded.
+    var isComplete = true
 }
 
 extension Dictionary {

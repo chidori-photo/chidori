@@ -4,8 +4,8 @@ import ChidoriDomain
 /// The photos that a context menu or the menu bar is about, and what it says about them.
 ///
 /// Up to 100,000 can be selected, so this goes through them once, when the menu opens, and not
-/// for each item. It never waits for the catalog: the labels of photos that nobody scrolled
-/// to are read in the background, and the check mark appears once they are known.
+/// for each item. It never waits for the catalog: whoever makes it reads the labels of photos that
+/// nobody scrolled to in the background, and the check mark appears once they are known.
 @MainActor
 @Observable
 final class PhotosInMenu {
@@ -41,40 +41,42 @@ final class PhotosInMenu {
         clicked.map { "Menu for \($0.displayName), which isn't selected" } ?? "Menu for a photo that isn't selected"
     }
 
-    init(_ selection: MediaSelection, areSelected: Bool, clicked: MediaItem?, in model: AppModel) {
+    /// Whether the catalog has to say which labels they have, because too few of them are loaded.
+    let needsLabels: Bool
+    let needsRatings: Bool
+    /// Asks the catalog for that, if anything does. Tests wait for it.
+    @ObservationIgnored var catalogRead: Task<Void, Never>?
+
+    /// - Parameters:
+    ///   - summary: What is known about them without the catalog. Nil if nothing may be said about
+    ///     them, such as when they are too many. Then nothing has to be asked either.
+    ///   - keywordCount: How many can get keywords, if the catalog was asked that before.
+    init(
+        _ selection: MediaSelection, areSelected: Bool, clicked: MediaItem?, summary: PhotoSummary?,
+        keywordCount: Int? = nil
+    ) {
         self.selection = selection
         self.areSelected = areSelected
         self.clicked = clicked
-        // More can get neither a label nor keywords. Choosing one says so.
-        guard selection.count <= AppModel.labelLimit, let loaded = model.folderContents?.loadedItems else {
-            keywordCount = nil
+        guard let summary else {
+            self.keywordCount = nil
+            needsLabels = false
+            needsRatings = false
             return
         }
-        let summary = loaded.summary(of: selection.itemIDs)
-        if model.showsRightPanel, let shown = model.selectionKeywords, shown.entries != nil,
-           shown.itemIDs == selection.itemIDs {
-            // The panel has asked the catalog about the same photos, also those that aren't loaded.
-            keywordCount = shown.canAdd ? shown.total : 0
-        } else {
-            keywordCount = summary.isComplete ? selection.count - summary.countWithoutKeywords : nil
-        }
+        self.keywordCount = keywordCount
+            ?? (summary.isComplete ? selection.count - summary.countWithoutKeywords : nil)
         // Two different ones say enough: then nothing is checked.
-        let knowsLabels = summary.isComplete || summary.labels.count > 1
-        let knowsRatings = summary.isComplete || summary.ratings.count > 1
-        if knowsLabels { labels = summary.labels }
-        if knowsRatings { ratings = summary.ratings }
-        if !knowsLabels || !knowsRatings, let store = model.environment?.catalogStore {
-            let itemIDs = selection.itemIDs
-            model.menuLabelRead = Task {
-                let read = Task.detached(priority: .userInitiated) {
-                    // Without an answer, nothing is checked.
-                    (labels: knowsLabels ? nil : try? store.colorLabels(ofItems: itemIDs),
-                     ratings: knowsRatings ? nil : try? store.ratings(ofItems: itemIDs))
-                }
-                let (labels, ratings) = await read.value
-                if let labels { self.labels = labels }
-                if let ratings { self.ratings = ratings }
-            }
-        }
+        needsLabels = !summary.isComplete && summary.labels.count < 2
+        needsRatings = !summary.isComplete && summary.ratings.count < 2
+        if !needsLabels { labels = summary.labels }
+        if !needsRatings { ratings = summary.ratings }
+    }
+
+    /// Takes over what the catalog says. Nil if it wasn't asked or didn't answer, and then nothing
+    /// changes.
+    func show(labels: Set<Label?>?, ratings: Set<Rating>?) {
+        if let labels { self.labels = labels }
+        if let ratings { self.ratings = ratings }
     }
 }

@@ -174,9 +174,6 @@ public final class AppModel {
     /// Set while only another one of the selected items becomes active. Going through all of
     /// them for that would hold up each right-click.
     @ObservationIgnored var keepsSelectedItems = false
-    /// Reads the labels and ratings of the selected photos for the menu opened last
-    /// (`PhotosInMenu`). Tests wait for it.
-    @ObservationIgnored var menuLabelRead: Task<Void, Never>?
     /// The photos that the menu bar was about when it opened last. `photosInMenuBar` says
     /// whether it still is.
     var photosInOpenedMenuBar: PhotosInMenu?
