@@ -81,7 +81,7 @@ private final class HostedSettings {
     let window: NSWindow
 
     init(_ model: AppModel) async {
-        window = NSWindow(
+        window = PretendWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 760),
             styleMask: .titled, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

@@ -9,6 +9,16 @@ final class PretendWindow: NSWindow {
         didSet { isInFront ? becomeKey() : resignKey() }
     }
 
+    /// Invisible from the start and not only in `openUnseen`: macOS opens a window by itself for
+    /// the first sheet over it, such as a question.
+    override init(
+        contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool
+    ) {
+        super.init(contentRect: contentRect, styleMask: style, backing: backing, defer: flag)
+        alphaValue = 0
+        collectionBehavior = []
+    }
+
     /// Whether a sheet over it is the one in front.
     var isBehindSheet = false
 
@@ -38,8 +48,6 @@ final class PretendWindow: NSWindow {
 
     /// For tests that need a window on the screen, where the user must not see it.
     func openUnseen() {
-        collectionBehavior = []
-        alphaValue = 0
         orderFrontRegardless()
     }
 
@@ -55,6 +63,14 @@ final class PretendWindow: NSWindow {
         sheet.ignoresMouseEvents = true
         sheet.collectionBehavior = [.transient, .ignoresCycle]
         super.beginSheet(sheet, completionHandler: completionHandler)
+    }
+
+    /// The window of a popover. It grows from its arrow, and nothing of that is to be seen.
+    override func addChildWindow(_ child: NSWindow, ordered place: NSWindow.OrderingMode) {
+        child.animationBehavior = .none
+        child.alphaValue = 0
+        super.addChildWindow(child, ordered: place)
+        child.alphaValue = 0
     }
 
     // MARK: - Pictures
@@ -81,8 +97,8 @@ final class PretendWindow: NSWindow {
         let createImage = unsafeBitCast(symbol, to: CreateImage.self)
         if !isVisible {
             animationBehavior = .none
-            collectionBehavior = []
             setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+            alphaValue = 1
             orderBack(nil)
         }
         // The window server draws on its own time and doesn't say when it is done, so this
@@ -110,6 +126,28 @@ final class PretendWindow: NSWindow {
     private struct Timeout: Error, CustomStringConvertible {
         let description = "Nothing is to be seen in the window, or it doesn't come to rest"
     }
+}
+
+/// Fails the test that opens a window the user can see. He works on the same Mac, and windows
+/// that come and go there disturb him.
+///
+/// The window server has the last word: AppKit makes windows of its own, such as one for the
+/// glass of a sheet, which call themselves visible and are on no screen.
+@MainActor
+func forbidVisibleWindows() {
+    for window in NSApplication.shared.windows
+    where window.isVisible && window.alphaValue > 0 && window.screen != nil && isOnScreen(window) {
+        Issue.record("The user can see \(type(of: window)) \"\(window.title)\". Use a PretendWindow, which nobody sees.")
+    }
+}
+
+@MainActor
+private func isOnScreen(_ window: NSWindow) -> Bool {
+    guard window.windowNumber > 0,
+          let known = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(window.windowNumber)),
+          let info = (known as? [[String: Any]])?.first else { return false }
+    return info[kCGWindowIsOnscreen as String] as? Bool == true
+        && (info[kCGWindowAlpha as String] as? Double ?? 0) > 0
 }
 
 /// The pixels of a window. Positions are in points from its lower left corner, as in AppKit.
