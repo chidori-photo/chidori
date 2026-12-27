@@ -85,6 +85,6 @@ private func scalars(_ paths: [[String]]) -> Set<[[Unicode.Scalar]]> {
             BEGIN SELECT RAISE(ABORT, 'as if the disk were full'); END
             """)
     }
-    #expect(throws: CatalogError.storageFailure) { try catalog.createKeywords([["Italy", "Rome"]]) }
+    #expect(throws: CatalogError.storageFailure) { try catalog.createKeywords([["Family"], ["Italy", "Rome"]]) }
     #expect(try catalog.keywordTree().keywords.isEmpty)
 }
