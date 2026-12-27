@@ -67,6 +67,9 @@ struct FolderContentsView: View {
                 Color.clear
             }
         }
+        // What is replaced goes at once, here and wherever this is below. Without it, SwiftUI
+        // may leave the photos from before in the window, where keys and menus still find them.
+        .transition(.identity)
     }
 
     /// A folder that was never indexed isn't shown as an empty one, and neither
@@ -100,9 +103,8 @@ struct FolderContentsView: View {
                 gridOrEmptyText(
                     contents, coveredAtTop: height - space.size.height,
                     gainedAtBottom: filmstripHeight(in: height) - filmstripHeight(in: space.size.height))
-                    // What is replaced goes at once. Without this, SwiftUI may leave the grid in the
-                    // window behind Loupe view, where it gets the keyboard, and show the same one
-                    // again later, which doesn't take it.
+                    // Otherwise the grid may stay behind Loupe view, where it gets the keyboard,
+                    // and be shown again later, when it doesn't take it.
                     .transition(.identity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // Like a toolbar, it floats above what scrolls under it.
@@ -115,6 +117,7 @@ struct FolderContentsView: View {
                         model: model, contents: contents,
                         largestSide: largestSide, scrollerStyle: scrollerStyle
                     )
+                    .transition(.identity)
                 }
             }
         }

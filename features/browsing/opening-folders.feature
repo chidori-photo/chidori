@@ -33,6 +33,18 @@ Feature: Opening a folder
       Then the text has faded in, and nothing else moved for that
       But with Reduce Motion it is there at once
 
+    @ui
+    Scenario Outline: The photos from before are gone
+      Given I see the photos of a folder
+      When <something> takes their place
+      Then they are gone at once, also for the keys, the menus and VoiceOver
+
+      Examples:
+        | something                               |
+        | what goes on while a folder opens       |
+        | the problem that a folder can't be read |
+        | another folder                          |
+
   Rule: What I do meanwhile isn't done to the photos from before
 
     @ui
