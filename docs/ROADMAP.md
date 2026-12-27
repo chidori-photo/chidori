@@ -140,6 +140,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 
 ### Made
 - Swift, with AppKit for the grid, filmstrip and trees and SwiftUI for panels.
+- State of the window lives in small parts, `AppModel` only connects them, and a test keeps it from growing: [decision 0028](decisions/0028-state-in-small-parts.md).
 - SQLite through GRDB; catalog on the Mac's local SSD, never on the NAS.
 - Hexagonal architecture with a pure core; one SwiftPM module per layer. Details in [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 - Unsandboxed app; no security-scoped bookmarks.
