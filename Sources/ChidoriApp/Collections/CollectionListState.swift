@@ -88,7 +88,10 @@ final class CollectionListState {
     /// The sheet for a new smart collection or the rules of an old one.
     var editor: CollectionEditor? {
         didSet {
-            if oldValue !== editor { oldValue?.matches.stop() }
+            guard oldValue !== editor else { return }
+            oldValue?.matches.stop()
+            // macOS keeps the views of a closed sheet for a while.
+            oldValue?.drag.end()
         }
     }
     /// The smart collection whose rules this version can't read. The user is asked whether to

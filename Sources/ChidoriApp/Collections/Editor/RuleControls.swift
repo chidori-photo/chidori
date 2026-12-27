@@ -34,7 +34,9 @@ final class RuleFocus {
     }
 
     func enter(_ row: Int) {
-        if let first = views(in: row).first { first.window?.makeFirstResponder(first) }
+        // The handle comes before it, but Return is for changing the rule. ⇧Tab goes to the handle.
+        let values = (controls[row] ?? []).filter { $0.column != RulePlace.handleColumn }.map(\.view)
+        if let first = views(in: row).first(where: values.contains) { first.window?.makeFirstResponder(first) }
     }
 
     func returnToList() { list?.window?.makeFirstResponder(list) }
@@ -77,11 +79,14 @@ final class RuleFocus {
 /// the chosen row as its value.
 final class RuleListView: NSView {
     enum Key {
-        case step(CollectionEditor.Step), enter, remove, escape
+        case step(CollectionEditor.Step), move(RuleDraft.MoveStep), enter, remove, escape
     }
 
     var onKey: ((Key) -> Void)?
     var onFocus: ((Bool) -> Void)?
+    var actions: (() -> [RuleAction])?
+
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? { actions?().forVoiceOver }
 
     override var acceptsFirstResponder: Bool { true }
     override var canBecomeKeyView: Bool { true }
@@ -101,7 +106,17 @@ final class RuleListView: NSView {
         return true
     }
 
+    /// The move for an arrow key with Option.
+    static func move(_ event: NSEvent) -> RuleDraft.MoveStep? {
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]) == .option else { return nil }
+        return RuleDraft.MoveStep.allCases.first { $0.key == event.specialKey }
+    }
+
     override func keyDown(with event: NSEvent) {
+        if let step = Self.move(event) {
+            onKey?(.move(step))
+            return
+        }
         guard event.modifierFlags.isDisjoint(with: [.command, .control, .option]), let key = Self.key(event) else {
             super.keyDown(with: event)
             return
@@ -122,11 +137,24 @@ final class RuleListView: NSView {
     }
 }
 
+extension RuleDraft.MoveStep {
+    var key: NSEvent.SpecialKey {
+        switch self {
+        case .up: .upArrow
+        case .down: .downArrow
+        case .outOfGroup: .leftArrow
+        case .intoGroupAbove: .rightArrow
+        }
+    }
+}
+
 /// Puts a `RuleListView` behind the rows.
 struct RuleListKeys: NSViewRepresentable {
     let spoken: String
     let focus: RuleFocus
     let onKey: (RuleListView.Key) -> Void
+    /// What VoiceOver offers for the chosen row.
+    let actions: () -> [RuleAction]
     let onFocus: (Bool) -> Void
 
     func makeNSView(context: Context) -> RuleListView {
@@ -140,6 +168,7 @@ struct RuleListKeys: NSViewRepresentable {
 
     func updateNSView(_ view: RuleListView, context: Context) {
         view.onKey = onKey
+        view.actions = actions
         // A moment later, because the keyboard can change hands while SwiftUI updates its views.
         view.onFocus = { [onFocus] hasKeyboard in Task { onFocus(hasKeyboard) } }
         view.setAccessibilityValue(spoken)
@@ -148,6 +177,9 @@ struct RuleListKeys: NSViewRepresentable {
 
 /// Where a control is, so that the keyboard finds it.
 struct RulePlace {
+    /// Left of the first control.
+    static let handleColumn = -1
+
     let focus: RuleFocus
     let row: Int
     let column: Int

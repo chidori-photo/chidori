@@ -176,6 +176,12 @@ Rejected: a collection as a filter on the root folder. It is less code, but woul
     - **What can't be saved or opened isn't counted either.** If the edited collection used itself by now, its rules from before would count, so that is an error, as are a deleted keyword in a collection that the rules use and too many collections. The sheet says why. An unreadable catalog is no 0 either.
     - **Labels and keywords that are still being saved, and indexing, change the number too.** Then chidori counts again, with the pauses of a [comparison](#8-an-open-collection), because indexing goes on for hours. That neither interrupts a search nor makes one wait longer, and VoiceOver doesn't say the number then.
     - **Nothing is counted while the sheet is closed.** Closing it interrupts the search.
+- **Rules and groups can be moved by dragging, with the keys and with VoiceOver,** as the maintainer built for LightCraft ([#2424](https://github.com/storytold/lightcraft/pull/2424), [#2828](https://github.com/storytold/lightcraft/pull/2828)). Rules are saved in the order shown, so a move is only a change of the draft, which Save saves with the others. There is no undo in the sheet: moving back or Cancel does that.
+    - **`RuleDraft` moves them, not `RuleTree`,** as this decision suggested at first. A rule whose value is missing can be moved too, and only a draft can hold one. Like the rest of the draft it is a plain value, tested without a window.
+    - **A group can't go into itself, nor to where there would be too many levels.** That is known before anything moves, so a drag shows no line there. A group that a move empties goes, as when its last rule is removed.
+    - **The handle follows the mouse itself** instead of using macOS's drag and drop, because a rule never leaves the sheet. So there is no picture under the pointer: the row gets paler, and a line shows the place.
+    - **While a save waits, nothing moves,** and a drag that has begun ends. It also ends when a group opens or closes or the rules change, because the place under the pointer is another one then.
+    - **Moving a rule within its group counts no photos again,** because the order of rules changes nothing about what they find (`RuleTree.hasSameRules`).
 
 ### 10. Folders in the window
 
@@ -195,11 +201,6 @@ Rejected: a collection as a filter on the root folder. It is less code, but woul
 
 ## For the editor
 
-Nothing of this is built. The stored form already allows it.
-
-- **Rules and groups can be moved by dragging and with the arrow keys,** as the maintainer built for LightCraft ([#2424](https://github.com/storytold/lightcraft/pull/2424), [#2828](https://github.com/storytold/lightcraft/pull/2828)). Rules are saved in the order shown, so a move is only a change to the tree, saved with the others by OK.
-- **The move itself belongs in the domain,** as a function from one tree to another with tests of its own. A group can't go into itself or deeper than allowed. A group that a move empties goes away, because `RuleTree` refuses empty ones.
-- **Each row needs a handle that VoiceOver can name and the keyboard can reach,** and the focus stays on the moved row.
 - **"Is in a folder called Winter" is the path text `/Winter/`,** so an editor that offers it needs no new rule. Whether it does is open.
 
 ## Rejected
