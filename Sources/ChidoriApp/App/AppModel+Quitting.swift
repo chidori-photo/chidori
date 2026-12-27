@@ -16,7 +16,7 @@ extension AppModel {
         /// mean it: the label of a folder, or an undo that was refused.
         var hasOtherFailure = false
         /// The last messages about failures. A later change that succeeds takes them away, and so
-        /// does one that came too early (`stillChanging`), which isn't kept here.
+        /// does a key that did nothing, whose message isn't kept here (`isFailure`).
         var labelError: LabelActionError?
         var ratingError: RatingActionError?
         var keywordError: KeywordActionError?

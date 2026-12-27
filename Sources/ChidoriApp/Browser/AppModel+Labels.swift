@@ -28,6 +28,15 @@ extension AppModel {
         case stillChanging
         case failed
 
+        /// Whether a change didn't happen that the user counts on. The others say at once why a key
+        /// does nothing.
+        var isFailure: Bool {
+            switch self {
+            case .nothingSelected, .tooManyItems, .stillChanging: false
+            case .itemMoved, .itemsMoved, .failed: true
+            }
+        }
+
         var userMessage: String {
             switch self {
             case .nothingSelected:

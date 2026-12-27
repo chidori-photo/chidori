@@ -41,6 +41,16 @@ enum KeywordActionError: Error, Equatable, Sendable {
     /// can replace it there.
     indirect case notChanged(added: [String], removed: [String], KeywordActionError)
 
+    /// As for a label (`LabelActionError`). `notChanged` always is one, because it names what the
+    /// user has to do again.
+    var isFailure: Bool {
+        switch self {
+        case .nothingSelected, .tooManyItems, .stillChanging, .marksNotRead, .noChosenKeyword, .cantGetKeywords:
+            false
+        default: true
+        }
+    }
+
     var userMessage: String {
         switch self {
         case .nothingSelected:
@@ -403,8 +413,8 @@ extension AppModel {
     ///
     /// - Parameters:
     ///   - isAgain: Whether the user has answered already, but the keywords were others by then.
-    ///   - message: What VoiceOver says before the question.
-    func findAndAdd(_ text: TypedKeywordText, isAgain: Bool = false, after message: String? = nil) async {
+    ///   - problem: What VoiceOver says again before the question, which could break it off.
+    func findAndAdd(_ text: TypedKeywordText, isAgain: Bool = false, after problem: String? = nil) async {
         guard let keywords = environment?.photoKeywords else {
             return
         }
@@ -451,8 +461,12 @@ extension AppModel {
         if isAgain {
             keywordEntry.problem = KeywordText.askedAgain
         }
-        announceKeywords([message, isAgain ? KeywordText.askedAgain : nil, first.spoken]
-            .compactMap(\.self).joined(separator: " "))
+        let question = isAgain ? "\(KeywordText.askedAgain) \(first.spoken)" : first.spoken
+        if let problem {
+            sayProblem("\(problem) \(question)", about: .keywords)
+        } else {
+            announceKeywords(question)
+        }
     }
 
     /// Gives the photos what they get after all questions are answered.
@@ -616,10 +630,14 @@ extension AppModel {
             + KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count)
         let hasLeftOut = change.leftOutCount > 0
         if change.isEmpty {
-            reportEmptyChange(text, hasLeftOut: hasLeftOut)
+            reportEmptyChange(text, problem: hasLeftOut ? .keywords : nil)
         } else {
             let kind = hasLeftOut ? MessageKind.problem : .done
-            announceKeywords(kind.spoken(text))
+            if hasLeftOut {
+                sayProblem(text, about: .keywords)
+            } else {
+                announceKeywords(text)
+            }
             // The panel shows what the photos have, but not that some files were left out.
             if !showsKeywording || hasLeftOut {
                 keywordNotice = KeywordNotice(kind: kind, text: "\(text).")
@@ -752,7 +770,7 @@ extension AppModel {
         keywordError = error
         keywordNotice = nil
         undoReport = nil
-        announceKeywords(MessageKind.problem.spoken(error.userMessage))
+        sayProblem(error.userMessage, about: .keywords)
     }
 
     func announceKeywords(_ text: String?) {

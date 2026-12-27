@@ -77,6 +77,11 @@ enum Announcement {
     }
 }
 
+/// What a problem is about that `sayProblem` says. Of several about the same, the newest counts.
+enum ProblemTopic {
+    case ratings, keywords, collections
+}
+
 /// Something that VoiceOver says once. Its number makes the same text news again.
 struct SpokenText: Equatable {
     let number: Int
@@ -87,5 +92,12 @@ extension AppModel {
     /// Lets VoiceOver say what the user's action did. The window says it (`AppShellView`).
     func say(_ text: String) {
         spokenText = SpokenText(number: (spokenText?.number ?? 0) + 1, text: text)
+    }
+
+    /// The same for something that didn't work, or only partly. Whatever is said right after it
+    /// doesn't take its place, unless that is a problem about the same.
+    func sayProblem(_ text: String, about topic: ProblemTopic) {
+        say(MessageKind.problem.spoken(text))
+        spokenProblems[topic] = spokenText
     }
 }
