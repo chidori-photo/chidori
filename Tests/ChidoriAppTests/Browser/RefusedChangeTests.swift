@@ -81,13 +81,15 @@ private struct ReplacedPhoto {
         return isLoading || !items.isEmpty ? "library: \(isLoading), photos: \(items)" : nil
     }
 
-    /// Lets the change be refused. The window can't find out what became of the photo before the
-    /// catalog is released.
+    /// Lets the change be refused. The window can't find out what became of the photo before
+    /// `browser.releaseReads`.
     func refuse() async {
         let failures = model.failedChangeCount
-        browser.catalog.hold(refreshes: true)
+        let details = await browser.holdReadsOfSelectedPhoto()
         line.open()
-        await waitUntil { model.failedChangeCount > failures && browser.catalog.isHolding }
+        await waitUntil {
+            model.failedChangeCount > failures && browser.catalog.isHolding && details.didEnter
+        }
     }
 
     var shownSize: String { model.folderContents?.loadedItems[id].map { "of size \($0.fileSize)" } ?? "not loaded" }
@@ -122,7 +124,7 @@ private func nothingChangesThePhotoThatTookThePlaceOfARefusedOne(
     await photo.refuse()
     try #require(model.selection.itemIDs == [photo.id], "reading \(photo.reads ?? "nothing"), item \(photo.shownSize)")
     try next.make(in: model)
-    photo.browser.catalog.release()
+    photo.browser.releaseReads()
     await model.newestChange?.value
     try photo.expectNoChange()
     #expect(refused.isRefused(in: model))
@@ -154,7 +156,7 @@ private func norAfterChidoriStayedOpenBecauseOfIt(
     #expect(refused.isRefused(in: model))
     try #require(model.selection.itemIDs == [photo.id])
     try next.make(in: model)
-    photo.browser.catalog.release()
+    photo.browser.releaseReads()
     await waitUntil { model.canChangePhotos }
     #expect(!model.selection.contains(photo.id))
     await model.newestChange?.value
@@ -198,7 +200,7 @@ private func aKeyPressedWhileQuittingDoesNotHideTheRefusal(place: Place, change:
     await waitUntil { answer != nil }
     #expect(answer == false)
     #expect(change.isRefused(in: model))
-    photo.browser.catalog.release()
+    photo.browser.releaseReads()
     await waitUntil { model.canChangePhotos }
     #expect(!model.selection.contains(photo.id))
     try photo.expectNoChange()
@@ -221,7 +223,7 @@ private func aKeyThatDoesNothingWhileQuittingDoesNotHideTheRefusal(
     #expect(!model.canQuit { answer = $0 })
     await photo.refuse()
     await waitUntil { change.isRefused(in: model) }
-    photo.browser.catalog.release()
+    photo.browser.releaseReads()
     await waitUntil { model.canChangePhotos }
     model.selection = tooManyAreSelected ? MediaSelection(Set(1...100_001), activeID: 1) : MediaSelection()
     try change.make(in: model)

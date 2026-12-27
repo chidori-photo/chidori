@@ -365,9 +365,8 @@ final class ShuffledBrowser {
     }
 
     func remove() {
-        catalog.release()
+        releaseReads()
         lateGate.open()
-        readGates.forEach { $0.release() }
         try? FileManager.default.removeItem(at: directory)
     }
 }
@@ -443,5 +442,32 @@ extension ShuffledBrowser {
         #expect(try item(selected).folderID == day.id)
         #expect(try item(selected).fileSize == 2)
         return selected
+    }
+
+    /// From now on, the window can't find out what became of the selected photo until
+    /// `releaseReads`.
+    ///
+    /// After a refused change, it reads the photo in two ways at the same time: with a refresh, and
+    /// on its own, because the photo is the active one. So with only the refresh held up, it is
+    /// chance whether the photo is still selected when the test goes on.
+    ///
+    /// - Returns: Where the window waits once it reads the photo on its own.
+    func holdReadsOfSelectedPhoto() async -> ReadGate {
+        // Otherwise a read that is still running could be the one that waits.
+        await waitUntil { [model] in
+            model.queuedItemLoadIDs.isEmpty && model.pendingItemLoads.isEmpty
+                && model.browserStatePendingKeyFetches.isEmpty
+        }
+        let gate = ReadGate()
+        readGates.append(gate)
+        items.afterNextItemsRead { gate.pass() }
+        catalog.hold(refreshes: true)
+        return gate
+    }
+
+    /// Lets everything go on that waits in the catalog.
+    func releaseReads() {
+        catalog.release()
+        readGates.forEach { $0.release() }
     }
 }

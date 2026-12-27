@@ -319,16 +319,15 @@ extension WindowTests {
     let model = browser.model
     let old = try await browser.selectPhotoThatIsReplacedAndMoved()
     try #require(model.selection.itemIDs == [old])
-    browser.catalog.hold(refreshes: true)
-    defer { browser.catalog.release() }
+    let details = await browser.holdReadsOfSelectedPhoto()
     let failures = model.failedChangeCount
     #expect(model.performPhotoKey(try TypedKey.eight.event()))
     let first = try #require(model.newestChange)
-    await waitUntil { model.failedChangeCount > failures }
+    await waitUntil { model.failedChangeCount > failures && browser.catalog.isHolding && details.didEnter }
     #expect(model.performPhotoKey(try TypedKey.eight.event(.shift)))
     #expect(model.labelError?.userMessage == stillChanging)
     #expect(model.selection.itemIDs == [old])
-    browser.catalog.release()
+    browser.releaseReads()
     await first.value
     await model.newestChange?.value
     #expect(model.labelError == .itemMoved)
