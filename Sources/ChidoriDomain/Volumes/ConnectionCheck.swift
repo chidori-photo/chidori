@@ -52,10 +52,13 @@ public struct ConnectionCheck: Sendable {
     private let search: Search
     private let knownFile: RelativePath?
     private let listedFiles: [RelativePath]
+    /// Whether the catalog has no files of this volume, so that `knownFile` is the only one.
+    private let hasOnlyKnownFile: Bool
     private var goneFiles = 0
 
     /// - Parameters:
-    ///   - folderInDoubt: The folder that failed or has files that failed.
+    ///   - folderInDoubt: The folder that failed or has files that failed. Nil if nothing
+    ///     in the library is in doubt, or if `search` leaves out enough.
     ///   - search: Where to look for a file. It leaves out what may be gone.
     ///   - knownFile: A file that was read before, if it isn't in doubt.
     ///   - listedFiles: Files that were just listed. One of them is read if there is no
@@ -72,6 +75,21 @@ public struct ConnectionCheck: Sendable {
         self.search = search
         self.knownFile = knownFile
         self.listedFiles = listedFiles
+        hasOnlyKnownFile = false
+    }
+
+    /// For a volume without the library. The catalog has no files on it, so there is one file
+    /// at most.
+    ///
+    /// If that one is gone, only the mount counts, as without any: it can have been renamed
+    /// together with the folder that failed.
+    public init(mount: VolumeMount, onlyFile: RelativePath?) {
+        self.mount = mount
+        folderInDoubt = nil
+        search = Search()
+        knownFile = onlyFile
+        listedFiles = []
+        hasOnlyKnownFile = true
     }
 
     /// - Parameter current: Nil if the volume isn't mounted, or if nobody knows.
@@ -80,6 +98,8 @@ public struct ConnectionCheck: Sendable {
             step = .ended(.disconnected)
         } else if let knownFile {
             step = .read(knownFile)
+        } else if hasOnlyKnownFile {
+            step = .ended(.onlyMounted)
         } else if !listedFiles.isEmpty {
             step = .chooseFile(listedFiles)
         } else {
@@ -102,6 +122,8 @@ public struct ConnectionCheck: Sendable {
             step = .ended(.answers(file))
         case .failed:
             step = .ended(.disconnected)
+        case .gone where hasOnlyKnownFile:
+            step = .ended(.onlyMounted)
         case .gone:
             goneFiles += 1
             step = goneFiles < Self.maxFiles ? .chooseFromCatalog(gone: file) : .ended(.disconnected)
@@ -110,18 +132,26 @@ public struct ConnectionCheck: Sendable {
 
     /// Where to look for the next file, the best place first.
     ///
-    /// The gone file and the folder in doubt may both be in a folder that was renamed. So the
-    /// next file comes from outside the deepest folder they share, or from anywhere if there
-    /// is none outside.
+    /// The gone file may be in a folder that was renamed. The next one comes from outside
+    /// that folder:
+    /// - If a folder is in doubt, it may have been renamed together with the file. That was
+    ///   the deepest folder they share, or one above.
+    /// - Without one, nobody knows which folder it was. The outermost one contains the
+    ///   renamed one for sure. If there is no file outside of it, the next one inside
+    ///   follows.
+    ///
+    /// If all that finds nothing, any file does.
     /// - Parameter folders: The folders that the gone file is in, from the outermost to the
     ///   deepest. Without the root folder: everything is inside that one, so looking outside
     ///   it would go through the whole catalog and find nothing.
     public func searches(afterGoneFileIn folders: [Folder]) -> [Search] {
-        let shared = folders.last { folderInDoubt?.path.isInside($0.path) == true }
-        return [shared].compactMap { $0 }.map(leavingOut) + [search]
-    }
-
-    private func leavingOut(_ folder: Folder) -> Search {
-        Search(outside: search.outside + [folder.id], notDirectlyIn: search.notDirectlyIn)
+        let mayBeRenamed = if let folderInDoubt {
+            folders.last { folderInDoubt.path.isInside($0.path) }.map { [$0] } ?? []
+        } else {
+            folders
+        }
+        return mayBeRenamed.map {
+            Search(outside: search.outside + [$0.id], notDirectlyIn: search.notDirectlyIn)
+        } + [search]
     }
 }

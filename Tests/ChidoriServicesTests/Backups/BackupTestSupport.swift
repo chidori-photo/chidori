@@ -355,6 +355,11 @@ final class BackupLab: Sendable {
         try catalog.write { try $0.execute(sql: "UPDATE folders SET display_path = '../x' WHERE id = 1") }
     }
 
+    /// Makes looking for a photo fail, while everything else in the catalog can be read.
+    func breakPhotoNames() throws {
+        try catalog.write { try $0.execute(sql: "UPDATE media_items SET display_name = '..'") }
+    }
+
     /// Overwrites where the table with the root folder begins, and opens the catalog again. That
     /// still works.
     func damageRootFolder() throws -> CatalogDatabase {

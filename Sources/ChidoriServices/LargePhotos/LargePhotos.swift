@@ -75,11 +75,11 @@ public actor LargePhotos {
 
     private let store: any CatalogStore
     private let connection: any VolumeConnection
+    private let connectionChecker: ConnectionChecker
     private let loader: any LargePhotoLoader
     private let reader: NASReader
     private let decodingThreads: NASReader
     private let memoryLimit: Int
-    private var random: SplitMix64
 
     /// How many calls there were. The number of a call tells whether it is still
     /// the newest.
@@ -121,7 +121,7 @@ public actor LargePhotos {
         self.reader = reader
         self.decodingThreads = decodingThreads
         self.memoryLimit = memoryLimit
-        random = SplitMix64(seed: randomSeed)
+        connectionChecker = ConnectionChecker(store: store, connection: connection, randomSeed: randomSeed)
     }
 
     var isLoading: Bool { running != nil }
@@ -370,44 +370,15 @@ public actor LargePhotos {
             return reason
         }
         do {
-            let isConnected = try await isConnected(volume, mount: mount, without: wanted.item)
-            return isConnected ? reason : LargePhotoError.disconnected
+            // The photo's folder may have been renamed, so no other file in it is tried.
+            let check = ConnectionCheck(mount: mount, search: .init(notDirectlyIn: wanted.item.folderID))
+            let verdict = try await connectionChecker.run(check, on: volume, using: reader)
+            return verdict == .disconnected ? LargePhotoError.disconnected : reason
         } catch is CancellationError {
             return CancellationError()
         } catch {
             return LargePhotoError.disconnected
         }
-    }
-
-    /// The connection check of decision 0016: the volume still has the same mount,
-    /// and a file from another folder can be read. One that is gone proves nothing,
-    /// so up to three are tried.
-    ///
-    /// It is simpler than the check of `CatalogIndexer`, because it only decides
-    /// what the user reads. Nothing is marked missing because of it.
-    private func isConnected(
-        _ volume: Volume,
-        mount: VolumeMount,
-        without item: MediaItem
-    ) async throws -> Bool {
-        guard try await reader.read({ [connection] in connection.currentMount(of: volume) }) == mount else {
-            return false
-        }
-        for attempt in 1...3 {
-            guard let file = try store.randomPresentItemPath(
-                using: &random, outside: [], notDirectlyIn: item.folderID
-            ) else {
-                // Without any file to read, only the mount can be checked.
-                return attempt == 1
-            }
-            let path = VolumeMountPath.absolutePath(mountPath: mount.path, relative: file)
-            switch try await reader.read({ [connection] in connection.readFirstBytes(atPath: path) }) {
-            case .succeeded: return true
-            case .failed: return false
-            case .gone: continue
-            }
-        }
-        return false
     }
 
     // MARK: - Memory

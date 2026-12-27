@@ -706,6 +706,25 @@ struct CatalogBackupsTests {
         #expect(await !backups.isBackupDue())
     }
 
+    /// If the catalog can't say which photos there are, nobody knows whether the NAS answers.
+    /// The first reason stays then.
+    @Test func aCatalogThatCannotNameAPhotoIsNotAnOutage() async throws {
+        let lab = try BackupLab()
+        lab.settings.saveFolder(FolderLocation(
+            volumeIdentity: lab.libraryShare, relativePath: lab.location.relativePath
+        ))
+        lab.connection.setMount(lab.mount, of: lab.libraryShare)
+        lab.connection.setReadResult(.failed)
+        try lab.breakPhotoNames()
+        lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.noPermission } }
+        let backups = lab.makeBackups()
+
+        await backups.backUp()
+
+        #expect(await backups.status().failure == .noPermission)
+        #expect(lab.connection.readPaths.isEmpty)
+    }
+
     @Test func anotherFolderGetsABackupAtOnceAndTheFirstOneKeepsItsFiles() async throws {
         let lab = try BackupLab()
         let backups = lab.makeBackups()

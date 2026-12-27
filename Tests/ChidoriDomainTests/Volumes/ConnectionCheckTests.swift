@@ -60,6 +60,21 @@ func oneReadDecides(result: UncachedReadResult, verdict: ConnectionCheck.Verdict
     #expect(check.step == .ended(.onlyMounted))
 }
 
+/// The newest backup, on a volume without the library.
+@Test func onlyFileOfAVolumeDecidesUnlessItIsGone() throws {
+    let backup = try file("backup")
+    #expect(mounted(ConnectionCheck(mount: mount, onlyFile: nil)).step == .ended(.onlyMounted))
+    for (result, verdict) in [
+        (UncachedReadResult.succeeded, ConnectionCheck.Verdict.answers(backup)), (.failed, .disconnected),
+        (.gone, .onlyMounted),
+    ] {
+        var check = mounted(ConnectionCheck(mount: mount, onlyFile: backup))
+        #expect(check.step == .read(backup))
+        check.read(backup, result)
+        #expect(check.step == .ended(verdict))
+    }
+}
+
 @Test func noOtherFileAfterOneThatIsGoneIsADisconnect() throws {
     var check = mounted(ConnectionCheck(mount: mount, knownFile: try file("a.jpg")))
     check.read(try file("a.jpg"), .gone)

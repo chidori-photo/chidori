@@ -66,6 +66,12 @@ Feature: Large photos
       | isn't really a photo                           | the format isn't supported    |
 
   @services
+  Scenario: A renamed folder isn't an outage
+    Given I renamed a large folder on the NAS, and chidori hasn't noticed yet
+    When I show a photo large whose file is gone
+    Then I learn that the file is missing, not that the NAS is disconnected
+
+  @services
   Scenario: A video has no large picture
     When I show a video large
     Then I am told to look at its thumbnail instead, and nothing is read
