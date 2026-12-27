@@ -103,7 +103,7 @@ Feature: The Keyword List
 
     @ui
     Scenario: The same rules as for the field
-      Then I am asked before a change to many photos
+      Then I am asked before I take a keyword away from many photos
       And if one of the photos isn't the one I selected, nothing changes, and I read why
       And I can undo each change
       And while I filter by the keyword, a photo that loses it makes room for the next one

@@ -147,13 +147,14 @@ private func recent(_ model: AppModel) -> [String] { model.recentKeywords.map(\.
     let (model, _) = try makeKeywordModel()
     await model.readKeywordTree()
     let rome = try #require(model.keywordTree?.suggestions(for: "Rome").first)
+    model.seePhotos()
     try model.select(["harbor.jpg", "sunset.jpg"])
     func add() async {
         model.changeSelectedKeyword(.add([.existing(rome.id)]))
         await model.newestChange?.value
     }
     await add()
-    #expect(model.keywordNotice?.text == "Added “Rome” to 2 photos and videos.")
+    #expect(model.keywordNotice?.text == "2 photos and videos got “Rome”.")
     // Otherwise the photos would move while I click on one.
     try model.select(["harbor.jpg"])
     #expect(model.keywordNotice != nil)

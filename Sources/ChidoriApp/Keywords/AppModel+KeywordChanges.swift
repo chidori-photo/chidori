@@ -99,6 +99,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
 struct KeywordNotice: Equatable {
     let kind: MessageKind
     let text: String
+    var undoStep: Int?
 }
 
 /// What the user can do to the keywords of photos.
@@ -758,6 +759,8 @@ extension AppModel {
         }
         setKeywordError(.notChanged(added: allAdded, removed: allRemoved, error))
     }
+
+    func undoKeywords(in notice: KeywordNotice) {}
 
     // MARK: - What VoiceOver and the window say
 

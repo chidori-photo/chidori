@@ -187,7 +187,7 @@ func theFilterLeavesOutADeletedKeyword(path: String) async throws {
     let (model, _) = try await makeModel()
     model.selectAllItems(activating: nil)
     model.keywordsToConfirm = KeywordsToConfirm(
-        edit: .add([.existing(1)]), names: ["Family"], photos: model.photosToChange, text: .init())
+        edit: .remove(1), names: ["Family"], photos: model.photosToChange, text: .init())
     model.askToDeleteKeyword(try model.keywordID("Italy > Rome"))
     await model.newestChange?.value
     #expect(model.keywordList.deletion == nil && model.keywordsToConfirm != nil)
@@ -258,10 +258,10 @@ func aSecondQuestionDoesNotReplaceTheFirst(isOpen: Bool) async throws {
     let boats = try model.keywordID("Boats")
     model.selectAllItems(activating: nil)
     _ = try await model.askToDelete("Boats")
-    model.changeSelectedKeyword(.add([.existing(boats)]))
+    model.changeSelectedKeyword(.remove(boats))
     await model.newestChange?.value
     #expect(model.keywordsToConfirm == nil && model.keywordList.deletion != nil)
-    #expect(model.keywordError == .notAdded(["Boats"], .questionWasOpen(["Boats"])))
+    #expect(model.keywordError == .notRemoved(["Boats"], .questionWasOpen(["Boats"])))
 }
 
 extension WindowTests {

@@ -233,10 +233,11 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
 @Test func aClickOnTheMarkAddsAKeywordOrRemovesIt() async throws {
     let (model, _) = try await makeModel()
     try model.select(threePhotos)
+    model.seePhotos()
     await model.readMarks()
     try await model.clickMark("Italy > Rome")
     #expect(try model.savedKeywords(of: threePhotos) == Array(repeating: ["Family", "Italy > Rome"], count: 3))
-    #expect(model.spokenText?.text == "Added “Rome” to 2 photos and videos")
+    #expect(model.spokenText?.text == "2 photos and videos got “Rome”")
     await model.readMarks()
     #expect(try model.marks(["Italy > Rome"]) == [.onAll])
     try await model.clickMark("Italy > Rome")
@@ -288,12 +289,16 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     let ids = try #require(model.folderContents?.snapshot.itemIDs)
     model.selectItem(ids[0])
     await model.addKeywords("Boats")
-    // Those that nobody scrolled to are asked about.
+    // Taking it away from those that nobody scrolled to is asked about, and giving it isn't.
     model.selectAllItems(activating: nil)
     await model.readMarks()
     try await model.clickMark("Boats")
-    #expect(model.keywordsToConfirm?.title == "Add “Boats” to 3 photos and videos?")
+    #expect(model.keywordsToConfirm == nil)
+    await model.readMarks()
+    try await model.clickMark("Boats")
+    #expect(model.keywordsToConfirm?.title == "Remove “Boats” from 3 photos and videos?")
     model.keywordsToConfirm = nil
+    await model.takeBack(.undo).value
 
     // Another photo takes the place of one without a keyword, which the window has loaded.
     model.selectItem(ids[1])

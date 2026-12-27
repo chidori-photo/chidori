@@ -124,9 +124,10 @@ private extension AppModel {
 @Test func withThePanelHiddenAMessageSaysWhatTheKeyDid() async throws {
     let model = try await makeModel(choosing: "Rome")
     model.showsRightPanel = false
+    model.seePhotos()
     try model.select(["harbor.jpg", "sunset.jpg"])
     await model.toggle()
-    #expect(model.keywordNotice == KeywordNotice(kind: .done, text: "Added “Rome” to 2 photos and videos."))
+    #expect(model.keywordNotice?.kind == .done && model.keywordNotice?.text == "2 photos and videos got “Rome”.")
     await model.toggle()
     #expect(model.keywordNotice?.text == "Removed “Rome” from 2 photos and videos.")
 }
@@ -372,22 +373,19 @@ func theKeyNeverCreatesASecondKeywordSilently(chosen: String, other: String, ans
     #expect(model.keywordError?.userMessage == KeywordActionError.keywordsChanged.userMessage)
 }
 
-/// The question before many photos stays open for long.
+/// Something can bring back a Boats after chidori looked whether there is one.
 @MainActor
-@Test func aKeywordThatComesBeforeIConfirmIsAskedAboutToo() async throws {
+@Test func aKeywordThatComesRightBeforeTheChangeIsAskedAboutToo() async throws {
     let folder = try await LargeFolder(names: ["a.jpg", "b.jpg", "c.jpg", "d.jpg"])
     defer { folder.remove() }
     let model = folder.model
     await model.choose("Travel > Boats")
     let ids = try #require(model.folderContents?.snapshot.itemIDs)
     model.selectAllItems(activating: nil)
-    await model.toggle()
-    let question = try #require(model.keywordsToConfirm)
-    model.keywordsToConfirm = nil
+    let chosen = try #require(model.chosenKeywordSetting)
     let item = try #require(try folder.environment.catalogStore.mediaItems(ids: [ids[0]]).first)
     _ = try folder.environment.photoKeywords.add([.new(KeywordPath(KeywordName("Boats")), inside: nil)], to: [item])
-    model.confirmKeywords(question)
-    await model.newestChange?.value
+    await model.confirmOrChange(.add([chosen.choice]), of: model.photosToChange, chosen: chosen)
     #expect(try ids.map(model.savedKeywords(ofItem:)) == [["Boats"], [], [], []])
     #expect(model.keywordError?.userMessage == boatsExist())
     #expect(model.keywordQuestions?.current?.options.count == 2)

@@ -69,10 +69,9 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     #expect(model.keywordError == .notAdded(["Food"], .stillChanging))
     model.keywordError = nil
     let confirmed = KeywordsToConfirm(
-        edit: .add([question.options[0].keyword.choice]), names: ["Food"], photos: model.photosToChange,
-        text: KeywordEntry.Typed(text: "Food"))
+        edit: .remove(try model.keywordID("Italy > Food")), names: ["Food"], photos: model.photosToChange, text: .init())
     model.confirmKeywords(confirmed)
-    #expect(model.keywordError == .notAdded(["Food"], .stillChanging))
+    #expect(model.keywordError == .notRemoved(["Food"], .stillChanging))
     gate.open()
     await other.value
     // The message is over once the answer counts.

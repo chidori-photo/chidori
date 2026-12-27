@@ -311,7 +311,7 @@ func aLabelThatChangedNothingSaysSoAndLeavesNothingToUndo(count: Int) async thro
     await model.setSelectedItemLabel(.red)
     await model.setSelectedItemLabel(.red)
     try #require(model.undoReport != nil)
-    model.keywordNotice = KeywordNotice(kind: .done, text: "Added “Rome” to 1 photo or video.")
+    model.keywordNotice = KeywordNotice(kind: .done, text: "1 photo or video got “Rome”.")
     // I was asked about another photo than the one that is selected by now.
     await model.confirmLabel(.init(label: .blue, selection: MediaSelection(browser.shown[1])))
     #expect(model.labelError == .itemsMoved)

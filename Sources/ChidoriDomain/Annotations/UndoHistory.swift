@@ -77,6 +77,8 @@ public struct UndoHistory: Sendable {
             folderLabelsBeforeRedo: redoSteps.last?.folderLabelsBefore ?? 0)
     }
 
+    public var newestStep: Int? { nil }
+
     /// Adds a change that the user made, and forgets what could be redone. A change
     /// that did nothing isn't one, so it leaves both as they are. It is only remembered that
     /// it came last, because the user can take it for what undo would take back.

@@ -615,8 +615,6 @@ extension WindowTests {
         model.keywordEntry.text = "Rome"
         model.takeKeywordText()
         await model.newestChange?.value
-        model.confirmKeywords(try #require(model.keywordsToConfirm))
-        await model.newestChange?.value
         let rome = try #require(try browser.environment.photoKeywords.all().keywords.first).id
         #expect(try browser.environment.photoKeywords.counts(ofSelection: Set(shown)).onAll.keys.contains(rome))
     }

@@ -571,20 +571,21 @@ private extension ShuffledBrowser {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
         let model = browser.model
+        model.selectItem(photos[1])
+        await model.addKeywords("Rome")
         let gate = AppTestGate()
         defer { gate.open() }
         try browser.labelLate(photos[0], after: gate)
-        // Of the second photo the window has no details, so it asks first.
+        // Of the second photo the window has no details, so it asks before it takes one away.
         let unseen = browser.shown[9]
         model.selection = MediaSelection([photos[1], unseen], activeID: photos[1])
-        model.keywordEntry.text = "Rome"
-        model.takeKeywordText()
+        model.changeSelectedKeyword(.remove(try model.keywordID("Rome")))
         let quitting = Quitting(model)
         #expect(quitting.ask() == .terminateLater)
         gate.open()
         await quitting.waitUntilItStaysOpen()
         #expect(model.keywordsToConfirm != nil)
-        #expect(try model.savedKeywords(ofItem: photos[1]) == [])
+        #expect(try model.savedKeywords(ofItem: photos[1]) == ["Rome"])
         #expect(quitting.ask() == .terminateNow)
     }
 
