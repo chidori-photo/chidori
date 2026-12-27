@@ -122,6 +122,9 @@ struct KeywordsToConfirm {
     var questions: KeywordQuestions?
     /// The one for ⇧K, if it would be new.
     var chosen: ChosenKeyword?
+    /// Whether it was added with a key of its own, so that the numbers of the recent keywords
+    /// must not change.
+    var keepsNumbers = false
 
     private var moves: [KeywordQuestions.Option] { questions?.moves ?? [] }
 
@@ -480,9 +483,9 @@ extension AppModel {
 
     /// Takes a keyword away from the photos that are selected now, or gives it to all of
     /// them if only some have it.
-    func changeSelectedKeyword(_ edit: KeywordEdit) {
+    func changeSelectedKeyword(_ edit: KeywordEdit, keepsNumbers: Bool = false) {
         if let photos = takePhotosToKeyword() {
-            afterEarlierChanges { await $0.confirmOrChange(edit, of: photos) }
+            afterEarlierChanges { await $0.confirmOrChange(edit, of: photos, keepsNumbers: keepsNumbers) }
         }
     }
 
@@ -546,11 +549,12 @@ extension AppModel {
     /// Changes the keywords, but asks first if that reaches many photos, as for a label.
     func confirmOrChange(
         _ edit: KeywordEdit, of photos: PhotosToChange, text: KeywordEntry.Typed = .init(),
-        questions: KeywordQuestions? = nil, chosen: ChosenKeyword? = nil
+        questions: KeywordQuestions? = nil, chosen: ChosenKeyword? = nil, keepsNumbers: Bool = false
     ) async {
         let names = keywordNames(of: edit)
         var change = KeywordsToConfirm(
-            edit: edit, names: names, photos: photos, text: text, questions: questions, chosen: chosen)
+            edit: edit, names: names, photos: photos, text: text, questions: questions, chosen: chosen,
+            keepsNumbers: keepsNumbers)
         if asksBeforeChanging(photos.count, hasUnseen: photos.hasUnseen) {
             // Before the comparison below: other photos can be selected meanwhile.
             change.otherCount = await photos.countOfThoseWithoutKeywords()
@@ -619,7 +623,9 @@ extension AppModel {
             keywordTree = tree.changed(by: change)
         }
         if case .add(let choices, _) = confirmed.edit {
-            noteUse(of: choices)
+            if !confirmed.keepsNumbers {
+                noteUse(of: choices)
+            }
             if let chosen = chosenKeywordSetting, choices.contains(chosen.choice),
                let id = keywordTree?.id(of: chosen.choice) {
                 // It exists now, and keeps its ID if it is renamed.
