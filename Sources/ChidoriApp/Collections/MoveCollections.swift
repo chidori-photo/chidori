@@ -89,11 +89,13 @@ struct MoveCollectionMenu: View {
 
     var body: some View {
         let entry = model.collections.highlightedEntry
-        let targets = entry.map(model.collections.targets) ?? []
+        // macOS opens the submenu of a gray item too, so there is always something to read in it.
+        let targets = entry.map(model.collections.targets)
+            ?? model.collections.places.map { CollectionTarget(place: $0, isCurrent: false) }
         Menu(CollectionText.moveTitle(isFolder: entry?.isFolder == true)) {
             MoveCollectionItems(model: model, targets: targets)
         }
-        .disabled(!targets.contains { !$0.isCurrent } || model.collections.isAsking)
+        .disabled(entry == nil || !targets.contains { !$0.isCurrent } || model.collections.isAsking)
     }
 }
 

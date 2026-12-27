@@ -673,13 +673,18 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     ]
     menus.forEach { $0.update() }
     let withSubmenu = menus.flatMap(\.items).filter { $0.submenu != nil }
-    #expect(withSubmenu.map(\.title) == ["Color Label", "Rating", "Sort By", "Filter by Color Label", "Filter by Rating", "Folder Color Label"])
+    #expect(withSubmenu.map(\.title) == [
+        "Color Label", "Rating", "Sort By", "Filter by Color Label", "Filter by Rating", "Folder Color Label",
+        "Move Smart Collection to",
+    ])
     // These two have keys without ⌘, which a menu takes even while its items are gray.
     for item in withSubmenu where !["Color Label", "Rating"].contains(item.title) {
         #expect(item.isEnabled, "\(item.title) opens")
         let submenu = try #require(item.submenu)
         submenu.update()
-        #expect(submenu.items.count > 1 && !submenu.items.contains { $0.isEnabled && !$0.isSectionHeader }, "\(item.title)")
+        // Without a collection folder, there is only one place to move to.
+        #expect(submenu.items.count > (item.title == "Move Smart Collection to" ? 0 : 1))
+        #expect(!submenu.items.contains { $0.isEnabled && !$0.isSectionHeader }, "\(item.title)")
     }
 }
 
