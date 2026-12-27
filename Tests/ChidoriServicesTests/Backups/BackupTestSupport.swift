@@ -141,6 +141,7 @@ final class SwitchableConnection: VolumeConnection, @unchecked Sendable {
     private let lock = NSLock()
     private var mounts: [VolumeIdentity: VolumeMount] = [:]
     private var result = UncachedReadResult.succeeded
+    private var results: [String: UncachedReadResult] = [:]
     private var paths: [String] = []
 
     func setMount(_ mount: VolumeMount?, of identity: VolumeIdentity) {
@@ -150,6 +151,11 @@ final class SwitchableConnection: VolumeConnection, @unchecked Sendable {
     /// How reading a file ends. In an outage the mount can stay for a while.
     func setReadResult(_ result: UncachedReadResult) {
         lock.withLock { self.result = result }
+    }
+
+    /// How reading one file ends, whatever happens to the others.
+    func setReadResult(_ result: UncachedReadResult, atPath path: String) {
+        lock.withLock { results[path] = result }
     }
 
     /// The files read so far.
@@ -162,7 +168,7 @@ final class SwitchableConnection: VolumeConnection, @unchecked Sendable {
     func readFirstBytes(atPath path: String) -> UncachedReadResult {
         lock.withLock {
             paths.append(path)
-            return result
+            return results[path] ?? result
         }
     }
 }

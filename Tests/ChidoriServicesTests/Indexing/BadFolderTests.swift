@@ -326,6 +326,18 @@ struct BadFolderTests {
         #expect(connection.readPaths.suffix(2).allSatisfy { $0 == absolute(parent + "/Other/other.jpg") })
     }
 
+    /// chidori asks this again and again after an outage.
+    @Test func theNASAnswersAlsoIfALargeFolderWasRenamed() async throws {
+        try addFolders(["Other", "Renamed"])
+        fileSystem.set(absolute("Library/Renamed"), (1...500).map { file("\($0).jpg") })
+        _ = try queueEverything(catalog)
+        _ = try #require(try await indexer.runNextJob())
+        connection.setResult(.gone)
+        connection.setResult(.succeeded, atPath: absolute("Library/Other/photo.jpg"))
+
+        #expect(await indexer.nasAnswers())
+    }
+
     /// A file that could never be read says nothing about the connection.
     @Test func unreadablePhotoInTheCatalogDoesNotLookLikeADisconnect() async throws {
         try addFolders(["A", "B"])

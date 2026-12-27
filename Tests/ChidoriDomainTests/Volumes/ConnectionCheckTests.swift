@@ -80,3 +80,15 @@ func oneReadDecides(result: UncachedReadResult, verdict: ConnectionCheck.Verdict
     #expect(check.searches(afterGoneFileIn: [try folder(6, "Other")]) == [search])
     #expect(check.searches(afterGoneFileIn: []) == [search])
 }
+
+/// Without a folder in doubt, nobody knows which folder above the gone file was renamed. The
+/// outermost one contains it for sure, but there may be no file outside of it.
+@Test func withoutAFolderInDoubtTheNextFileComesFromAsFarAwayAsPossible() throws {
+    let search = ConnectionCheck.Search(notDirectlyIn: 8)
+    let check = ConnectionCheck(mount: mount, search: search)
+
+    #expect(check.searches(afterGoneFileIn: [try folder(2, "Year"), try folder(3, "Year/Trips")]) == [
+        .init(outside: [2], notDirectlyIn: 8), .init(outside: [3], notDirectlyIn: 8), search,
+    ])
+    #expect(check.searches(afterGoneFileIn: []) == [search])
+}
