@@ -16,13 +16,8 @@ extension AppModel {
     private static let defaultThumbnailOwner = UUID()
 
     /// Requests a thumbnail for a media item unless one is already loaded or
-    /// an owner at the same or higher priority already requested it.
+    /// an owner at the same or higher priority already requested it (`ThumbnailRequests`).
     ///
-    /// Multiple owners (for example the grid and the filmstrip) share one
-    /// request; cancelling one owner keeps the request alive for the others.
-    /// A visible request from any owner supersedes a queued prefetch waiter
-    /// with a visible waiter that joins and promotes the same service job. Once
-    /// that job is done, it only moves forward in the queue for decoding.
     /// A missing photo or video gets the thumbnail that the cache has of it, and otherwise
     /// none: nothing asks the NAS for it. Unsupported files never have one.
     func requestThumbnail(
@@ -48,31 +43,9 @@ extension AppModel {
             }
         }
 
-        var owners = thumbnailOwners[item.id] ?? [:]
-        let previousEffective = Self.effectivePriority(owners)
-        owners[ownerID] = max(owners[ownerID] ?? priority, priority)
-        thumbnailOwners[item.id] = owners
-        let effective = Self.effectivePriority(owners)
-
-        if let decodePriority = thumbnailDecodePriorities[item.id] {
-            // A new request would load it again and decode it twice.
-            decodePriority.value = effective
+        guard let generation = thumbnailRequests.ask(for: item.id, priority: priority, owner: ownerID) else {
             return
         }
-        if let existingTask = thumbnailTasks[item.id] {
-            guard effective > previousEffective,
-                  effective > (thumbnailPriorities[item.id] ?? priority) else {
-                return
-            }
-            // Keep the old waiter alive until the new one joins the service
-            // job, then retire it so cancellation/folder clearing reaches it.
-            thumbnailRetiredTasks[item.id, default: []].append(existingTask)
-        }
-
-        nextThumbnailGeneration += 1
-        let generation = nextThumbnailGeneration
-        thumbnailGenerations[item.id] = generation
-        thumbnailPriorities[item.id] = effective
         thumbnails[item.id] = .loading
 
         let builder = environment.thumbnailRequestBuilder
@@ -92,30 +65,24 @@ extension AppModel {
                 if result == nil {
                     // Only now, because this waits for the NAS to tell where it is mounted.
                     let request = try await makeRequest()
-                    guard let self, self.thumbnailGenerations[itemID] == generation else {
+                    guard let requestPriority = self?.thumbnailRequests.send(
+                        request, for: itemID, generation: generation) else {
                         return
                     }
-                    self.thumbnailRequests[itemID] = request
-                    let requestPriority = self.effectivePriorityForItem(itemID) ?? effective
-                    result = try await service.requestThumbnail(
-                        for: request,
-                        priority: requestPriority
-                    )
+                    result = try await service.requestThumbnail(for: request, priority: requestPriority)
                 }
                 // Before decoding, so that a request that was replaced doesn't do it too.
-                guard let self, let result, self.thumbnailGenerations[itemID] == generation else {
+                guard let self, let result,
+                      let decodePriority = self.thumbnailRequests.beginDecoding(itemID, generation: generation) else {
                     return
                 }
-                let decodePriority = CurrentThumbnailPriority(
-                    self.effectivePriorityForItem(itemID) ?? effective)
-                self.thumbnailDecodePriorities[itemID] = decodePriority
                 let photo = try await decoding.photo(
                     of: result,
                     priority: decodePriority,
                     from: service,
                     makingAgainWith: makeRequest
                 )
-                guard self.thumbnailGenerations[itemID] == generation else {
+                guard self.thumbnailRequests.isCurrent(generation, for: itemID) else {
                     return
                 }
                 guard let thumbnail = DecodedThumbnail(photo) else {
@@ -123,25 +90,23 @@ extension AppModel {
                 }
                 self.outage.triedAgain.remove(itemID)
                 self.thumbnails.store(thumbnail, for: itemID)
-                self.finishThumbnailRequest(itemID: itemID)
+                self.thumbnailRequests.finish(itemID)
             } catch is CancellationError {
-                guard let self, self.thumbnailGenerations[itemID] == generation else {
+                guard let self, self.thumbnailRequests.isCurrent(generation, for: itemID) else {
                     return
                 }
-                self.finishThumbnailRequest(itemID: itemID)
-                if self.thumbnails[itemID] == .loading {
-                    self.thumbnails[itemID] = nil
-                }
+                self.thumbnailRequests.finish(itemID)
+                self.forgetLoadingThumbnail(itemID)
             } catch {
-                guard let self, self.thumbnailGenerations[itemID] == generation else {
+                guard let self, self.thumbnailRequests.isCurrent(generation, for: itemID) else {
                     return
                 }
                 self.thumbnails.noteFailure(error, for: itemID)
-                self.finishThumbnailRequest(itemID: itemID)
+                self.thumbnailRequests.finish(itemID)
                 self.noteFailedThumbnail(itemID, error)
             }
         }
-        thumbnailTasks[item.id] = task
+        thumbnailRequests.setTask(task, for: itemID)
     }
 
     /// Requests a thumbnail for a loaded item, using its newest details. A cell
@@ -155,43 +120,14 @@ extension AppModel {
         requestThumbnail(for: item, priority: priority, owner: owner)
     }
 
-    /// The photos whose thumbnails this owner waits for, and how urgently. Those that are
-    /// done aren't among them, so there are never more than fit into a view and beside it.
-    func thumbnailRequests(of owner: UUID) -> [Int64: ThumbnailPriority] {
-        thumbnailOwners.compactMapValues { $0[owner] }
-    }
-
-    /// Cancels one owner's thumbnail request. Prefetch cancellation never
-    /// removes a visible owner; the active job is cancelled only when the
-    /// last owner leaves. Any retired prefetch waiter is cancelled once a
-    /// newer waiter owns the request.
+    /// Cancels one owner's thumbnail request (`ThumbnailRequests.cancel`).
     func cancelThumbnailRequest(
         for itemID: Int64,
         priority: ThumbnailPriority = .visible,
         owner: UUID? = nil
     ) {
-        let ownerID = owner ?? Self.defaultThumbnailOwner
-        guard var owners = thumbnailOwners[itemID],
-              let ownedPriority = owners[ownerID] else {
-            return
-        }
-        if priority == .prefetch, ownedPriority == .visible {
-            return
-        }
-        owners.removeValue(forKey: ownerID)
-        if owners.isEmpty {
-            thumbnailOwners.removeValue(forKey: itemID)
-            cancelThumbnailTask(itemID: itemID)
-        } else {
-            thumbnailOwners[itemID] = owners
-            // The others may only load it ahead.
-            thumbnailDecodePriorities[itemID]?.value = Self.effectivePriority(owners)
-            // The active waiter still serves the remaining owners; the
-            // superseded prefetch waiters are no longer needed.
-            let retired = thumbnailRetiredTasks.removeValue(forKey: itemID) ?? []
-            for task in retired {
-                task.cancel()
-            }
+        if thumbnailRequests.cancel(itemID, priority: priority, owner: owner ?? Self.defaultThumbnailOwner) {
+            forgetLoadingThumbnail(itemID)
         }
     }
 
@@ -217,21 +153,7 @@ extension AppModel {
 
     /// Releases the decoded thumbnails and stops loading more.
     func releaseThumbnails() {
-        for task in thumbnailTasks.values {
-            task.cancel()
-        }
-        for tasks in thumbnailRetiredTasks.values {
-            for task in tasks {
-                task.cancel()
-            }
-        }
-        thumbnailTasks.removeAll()
-        thumbnailRetiredTasks.removeAll()
-        thumbnailRequests.removeAll()
-        thumbnailOwners.removeAll()
-        thumbnailPriorities.removeAll()
-        thumbnailDecodePriorities.removeAll()
-        thumbnailGenerations.removeAll()
+        thumbnailRequests.cancelAll()
         thumbnails.removeAll()
         outage.forgetThumbnails()
     }
@@ -251,47 +173,13 @@ extension AppModel {
     /// Cancels and removes one item's thumbnail state and accounting. The item
     /// stays selected: a new thumbnail doesn't change what the user chose.
     func invalidateThumbnail(for itemID: Int64) {
-        cancelThumbnailTask(itemID: itemID)
+        thumbnailRequests.cancel(itemID)
         thumbnails[itemID] = nil
     }
 
-    private static func effectivePriority(_ owners: [UUID: ThumbnailPriority]) -> ThumbnailPriority {
-        owners.values.max() ?? .prefetch
-    }
-
-    private func effectivePriorityForItem(_ itemID: Int64) -> ThumbnailPriority? {
-        guard let owners = thumbnailOwners[itemID], !owners.isEmpty else {
-            return nil
-        }
-        return Self.effectivePriority(owners)
-    }
-
-    private func cancelThumbnailTask(itemID: Int64) {
-        thumbnailTasks.removeValue(forKey: itemID)?.cancel()
-        for task in thumbnailRetiredTasks.removeValue(forKey: itemID) ?? [] {
-            task.cancel()
-        }
-        thumbnailRequests.removeValue(forKey: itemID)
-        thumbnailOwners.removeValue(forKey: itemID)
-        thumbnailPriorities.removeValue(forKey: itemID)
-        thumbnailDecodePriorities.removeValue(forKey: itemID)
-        // Without a generation, the canceled task's result is ignored. Numbers
-        // are never used twice, so it can't match a later request either.
-        thumbnailGenerations.removeValue(forKey: itemID)
+    private func forgetLoadingThumbnail(_ itemID: Int64) {
         if thumbnails[itemID] == .loading {
             thumbnails[itemID] = nil
         }
-    }
-
-    private func finishThumbnailRequest(itemID: Int64) {
-        for task in thumbnailRetiredTasks.removeValue(forKey: itemID) ?? [] {
-            task.cancel()
-        }
-        thumbnailTasks.removeValue(forKey: itemID)
-        thumbnailRequests.removeValue(forKey: itemID)
-        thumbnailOwners.removeValue(forKey: itemID)
-        thumbnailPriorities.removeValue(forKey: itemID)
-        thumbnailDecodePriorities.removeValue(forKey: itemID)
-        thumbnailGenerations.removeValue(forKey: itemID)
     }
 }

@@ -1101,7 +1101,7 @@ extension ThumbnailGridView {
             let model = self.model
             let ownerID = self.ownerID
             Task { @MainActor in
-                for itemID in model.thumbnailRequests(of: ownerID).keys {
+                for itemID in model.thumbnailRequests.priorities(for: ownerID).keys {
                     model.cancelThumbnailRequest(for: itemID, owner: ownerID)
                 }
             }
@@ -1298,7 +1298,7 @@ extension ThumbnailGridView {
         /// Whether this view has to ask for a photo in view. Also if another view is loading
         /// it, because that one may stop.
         private func needsRequest(_ itemID: Int64, in state: ThumbnailState?) -> Bool {
-            state == nil || state == .loading && model.thumbnailOwners[itemID]?[ownerID] != .visible
+            state == nil || state == .loading && model.thumbnailRequests.priority(of: itemID, for: ownerID) != .visible
         }
 
         private func requestThumbnail(for itemID: Int64) {
@@ -1333,7 +1333,7 @@ extension ThumbnailGridView {
                     forItemID: itemID, priority: shown.contains(itemID) ? .visible : .prefetch, owner: ownerID)
             }
             newRequests.removeAll()
-            let unseen = model.thumbnailRequests(of: ownerID).filter { !shown.contains($0.key) }
+            let unseen = model.thumbnailRequests.priorities(for: ownerID).filter { !shown.contains($0.key) }
             guard !unseen.isEmpty else {
                 return
             }

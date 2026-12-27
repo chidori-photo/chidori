@@ -609,15 +609,7 @@ public final class AppModel {
     @ObservationIgnored var outage = OutageLosses()
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false
-    @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
-    @ObservationIgnored var thumbnailRetiredTasks: [Int64: [Task<Void, Never>]] = [:]
-    @ObservationIgnored var thumbnailRequests: [Int64: ThumbnailRequest] = [:]
-    @ObservationIgnored var thumbnailOwners: [Int64: [UUID: ThumbnailPriority]] = [:]
-    @ObservationIgnored var thumbnailPriorities: [Int64: ThumbnailPriority] = [:]
-    /// How urgent the thumbnails are that are loaded and wait to be decoded, or are being decoded.
-    @ObservationIgnored var thumbnailDecodePriorities: [Int64: CurrentThumbnailPriority] = [:]
-    @ObservationIgnored var thumbnailGenerations: [Int64: Int] = [:]
-    @ObservationIgnored var nextThumbnailGeneration = 0
+    @ObservationIgnored var thumbnailRequests = ThumbnailRequests()
     @ObservationIgnored var pendingItemLoads: Set<Int64> = []
     @ObservationIgnored var queuedItemLoadIDs: Set<Int64> = []
     @ObservationIgnored var itemLoadFlushTask: Task<Void, Never>?

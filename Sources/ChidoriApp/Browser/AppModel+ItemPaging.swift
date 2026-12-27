@@ -136,7 +136,7 @@ extension AppModel {
         var kept = visibleItemIDs
         kept.formUnion(pendingItemLoads)
         kept.formUnion(queuedItemLoadIDs)
-        kept.formUnion(thumbnailTasks.keys)
+        kept.formUnion(thumbnailRequests.running.keys)
         if let selectedItemID {
             kept.insert(selectedItemID)
         }

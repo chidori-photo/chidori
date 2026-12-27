@@ -30,7 +30,7 @@ private struct SlowFolder {
     }
 
     /// The requests that are running, by photo. A request that starts again has another number.
-    var requests: [Int64: Int] { model.thumbnailGenerations }
+    var requests: [Int64: Int] { model.thumbnailRequests.running.mapValues(\.generation) }
 
     /// Passes changes on, as SwiftUI does, until these views wait for all thumbnails in view.
     func waitUntilLoading(in views: SmallGrid...) async {
@@ -208,11 +208,11 @@ func aRefreshDoesNotStartThumbnailsInViewAgain(layout: ThumbnailGridViewLayout, 
             grid.collectionView, prefetchItemsAt: [IndexPath(item: last, section: 0)])
     }
     prefetchLast()
-    await waitUntil { slow.model.thumbnailPriorities[ids[last]] == .prefetch }
+    await waitUntil { slow.model.thumbnailRequests.running[ids[last]]?.priority == .prefetch }
     grid.scrollToEnd()
     await slow.settle([grid])
     try #require(grid.shownItemIDs.contains(ids[last]))
-    #expect(slow.model.thumbnailPriorities[ids[last]] == .visible)
+    #expect(slow.model.thumbnailRequests.running[ids[last]]?.priority == .visible)
 
     grid.scrollToStart()
     await slow.settle([grid])
@@ -235,8 +235,8 @@ func aRefreshDoesNotStartThumbnailsInViewAgain(layout: ThumbnailGridViewLayout, 
     let grid = SmallGrid(model: folder.model)
     defer { grid.coordinator.tearDown() }
     grid.update()
-    await waitUntil { folder.model.thumbnailGenerations.count == 2 }
-    let before = folder.model.thumbnailGenerations
+    await waitUntil { folder.model.thumbnailRequests.running.count == 2 }
+    let before = folder.model.thumbnailRequests.running.mapValues(\.generation)
     await folder.model.setFolderSortOrder(.random)
     // Outside a window, AppKit doesn't lay out the cells by itself. In one, it does so
     // whenever it likes, which is usually early enough.
@@ -246,7 +246,7 @@ func aRefreshDoesNotStartThumbnailsInViewAgain(layout: ThumbnailGridViewLayout, 
     await waitUntilMainThreadIsIdle()
     grid.update()
     await waitUntilMainThreadIsIdle()
-    #expect(folder.model.thumbnailGenerations == before)
+    #expect(folder.model.thumbnailRequests.running.mapValues(\.generation) == before)
 }
 
 /// The view asks a moment after AppKit does. Until then it can be gone.
