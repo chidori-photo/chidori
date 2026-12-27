@@ -32,7 +32,7 @@ do {
         photos: \(library.photoCount), with keywords: \(withKeywords), with a label: \(withLabel), rejected: \(rejected)
         with stars, which aren't taken over: \(withStars)
         keywords: \(library.keywords.count), synonyms: \(library.keywords.reduce(0) { $0 + $1.synonymCount })
-        own label names: \(library.labelNames.count)
+        own label names: \(library.labelNames.count), folders with a label: \(library.labeledFolders.count)
         collections: \(library.albums.count { !$0.isFolder }), smart ones among them: \(library.albums.count { $0.rules != nil }), \
         folders: \(library.albums.count(where: \.isFolder))
         changes that were only in the log: \(library.changesInLog)

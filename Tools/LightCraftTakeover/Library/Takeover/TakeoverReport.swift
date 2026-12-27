@@ -262,6 +262,7 @@ public struct TakeoverReport: Encodable, Equatable, Sendable {
     public var movedWereTaken = false
     public var moved: [Moved] = []
     public var respelledFolders: [RespelledFolder] = []
+
     /// Nil if the run wasn't told to start clean.
     public var removed: Removed?
 
@@ -333,6 +334,13 @@ extension TakeoverReport {
         }
 
         lines.append("LightCraft has \(photos) photos, virtual copies among them.")
+        if let removed {
+            section("Removed first, because this run was told to start clean", [
+                "\(removed.labels.values.reduce(0, +)) labels, \(removed.starred) ratings with stars and \(removed.rejected) rejections of photos",
+                "\(removed.keywords.count) keywords, \(removed.collections.count) smart collections, \(removed.collectionFolders.count) folders for them "
+                    + "and \(removed.folderLabels.count) labels of folders, each listed below",
+            ])
+        }
         section("Found", counts([
             (.found, "at the same path"),
             (.moved, movedWereTaken ? "moved, and taken" : "probably moved, not taken"),
@@ -345,7 +353,7 @@ extension TakeoverReport {
             (.otherPixels, "with another size in pixels at the same path"),
             (.ambiguous, "maybe moved, but more than one photo fits"),
             (.severalMissing, "that fit several missing photos in chidori"),
-            (.secondSpelling, "that have, or whose folder has, a second name that differs only by case or accents"),
+            (.secondSpelling, "that have, or whose folder has, a second name that differs only by case or accents. The folders are listed below"),
             (.unknownSize, "whose file size LightCraft doesn't know"),
             (.otherVolume, "that aren't on this volume"),
             (.outsideRoot, "outside chidori's root folder"),
@@ -357,6 +365,8 @@ extension TakeoverReport {
                 + "(\(keywords.reduce(0) { $0 + $1.alreadyThere }) were there already)",
             "\(labels.given) labels (\(labels.alreadyThere) were there already)",
             "\(rejections.given) rejected photos (\(rejections.alreadyThere) were already)",
+            "\(folderLabels.count { $0.result == .given }) labels of folders (\(folderLabels.count { $0.result == .alreadyThere }) were there already)",
+            "\(datesAdded.given) dates of import as Date Added (\(datesAdded.alreadyThere) were the same already). Photos that LightCraft doesn't have keep theirs",
             "\(collections.count { $0.state == .new }) smart collections in \(newCollectionFolders) new folders",
         ] + count(collections.count { $0.state == .new && !$0.differences.isEmpty },
                   "OF THEM FIND OTHER PHOTOS than in LightCraft, listed first below")
@@ -413,12 +423,26 @@ extension TakeoverReport {
                         .joined(separator: ", ")
                 }
             })
+        section("Folders that chidori writes in other upper and lower case, with their photos in LightCraft. They were taken",
+            respelledFolders.filter { $0.spelling == .otherCase }.map(\.text))
+        section("Folders that have two names on the NAS. Both programs use the same one, so their photos were taken",
+            respelledFolders.filter { $0.spelling == .sameOfTwo }.map(\.text))
+        section("Folders that have two names on the NAS, and the programs use different ones. Nothing was taken: give one of the two another name",
+            respelledFolders.filter { $0.spelling == .otherOfTwo }.map(\.text))
+        section("Labels of folders", folderLabels.map { "\($0.path), \($0.label.rawValue): \($0.result.text)" })
         section("Conflicts", conflicts.map { "\($0.path): \($0.kind.text)" })
         section("Names of the labels", labelNames.map { "\($0.label.rawValue), “\($0.name)”: \($0.result.text)" })
         section("Keywords, with the number of photos in LightCraft", keywords
             .map { (key: $0.path.map { $0.lowercased() }, text: $0.text) }
             // Each one before those inside it.
             .sorted { $0.key.lexicographicallyPrecedes($1.key) }.map(\.text))
+        if let removed {
+            section("Keywords that were removed, with the number of their photos",
+                removed.keywords.map { "\($0.path.joined(separator: "|")) — \($0.photos)" })
+            section("Smart collections that were removed", removed.collections.map { $0.joined(separator: " > ") })
+            section("Folders for them that were removed", removed.collectionFolders.map { $0.joined(separator: " > ") })
+            section("Folders whose label was removed", removed.folderLabels.map { "\($0.path), \($0.label)" })
+        }
         return lines.joined(separator: "\n") + "\n"
     }
 }
@@ -540,6 +564,25 @@ private extension TakeoverReport.Conflict.Kind {
                 + ", so it gets none"
         case .stars(let stars): "rejected in LightCraft, keeps its stars (\(stars))"
         case .notRejectedInAllRecords: "LightCraft has it more than once, and not each is rejected, so it isn't"
+        }
+    }
+}
+
+private extension TakeoverReport.RespelledFolder {
+    var text: String { "\(path) → \(chidoriPath ?? "chidori doesn't know it") — \(photos)" }
+}
+
+private extension TakeoverReport.FolderLabel.Result {
+    var text: String {
+        switch self {
+        case .given: "given"
+        case .alreadyThere: "was there"
+        case .otherLabel(let label): "not given, because it is \(label.rawValue) in chidori"
+        case .severalLabels: "not given, because LightCraft has the folder more than once, with several labels"
+        case .takenBefore: "decided by an earlier run"
+        case .unknownFolder: "not given, because chidori doesn't know the folder yet. A later run can"
+        case .secondName: "not given, because the folder has two names on the NAS, and the programs use different ones"
+        case .outsideRoot: "not given, because it isn't in chidori's root folder"
         }
     }
 }

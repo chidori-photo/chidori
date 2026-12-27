@@ -18,6 +18,7 @@ func readPhoto(_ reader: inout JSONReader) throws -> LightCraftPhoto {
     var isDeleted = false
     var isBrowsed = false
     var copyOf: UInt64?
+    var imported: Int64?
     try reader.members(.photo) { reader, key in
         switch key {
         case "id": id = try reader.integer()
@@ -35,13 +36,15 @@ func readPhoto(_ reader: inout JSONReader) throws -> LightCraftPhoto {
         case "deleted": isDeleted = try reader.bool()
         case "local": isBrowsed = try reader.bool()
         case "copy_of": copyOf = try reader.null() ? nil : reader.integer()
+        // LightCraft's clock is in UTC (`system_clock` in its `commit.rs`).
+        case "imported": imported = secondsOfCapture(try reader.string())
         default: try reader.skipValue()
         }
     }
     return LightCraftPhoto(
         id: id, path: path, fileSize: fileSize, width: width, height: height, captured: captured,
         keywords: keywords, storedKeywords: storedKeywords, rating: rating, label: label, flag: flag, isDeleted: isDeleted,
-        isBrowsed: isBrowsed, copyOf: copyOf)
+        isBrowsed: isBrowsed, copyOf: copyOf, imported: imported)
 }
 
 /// The keywords in a photo's metadata as they are stored, or none if it leaves them out.

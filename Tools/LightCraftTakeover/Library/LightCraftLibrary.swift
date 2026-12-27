@@ -15,7 +15,7 @@ public struct LightCraftLibrary: Sendable {
     /// Collections, smart ones, and the folders for both, by ID.
     public let albums: [LightCraftAlbum]
     /// By path.
-    public let labeledFolders: [LightCraftFolder] = []
+    public let labeledFolders: [LightCraftFolder]
     /// All records: also browsed photos, recently deleted ones and virtual copies.
     public let photoCount: Int
     /// How many changes were only in the log.
@@ -58,6 +58,8 @@ public struct LightCraftLibrary: Sendable {
         damagedLogs = clone.damagedLogs
         keptCopies = clone.keptCopies
         labelNames = state.labelNames
+        labeledFolders = state.folderLabels.map { LightCraftFolder(path: $0.key.text, label: $0.value) }
+            .sorted { $0.path.utf8.lexicographicallyPrecedes($1.path.utf8) }
         albums = state.albums.values.sorted { $0.id < $1.id }
 
         var tree = KeywordTreeBuilder()
