@@ -3,6 +3,8 @@
 # check and the benchmarks run in it, with a fake `swift`. They look at nothing
 # in the real home. Usage: scripts/tests/with-temporary-home.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 wrapper="$root/scripts/with-temporary-home.sh"
@@ -120,7 +122,10 @@ git init --quiet --initial-branch=main "$work/repo"
   git config commit.gpgsign false
   git commit --quiet --allow-empty -m "feat: base"
   git checkout --quiet -b topic
-  git commit --quiet --allow-empty -m "test: specify it"
+  mkdir -p Tests/AppTests
+  echo "@Test func works() {}" > Tests/AppTests/NewTests.swift
+  git add .
+  git commit --quiet -m "test: specify it"
   bash "$root/scripts/red-first.sh" main >/dev/null 2>&1
 ) || true
 in_temporary_home test "red-first"

@@ -163,6 +163,26 @@ extension WindowTests {
         #expect(model.gridScrollRestore == nil, "it counts only once")
     }
 
+    /// Loupe view and back shows a new grid, which asks macOS again.
+    @Test(arguments: PreferredScrollBars.all)
+    func aWindowThatOpensAgainHasTheScrollBarsOfTheTest(scrollBars: NSScroller.Style) async throws {
+        let before = NSScroller.preferredScrollerStyle
+        let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()), scrollBars: scrollBars)
+        try await app.showNumberedPhotos(200)
+        app.closeForGood()
+        #expect(NSScroller.preferredScrollerStyle == before, "for the next test")
+        await app.reopen()
+        defer { app.closeForGood() }
+        app.model.selectItem(10_001)
+        app.model.openLoupe()
+        await app.settle()
+        try #require(app.largePhoto != nil)
+        app.model.closeLoupe()
+        await waitUntil { app.largePhoto == nil }
+        await app.settle()
+        #expect(try app.grid().enclosingScrollView?.scrollerStyle == scrollBars)
+    }
+
     /// SwiftUI doesn't say how long a closed window keeps its views.
     @Test func theGridOfTheClosedWindowDoesNotUseUpThePlace() async throws {
         let model = try makeLoupeModel(NumberedPhotoLoader())

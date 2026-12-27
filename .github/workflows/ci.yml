@@ -82,6 +82,7 @@ jobs:
         shell: bash # turns on pipefail, so tee cannot hide a failed test run
         env:
           CHIDORI_REQUIRE_FFMPEG: "1" # fail the video tests, never skip them
+          CHIDORI_ALL_LAYOUT_SEEDS: "1" # a merge runs only some (docs/CI.md)
         run: |
           report="$RUNNER_TEMP/test-report"
           mkdir -p "$report"

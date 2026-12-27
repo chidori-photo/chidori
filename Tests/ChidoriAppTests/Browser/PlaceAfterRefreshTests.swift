@@ -16,8 +16,10 @@ enum ActivePhoto: CaseIterable {
 }
 
 @MainActor
-private func openApp(photos: Int = 400) async throws -> HostedApp {
-    let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()))
+private func openApp(
+    photos: Int = 400, size: NSSize = HostedApp.smallest, scrollBars: NSScroller.Style? = nil
+) async throws -> HostedApp {
+    let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()), size: size, scrollBars: scrollBars)
     try await app.showNumberedPhotos(photos)
     return app
 }
@@ -103,6 +105,15 @@ private extension HostedApp {
     func offsets() throws -> [CGPoint] {
         try [grid(), strip()].map { try #require($0.enclosingScrollView).contentView.bounds.origin }
     }
+}
+
+/// The smallest window, but as high as the filmstrip needs with a permanent scroll bar. The
+/// filter row would otherwise leave no room for it there.
+@MainActor
+private func sizeWithFilmstrip(_ scrollBars: NSScroller.Style) -> NSSize {
+    NSSize(
+        width: HostedApp.smallest.width,
+        height: HostedApp.smallest.height + HostedApp.spaceForScrollBar(scrollBars))
 }
 
 extension WindowTests {
@@ -288,9 +299,12 @@ extension WindowTests {
     // MARK: - With a filter
 
     /// - Parameter isGone: Whether the first photo in view isn't found anymore.
-    @Test(arguments: ActivePhoto.allCases, [false, true])
-    func aRefreshKeepsThePhotosInPlaceWhileAFilterHidesOthers(active: ActivePhoto, isGone: Bool) async throws {
-        let app = try await openApp()
+    @Test(arguments: ActivePhoto.allCases, [false, true].flatMap { [($0, NSScroller.Style.overlay), ($0, .legacy)] })
+    func aRefreshKeepsThePhotosInPlaceWhileAFilterHidesOthers(
+        active: ActivePhoto, step: (isGone: Bool, scrollBars: NSScroller.Style)
+    ) async throws {
+        let (isGone, scrollBars) = step
+        let app = try await openApp(size: sizeWithFilmstrip(scrollBars), scrollBars: scrollBars)
         defer { app.close() }
         try await app.hideEveryThird()
         if active != .none {
@@ -315,8 +329,9 @@ extension WindowTests {
         #expect(abs(try app.stripPlace(of: stripPhoto) - stripPlace) < 1)
     }
 
-    @Test func anotherActivePhotoAfterARefreshDoesNotScrollWhileAFilterHidesOthers() async throws {
-        let app = try await openApp()
+    @Test(arguments: PreferredScrollBars.all)
+    func anotherActivePhotoAfterARefreshDoesNotScrollWhileAFilterHidesOthers(scrollBars: NSScroller.Style) async throws {
+        let app = try await openApp(size: sizeWithFilmstrip(scrollBars), scrollBars: scrollBars)
         defer { app.close() }
         try await app.hideEveryThird()
         let (active, other, left) = (app.itemIDs[200], app.itemIDs[20], app.itemIDs[199])

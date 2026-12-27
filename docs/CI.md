@@ -7,9 +7,11 @@ Every change lands through a pull request into `main` on GitHub (`chidori-photo/
 The `Protect main` ruleset requires:
 
 - **`Merge check`** — posted by `just merge`, run on the maintainer's Mac, and by nothing else. See below.
-- **`Pull request title`** — `.github/workflows/pr-title.yml`. The title must be a Conventional Commit; run `just check-pr-title "<title>"` locally.
+- **`Pull request title`** — `.github/workflows/pr-title.yml`. The title must be a Conventional Commit; run `just check-pr-title "<title>"` locally. Only GitHub Actions can post this one.
 
-Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked. `just merge` makes sure that what it merges was tested on the current `main`, so the ruleset's own rule for this, "Require branches to be up to date before merging", isn't needed ([#662](https://github.com/chidori-photo/chidori/issues/662)). While it is on, only one pull request can be merged per check. The maintainer, as the owner of the organization, can bypass all of this, for a day when a check itself is broken. Agents never do.
+Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked. `just merge` makes sure that what it merges was tested on the current `main`, so the ruleset's own rule for this, "Require branches to be up to date before merging", isn't needed ([#662](https://github.com/chidori-photo/chidori/issues/662)). While it is on, only one pull request can be merged per check. Auto-merge is off, because it would take any success, also one that a killed `just merge` left behind.
+
+Nobody can bypass these rules, also not the maintainer, whose account the agents use ([#725](https://github.com/chidori-photo/chidori/issues/725)). If a check itself is broken and the change that repairs it can't get in, the maintainer adds "Organization admin" to the bypass list of the ruleset `Protect main` in the repository's settings, merges that one pull request, and removes it again. An agent asks for that and never does it.
 
 ## Merge check
 
@@ -18,7 +20,7 @@ Hosted Macs can take many minutes to start and the free plan runs only a few at 
 1. checks out the commit in a temporary worktree with no build products (uncommitted changes are not checked);
 2. runs `just check` with `CHIDORI_REQUIRE_FFMPEG=1`, so the tests of the real ffmpeg and ffprobe adapters fail instead of being skipped when a tool is missing. The result says how many tests were [skipped](#skipped-tests), and why. Docs-only changes skip this step;
 3. runs `just test-scripts` and `just lint-scripts` when anything in `scripts/`, the `Justfile` or a file that they read (`AppBuild.swift`, the app icon, `.shellcheckrc`) differs from `main`, or when Git can't tell, because these scripts guard merges, releases and backups. This step has no time limit;
-4. runs the red-first check when the pull request carries the `behavior` label: the first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime. A crash (for example a `fatalError` stub) does not count. `just local-check` finds the label through the open pull request with this commit, and says so when it didn't run this step.
+4. runs the red-first check when the pull request carries the `behavior` label: the first commit after the merge base must be a `test:` commit that compiles and whose tests fail at runtime. Only the tests in the files that it adds or changes run, so one that changes no file with tests is refused. A crash of one of them (for example at a `fatalError` stub) does not count; a crash only in other tests goes unnoticed here. `just local-check` finds the label through the open pull request with this commit, and says so when it didn't run this step.
 
 A step that got no build slot (status 75), took too long (124) or was interrupted (130, 143) says nothing about the commit, and neither does an Xcode or ShellCheck that doesn't work on this Mac (69). That is no result, not a failure: `just merge` posts `error` instead of `failure` and stops. A test that failed before the time was up is a failure, though, and running it again isn't the answer: `just check` then ends with 1 instead of 124.
 
@@ -50,7 +52,7 @@ If `main` moves meanwhile, it starts again once, and then stops. The last lines 
 
 ## Build slots
 
-The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. While a benchmark waits, no other command gets a slot, also one that has waited longer; those already running finish. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. If it ran the tests, the output first names those that had failed and those still running; if any had failed, or a test process had crashed, the status is 1 instead. `just red-first` stays at 124, because its tests are meant to fail. In a terminal and on hosted CI nothing waits and there is no limit; `just merge` always waits and has the limits, because its output goes to a file.
+The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. While a benchmark waits, no other command gets a slot, also one that has waited longer; those already running finish. A command waits up to 15 minutes for a slot and then ends with status 75. Everything but benchmarks runs with a low priority, so that the Mac stays usable, except what `just merge` and `just local-check` start: on a busy Mac they came to their time limit, and everybody waited for them. After its time limit it is stopped with every process it started, and ends with status 124. If it ran the tests, the output first names those that had failed and those still running; if any had failed, or a test process had crashed, the status is 1 instead. `just red-first` stays at 124, because its tests are meant to fail. In a terminal and on hosted CI nothing waits and there is no limit; `just merge` always waits and has the limits, because its output goes to a file.
 
 ## Additional checks
 
@@ -70,6 +72,10 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 ## Few tests at once
 
 `just test` and `just red-first` run at most four tests at once. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the run with a message before the last one is taken. Hosted CI runs one test at a time (`--no-parallel`).
+
+## Random tests
+
+Most tests that try random changes run in full everywhere, above all those about labels, keywords and ratings. Two that only look at where photos are in the window, `thePhotosStayThroughAnyOrderOfChanges` and `theNumberIsExactThroughAnyOrderOfChanges`, take seconds for each of their 40 seeds. A merge and `just test` run nine of them, and the nightly `CI` all, because it sets `CHIDORI_ALL_LAYOUT_SEEDS=1` ([#763](https://github.com/chidori-photo/chidori/issues/763)). After a change to how the grid keeps its place, run all of them before merging: `CHIDORI_ALL_LAYOUT_SEEDS=1 just test --filter AnyOrderOfChanges`.
 
 ## A home folder for each run
 
@@ -106,11 +112,12 @@ These come from the tested commit, so a pull request can loosen the check that j
 
 - the `Justfile`, which decides what `just check`, `just test-scripts` and `just lint-scripts` run;
 - `slot.sh`, `run-tests.sh`, `unfinished-tests.awk` and `with-temporary-home.sh`, through which the tests run there;
-- the script tests in `scripts/tests/`, and a `.shellcheckrc`, which can silence ShellCheck.
+- the script tests in `scripts/tests/`, and a `.shellcheckrc`, which can silence ShellCheck;
+- `.github/workflows/pr-title.yml`. `just merge` checks the title itself, with the script from `main`.
 
 ## Local commands
 
-[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. These check single parts of the merge gate:
+[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. While working, use `just quick`: it leaves out the app's tests, which take most of the time, except those in files that the branch changed. `just merge` runs them all. These check single parts of the merge gate:
 
 | Command | Does |
 |---|---|

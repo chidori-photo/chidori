@@ -9,8 +9,9 @@
 # not depend on other scripts.
 #
 # The first commit after the merge base must be a Conventional Commit with a
-# `test:` subject. Its tree is checked out in a temporary worktree; its tests
-# must compile and then fail at runtime. A compile error, a passing test run,
+# `test:` subject. Its tree is checked out in a temporary worktree; everything must
+# compile, and then the tests in the files that it adds or changes must fail at
+# runtime. The other tests don't run. A compile error, a passing test run,
 # a crash, or a failure with no failing test does not count as red.
 set -euo pipefail
 
@@ -52,6 +53,11 @@ if (($# > 1)); then
   exit 2
 fi
 
+# As in checks.sh, which explains it: when git calls this, its variables would make the
+# worktree below overwrite the caller's index, and the tests work in its repository.
+git_variables=$(git rev-parse --local-env-vars)
+unset $git_variables
+
 base="${1:-origin/main}"
 if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
   echo "Base ref not found: $base" >&2
@@ -81,6 +87,25 @@ if ! grep -Eq '^test(\([^)]+\))?: .+' <<< "$subject"; then
 fi
 
 git worktree add --detach "$tree" "$first" >/dev/null 2>&1
+
+# The ID of a test ends with its file, line and column, such as
+# "ChidoriAppTests.UndoTests/undoes()/UndoTests.swift:12:6". It has no folders, but
+# file names are unique within a target.
+git diff -z --name-only --no-renames --diff-filter=d "$first^" "$first" -- Tests > "$tmp/files"
+filters=()
+echo "Test files of the first commit:"
+while IFS= read -r -d '' file; do
+  if [[ $file != *.swift ]] || ! grep -Eq '@Test([^[:alnum:]_]|$)' "$tree/$file"; then continue; fi
+  echo "  $file"
+  target=${file#Tests/}
+  name=$(sed 's/[][\.^$*+?(){}|]/\\&/g' <<< "${file##*/}")
+  filters+=(--filter "^${target%%/*}\..*/$name:[0-9]+:[0-9]+\$")
+done < "$tmp/files"
+if ((${#filters[@]} == 0)); then
+  echo "First commit changes no file with tests; put the tests that fail without the change into it." >&2
+  exit 1
+fi
+
 echo "Building tests for first commit $first ($subject)..."
 
 if ! (cd "$tree" && swift build --build-tests) >"$tmp/build.log" 2>&1; then
@@ -105,7 +130,8 @@ profile='
     (global-name "com.apple.audio.SystemSoundServer-OSX")
     (global-name-prefix "com.apple.cfprefsd."))'
 (cd "$tree" && CFFIXED_USER_HOME="$tmp/home" sandbox-exec -D "HOME=$real" -p "$profile" \
-  swift test --skip-build --disable-sandbox --experimental-maximum-parallelization-width 4) >"$tmp/test.log" 2>&1
+  swift test --skip-build --disable-sandbox --experimental-maximum-parallelization-width 4 \
+  "${filters[@]}") >"$tmp/test.log" 2>&1
 status=$?
 set -e
 

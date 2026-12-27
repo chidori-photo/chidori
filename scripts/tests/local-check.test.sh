@@ -2,6 +2,8 @@
 # Tests for `just local-check`, in a throwaway repository with fake `gh`, `just`,
 # `xcodebuild` and `shellcheck` commands. Usage: scripts/tests/local-check.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 work=$(mktemp -d)
@@ -10,7 +12,7 @@ export WORK="$work"
 # The fakes need no build slot, so don't wait for a real one.
 export CHIDORI_SLOT=held
 # The fake `just` notes it, so only what the script itself sets may show.
-unset CHIDORI_REQUIRE_FFMPEG
+unset CHIDORI_REQUIRE_FFMPEG CHIDORI_NICE
 failures=0
 
 mkdir "$work/bin"
@@ -24,8 +26,13 @@ jq -r "$2" "$WORK/pulls.json"
 GH
 cat > "$work/bin/just" <<'JUST'
 #!/usr/bin/env bash
-echo "just $* ffmpeg=${CHIDORI_REQUIRE_FFMPEG:-}" >> "$WORK/calls"
+echo "just $* ffmpeg=${CHIDORI_REQUIRE_FFMPEG:-} nice=${CHIDORI_NICE:-}" >> "$WORK/calls"
 if [[ $1 == check ]]; then cat "$WORK/log" > "$CHIDORI_TEST_LOG"; fi
+# As the script tests do, in a repository of their own.
+if [[ $1 == test-scripts ]]; then
+  git init --quiet "$WORK/own"
+  git -C "$WORK/own" config user.name own
+fi
 if [[ -e status ]]; then exit "$(cat status)"; fi
 [[ ! -e broken && ! -e "broken-$1" && ! -e untracked ]]
 JUST
@@ -47,7 +54,7 @@ git remote add origin "$work/origin.git"
 mkdir scripts
 cp "$scripts/changed-paths.sh" scripts/
 # main's red-first passes unless the commit holds not-red.
-printf 'echo "red-first against $(git log -1 --format=%%s "$1")" >> "$WORK/calls"\n[[ ! -e not-red ]]\n' > scripts/red-first.sh
+printf 'echo "red-first nice=$CHIDORI_NICE against $(git log -1 --format=%%s "$1")" >> "$WORK/calls"\n[[ ! -e not-red ]]\n' > scripts/red-first.sh
 git add scripts
 git commit --quiet -m base
 git push --quiet origin main
@@ -98,10 +105,10 @@ expect() {
   fi
 }
 
-check="just check ffmpeg=1"
-tests="just test-scripts ffmpeg="
-lint="just lint-scripts ffmpeg="
-red="red-first against base"
+check="just check ffmpeg=1 nice=0"
+tests="just test-scripts ffmpeg= nice="
+lint="just lint-scripts ffmpeg= nice="
+red="red-first nice=0 against base"
 
 commit main Sources/A.swift
 expect 0 ": passed (just check passed with Xcode 27X1, 0 tests skipped; red-first not run, because no open pull request with this commit has the behavior label)" \
@@ -189,6 +196,20 @@ commit main scripts/later.sh
 git push --quiet origin topic:main
 commit main Sources/A.swift
 expect 0 "Xcode 27X1, 0 tests skipped; red-first" "$check" "only main changed the scripts"
+
+# Git sets GIT_DIR and more for what it calls. Each time in a new repository, so that
+# damage from the first doesn't hide that of the second.
+commit main scripts/new.sh
+for caller in from_hook from_rebase; do
+  cp -R "$work/repo" "$work/$caller"
+  git -C "$work/$caller" worktree add --quiet -b linked "$work/$caller.linked"
+  if "$caller" "$work/$caller.linked" bash "$scripts/local-check.sh"; then
+    echo "ok: it leaves the repository alone when git calls it ($caller)"
+  else
+    printf 'FAILED: it leaves the repository alone when git calls it (%s); output:\n%s\n' "$caller" "$(cat "$work/output")"
+    failures=$((failures + 1))
+  fi
+done
 
 if ((failures > 0)); then
   echo "$failures local-check test(s) failed" >&2

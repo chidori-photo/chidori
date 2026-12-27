@@ -2,6 +2,8 @@
 # Tests for the docs-only classifier, against a throwaway Git repository.
 # Usage: scripts/tests/changed-paths.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 script="$(cd "$(dirname "$0")/.." && pwd)/changed-paths.sh"
 repo=$(mktemp -d)

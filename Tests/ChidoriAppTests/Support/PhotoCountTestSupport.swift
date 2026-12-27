@@ -12,11 +12,14 @@ final class PhotoCountProbe: PhotoCountCatalog, @unchecked Sendable {
     private var gate: AppTestGate?
     private var fails = false
     private var started = 0
+    private var read = 0
     private var onMainThread = false
 
     init(_ base: any PhotoCountCatalog) { self.base = base }
 
     var startedCount: Int { lock.withLock { started } }
+    /// How many counts have read their numbers. What changes from then on isn't in them.
+    var readCount: Int { lock.withLock { read } }
     var wasOnMainThread: Bool { lock.withLock { onMainThread } }
 
     func holdNextCount(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
@@ -42,6 +45,7 @@ final class PhotoCountProbe: PhotoCountCatalog, @unchecked Sendable {
     private func count<Counts>(isMainThread: Bool, _ read: () async throws -> Counts) async throws -> Counts {
         let (gate, fails) = start(isMainThread: isMainThread)
         let counts = try await read()
+        lock.withLock { self.read += 1 }
         await gate?.wait()
         if fails {
             throw CatalogError.storageFailure

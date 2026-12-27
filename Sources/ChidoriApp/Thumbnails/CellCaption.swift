@@ -1,53 +1,119 @@
 import AppKit
 import ChidoriDomain
 
-/// The line below a photo's name: a dot in the label's color, the label's name,
+/// The line below a photo's name: the rating, a dot in the label's color, the label's name,
 /// and then the state.
 ///
-/// The dot is a character of the text, so it always stays next to the name and
-/// needs no view of its own. Each text is put together once, and all cells share
-/// it: there are only a few labels and states.
+/// Stars and dot are characters of the text, so they always stay next to the name and
+/// need no view of their own. Each text is put together once, and all cells share
+/// it: there are only a few ratings, labels and states.
 @MainActor
 enum CellCaption {
     private struct Key: Hashable {
         let detail: String
         let label: ChidoriDomain.Label?
+        let rating: Rating
     }
 
     private static var made: [Key: NSAttributedString] = [:]
 
-    static func text(detail: String, label: ChidoriDomain.Label?) -> NSAttributedString {
-        let key = Key(detail: detail, label: label)
+    static func text(detail: String, label: ChidoriDomain.Label?, rating: Rating) -> NSAttributedString {
+        let key = Key(detail: detail, label: label, rating: rating)
         if let text = made[key] {
             return text
         }
-        let text = make(detail: detail, label: label)
+        let text = make(key)
         made[key] = text
         return text
     }
 
-    private static func make(detail: String, label: ChidoriDomain.Label?) -> NSAttributedString {
+    private static func make(_ key: Key) -> NSAttributedString {
+        let line = CaptionLine(color: .labelColor)
+        line.addRating(key.rating, isAlone: key.label == nil)
+        if let label = key.label {
+            // Only the dot has the label's color.
+            line.addPart("● ", [.foregroundColor: label.nsColor])
+            line.add(ColorLabelText.caption(detail: key.detail, label: label, isAlone: key.rating == .unrated))
+        } else if !key.detail.isEmpty {
+            line.addPart(key.detail, after: " · ")
+        }
+        return line.text
+    }
+}
+
+/// Puts the line below a photo together, in the grid and in the filmstrip.
+@MainActor
+final class CaptionLine {
+    let text = NSMutableAttributedString()
+    private let color: NSColor
+    private let attributes: [NSAttributedString.Key: Any]
+
+    /// The system's secondary color would have a contrast of only 4:1 on white, too
+    /// little for small text. The size already sets the line back behind the name.
+    init(color: NSColor) {
+        self.color = color
         // A text with attributes ignores the alignment and line break mode of the
         // text field that shows it.
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byTruncatingTail
-        // The system's secondary color would have a contrast of only 4:1 on white, too
-        // little for small text. The size already sets it back behind the name. Only
-        // the dot has the label's color.
-        var attributes: [NSAttributedString.Key: Any] = [
+        attributes = [
             .font: NSFont.preferredFont(forTextStyle: .caption1),
-            .foregroundColor: NSColor.labelColor,
+            .foregroundColor: color,
             .paragraphStyle: paragraph,
         ]
-        let words = NSAttributedString(
-            string: ColorLabelText.caption(detail: detail, label: label), attributes: attributes)
-        guard let label else {
-            return words
+    }
+
+    func add(_ string: String, _ changes: [NSAttributedString.Key: Any] = [:]) {
+        text.append(NSAttributedString(
+            string: string, attributes: attributes.merging(changes) { _, new in new }))
+    }
+
+    /// The same, with something between it and what is there already.
+    func addPart(_ string: String, _ changes: [NSAttributedString.Key: Any] = [:], after separator: String = " ") {
+        if text.length > 0 { add(separator) }
+        add(string, changes)
+    }
+
+    /// Stars, or the symbol for rejected.
+    ///
+    /// - Parameters:
+    ///   - isShort: Whether there is only room for the number of stars.
+    ///   - isAlone: Whether there is room for the word "Rejected" as well.
+    func addRating(_ rating: Rating, isShort: Bool = false, isAlone: Bool) {
+        switch rating {
+        case .unrated:
+            break
+        case .stars(let stars) where isShort:
+            addPart(RatingText.short(stars))
+        case .stars(let stars):
+            // Closer together, so that five of them and "Purple" fit below the smallest photo.
+            addPart(String(RatingText.stars(stars).dropLast()), [.kern: -1.5])
+            add("★")
+        case .rejected:
+            if text.length > 0 { add(" ") }
+            add(.rejectedInText)
+            if isAlone { add(" \(RatingText.name(for: rating))") }
         }
-        attributes[.foregroundColor] = label.nsColor
-        let text = NSMutableAttributedString(string: "● ", attributes: attributes)
-        text.append(words)
-        return text
+    }
+
+    /// A picture that stands in the text like a letter. Texts don't give
+    /// pictures their color, so this one fills itself, and does so again
+    /// after a change between light and dark.
+    func add(_ symbol: PlaceholderSymbol) {
+        guard let image = symbol.image else {
+            return
+        }
+        let attachment = NSTextAttachment()
+        attachment.image = NSImage(size: image.size, flipped: false) { [color] area in
+            image.draw(in: area)
+            color.set()
+            area.fill(using: .sourceAtop)
+            return true
+        }
+        attachment.bounds = NSRect(origin: NSPoint(x: 0, y: -1), size: image.size)
+        let mark = NSMutableAttributedString(attachment: attachment)
+        mark.addAttributes(attributes, range: NSRange(location: 0, length: mark.length))
+        text.append(mark)
     }
 }

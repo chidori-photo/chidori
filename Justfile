@@ -25,7 +25,13 @@ build:
 test *args:
     @{{slot}} 600 bash scripts/run-tests.sh "$@"
 
-# Build and test the production package; preferred check before committing.
+# `just merge` runs the other app tests.
+# Build, and run all tests but the app's, plus the app tests in files that the branch changed; the check while working.
+[group('Develop')]
+quick base="origin/main":
+    @{{slot}} 600 bash scripts/quick-check.sh {{quote(base)}}
+
+# Build and test the production package.
 [group('Develop')]
 check:
     @{{slot}} 900 just build-and-test
@@ -54,16 +60,7 @@ lint-scripts:
 # Test the scripts in scripts/.
 [group('Scripts and CI')]
 test-scripts:
-    @bash scripts/tests/red-first.test.sh
-    @bash scripts/tests/changed-paths.test.sh
-    @bash scripts/tests/run-tests.test.sh
-    @bash scripts/tests/with-temporary-home.test.sh
-    @bash scripts/tests/test-summary.test.sh
-    @bash scripts/tests/nightly-result.test.sh
-    @bash scripts/tests/local-check.test.sh
-    @bash scripts/tests/merge.test.sh
-    @bash scripts/tests/release.test.sh
-    @bash scripts/tests/slot.test.sh
+    @bash scripts/tests/run-all.sh
 
 # It judges the pushed or unpushed commit as `just merge` will, and changes nothing on GitHub.
 # Try a commit in a clean worktree before asking for a merge, and print the result.

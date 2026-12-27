@@ -2,13 +2,15 @@
 # Tests for scripts/slot.sh: how many commands run at once, and what is left
 # after one ends. Usage: scripts/tests/slot.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
 export CHIDORI_SLOT_DIR="$work/slots" WORK="$work"
-unset GITHUB_ACTIONS CHIDORI_SLOT CHIDORI_TEST_LOG
+unset GITHUB_ACTIONS CHIDORI_SLOT CHIDORI_TEST_LOG CHIDORI_NICE
 # Agents' shells set it too, so it must not let their commands through at once.
 export CI=1
 
@@ -47,6 +49,12 @@ queue_is_free() {
     flock -n 14
   fi 14>"$work/slots/queue"
 }
+
+# So that what everybody waits for isn't slowed down by the test runs beside it.
+priority() { ps -o nice= -p "$1" | tr -d ' '; }
+here=$(priority $$)
+check "a command gets a low priority" test "$(slot 60 bash -c 'ps -o nice= -p $$')" -gt "$here"
+check "but not one that others wait for" test "$(CHIDORI_NICE=0 slot 60 bash -c 'ps -o nice= -p $$')" -eq "$here"
 
 # job NAME — runs until $WORK/go or $WORK/end.NAME exists, and notes how many
 # run at once.

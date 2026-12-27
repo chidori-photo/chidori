@@ -4,6 +4,28 @@ import ChidoriServices
 
 /// Ratings of photos and videos for `CatalogDatabase` (decision 0025).
 extension CatalogDatabase {
+    /// `CROSS JOIN` makes SQLite look up each item by its ID instead of going through all.
+    public func ratings(ofItems itemIDs: Set<Int64>) throws -> Set<Rating> {
+        do {
+            let ids = try Self.json(Array(itemIDs))
+            let stored = try dbQueue.read { db in
+                try Int.fetchAll(db, sql: """
+                    SELECT DISTINCT items.rating FROM json_each(?) AS selected
+                    CROSS JOIN media_items AS items ON items.id = selected.value
+                    WHERE items.rating <> 0 OR items.kind <> 'unsupported'
+                    """, arguments: [ids])
+            }
+            return Set(try stored.map {
+                guard let rating = Rating(stored: $0) else { throw CatalogError.invalidStoredData }
+                return rating
+            })
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
     public func setMediaItemRatings(
         _ shown: [MediaItem], rating: Rating
     ) throws -> (items: [MediaItem], change: RatingChange) {

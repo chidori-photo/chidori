@@ -3,6 +3,8 @@
 # `swift`. The logs are trimmed from real Swift 6.4 `swift test` runs; in the
 # first, a test called exit(0). Usage: scripts/tests/run-tests.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work=$(mktemp -d)

@@ -8,6 +8,13 @@
 # nothing about the commit.
 # shellcheck disable=SC2034,SC2154  # Those variables cross the files.
 
+# For what a hook or `git rebase --exec` calls, git sets GIT_DIR, GIT_INDEX_FILE and
+# more. With them, the checkout in a temporary worktree would overwrite the caller's
+# index, and the script tests that run there would change its settings (#748).
+# Without them git finds the repository, also a linked worktree, by the folder.
+git_variables=$(git rev-parse --local-env-vars)
+unset $git_variables
+
 # Like the Justfile, it comes from this checkout.
 slot="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/slot.sh"
 
@@ -113,7 +120,7 @@ check_commit() {
     keep_display_on
     : > "$log"
     # A missing ffmpeg must fail the video tests, never skip them.
-    run_in "$1" env CHIDORI_REQUIRE_FFMPEG=1 CHIDORI_TEST_LOG="$log" just check || status=$?
+    run_in "$1" env CHIDORI_NICE=0 CHIDORI_REQUIRE_FFMPEG=1 CHIDORI_TEST_LOG="$log" just check || status=$?
     judge "$status" "just check" || return
     skipped=$(skipped_tests "$log") || skipped="skipped tests unknown"
     if [[ $skipped == *$'\n'* ]]; then echo "${skipped#*$'\n'}"; fi
@@ -136,6 +143,6 @@ red_first() {
   local status=0
   works xcodebuild -version || return
   keep_display_on
-  run_in "$1" bash "$slot" 900 bash "$tmp/red-first.sh" "$2" || status=$?
+  run_in "$1" env CHIDORI_NICE=0 bash "$slot" 900 bash "$tmp/red-first.sh" "$2" || status=$?
   judge "$status" red-first
 }

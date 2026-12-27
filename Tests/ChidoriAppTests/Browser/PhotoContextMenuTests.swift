@@ -96,7 +96,7 @@ extension WindowTests {
         model.toggleItem(both[1])
         await app.settle()
         let photo = try await app.menu(of: "sunset.jpg", in: place)
-        #expect(menuTitles(photo) == ["Color Label for 2 Photos", "Add Keywords to 2 Photos…", "-", "Reveal in Finder"])
+        #expect(menuTitles(photo) == ["Color Label for 2 Photos", "Rating for 2 Photos", "Add Keywords to 2 Photos…", "-", "Reveal in Finder"])
         #expect(grayItems(photo).isEmpty)
         #expect(Set(model.selection.itemIDs) == Set(both) && model.selectedItemID == both[1])
     }
@@ -171,7 +171,7 @@ extension WindowTests {
             menus.append(try #require(coordinator.makeContextMenu(for: IndexPath(item: 0, section: 0))))
         }
         for menu in menus {
-            #expect(menuTitles(menu) == ["Color Label", "Add Keywords…", "-", "Reveal in Finder"])
+            #expect(menuTitles(menu) == ["Color Label", "Rating", "Add Keywords…", "-", "Reveal in Finder"])
             #expect(grayItems(menu) == ["Reveal in Finder": "The details of this photo are still loading."])
         }
     }
@@ -189,8 +189,8 @@ extension WindowTests {
         await app.settle()
         let menu = try await app.menuOfSelected("harbor.jpg", in: place)
         #expect(menuTitles(menu) == (place == .loupe
-            ? ["Color Label", "Add Keywords…", "-", "Reveal in Finder"]
-            : ["Color Label for 4 Photos", "Add Keywords to 3 Photos…", "-", "Reveal in Finder"]))
+            ? ["Color Label", "Rating", "Add Keywords…", "-", "Reveal in Finder"]
+            : ["Color Label for 4 Photos", "Rating for 3 Photos", "Add Keywords to 3 Photos…", "-", "Reveal in Finder"]))
         #expect(model.selection.count == 4)
     }
 
@@ -258,7 +258,9 @@ extension WindowTests {
         app.model.isPerformingMediaItemAction = false
         app.model.isUpdatingLabel = true
         #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid))
-            == ["Color Label": "An earlier change to the photos isn't finished yet."])
+            == Dictionary(uniqueKeysWithValues: ["Color Label", "Rating"].map {
+                ($0, "An earlier change to the photos isn't finished yet.")
+            }))
         app.model.isUpdatingLabel = false
         #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid)).isEmpty)
     }
@@ -301,7 +303,7 @@ extension WindowTests {
         let menu = try #require(try app.menu { isDone = element.accessibilityPerformShowMenu() })
         #expect(isDone)
         let keywords = place == .loupe ? "Add Keywords…" : "Select and Add Keywords…"
-        #expect(menuTitles(menu) == ["Color Label", keywords, "-", "Reveal in Finder", "Open in External Player"])
+        #expect(menuTitles(menu) == ["Color Label", "Rating", keywords, "-", "Reveal in Finder", "Open in External Player"])
         // Loupe view showed it before.
         #expect(app.model.selectedItemID == (try app.id(place == .loupe ? "clip.mkv" : "beach.jpg")))
     }

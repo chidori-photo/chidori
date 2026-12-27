@@ -48,13 +48,16 @@ enum ColorLabelText {
         OutlineDetail(text: name(for: label), spokenText: labelText(for: label), dotColor: label.nsColor)
     }
 
-    /// Caption line for a grid or filmstrip cell. The label comes first and drops
-    /// the word "label" before a state, so that a narrow cell shows its whole name.
-    static func caption(detail: String, label: ChidoriDomain.Label?) -> String {
+    /// Caption line for a grid cell. The label drops the word "label" before a state or after
+    /// a rating, so that a narrow cell shows its whole name.
+    static func caption(detail: String, label: ChidoriDomain.Label?, isAlone: Bool = true) -> String {
         guard let label else {
             return detail
         }
-        return detail.isEmpty ? labelText(for: label) : "\(name(for: label)) · \(detail)"
+        guard detail.isEmpty else {
+            return "\(name(for: label)) · \(detail)"
+        }
+        return isAlone ? labelText(for: label) : name(for: label)
     }
 
     static func accessibilityLabel(

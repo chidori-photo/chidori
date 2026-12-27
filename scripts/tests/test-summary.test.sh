@@ -2,6 +2,8 @@
 # Tests for the CI test summary. The logs are trimmed from real Swift 6.4
 # `swift test` runs. Usage: scripts/tests/test-summary.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 script="$(cd "$(dirname "$0")/.." && pwd)/test-summary.sh"
 log=$(mktemp)

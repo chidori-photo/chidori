@@ -12,6 +12,17 @@ import ChidoriDomain
 @Suite(.serialized)
 struct WindowTests {}
 
+/// The seeds for a test that does random things in a whole window, which takes seconds for
+/// each. The nightly run tries all of them. A merge tries the first ones, so that everybody
+/// doesn't wait for the rest.
+///
+/// Only for tests about where something is in the window. Random tests about labels, keywords
+/// and ratings always run in full (docs/CI.md).
+func layoutSeeds(_ all: ClosedRange<UInt64>, inMerge count: Int) -> ArraySlice<UInt64> {
+    let runsAll = ProcessInfo.processInfo.environment["CHIDORI_ALL_LAYOUT_SEEDS"] == "1"
+    return Array(all).prefix(runsAll ? all.count : count)
+}
+
 /// SwiftUI describes what is in a `ScrollView` only once an assistive app has set this
 /// attribute, as VoiceOver does. It counts for this test process alone.
 @MainActor
@@ -35,6 +46,7 @@ func waitUntilMainThreadIsIdle() async {
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
+    forbidVisibleWindows()
 }
 
 /// The whole app in a window that is never shown. The tests measure what SwiftUI
@@ -49,21 +61,35 @@ final class HostedApp {
     /// permanent scroll bar. GitHub's Mac always shows scroll bars, and in the same window
     /// fewer columns can fit there. For tests that count columns or points.
     static func size(width: Double, height: Double) -> NSSize {
-        let bar = NSScroller.preferredScrollerStyle == .legacy
+        NSSize(width: width + spaceForScrollBar(), height: height)
+    }
+
+    /// What a permanent scroll bar takes. The filmstrip is so much higher with one, and leaves
+    /// so much less to the photos above it.
+    ///
+    /// - Parameter scrollBars: Nil for those that this Mac shows.
+    static func spaceForScrollBar(_ scrollBars: NSScroller.Style? = nil) -> Double {
+        (scrollBars ?? NSScroller.preferredScrollerStyle) == .legacy
             ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        return NSSize(width: width + bar, height: height)
     }
 
     let model: AppModel
     let window: PretendWindow
     /// The view of the whole window.
     private let content: NSView
+    /// Which scroll bars macOS shows while the window is open.
+    private let scrollBars: NSScroller.Style?
     /// Shows the app again, with Reduce Motion on or off.
     private let show: (_ reducesMotion: Bool) -> Void
 
-    /// - Parameter size: The size of the window below its toolbar.
-    init(_ model: AppModel, size: NSSize = HostedApp.smallest) async {
+    /// - Parameters:
+    ///   - size: The size of the window below its toolbar.
+    ///   - scrollBars: Which ones macOS shows until the window is closed. Nil for those that
+    ///     this Mac shows.
+    init(_ model: AppModel, size: NSSize = HostedApp.smallest, scrollBars: NSScroller.Style? = nil) async {
         self.model = model
+        self.scrollBars = scrollBars
+        PreferredScrollBars.style = scrollBars
         // Messages are at their place at once, unless a test looks at how they get there.
         Motion.timeScale = (0, 0)
         window = PretendWindow(
@@ -98,6 +124,7 @@ final class HostedApp {
 
     func close() {
         window.close()
+        PreferredScrollBars.style = nil
     }
 
     /// Closes it as the user does. SwiftUI's own window then lets go of its views, which
@@ -110,6 +137,7 @@ final class HostedApp {
     /// Opens it again after `closeForGood`, with the same views. A new `HostedApp` for the
     /// same model does so with new ones.
     func reopen() async {
+        PreferredScrollBars.style = scrollBars
         window.contentView = content
         await settle()
     }
@@ -153,6 +181,9 @@ final class HostedApp {
     ///
     /// It doesn't wait for other threads, such as one that reads a photo, or for the
     /// sidebar to stop sliding: use `waitUntil` for those.
+    ///
+    /// Don't use it while something moves that `Motion.timeScale` slowed down. That still moves
+    /// by a tiny part of a point in each turn, so this can go on for a minute.
     func settle() async {
         let deadline = SuspendingClock.now + hangLimit
         var before: [ViewState] = []
@@ -207,9 +238,10 @@ final class HostedApp {
     ///
     /// - Parameter id: New photos have higher IDs than all others in the catalog. A test needs
     ///   its own if that matters and they come before the others.
+    /// - Parameter settles: False if something then comes that `Motion.timeScale` slowed down.
     func showPhotos(
         numbers: ClosedRange<Int>, metadata: TechnicalMetadata? = nil,
-        id: (Int) -> Int64 = { Int64(10_000 + $0) }
+        id: (Int) -> Int64 = { Int64(10_000 + $0) }, settles: Bool = true
     ) async throws {
         let contents = try #require(model.folderContents)
         let photo = try #require(contents.items.first { $0.kind == .photo && !$0.isMissing })
@@ -234,7 +266,7 @@ final class HostedApp {
         )
         model.selection = MediaSelection()
         model.folderSnapshotRevision += 1
-        await settle()
+        if settles { await settle() }
     }
 
     /// Goes to a button as Tab does with Keyboard Navigation on. That is a setting of the
@@ -546,13 +578,21 @@ final class HostedApp {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
+    /// Whether at least half of a cell can be seen. The grid counts from the top and the window
+    /// from the bottom, so a cell whose middle is exactly at the upper edge is in view, and one
+    /// whose middle is at the lower edge isn't.
+    static func isHalf(_ cell: NSRect, in uncovered: NSRect) -> Bool {
+        cell.midX >= uncovered.minX && cell.midX < uncovered.maxX
+            && cell.midY > uncovered.minY && cell.midY <= uncovered.maxY
+    }
+
     /// The photos that are at least half in view, and how far below the window's
     /// toolbar or the messages the first one is.
     func photosInView() throws -> (range: ClosedRange<Int>, distance: CGFloat) {
         let uncovered = try uncoveredGridFrame()
         let photos = try grid().indexPathsForVisibleItems().map(\.item).sorted().filter { index in
             let cell = try cellFrame(ofItem: index)
-            return uncovered.contains(NSPoint(x: cell.midX, y: cell.midY))
+            return Self.isHalf(cell, in: uncovered)
         }
         let first = try #require(photos.first)
         let last = try #require(photos.last)

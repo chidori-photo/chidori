@@ -236,6 +236,11 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Label Message") { model.labelError = nil }
             }
         }
+        if let error = model.ratingError {
+            LibraryMessage(.problem, error.userMessage) {
+                dismissButton("Dismiss Rating Message") { model.ratingError = nil }
+            }
+        }
         if let error = model.keywordError {
             LibraryMessage(.problem, error.userMessage) {
                 dismissButton("Dismiss Keyword Message") { model.keywordError = nil }

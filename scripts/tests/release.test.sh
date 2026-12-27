@@ -5,6 +5,8 @@
 # /Applications, ~/Library, the keychain or GitHub.
 # Usage: scripts/tests/release.test.sh
 set -euo pipefail
+# shellcheck source=scripts/tests/git-environment.sh
+. "$(dirname "$0")/git-environment.sh"
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work=$(mktemp -d)

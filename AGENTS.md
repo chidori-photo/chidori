@@ -30,7 +30,7 @@ This never relaxes the invariants, the protection of originals or the accessibil
 | [PRODUCT.md](PRODUCT.md) | Before changing what chidori does: purpose, boundaries, accessibility floor, tone |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before changing code: module map, source layout, dependency rules, glossary, invariants S1–S8 and D1–D20 |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Before writing Swift |
-| [DESIGN.md](DESIGN.md) | Before UI work |
+| [DESIGN.md](DESIGN.md) | Before UI work. If a rule stands against something that other photo apps do well, propose the feature and the change of the rule together, and say which rule changes |
 | [features/README.md](features/README.md) | Before writing scenarios: tags and which tests cover them |
 | [docs/CI.md](docs/CI.md), [docs/RELEASING.md](docs/RELEASING.md) | Before changing checks, scripts or releases |
 
@@ -51,6 +51,7 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 |---|---|
 | `just build` | Build (debug) |
 | `just test [--filter <regex>]` | Run the tests, or some of them |
+| `just quick` | The check while working: build, and run all tests but the app's, plus the app tests in files that the branch changed |
 | `just check` | Build, and run all Swift tests |
 | `just test-scripts` | Test the scripts in `scripts/` |
 | `just local-check` | Try a commit before asking for a merge: the check of `just merge` in a clean worktree. It only prints the result. Includes `just red-first` if the commit's open pull request has the `behavior` label |
@@ -87,6 +88,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 - In the app tests, hold up a thread only with `AppTestGate` or `ReadGate`, never with a semaphore of your own: [too many blocked threads stop the whole run](docs/CI.md#few-tests-at-once).
 - A test that can't run here is skipped with its reason, never passed silently. One that fails is never skipped.
 - UI tests find controls by accessibility role and label.
+- A window that a test puts on the screen is a `PretendWindow`, which nobody sees: the maintainer works on the same Mac.
 - A test file names its feature file at the top; add that when you change it.
 
 **Code**
@@ -118,7 +120,7 @@ Get an independent adversarial review from a fresh subagent or session for produ
 
 ## Subagents
 
-Subagents don't start subagents: one that needs help or a review says so in its report.
+Subagents don't start subagents: one that needs help or a review says so in its report. They never wait for a message either, because nobody sends one, and run checks in the foreground.
 
 Each one that edits code gets its own worktree, the files it owns and these rules in its task. Give work on the same files to one agent, or in sequence. Whoever starts them merges their branches, one pull request per behavior, and runs the checks that prove it.
 

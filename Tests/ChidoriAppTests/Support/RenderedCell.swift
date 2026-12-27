@@ -56,9 +56,10 @@ func loadedThumbnail(
     let color = try #require(color.usingColorSpace(.displayP3))
     let pixel = [color.blueComponent, color.greenComponent, color.redComponent, 1]
         .map { UInt8(($0 * 255).rounded()) }
-    var pixels = Data(capacity: size.width * size.height * LargePhoto.bytesPerPixel)
-    for _ in 0..<size.width * size.height {
-        pixels.append(contentsOf: pixel)
+    // Not in a loop: some tests make 2,000 of these, and unoptimized test code is slow.
+    var pixels = Data(count: size.width * size.height * LargePhoto.bytesPerPixel)
+    pixels.withUnsafeMutableBytes { bytes in
+        if let start = bytes.baseAddress { memset_pattern4(start, pixel, bytes.count) }
     }
     let photo = try #require(LargePhoto(size: size, fullSize: size, pixels: pixels))
     return .loaded(try #require(DecodedThumbnail(photo)))
@@ -68,7 +69,8 @@ func cellItem(
     named name: String = "beach.jpg",
     kind: MediaKind = .photo,
     isMissing: Bool = false,
-    label: ChidoriDomain.Label? = nil
+    label: ChidoriDomain.Label? = nil,
+    rating: Rating = .unrated
 ) throws -> MediaItem {
     let metadata: TechnicalMetadata = switch kind {
     case .photo: .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up))
@@ -87,7 +89,8 @@ func cellItem(
         dateAdded: 1_000,
         contentFingerprint: nil,
         isMissing: isMissing,
-        colorLabel: label
+        colorLabel: label,
+        rating: rating
     )
 }
 
