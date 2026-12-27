@@ -229,6 +229,18 @@ struct SlowFolderTests {
         #expect(try isAllIndexed())
     }
 
+    /// A restored catalog can have a paused job, and the settings know a later one.
+    @Test func theSlowFoldersOfAnotherJobDoNotCount() async throws {
+        nas.addFolders(["Slow", "Z"])
+        nas.answer(.paused, .tooSlow, for: "Slow")
+        let job = try queueEverything(catalog)
+        await #expect(throws: CancellationError.self) { try await indexer.runNextJob() }
+        slowFolders.save(SlowFolders(jobID: job.id + 1, folderIDs: [try folder("Slow").id]))
+        _ = try await indexer.runNextJob()
+        #expect(nas.listings == ["", "Slow", "Slow", "Z", "Slow"])
+        #expect(try isAllIndexed())
+    }
+
     // MARK: - What the user has
 
     /// Neither try says anything about what is in the folder.

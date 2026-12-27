@@ -296,6 +296,30 @@ struct StalledReadTests {
         #expect(stall.blockedCount == 2)
     }
 
+    /// The late run would say that B is slow, although the job is done with it.
+    @Test func aLateRunRemembersNoSlowFolder() async throws {
+        let stall = StalledReads(blocks: { _ in false })
+        defer { stall.open() }
+        try addFolders(["A", "B"])
+        fileSystem.setBeforeListing { path in
+            if path.hasSuffix("/B") {
+                try? stall.block()
+            }
+        }
+        let slowFolders = EphemeralSlowFolderStore()
+        let indexer = makeIndexer(decoder: stall, slowFolderStore: slowFolders)
+        _ = try queueEverything(catalog)
+        let late = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        stall.letNewReadsPass()
+        _ = try #require(try await indexer.runNextJob())
+
+        timeLimit.pass()
+        await #expect(throws: CancellationError.self) { try await late.value }
+        #expect(slowFolders.load() == nil)
+        #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
+    }
+
     /// `B` is stalled: either its listing, or the metadata of its 40 photos.
     @Test(arguments: [BlockedCall.listing, .metadata])
     func stalledVolumeIsADisconnectAndNoMoreReadsStart(call: BlockedCall) async throws {
@@ -523,7 +547,8 @@ struct StalledReadTests {
         hasher: any ContentHasher = NoopContentHasher(),
         maxReads: Int = 16,
         maxThreads: Int = 64,
-        reader: NASReader? = nil
+        reader: NASReader? = nil,
+        slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore()
     ) -> CatalogIndexer {
         ChidoriServicesTests.makeIndexer(
             catalog: catalog,
@@ -531,7 +556,8 @@ struct StalledReadTests {
             decoder: decoder,
             connection: connection,
             contentHasher: hasher,
-            reader: reader ?? makeReader(maxReads: maxReads, maxThreads: maxThreads)
+            reader: reader ?? makeReader(maxReads: maxReads, maxThreads: maxThreads),
+            slowFolderStore: slowFolderStore
         )
     }
 

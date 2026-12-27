@@ -14,8 +14,19 @@ struct UserDefaultsSlowFolderStore: SlowFolderStore, @unchecked Sendable {
     }
 
     func load() -> SlowFolders? {
-        nil
+        guard let stored = defaults.dictionary(forKey: Self.key),
+              let jobID = stored["job"] as? Int64,
+              let folderIDs = stored["folders"] as? [Int64] else {
+            return nil
+        }
+        return SlowFolders(jobID: jobID, folderIDs: Set(folderIDs))
     }
 
-    func save(_ folders: SlowFolders?) {}
+    func save(_ folders: SlowFolders?) {
+        guard let folders else {
+            defaults.removeObject(forKey: Self.key)
+            return
+        }
+        defaults.set(["job": folders.jobID, "folders": folders.folderIDs.sorted()] as [String: Any], forKey: Self.key)
+    }
 }
