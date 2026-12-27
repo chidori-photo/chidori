@@ -180,7 +180,7 @@ struct LoupeView: View {
                 Group {
                     if model.selectedItemID == nil {
                         Text(Self.nothingSelected)
-                            .font(.callout)
+                            .font(.role(.explanation))
                     } else if picture.image == nil, let symbol = symbol(for: item).image {
                         Image(nsImage: symbol)
                             .foregroundStyle(.secondary)
@@ -262,7 +262,7 @@ struct LoupeView: View {
                 .controlSize(.small)
             }
         }
-        .font(.callout)
+        .font(.role(.explanation))
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
         .frame(height: messageHeight)

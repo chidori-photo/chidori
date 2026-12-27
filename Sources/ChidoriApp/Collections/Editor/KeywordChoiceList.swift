@@ -35,7 +35,7 @@ struct KeywordChoiceList: View {
             )
             if suggestions.isEmpty {
                 Text(hint)
-                    .font(.callout)
+                    .font(.role(.explanation))
             } else {
                 list(suggestions)
             }
