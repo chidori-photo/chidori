@@ -20,7 +20,8 @@ struct CollectionsSection: View {
         OutlineDragging(
             holdsOthers: { if case .folder = $0 { true } else { false } },
             canMove: { model.collections.canMove($0, to: $1?.folderID) },
-            onMove: { model.move($0, to: $1?.folderID) })
+            onMove: { model.move($0, to: $1?.folderID) },
+            onDragging: { model.sidebar.isDraggingCollection = $0 })
     }
 
     var body: some View {

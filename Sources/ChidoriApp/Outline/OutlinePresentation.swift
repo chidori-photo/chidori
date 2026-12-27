@@ -490,6 +490,8 @@ struct OutlineDragging<ID> {
     /// Whether the first node can go into the second one, or to the top level for nil.
     let canMove: @MainActor (ID, ID?) -> Bool
     let onMove: @MainActor (ID, ID?) -> Void
+    /// Tells when a drag begins, and when it ends.
+    var onDragging: @MainActor (Bool) -> Void = { _ in }
 }
 
 /// Owns an `NSOutlineView` and maps stable-ID snapshots to its data source.
@@ -1359,13 +1361,20 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         forItems draggedItems: [Any]
     ) {
         draggedID = draggedItems.count == 1 ? (draggedItems.first as? OutlineNodeBox<ID>)?.id : nil
+        dragging?.onDragging(true)
     }
 
     func outlineView(
         _ outlineView: NSOutlineView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint,
         operation: NSDragOperation
     ) {
+        endDragging()
+    }
+
+    /// Also when the list goes away meanwhile.
+    func endDragging() {
         draggedID = nil
+        dragging?.onDragging(false)
     }
 
     /// AppKit proposes a row, or a place between two. The rows are in the order of their names, so only
@@ -1563,6 +1572,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     /// SwiftUI calls this when the view goes away.
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         coordinator.controller.cancelLoading()
+        coordinator.controller.endDragging()
     }
 
     private func wireCallbacks(_ controller: OutlineTreeController<ID>) {

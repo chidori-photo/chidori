@@ -30,6 +30,20 @@ Feature: Folders and collections share the sidebar
       And if it is a row of the collections, the lists only share the height anew once the pointer has left them
 
     @ui
+    Scenario Outline: The line stays while I need it there
+      Given the pointer is over the collections or the line above them
+      When <I am busy> and indexing finds folders
+      Then the line stays where it is, also if the pointer goes elsewhere for that
+      And once I am done, it moves only if the pointer is no longer there
+
+      Examples:
+        | I am busy                     |
+        | a menu is open                |
+        | a sheet or a question is open |
+        | I drag a collection           |
+        | I drag the line               |
+
+    @ui
     Scenario: Both lists look the same
       Then "Folders" and "Collections" are headings of the same look, also for VoiceOver
       And only the collections can be hidden with their heading

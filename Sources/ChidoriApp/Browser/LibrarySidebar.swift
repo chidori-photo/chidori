@@ -21,7 +21,11 @@ struct LibrarySidebar: View {
                     .onGeometryChange(for: Double.self) { $0.size.height } action: {
                         division.collectionsWereLaidOut(height: $0)
                     }
-                    .background { PointerArea { division.pointer(isOverCollections: $0) } }
+                    .background {
+                        PointerArea(isDragging: division.isDragging) { division.pointer(isOver: $0) }
+                            // All of the edge, which begins above the line.
+                            .padding(.top, -Self.besideEdge.above)
+                    }
             }
             if isDivided {
                 // The last one lies over the others.
@@ -82,21 +86,42 @@ private struct FoldersAboveCollections: Layout {
 ///
 /// SwiftUI's `onHover` says nothing there, and indexing also goes on while the user works elsewhere.
 private struct PointerArea: NSViewRepresentable {
+    /// Whether the user is dragging something that began there.
+    let isDragging: Bool
     let onChange: (Bool) -> Void
 
     func makeNSView(context: Context) -> PointerAreaView { PointerAreaView() }
 
-    func updateNSView(_ view: PointerAreaView, context: Context) { view.onChange = onChange }
+    func updateNSView(_ view: PointerAreaView, context: Context) {
+        view.onChange = onChange
+        view.isDragging = isDragging
+    }
 }
 
+/// While a menu or a sheet is open or something is being dragged, the pointer counts as staying where it
+/// was: the user is still busy with what was under it. What AppKit says about the pointer then differs,
+/// so the view looks for itself where it is afterwards.
 final class PointerAreaView: NSView {
     fileprivate(set) var onChange: ((Bool) -> Void)?
+    fileprivate(set) var isDragging = false {
+        didSet {
+            // Not in the middle of an update of the views.
+            if oldValue, !isDragging { Task { checkPointer() } }
+        }
+    }
+    private var isMenuOpen = false
+    private var isUserBusy: Bool { isDragging || isMenuOpen || window?.attachedSheet != nil }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         // `inVisibleRect` lets AppKit follow the size of the view.
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(menuDidOpen), name: NSMenu.didBeginTrackingNotification, object: nil)
+        center.addObserver(
+            self, selector: #selector(menuDidClose), name: NSMenu.didEndTrackingNotification, object: nil)
     }
 
     @available(*, unavailable)
@@ -106,7 +131,26 @@ final class PointerAreaView: NSView {
 
     override func mouseEntered(with event: NSEvent) { onChange?(true) }
     override func mouseMoved(with event: NSEvent) { onChange?(true) }
-    override func mouseExited(with event: NSEvent) { onChange?(false) }
+    override func mouseExited(with event: NSEvent) {
+        if !isUserBusy { onChange?(false) }
+    }
+
+    @objc private func menuDidOpen(_ notification: Notification) { isMenuOpen = true }
+
+    @objc private func menuDidClose(_ notification: Notification) {
+        isMenuOpen = false
+        checkPointer()
+    }
+
+    @objc private func sheetDidClose(_ notification: Notification) { checkPointer() }
+
+    /// Finds out whether the pointer left while the user was busy.
+    private func checkPointer() {
+        guard !isUserBusy, let window else {
+            return
+        }
+        if !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) { onChange?(false) }
+    }
 
     // AppKit doesn't say that the pointer left a view that went away under it.
 
@@ -117,7 +161,14 @@ final class PointerAreaView: NSView {
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil { onChange?(false) }
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didEndSheetNotification, object: nil)
+        if let newWindow {
+            center.addObserver(
+                self, selector: #selector(sheetDidClose), name: NSWindow.didEndSheetNotification, object: newWindow)
+        } else {
+            onChange?(false)
+        }
     }
 }
 

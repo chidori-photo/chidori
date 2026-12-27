@@ -298,6 +298,93 @@ extension WindowTests {
         #expect(after == folder, "\(after) \(folder)")
     }
 
+    /// The line can be dragged from a little above it. If it went away before the press, that would open
+    /// a folder.
+    @Test func theLineStaysWhileThePointerIsOnIt() async throws {
+        let app = try await openApp(folders: 5, collections: 170)
+        defer { app.close() }
+        let line = try app.line()
+        for (distance, stays) in [(3.5, false), (2.5, true), (-2, true)] {
+            try app.movePointer(to: line + distance)
+            app.model.folderList = try folderList(rows: 9)
+            await app.settle()
+            #expect(try app.line() == (stays ? line : line - 4 * 24), "\(distance)")
+            #expect(try app.view(atHeight: line + distance) is PaneEdgeView == stays)
+            try app.movePointer(to: app.sidebarHeight)
+            app.model.folderList = try folderList(rows: 5)
+            await app.settle()
+            try #require(try app.line() == line)
+        }
+    }
+
+    /// The pointer leaves the list for that, but the user goes on there. macOS may not say afterwards
+    /// where the pointer is.
+    @Test(arguments: ["a menu", "a sheet", "a collection being dragged", "the line being dragged"], [false, true])
+    func theLineStaysWhileTheUserIsBusyWithACollection(busyWith: String, comesBack: Bool) async throws {
+        let app = try await openApp(folders: 5, collections: 170)
+        defer { app.close() }
+        let list = try app.collections()
+        let line = try app.line()
+        let center = NotificationCenter.default
+        let sheet = PretendWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        let edge = try #require(app.edge)
+        let source = try #require(list.dataSource)
+        try app.movePointer(to: line - 50)
+        switch busyWith {
+        case "a menu":
+            center.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
+        case "a sheet":
+            app.window.openForSheets()
+            app.window.beginSheet(sheet, completionHandler: nil)
+            // A menu in the sheet, once the pointer is there.
+            app.window.pointer = NSPoint(x: 500, y: 300)
+            center.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
+            center.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+        case "a collection being dragged":
+            source.outlineView?(
+                list, draggingSession: NSDraggingSession(), willBeginAt: .zero, forItems: [try #require(list.item(atRow: 0))])
+        default:
+            edge.mouseDown(with: try app.mouse(.leftMouseDown, y: line))
+        }
+        await app.settle()
+        try app.movePointer(to: app.sidebarHeight)
+        app.model.folderList = try folderList(rows: 9)
+        await app.settle()
+        #expect(try app.line() == line)
+
+        // It ends without a word about the pointer.
+        app.window.pointer = NSPoint(x: 100, y: comesBack ? line - 50 : app.sidebarHeight)
+        switch busyWith {
+        case "a menu":
+            center.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+        case "a sheet":
+            app.window.endSheet(sheet)
+            await waitUntil { app.window.attachedSheet == nil }
+        case "a collection being dragged":
+            source.outlineView?(list, draggingSession: NSDraggingSession(), endedAt: .zero, operation: [])
+        default:
+            edge.mouseUp(with: try app.mouse(.leftMouseUp, y: line))
+        }
+        await app.settle()
+        #expect(try app.line() == (comesBack ? line : line - 4 * 24))
+        try app.movePointer(to: app.sidebarHeight)
+        await app.settle()
+        #expect(try app.line() == line - 4 * 24)
+    }
+
+    /// AppKit then says nothing about the end of the drag.
+    @Test func hidingTheListEndsADragInIt() async throws {
+        let app = try await openApp(folders: 5, collections: 170)
+        defer { app.close() }
+        let list = try app.collections()
+        list.dataSource?.outlineView?(
+            list, draggingSession: NSDraggingSession(), willBeginAt: .zero, forItems: [try #require(list.item(atRow: 0))])
+        #expect(app.model.sidebar.isDragging)
+        app.model.sidebar.showsCollections = false
+        await app.settle()
+        #expect(!app.model.sidebar.isDragging)
+    }
+
     /// AppKit doesn't say then that the pointer left.
     @Test(arguments: ["the sidebar", "the list", "the window"])
     func hidingWhatIsUnderThePointerLetsTheLineMoveAgain(hidden: String) async throws {
@@ -548,13 +635,21 @@ private extension HostedApp {
         return try #require(NSEvent(cgEvent: event))
     }
 
-    /// Tells the collections whether the pointer is over them, as macOS does.
+    /// Into the middle of the collections, or to the top of the folders.
     func movePointer(overCollections isOver: Bool) throws {
+        try movePointer(to: isOver ? line() / 2 : sidebarHeight)
+    }
+
+    /// Tells the collections whether the pointer is over them, as macOS does.
+    func movePointer(to y: CGFloat) throws {
         let area = try #require(views(PointerAreaView.self).first)
         let frame = area.convert(area.bounds, to: nil)
-        #expect(try frame.minY == 0 && frame.maxY == line(), "with their heading")
+        #expect(frame.minY == 0, "with their heading")
+        let isOver = y < frame.maxY
+        let place = NSPoint(x: 100, y: y)
+        window.pointer = place
         let event = try #require(NSEvent.enterExitEvent(
-            with: isOver ? .mouseEntered : .mouseExited, location: NSPoint(x: frame.midX, y: frame.midY),
+            with: isOver ? .mouseEntered : .mouseExited, location: place,
             modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
             trackingNumber: 0, userData: nil))
         isOver ? area.mouseEntered(with: event) : area.mouseExited(with: event)

@@ -55,8 +55,8 @@ final class SidebarDivision: PaneHeight {
             }
         }
     }
-    /// The height that the collections keep while the pointer is over them. Otherwise a folder that
-    /// indexing found could move the line, and put another collection under the pointer.
+    /// The height that the collections keep while the pointer is over them or the line. Otherwise a
+    /// folder that indexing found could move the line, and put something else under the pointer.
     private(set) var held: Double?
     /// The height of the sidebar below the window's toolbar, or nil while the line isn't shown.
     var available: Double?
@@ -69,7 +69,11 @@ final class SidebarDivision: PaneHeight {
         let chosen: Double?
     }
 
-    @ObservationIgnored private var drag: Drag?
+    private var drag: Drag?
+    /// Whether the user is dragging a row of the collections.
+    var isDraggingCollection = false
+    /// Whether the user is dragging that, or the line. The line doesn't move by itself then.
+    var isDragging: Bool { drag != nil || isDraggingCollection }
     @ObservationIgnored private let defaults: UserDefaults?
     private static let chosenKey = "collectionsHeight"
     /// Older than this type.
@@ -91,9 +95,9 @@ final class SidebarDivision: PaneHeight {
         if showsCollections, laidOut != height { laidOut = height }
     }
 
-    /// Whether the pointer is over the collections. This comes again whenever it moves there.
-    func pointer(isOverCollections: Bool) {
-        if !isOverCollections {
+    /// Whether the pointer is over the collections or the line. This comes again whenever it moves there.
+    func pointer(isOver: Bool) {
+        if !isOver {
             held = nil
         } else if held == nil, available != nil {
             held = laidOut

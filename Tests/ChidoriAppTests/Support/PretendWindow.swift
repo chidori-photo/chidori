@@ -19,6 +19,10 @@ final class PretendWindow: NSWindow {
         collectionBehavior = []
     }
 
+    /// Where a test says that the pointer is, in the window. Nil for where the user has it.
+    var pointer: NSPoint?
+    override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? super.mouseLocationOutsideOfEventStream }
+
     /// How many pixels a point has: two on the display of a MacBook, one on GitHub's Mac and many
     /// external displays. macOS scrolls to whole pixels and draws letters with them. Nil for what
     /// this Mac's display has. Set it before the window gets its views.
