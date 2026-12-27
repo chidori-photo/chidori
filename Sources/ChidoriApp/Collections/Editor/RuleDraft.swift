@@ -234,6 +234,81 @@ struct RuleDraft: Equatable {
         return before[index...].first(where: now.contains) ?? before[..<index].last(where: now.contains)
     }
 
+    // MARK: - Moving them
+
+    /// Among the rules of a group, before the one that has this index now. The number of its rules
+    /// stands for its end.
+    struct Place: Equatable {
+        let groupID: Int
+        let index: Int
+    }
+
+    /// The moves with the keys.
+    enum MoveStep: CaseIterable {
+        case up, down, outOfGroup, intoGroupAbove
+    }
+
+    enum Move: Equatable {
+        case moved(RuleDraft)
+        /// There would be too many levels of groups.
+        case tooDeep
+        /// It is there already, or the group would be inside itself.
+        case nowhere
+    }
+
+    /// Where a step takes a row, or nil if there is no such place.
+    func place(_ step: MoveStep, from id: Int) -> Place? {
+        let lines = lines()
+        guard let line = lines.first(where: { $0.id == id }), let parent = line.parent,
+              let group = lines.first(where: { $0.id == parent.id }),
+              case .group(_, let rows) = group.row.content else { return nil }
+        switch step {
+        case .up: return line.number > 1 ? Place(groupID: group.id, index: line.number - 2) : nil
+        case .down: return line.number < rows.count ? Place(groupID: group.id, index: line.number + 1) : nil
+        case .outOfGroup: return group.parent.map { Place(groupID: $0.id, index: group.number) }
+        case .intoGroupAbove:
+            guard line.number > 1, case .group(_, let inside) = rows[line.number - 2].content else { return nil }
+            return Place(groupID: rows[line.number - 2].id, index: inside.count)
+        }
+    }
+
+    /// The rules with a row at another place. It keeps its number and everything in it. Groups that
+    /// have no rule without it go, as when it is removed.
+    func moving(_ id: Int, to place: Place) -> Move {
+        let lines = lines()
+        guard let line = lines.first(where: { $0.id == id }), let parent = line.parent,
+              let group = lines.first(where: { $0.id == place.groupID })?.row,
+              case .group(_, let rows) = group.content, (0...rows.count).contains(place.index),
+              parent.id != place.groupID || ![line.number - 1, line.number].contains(place.index),
+              !ids(in: id).contains(place.groupID) else { return .nowhere }
+
+        func moved(_ row: Row) -> Row? {
+            guard case .group(let kind, let rows) = row.content else { return row }
+            var new = rows.flatMap { $0.id == id ? [nil] : [moved($0)] }
+            if row.id == place.groupID { new.insert(line.row, at: place.index) }
+            let left = new.compactMap(\.self)
+            return left.isEmpty ? nil : Row(id: row.id, content: .group(kind, left))
+        }
+        var new = self
+        new.root = moved(root) ?? root
+        return new.isWithinLimits ? .moved(new) : .tooDeep
+    }
+
+    func canMove(_ id: Int, to place: Place) -> Bool {
+        if case .moved = moving(id, to: place) { true } else { false }
+    }
+
+    /// The numbers of a row and of everything in it.
+    func ids(in id: Int) -> Set<Int> {
+        var ids: Set<Int> = []
+        func add(_ row: Row) {
+            ids.insert(row.id)
+            if case .group(_, let rows) = row.content { rows.forEach(add) }
+        }
+        self[id].map(add)
+        return ids
+    }
+
     /// Nil if nothing is left of it.
     private static func removing(_ id: Int, from row: Row) -> Row? {
         guard row.id != id else { return nil }

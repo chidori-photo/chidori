@@ -36,7 +36,11 @@ final class CollectionEditor: Identifiable {
     /// Where it is, or where a new one goes without a choice.
     private var placeBefore: Int64?
     private(set) var draft: RuleDraft {
-        didSet { countMatches() }
+        didSet {
+            countMatches()
+            // The rows aren't where they were.
+            drag.end()
+        }
     }
     private(set) var context: RuleContext {
         didSet { countMatches() }
@@ -44,13 +48,20 @@ final class CollectionEditor: Identifiable {
     /// How many photos fit the rules.
     let matches = MatchCounter()
     /// The groups whose rules aren't shown.
-    private(set) var closed: Set<Int> = []
+    private(set) var closed: Set<Int> = [] {
+        // As above.
+        didSet { drag.end() }
+    }
     /// The row that the keys are about.
     var selectedRow = 0
     /// What the catalog said about the name when saving.
     var nameProblem: String?
-    /// Why the last attempt to save failed.
-    var failure: String?
+    /// Why the last attempt to save or to move a rule failed.
+    var failure: String? {
+        didSet { if failure != nil { failureCount += 1 } }
+    }
+    /// Goes up with each failure, for VoiceOver: the same one can come again.
+    private(set) var failureCount = 0
     /// How far Save is. While it waits for earlier changes, the user can still take it back.
     enum Saving {
         case no, waiting, writing
@@ -74,6 +85,10 @@ final class CollectionEditor: Identifiable {
     /// The number of the newest look at what the rules name, so that an older one that ends later
     /// changes nothing.
     @ObservationIgnored var lastLookUp = 0
+    /// The row that the user is dragging.
+    @ObservationIgnored let drag = RuleDrag()
+    /// Goes up with each move, for VoiceOver.
+    private(set) var moveCount = 0
     /// Which rows have the keyboard.
     @ObservationIgnored let focus = RuleFocus()
 
@@ -144,6 +159,7 @@ final class CollectionEditor: Identifiable {
     /// - Returns: What `beginWriting` needs.
     func beginSaving(hasToWait: Bool) -> Int {
         failure = nil
+        drag.end()
         saving = hasToWait ? .waiting : .writing
         saveNumber += 1
         return saveNumber
@@ -207,6 +223,40 @@ final class CollectionEditor: Identifiable {
     func remove(_ id: Int) {
         guard beginChange() else { return }
         if let next = draft.remove(id) { selectedRow = next }
+    }
+
+    /// Moves a row, which stays the one that the keys are about. A closed group opens for it.
+    func move(_ id: Int, to place: RuleDraft.Place) {
+        guard beginChange() else { return }
+        switch draft.moving(id, to: place) {
+        case .moved(let new):
+            draft = new
+            closed.remove(place.groupID)
+            selectedRow = id
+            moveCount += 1
+        case .tooDeep: failure = EditorText.tooDeep
+        case .nowhere: break
+        }
+    }
+
+    /// The same with the keys. Without such a place, nothing happens.
+    func move(_ step: RuleDraft.MoveStep, _ id: Int) {
+        if let place = draft.place(step, from: id) { move(id, to: place) }
+    }
+
+    /// What the handle of a row offers, and the list for the chosen row.
+    func actions(for id: Int) -> [RuleAction] {
+        guard !isSaving, let line = lines.first(where: { $0.id == id }), line.parent != nil else { return [] }
+        let isGroup = if case .group = line.row.content { true } else { false }
+        return RuleDraft.MoveStep.allCases.map { step in
+            RuleAction(
+                title: EditorText.name(step),
+                isPossible: draft.place(step, from: id).map { draft.canMove(id, to: $0) } == true,
+                key: step.key
+            ) { [weak self] in self?.move(step, id) }
+        } + [RuleAction(
+            title: isGroup ? EditorText.removeGroup : EditorText.removeRule, isPossible: draft.canRemove(id)
+        ) { [weak self] in self?.remove(id) }]
     }
 
     func setClosed(_ isClosed: Bool, _ id: Int) {

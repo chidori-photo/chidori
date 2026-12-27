@@ -127,7 +127,13 @@ extension AppModel {
 
     /// What Cancel and Escape do. A save that still waits for earlier changes is taken back first.
     /// One that is being written goes on, and closes the sheet itself.
+    ///
+    /// While the user drags a rule, Escape only ends that.
     func cancelEditing(_ editor: CollectionEditor) {
+        guard editor.drag.row == nil else {
+            editor.drag.end()
+            return
+        }
         guard editor.takeBackSaving() else {
             return
         }
@@ -149,6 +155,7 @@ extension AppModel {
     /// macOS closes the sheet when chidori is asked to quit, before chidori knows about that. If
     /// something could be lost, the sheet stays, and `canQuit` asks the user.
     func editorWasDismissed() {
+        collections.editor?.drag.end()
         if let editor = collections.editor, !editor.hasChanges, !editor.isSaving {
             closeEditor(editor)
         }

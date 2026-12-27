@@ -1145,11 +1145,11 @@ extension WindowTests {
         defer { PreferredScrollBars.style = nil }
         let model = PreviewFixtures.makeModel()
         let editor = try PreviewFixtures.makeEditor(of: .nested(try wideRules(), groups: groups))
-        let sheet = EditorWindow(model, editor, width: 720)
+        let sheet = EditorWindow(model, editor, width: CollectionEditorView.minWidth)
         defer { sheet.close() }
         let list = try await sheet.list()
         let area = list.convert(list.bounds, to: nil)
-        #expect(area.minX == 16 && area.maxX == 720 - 16, "the rows don't make the sheet wider")
+        #expect(area.minX == 16 && area.maxX == CollectionEditorView.minWidth - 16, "the rows don't make the sheet wider")
         let controls = try await sheet.allControls().filter { $0.enclosingScrollView != nil && !($0 is NSScroller) }
         try #require(controls.count > 10)
         for control in controls {

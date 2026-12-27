@@ -130,6 +130,31 @@ enum EditorText {
         }
     }
 
+    // MARK: - Moving
+
+    static let handleHelp = "Drag to move, or click for a menu"
+    static let tooDeep = "It can't go there, because groups can only be in \(RuleTree.maxDepth) levels."
+
+    static func name(_ step: RuleDraft.MoveStep) -> String {
+        switch step {
+        case .up: "Move Up"
+        case .down: "Move Down"
+        case .outOfGroup: "Move Out of Group"
+        case .intoGroupAbove: "Move into Group Above"
+        }
+    }
+
+    /// - Parameter spoken: What VoiceOver reads for the row.
+    static func handle(_ spoken: String) -> String { "Move, \(spoken)" }
+
+    /// What VoiceOver says once a row has moved, such as "Moved. Rule 2 of 3 in Any of".
+    static func moved(_ line: RuleDraft.Line) -> String { ["Moved", place(line)].compactMap(\.self).joined(separator: ". ") }
+
+    /// Nil for the outermost group.
+    private static func place(_ line: RuleDraft.Line) -> String? {
+        line.parent.map { "Rule \(line.number) of \(line.siblingCount) in \(name($0.kind))" }
+    }
+
     // MARK: - How many photos fit
 
     static let notCountedYet = "Not counted yet."
@@ -225,8 +250,7 @@ enum EditorText {
             ([rule.kind.map(name) ?? "", relation(of: rule), value(of: rule, in: context, labels: labels)])
                 .filter { !$0.isEmpty }.joined(separator: " ")
         }
-        guard let parent = line.parent else { return text }
-        return "\(text). Rule \(line.number) of \(line.siblingCount) in \(name(parent.kind))"
+        return [text, place(line)].compactMap(\.self).joined(separator: ". ")
     }
 }
 

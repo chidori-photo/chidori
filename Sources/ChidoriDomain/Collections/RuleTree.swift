@@ -35,6 +35,20 @@ public indirect enum CollectionRule: Hashable, Sendable {
         }
     }
 
+    /// With the rules of each group in an order that only depends on what they are. It is another
+    /// one each time chidori runs.
+    fileprivate var sorted: CollectionRule {
+        func sorted(_ rules: [CollectionRule]) -> [CollectionRule] {
+            rules.map(\.sorted).sorted { $0.hashValue < $1.hashValue }
+        }
+        return switch self {
+        case .all(let rules): .all(sorted(rules))
+        case .any(let rules): .any(sorted(rules))
+        case .not(let rule): .not(rule.sorted)
+        default: self
+        }
+    }
+
     fileprivate var target: RuleTarget? {
         switch self {
         case .keyword(let id, _): .keyword(id)
@@ -110,6 +124,10 @@ public struct RuleTree: Hashable, Sendable {
         self.ruleCount = ruleCount
         self.targets = targets
     }
+
+    /// Whether both have the same rules in the same groups, in whatever order. Then they find the
+    /// same items.
+    public func hasSameRules(as other: RuleTree) -> Bool { root.sorted == other.root.sorted }
 
     /// The smart collections that the rules name.
     public var usedCollectionIDs: Set<Int64> {

@@ -59,6 +59,8 @@ final class MatchCounter {
 
     private func change(to new: RuleTree?, isNews: Bool) {
         guard search != nil, new != rules else { return }
+        // A rule that moved within its group changes nothing about the number.
+        if let new, rules?.hasSameRules(as: new) == true { return }
         guard let new else {
             forget()
             return

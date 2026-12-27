@@ -5,6 +5,9 @@ import ChidoriDomain
 ///
 /// `⌘Return` saves from anywhere. Return alone belongs to the rules, where it goes into a row.
 struct CollectionEditorView: View {
+    /// The widest rule has room for its controls, however far in it is.
+    static let minWidth: CGFloat = 740
+
     let model: AppModel
     @Bindable var editor: CollectionEditor
 
@@ -60,7 +63,7 @@ struct CollectionEditorView: View {
         }
         .padding()
         // The smallest window has 960 by 500 points.
-        .frame(minWidth: 720, minHeight: 360, idealHeight: 440)
+        .frame(minWidth: Self.minWidth, minHeight: 360, idealHeight: 440)
         .letsQuit()
         // Indexing and other changes go on behind the sheet.
         .task(id: NamedByRules(editor.draft.targets, in: model)) { await model.updateRuleContext(of: editor) }
@@ -69,8 +72,8 @@ struct CollectionEditorView: View {
             Button(EditorText.keepEditing, role: .cancel) {}
         }
         // VoiceOver doesn't notice text that appears elsewhere.
-        .onChange(of: editor.failure) { _, failure in
-            if let failure { Announcement.post(MessageKind.problem.spoken(failure)) }
+        .onChange(of: editor.failureCount) {
+            if let failure = editor.failure { Announcement.post(MessageKind.problem.spoken(failure)) }
         }
         .onChange(of: editor.saving) { _, saving in
             if saving == .waiting { Announcement.post(EditorText.waits) }
@@ -152,18 +155,30 @@ private struct RuleList: View {
     var body: some View {
         let lines = editor.lines
         let indent = Self.indent(deepest: lines.map(\.depth).max() ?? 0)
+        let dragged = editor.drag.row.map(editor.draft.ids) ?? []
         ScrollViewReader { scrolling in
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(lines) { line in
-                        RuleRow(model: model, editor: editor, line: line, indent: CGFloat(line.depth) * indent)
+                        RuleRow(model: model, editor: editor, line: line, level: indent)
                             .overlay { frame(line) }
+                            .opacity(dragged.contains(line.id) ? 0.4 : 1)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rows)) } action: {
+                                editor.drag.frames[line.id] = $0
+                            }
                             // A click beside the controls. They handle their own.
                             .contentShape(.rect)
                             .onTapGesture { select(line.id) }
                     }
                 }
+                .coordinateSpace(.named(Self.rows))
+                .background { RuleDragArea(drag: editor.drag) }
+                .overlay(alignment: .topLeading) { dropLine(indent) }
                 .padding(8)
+            }
+            .onChange(of: editor.moveCount) {
+                scrolling.scrollTo(editor.selectedRow)
+                if let line = editor.selectedLine { Announcement.post(EditorText.moved(line)) }
             }
             .onChange(of: editor.selectedRow) { _, row in
                 scrolling.scrollTo(row)
@@ -173,9 +188,31 @@ private struct RuleList: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            RuleListKeys(spoken: spoken, focus: editor.focus, onKey: take) { hasKeyboard = $0 }
+            RuleListKeys(
+                spoken: spoken, focus: editor.focus, onKey: take,
+                actions: { [editor] in editor.actions(for: editor.selectedRow) }
+            ) { hasKeyboard = $0 }
         }
         .background(Color(nsColor: .tertiarySystemFill), in: .rect(cornerRadius: 8))
+    }
+
+    /// The coordinates of the rows inside what scrolls.
+    private static let rows = "rows"
+
+    /// Where the row that is dragged would go. In the color of text, because blue is for what is
+    /// selected.
+    @ViewBuilder
+    private func dropLine(_ indent: CGFloat) -> some View {
+        if case .line(let above, let depth) = editor.drag.target?.mark, let row = editor.drag.frames[above] {
+            Capsule()
+                .fill(.primary)
+                .frame(height: 2)
+                .padding(.leading, 6 + CGFloat(depth) * indent)
+                // The rows are 2 points apart.
+                .offset(y: row.maxY)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     /// How much further in each level is. The narrowest sheet has room for this many points beside
@@ -193,7 +230,12 @@ private struct RuleList: View {
     /// the chosen label in the filter, also while another window is in front.
     @ViewBuilder
     private func frame(_ line: RuleDraft.Line) -> some View {
-        if line.id == editor.selectedRow {
+        if editor.drag.target?.mark == .group(line.id) {
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(.primary, lineWidth: 2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else if line.id == editor.selectedRow {
             let isBlue = hasKeyboard && isInFront
             RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(isBlue ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary.opacity(0.75)), lineWidth: isBlue ? 2 : 1)
@@ -210,6 +252,7 @@ private struct RuleList: View {
     private func take(_ key: RuleListView.Key) {
         switch key {
         case .step(let step): editor.step(step)
+        case .move(let step): editor.move(step, editor.selectedRow)
         case .enter: editor.focus.enter(editor.selectedRow)
         case .remove: editor.remove(editor.selectedRow)
         case .escape: onEscape()
@@ -222,13 +265,15 @@ private struct RuleRow: View {
     let model: AppModel
     let editor: CollectionEditor
     let line: RuleDraft.Line
-    let indent: CGFloat
+    /// How much further in each level is.
+    let level: CGFloat
 
     private var id: Int { line.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
+                handle
                 switch line.row.content {
                 case .group(let kind, let rows): group(kind, rows.count)
                 case .rule(let rule): RuleParts(model: model, editor: editor, id: id, rule: rule)
@@ -240,15 +285,30 @@ private struct RuleRow: View {
                 Text(hint)
                     .font(.role(.small))
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 20)
+                    .padding(.leading, 40)
             }
         }
         .padding(.vertical, 3)
         .padding(.trailing, 6)
-        .padding(.leading, 6 + indent)
+        .padding(.leading, 6 + CGFloat(line.depth) * level)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(EditorText.spoken(
-            line, isClosed: isClosed, in: editor.context, labels: model.labelText))
+        .accessibilityLabel(spoken)
+    }
+
+    private var spoken: String {
+        EditorText.spoken(line, isClosed: isClosed, in: editor.context, labels: model.labelText)
+    }
+
+    /// The outermost group has none, but its room stays.
+    @ViewBuilder
+    private var handle: some View {
+        if line.parent == nil {
+            Color.clear.frame(width: 14, height: 22)
+        } else {
+            RuleHandle(
+                label: EditorText.handle(spoken), place: place(RulePlace.handleColumn), level: level, editor: editor)
+                .frame(width: 14, height: 22)
+        }
     }
 
     private var isClosed: Bool { editor.closed.contains(id) }

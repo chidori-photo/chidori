@@ -64,3 +64,22 @@ private func nested(_ depth: Int) -> CollectionRule {
         try RuleTree(MediaFilter(keywordIDs: Set(1...(most + 1))), in: population)
     }
 }
+
+/// "Another order finds the same" in features/collections/move-rules.feature.
+@Test func theOrderOfRulesDoesntMatterForWhatTheyFind() throws {
+    let (red, blue) = (CollectionRule.label(.red), CollectionRule.label(.blue))
+    let tree = try RuleTree(.all([red, .any([blue, .not(.all([red, .noKeyword]))])]))
+    for same in [
+        CollectionRule.all([.any([.not(.all([.noKeyword, red])), blue]), red]),
+        .all([.any([blue, .not(.all([red, .noKeyword]))]), red]),
+    ] {
+        #expect(try tree.hasSameRules(as: RuleTree(same)))
+    }
+    for other in [
+        CollectionRule.any([red, .any([blue, .not(.all([red, .noKeyword]))])]),
+        .all([red, .any([blue, .all([red, .noKeyword])])]), .all([blue, .any([red, .not(.all([red, .noKeyword]))])]),
+        .all([red, red, .any([blue, .not(.all([red, .noKeyword]))])]),
+    ] {
+        #expect(try !tree.hasSameRules(as: RuleTree(other)), "\(other)")
+    }
+}
