@@ -994,6 +994,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         setSelection(ids)
     }
 
+    /// Shows a selected node again that a change took out of view. Not built yet.
+    func reveal(_ request: OutlineReveal<ID>?) {}
+
     /// Updates selection in the outline without invoking the user callback.
     func setSelection(_ ids: [ID]) {
         let previousState = isApplyingState

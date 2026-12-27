@@ -297,7 +297,7 @@ extension WindowTests {
         #expect(narrowest.count == narrow.count)
         // Those of the smart collections in the sidebar. The heading is as wide as the sidebar.
         let inSidebar = narrow.filter { $0.value.maxX <= narrowSidebarEnd && $0.key != "Hide Sidebar" }
-        #expect(Set(inSidebar.keys) == ["Hide Collections", "New Smart Collection", "New Smart Collection…"])
+        #expect(Set(inSidebar.keys) == ["Hide Collections", "New Smart Collection or Collection Folder", "New Smart Collection…"])
         #expect(narrow["New Smart Collection…"]?.size == wide["New Smart Collection…"]?.size)
         let besidePhotos = narrow.filter { inSidebar[$0.key] == nil }
         #expect(besidePhotos.count >= 5)

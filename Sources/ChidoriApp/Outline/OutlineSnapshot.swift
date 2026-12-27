@@ -200,6 +200,13 @@ extension OutlineNodeSnapshot {
     }
 }
 
+/// Asks a tree to show one of its nodes, once.
+struct OutlineReveal<ID: Hashable & Sendable>: Equatable {
+    let id: ID
+    /// Another one is another request, also for the same node.
+    let number: Int
+}
+
 /// Whether both arrays are unmodified copies of the same one, and so are equal.
 ///
 /// Copying an array in Swift copies only a reference to its elements until one

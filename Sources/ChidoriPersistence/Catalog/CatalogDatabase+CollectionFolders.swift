@@ -40,10 +40,10 @@ extension CatalogDatabase {
         }
     }
 
-    public func deleteCollectionFolder(_ id: Int64, expecting size: CollectionFolderDeletionSize) throws {
+    public func deleteCollectionFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws {
         try writeSmartCollections { db in
             let order = try Self.fetchCollectionTree(db)
-                .deletionOrder(of: id, expecting: size, uses: Self.fetchUses(db))
+                .deletionOrder(of: id, expecting: contents, uses: Self.fetchUses(db))
             // One after the other: SQLite refuses to delete what something left still needs,
             // also within one statement.
             for id in order.collectionIDs {

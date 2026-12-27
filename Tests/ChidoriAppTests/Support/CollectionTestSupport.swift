@@ -1,8 +1,59 @@
 #if DEBUG
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
+
+/// For tests of what the user does with smart collections and their folders in the sidebar.
+@MainActor
+extension AppModel {
+    var collectionWriter: any CatalogWriter & SmartCollectionCatalog {
+        get throws { try #require(environment?.catalogStore as? any CatalogWriter & SmartCollectionCatalog) }
+    }
+
+    /// Saves one in the catalog. The sidebar only knows it after `readCollections`.
+    @discardableResult
+    func addCollection(
+        _ name: String, _ rule: CollectionRule = .label(.red), in folderID: Int64? = nil
+    ) throws -> Int64 {
+        try collectionWriter.createSmartCollection(
+            named: CollectionName(name), rules: RuleTree(rule), inFolder: folderID).id
+    }
+
+    /// The same for a collection folder.
+    @discardableResult
+    func addCollectionFolder(_ name: String, in parentID: Int64? = nil) throws -> Int64 {
+        try collectionWriter.createCollectionFolder(named: CollectionName(name), inFolder: parentID).id
+    }
+
+    /// The rows of the sidebar with what is in them, such as `Trips(Italy)`.
+    var collectionRows: [String] {
+        func text(_ node: OutlineNodeSnapshot<CollectionRowID>) -> String {
+            node.title + (node.children.isEmpty ? "" : "(\(node.children.map(text).joined(separator: ", ")))")
+        }
+        return collections.nodes.map(text)
+    }
+}
+
+/// Presses the item of a menu. What `NSMenu.performActionForItem` calls does nothing now and
+/// then in a menu that isn't open.
+@MainActor
+func chooseItem(_ title: String, in items: some View) {
+    let window = OffscreenWindow(items)
+    defer { window.close() }
+    #expect(window.pressButton(title), "\(title)")
+}
+
+@MainActor
+extension [OutlineMenuItem] {
+    /// Does what a click on this item of a context menu does.
+    func choose(_ title: String) throws {
+        let item = try #require(first { $0.title == title }, "\(title) in \(map(\.title))")
+        try #require(item.isEnabled, "\(title) is gray")
+        item.action()
+    }
+}
 
 /// Smart collections of the made-up library, whose folders have the IDs 1 to 4.
 @MainActor

@@ -20,6 +20,8 @@ final class CollectionEditor: Identifiable {
             failure = nil
         }
     }
+    /// The collection folder that it is or will be in, or nil for the top level.
+    var folderID: Int64?
     private(set) var draft: RuleDraft
     private(set) var context: RuleContext
     /// The groups whose rules aren't shown.

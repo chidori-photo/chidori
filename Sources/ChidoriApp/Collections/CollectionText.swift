@@ -79,6 +79,9 @@ enum CollectionText {
         "Updated the collection, \(FilterText.photos(count))"
     }
 
+    /// How much is deleted with the folder.
+    static func folderQuestionDetails(_ deletion: CollectionFolderDeletion) -> String { "" }
+
     static func question(_ name: String) -> String { "Delete the smart collection “\(name)”?" }
     static let questionDetails = "This deletes only its rules, and no photo. You can't undo it."
 

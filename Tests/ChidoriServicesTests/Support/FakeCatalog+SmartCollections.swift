@@ -56,9 +56,9 @@ extension FakeCatalog: SmartCollectionCatalog {
         storedCollectionFolders[id] = CollectionFolder(id: id, parentID: parentID, name: folder.name)
     }
 
-    func deleteCollectionFolder(_ id: Int64, expecting size: CollectionFolderDeletionSize) throws {
+    func deleteCollectionFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws {
         let uses = CollectionUses(storedSmartCollections.mapValues(\.rules.usedCollectionIDs))
-        let order = try collectionTree().deletionOrder(of: id, expecting: size, uses: uses)
+        let order = try collectionTree().deletionOrder(of: id, expecting: contents, uses: uses)
         for id in order.collectionIDs { storedSmartCollections[id] = nil }
         for id in order.folderIDs { storedCollectionFolders[id] = nil }
     }

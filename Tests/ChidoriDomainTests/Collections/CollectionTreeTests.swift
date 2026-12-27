@@ -108,12 +108,19 @@ func foldersThatDoNotFitTogetherAreNoTree(places: [(Int64, Int64?)]) throws {
     }
 }
 
-@Test func deletingAFolderCountsEverythingInIt() throws {
+@Test func thePathOfAFolderBeginsAtTheTopLevel() throws {
     let tree = try makeTree()
-    #expect(try tree.deletionSize(of: 3) == CollectionFolderDeletionSize(folderCount: 3, collectionCount: 2))
-    #expect(try tree.deletionSize(of: 1) == CollectionFolderDeletionSize(folderCount: 1, collectionCount: 1))
-    #expect(try tree.deletionSize(of: 4) == CollectionFolderDeletionSize(folderCount: 1, collectionCount: 0))
-    #expect(throws: CatalogError.collectionFolderNotFound(9)) { try tree.deletionSize(of: 9) }
+    #expect(tree.path(ofFolder: 1).map(\.id) == [3, 2, 1])
+    #expect(tree.path(ofFolder: 4).map(\.id) == [4])
+    #expect(tree.path(ofFolder: nil).isEmpty && tree.path(ofFolder: 9).isEmpty)
+}
+
+@Test func deletingAFolderDeletesEverythingInIt() throws {
+    let tree = try makeTree()
+    #expect(try tree.contents(of: 3) == CollectionFolderContents(folderIDs: [1, 2, 3], collectionIDs: [1, 2]))
+    #expect(try tree.contents(of: 1) == CollectionFolderContents(folderIDs: [1], collectionIDs: [1]))
+    #expect(try tree.contents(of: 4) == CollectionFolderContents(folderIDs: [4], collectionIDs: []))
+    #expect(throws: CatalogError.collectionFolderNotFound(9)) { try tree.contents(of: 9) }
 }
 
 /// Nothing is deleted while something that is left still needs it.
@@ -123,21 +130,25 @@ func foldersThatDoNotFitTogetherAreNoTree(places: [(Int64, Int64?)]) throws {
         folders: [folder(1, "Italy", in: 2), folder(2, "Trips"), folder(3, "Europe", in: 2)],
         collections: [collection(5, "A", in: 1), collection(6, "B", in: 3), collection(7, "C", in: 2), collection(8, "D")])
     let uses = CollectionUses([5: [7], 7: [6, 8]])
-    let size = try tree.deletionSize(of: 2)
-    let order = try tree.deletionOrder(of: 2, expecting: size, uses: uses)
+    let contents = try tree.contents(of: 2)
+    let order = try tree.deletionOrder(of: 2, expecting: contents, uses: uses)
     #expect(order.collectionIDs == [5, 7, 6])
     #expect(order.folderIDs.last == 2 && Set(order.folderIDs) == [1, 2, 3])
 
-    #expect(throws: CatalogError.collectionFolderChanged(size)) {
-        try tree.deletionOrder(of: 2, expecting: CollectionFolderDeletionSize(folderCount: 3, collectionCount: 2), uses: uses)
+    // The second one has the same numbers.
+    for others in [[5, 6], [5, 6, 9]] as [Set<Int64>] {
+        #expect(throws: CatalogError.collectionFolderChanged(contents)) {
+            try tree.deletionOrder(
+                of: 2, expecting: CollectionFolderContents(folderIDs: [1, 2, 3], collectionIDs: others), uses: uses)
+        }
     }
     // Only those that use it directly are named.
     #expect(throws: CatalogError.smartCollectionInUse(by: [try tree.collection(id: 7), try tree.collection(id: 8)])) {
         try tree.deletionOrder(
-            of: 3, expecting: tree.deletionSize(of: 3), uses: CollectionUses([5: [7], 7: [6], 8: [5, 6]]))
+            of: 3, expecting: tree.contents(of: 3), uses: CollectionUses([5: [7], 7: [6], 8: [5, 6]]))
     }
     // Only a damaged catalog has a loop.
     #expect(throws: CatalogError.invalidStoredData) {
-        try tree.deletionOrder(of: 2, expecting: size, uses: CollectionUses([5: [7], 7: [5]]))
+        try tree.deletionOrder(of: 2, expecting: contents, uses: CollectionUses([5: [7], 7: [5]]))
     }
 }

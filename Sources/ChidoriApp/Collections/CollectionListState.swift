@@ -56,6 +56,10 @@ final class CollectionListState {
     /// The smart collection whose rules this version can't read. The user is asked whether to
     /// replace them.
     var toReplaceRules: CollectionReference?
+    /// The sheet that asks for the name of a collection folder.
+    var naming: CollectionNaming?
+    /// The collection folder that the user is asked about before it is deleted.
+    var folderToDelete: CollectionFolderDeletion?
     /// The smart collection that the user is asked about before it is deleted.
     var toDelete: CollectionReference?
     /// Whether a sheet or a question about smart collections is open. Only one can be at a time,
@@ -75,6 +79,24 @@ final class CollectionListState {
     var highlightedCollection: CollectionReference? {
         if case .collection(let id) = highlighted { collection(id) } else { nil }
     }
+
+    /// The one that is highlighted, or nil if that is a smart collection.
+    var highlightedFolder: CollectionFolder? { nil }
+
+    /// The row that the list was asked to show last.
+    var revealed: OutlineReveal<CollectionRowID>? { nil }
+
+    /// Highlights a row after a change. It doesn't bring it into view yet.
+    func show(_ row: CollectionRowID) { highlighted = row }
+
+    /// Whether the keys go to the list. Not known yet.
+    var hasKeyboard: Bool { false }
+
+    /// What a row stands for, or nil if that is gone.
+    func entry(_ row: CollectionRowID) -> CollectionEntry? { nil }
+
+    /// Where a smart collection can be.
+    var places: [CollectionPlace] { [] }
 
     /// After something else couldn't be opened.
     func highlightOpenOne() {
@@ -125,8 +147,24 @@ struct FilterToSave: Identifiable {
     let rules: RuleTree
     /// What it is made of, in words.
     let text: String
+    /// The collection folder that it goes into, or nil for the top level.
+    let folderID: Int64?
 
     var id: RuleTree { rules }
+}
+
+/// A place for a smart collection or a collection folder.
+struct CollectionPlace: Equatable {
+    /// Nil for the top level.
+    let folderID: Int64?
+    /// As in `Trips/Europe`.
+    let path: String
+}
+
+/// A collection folder to delete, and what that deletes.
+struct CollectionFolderDeletion: Equatable {
+    let folder: CollectionFolder
+    let contents: CollectionFolderContents
 }
 
 /// Why something couldn't be done with a smart collection.
