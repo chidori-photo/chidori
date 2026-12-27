@@ -139,6 +139,7 @@ Feature: Refresh a folder without losing my place
     When I go back to the grid
     Then the photos are where they were, and the button says how many are new above them
     And if I go back to a photo farther up, it says how many are above that one
+    And if I go back to one farther down, those that arrived where I was before count too
 
   @ui
   Scenario: A photo that comes back into the filter isn't new
