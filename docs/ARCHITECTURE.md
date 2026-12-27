@@ -236,7 +236,7 @@ System invariants span layers and are enforced by services, adapters and tests t
 
 | ID | Invariant | Enforced / proven by |
 |---|---|---|
-| S1 | Originals are read-only: never modify the contents of any photo or video file; never write XMP sidecars, Finder tags or extended attributes; never copy or move files on import. | Filesystem adapter exposes no write-to-original path; tests assert bytes and metadata unchanged. |
+| S1 | Originals are read-only: never change the contents, dates, permissions or extended attributes (Finder tags among them) of any photo or video file; never leave another file beside them, such as an XMP sidecar; never copy or move files on import. | The adapters that read the library have no function that writes there. `OriginalsStayUnchangedTests` compares all this, and the list of files, on a local disk before and after indexing, a check for changes, thumbnails, Loupe view, labels, ratings, keywords, a match of a moved photo and a backup. It leaves out the time of the last access, which macOS sets itself whenever a file is read. |
 | S2 | No user metadata is imported from files; only technical metadata (see D6) may be read. | Metadata whitelist and parser tests. |
 | S3 | Disk changes are journaled: plan, journal, execute, commit; moves and renames stay on one volume; undo is planning the inverse (see D13–D14). | Planner/state-machine tests and fake-filesystem crash injection. |
 | S4 | The catalog is the source of truth for everything the user adds; the live catalog lives on the Mac's local SSD, never on the NAS; `CatalogWriter` is the single SQL writer. | Single write path, local-only storage rule and architecture tests. |
