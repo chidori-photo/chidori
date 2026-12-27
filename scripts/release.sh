@@ -10,6 +10,8 @@
 # tagging or publishing failed, running it again from the same commit finishes
 # the release without installing twice.
 set -euo pipefail
+# shellcheck source=scripts/checks.sh
+. "$(dirname "$0")/checks.sh"
 
 # The tests replace both folders. The catalog's path is the one in
 # AppCatalogLocation for a release. The home folder comes from the user database,
@@ -93,7 +95,8 @@ trap cleanup EXIT
 
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse HEAD)
-changes=$(git status --porcelain)
+# Without the option, a setting of git can hide new files.
+changes=$(git status --porcelain --untracked-files=all)
 if [[ -n "$changes" ]]; then
   die "This checkout has uncommitted changes. Commit or remove them first."
 fi
@@ -215,8 +218,27 @@ if [[ "$identities" != *"\"$identity\""* ]]; then
   die "No signing certificate is named \"$identity\". See docs/RELEASING.md."
 fi
 
-# A missing ffmpeg must fail the video tests, never skip them.
-CHIDORI_REQUIRE_FFMPEG=1 just check
+# Whether `just merge` noted that these very files passed the check, with the tools
+# this Mac has now. Anything else, also a note that can't be read, means no.
+passed_already() {
+  local used text extra unseen
+  # `git status` doesn't show what .gitignore names, such as a package that is edited
+  # here or replaced by another, but it would be in the app, and nobody tested it. So
+  # this lists all files that aren't in the commit.
+  extra=$(git ls-files --others -- Sources Packages .swiftpm/configuration) && [[ -z "$extra" ]] &&
+    # Nor does it show changes to files marked assume-unchanged or skip-worktree. All
+    # others have an H here.
+    unseen=$(git ls-files -v | sed '/^H /d') && [[ -z "$unseen" ]] &&
+    used=$(tools) && text=$(cat "$note" 2>/dev/null) &&
+    [[ "${text#*$'\n'}" == "$(git rev-parse "$commit^{tree}")"$'\n'"$used" ]] &&
+    passed=${text%%$'\n'*}
+}
+if passed_already; then
+  echo "Left out just check: just merge passed it on $passed for the same files, with the same tools and without skipped tests."
+else
+  # A missing ffmpeg must fail the video tests, never skip them.
+  CHIDORI_REQUIRE_FFMPEG=1 just check
+fi
 
 # --- 2. Build and sign ------------------------------------------------------
 
@@ -224,7 +246,7 @@ CHIDORI_RELEASING=yes bash scripts/build-app.sh "$version" "$commit" "$identity"
 identifier=$(plist_value "$tmp/Chidori.app" CFBundleIdentifier)
 
 # The check and the build take minutes and read the files of this checkout.
-changes=$(git status --porcelain)
+changes=$(git status --porcelain --untracked-files=all)
 if [[ -n "$changes" || "$(git rev-parse HEAD)" != "$commit" ]]; then
   die "The checkout changed during the release. Start again."
 fi

@@ -31,13 +31,17 @@ just release
 
 This takes the next number: 0.0.1 the first time, and 0.0.10 after 0.0.9. For a bigger step, such as the MVP, give the number: `just release 0.1.0`.
 
-It runs `just check`, builds and signs the app, asks you to quit chidori if it is open, also without its window, backs up the catalog, installs the app in Applications, and creates the tag and the GitHub release.
+It runs `just check`, unless `just merge` noted that it passed for the same files and tools, which can be days ago (see [below](#when-the-check-is-left-out)), builds and signs the app, asks you to quit chidori if it is open, also without its window, backs up the catalog, installs the app in Applications, and creates the tag and the GitHub release.
 
 - **It stops before "Installed chidori":** nothing has changed. Fix what it names and run it again.
 - **It stops after "Installed chidori":** the new version is installed and only the tag or the GitHub release is missing. Run the same command again from the same commit, even if `main` has moved on.
 - **macOS says that your terminal was prevented from modifying apps:** allow it under System Settings > Privacy & Security > App Management, then run it again.
 
 The three previous versions are in `~/Library/Application Support/Chidori Releases`, one folder each. A folder holds the app and the backup of its catalog from when it was replaced, for example `chidori-0.0.2-catalog-v1-20270105T190000Z.sqlite`. Older ones are removed.
+
+### When the check is left out
+
+After a merge, `just merge` [notes on this Mac](CI.md#the-note-for-just-release) which files passed `just check` without a skipped test, and with which tools. If the release has exactly these files, the same macOS, Xcode, Swift, ffmpeg and ffprobe, no other files in `Sources`, `Packages` or `.swiftpm/configuration`, also none that Git ignores, and no file whose changes Git is told to overlook, it says "Left out just check" and when the check passed. In all other cases it runs the check, for example after a merge that changed only documents, because that is another set of files. To have it run in any case, delete the note first: `rm /tmp/chidori-merge-$UID/passed`. It doesn't compare packages that were edited in `.build/checkouts` or replaced with a mirror in SwiftPM's settings outside the checkout: after that, run `just check` yourself or delete the note. Everything else a release does stays the same.
 
 ## Go back
 

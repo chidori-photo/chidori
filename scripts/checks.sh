@@ -1,9 +1,11 @@
 # shellcheck shell=bash
 # What has to pass before a merge, and how each result is judged.
-# local-check.sh and merge.sh source this file, so that both do the same.
+# local-check.sh and merge.sh source this file, so that both do the same. release.sh
+# sources it too, for `note` and `tools`. Like the others, it then also runs without
+# the variables that git sets (below).
 #
-# They set `tmp` (a temporary folder) and define `run_in FOLDER COMMAND...`, which
-# runs a command there and returns its status. A part that doesn't pass sets
+# The first two set `tmp` (a temporary folder) and define `run_in FOLDER COMMAND...`,
+# which runs a command there and returns its status. A part that doesn't pass sets
 # `result`, and returns 1 only if that is the commit's fault: any other status says
 # nothing about the commit.
 # shellcheck disable=SC2034,SC2154  # Those variables cross the files.
@@ -17,6 +19,19 @@ unset $git_variables
 
 # Like the Justfile, it comes from this checkout.
 slot="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/slot.sh"
+
+# Where merge.sh works, and its note about the last check: when it passed, the tree of
+# files that it tested, and `tools`. Only merge.sh writes it, once main is that tree.
+merge_dir=${CHIDORI_MERGE_DIR:-/tmp/chidori-merge-$UID}
+note="$merge_dir/passed"
+
+# tools — what the result of `just check` depends on besides the files. Fails if one
+# is missing. The versions of ffmpeg are in the first line, before how it was built.
+# A beta of macOS can change without another Swift.
+tools() {
+  sw_vers -buildVersion && xcodebuild -version && swift --version 2>/dev/null &&
+    ffmpeg -version | sed -n 1p && ffprobe -version | sed -n 1p
+}
 
 # copy_from MAIN SCRIPT... — takes the scripts that decide from main, so that a
 # pull request can't loosen the rules that judge it.
@@ -110,9 +125,11 @@ skipped_tests() {
 
 # check_commit FOLDER COMMIT MAIN — checks the commit, which is checked out in the
 # folder. `result` says what was done and how many tests were skipped, and the output
-# which ones.
+# which ones. `complete` is the time when `just check` passed without a skipped test,
+# and empty if it didn't, or didn't run.
 check_commit() {
   local status=0 recipe summary skipped log="$tmp/tests.log"
+  complete=""
   if docs_only "$3" "$2"; then
     summary="docs only, no build"
   else
@@ -124,6 +141,7 @@ check_commit() {
     judge "$status" "just check" || return
     skipped=$(skipped_tests "$log") || skipped="skipped tests unknown"
     if [[ $skipped == *$'\n'* ]]; then echo "${skipped#*$'\n'}"; fi
+    if [[ $skipped == "0 tests skipped" ]]; then complete=$(date '+%Y-%m-%d %H:%M'); fi
     summary="just check passed with Xcode $(xcodebuild -version | awk '/^Build version/ { print $3 }'), ${skipped%%$'\n'*}"
   fi
   if scripts_changed "$3" "$2"; then
