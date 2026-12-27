@@ -1,10 +1,10 @@
 import ChidoriDomain
 
-/// Reads one photo. What a photo doesn't have is `null` or empty in version 33, and left out in 18.
+/// Reads one photo. What it doesn't have is left out, and then it is 0, none, empty or false.
 ///
 /// Most of a photo's bytes are its edits, which are skipped.
-func readPhoto(_ reader: inout JSONReader, id: UInt64, _ format: CatalogFormat) throws -> LightCraftPhoto {
-    var ownID: UInt64 = 0
+func readPhoto(_ reader: inout JSONReader) throws -> LightCraftPhoto {
+    var id: UInt64 = 0
     var path: String?
     var fileSize: UInt64 = 0
     var width: UInt32 = 0
@@ -17,22 +17,15 @@ func readPhoto(_ reader: inout JSONReader, id: UInt64, _ format: CatalogFormat) 
     var isDeleted = false
     var isBrowsed = false
     var copyOf: UInt64?
-    try reader.members(format.photo) { reader, key in
+    try reader.members(.photo) { reader, key in
         switch key {
-        case "id": ownID = try reader.integer()
+        case "id": id = try reader.integer()
         case "source": path = try readPath(&reader)
         case "file_size": fileSize = try reader.integer()
         case "width": width = try reader.integer()
         case "height": height = try reader.integer()
         case "captured": captured = try reader.null() ? nil : reader.string()
-        case "meta":
-            try reader.members(format.metadata) { reader, key in
-                guard case "keywords" = key else { return try reader.skipValue() }
-                try reader.elements { reader in
-                    let levels = keywordLevels(try reader.string())
-                    if !levels.isEmpty { keywords.append(levels) }
-                }
-            }
+        case "meta": keywords = try readKeywords(&reader)
         case "rating": rating = try reader.integer()
         case "label": label = try reader.null() ? nil : knownValue(reader.string(), of: "label")
         case "flag": flag = try knownValue(reader.string(), of: "flag")
@@ -42,15 +35,27 @@ func readPhoto(_ reader: inout JSONReader, id: UInt64, _ format: CatalogFormat) 
         default: try reader.skipValue()
         }
     }
-    guard ownID == id else { throw LibraryRefusal.wrongID(.photo, id) }
     return LightCraftPhoto(
         id: id, path: path, fileSize: fileSize, width: width, height: height, captured: captured,
         keywords: keywords, rating: rating, label: label, flag: flag, isDeleted: isDeleted, isBrowsed: isBrowsed, copyOf: copyOf)
 }
 
+/// The keywords in a photo's metadata, or none if it leaves them out.
+func readKeywords(_ reader: inout JSONReader) throws -> [[String]] {
+    var keywords: [[String]] = []
+    try reader.members(.metadata) { reader, key in
+        guard case "keywords" = key else { return try reader.skipValue() }
+        try reader.elements { reader in
+            let levels = keywordLevels(try reader.string())
+            if !levels.isEmpty { keywords.append(levels) }
+        }
+    }
+    return keywords
+}
+
 /// `{"type":"file","path":"…"}`, or `{"type":"demo","scene":3}` for a picture that LightCraft
 /// draws itself.
-private func readPath(_ reader: inout JSONReader) throws -> String? {
+func readPath(_ reader: inout JSONReader) throws -> String? {
     var type = ""
     var path: String?
     var hasScene = false

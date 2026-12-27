@@ -236,6 +236,7 @@ private extension TakeoverReport {
         keywordsWithExportOptions = library.keywords.count(where: \.hasExportOptions)
         keywordsForPersons = library.keywords.count(where: \.isPerson)
         damagedLogs = library.damagedLogs
+        keptCopies = library.keptCopies
     }
 
     mutating func add(_ matches: Matches, includesMoved: Bool) {

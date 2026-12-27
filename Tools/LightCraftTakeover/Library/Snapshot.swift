@@ -12,31 +12,13 @@ struct Snapshot: Sendable {
         let checksum: UInt32
     }
 
-    private static func keys(of layout: SnapshotLayout) -> Set<String> {
-        let always: Set = ["format", "version", "seq", "catalog"]
-        return switch layout {
-        case .oneFile: always
-        // `defaults` is what the photos' edits leave out, which the takeover doesn't need.
-        // `photos` is only their number.
-        case .segments: always.union(["defaults", "segments", "photos"])
-        }
-    }
-
-    private static let catalogKeys: Set = [
-        "photos", "albums", "next_photo", "next_album", "stacks", "next_stack", "label_names", "browsed",
-        "keyword_list", "folder_records", "grids",
-    ]
-    private static let requiredCatalogKeys: Set = ["photos", "albums", "next_photo", "next_album", "next_stack"]
-
     private let folder: URL
     private let file: MappedFile
     /// The number of the last change that the snapshot has.
     let sequence: UInt64
     /// The parts of the catalog itself, by their names.
     private let catalog: [String: Range<Int>]
-    /// `nil` if the snapshot has the photos itself.
-    private let segments: [Segment]?
-    let format: CatalogFormat
+    private let segments: [Segment]
 
     init(_ clone: LibraryClone) throws {
         folder = clone.folder
@@ -51,31 +33,20 @@ struct Snapshot: Sendable {
             try file.read(key, of: places, read)
         }
         try requireFormat("lightcraft-catalog", value("format") { try $0.string() }, in: file.name)
+        // First, because every build has other names.
         let version: UInt32 = try value("version") { try $0.integer() }
-        let layout: SnapshotLayout = places["segments"] == nil ? .oneFile : .segments
-        guard let format = CatalogFormat.all.first(where: { $0.version == version && $0.layout == layout }) else {
-            throw LibraryRefusal.unsupportedLayout(version: version, layout)
-        }
-        self.format = format
-        try requireKeys(places, known: Self.keys(of: layout), required: Self.keys(of: layout), in: file.name)
+        guard version == CatalogFormat.version else { throw LibraryRefusal.unsupportedVersion(file: file.name, version) }
+        try MemberNames.snapshot.check(places.keys, file: file.name)
         sequence = try value("seq") { try $0.integer() }
-        let catalog = try value("catalog") { try file.places(in: &$0) }
-        try requireKeys(catalog, known: Self.catalogKeys, required: Self.requiredCatalogKeys, in: file.name)
-        self.catalog = catalog
+        catalog = try value("catalog") { try file.places(in: &$0) }
+        try MemberNames.catalog.check(catalog.keys, file: file.name)
 
-        switch layout {
-        case .oneFile:
-            guard !clone.hasSegmentsFolder else { throw LibraryRefusal.photosInBothPlaces }
-            segments = nil
-        case .segments:
-            let segments = try value("segments", Self.readSegments)
-            let expected: UInt64 = try value("photos") { try $0.integer() }
-            let found = segments.reduce(0 as UInt64) { $0 &+ $1.photoCount }
-            guard found == expected else { throw LibraryRefusal.wrongPhotoCount(expected: expected, found: found) }
-            self.segments = segments
-            try readPart("photos") { reader in
-                try reader.members { _, _ in throw LibraryRefusal.photosInBothPlaces }
-            }
+        segments = try value("segments", Self.readSegments)
+        let expected: UInt64 = try value("photos") { try $0.integer() }
+        let found = segments.reduce(0 as UInt64) { $0 &+ $1.photoCount }
+        guard found == expected else { throw LibraryRefusal.wrongPhotoCount(expected: expected, found: found) }
+        try readPart("photos") { reader in
+            try reader.members { _, _ in throw LibraryRefusal.photosInBothPlaces }
         }
     }
 
@@ -86,7 +57,8 @@ struct Snapshot: Sendable {
         try file.read(place, body)
     }
 
-    /// Calls `body` for each photo, which it has to read or skip.
+    /// Calls `body` for each photo in the segments, which it has to read or skip. The changes in the
+    /// log aren't made yet.
     ///
     /// Every segment is compared with what the snapshot says about it, each time it is read.
     func forEachPhoto(_ body: (inout JSONReader, _ id: UInt64) throws -> Void) throws {
@@ -95,15 +67,6 @@ struct Snapshot: Sendable {
             // LightCraft writes them like this. So no ID can be there twice, without remembering all.
             if let last, id <= last { throw LibraryRefusal.unorderedID(.photo, id) }
             last = id
-        }
-        guard let segments else {
-            return try readPart("photos") { reader in
-                try reader.members { reader, key in
-                    let id = try key.id()
-                    try inOrder(id)
-                    try body(&reader, id)
-                }
-            }
         }
         for (position, segment) in segments.enumerated() {
             let next = position + 1 < segments.count ? segments[position + 1].firstID : nil
@@ -121,6 +84,7 @@ struct Snapshot: Sendable {
             }
             guard count == segment.photoCount else { throw LibraryRefusal.damagedSegment(segment.name, .photoCount) }
         }
+        try requireNextID(self, "next_photo", .photo, after: last ?? 0)
     }
 
     /// Checks a segment's file, and hands out a reader that is at its photos.
@@ -142,11 +106,12 @@ struct Snapshot: Sendable {
             try reader.finish()
             return places
         }
-        let keys: Set = ["format", "version", "photos"]
-        try requireKeys(places, known: keys, required: keys, in: file.name)
+        try MemberNames.segmentFile.check(places.keys, file: file.name)
         try requireFormat("lightcraft-catalog-segment", file.read("format", of: places) { try $0.string() }, in: file.name)
         let version: UInt32 = try file.read("version", of: places) { try $0.integer() }
-        guard version == format.version else { throw LibraryRefusal.unsupportedLayout(version: version, .segments) }
+        guard CatalogFormat.segmentVersions.contains(version) else {
+            throw LibraryRefusal.unsupportedVersion(file: file.name, version)
+        }
         try file.read("photos", of: places, body)
     }
 
@@ -181,12 +146,4 @@ struct Snapshot: Sendable {
 
 private func requireFormat(_ known: String, _ format: String, in file: String) throws {
     guard format == known else { throw LibraryRefusal.unknownFormat(file: file, format) }
-}
-
-private func requireKeys(
-    _ places: [String: Range<Int>], known: Set<String>, required: Set<String>, in file: String
-) throws {
-    // Sorted, so that the same file always gets the same answer.
-    if let key = Set(places.keys).subtracting(known).min() { throw LibraryRefusal.unknownKey(file: file, key) }
-    if let key = required.subtracting(places.keys).min() { throw LibraryRefusal.missingKey(file: file, key) }
 }

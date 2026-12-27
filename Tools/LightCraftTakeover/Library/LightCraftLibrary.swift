@@ -16,13 +16,15 @@ public struct LightCraftLibrary: Sendable {
     public let albums: [LightCraftAlbum]
     /// All records: also browsed photos, recently deleted ones and virtual copies.
     public let photoCount: Int
+    /// How many changes were only in the log.
+    public let changesInLog: Int
     /// Logs that LightCraft couldn't read once and set aside. Changes may be lost there.
     public let damagedLogs: [String]
-    /// Not counted yet.
-    public let changesInLog = 0
-    public let keptCopies = 0
+    /// Files from before an upgrade, such as `catalog.snap.v14-7`. Nothing in them is read.
+    public let keptCopies: Int
 
     private let snapshot: Snapshot
+    private let loggedPhotos: LoggedPhotos
     private let keywordPositions: [[ExactText]: Int]
 
     /// Clones the library's files into a new folder, and reads the clone completely. If anything
@@ -40,26 +42,32 @@ public struct LightCraftLibrary: Sendable {
 
     private init(_ clone: LibraryClone) throws {
         let snapshot = try Snapshot(clone)
+        var state = try CatalogState(snapshot)
+        var changes = 0
         if clone.hasLog {
-            try checkLog(MappedFile(clone.folder, LibraryFile.log), lastInSnapshot: snapshot.sequence)
+            try readLog(MappedFile(clone.folder, LibraryFile.log), after: snapshot.sequence) { change, line in
+                try state.apply(change, line: line)
+                changes += 1
+            }
         }
         self.snapshot = snapshot
+        loggedPhotos = state.photos
+        changesInLog = changes
         damagedLogs = clone.damagedLogs
-        labelNames = try readLabelNames(snapshot)
-        albums = try readAlbums(snapshot)
-        try checkStacks(snapshot)
+        keptCopies = clone.keptCopies
+        labelNames = state.labelNames
+        albums = state.albums.values.sorted { $0.id < $1.id }
 
         var tree = KeywordTreeBuilder()
-        try readKeywordList(snapshot, into: &tree)
+        // In the order of LightCraft, which decides how a level is spelled.
+        for (_, keyword) in state.listedKeywords.sorted(by: { $0.key.text.utf8.lexicographicallyPrecedes($1.key.text.utf8) }) {
+            tree.add(keyword)
+        }
         var count = 0
-        var lastID: UInt64 = 0
-        try snapshot.forEachPhoto { reader, id in
-            let photo = try readPhoto(&reader, id: id, snapshot.format)
+        try loggedPhotos.forEach(in: snapshot) { photo in
             tree.add(photo)
             count += 1
-            lastID = id
         }
-        try requireNextID(snapshot, "next_photo", .photo, after: lastID)
         photoCount = count
         keywords = tree.keywords
         keywordPositions = tree.positionsBySpelling
@@ -68,8 +76,8 @@ public struct LightCraftLibrary: Sendable {
     /// The place in `keywords` of one that a photo has. A photo can spell it in another case.
     func position(ofKeyword levels: [String]) -> Int? { keywordPositions[levels.map(ExactText.init)] }
 
-    /// Reads all photos from the clone, by ascending ID.
+    /// Reads all photos from the clone, by ascending ID, with the changes that the log has.
     public func forEachPhoto(_ body: (LightCraftPhoto) throws -> Void) throws {
-        try snapshot.forEachPhoto { reader, id in try body(readPhoto(&reader, id: id, snapshot.format)) }
+        try loggedPhotos.forEach(in: snapshot, body)
     }
 }

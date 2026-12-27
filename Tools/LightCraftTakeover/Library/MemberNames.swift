@@ -23,6 +23,16 @@ struct MemberNames: Sendable {
         return nil
     }
 
+    /// The same check for an object whose names were collected before. The first name in the
+    /// alphabet is refused, so that the same file always gets the same answer.
+    func check(_ found: some Collection<String>, file: String) throws {
+        let known = names.map { "\($0)" }
+        if let name = Set(found).subtracting(known).min() { throw LibraryRefusal.unknownKey(file: file, name) }
+        if let name = Set(known.prefix(requiredCount)).subtracting(found).min() {
+            throw LibraryRefusal.missingKey(file: file, name)
+        }
+    }
+
     /// Which names an object has had so far.
     struct Found {
         private var bits: UInt64 = 0

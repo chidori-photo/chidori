@@ -17,7 +17,8 @@ public enum LibraryRefusal: Error, Equatable, Sendable {
     /// The copy would be a change to the library.
     case copyInsideLibrary
     /// LightCraft was stopped while it moved files, and this many notes about it are in the folder
-    /// `moves`. Nothing refuses it yet.
+    /// `moves`. Until it has opened the library again, with all disks connected, the paths of
+    /// these photos can be those from before.
     case unfinishedMoves(Int)
 
     // The layout
@@ -25,12 +26,12 @@ public enum LibraryRefusal: Error, Equatable, Sendable {
     case unreadable(file: String, byte: Int)
     /// It says that it is something else than a LightCraft catalog.
     case unknownFormat(file: String, String)
-    /// No format on the list has this number and this layout.
-    case unsupportedLayout(version: UInt32, SnapshotLayout)
+    /// Another build of LightCraft has written it.
+    case unsupportedVersion(file: String, UInt32)
     case unknownKey(file: String, String)
     case repeatedKey(file: String, String)
     case missingKey(file: String, String)
-    /// The photos are in one file, and there is a folder that would also have some.
+    /// The snapshot lists segments, and has photos itself.
     case photosInBothPlaces
 
     // Segments
@@ -43,12 +44,10 @@ public enum LibraryRefusal: Error, Equatable, Sendable {
     // The log
     /// Counted from 1. The line was cut off, or something else in it is wrong.
     case unreadableLogLine(Int)
-    /// This many changes are only in the log. File > Optimize Library in LightCraft writes them
-    /// into the snapshot.
-    case changesAfterSnapshot(Int)
-    /// The next three are for the maintainer's own build. Nothing throws them yet.
-    case unsupportedVersion(file: String, UInt32)
+    /// There is at least one change that is neither in the snapshot nor before this line.
     case missingChange(beforeLine: Int)
+    /// The change in this line can't be made: it is for a photo or album that isn't there, or adds
+    /// one that is.
     case impossibleChange(line: Int)
 
     // What LightCraft would repair without a word
@@ -66,13 +65,6 @@ public enum LibraryRefusal: Error, Equatable, Sendable {
     // Values
     /// A flag, a label, or something in the rules of a smart album that this program doesn't know.
     case unknownValue(field: String, String)
-}
-
-public enum SnapshotLayout: Equatable, Sendable {
-    /// Everything is in `catalog.snap`.
-    case oneFile
-    /// The photos are in files of their own, in the folder `segments`.
-    case segments
 }
 
 public enum SegmentDamage: Equatable, Sendable {

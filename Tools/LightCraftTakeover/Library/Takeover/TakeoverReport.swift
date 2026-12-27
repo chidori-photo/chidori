@@ -97,6 +97,8 @@ public struct TakeoverReport: Encodable, Equatable, Sendable {
     public var keywordsWithExportOptions = 0
     public var keywordsForPersons = 0
     public var damagedLogs: [String] = []
+    /// Files that LightCraft kept when it upgraded the library.
+    public var keptCopies = 0
 
     // What was found
     public var results: [String: PhotoCount] = [:]
@@ -199,6 +201,7 @@ extension TakeoverReport {
         section("Taken like all others", count(copies, "virtual copies") + count(deleted, "recently deleted photos")
             + count(browsed, "photos that were only browsed"))
         section("LightCraft set these logs aside once, so changes may be missing", damagedLogs)
+        section("Beside the library, and not read", count(keptCopies, "copies from before LightCraft upgraded it"))
         section("Afterwards", [
             "\(missing) of these photos aren't in their place now",
             "\(withTwin) of these photos have the size and time of another one, so nobody can tell if the two changed places",
