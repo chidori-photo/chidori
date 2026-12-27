@@ -84,7 +84,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 
 - Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter.
 - Wait for a signal or a condition, never for a fixed time. A test that fails only while the Mac is busy has a timing assumption: fix that, not the number.
-- Remove each new rule once by hand: a test must fail.
+- Remove each new rule once by hand, one at a time: a test must fail, by name. A build error, a crash, a time limit or no free slot shows nothing. Run the tests of every module that uses the rule before you call it unnoticed. A rule that no test misses gets a test, or goes, or its reason is noted. Put the numbers into the pull request, such as "12 rules removed, 11 noticed, 1 without a test because …".
 - In the app tests, hold up a thread only with `AppTestGate` or `ReadGate`, never with a semaphore of your own: [too many blocked threads stop the whole run](docs/CI.md#few-tests-at-once).
 - A test that can't run here is skipped with its reason, never passed silently. One that fails is never skipped.
 - UI tests find controls by accessibility role and label.
