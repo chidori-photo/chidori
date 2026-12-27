@@ -9,17 +9,20 @@ import SwiftUI
 /// press would have two owners.
 public struct LibraryCommands: Commands {
     let model: AppModel
+    /// Brings the window to the front, or opens it again (`LibraryAppDelegate.showWindow`).
+    let showWindow: @MainActor () -> Void
 
     /// `AppModel.libraryMenu` must not use it as well.
     static let detailsShortcut = KeyboardShortcut("i", modifiers: [.command, .control])
 
-    public init(model: AppModel) {
+    public init(model: AppModel, showWindow: @escaping @MainActor () -> Void) {
         self.model = model
+        self.showWindow = showWindow
     }
 
     public var body: some Commands {
         CommandMenu("Library") {
-            LibraryMenuItems(model: model)
+            LibraryMenuItems(model: model, showWindow: showWindow)
         }
     }
 }
@@ -27,6 +30,7 @@ public struct LibraryCommands: Commands {
 /// What is in the Library menu, as a view so that tests can make a menu of it.
 struct LibraryMenuItems: View {
     let model: AppModel
+    var showWindow: @MainActor () -> Void = {}
 
     var body: some View {
         // The groups and items keep their places, so those identify them.
@@ -47,6 +51,18 @@ struct LibraryMenuItems: View {
         Divider()
         folderItems
             .disabled(model.isWindowClosed)
+        Button("Index Details") {
+            if model.isWindowClosed {
+                showWindow()
+            }
+            model.showDetails()
+        }
+        .keyboardShortcut(LibraryCommands.detailsShortcut)
+        // Also without the window, because nothing else says what is wrong with the library.
+        .disabled(!model.hasLibrary)
+        Divider()
+        collectionItems
+            .disabled(model.isWindowClosed)
         Divider()
         Button("Back Up Now") {
             Task { await model.backUpCatalogFromMenu() }
@@ -54,7 +70,7 @@ struct LibraryMenuItems: View {
         .disabled(!model.canBackUpCatalog)
     }
 
-    /// For the folders and the smart collection selected in the window, and the details there.
+    /// For the folders selected in the window, and the message about the open one.
     @ViewBuilder
     private var folderItems: some View {
         let labels = model.selectionLabelMenu
@@ -74,12 +90,10 @@ struct LibraryMenuItems: View {
         .disabled(!model.canRevealFolder(model.selectedFolderIDs))
         Button("Dismiss Message about This Folder") { model.dismissFolderMessage() }
             .disabled(!model.hasFolderMessage)
-        Button("Index Details") {
-            model.problems.showDetails()
-        }
-        .keyboardShortcut(LibraryCommands.detailsShortcut)
-        .disabled(!model.hasLibrary)
-        Divider()
+    }
+
+    @ViewBuilder
+    private var collectionItems: some View {
         Button(CollectionText.new) {
             Task { await model.newSmartCollection() }
         }

@@ -107,6 +107,13 @@ final class LibraryPanelsView: NSView {
         splitView?.toggleSidebar(nil)
     }
 
+    /// Brings back a toolbar that the user has hidden.
+    func showToolbar() {
+        if let toolbar = window?.toolbar, !toolbar.isVisible {
+            toolbar.isVisible = true
+        }
+    }
+
     func filmstripWillHide() {
         photoViews.first(where: Self.isFilmstrip).map(handOverKeyboard)
     }

@@ -58,8 +58,8 @@ final class ProblemState {
 
     /// Opens the details. If they are open, they stay so.
     ///
-    /// The popover belongs to a button in the toolbar. While that isn't there, as in
-    /// full screen, macOS can't open it and doesn't say so. The next request is a
+    /// The popover belongs to a button in the toolbar. While that isn't there,
+    /// macOS can't open it and doesn't say so. The next request is a
     /// new one, so SwiftUI sees a change and tries again.
     func showDetails() {
         detailsRequest = DetailsRequest(id: (detailsRequest?.id ?? 0) + 1)
@@ -72,6 +72,18 @@ final class ProblemState {
     func dismiss(_ message: FolderMessage, of folderID: Int64) {
         dismissed[folderID] = Dismissal(message: message, failedAt: failureTimes[folderID])
         save()
+    }
+
+    /// One time that a folder couldn't be read.
+    struct Failure: Hashable {
+        let folderID: Int64
+        let reason: FolderFailure?
+        let at: Int64?
+    }
+
+    /// Tells a new failure from an earlier one, also of the same folder. VoiceOver says each once.
+    func failures(of folders: [Folder]) -> Set<Failure> {
+        Set(folders.map { Failure(folderID: $0.id, reason: $0.failure, at: failureTimes[$0.id]) })
     }
 
     /// Takes over what a library load read, and forgets each dismissal whose message is over. So

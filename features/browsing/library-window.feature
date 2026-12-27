@@ -87,9 +87,9 @@ Feature: The library window
     @ui
     Scenario: The details say everything
       When I open the details with their button or in the Library menu
-      Then I read the whole index status and the folder counts
+      Then I read first what is wrong with the library
+      And then the whole index status and the folder counts
       And the paths, states and labels of the open folder and the selected photo
-      And which folders couldn't be read and which names exist twice
 
     @ui
     Scenario: The toolbar keeps still while indexing runs
@@ -359,7 +359,6 @@ Feature: The library window
         | a folder can't be the backup folder                      | Dismiss            |
         | the folder I chose is no longer there                    | Dismiss            |
         | a label or a sort order couldn't be set                  | Dismiss            |
-        | folders couldn't be read or names exist in two spellings | Show Details       |
 
     @ui
     Scenario: Escape in Loupe view goes back to the grid first
@@ -397,6 +396,61 @@ Feature: The library window
       And no photo moves
       When I press Escape
       Then the message is gone
+
+  Rule: Problems of the library stand in the details
+
+    @ui
+    Scenario Outline: What is wrong with the library as a whole
+      Given a folder without problems is open
+      When <problem>
+      Then no message is above the photos
+      And the details button at the end of the toolbar has a triangle and the number of problems
+      And its tooltip and VoiceOver say the problems in words, and VoiceOver says a new one once
+
+      Examples:
+        | problem                                    |
+        | another folder can't be read               |
+        | a name exists in two spellings             |
+        | the catalog isn't backed up, or not lately |
+
+    @ui
+    Scenario: The number changes
+      When the first problem comes, more follow and all are solved
+      Then no button of the toolbar moves, and no photo
+
+    @ui
+    Scenario: Folders that couldn't be read in the details
+      Given folders couldn't be read
+      When I open the details
+      Then each has its path, the reason, Show Folder and Try Again
+      And one that can be read again is gone by itself
+      But while indexing runs or is paused, one line says when I can try again
+
+    @ui
+    Scenario: Hundreds of folders couldn't be read
+      Given 300 folders couldn't be read
+      When I open the details
+      Then I go through all of them with the arrow keys, and Return opens the chosen one
+      And I can try all of them again at once
+      And Escape closes the details, and no message goes away
+
+    @ui
+    Scenario: A backup that I asked for failed
+      When I choose Back Up Now and that fails, for whatever reason
+      Then the details open and say why
+      And they still say so later, until the next backup or attempt in that folder
+
+    @ui
+    Scenario: The details close with the window
+      Given I opened the details, also from the Library menu without the window
+      When I close the window and open it again
+      Then the details are closed
+
+    @ui
+    Scenario: The details without a toolbar
+      Given I hid the window's toolbar
+      When I choose Index Details in the Library menu
+      Then the toolbar is back, and the details are open
 
   Rule: I can dismiss every message
 

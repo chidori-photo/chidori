@@ -174,15 +174,17 @@ final class DrawnView {
     /// The contrast of what is at the right of each row in the lists: why a folder couldn't
     /// be read, or the other spelling. The path at the left and a button at the right don't
     /// count.
-    func trailingTextsInLists() -> [Double] {
+    func textsInLists() -> [Double] {
         func views<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
             (view as? V).map { [$0] } ?? view.subviews.flatMap { views(type, in: $0) }
         }
         return views(NSTableView.self, in: host).enumerated().flatMap { number, list in
             (0..<list.numberOfRows).map { row in
-                // Only the folders, which come first, have a button.
-                let frame = list.convert(list.rect(ofRow: row), to: host).insetBy(dx: number == 0 ? 75 : 5, dy: 2)
-                return contrast(in: NSRect(x: frame.midX, y: frame.minY, width: frame.width / 2, height: frame.height))
+                let frame = list.convert(list.rect(ofRow: row), to: host).insetBy(dx: 5, dy: 2)
+                // Only the folders, which come first, have buttons, and their reasons are at the start.
+                return contrast(in: NSRect(
+                    x: number == 0 ? frame.minX : frame.midX, y: frame.minY,
+                    width: frame.width / 2, height: frame.height))
             }
         }
     }
@@ -326,7 +328,7 @@ extension WindowTests {
             LibraryDetails(model: failed, snapshot: try #require(failed.currentSnapshot)) { _ in },
             width: 560, height: 700, appearance)
         defer { details.close() }
-        let rows = details.trailingTextsInLists()
+        let rows = details.textsInLists()
         #expect(rows.count > 3)
         #expect(rows.allSatisfy { $0 >= 4.5 }, "\(rows)")
 

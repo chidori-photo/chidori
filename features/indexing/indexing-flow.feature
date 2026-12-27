@@ -220,17 +220,16 @@ Feature: Start and control indexing
   @ui
   Scenario: I can open a folder from the list of problems
     Given the details list a folder that couldn't be read
-    When I double-click it, press Return on it or choose Show
+    When I double-click it, press Return on it or choose Show Folder
     Then the details close and that folder opens
 
   @ui
   Scenario: Failed folders are shown and can be retried
     Given indexing finished, but one folder couldn't be read
-    Then a message says that a folder couldn't be read
-    And the details show that folder and the reason
-    When I choose Retry Failed Folders
+    Then the details show that folder and the reason
+    When I choose Retry Failed Folders in the Library menu, or Try Again in the details
     Then only that folder is read again
-    And once it is indexed, no message mentions it any longer
+    And once it is indexed, it is no longer among the problems
 
   @ui
   Scenario: Many bad folders in a row pause indexing

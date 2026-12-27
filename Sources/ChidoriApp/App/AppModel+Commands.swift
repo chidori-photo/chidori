@@ -45,6 +45,13 @@ extension AppModel {
         )
     }
 
+    /// Opens the details, which hang on their button. So a toolbar that the user has hidden comes
+    /// back. In full screen, macOS leaves it where it is.
+    func showDetails() {
+        panels?.showToolbar()
+        problems.showDetails()
+    }
+
     /// Whether something runs that only one of can run at a time. A check of all
     /// folders gives way to an index job or a folder open, so it doesn't block
     /// starting them.
@@ -219,7 +226,11 @@ extension AppModel {
             sayAboutBackups(result)
             return
         }
-        // The window says a new message above the photos itself (`AppShellView`), and that
+        if result != CatalogBackupText.backedUp, !isCatalogDamaged {
+            // They have the reason, and what helps. Otherwise the user would only see a number.
+            showDetails()
+        }
+        // The window says a new problem itself (`AppShellView`), and that
         // has the reason for a failure too, though not always in the same words.
         // It leaves out what it said before.
         let problems = catalogBackupProblems

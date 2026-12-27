@@ -2,8 +2,9 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// Everything the window has to say about problems, errors, the open folder and
-/// an order that takes a while, in one matte area below the window's toolbar. Each
+/// Everything the window has to say about the open folder, what the user just did and
+/// an order that takes a while, in one matte area below the window's toolbar. What is wrong
+/// with the library is in the details (`LibraryProblems`). Each
 /// message has a line of its own, the most important kind first (`MessageKind`). Without
 /// messages, the area takes no space, and many of them scroll inside it. The filter row
 /// follows below them.
@@ -165,19 +166,10 @@ struct LibraryMessages: View {
         }
     }
 
-    /// About the index, the volume and the backups.
+    /// About jobs, the volume, a backup folder that was refused, and a damaged catalog. What else
+    /// is wrong with the library is in the details (`LibraryProblems`).
     @ViewBuilder
     private var libraryMessages: some View {
-        if let problems = snapshot.coverage.flatMap(LibrarySummaryText.problemsText) {
-            LibraryMessage(.problem, problems) {
-                if volume != .unavailable, model.libraryStatus?.offersRetry == true {
-                    LibraryStatusButton(model: model, control: .retryFailed, shortTitle: "Retry")
-                }
-                // They list what the message only counts.
-                Button("Show Details") { model.problems.showDetails() }
-                    .accessibilityHint("Lists the folders and names, and what to do about them.")
-            }
-        }
         if let report = model.finishedIndexing {
             LibraryMessage(.done, LibrarySummaryText.finishedText(report)) {
                 switch report.indexed?.left {
@@ -220,9 +212,10 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Message about Backups") { model.backupFolderError = nil }
             }
         }
-        if let notice = model.catalogBackupNotice {
-            // Without Dismiss: it stays as long as it is true.
-            LibraryMessage(model.isCatalogDamaged ? .danger : .problem, notice) {
+        if model.isCatalogDamaged, let notice = model.catalogBackupNotice {
+            // Without Dismiss: it stays as long as it is true. Whatever else is wrong with the
+            // backups is in the details.
+            LibraryMessage(.danger, notice) {
                 CatalogBackupNoticeButtons(model: model)
             }
         }

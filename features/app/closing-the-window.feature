@@ -106,6 +106,7 @@ Feature: chidori works without its window
     When I open the menus
     Then what is about the photos, the folders or the window is gray
     But I can still check for changes, pause, resume or stop, and back up now
+    And Index Details opens the window and then the details
     And VoiceOver says at once whether the backup worked
     And keys such as the arrows belong to the Settings window
     When I open the window again

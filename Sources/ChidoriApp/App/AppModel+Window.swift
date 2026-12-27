@@ -11,12 +11,19 @@ extension AppModel {
             return
         }
         isWindowClosed = false
+        if problems.detailsRequest != nil {
+            // Asked for while the window was closed. Later, once its toolbar is there.
+            Task { showDetails() }
+        }
         updateMenuBar()
         compareCollectionIfNeeded()
     }
 
     func windowDidClose() {
         isWindowClosed = true
+        // They closed with it. SwiftUI leaves the request there, and also one that couldn't open
+        // them, such as in full screen. The next window would open them by itself.
+        problems.detailsRequest = nil
         releaseThumbnails()
         collections.comparison.stop()
         // The views that come next are new ones and know no place.
