@@ -146,6 +146,7 @@ extension AppModel {
         // Can hold millions of IDs.
         filtering.searched = nil
         filtering.failed = nil
+        filtering.isRetry = false
         filtering.isChoosingKeywords = false
         if !filtering.chosen.isEmpty {
             filtering.chosen = MediaFilter()

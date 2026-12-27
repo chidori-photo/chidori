@@ -835,6 +835,37 @@ private func tryingAgainAlwaysTellsWhatCameOfIt(search: FailedSearch, failsAgain
     #expect(browser.shown == [shown[0]] && model.spokenText?.number == spoken)
 }
 
+/// I opened a smart collection while chidori was trying again. Nobody waits for the result anymore, so
+/// what is compared there is said only if it is news.
+@MainActor
+@Test func tryingAgainIsOverOnceSomethingElseIsOpen() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = await browser.openUnlabeled()
+    let italy = try await browser.createItaly().id
+    let probe = try #require(model.probeFilter())
+    probe.setFails(true)
+    await browser.setLabel(.red, of: shown[0])
+    await browser.finishComparing()
+    try #require(model.filterFailureText == FilterText.notUpdated)
+    probe.setFails(false)
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    let count = probe.searches.count
+    model.tryFilterAgain()
+    await waitUntil { probe.searches.count > count }
+    await model.openCollection(italy)
+    gate.open()
+    try browser.requireOpen("Italy")
+    await browser.finishComparing()
+    let spoken = model.spokenText?.number
+    model.collectionMayHaveChanged(byUser: true)
+    await browser.finishComparing()
+    #expect(browser.comparison.fit == .allFit && model.spokenText?.number == spoken)
+}
+
 /// Another order, or the photos of subfolders, are chosen already. So a refresh shows them as soon as
 /// it can, all at once and not mixed with those from before.
 @MainActor
