@@ -416,6 +416,7 @@ extension AppModel {
         if shuffleSettings != choice.shuffleSettings {
             shuffleSettings = choice.shuffleSettings
             shuffleSettingsStore.save(choice.shuffleSettings)
+            shuffleSettingsStore.save(shuffleOptions)
         }
         if showsSubfolders != choice.showsSubfolders {
             showsSubfolders = choice.showsSubfolders

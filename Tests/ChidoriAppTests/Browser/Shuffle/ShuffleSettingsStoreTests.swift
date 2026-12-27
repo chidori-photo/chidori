@@ -171,7 +171,7 @@ private let optionsKey = ShuffleSettingsStore.optionsKey
     }
 }
 
-/// Exactly what versions 0.1.4 to 0.1.26 wrote, after their preset Balanced Capture Years, after a
+/// Exactly what versions 0.1.4 to 0.1.27 wrote, after their preset Balanced Capture Years, after a
 /// preset of the user's own, and after Uniform. They didn't save what was chosen before.
 @Test(arguments: [
     (#"{"algorithmVersion":1,"grouping":"captureYear","strategy":"stratified"}"#,

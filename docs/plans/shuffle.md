@@ -11,7 +11,7 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 | Order of the grid | `MediaIDSnapshot`, complete and immutable | Also says whether subfolders are included; a shuffle produces one |
 | Paging | `GetMediaItems`, by ID from the snapshot | `Population.includes` says which items belong to the view, with or without subfolders |
 | Late results | `selectionGeneration`, `sortRevision`, `loadGeneration` | Reused; `OrderingSessions` cancels older requests and numbers its results |
-| Settings | `FolderSortPreferenceStore` | Same pattern for the configuration and presets |
+| Settings | `FolderSortPreferenceStore` | Same pattern for the configuration |
 
 ## Phase 1: Specification
 
@@ -76,7 +76,7 @@ In this order, because each step needs the ones before it:
 - [x] Progress and errors, with a way to cancel
 - [x] Shuffle settings: only those that apply to the chosen strategy
 - [x] Reshuffle, and entering a seed
-- [x] Presets: built-in and named
+- [x] The five strategies and Balance by in the menu. The presets that were here first are gone again ([decision 0019](../decisions/0019-shuffle-strategies.md#6-ordering-sessions))
 - [x] Keyboard, VoiceOver, previews
 - [x] Other sort orders unchanged
 

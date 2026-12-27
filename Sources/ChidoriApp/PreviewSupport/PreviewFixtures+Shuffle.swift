@@ -9,7 +9,7 @@ extension PreviewFixtures {
     static func makeShuffledModel(progress: OrderProgress? = nil) -> AppModel {
         let model = makeModel(includePartialFolders: false)
         model.folderSortOrder = .random
-        model.shuffleSettings = BuiltInShufflePreset.balancedFolders.settings
+        model.shuffleSettings = ShuffleSettings(configuration: .stratified(by: .folder))
         model.showsSubfolders = true
         model.orderProgress = progress
         if let contents = model.folderContents, let folder = contents.folder,
@@ -26,46 +26,24 @@ extension PreviewFixtures {
     // `!` can't fail here, because both numbers are in range.
     static let shuffleStrength = ShuffleStrength(0.3)!
     static let shuffleRunLimit = ShuffleRunLimit(3)!
-
-    /// Two presets that the user named.
-    static func shufflePresets() -> ShufflePresets {
-        var presets = ShufflePresets()
-        // `try?` ignores an error. A name that is refused would only be missing here.
-        _ = try? presets.save(
-            ShuffleSettings(configuration: .distributed(by: .captureDay)),
-            as: "Trips")
-        _ = try? presets.save(
-            ShuffleSettings(
-                configuration: .weighted(
-                    by: .colorLabel, strength: shuffleStrength, runLimit: shuffleRunLimit)),
-            as: "Favorites from Every Label")
-        return presets
-    }
 }
 
-/// The shuffle settings with an owner that remembers presets until the preview
-/// closes, so saving, renaming and deleting can be tried out.
+/// The shuffle settings on their own, where every button only changes the draft.
 struct ShuffleSettingsPreview: View {
     private let draft: ShuffleSettingsDraft
-    @State private var presets: ShufflePresets
 
-    init(
-        _ configuration: ShuffleConfiguration,
-        showsSubfolders: Bool = false,
-        presets: ShufflePresets = ShufflePresets()
-    ) {
+    init(_ configuration: ShuffleConfiguration, showsSubfolders: Bool = false) {
+        var options = ShuffleOptions()
+        options.remember(ShuffleSettings(configuration: configuration))
         draft = ShuffleSettingsDraft(
-            settings: ShuffleSettings(configuration: configuration),
+            strategy: ShuffleStrategy(configuration), options: options,
             seed: ShuffleSeed(rawValue: 13_402_847_659_871_236_011), showsSubfolders: showsSubfolders)
-        _presets = State(initialValue: presets)
     }
 
     var body: some View {
         ShuffleSettingsView(
             draft: draft,
-            presets: presets,
             makeSeed: { ShuffleSeed(rawValue: .random(in: 0 ... .max)) },
-            onPresetsChange: { presets = $0 },
             onApply: { _ in },
             onCancel: {}
         )

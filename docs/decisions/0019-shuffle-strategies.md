@@ -40,10 +40,10 @@ The strategies are pure functions in `ChidoriDomain`. They receive item IDs and 
 
 All need O(N + G) memory. The times for stratified and hierarchical hold because an exhausted group leaves the list that is shuffled for each round. Sorting the input first (section 5) adds O(N log N) and often takes longer than the shuffle. Both can be canceled.
 
-- **Equal early representation isn't equal probability.** Stratified guarantees one item per group and round. Weighted with strength 1 only gives every group the same chance at each pick. Distributed guarantees neither: a small group may first appear late.
+- **Equal early representation isn't equal probability.** Stratified guarantees one item per group and round. Weighted with strength 1 only gives every group the same chance at each pick. Distributed guarantees neither: it spaces the photos of a group evenly, but a large group still has the same expected share of every part of the order as with uniform, and a small one may first appear late. The app says so.
 - **Weighted:** weights are integers, because sums of fractions drift after many changes. At every strength, the weight is the formula in units of 2⁻²⁰: multiplied by 2²⁰ and rounded. So strength 0 is exactly the remaining count times 2²⁰, and strength 1 is 2²⁰ for every group. The unit doesn't change the chances, but it does change which order a seed gives. An exhausted group weighs 0. A Fenwick tree holds the weights, so a pick doesn't visit every group.
 - **Distributed:** item `k` of a group with `n` items, already shuffled, gets the position `(k + u) / n`, with `u` random in `0..<1` and drawn again for each item. Sorting by position gives the order; ties go by the group's place in canonical order, then by `k`. On this scale any two neighbors in a group are less than `2 / n` apart, and no stretch of length `1 / n` holds more than two. The place in the final order differs from that scale by less than the number of groups, so gaps there can be longer than `2 / n`.
-- **Hierarchical:** the branches of a folder are its subfolders plus, if it has any, its own items as one more branch. Each level runs its own rounds over the branches that aren't exhausted. Branches without eligible items don't take part. The tree starts at the open folder.
+- **Hierarchical:** the branches of a folder are its subfolders plus, if it has any, its own items as one more branch. Each level runs its own rounds over the branches that aren't exhausted. Branches without eligible items don't take part. The tree starts at the open folder, and in a smart collection at the root folder.
 
 ### 3. Grouping criteria
 
@@ -113,7 +113,7 @@ A view that includes subfolders is balanced only when the whole job ends. The jo
 - If a new request cancels a refresh and is then canceled itself, the refresh is made up for.
 - **The session lives in an actor of the services** (`OrderingSessions`), not in the app model. Which request counts and what waits for what are rules of this decision, and there they can be tested without a window. The app model only shows the newest result. Results have a number that goes up, because two of them may reach the main thread in the wrong order.
 - **One seed for the whole app.** Decided by the maintainer on 2026-12-24 ([#413](https://github.com/chidori-photo/chidori/issues/413)); before, each folder had its own. So one reshuffle changes the order of all folders: the open one at once, the others the next time they are opened. Folders are still mixed in different ways, even with equally many photos, because each is shuffled with a seed made from the app's and its ID (section 5).
-  - It is kept in the app's settings next to the shuffle settings, with a key of its own. It isn't in the catalog, and not part of a preset.
+  - It is kept in the app's settings next to the shuffle settings, with a key of its own. It isn't in the catalog.
   - If none is saved, or it can't be read, a random one is made once and saved. So the first launch with this version gives every shuffled folder another order once.
   - The column `folders.shuffle_seed` had the seeds of the folders. Migration 7 drops it, together with adding smart collections ([decision 0023](0023-smart-collections.md)). Those seeds aren't kept, because nothing reads them.
 - **A new seed counts, and is saved, once an order with it is complete,** in the same step in which that order becomes the current session. Nothing can come between the two. If the order fails or the user cancels it, the seed and the order stay as they were. Only while no folder is open, an entered seed counts at once.
@@ -121,7 +121,9 @@ A view that includes subfolders is balanced only when the whole job ends. The jo
 - **What gives a reshuffle up:** the user's Cancel, a sorted order, and `close()`, which ends the session because nothing shows its order. In all three no order with the new seed was ever there, and the user no longer waits for one. So random order later shows the photos as before. The cancellation of the task that waits for a reshuffle doesn't give it up, because an app also cancels a task to replace it.
 - **Once it is complete, a reshuffle keeps its seed,** even if a newer request, Cancel or `close()` comes before the app has shown its order.
 - **The window and the session must agree,** because a refresh only finds photos for the current session. They can differ: an order that is complete replaces the session before its first page is read, and by then the user may have asked for something else. If that is canceled or fails, the complete order is shown after all, if it is for the folder that is shown. Otherwise the app closes it and starts a session for what the window shows, if that needs one. If the user chooses again what is still shown, that is what counts, and the app starts its session again. An order that starts again after a reshuffle elsewhere has the new seed, so it counts as a new order. If it can't start again, only a choice of the user, opening a folder or a full refresh tries it once more, not every poll while indexing.
-- **Configuration:** one for the app, like the sort order today, with named presets. Both are kept in the settings as versioned JSON. An unreadable one falls back to uniform.
+- **Configuration:** one for the app, like the sort order today, kept in the settings as versioned JSON. An unreadable one falls back to uniform.
+- **What was chosen last for each option** (criterion, strength, limit in a row) is kept beside it, with a key and a version of its own (`ShuffleOptions`). The configuration only has the options of its strategy, so without this, Uniform would forget what was balanced before. The menu and the shuffle settings both start from the strategy and options chosen last, also if their order isn't there yet. At first it is the folder and not the capture year, because most photos of the library have no capture date. Hierarchical doesn't change the criterion.
+- **No presets.** At first there were presets: four built-in ones and those the user saved, named, renamed and deleted. The maintainer had them removed on 2026-12-27 ([#916](https://github.com/chidori-photo/chidori/issues/916)): he expected the five strategies in the menu and doesn't see himself using presets. They mixed a strategy with what it balances, and three of the four built-in ones were about two of the five strategies. The settings in use stay as they are, also if they came from a preset. What was saved as presets isn't read anymore.
 
 ### 7. No stored random keys
 
@@ -137,7 +139,7 @@ Uniform shuffle replaces the stored key of each item (`random_key`), so a reshuf
 
 What was decided first: showing the photos of all subfolders is offered with random order only. Filename and date order across folders would need their own rules and indexes, and nobody has asked for them.
 
-A preset saves this choice too, because balancing folders only makes sense with subfolders. If they are off, all photos are in one group and the result is like a uniform shuffle. The settings say so, but neither forbid it nor turn subfolders on by themselves.
+The choice was part of the shuffle settings then, because balancing folders only makes sense with subfolders.
 
 ## What this gives up
 

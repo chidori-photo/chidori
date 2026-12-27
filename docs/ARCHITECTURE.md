@@ -338,9 +338,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Grouping criterion | What a shuffle balances, such as folder, capture year, color label or kind. |
 | Stratum | The items of a population that share one value of the grouping criterion. Called a group in the app. |
 | Shuffle configuration | A strategy with its criterion and options. |
-| Shuffle settings | What the user chose for the whole app: a shuffle configuration. |
+| Shuffle settings | What the user chose for the whole app: a shuffle configuration. What was last chosen for the grouping criterion, the strength and the limit in a row is remembered beside it, for the next strategy that has them. |
 | Show Photos in Subfolders | The switch for the whole app that decides whether every folder also shows the photos of all folders below it, in any sort order (decision [0022](decisions/0022-photos-in-subfolders.md)). |
-| Shuffle preset | Shuffle settings with a name: one that comes with chidori, or one the user saved. The seed isn't part of it. |
 | Shuffle seed | The number that makes a shuffle repeatable. There is one for the whole app, kept with the shuffle settings. Together with a folder's ID it decides how that folder is mixed, so folders with equally many photos still look different. A reshuffle replaces it, and so changes the order of every folder. |
 | Ordering session | One established order of a population: shuffled, with a configuration and seed, or sorted by filename or a date (decision [0022](decisions/0022-photos-in-subfolders.md)). It lasts until the user or a listed event replaces it. |
 | Stored sort order | Filename, capture date, date modified or date added: an order that follows from what the catalog knows about each item, unlike random order. Across folders, photos that are otherwise equal are ordered by the path of their folder. |

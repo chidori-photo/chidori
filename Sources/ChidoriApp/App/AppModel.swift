@@ -321,8 +321,11 @@ public final class AppModel {
     /// they are shown.
     var showsSubfolders: Bool
     /// How photos are shuffled. Changes once an order with new settings is shown.
-    var shuffleSettings: ShuffleSettings
-    var shufflePresets: ShufflePresets
+    var shuffleSettings: ShuffleSettings {
+        didSet { shuffleOptions.remember(shuffleSettings) }
+    }
+    /// What was chosen last for each option, also for those that `shuffleSettings` doesn't have.
+    private(set) var shuffleOptions: ShuffleOptions
     /// Set while the shuffle settings are open. The grid's toolbar and the View
     /// menu open them.
     var shuffleSettingsSheet: ShuffleSettingsSheet?
@@ -758,7 +761,7 @@ public final class AppModel {
         self.shuffleSettingsStore = shuffleSettingsStore
         self.orderProgressDelay = orderProgressDelay
         self.shuffleSettings = shuffleSettingsStore.loadSettings()
-        self.shufflePresets = shuffleSettingsStore.loadPresets()
+        self.shuffleOptions = shuffleSettingsStore.loadOptions()
         self.loupeDefaults = loupeDefaults
         self.problems = ProblemState(defaults: loupeDefaults)
         // Not `bool(forKey:)`, which is false for a setting that was never saved.

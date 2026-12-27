@@ -203,7 +203,7 @@ Feature: Shuffle settings
       And what was saved stays until I apply other settings
 
     @ui
-    Scenario Outline: Settings of versions up to 0.1.26
+    Scenario Outline: Settings of versions up to 0.1.27
       Given shuffle settings that version <version> saved, also some that came from a preset
       When I open this version
       Then photos are shuffled as before
@@ -213,7 +213,7 @@ Feature: Shuffle settings
       Examples:
         | version |
         | 0.1.3   |
-        | 0.1.26  |
+        | 0.1.27  |
 
     @ui
     Scenario: What I chose last can't be read

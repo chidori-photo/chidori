@@ -36,7 +36,8 @@ struct GridToolbar: View {
             FolderSortMenu(model: model, showsWord: room.showsSortWord)
                 .fixedSize()
             if model.folderSortOrder == .random {
-                ShuffleMenu(model: model, nameWidth: room.presetWidth)
+                ShuffleMenu(model: model, showsName: room.showsStrategy)
+                    .fixedSize()
                 ReshuffleButton(model: model)
                     .labelStyle(RoomyIconLabelStyle())
                     // The keyboard focus looks the same as with the borderless style of the
@@ -264,9 +265,8 @@ struct GridToolbarRoom: Equatable {
     /// The slider for the thumbnail size, or what takes its place in Loupe view.
     let sizeWidth: CGFloat
     let showsSortWord: Bool
-    /// The most that the shuffle menu may take, or nil if there is only room for its
-    /// symbol. From the start, it is enough for the longest built-in preset.
-    let presetWidth: CGFloat?
+    /// Whether the shuffle menu has the name of the strategy, or only its symbol.
+    let showsStrategy: Bool
     /// Whether the name of the active photo's subfolder has a symbol. It follows from the room
     /// and not from what else is in the middle, because the name would move when it goes.
     let showsSubfolderSymbol: Bool
@@ -283,8 +283,8 @@ struct GridToolbarRoom: Equatable {
         spacing = showsLabelWord ? 8 : 4
         labelWidth = (showsLabelWord ? 110 : 76) * scale
         sizeWidth = min(max(60 + (width - 420) * 0.3, 60), 160)
-        showsSortWord = width >= (isShuffled ? 800 : 520)
-        presetWidth = width >= 750 ? min(188 + max(width - 800, 0) * 0.5, 300) * scale : nil
+        showsSortWord = width >= (isShuffled ? 730 : 520)
+        showsStrategy = width >= 680
         // With less, the symbol would take the room of the number of selected photos.
         showsSubfolderSymbol = width >= (isShuffled ? 900 : 700)
     }
@@ -324,7 +324,7 @@ struct GridToolbarRoom: Equatable {
         .frame(width: 420)
 }
 
-#Preview("Random order without a preset") {
+#Preview("Random order, a grouping that needs no subfolders") {
     let model = PreviewFixtures.makeShuffledModel()
     model.shuffleSettings = ShuffleSettings(configuration: .distributed(by: .kind))
     return GridToolbar(model: model)

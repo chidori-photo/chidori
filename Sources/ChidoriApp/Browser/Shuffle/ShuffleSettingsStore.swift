@@ -1,16 +1,15 @@
 import Foundation
 import ChidoriDomain
 
-/// Keeps the shuffle settings, the presets and the seed in the app's settings as JSON,
-/// or in memory for previews and tests.
+/// Keeps the shuffle settings, what was chosen last for each option, and the seed in the
+/// app's settings as JSON, or in memory for previews and tests.
 ///
-/// Each has a key of its own, so changing one never writes the others. Every preset
-/// is a JSON text of its own in a list, so one that can't be read leaves the
-/// others alone. Reading settings and presets never writes, so what can't be read stays
-/// until the user changes something.
+/// Each has a key of its own, so one that can't be read leaves the others alone. Reading
+/// settings and options never writes, so what can't be read stays until the user changes
+/// something.
 struct ShuffleSettingsStore: Sendable {
     static let settingsKey = "shuffleSettings"
-    static let presetsKey = "shufflePresets"
+    static let optionsKey = "shuffleOptions"
     static let seedKey = "shuffleSeed"
 
     private let read: @Sendable (_ key: String) -> Any?
@@ -31,8 +30,7 @@ struct ShuffleSettingsStore: Sendable {
 
     /// A store that forgets everything when the app quits.
     static func ephemeral(
-        settings: ShuffleSettings = .uniform, presets: ShufflePresets = ShufflePresets(),
-        seed: ShuffleSeed? = nil
+        settings: ShuffleSettings = .uniform, seed: ShuffleSeed? = nil
     ) -> Self {
         /// `@unchecked` because the compiler can't see that the lock protects `values`.
         final class Memory: @unchecked Sendable {
@@ -51,7 +49,6 @@ struct ShuffleSettingsStore: Sendable {
         let store = ShuffleSettingsStore(
             read: { memory.value($0) }, write: { memory.set($1, for: $0) })
         store.save(settings)
-        store.save(presets)
         if let seed { store.save(seed) }
         return store
     }
@@ -91,17 +88,20 @@ struct ShuffleSettingsStore: Sendable {
         write(Self.settingsKey, data)
     }
 
-    /// The saved presets, without any that can't be read.
-    func loadPresets() -> ShufflePresets {
-        let saved = read(Self.presetsKey) as? [Data] ?? []
-        // `compactMap` leaves out every nil.
-        return ShufflePresets(named: saved.compactMap {
-            try? JSONDecoder().decode(NamedShufflePreset.self, from: $0)
-        })
+    /// What was chosen last for each option. Settings of versions up to 0.1.21 were saved
+    /// without that, and the settings in use always count, so their options replace it.
+    func loadOptions() -> ShuffleOptions {
+        let saved = (read(Self.optionsKey) as? Data).flatMap {
+            try? JSONDecoder().decode(ShuffleOptions.self, from: $0)
+        }
+        var options = saved ?? ShuffleOptions()
+        options.remember(loadSettings())
+        return options
     }
 
-    func save(_ presets: ShufflePresets) {
-        write(Self.presetsKey, presets.named.compactMap(Self.json))
+    func save(_ options: ShuffleOptions) {
+        guard let data = Self.json(options) else { return }
+        write(Self.optionsKey, data)
     }
 
     /// The seed for all folders. If none is saved that can be read, this makes one and

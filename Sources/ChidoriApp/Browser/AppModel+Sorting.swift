@@ -113,11 +113,51 @@ extension AppModel {
         var choice = choiceWithoutPendingShuffle
         choice.sortOrder = .random
         choice.shuffleSettings = change.settings
-        let turnsOnSubfolders = change.settings.needsSubfolders && !choice.showsSubfolders && canShowSubfolders
+        let turnsOnSubfolders = turnsOnSubfolders(change.settings)
         if turnsOnSubfolders {
             choice.showsSubfolders = true
         }
         await self.change(to: choice, seed: seed, turnsOnSubfolders: turnsOnSubfolders)
+    }
+
+    /// The strategy in use, or nil if the photos are sorted.
+    var shuffleStrategyInUse: ShuffleStrategy? {
+        folderSortOrder == .random ? ShuffleStrategy(shuffleSettings.configuration) : nil
+    }
+
+    /// The strategy and the options that the user chose last, even if their order isn't there
+    /// yet. The menu and the shuffle settings both start from them, so that one choice right after
+    /// another keeps the one before.
+    var requestedShuffle: (strategy: ShuffleStrategy, options: ShuffleOptions) {
+        let settings = requestedChoice.shuffleSettings
+        var options = shuffleOptions
+        options.remember(settings)
+        return (ShuffleStrategy(settings.configuration), options)
+    }
+
+    /// Shuffles the open folder with this strategy and the options chosen last.
+    func chooseShuffleStrategy(_ strategy: ShuffleStrategy) async {
+        await applyShuffleSettings(
+            ShuffleSettingsChange(settings: requestedShuffle.options.settings(for: strategy), seed: .kept))
+    }
+
+    /// Shuffles the open folder with the strategy chosen last, balanced by this.
+    func balanceShuffle(by grouping: ShuffleGrouping) async {
+        var (strategy, options) = requestedShuffle
+        options.grouping = grouping
+        await applyShuffleSettings(ShuffleSettingsChange(settings: options.settings(for: strategy), seed: .kept))
+    }
+
+    /// Whether choosing a shuffle that balances folders would turn on Show Photos in
+    /// Subfolders. A shuffle that isn't there yet doesn't count, because another choice
+    /// gives it up.
+    var balancingFoldersTurnsOnSubfolders: Bool {
+        !choiceWithoutPendingShuffle.showsSubfolders && canShowSubfolders
+    }
+
+    /// Whether choosing these settings would do that.
+    func turnsOnSubfolders(_ settings: ShuffleSettings) -> Bool {
+        settings.needsSubfolders && balancingFoldersTurnsOnSubfolders
     }
 
     /// Gives the app a new seed and shows the open folder in random order. The others
@@ -136,11 +176,6 @@ extension AppModel {
         environment?.shuffle.makeSeed() ?? ShuffleSeed(rawValue: .random(in: 0 ... .max))
     }
 
-    func saveShufflePresets(_ presets: ShufflePresets) {
-        shufflePresets = presets
-        shuffleSettingsStore.save(presets)
-    }
-
     /// What the shuffle settings start with: the settings and the seed chosen last, even if
     /// their order isn't there yet. Nil if no folder is open.
     func makeShuffleSettingsDraft() async -> ShuffleSettingsDraft? {
@@ -148,10 +183,11 @@ extension AppModel {
             return nil
         }
         let seed = await environment.shuffle.sessions.requestedSeed
+        let (strategy, options) = requestedShuffle
         return ShuffleSettingsDraft(
-            settings: requestedChoice.shuffleSettings, seed: seed,
+            strategy: strategy, options: options, seed: seed,
             // A smart collection has the photos of all folders anyway.
-            showsSubfolders: requestedChoice.showsSubfolders || !canShowSubfolders)
+            showsSubfolders: !balancingFoldersTurnsOnSubfolders, isForCollection: !canShowSubfolders)
     }
 
     // MARK: - Showing it

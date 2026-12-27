@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Asks for one short text, such as the name of a preset or a seed. A small sheet
+/// Asks for one short text, such as a seed or the name of a collection. A small sheet
 /// of its own, so that Return and Escape belong to the text while it is typed and
 /// not to the settings behind it.
 struct TextEntryView: View {

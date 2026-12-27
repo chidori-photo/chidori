@@ -26,18 +26,24 @@ enum ShuffleText {
         }
     }
 
-    /// The names of saved presets are in the presets themselves.
-    static func name(_ preset: BuiltInShufflePreset) -> String {
-        switch preset {
-        case .uniform: "Uniform"
-        case .balancedFolders: "Balanced Folders"
-        case .balancedCaptureYears: "Balanced Capture Years"
-        case .hierarchicalFolders: "Hierarchical Folders"
+    /// The strategy in use and what it balances, such as "Weighted by folder".
+    static func inUse(_ settings: ShuffleSettings) -> String {
+        let strategy = ShuffleStrategy(settings.configuration)
+        return switch settings.configuration.grouping {
+        case nil: name(strategy)
+        case _ where strategy == .hierarchical: "\(name(strategy)) by folder tree"
+        case let grouping?: "\(name(strategy)) by \(name(grouping).lowercased())"
         }
     }
 
-    /// Stands for settings that no preset has.
-    static let custom = "Custom"
+    /// Why nobody can choose what this strategy balances, or nil if one can.
+    static func whyNothingToBalance(_ strategy: ShuffleStrategy) -> String? {
+        switch strategy {
+        case .uniform: "Uniform treats all photos alike, without groups."
+        case .hierarchical: "Hierarchical always follows the folder tree."
+        case .stratified, .weighted, .distributed: nil
+        }
+    }
 
     /// What a strategy does, in one line that tells it apart from the others.
     static func explanation(_ strategy: ShuffleStrategy) -> String {
@@ -49,19 +55,29 @@ enum ShuffleText {
         case .weighted:
             "Picks a random group each time. You set how much large ones are favored."
         case .distributed:
-            "Spreads each group over the whole order. A small one may first appear late."
+            "Spreads each group evenly over the order. Large ones still fill most of the view."
         case .hierarchical:
-            "Goes in rounds at every level of the folder tree, from the open folder down."
+            "Goes in rounds at every level of the folder tree."
         }
     }
 
+    /// The same for the menu, where choosing is applying.
+    static func explanation(_ strategy: ShuffleStrategy, turnsOnSubfolders: Bool) -> String {
+        explanation(strategy) + (turnsOnSubfolders ? " Turns on Show Photos in Subfolders." : "")
+    }
+
     /// What counts as a group, where the name alone leaves a question open.
-    static func explanation(_ grouping: ShuffleGrouping) -> String? {
+    ///
+    /// - Parameter inCollection: Whether a smart collection is open. It has photos from
+    ///   anywhere, so its folder tree starts at the root folder.
+    static func explanation(_ grouping: ShuffleGrouping, inCollection: Bool) -> String? {
         switch grouping {
         case .folder:
             "Each folder is a group of its own, however deep it is."
         case .topLevelFolder:
-            "Each folder directly in the open one is a group, with everything inside it. The open folder’s own photos are one more."
+            inCollection
+                ? "Each folder directly in the root folder is a group, with everything inside it. The root folder’s own photos are one more."
+                : "Each folder directly in the open one is a group, with everything inside it. The open folder’s own photos are one more."
         case .captureYear, .captureMonth, .captureDay:
             "Photos without a capture date are one more group."
         case .colorLabel:
@@ -96,16 +112,11 @@ enum ShuffleText {
     static let turnsOnSubfolders =
         "Applying this also turns on Show Photos in Subfolders. Without them, there is only one folder and nothing to balance."
 
+    /// The same for the menu, where choosing is applying.
+    static let balancingTurnsOnSubfolders = "Balancing folders turns on Show Photos in Subfolders"
+
     static let seedExplanation =
         "The same seed and settings repeat an order while the photos stay the same. There is one seed for all folders. A new one also changes the others the next time you open them."
-
-    static func problem(_ problem: ShufflePresetNameProblem) -> String {
-        switch problem {
-        case .empty: "Enter a name."
-        case let .taken(name): "There is already a preset named “\(name)”."
-        case .meansNoPreset: "“\(custom)” stands for settings without a preset. Enter another name."
-        }
-    }
 
     /// Without separators in the number, so that it looks like what can be typed.
     static let seedProblem = "Enter a whole number from \(UInt64.min) to \(UInt64.max)."
