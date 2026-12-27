@@ -47,6 +47,25 @@ final class FilterState {
     @ObservationIgnored var highestID: Int64 = 0
     /// For tests: what the user does while the photos found are being placed.
     @ObservationIgnored var whilePlacing: (() -> Void)?
+
+    // MARK: - What the row above the photos says
+
+    /// The filter to name while the bar is hidden. After Clear Filter, that is still the
+    /// one in view until all photos are there.
+    ///
+    /// - Parameter shown: The filter that the photos in view are the answer to.
+    func named(over shown: MediaFilter) -> MediaFilter {
+        chosen.isEmpty ? shown : chosen
+    }
+
+    /// Whether the row with the filter is there: the whole bar, or without it a line that says what
+    /// is filtered. So nobody misses that a filter hides photos. Not in a smart collection, but the
+    /// bar comes back in the next folder.
+    ///
+    /// - Parameter shown: As above, or nil if no photos are in view.
+    func showsRow(over shown: MediaFilter?, inCollection: Bool) -> Bool {
+        !inCollection && (showsBar || shown.map { !named(over: $0).isEmpty } == true)
+    }
 }
 
 /// What a change to photos was about, for `AppModel.filterAfterChange`.
