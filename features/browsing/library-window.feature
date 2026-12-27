@@ -116,6 +116,36 @@ Feature: The library window
       When I ask for them again with the toolbar in view
       Then they open
 
+  Rule: The right panel has a button in the toolbar
+
+    @ui
+    Scenario: Showing and hiding the right panel with its button
+      Given the photos or the folders have the keyboard
+      When I click the button at the right end of the toolbar
+      Then the right panel is there or gone at once
+      And the photos are where F8 would have put them
+      And the keyboard is where it was, or with the photos if the panel had it
+
+    @ui
+    Scenario: The button says what it does
+      When I rest the pointer on the button or VoiceOver reads it
+      Then I learn that it shows the right panel, or hides it while it is there
+      And the tooltip names F8, and VoiceOver says whether the panel is shown
+
+    @ui
+    Scenario Outline: The button has one place
+      Given the window is as small as it gets, with the widest sidebar
+      And <something is so>
+      When I show or hide the right panel
+      Then neither this button nor any other in the toolbar moves or goes away
+
+      Examples:
+        | something is so                              |
+        | nothing is going on                          |
+        | indexing runs, or is paused                  |
+        | the volume isn't mounted                     |
+        | the details have a badge with many problems  |
+
   Rule: No toolbar hides a photo that I'm looking for
 
     @ui
@@ -404,7 +434,7 @@ Feature: The library window
       Given a folder without problems is open
       When <problem>
       Then no message is above the photos
-      And the details button at the end of the toolbar has a badge with the number of problems
+      And the details button in the toolbar has a badge with the number of problems
       And its tooltip and VoiceOver say the problems in words, and VoiceOver says a new one once
 
       Examples:
