@@ -29,7 +29,7 @@ This never relaxes the invariants, the protection of originals or the accessibil
 | [docs/ROADMAP.md](docs/ROADMAP.md) | For milestones, their status and the decision log. New ideas go to "Later" |
 | [PRODUCT.md](PRODUCT.md) | Before changing what chidori does: purpose, boundaries, accessibility floor, tone |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before changing code: module map, source layout, dependency rules, glossary, invariants S1–S8 and D1–D20 |
-| [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Before writing Swift |
+| [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Before writing Swift: the table of contents, then the topics that your task touches |
 | [DESIGN.md](DESIGN.md) | Before UI work. If a rule stands against something that other photo apps do well, propose the feature and the change of the rule together, and say which rule changes |
 | [features/README.md](features/README.md) | Before writing scenarios: tags and which tests cover them |
 | [docs/CI.md](docs/CI.md), [docs/RELEASING.md](docs/RELEASING.md) | Before changing checks, scripts or releases |
@@ -99,7 +99,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 - **The core returns typed errors;** the app turns them into plain, short text.
 - **Time and randomness** come in through ports or parameters. Shared mutable services are actors.
 - **Every UI change meets the [accessibility floor](PRODUCT.md#accessibility--inclusion).** View files have `#Preview` blocks in `#if DEBUG` with synthetic data.
-- **Explain Swift to a newcomer:** the maintainer is new to Swift, AppKit and SwiftUI. Comment on types and wherever an idiom would surprise someone from another language: why, not what. Extend the Swift guide for a new framework or pattern.
+- **Explain Swift to a newcomer:** the maintainer is new to Swift, AppKit and SwiftUI. Comment on types and wherever an idiom would surprise someone from another language: why, not what. For a new framework or pattern, extend its topic in the Swift guide.
 - **Ask before adding a package or tool,** and record why.
 - American English in docs, code and UI text.
 
