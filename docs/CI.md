@@ -96,7 +96,7 @@ That Mac differs from the maintainer's: it has three cores, macOS 27.0.1, one pi
 
 ## Few tests at once
 
-`just test` and `just red-first` run at most four tests at once in each process. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core in each process: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the run with a message before the last one is taken. Hosted CI runs one test at a time (`--no-parallel`).
+`just test` and `just red-first` run at most four tests at once in each process. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core in each process: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the test with a message before it takes a third one, on every Mac, or the last free one. A test lets its threads go also when it fails (`defer`), or the tests after it have fewer. Hosted CI runs one test at a time (`--no-parallel`).
 
 ## Several processes
 
@@ -138,7 +138,7 @@ A passing `CI` run saves `.build` and the SwiftPM cache under a key made of the 
 
 ## Test reports
 
-Every `CI` run writes a job summary: the toolchain, test counts, failed tests, skipped tests with their reasons, crashed test processes, the tests that were running when a run was stopped, and build and test times. `scripts/test-summary.sh` makes it from the test log. The Test step has its own 25-minute limit, so a hung test still gets a summary and an artifact. When the job fails, the `test-report-<attempt>` artifact holds the log, the xunit results and any crash reports for 14 days. SwiftPM writes no xunit file when a test process crashes; use the log and the crash report then.
+Every `CI` run writes a job summary: the toolchain, test counts, failed tests, skipped tests with their reasons, crashed test processes, the tests that were running when a run was stopped, and build and test times. `scripts/test-summary.sh` makes it from the test log. The Build step compiles the tests too (`just build-tests`), so the build time in the summary includes that and the cache holds them. The Test step has its own 25-minute limit, so a hung test still gets a summary and an artifact. When the job fails, the `test-report-<attempt>` artifact holds the log, the xunit results and any crash reports for 14 days. SwiftPM writes no xunit file when a test process crashes; use the log and the crash report then.
 
 ## Docs-only paths
 

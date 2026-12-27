@@ -22,38 +22,56 @@ func manyTestsCanHoldUpAThreadEach(number: Int) async {
 @Test func theLastFreeThreadIsNotHeldUp() async {
     let threads = BlockedPoolThreads(limit: 1)
     var waits: [String] = []
-    threads.hold(for: "one") {
+    threads.hold(for: TestInCharge()) {
         waits.append("one")
         withKnownIssue {
-            threads.hold(for: "two") { waits.append("two") }
+            threads.hold(for: TestInCharge()) { waits.append("two") }
         } matching: { issue in
-            issue.comments.contains { $0.rawValue.contains("two") }
+            // Also the one that holds up the others.
+            issue.comments.contains { $0.rawValue.contains("held up by theLastFreeThreadIsNotHeldUp()") }
         }
     }
     #expect(waits == ["one"])
-    threads.hold(for: "three") { waits.append("three") }
+    threads.hold(for: TestInCharge()) { waits.append("three") }
     #expect(waits == ["one", "three"], "a thread that went on counts no more")
 }
 
-/// Otherwise this would wait until the gate gives up, because nothing opens it.
+/// On a Mac with many cores, only this tells that a test would fail on GitHub's.
 @concurrent
+@Test func aTestHoldsUpNoMoreThreadsThanGitHubsMacCanSpare() async {
+    let threads = BlockedPoolThreads(limit: 100)
+    var waits: [String] = []
+    threads.hold(for: TestInCharge()) {
+        threads.hold(for: TestInCharge()) {
+            waits.append("two")
+            withKnownIssue {
+                threads.hold(for: TestInCharge()) { waits.append("three") }
+            } matching: { issue in
+                issue.comments.contains { $0.rawValue.contains("more than 2 threads") }
+            }
+        }
+    }
+    #expect(waits == ["two"])
+}
+
+/// Otherwise this would wait until the gate gives up, because nothing opens it. The issue
+/// belongs to this test although the thread doesn't, or it wouldn't be a known one.
 @Test func aGateDoesNotHoldUpTheLastFreeThread() async {
-    let gate = AppTestGate(threads: BlockedPoolThreads(limit: 0))
-    withKnownIssue {
-        gate.blockUntilOpen()
+    await withKnownIssue {
+        let gate = AppTestGate(threads: BlockedPoolThreads(limit: 0))
+        await Task.detached { gate.blockUntilOpen() }.value
+        // Nothing waits at an open one, so it is no reason for a report.
+        gate.open()
+        await Task.detached { gate.blockUntilOpen() }.value
     } matching: { issue in
         issue.comments.contains { $0.rawValue.contains("last free thread") }
     }
-
-    // Nothing waits at an open one, so it is no reason for a report.
-    gate.open()
-    gate.blockUntilOpen()
 }
 
 /// The reads of `NASReader`, for example, have threads of their own.
 @MainActor
 @Test func threadsOutsideThePoolMayAlwaysBeHeldUp() {
     var hasWaited = false
-    BlockedPoolThreads(limit: 0).hold(for: "one") { hasWaited = true }
+    BlockedPoolThreads(limit: 0).hold(for: TestInCharge()) { hasWaited = true }
     #expect(hasWaited)
 }

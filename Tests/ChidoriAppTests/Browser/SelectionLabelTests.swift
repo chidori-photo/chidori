@@ -186,6 +186,7 @@ private func hold(_ gate: ReadGate, afterReading ids: [Int64], in store: Browser
     // It is only moved, so the label is refused, but both stay selected.
     try browser.prepareMatch(of: unseen, showing: 1).match()
     let gate = ReadGate()
+    defer { gate.release() }
     // The refresh before the comparison can read photos too.
     hold(gate, afterReading: [unseen], in: browser.store)
     let labeling = Task { await model.setSelectedItemLabel(.blue) }
@@ -243,6 +244,7 @@ private func hold(_ gate: ReadGate, afterReading ids: [Int64], in store: Browser
     // Saving the selection reads the paths of its photos with the same probe.
     await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
     let gate = ReadGate()
+    defer { gate.release() }
     folder.probe.afterNextItemsRead { gate.pass() }
     model.loadItemsIfNeeded(ids: [ids[6]])
     await waitUntil { gate.didEnter }

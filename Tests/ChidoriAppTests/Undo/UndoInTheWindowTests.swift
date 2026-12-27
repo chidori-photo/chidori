@@ -402,6 +402,7 @@ func theNextChangeEndsTheMessageAboutAnUndo(fails: Bool) async throws {
     await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
     try #require(model.folderContents?.loadedItems[id] == nil)
     let gate = ReadGate()
+    defer { gate.release() }
     browser.items.afterNextItemsRead { gate.pass() }
     model.loadItemsIfNeeded(ids: [id])
     await waitUntil { gate.didEnter }
@@ -518,6 +519,7 @@ func theNextChangeEndsTheMessageAboutAnUndo(fails: Bool) async throws {
     await model.setSelectedItemLabel(.red)
     // Undo reads the photo again to show it, away from the main thread.
     let gate = ReadGate()
+    defer { gate.release() }
     browser.items.afterNextItemsRead {
         if Thread.isMainThread {
             Issue.record("the window waits for the catalog")

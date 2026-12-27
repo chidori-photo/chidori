@@ -274,6 +274,7 @@ func sortedPhotosOfSubfoldersAppearWhileTheyAreIndexed(isPaused: Bool) async thr
         model.loadItemsIfNeeded(ids: browser.shown)
         await waitUntil { model.folderContents?.items.count == browser.shown.count }
         let gate = ReadGate()
+        defer { gate.release() }
         browser.pages.afterNextItemsRead { gate.pass() }
         var hasEnded = false
         let running = Task {
@@ -433,6 +434,7 @@ func sortedPhotosOfSubfoldersAppearWhileTheyAreIndexed(isPaused: Bool) async thr
     await model.refreshLibrary()
     try #require(browser.shown.count == 19)
     let gate = ReadGate()
+    defer { gate.release() }
     browser.pages.afterNextItemsRead { gate.pass() }
     let complete = Task { await model.setFolderSortOrder(.captureDate) }
     await waitUntil { gate.didEnter }

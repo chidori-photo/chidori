@@ -14,38 +14,56 @@ import Testing
 ///
 /// `@unchecked Sendable` tells the compiler that `lock` protects `blocked`.
 final class BlockedPoolThreads: @unchecked Sendable {
-    /// Two on GitHub's Mac, which has three cores and runs one test at a time. So no test may
-    /// hold up more by itself (`ReadGate.pass(insteadOf:)`).
     static let shared = BlockedPoolThreads(limit: ProcessInfo.processInfo.activeProcessorCount - 1)
+
+    /// How many a single test may hold up: all that GitHub's Mac can spare. It has three cores and
+    /// runs one test at a time. The limit is the same on every Mac, so that a test which needs
+    /// more doesn't fail only there (`ReadGate.pass(insteadOf:)`).
+    static let limitPerTest = 2
 
     private let limit: Int
     private let lock = NSLock()
-    private var blocked = 0
+    /// The test of each blocked thread.
+    private var holders: [TestInCharge] = []
 
     init(limit: Int) {
         self.limit = limit
     }
 
     /// Runs `wait`, which blocks the current thread, unless that is the pool's last free
-    /// one. Other threads don't count, such as those of `NASReader`.
-    func hold(for testName: String, _ wait: () throws -> Void) rethrows {
+    /// one or the test holds up too many. Other threads don't count, such as those of
+    /// `NASReader`.
+    func hold(for test: TestInCharge, _ wait: () throws -> Void) rethrows {
         guard Self.isOnPoolThread else {
             return try wait()
         }
-        let mayWait = lock.withLock {
-            guard blocked < limit else { return false }
-            blocked += 1
-            return true
+        let problem: Comment? = lock.withLock {
+            if holders.count(where: { $0.id == test.id }) >= Self.limitPerTest {
+                return """
+                    \(test.name) would hold up more than \(Self.limitPerTest) threads of Swift's shared \
+                    pool. GitHub's Mac has no more to spare. Let one go on first, as \
+                    `ReadGate.pass(insteadOf:)` does.
+                    """
+            }
+            if holders.count >= limit {
+                return """
+                    \(test.name) would hold up the last free thread of Swift's shared pool. Others are \
+                    held up by \(holders.map(\.name).joined(separator: ", ")). Run the tests with \
+                    `just test`, which runs only a few at once. A test that has ended must let its \
+                    threads go, also when it fails.
+                    """
+            }
+            holders.append(test)
+            return nil
         }
-        guard mayWait else {
-            Issue.record("""
-                \(testName) would hold up the last free thread of Swift's shared pool, where tests \
-                already hold up \(limit). Run the tests with `just test`, which runs only a few at \
-                once, or let this test hold up fewer threads.
-                """)
-            return
+        if let problem {
+            return test.record(problem)
         }
-        defer { lock.withLock { blocked -= 1 } }
+        defer {
+            lock.withLock {
+                if let index = holders.firstIndex(where: { $0 === test }) { holders.remove(at: index) }
+            }
+        }
         try wait()
     }
 

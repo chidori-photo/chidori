@@ -12,6 +12,7 @@ private let allNumbers = ["Library": 4, "Photos": 3, "Other": 1, "Empty": 0]
     let library = try await CountedLibrary()
     defer { library.remove() }
     let gate = AppTestGate()
+    defer { gate.open() }
     library.probe.holdNextCount(with: gate)
 
     try await library.start()

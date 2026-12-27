@@ -126,6 +126,7 @@ private struct TreeLibrary {
     try await library.select("Library/A", "Library/B", "Library/C")
     let item = try #require(library.item("Index 3 Folders"))
     let gate = AppTestGate()
+    defer { gate.open() }
     library.fileSystem.setBeforeListing { _ in gate.blockUntilOpen() }
     library.model.perform(try #require(item.control))
     await waitUntil { library.model.currentSnapshot?.coverage?.activeJob?.status == .running }
@@ -393,6 +394,7 @@ private struct TreeLibrary {
     ])
 
     let gate = AppTestGate()
+    defer { gate.open() }
     library.fileSystem.setBeforeListing { _ in gate.blockUntilOpen() }
     model.perform(try #require(library.item("Index Folder")?.control))
     await waitUntil { model.currentSnapshot?.coverage?.activeJob?.status == .running }

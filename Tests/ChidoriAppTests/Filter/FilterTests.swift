@@ -736,6 +736,7 @@ func aLabelCountsWhileAnotherFilterIsOnItsWay(fails: Bool) async throws {
     let all = browser.shown
     let probe = try #require(model.probeFilter())
     let gate = AppTestGate()
+    defer { gate.open() }
     probe.holdNextSearch(with: gate)
     model.setFilter(MediaFilter(labels: [nil]))
     await waitUntil { probe.searches.count == 1 }

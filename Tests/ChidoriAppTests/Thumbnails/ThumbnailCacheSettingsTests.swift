@@ -162,7 +162,9 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
     let store = ThumbnailCacheSettingsStore.ephemeral()
     let databaseURL = directory.appendingPathComponent("Chidori/catalog.sqlite")
     let mayReadLimit = AppTestGate()
+    defer { mayReadLimit.open() }
     let mayFinish = AppTestGate()
+    defer { mayFinish.open() }
     let (limitWasRead, limitRead) = AsyncStream<Void>.makeStream()
     let model = AppModel(
         openEnvironment: {

@@ -34,7 +34,10 @@ private extension LargeFolder {
         } else {
             model.selectItem(itemID)
         }
-        try #require(model.selectedItem == nil && model.pendingItemLoads == [itemID])
+        let isLoading = model.selectedItem == nil && model.pendingItemLoads == [itemID]
+        // Otherwise the read would hold up its thread after the test has failed.
+        if !isLoading { gate.release() }
+        try #require(isLoading)
         return gate
     }
 }
@@ -60,6 +63,7 @@ func aLabelReachesThePhotoWhoseDetailsAreStillLoading(isLoupe: Bool) async throw
         try #require(model.loupe != nil)
     }
     let gate = try await folder.selectWhileLoading(ids[6])
+    defer { gate.release() }
     #expect(model.canLabelSelectedItem, "the menus are enabled")
     await model.chooseSelectedItemLabel(.red)
     #expect(model.labelError == nil)
@@ -84,6 +88,7 @@ func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: S
     model.openLoupe()
     try #require(model.loupe != nil)
     let gate = try await folder.selectWhileLoading(ids[6], keepsSelection: true)
+    defer { gate.release() }
     let count = model.selection.count
     if change == "a label" {
         await model.chooseSelectedItemLabel(.red)
@@ -134,6 +139,7 @@ func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: S
     model.selectItem(ids[0])
     model.openLoupe()
     let gate = try await folder.selectWhileLoading(ids[6])
+    defer { gate.release() }
     // As the menus do it.
     let labeling = Task.immediate { await model.chooseSelectedItemLabel(.red) }
     model.stepToPhoto(forward: true)

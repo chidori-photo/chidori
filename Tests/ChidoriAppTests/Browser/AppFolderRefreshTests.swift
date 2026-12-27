@@ -42,6 +42,7 @@ private func refreshKeepsSelectionLoadedItemsAndThumbnails(_ refresh: Refresh) a
 @MainActor
 @Test func scrollingDuringTheFolderOpenRescanIsKept() async throws {
     let gate = AppTestGate()
+    defer { gate.open() }
     let folder = try await LargeFolder(names: names, decoderGate: gate)
     defer { folder.remove() }
     await folder.model.selectFolder(folder.travel.id)
@@ -404,6 +405,7 @@ extension WindowTests {
     let thumbnails = folder.model.thumbnailStates
     folder.fileSystem.setListing((names + ["g.jpg"]).map { file($0) }, at: photosPath)
     let gate = ReadGate()
+    defer { gate.release() }
     folder.probe.afterNextItemsRead { gate.pass() }
     try await folder.refresh(.scheduled)
     await waitUntil { gate.didEnter }

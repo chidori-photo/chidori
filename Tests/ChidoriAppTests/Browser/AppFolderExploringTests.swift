@@ -116,6 +116,7 @@ private struct NewLibrary {
     let model = library.model
     #expect(await model.listSubfolders(of: try library.id("Library")))
     let gate = AppTestGate()
+    defer { gate.open() }
     let blocked = OpenCounter()
     library.fileSystem.setBeforeListing { path in
         if path.hasSuffix("/Trip") {
@@ -203,6 +204,7 @@ private struct NewLibrary {
     let model = library.model
     #expect(await model.listSubfolders(of: try library.id("Library")))
     let gate = AppTestGate()
+    defer { gate.open() }
     let blocked = OpenCounter()
     library.fileSystem.setBeforeListing { path in
         if path.hasSuffix("/Work") {

@@ -215,6 +215,7 @@ extension WindowTests {
         _ = await volume.said()
 
         let gate = ReadGate()
+        defer { gate.release() }
         volume.folders.afterNextFolderListRead { gate.pass() }
         let check = Task { await model.checkVolume() }
         await waitUntil { gate.didEnter }
