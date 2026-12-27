@@ -200,6 +200,28 @@ final class FakeVolumeMonitor: VolumeMonitor, @unchecked Sendable {
     }
 }
 
+/// Stands for macOS, and counts what it is told.
+final class FakeWorkActivity: WorkActivity, @unchecked Sendable {
+    private final class Activity: Sendable {
+        private let onEnd: @Sendable () -> Void
+
+        init(onEnd: @escaping @Sendable () -> Void) { self.onEnd = onEnd }
+        deinit { onEnd() }
+    }
+
+    private let lock = NSLock()
+    private var begun = 0
+    private var ended = 0
+
+    func begin() -> any Sendable {
+        lock.withLock { begun += 1 }
+        return Activity { [self] in lock.withLock { ended += 1 } }
+    }
+
+    /// How many activities began, and how many of them have ended.
+    var counts: [Int] { lock.withLock { [begun, ended] } }
+}
+
 extension ContentFingerprint {
     /// This fingerprint for a file of its size. For any other, it fails as
     /// `ContentHasher` requires.
@@ -353,6 +375,7 @@ func makeTestEnvironment(
     // Nil for one that is connected while `mountResolver` finds the volume.
     connection: (any VolumeConnection)? = nil,
     volumeMonitor: any VolumeMonitor = FakeVolumeMonitor(),
+    workActivity: any WorkActivity = FakeWorkActivity(),
     hasher: (any ContentHasher)? = nil,
     clock: any CatalogClock = FakeClock(value: 1_234),
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:]),
@@ -385,6 +408,7 @@ func makeTestEnvironment(
         mountResolver: mountResolver,
         connection: connection ?? FakeVolumeConnection(mountResolver: mountResolver),
         volumeMonitor: volumeMonitor,
+        workActivity: workActivity,
         contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint),
         // A read that a test holds must not fail after a minute.
         indexingReader: NASReader(timeLimit: .never),
