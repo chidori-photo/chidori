@@ -199,8 +199,9 @@ extension CatalogIndexer {
     /// Like `fingerprintAnnotatedItems`, it looks for no changes and lists nothing.
     ///
     /// First come those that hold up a label, then those with the size of a missing photo that
-    /// one of them may be, or of a new one that waits to be compared with them. The others
-    /// follow in the order of the folders.
+    /// one of them may be, or of a new one that waits to be compared with them. No label waits
+    /// for the others. Those that can be copies are read before the rest, which follows in the
+    /// order of the folders.
     ///
     /// - Parameter all: All folders, because a missing photo can be in any.
     func fingerprintWhatIsLeft(
@@ -224,6 +225,9 @@ extension CatalogIndexer {
             ofSizes: sizes, in: folders, connection: connection, run: run, rescan: &rescan
         ) else { return }
         let folderIDs = Set(folders.map(\.id))
+        guard try await fingerprintPossibleCopies(
+            in: folderIDs, connection: connection, run: run, rescan: &rescan
+        ) else { return }
         for batch in batches(of: folders.map(\.id), size: Self.folderSearchSize) {
             try await giveWay(run)
             guard try await fingerprint(

@@ -83,6 +83,12 @@ public protocol CatalogStore: Sendable {
     func fileSizes(
         among sizes: [Int64], ofAtMost limit: Int, withoutFingerprintInFolders folderIDs: [Int64]
     ) throws -> Set<Int64>
+    /// Looks through the items of the whole library in the order of their size, and then of their ID,
+    /// starting after `last`, or with the first one if it is nil. Returns those that share their size
+    /// with another item and aren't missing. Empty files are left out.
+    ///
+    /// `limit` is how many items it looks at, not how many it returns, so that no step takes long.
+    func itemsOfSharedSizes(after last: SizePosition?, limit: Int) throws -> SharedSizesStep
     /// Returns the file sizes of the missing items directly in these folders that a new item can
     /// be matched with. They have a fingerprint, and were compared before or are annotated.
     func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64>
@@ -187,7 +193,7 @@ public extension CatalogStore {
         nil
     }
 
-    /// Default for lightweight fakes and test stores, like the next three. The real
+    /// Default for lightweight fakes and test stores, like the next four. The real
     /// catalog has indexes for them.
     func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
         try folderIDs
@@ -208,6 +214,21 @@ public extension CatalogStore {
     ) throws -> Set<Int64> {
         let items = try mediaItems(ids: itemIDsWithoutFingerprint(inFolders: folderIDs))
         return Set(sizes.filter { size in items.count { $0.fileSize == size } <= limit })
+    }
+
+    func itemsOfSharedSizes(after last: SizePosition?, limit: Int) throws -> SharedSizesStep {
+        let start = last ?? .beforeAll
+        let items = try folders()
+            .flatMap { try mediaItems(inFolder: $0.id) }
+            .sorted { ($0.fileSize, $0.id) < ($1.fileSize, $1.id) }
+        let found = items.filter { ($0.fileSize, $0.id) > (start.fileSize, start.itemID) }.prefix(limit)
+        return SharedSizesStep(
+            items: found
+                .filter { item in !item.isMissing && items.count { $0.fileSize == item.fileSize } > 1 }
+                .map { ItemOfSharedSize(id: $0.id, shape: FileShape($0), hasFingerprint: $0.contentFingerprint != nil) },
+            last: found.count == limit
+                ? found.last.map { SizePosition(fileSize: $0.fileSize, itemID: $0.id) } : nil
+        )
     }
 
     func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {

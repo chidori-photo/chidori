@@ -32,6 +32,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     private var isMounted = true
     private var mountPath = testMountPath
     private var captureDates: [String: Int64?] = [:]
+    private var widths: [String: Int] = [:]
     private var lookedUp: [String] = []
     private var listed: [String] = []
     private var afterListing: (@Sendable (String) -> Void)?
@@ -84,6 +85,11 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     func setCaptureDate(_ date: Int64?, of path: String) {
         // Assigning nil would remove the entry, but here nil is a value.
         lock.withLock { _ = captureDates.updateValue(date, forKey: path) }
+    }
+
+    /// Sets the width that metadata reads return for one photo. All others have the same.
+    func setWidth(_ width: Int, of path: String) {
+        lock.withLock { widths[path] = width }
     }
 
     /// Makes a file impossible to decode, such as one that is still being copied.
@@ -317,7 +323,8 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
             throw ImageDecodingError.unreadable
         }
         let captureDate = lock.withLock { captureDates[relativePath] ?? 100 }
-        return try PhotoMetadata(captureDate: captureDate, width: 100, height: 50, orientation: .up)
+        let width = lock.withLock { widths[relativePath] ?? 100 }
+        return try PhotoMetadata(captureDate: captureDate, width: width, height: 50, orientation: .up)
     }
 
     func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {

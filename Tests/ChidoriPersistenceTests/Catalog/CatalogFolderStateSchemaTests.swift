@@ -354,6 +354,21 @@ func photosWithoutFingerprintAreFoundThroughAnIndex(sql: String, index: String) 
     #expect(!plan.contains { $0.hasPrefix("CORRELATED LIST") }, "\(plan)")
 }
 
+/// Half a million photos can have one size. So each step has to find where the last one ended with
+/// `rowid`, too, and not only the size. Only the photos that share theirs are read from the table.
+@Test func photosOfSharedSizesAreFoundThroughAnIndexStepByStep() throws {
+    let database = try makeLibrary()
+    let plan = try database.read { db in
+        try queryPlan(db, CatalogDatabase.itemsOfSharedSizesSQL, arguments: [1, 1, 100])
+    }
+    let index = "USING COVERING INDEX idx_media_items_file_size"
+    #expect(plan.contains("SEARCH media_items \(index) (file_size=? AND rowid>?)"), "\(plan)")
+    #expect(plan.contains("SEARCH media_items \(index) (file_size>?)"), "\(plan)")
+    #expect(plan.contains("SEARCH item USING INTEGER PRIMARY KEY (rowid=?)"), "\(plan)")
+    #expect(plan.contains { $0.hasPrefix("SEARCH other") && $0.hasSuffix("\(index) (file_size=?)") }, "\(plan)")
+    #expect(!plan.contains { $0.contains("SCAN") && $0 != "SCAN step" || $0.contains("TEMP B-TREE") }, "\(plan)")
+}
+
 /// Each scheduled rescan looks for them before anything else.
 @Test func annotatedPhotosWithoutFingerprintAreFoundThroughAnIndex() throws {
     let database = try makeLibrary()
