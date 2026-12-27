@@ -69,6 +69,7 @@ public actor ThumbnailService {
 
     public init(
         generator: any ThumbnailGenerator,
+        fileSystem: (any FileSystem)? = nil,
         fileStore: any ThumbnailFileStore,
         cacheIndex: any ThumbnailCacheIndex,
         clock: any CatalogClock,

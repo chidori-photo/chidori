@@ -75,6 +75,8 @@ import ChidoriServices
         isMissing: true
     )
     model.requestThumbnail(for: missing, priority: .visible)
+    // It isn't in the cache either.
+    await waitUntil { model.thumbnailStates[missing.id] != .loading }
     #expect(model.thumbnailStates[missing.id] == .unavailable)
     #expect(generator.callCount == 1)
 }

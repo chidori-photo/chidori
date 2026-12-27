@@ -1,4 +1,4 @@
-// Scenarios: features/thumbnails/badges.feature
+// Scenarios: features/thumbnails/badges.feature, features/thumbnails/missing-photos.feature
 #if DEBUG
 import AppKit
 import Testing
@@ -309,6 +309,28 @@ extension WindowTests {
         #expect(app.window.firstResponder === photos)
         await app.settle()
         #expect(app.window.firstResponder === photos)
+    }
+
+    /// Only the badge for keywords leads somewhere else.
+    @Test(arguments: places, [1, 2])
+    func aClickOnTheTriangleIsAClickOnThePhoto(place: PhotoPlace, clicks: Int) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let model = app.model
+        let missing = try model.itemID("missing.jpg")
+        model.thumbnailStates[missing] = PreviewFixtures.loadedThumbnail(seed: missing)
+        try await app.select("harbor.jpg")
+        await app.settle()
+        let photos = try app.photos(in: place)
+        let badge = try #require(try app.cells(in: place).first { $0.representedItemID == missing }?.missingBadge)
+        let point = badge.convert(NSPoint(x: badge.bounds.midX, y: badge.bounds.midY), to: nil)
+        for count in 1...clicks {
+            try app.click(at: point, count: count)
+        }
+        #expect(model.selectedItem?.id == missing && model.selection.count == 1)
+        #expect(photos.badgeClick.waiting == nil, "it isn't about to show the keywords")
+        #expect((model.loupe != nil) == (clicks == 2))
+        #expect(!model.showsRightPanel)
     }
 
     @Test func aClickOnTheBadgeOfASelectedPhotoKeepsTheOthers() async throws {

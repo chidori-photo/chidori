@@ -25,6 +25,10 @@ private final class CacheApp {
             initial: try ThumbnailCacheSettings(capBytes: limit))
         let environment = try makeTestEnvironment(
             databaseURL: folder.appendingPathComponent("Chidori/catalog.sqlite"),
+            // The files of `addThumbnail`. A thumbnail is kept only if its file is still the same.
+            fileSystem: FakeFileSystem(["/Volumes/Test": (1...50).map {
+                FileEntry(name: "\($0).jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000)
+            }]),
             thumbnailCacheDirectoryURL: folder.appendingPathComponent("Cache", isDirectory: true),
             thumbnailCacheSettingsStore: settings)
         model = AppModel(openEnvironment: { environment }, thumbnailCacheSettingsStore: settings)
@@ -38,7 +42,9 @@ private final class CacheApp {
     func addEntries(_ count: Int, bytes: Int64) throws {
         try execute("""
             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < \(count))
-            INSERT INTO thumbnail_cache
+            INSERT INTO thumbnail_cache (
+                key, item_id, spec_version, spec_format, spec_max_pixel_size, spec_jpeg_quality_bits,
+                renderer_version, edit_version, file_size, last_access)
             SELECT printf('%064x', i), i, 1, 'jpeg-baseline', 512, 4605380978949069210, 1, 0, \(bytes), i FROM n
             """)
     }

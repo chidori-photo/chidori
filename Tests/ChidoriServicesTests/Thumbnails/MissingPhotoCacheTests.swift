@@ -1,0 +1,196 @@
+// Scenarios: features/thumbnails/missing-photos.feature (@services, @persistence)
+import Foundation
+import GRDB
+import OSLog
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriPersistence
+
+/// A photo that is gone, whose file had the name and details of `wanted`.
+private func missingItem(of wanted: ThumbnailRequest) throws -> MediaItem {
+    try MediaItem(
+        id: wanted.itemID, volumeID: wanted.volumeID, folderID: 1, kind: .photo, path: wanted.relativePath,
+        metadata: .photo(PhotoMetadata()), fileSize: wanted.fileSize, modifiedAt: wanted.modifiedAt,
+        dateAdded: 1, contentFingerprint: nil, isMissing: true)
+}
+
+/// A cache, and the files on the NAS that its thumbnails are made of. Each thumbnail made has
+/// the next number.
+private struct Cache {
+    let generator: TestGenerator
+    let store: TestFileStore
+    let index: any ThumbnailCacheIndex
+    let files = TestFileSystem()
+    let service: ThumbnailService
+
+    init(
+        index: any ThumbnailCacheIndex = TestCacheIndex(), store: TestFileStore = TestFileStore(),
+        checksFiles: Bool = true
+    ) throws {
+        (self.index, self.store) = (index, store)
+        let count = TestCounter()
+        generator = TestGenerator { _, _ in jpeg(tag: UInt8(count.increment())) }
+        service = ThumbnailService(
+            generator: generator, fileSystem: checksFiles ? files : nil, fileStore: store, cacheIndex: index, clock: TestClock(),
+            budget: try budget(high: 1_000_000, low: 500_000))
+    }
+
+    /// Puts a file with the name that `request` gives all photos of these tests on the NAS.
+    func put(fileSize: Int64 = 100, modifiedAt: Int64? = 1_000) {
+        files.set("/Volumes/library", [
+            FileEntry(name: "a.jpg", kind: .regularFile, fileSize: fileSize, modifiedAt: modifiedAt),
+        ])
+    }
+}
+
+@Test func aMissingPhotoHasTheThumbnailThatWasMadeOfIt() async throws {
+    let cache = try Cache()
+    cache.put()
+    let photo = try request(itemID: 1, path: "a.jpg")
+    let made = try await cache.service.requestThumbnail(for: photo)
+    cache.files.set("/Volumes/library", [])
+
+    for _ in 1...2 {
+        #expect(try await cache.service.cachedThumbnail(for: missingItem(of: photo))?.data == made.data)
+    }
+    #expect(try index(cache, photo) == 1)
+    #expect(cache.generator.calls().count == 1)
+}
+
+/// The item that the entry in the cache belongs to.
+private func index(_ cache: Cache, _ photo: ThumbnailRequest) throws -> Int64? {
+    try cache.index.entry(for: key(for: photo))?.itemID
+}
+
+/// Both have the same place, size and time, and so the same key (decision 0012).
+@Test func aMissingPhotoNeitherGetsNorRemovesTheThumbnailOfItsTwin() async throws {
+    let cache = try Cache()
+    cache.put()
+    let old = try request(itemID: 1, path: "a.jpg")
+    let new = try request(itemID: 2, path: "a.jpg")
+    _ = try await cache.service.requestThumbnail(for: old)
+    let made = try await cache.service.requestThumbnail(for: new)
+
+    #expect(try await cache.service.cachedThumbnail(for: missingItem(of: old)) == nil)
+    let again = try await cache.service.requestThumbnail(for: new)
+    #expect(again.data == made.data && again.cacheHit)
+    #expect(try index(cache, new) == 2)
+    #expect(cache.generator.calls().count == 2)
+}
+
+/// The cache lost its index, so nobody knows whose thumbnail the file is.
+@Test func aMissingPhotoDoesNotTakeAThumbnailOfUnknownOrigin() async throws {
+    let cache = try Cache()
+    let photo = try request(itemID: 1, path: "a.jpg")
+    try cache.store.writeThumbnail(jpeg(tag: 9), for: key(for: photo))
+
+    #expect(try await cache.service.cachedThumbnail(for: missingItem(of: photo)) == nil)
+    #expect(cache.store.contains(try key(for: photo)))
+    #expect(try index(cache, photo) == nil)
+
+    // A present one takes it, and the index gets an entry again.
+    #expect(try await cache.service.requestThumbnail(for: photo).data == jpeg(tag: 9))
+    #expect(try index(cache, photo) == 1)
+    #expect(try await cache.service.cachedThumbnail(for: missingItem(of: photo)) == nil)
+}
+
+@Test func withoutALookAtTheFileNobodyKnowsWhoseThumbnailItIs() async throws {
+    let cache = try Cache(checksFiles: false)
+    let photo = try request(itemID: 1, path: "a.jpg")
+    _ = try await cache.service.requestThumbnail(for: photo)
+    #expect(try index(cache, photo) == 1)
+    #expect(try await cache.service.cachedThumbnail(for: missingItem(of: photo)) == nil)
+}
+
+/// The thumbnail in it was made after another photo took the name, and before a check noticed.
+@Test func aMissingPhotoDoesNotGetAThumbnailFromTheLastRelease() async throws {
+    let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-last-release-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent(SelfRepairingThumbnailCacheIndex.fileName)
+    let photo = try request(itemID: 1, path: "a.jpg")
+    let old = try DatabaseQueue(path: file.path)
+    // Version 0.1.9 has these two migrations.
+    try ThumbnailCacheDatabase.migrator.migrate(old, upTo: "thumbnail_cache_v2_total")
+    try await old.write { db in
+        try db.execute(
+            sql: "INSERT INTO thumbnail_cache VALUES (?, 1, 1, 'jpeg-baseline', 512, ?, 1, 0, 9, 10)",
+            arguments: [try key(for: photo).hex, Int64(bitPattern: 0.8.bitPattern)])
+    }
+    try old.close()
+    let store = TestFileStore()
+    try store.writeThumbnail(jpeg(tag: 9), for: key(for: photo))
+
+    let index = try SelfRepairingThumbnailCacheIndex(directory: folder) { _ in
+        Issue.record("replaced a good index")
+    }
+    let cache = try Cache(index: index, store: store)
+    cache.put()
+    let lookups = TestCounter()
+    cache.files.setBeforeEntry { _ in _ = lookups.increment() }
+    #expect(try index.totalBytes() == 9)
+    for _ in 1...2 {
+        let shown = try await cache.service.requestThumbnail(for: photo)
+        #expect(shown.data == jpeg(tag: 9) && shown.cacheHit)
+        #expect(try await cache.service.cachedThumbnail(for: missingItem(of: photo)) == nil)
+    }
+    #expect(lookups.value == 0 && cache.generator.calls().isEmpty, "nothing is read from the NAS")
+
+    // The cache needed the space, and the thumbnail is made again.
+    try index.remove(keys: [key(for: photo)]) { try store.removeThumbnail(for: $0) }
+    let made = try await cache.service.requestThumbnail(for: photo)
+    #expect(lookups.value == 1)
+    #expect(try await cache.service.cachedThumbnail(for: missingItem(of: photo))?.data == made.data)
+    #expect(lookups.value == 1)
+}
+
+/// The size and the modification time of the file that is there, unlike those in the catalog.
+@Test(arguments: [(200, 1_000), (100, 9_000), (100, nil)] as [(Int64, Int64?)])
+func theThumbnailOfAnotherPhotoIsShownButNotKept(fileSize: Int64, modifiedAt: Int64?) async throws {
+    let cache = try Cache()
+    cache.put(fileSize: fileSize, modifiedAt: modifiedAt)
+    let photo = try request(itemID: 1, path: "a.jpg")
+    #expect(try await cache.service.requestThumbnail(for: photo).data == jpeg(tag: 1))
+
+    // The next check finds out that the photo itself is gone.
+    #expect(try await cache.service.cachedThumbnail(for: missingItem(of: photo)) == nil)
+    #expect(!cache.store.contains(try key(for: photo)))
+}
+
+@Test func aFileThatIsGoneOnceItWasReadLeavesNoThumbnail() async throws {
+    let cache = try Cache()
+    let photo = try request(itemID: 1, path: "a.jpg")
+    #expect(try await cache.service.requestThumbnail(for: photo).data == jpeg(tag: 1))
+    #expect(!cache.store.contains(try key(for: photo)))
+}
+
+/// Only whole seconds count, as for a check of the folder.
+@Test func aSmallDifferenceInTimeIsTheSamePhoto() async throws {
+    let cache = try Cache()
+    cache.put(modifiedAt: 1_900)
+    let photo = try request(itemID: 1, path: "a.jpg")
+    _ = try await cache.service.requestThumbnail(for: photo)
+    #expect(try await cache.service.cachedThumbnail(for: missingItem(of: photo))?.data == jpeg(tag: 1))
+}
+
+/// Each time the photo is shown, it is read again. Only the log can say why.
+@Test func aFailedLookupIsLoggedWithoutThePath() async throws {
+    let cache = try Cache()
+    // Looking up a name in something that isn't a folder fails.
+    cache.files.set("/Volumes", [FileEntry(name: "library", kind: .regularFile)])
+    let photo = try request(itemID: 1, path: "secret-name.jpg")
+    let start = Date.now
+    #expect(try await cache.service.requestThumbnail(for: photo).data == jpeg(tag: 1))
+    #expect(!cache.store.contains(try key(for: photo)))
+
+    let hex = try key(for: photo).hex
+    let store = try OSLogStore(scope: .currentProcessIdentifier)
+    let messages = try store.getEntries(
+        at: store.position(date: start),
+        matching: NSPredicate(format: "subsystem == 'photo.chidori' AND category == 'thumbnails'")
+    ).map(\.composedMessage).filter { $0.contains(hex) }
+    #expect(messages.count == 1)
+    #expect(messages.allSatisfy { $0.contains("notDirectory") && !$0.contains("secret-name") }, "\(messages)")
+}

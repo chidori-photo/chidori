@@ -27,7 +27,7 @@ Feature: Filmstrip
 
   @ui
   Scenario: Items without a thumbnail say why
-    Given items that are missing, unsupported, loading or unavailable
+    Given items that are unsupported, loading or unavailable, or missing and not in the cache
     When I look at them in the filmstrip
     Then each has its symbol in place of the photo and the word for it below
 
