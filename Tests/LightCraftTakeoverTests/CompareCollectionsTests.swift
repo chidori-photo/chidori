@@ -188,6 +188,34 @@ import Testing
         #expect(run.report.text.contains("1 more: keywords that are different in LightCraft, or written in different ways, are one keyword in chidori"))
     }
 
+    /// Both count for "is 3", although LightCraft knows neither.
+    @Test func everyKeywordThatOnlyChidoriHasCounts() throws {
+        let test = try TestTakeover()
+        try test.give(try add("own.jpg", to: test, keywords: ["Family"]), [["Mine"], ["Yours"]])
+        try add("same.jpg", to: test, keywords: ["Family"])
+        let one = test.addSmartAlbum("One", [rule("keywordCount", "is", 1)]), three = test.addSmartAlbum("Three", [rule("keywordCount", "is", 3)])
+        let run = try test.run()
+        #expect(try run.collection(one).differences == [difference(.otherKeywords, fewer: 1, "library/own.jpg")])
+        #expect(try run.collection(three).differences == [difference(.otherKeywords, more: 1, "library/own.jpg")])
+        let answer = try test.check(run)
+        #expect(answer.passed, "\(answer.text)")
+    }
+
+    /// LightCraft counts two, and chidori one: he has renamed "Tea" in chidori to the other one's name.
+    @Test func keywordsThatAreOneInChidoriCountAsOne() throws {
+        let test = try TestTakeover()
+        try add("tea.jpg", to: test, keywords: ["Tea"])
+        try test.putInPlace(test.run())
+        try test.change { try $0.execute(sql: "UPDATE keywords SET name = 'Coffee', canonical_name = 'coffee' WHERE name = 'Tea'") }
+        try add("both.jpg", to: test, keywords: ["Tea", "Coffee"])
+        let one = test.addSmartAlbum("One", [rule("keywordCount", "is", 1)]), two = test.addSmartAlbum("Two", [rule("keywordCount", "gt", 1)])
+        let run = try test.run()
+        #expect(try run.collection(one).differences == [difference(.mergedKeywords, more: 1, "library/both.jpg")])
+        #expect(try run.collection(two).differences == [difference(.mergedKeywords, fewer: 1, "library/both.jpg")])
+        let answer = try test.check(run)
+        #expect(answer.passed, "\(answer.text)")
+    }
+
     // MARK: - Photos that can't be compared
 
     /// A photo for each reason why it isn't compared, most of them in "Red", and one that is.

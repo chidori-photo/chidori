@@ -124,8 +124,8 @@ import Testing
             let item = try test.addItem(
                 path.precomposedStringWithCanonicalMapping, captured: inChidori, kind: isUnsupported ? .unsupported : .photo, label: given, rating: stars)
             if !isUnsupported, differs(1, in: 10) {
-                // The first and the last are only in chidori, inside of others.
-                try test.give(item, [["Places", "Tokyo"], ["Places"], ["Italy", "Oslo"]].randomElement(using: &random).map { [$0] } ?? [])
+                // The first and the last are only in chidori, inside of others, and sometimes a photo has both.
+                try test.give(item, [[["Places", "Tokyo"]], [["Places"]], [["Italy", "Oslo"]], [["Italy", "Oslo"], ["Places", "Tokyo"]]].randomElement(using: &random) ?? [])
                 why.insert(.otherKeywords)
             }
             for id in ids { itemOf[id] = item }
@@ -269,7 +269,7 @@ private struct RuleMaker {
             let op = pick(["is", "after", "before", "between", "between"])
             return rule("captureDate", op, op == "between" ? [date(&self), date(&self)] : date(&self))
         case 6:
-            let op = pick(["is", "isNot", "gte", "lte", "gt", "lt", "between"]), numbers: [Any] = [0, 0, 1, 1, 2, 0.5, "0", " 1"]
+            let op = pick(["is", "isNot", "gte", "lte", "gt", "lt", "between"]), numbers: [Any] = [0, 0, 1, 1, 2, 3, 0.5, "1.5", "0", " 1"]
             return rule("keywordCount", op, op == "between" ? [pick(numbers), pick(numbers)] : pick(numbers))
         default:
             // The number can be one that it was given as text.
@@ -477,11 +477,9 @@ private struct SimpleRules {
         case "flag": return want != "pick"
         case "keywords": return op.hasSuffix("mpty") || isNamed { hasKeyword([$0], op == "notContains" ? "contains" : op, want) }
         case "keywordCount":
-            // LightCraft compares other numbers in a way of its own.
-            guard !((rule["value"] as? [Any]) ?? [rule["value"] as Any]).contains(where: { $0 as? Double == 0.5 }) else { return false }
-            // chidori has to be able to say it with "has no keyword".
-            let answers = Set((1...9).map { isCount($0, op, rule["value"]) })
-            return answers == [!isCount(0, op, rule["value"])]
+            // No photo has half a keyword, so there is no whole number for "is 0.5", nor any from 0.5 to 0.5.
+            // Every other comparison has one.
+            return !["is", "isNot", "between"].contains(op) || (0...9).contains { isCount($0, op == "isNot" ? "is" : op, rule["value"]) }
         case "filePath":
             if ["library", "/", "photos/library/winter/", "/volumes/photos/library/winter", "/volumes/photos/library/summer/"].contains(want) { return false }
             guard want.hasPrefix("/volumes/") else { return true }
