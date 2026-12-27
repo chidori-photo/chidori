@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import ChidoriDomain
+import ChidoriServices
 
 /// Thumbnail loading state for grid and filmstrip cells.
 enum ThumbnailState: Equatable, Sendable {
@@ -11,11 +13,12 @@ enum ThumbnailState: Equatable, Sendable {
 
 /// The thumbnails in memory, for the grid, the filmstrip and Loupe view together.
 ///
-/// It keeps them within a limit, so scrolling a huge folder cannot grow memory without
-/// limit. Thumbnails that were let go come from the disk cache again when they become
-/// visible.
+/// It loads them when a view asks, and keeps them within a limit, so scrolling a huge folder
+/// cannot grow memory without limit. Thumbnails that were let go come from the disk cache
+/// again when they become visible.
 ///
-/// It knows neither `AppModel` nor a view. What it needs from them comes in as functions.
+/// It knows neither `AppModel` nor a view. What it needs comes in as functions, so it can be
+/// tested without them (`AppModel.connectThumbnails`).
 @MainActor
 @Observable
 final class ThumbnailsInMemory {
@@ -35,11 +38,17 @@ final class ThumbnailsInMemory {
     @ObservationIgnored private var recency = RecencyList()
     /// What their decoded pictures take in memory.
     @ObservationIgnored private(set) var byteCount: Int64 = 0
+    /// Those that are being loaded.
+    @ObservationIgnored private(set) var requests = ThumbnailRequests()
     /// Works for as long as this holds it.
     @ObservationIgnored private var memoryObserver: (any Sendable)?
     /// The items that a view shows now. Their thumbnails are never let go, or their cells
     /// would request them again and push out each other without end.
     @ObservationIgnored var visibleItemIDs: () -> Set<Int64> = { [] }
+    /// Nil until the catalog is open. Nothing is loaded before.
+    @ObservationIgnored var source: ThumbnailSource?
+    /// Runs whenever loading one ended, with the error if it failed. Not if it was canceled.
+    @ObservationIgnored var onEnd: (_ itemID: Int64, _ error: (any Error)?) -> Void = { _, _ in }
 
     /// How many bytes of decoded thumbnails to keep.
     ///
@@ -59,8 +68,8 @@ final class ThumbnailsInMemory {
     /// The state of one thumbnail, or nil if nobody asked for it.
     ///
     /// Every change of a single one goes through here, so `byteCount`, `recency` and
-    /// `failures` always fit the states. Setting a loaded one doesn't apply the limit, which
-    /// `store` does.
+    /// `failures` always fit the states. From outside, only tests and previews set one, and
+    /// those stay without regard to the limit until the next one is loaded.
     subscript(itemID: Int64) -> ThumbnailState? {
         get { states[itemID] }
         set {
@@ -116,7 +125,9 @@ final class ThumbnailsInMemory {
         }
     }
 
+    /// Lets go of all thumbnails and stops loading more.
     func removeAll() {
+        requests.cancelAll()
         states.removeAll()
         failures.removeAll()
         recency.removeAll()
@@ -144,6 +155,114 @@ final class ThumbnailsInMemory {
         let visible = visibleItemIDs()
         while isNeeded(), let oldest = recency.removeOldest(keeping: visible) {
             self[oldest] = nil
+        }
+    }
+}
+
+/// Loading thumbnails for visible cells and prefetched cells.
+extension ThumbnailsInMemory {
+    private static let defaultOwner = UUID()
+
+    /// Requests a thumbnail for a media item unless one is already loaded or
+    /// an owner at the same or higher priority already requested it (`ThumbnailRequests`).
+    ///
+    /// A missing photo or video gets the thumbnail that the cache has of it, and otherwise
+    /// none: nothing asks the NAS for it. Unsupported files never have one.
+    func request(_ item: MediaItem, priority: ThumbnailPriority = .visible, owner: UUID? = nil) {
+        guard let source else {
+            return
+        }
+        if item.kind == .unsupported {
+            remove(item.id)
+            self[item.id] = .unavailable
+            return
+        }
+        if let existingState = self[item.id] {
+            switch existingState {
+            case .loaded, .unavailable:
+                return
+            case .loading:
+                break
+            }
+        }
+
+        let ownerID = owner ?? Self.defaultOwner
+        guard let generation = requests.ask(for: item.id, priority: priority, owner: ownerID) else {
+            return
+        }
+        self[item.id] = .loading
+        requests.setTask(load(item, generation: generation, from: source), for: item.id)
+    }
+
+    private func load(_ item: MediaItem, generation: Int, from source: ThumbnailSource) -> Task<Void, Never> {
+        let itemID = item.id
+        // Only a thumbnail that isn't in the cache, or is damaged there, needs one.
+        let makeRequest: @Sendable () async throws -> ThumbnailRequest = {
+            guard !item.isMissing else {
+                throw LargePhotoError.missing
+            }
+            return try await source.makeRequest(item)
+        }
+        return Task { @MainActor [weak self] in
+            do {
+                var result = try await source.cached(item)
+                if result == nil {
+                    // Only now, because this waits for the NAS to tell where it is mounted.
+                    let request = try await makeRequest()
+                    guard let priority = self?.requests.send(request, for: itemID, generation: generation) else {
+                        return
+                    }
+                    result = try await source.load(request, priority)
+                }
+                // Before decoding, so that a request that was replaced doesn't do it too.
+                guard let self, let result,
+                      let priority = self.requests.beginDecoding(itemID, generation: generation) else {
+                    return
+                }
+                let photo = try await source.decode(result, priority, makeRequest)
+                guard self.requests.isCurrent(generation, for: itemID) else {
+                    return
+                }
+                guard let thumbnail = DecodedThumbnail(photo) else {
+                    throw LargePhotoError.noMemory
+                }
+                self.store(thumbnail, for: itemID)
+                self.requests.finish(itemID)
+                self.onEnd(itemID, nil)
+            } catch is CancellationError {
+                guard let self, self.requests.isCurrent(generation, for: itemID) else {
+                    return
+                }
+                self.requests.finish(itemID)
+                self.forgetLoading(itemID)
+            } catch {
+                guard let self, self.requests.isCurrent(generation, for: itemID) else {
+                    return
+                }
+                self.noteFailure(error, for: itemID)
+                self.requests.finish(itemID)
+                self.onEnd(itemID, error)
+            }
+        }
+    }
+
+    /// Cancels one owner's request (`ThumbnailRequests.cancel`).
+    func cancelRequest(for itemID: Int64, priority: ThumbnailPriority = .visible, owner: UUID? = nil) {
+        if requests.cancel(itemID, priority: priority, owner: owner ?? Self.defaultOwner) {
+            forgetLoading(itemID)
+        }
+    }
+
+    /// Cancels loading one item's thumbnail and lets go of it, for example because its file
+    /// changed or its details are released.
+    func remove(_ itemID: Int64) {
+        requests.cancel(itemID)
+        self[itemID] = nil
+    }
+
+    private func forgetLoading(_ itemID: Int64) {
+        if self[itemID] == .loading {
+            self[itemID] = nil
         }
     }
 }

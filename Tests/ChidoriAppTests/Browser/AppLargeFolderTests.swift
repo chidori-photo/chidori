@@ -97,7 +97,7 @@ private let hundredNames = (0..<100).map { String(format: "%03d.jpg", $0) }
     #expect(folder.showsDetailsAndThumbnails(of: shown))
 
     folder.probe.resetItemReads()
-    let thumbnailRequests = folder.model.thumbnailRequests.lastGeneration
+    let thumbnailRequests = folder.model.thumbnails.requests.lastGeneration
     for round in 1...5 {
         // Loading another photo gives the cells time to ask for something, and
         // makes chidori look for photos to release.
@@ -110,7 +110,7 @@ private let hundredNames = (0..<100).map { String(format: "%03d.jpg", $0) }
     }
     #expect(folder.probe.itemReadCount == 5)
     #expect(folder.probe.readItemIDs.isDisjoint(with: shown))
-    #expect(folder.model.thumbnailRequests.lastGeneration == thumbnailRequests)
+    #expect(folder.model.thumbnails.requests.lastGeneration == thumbnailRequests)
 }
 
 @MainActor
@@ -161,9 +161,9 @@ private let hundredNames = (0..<100).map { String(format: "%03d.jpg", $0) }
     // new details have arrived.
     grid.update()
     folder.model.showReadItems([new])
-    await waitUntil { folder.model.thumbnailRequests.running[old.id]?.sentModifiedAt != nil }
+    await waitUntil { folder.model.thumbnails.requests.running[old.id]?.sentModifiedAt != nil }
 
-    #expect(folder.model.thumbnailRequests.running[old.id]?.sentModifiedAt == 2_000)
+    #expect(folder.model.thumbnails.requests.running[old.id]?.sentModifiedAt == 2_000)
 }
 
 @MainActor

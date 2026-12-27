@@ -135,7 +135,7 @@ struct DecodedThumbnailTests {
         let ids = folder.items.map(\.id)
         // It scrolls out of the grid, but the filmstrip still loads it ahead.
         folder.model.requestThumbnail(for: folder.items[1], priority: .prefetch, owner: UUID())
-        folder.model.cancelThumbnailRequest(for: ids[1])
+        folder.model.thumbnails.cancelRequest(for: ids[1])
         gate.open()
         await waitUntil { folder.showsDetailsAndThumbnails(of: ids) }
         let decoded = decoder.files.map(FakeThumbnailDecoder.pixels)
@@ -149,8 +149,8 @@ struct DecodedThumbnailTests {
         defer { folder.remove() }
         let (changed, gone, last) = (folder.items[0], folder.items[1], folder.items[2])
         // The first is being decoded, which can't be stopped.
-        folder.model.invalidateThumbnail(for: changed.id)
-        folder.model.cancelThumbnailRequest(for: gone.id)
+        folder.model.thumbnails.remove(changed.id)
+        folder.model.thumbnails.cancelRequest(for: gone.id)
         gate.open()
         await waitUntil { folder.thumbnail(of: last.id) != nil }
         #expect(decoder.callCount == 2)
@@ -170,7 +170,7 @@ struct DecodedThumbnailTests {
         if afterAnotherFolder {
             folder.model.clearThumbnailState()
         } else {
-            folder.model.cancelThumbnailRequest(for: item.id)
+            folder.model.thumbnails.cancelRequest(for: item.id)
         }
         folder.model.requestThumbnail(for: item)
         gate.open()

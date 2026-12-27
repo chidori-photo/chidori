@@ -92,7 +92,7 @@ func aCachedThumbnailAppearsWithoutAskingForTheMountPath(problem: MountProblem) 
     folder.model.requestThumbnail(for: gone)
     await waitUntil { resolver.lookupCount == 1 }
     folder.model.requestThumbnail(for: inView)
-    folder.model.cancelThumbnailRequest(for: gone.id)
+    folder.model.thumbnails.cancelRequest(for: gone.id)
     #expect(folder.model.thumbnails[gone.id] == nil)
     #expect(folder.model.thumbnails[inView.id] == .loading)
     #expect(generator.callCount == 0)

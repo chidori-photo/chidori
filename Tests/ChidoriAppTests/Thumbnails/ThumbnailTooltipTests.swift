@@ -154,7 +154,7 @@ func theTooltipSaysWhyAThumbnailFailed(failure: Int, layout: ThumbnailGridViewLa
     #expect(Set(model.thumbnails.failures.keys) == [a.id, b.id])
 
     // As when a check finds another file there.
-    model.invalidateThumbnail(for: a.id)
+    model.thumbnails.remove(a.id)
     #expect(Set(model.thumbnails.failures.keys) == [b.id])
     model.clearUnavailableThumbnailStates()
     #expect(model.thumbnails.failures.isEmpty)

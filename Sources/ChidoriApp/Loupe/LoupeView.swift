@@ -141,7 +141,7 @@ struct LoupeView: View {
         }
         .onChange(of: thumbnailRequest(item), initial: true) { old, new in
             if old.itemID != new.itemID, let itemID = old.itemID {
-                model.cancelThumbnailRequest(for: itemID, owner: ownerID)
+                model.thumbnails.cancelRequest(for: itemID, owner: ownerID)
             }
             if new.isNeeded, let itemID = new.itemID {
                 model.requestThumbnail(forItemID: itemID, priority: .visible, owner: ownerID)
@@ -164,7 +164,7 @@ struct LoupeView: View {
     private func close() {
         model.visibleItemIDsByView.removeValue(forKey: ownerID)
         if let itemID = model.selectedItemID {
-            model.cancelThumbnailRequest(for: itemID, owner: ownerID)
+            model.thumbnails.cancelRequest(for: itemID, owner: ownerID)
         }
         let photos = model.environment?.largePhotos
         Task { await photos?.freeMemory() }

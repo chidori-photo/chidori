@@ -237,13 +237,13 @@ import ChidoriServices
     model.requestThumbnail(for: item, priority: .visible, owner: gridOwner)
     await generator.waitUntilStarted("/Volumes/Test/Library/Photos/a.jpg")
     model.requestThumbnail(for: item, priority: .visible, owner: filmstripOwner)
-    model.cancelThumbnailRequest(for: item.id, priority: .visible, owner: filmstripOwner)
+    model.thumbnails.cancelRequest(for: item.id, priority: .visible, owner: filmstripOwner)
     #expect(model.thumbnails[item.id] == .loading)
 
     // Upgrading the same owner from prefetch to visible retires the old
     // waiter; clearing cancels both the active and retired waiters.
     model.requestThumbnail(for: item, priority: .prefetch, owner: gridOwner)
-    model.cancelThumbnailRequest(for: item.id, priority: .visible, owner: gridOwner)
+    model.thumbnails.cancelRequest(for: item.id, priority: .visible, owner: gridOwner)
     #expect(model.thumbnails[item.id] == nil)
     await waitUntil { generator.cancelledCount == 1 }
     generator.gate.open()
@@ -259,7 +259,7 @@ private func upgradeToVisible(
     model.requestThumbnail(for: item, priority: .visible)
     // The model notes the request right before it calls the service. The service
     // is an actor, so it answers this question after that call.
-    await waitUntil { model.thumbnailRequests.running[item.id]?.sentModifiedAt != nil }
+    await waitUntil { model.thumbnails.requests.running[item.id]?.sentModifiedAt != nil }
     _ = await environment.thumbnailService.currentBudget
 }
 
@@ -354,7 +354,7 @@ private func upgradeToVisible(
     await generator.waitUntilStarted("/Volumes/Test/Library/Photos/a.jpg")
     await upgradeToVisible(item, in: model, environment)
     #expect(generator.cancelledCount == 0)
-    model.cancelThumbnailRequest(for: item.id, priority: .visible)
+    model.thumbnails.cancelRequest(for: item.id, priority: .visible)
     #expect(model.thumbnails[item.id] == nil)
     // The service cancels the generator once neither request is left.
     await waitUntil { generator.cancelledCount == 1 }

@@ -99,7 +99,7 @@ extension AppModel {
         var replacedIDs: Set<Int64> = []
         for item in read {
             if let old = loadedItems.insert(item), !item.isSameFile(as: old) {
-                invalidateThumbnail(for: item.id)
+                thumbnails.remove(item.id)
                 if selection.contains(item.id), item.isAnotherPhoto(than: old) {
                     replacedIDs.insert(item.id)
                 }
@@ -116,7 +116,7 @@ extension AppModel {
         rememberChosenPhotos(among: goneIDs)
         for id in goneIDs {
             loadedItems.remove(id)
-            invalidateThumbnail(for: id)
+            thumbnails.remove(id)
         }
         releaseUnusedItems()
     }
@@ -136,7 +136,7 @@ extension AppModel {
         var kept = visibleItemIDs
         kept.formUnion(pendingItemLoads)
         kept.formUnion(queuedItemLoadIDs)
-        kept.formUnion(thumbnailRequests.running.keys)
+        kept.formUnion(thumbnails.requests.running.keys)
         if let selectedItemID {
             kept.insert(selectedItemID)
         }
@@ -149,7 +149,7 @@ extension AppModel {
             downTo: loadedItemLimit, keeping: kept, selectionRevision: selectionRevision
         ) { keepsSelected && selected.contains($0) }
         for id in released {
-            invalidateThumbnail(for: id)
+            thumbnails.remove(id)
         }
     }
 

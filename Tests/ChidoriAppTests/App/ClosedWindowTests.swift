@@ -104,17 +104,17 @@ extension WindowTests {
         let model = AppModel(openEnvironment: { environment }, scheduledRescansEnabled: false)
         await model.start()
         let app = await HostedApp(model)
-        await waitUntil { model.thumbnailRequests.running.count == 5 && generator.callCount > 0 }
+        await waitUntil { model.thumbnails.requests.running.count == 5 && generator.callCount > 0 }
 
         app.closeForGood()
         await app.settle()
-        try #require(model.thumbnailRequests.running.isEmpty)
+        try #require(model.thumbnails.requests.running.isEmpty)
         #expect(model.thumbnails.states.isEmpty)
         await waitUntil { generator.cancelledCount > 0 }
         // A check finds something new, which shows the photos again.
         model.folderSnapshotRevision += 1
         await app.settle()
-        #expect(model.thumbnailRequests.running.isEmpty)
+        #expect(model.thumbnails.requests.running.isEmpty)
 
         generator.gate.open()
         let next = hasSameViews ? app : await HostedApp(model)

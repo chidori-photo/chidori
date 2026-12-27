@@ -549,6 +549,7 @@ public final class AppModel {
     var newPhotosAbove = 0
     @ObservationIgnored var environment: AppEnvironment? {
         didSet {
+            thumbnails.source = environment.map(ThumbnailSource.init)
             thumbnails.releaseHiddenWhenMemoryIsShort(environment?.observeMemoryPressure)
             showFoundPhotos()
             watchVolume()
@@ -609,7 +610,6 @@ public final class AppModel {
     @ObservationIgnored var outage = OutageLosses()
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false
-    @ObservationIgnored var thumbnailRequests = ThumbnailRequests()
     @ObservationIgnored var pendingItemLoads: Set<Int64> = []
     @ObservationIgnored var queuedItemLoadIDs: Set<Int64> = []
     @ObservationIgnored var itemLoadFlushTask: Task<Void, Never>?
