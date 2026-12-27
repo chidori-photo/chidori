@@ -22,8 +22,8 @@ extension AppModel {
     /// A visible request from any owner supersedes a queued prefetch waiter
     /// with a visible waiter that joins and promotes the same service job. Once
     /// that job is done, it only moves forward in the queue for decoding.
-    /// Missing and unsupported items render a generic unavailable tile and
-    /// never touch the generator or thumbnail cache.
+    /// A missing photo or video gets the thumbnail that the cache has of it, and otherwise
+    /// none: nothing asks the NAS for it. Unsupported files never have one.
     func requestThumbnail(
         for item: MediaItem,
         priority: ThumbnailPriority = .visible,
@@ -33,7 +33,7 @@ extension AppModel {
             return
         }
         let ownerID = owner ?? Self.defaultThumbnailOwner
-        if item.isMissing || item.kind == .unsupported {
+        if item.kind == .unsupported {
             invalidateThumbnail(for: item.id)
             thumbnailStates[item.id] = .unavailable
             return
@@ -78,12 +78,19 @@ extension AppModel {
         let service = environment.thumbnailService
         let decoding = environment.thumbnailDecoding
         let itemID = item.id
+        // Only a thumbnail that isn't in the cache, or is damaged there, needs one.
+        let makeRequest: @Sendable () async throws -> ChidoriServices.ThumbnailRequest = {
+            guard !item.isMissing else {
+                throw LargePhotoError.missing
+            }
+            return try await builder.makeRequest(for: item)
+        }
         let task = Task { @MainActor [weak self] in
             do {
                 var result = try await service.cachedThumbnail(for: item)
                 if result == nil {
                     // Only now, because this waits for the NAS to tell where it is mounted.
-                    let request = try await builder.makeRequest(for: item)
+                    let request = try await makeRequest()
                     guard let self, self.thumbnailGenerations[itemID] == generation else {
                         return
                     }
@@ -105,7 +112,7 @@ extension AppModel {
                     of: result,
                     priority: decodePriority,
                     from: service,
-                    makingAgainWith: { try await builder.makeRequest(for: item) }
+                    makingAgainWith: makeRequest
                 )
                 guard self.thumbnailGenerations[itemID] == generation else {
                     return

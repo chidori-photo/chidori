@@ -1,15 +1,7 @@
 import AppKit
 
-/// The badge of a photo that has keywords: a white tag on a dark square, over the lower right
-/// corner of the photo (The Badge Rule in DESIGN.md).
-///
-/// It leaves clicks to the collection view behind it, as the rest of the cell does. All badges
-/// share one picture, so nothing is drawn while scrolling.
-final class KeywordBadge: NSView, NSViewToolTipOwner {
-    static let side: CGFloat = 16
-    /// How far it is from the edges of the photo. The outline of a selected one is in between.
-    static let inset: CGFloat = 4
-
+/// The badge of a photo that has keywords: a white tag on a dark square.
+final class KeywordBadge: ThumbnailBadge, NSViewToolTipOwner {
     /// The photo that it belongs to. Nil while the badge is hidden.
     var itemID: Int64? {
         didSet {
@@ -32,46 +24,13 @@ final class KeywordBadge: NSView, NSViewToolTipOwner {
     private var isFollowing = false
 
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
-        wantsLayer = true
+        super.init(.keywordsOnBadge)
         // Its size never changes, so neither do these two. The names are read when the mouse
         // comes, because macOS wants the text of a tooltip at once.
         addTrackingArea(NSTrackingArea(
             rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self))
         addToolTip(bounds, owner: self, userData: nil)
     }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    // A layer with a picture and not `draw`, which would draw each badge anew.
-    override var wantsUpdateLayer: Bool { true }
-
-    /// AppKit calls it again when the appearance changes, also for Increase Contrast.
-    override func updateLayer() {
-        // Over a white photo, the lighter one still has a contrast of 7:1 to the symbol.
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(CountStyle.increasesContrast() ? 1 : 0.65).cgColor
-        layer?.contents = Self.symbol
-    }
-
-    /// As large as the badge, so that it fits at every resolution.
-    private static let symbol: Any? = {
-        guard let tag = PlaceholderSymbol.keywordsOnBadge.image else {
-            return nil
-        }
-        let picture = NSImage(size: NSSize(width: side, height: side), flipped: false) { area in
-            // Whole points, so that no pixel is only half covered.
-            tag.draw(at: NSPoint(
-                x: ((area.width - tag.size.width) / 2).rounded(), y: ((area.height - tag.size.height) / 2).rounded()),
-                from: .zero, operation: .sourceOver, fraction: 1)
-            NSColor.white.set()
-            area.fill(using: .sourceAtop)
-            return true
-        }
-        return picture.layerContents(forContentsScale: 2)
-    }()
 
     override func mouseEntered(with event: NSEvent) {
         isUnderMouse = true

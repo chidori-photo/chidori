@@ -18,6 +18,7 @@ public actor ThumbnailService {
     }
 
     private let generator: any ThumbnailGenerator
+    private let fileSystem: (any FileSystem)?
     private let fileStore: any ThumbnailFileStore
     private let cacheIndex: any ThumbnailCacheIndex
     private let clock: any CatalogClock
@@ -67,6 +68,8 @@ public actor ThumbnailService {
         NASReader(maxReads: 8, maxThreads: 16, timeLimit: timeLimit)
     }
 
+    /// - Parameter fileSystem: Tells whether a file is still the one that the catalog knows.
+    ///   Without it, as in previews, that isn't checked.
     public init(
         generator: any ThumbnailGenerator,
         fileSystem: (any FileSystem)? = nil,
@@ -80,6 +83,7 @@ public actor ThumbnailService {
         accessBatchSize: Int = 32
     ) {
         self.generator = generator
+        self.fileSystem = fileSystem
         self.fileStore = fileStore
         self.cacheIndex = cacheIndex
         self.clock = clock
@@ -146,6 +150,10 @@ public actor ThumbnailService {
 
     /// Returns the thumbnail from the cache, or nil if it has to be made with
     /// `requestThumbnail`. Never waits for the NAS or for other thumbnails.
+    ///
+    /// For a missing photo, only a thumbnail that is surely its own counts, so its file was checked
+    /// after it was made. Another photo may be
+    /// in its place, and that one's thumbnail stays as it is.
     public func cachedThumbnail(for item: MediaItem) throws -> ThumbnailResult? {
         // While this waited for the actor, the photo may have scrolled away.
         try Task.checkCancellation()
@@ -158,7 +166,8 @@ public actor ThumbnailService {
             modifiedAt: item.modifiedAt,
             editVersion: editVersion
         )
-        return try cachedResult(for: key, itemID: item.id, editVersion: editVersion)
+        return try cachedResult(
+            for: key, itemID: item.id, editVersion: editVersion, isMissing: item.isMissing)
     }
 
     /// Returns cached thumbnail bytes or generates the missing thumbnail.
@@ -302,7 +311,8 @@ public actor ThumbnailService {
     private func cachedResult(
         for key: ThumbnailKey,
         itemID: Int64,
-        editVersion: Int64
+        editVersion: Int64,
+        isMissing: Bool = false
     ) throws -> ThumbnailResult? {
         guard let data = try fileStore.readThumbnail(for: key) else {
             // A file that vanished or was corrupt leaves a stale index row;
@@ -321,6 +331,11 @@ public actor ThumbnailService {
         logFailure(of: "reading the cache index") {
             entry = try cacheIndex.entry(for: key)
         }
+        if isMissing, entry?.itemID != itemID || entry?.isChecked != true {
+            // Of the photo that is there now, or nobody knows of which. One that wasn't checked can
+            // show a photo that took the file's name before the last check of the folder.
+            return nil
+        }
         if let entry, entry.itemID != itemID {
             logFailure(of: "removing the thumbnail of another photo") {
                 try cacheIndex.remove(keys: [key]) { try fileStore.removeThumbnail(for: $0) }
@@ -331,7 +346,8 @@ public actor ThumbnailService {
         logFailure(of: "updating the cache index") {
             if entry == nil {
                 // A disposable index can be cleared while files survive; rebuild
-                // the missing row so LRU accounting still sees this file.
+                // the missing row so LRU accounting still sees this file. Nobody knows
+                // whether it was checked, so it counts as unchecked.
                 let entry = try ThumbnailCacheEntry(
                     key: key,
                     itemID: itemID,
@@ -463,33 +479,70 @@ public actor ThumbnailService {
         acquiredSlot = true
         try Task.checkCancellation()
 
-        let data = try await generate(request, spec: spec)
+        let (data, isOfItem) = try await generate(request, key: key, spec: spec)
         try Task.checkCancellation()
         guard Self.isCompleteJPEG(data) else {
             throw ThumbnailServiceError.invalidThumbnailData
         }
 
-        cache(data, for: request, key: key, spec: spec)
+        if isOfItem {
+            cache(data, for: request, key: key, spec: spec)
+        }
         return ThumbnailResult(data: data, key: key, cacheHit: false)
     }
 
     /// Generates a thumbnail on a thread of its own. When the request is canceled
     /// or takes too long, this ends at once, even if the thread stays blocked by a
     /// stalled NAS (decision 0016).
-    private func generate(_ request: ThumbnailRequest, spec: ThumbnailSpec) async throws -> Data {
+    ///
+    /// Another photo may have taken the file's name since the last check of the folder. Its
+    /// thumbnail is shown until the next check, as the file is what the user would open. But it
+    /// isn't kept, or the item would still show that photo once it is missing itself.
+    ///
+    /// - Returns: The thumbnail, and whether the file is the one that the catalog knows.
+    private func generate(
+        _ request: ThumbnailRequest, key: ThumbnailKey, spec: ThumbnailSpec
+    ) async throws -> (data: Data, isOfItem: Bool) {
         let cancellation = ReadCancellation()
         do {
-            return try await reader.read { [generator] in
-                try generator.thumbnailJPEG(
+            return try await reader.read { [generator, fileSystem] in
+                let data = try generator.thumbnailJPEG(
                     atPath: request.absolutePath,
                     kind: request.kind,
                     spec: spec,
                     cancellation: cancellation
                 )
+                // Afterwards, so that a file replaced while it was read is noticed too.
+                return (data, Self.isUnchanged(request, key: key, in: fileSystem))
             }
         } catch {
             cancellation.cancel()
             throw error
+        }
+    }
+
+    /// Whether the file still has the size and time that the catalog knows. Without an answer from
+    /// the NAS, nobody knows, so the photo is read again the next time it is shown.
+    private static func isUnchanged(
+        _ request: ThumbnailRequest, key: ThumbnailKey, in fileSystem: (any FileSystem)?
+    ) -> Bool {
+        guard let fileSystem else {
+            return true
+        }
+        do {
+            guard let file = try fileSystem.entry(atPath: request.absolutePath),
+                  let modifiedAt = file.modifiedAt else {
+                return false
+            }
+            return file.fileSize == request.fileSize && KnownFile.isSameTime(modifiedAt, request.modifiedAt)
+        } catch {
+            // An error of another kind could contain the path.
+            let reason = (error as? FileSystemError).map { "\($0)" } ?? "unknown error"
+            logger.error("""
+                Didn't keep thumbnail \(key.hex, privacy: .public), because looking up its file failed: \
+                \(reason, privacy: .public)
+                """)
+            return false
         }
     }
 
@@ -510,7 +563,8 @@ public actor ThumbnailService {
                     spec: spec,
                     editVersion: request.editVersion,
                     fileSize: Int64(data.count),
-                    lastAccess: max(0, clock.nowMilliseconds())
+                    lastAccess: max(0, clock.nowMilliseconds()),
+                    isChecked: fileSystem != nil
                 )
             )
         } catch {

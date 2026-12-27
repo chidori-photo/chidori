@@ -22,7 +22,12 @@ extension PreviewFixtures {
     static func mixedThumbnailStates(for items: [MediaItem]) -> [Int64: ThumbnailState] {
         var states: [Int64: ThumbnailState] = [:]
         var index = 0
-        for item in items where !item.isMissing && item.kind != .unsupported {
+        for item in items where item.kind != .unsupported {
+            guard !item.isMissing else {
+                // As if it was seen before.
+                states[item.id] = loadedThumbnail(seed: item.id)
+                continue
+            }
             switch index % 3 {
             case 0:
                 states[item.id] = loadedThumbnail(seed: item.id)

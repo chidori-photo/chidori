@@ -104,6 +104,14 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                 END;
                 """)
         }
+        // Nobody looked at the files of older entries, and a release from before this adds its
+        // own without naming the column, so the default is what is true for both.
+        migrator.registerMigration("thumbnail_cache_v3_checked") { db in
+            try db.alter(table: "thumbnail_cache") { table in
+                table.add(column: "is_checked", .integer).notNull().defaults(to: 0)
+                    .check { $0 == 0 || $0 == 1 }
+            }
+        }
         return migrator
     }
 
@@ -115,7 +123,7 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                     sql: """
                         SELECT key, item_id, spec_version, spec_format,
                                spec_max_pixel_size, spec_jpeg_quality_bits,
-                               renderer_version, edit_version, file_size, last_access
+                               renderer_version, edit_version, file_size, last_access, is_checked
                         FROM thumbnail_cache
                         WHERE key = ?
                         """,
@@ -140,8 +148,8 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                         INSERT INTO thumbnail_cache (
                             key, item_id, spec_version, spec_format,
                             spec_max_pixel_size, spec_jpeg_quality_bits,
-                            renderer_version, edit_version, file_size, last_access
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            renderer_version, edit_version, file_size, last_access, is_checked
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(key) DO UPDATE SET
                             item_id = excluded.item_id,
                             spec_version = excluded.spec_version,
@@ -151,7 +159,8 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                             renderer_version = excluded.renderer_version,
                             edit_version = excluded.edit_version,
                             file_size = excluded.file_size,
-                            last_access = excluded.last_access
+                            last_access = excluded.last_access,
+                            is_checked = excluded.is_checked
                         """,
                     arguments: [
                         entry.key.hex,
@@ -164,6 +173,7 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                         entry.editVersion,
                         entry.fileSize,
                         entry.lastAccess,
+                        entry.isChecked,
                     ]
                 )
             }
@@ -204,7 +214,7 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                         sql: """
                             SELECT rowid, key, item_id, spec_version, spec_format,
                                    spec_max_pixel_size, spec_jpeg_quality_bits,
-                                   renderer_version, edit_version, file_size, last_access
+                                   renderer_version, edit_version, file_size, last_access, is_checked
                             FROM thumbnail_cache
                             ORDER BY last_access ASC, key ASC
                             LIMIT ?
@@ -396,7 +406,8 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
               let rendererVersion: Int = row["renderer_version"],
               let editVersion: Int64 = row["edit_version"],
               let fileSize: Int64 = row["file_size"],
-              let lastAccess: Int64 = row["last_access"] else {
+              let lastAccess: Int64 = row["last_access"],
+              let isChecked: Bool = row["is_checked"] else {
             throw ThumbnailCacheError.invalidStoredData
         }
         let quality = Double(bitPattern: UInt64(bitPattern: qualityBits))
@@ -416,7 +427,8 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                 spec: spec,
                 editVersion: editVersion,
                 fileSize: fileSize,
-                lastAccess: lastAccess
+                lastAccess: lastAccess,
+                isChecked: isChecked
             )
         } catch {
             throw ThumbnailCacheError.invalidStoredData

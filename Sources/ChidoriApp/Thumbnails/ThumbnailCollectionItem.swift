@@ -18,7 +18,8 @@ private final class ThumbnailSquareView: NSImageView {
         }
     }
 
-    /// Whether the photo is of a rejected item. The outline of a selected one stays as strong.
+    /// Whether the photo is of a rejected or missing item. The outline of a selected one stays as
+    /// strong.
     var isDimmed: Bool {
         get { dimming != nil }
         set {
@@ -29,8 +30,13 @@ private final class ThumbnailSquareView: NSImageView {
                 let view = DimmingView(frame: bounds)
                 view.wantsLayer = true
                 view.autoresizingMask = [.width, .height]
-                // Below the border, which a layer draws over everything in it.
-                addSubview(view)
+                // Below the border, which a layer draws over everything in it, and below the
+                // badges, which stay as clear as those of other photos.
+                if let badge = subviews.first(where: { $0 is ThumbnailBadge }) {
+                    addSubview(view, positioned: .below, relativeTo: badge)
+                } else {
+                    addSubview(view)
+                }
                 dimming = view
             } else {
                 dimming?.removeFromSuperview()
@@ -60,28 +66,58 @@ private final class ThumbnailSquareView: NSImageView {
         badge.isHidden = false
         badge.source = source
         badge.itemID = itemID
-        // The last subview is in front, also of `dimming`, so a rejected photo's badge is as clear.
-        if subviews.last !== badge {
+        if badge.superview == nil {
             addSubview(badge)
         }
         needsLayout = true
     }
 
+    /// The badge of a missing photo that still has its thumbnail, or nil if this one has none.
+    var missingBadge: ThumbnailBadge? { madeMissingBadge?.isHidden == false ? madeMissingBadge : nil }
+
+    private var madeMissingBadge: ThumbnailBadge?
+
+    func showMissingBadge(_ isShown: Bool) {
+        guard isShown != (missingBadge != nil) else {
+            return
+        }
+        let badge = madeMissingBadge ?? Self.makeMissingBadge()
+        madeMissingBadge = badge
+        badge.isHidden = !isShown
+        if badge.superview == nil {
+            addSubview(badge)
+        }
+        needsLayout = true
+    }
+
+    private static func makeMissingBadge() -> ThumbnailBadge {
+        let badge = ThumbnailBadge(.missingOnBadge)
+        badge.toolTip = LoupeText.message(for: .missing)
+        // The same word as below the photo. VoiceOver reads it there and doesn't stop at the badge.
+        badge.setAccessibilityLabel("Missing")
+        return badge
+    }
+
     override func layout() {
         super.layout()
-        guard let keywordBadge else {
+        // The first one is at the right (The Badge Rule).
+        let badges = [keywordBadge, missingBadge].compactMap(\.self)
+        guard !badges.isEmpty else {
             return
         }
         let photo = photoArea
-        let side = KeywordBadge.side
-        // Where the photo is too narrow or low for the badge and its margins, as a panorama in the
-        // filmstrip, the badge is in the middle and reaches as far beyond the photo on both sides.
-        let (x, y) = (
-            min(KeywordBadge.inset, (photo.width - side) / 2), min(KeywordBadge.inset, (photo.height - side) / 2))
-        // Whole points, so that no pixel is only half covered.
-        keywordBadge.setFrameOrigin(NSPoint(
-            x: (photo.maxX - side - x).rounded(),
-            y: (isFlipped ? photo.maxY - side - y : photo.minY + y).rounded()))
+        let (side, inset) = (ThumbnailBadge.side, ThumbnailBadge.inset)
+        let step = side + ThumbnailBadge.gap
+        let width = step * CGFloat(badges.count) - ThumbnailBadge.gap
+        // Where the photo is too narrow or low for the badges and their margins, as a panorama in the
+        // filmstrip, they are in the middle and reach as far beyond the photo on both sides.
+        let (x, y) = (min(inset, (photo.width - width) / 2), min(inset, (photo.height - side) / 2))
+        for (index, badge) in badges.enumerated() {
+            // Whole points, so that no pixel is only half covered.
+            badge.setFrameOrigin(NSPoint(
+                x: (photo.maxX - side - x).rounded() - step * CGFloat(index),
+                y: (isFlipped ? photo.maxY - side - y : photo.minY + y).rounded()))
+        }
     }
 
     /// Where the photo is in the square. A symbol stands for a photo of any shape, so then it is
@@ -108,7 +144,7 @@ private final class ThumbnailSquareView: NSImageView {
     }
 }
 
-/// Lets a rejected photo recede into the background. Its colors stay, only paler.
+/// Lets a rejected or missing photo recede into the background. Its colors stay, only paler.
 private final class DimmingView: NSView {
     // A plain layer and not `draw`, which macOS lets go beyond the view and over other cells.
     override var wantsUpdateLayer: Bool { true }
@@ -178,7 +214,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     var keywordBadge: KeywordBadge? { thumbnailView.keywordBadge }
 
     /// Nil if the item isn't missing, or if its symbol already says so in place of the photo.
-    var missingBadge: NSView? { nil }
+    var missingBadge: ThumbnailBadge? { thumbnailView.missingBadge }
 
     /// Whether this place in the window is on the badge for keywords.
     func isOnKeywordBadge(_ point: NSPoint) -> Bool {
@@ -445,7 +481,13 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
 
         let rating = [RatingText.spoken(item.rating)].compactMap(\.self)
         if item.isMissing {
-            show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
+            // From the cache. While it is looked up, or without one, the symbol is there.
+            if case .loaded(let thumbnail) = state {
+                show(photo: thumbnail.image, isDimmed: true)
+                thumbnailView.showMissingBadge(true)
+            } else {
+                show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
+            }
             setCaption(detail: "Missing", label: item.colorLabel, rating: item.rating)
             view.setAccessibilityLabel(
                 labels.accessibilityLabel(
@@ -471,8 +513,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             let detail: String
             switch state {
             case .loaded(let thumbnail):
-                show(photo: thumbnail.image)
-                thumbnailView.isDimmed = item.rating == .rejected
+                show(photo: thumbnail.image, isDimmed: item.rating == .rejected)
                 detail = ""
             case .unavailable:
                 show(PlaceholderSymbol.standIn(for: item, hasFailed: true))
@@ -509,7 +550,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailView.image = nil
     }
 
-    private func show(photo: NSImage) {
+    private func show(photo: NSImage, isDimmed: Bool) {
+        thumbnailView.isDimmed = isDimmed
+        thumbnailView.showMissingBadge(false)
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailView.image = photo
     }
@@ -517,6 +560,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     /// Symbols keep their own small size in the middle of the square.
     private func show(_ symbol: PlaceholderSymbol) {
         thumbnailView.isDimmed = false
+        thumbnailView.showMissingBadge(false)
         thumbnailView.imageScaling = .scaleNone
         thumbnailView.image = symbol.image
     }

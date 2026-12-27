@@ -233,7 +233,7 @@ public actor LargePhotos {
     private static func reasonNotToLoad(_ item: MediaItem) -> LargePhotoError? {
         switch item.kind {
         case .photo: item.isMissing ? .missing : nil
-        case .video: .showThumbnail
+        case .video: item.isMissing ? .missing : .showThumbnail
         case .unsupported: .unsupported
         }
     }
