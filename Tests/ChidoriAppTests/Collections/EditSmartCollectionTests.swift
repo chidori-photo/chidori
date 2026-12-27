@@ -49,13 +49,14 @@ private extension CollectionEditor {
     var texts: [String] { lines.map { EditorText.spoken($0, isClosed: closed.contains($0.id), in: context, labels: .colors) } }
 }
 
-/// The sheet's view in a window that is never shown, with its AppKit controls.
+/// The sheet's view in a window that is never shown, with its AppKit controls. macOS opens a
+/// question as a sheet over it all the same, and only a `PretendWindow` keeps that invisible.
 @MainActor
 private final class EditorWindow {
-    private let window: NSWindow
+    private let window: PretendWindow
 
     init(_ model: AppModel, _ editor: CollectionEditor, width: CGFloat = 700) {
-        window = NSWindow(
+        window = PretendWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: 500), styleMask: .borderless, backing: .buffered,
             defer: true)
         window.isReleasedWhenClosed = false
@@ -86,6 +87,9 @@ private final class EditorWindow {
         let content = try #require(window.contentView)
         return try #require(all(content).lazy.compactMap { $0 as? RuleListView }.first)
     }
+
+    /// The question that is open over it.
+    var question: NSWindow? { window.question }
 
     var focused: NSResponder? {
         get { window.firstResponder }
@@ -763,6 +767,9 @@ func aSaveThatWaitsIsTakenBack(key: String) async throws {
     if key == "Escape" {
         sheet.focused = try await sheet.list()
         try await sheet.press(nil, characters: "\u{1b}")
+        // Not left to chance: on a slow Mac it is open before the test ends, elsewhere after that.
+        await waitUntil { sheet.question != nil && view.question != nil }
+        #expect(sheet.question?.alphaValue == 0 && view.question?.alphaValue == 0, "nobody sees them")
     } else {
         #expect(view.pressButton("Cancel"))
     }

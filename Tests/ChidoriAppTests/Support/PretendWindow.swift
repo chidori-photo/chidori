@@ -71,6 +71,9 @@ final class PretendWindow: NSWindow {
         super.beginSheet(sheet, completionHandler: completionHandler)
     }
 
+    /// The question that is open over it. `attachedSheet` has it only while this window is open.
+    var question: NSWindow? { NSApplication.shared.windows.first { $0.isVisible && $0.sheetParent === self } }
+
     /// The window of a popover. It grows from its arrow, and nothing of that is to be seen.
     override func addChildWindow(_ child: NSWindow, ordered place: NSWindow.OrderingMode) {
         child.animationBehavior = .none
