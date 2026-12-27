@@ -114,7 +114,7 @@ private func theOrderOfAFolderFollowsFromTheSeedAndItsID(golden: GoldenOrder) th
     let tail = session.snapshot.itemIDs.dropFirst(104)
     #expect(tail.sorted() == Array(120...150))
     #expect(Array(tail) != Array(120...150))
-    #expect(session.needsBalancing)
+    #expect(!session.needsBalancing)
     #expect(session.lastItemID == 160)
 }
 
@@ -144,39 +144,101 @@ private func theOrderOfAFolderFollowsFromTheSeedAndItsID(golden: GoldenOrder) th
 
     #expect(Array(session.snapshot.itemIDs.prefix(102)) == before.filter { ![3, 50].contains($0) })
     #expect(session.snapshot.itemIDs.suffix(2).sorted() == [105, 200])
-    #expect(session.needsBalancing)
+    #expect(!session.needsBalancing)
     #expect(session.lastItemID == 200)
 }
 
-@Test func itemsThatOnlyLeaveKeepTheOrderBalanced() throws {
+@Test func anItemThatComesBackIsNew() throws {
     var session = try makeSession()
 
     #expect(try session.match(PopulationItemIDs(itemIDs: Array(2...104), lastItemID: 110), afterIndexing: true))
     #expect(!session.needsBalancing)
     #expect(session.snapshot.population == population)
 
-    // One that comes back is new to this order.
     #expect(try session.match(PopulationItemIDs(itemIDs: Array(1...104), lastItemID: 110), afterIndexing: true))
     #expect(session.snapshot.itemIDs.last == 1)
+    #expect(!session.needsBalancing)
+}
+
+/// The session begins with 104 items.
+@Test(arguments: [(0, false), (1, false), (103, false), (104, false), (105, true), (5_000, true)])
+func balancingIsNecessaryOnlyIfMoreThanHalfOfTheOrderIsNew(added: Int64, needsBalancing: Bool) throws {
+    let new = Array(111..<111 + added)
+    let last = 110 + added
+    var appended = try makeSession()
+    _ = try appended.append(PopulationItemIDs(itemIDs: new, lastItemID: last))
+    #expect(appended.needsBalancing == needsBalancing)
+
+    // In two parts, and both found by a comparison.
+    var compared = try makeSession()
+    _ = try compared.match(
+        PopulationItemIDs(itemIDs: Array(1...104) + new.prefix(60), lastItemID: last), afterIndexing: true)
+    _ = try compared.match(
+        PopulationItemIDs(itemIDs: Array(1...104) + new, lastItemID: last), afterIndexing: true)
+    #expect(compared.needsBalancing == needsBalancing)
+}
+
+@Test func anOrderThatWasEmptyIsNew() throws {
+    var session = try OrderingSession(
+        of: population, read: PopulationInput(input: ShuffleInput(ungrouped: []), lastItemID: 0),
+        configuration: .uniform, seed: seed)
+    #expect(!session.needsBalancing)
+    _ = try session.append(PopulationItemIDs(itemIDs: [1], lastItemID: 1))
+    #expect(session.needsBalancing)
+}
+
+/// Only what is still there counts.
+@Test func itemsThatLeaveChangeHowMuchOfTheOrderIsNew() throws {
+    var session = try makeSession()
+    _ = try session.append(PopulationItemIDs(itemIDs: Array(201...260), lastItemID: 260))
+    #expect(!session.needsBalancing)
+
+    // 59 of the first ones are left, and 60 new ones.
+    _ = try session.match(
+        PopulationItemIDs(itemIDs: Array(1...59) + Array(201...260), lastItemID: 260), afterIndexing: true)
     #expect(session.needsBalancing)
 
-    // It stays unbalanced when others leave.
-    #expect(try session.match(PopulationItemIDs(itemIDs: Array(1...103), lastItemID: 110), afterIndexing: true))
+    // Now 59 new ones too.
+    _ = try session.match(
+        PopulationItemIDs(itemIDs: Array(1...59) + Array(201...259), lastItemID: 260), afterIndexing: true)
+    #expect(!session.needsBalancing)
+}
+
+/// The user has seen them in their places by then.
+@Test func itemsAreNotNewAnymoreOnceTheOrderIsSettled() throws {
+    var session = try makeSession()
+    var last: Int64 = 200
+    for _ in 0..<10 {
+        // Two thirds of what is there.
+        let count = Int64(session.snapshot.count * 2 / 3)
+        _ = try session.append(PopulationItemIDs(itemIDs: Array(last + 1...last + count), lastItemID: last + count))
+        last += count
+        #expect(!session.needsBalancing)
+        session.settle()
+    }
+    #expect(session.snapshot.count > 104 * 100)
+
+    let count = Int64(session.snapshot.count)
+    _ = try session.append(PopulationItemIDs(itemIDs: Array(last + 1...last + count + 1), lastItemID: last + count + 1))
     #expect(session.needsBalancing)
+    session.settle()
+    #expect(!session.needsBalancing)
 }
 
 @Test func itemsFromARescanDontMakeBalancingNecessary() throws {
     var session = try makeSession()
 
     #expect(try session.match(
-        PopulationItemIDs(itemIDs: Array(1...105), lastItemID: 110), afterIndexing: false))
-    #expect(session.snapshot.itemIDs.last == 105)
+        PopulationItemIDs(itemIDs: Array(1...400), lastItemID: 400), afterIndexing: false))
+    #expect(session.snapshot.count == 400)
+    #expect(!session.needsBalancing)
+    _ = try session.append(PopulationItemIDs(itemIDs: Array(401...800), lastItemID: 800))
     #expect(!session.needsBalancing)
 
-    // It still is if indexing had added others before.
-    _ = try session.append(PopulationItemIDs(itemIDs: [120], lastItemID: 120))
-    _ = try session.match(
-        PopulationItemIDs(itemIDs: Array(1...106) + [120], lastItemID: 120), afterIndexing: false)
+    // It still is if indexing had added most of the others before.
+    _ = try session.append(PopulationItemIDs(itemIDs: [801], lastItemID: 801))
+    #expect(session.needsBalancing)
+    _ = try session.match(PopulationItemIDs(itemIDs: Array(1...802), lastItemID: 802), afterIndexing: false)
     #expect(session.needsBalancing)
 }
 
@@ -225,6 +287,9 @@ private func theOrderOfAFolderFollowsFromTheSeedAndItsID(golden: GoldenOrder) th
         PopulationItemIDs(itemIDs: [1, 10, 2], lastItemID: 10), afterIndexing: true))
     #expect(session.snapshot.itemIDs == [1, 10, 2])
     #expect(session.lastItemID == 10)
+    // Nothing has to be balanced, however many are new.
+    #expect(try session.match(
+        PopulationItemIDs(itemIDs: Array(1...50), lastItemID: 50), afterIndexing: true))
     #expect(!session.needsBalancing)
 }
 

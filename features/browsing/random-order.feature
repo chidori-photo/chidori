@@ -92,8 +92,14 @@ Feature: Browsing in random order
     Scenario: Photos appear while they are indexed
       Given a folder in random order
       When chidori indexes the folder, or one below it whose photos are shown
-      Then new photos follow at the end
-      And once indexing ends or is paused, all photos are balanced again
+      Then new photos follow at the end, and those already there keep their places
+      And they still do once indexing ends or is paused, however often that happens
+
+    @ui
+    Scenario: Most photos appear while they are indexed
+      Given I opened a folder in random order before most of its photos were indexed
+      When indexing ends or is paused
+      Then all photos are shuffled again once, so that the new ones aren't only at the end
 
     @ui
     Scenario: Photos change on the NAS

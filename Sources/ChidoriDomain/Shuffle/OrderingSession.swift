@@ -96,6 +96,9 @@ public struct OrderingSession: Sendable {
         return !newer.itemIDs.isEmpty
     }
 
+    /// From now on, no item counts as new.
+    public mutating func settle() {}
+
     /// Compares the order with everything the population has now: items that left
     /// disappear, new ones follow at the end, and all others stay in order. A sorted
     /// order becomes the one that was read, so its items can also change places.
