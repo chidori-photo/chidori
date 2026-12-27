@@ -1142,7 +1142,7 @@ extension ThumbnailGridView {
             cell.onAccessibilityClick = { [weak self] itemID, modifiers in
                 self?.click(itemID: itemID, modifiers: modifiers)
             }
-            cell.keywordSource = model
+            cell.model = model
             if let item = loadedItems[itemID] {
                 model.noteItemShown(itemID)
                 let state = model.thumbnailStates[itemID]

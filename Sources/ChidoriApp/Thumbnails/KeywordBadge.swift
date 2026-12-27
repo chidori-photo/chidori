@@ -77,9 +77,11 @@ final class KeywordBadge: ThumbnailBadge, NSViewToolTipOwner {
         }
     }
 
+    var tooltipText: String { KeywordText.badgeTooltip(names ?? []) }
+
     func view(
         _ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?
     ) -> String {
-        KeywordText.badgeTooltip(names ?? [])
+        tooltipText
     }
 }

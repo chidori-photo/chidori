@@ -92,7 +92,6 @@ private final class ThumbnailSquareView: NSImageView {
 
     private static func makeMissingBadge() -> ThumbnailBadge {
         let badge = ThumbnailBadge(.missingOnBadge)
-        badge.toolTip = LoupeText.message(for: .missing)
         // The same word as below the photo. VoiceOver reads it there and doesn't stop at the badge.
         badge.setAccessibilityLabel("Missing")
         return badge
@@ -171,10 +170,36 @@ private final class MenuOutlineView: NSView {
     }
 }
 
-/// The whole cell, as VoiceOver sees it.
-private final class ThumbnailCellView: NSView {
+/// The whole cell, as VoiceOver and the mouse see it.
+private final class ThumbnailCellView: NSView, NSViewToolTipOwner {
     var onPress: (() -> Void)?
     var makeMenu: (() -> NSMenu?)?
+    /// Says what the tooltip has at a place in this view. Asked only when macOS is about to show it.
+    var makeToolTip: ((NSPoint) -> String)?
+    /// Says what is wrong with the photo, and what helps.
+    var makeHelp: (() -> String?)?
+    private var toolTipTag: ToolTipTag?
+
+    /// The area of a tooltip doesn't grow with its view. A cell keeps its size while the photos
+    /// scroll, so nothing happens here then.
+    override func setFrameSize(_ newSize: NSSize) {
+        let isSameSize = newSize == frame.size
+        super.setFrameSize(newSize)
+        guard toolTipTag == nil || !isSameSize else {
+            return
+        }
+        toolTipTag.map(removeToolTip)
+        toolTipTag = addToolTip(bounds, owner: self, userData: nil)
+    }
+
+    func view(
+        _ view: NSView, stringForToolTip tag: ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        makeToolTip?(point) ?? ""
+    }
+
+    // macOS does the same for a plain `toolTip`.
+    override func accessibilityHelp() -> String? { makeHelp?() }
 
     override func accessibilityPerformShowMenu() -> Bool {
         // As after a right-click, the collection view learns that it opens and closes.
@@ -227,8 +252,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     var onAccessibilityClick: ((Int64, NSEvent.ModifierFlags) -> Void)?
     /// Makes the item's context menu for VoiceOver, like a right-click.
     var onAccessibilityMenu: ((Int64) -> NSMenu?)?
-    /// Has the names of the item's keywords, for the tooltip of its badge.
-    weak var keywordSource: AppModel?
+    /// Knows the names of the item's keywords and why its thumbnail failed, for the tooltips.
+    weak var model: AppModel?
 
     enum SelectionState {
         case none
@@ -317,6 +342,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         root.makeMenu = { [weak self] in
             self.flatMap { cell in cell.representedItemID.flatMap { cell.onAccessibilityMenu?($0) } }
         }
+        root.makeToolTip = { [weak self] in self?.tooltip(at: $0) ?? "" }
+        root.makeHelp = { [weak self] in self?.problem }
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailView.translatesAutoresizingMaskIntoConstraints = false
         thumbnailView.wantsLayer = true
@@ -371,8 +398,39 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         self.view = root
     }
 
+    /// Why the photo can't be shown, and what helps. Nil if nothing is wrong.
+    private var problem: String? {
+        if configuredUnavailableID != nil {
+            return ThumbnailTooltip.detailsUnavailable
+        }
+        return configuredItem.flatMap {
+            ThumbnailTooltip.problem(with: $0, configuredState, failure: model?.thumbnailFailures[$0.id])
+        }
+    }
+
     /// What the tooltip says at a place in the cell's view.
-    func tooltip(at point: NSPoint) -> String { "" }
+    func tooltip(at point: NSPoint) -> String {
+        func contains(_ part: NSView) -> Bool { part.bounds.contains(part.convert(point, from: view)) }
+        // These two have tooltips of their own, and the badge for missing none. They say the same whichever one macOS asks.
+        if let keywordBadge, contains(keywordBadge) {
+            return keywordBadge.tooltipText
+        }
+        if let labelTooltip = stateLabel.toolTip, contains(stateLabel) {
+            return labelTooltip
+        }
+        guard let configuredItem else {
+            // Without the details, there is no name.
+            return problem ?? ""
+        }
+        return ThumbnailTooltip.text(
+            name: configuredItem.displayName, isNameShown: showsName && !isNameCutOff, problem: problem)
+    }
+
+    /// AppKit offers a larger frame for a text that it cuts off. This measures the name, so it is
+    /// only for when the mouse rests on the photo.
+    private var isNameCutOff: Bool {
+        nameLabel.cell?.expansionFrame(withFrame: nameLabel.bounds, in: nameLabel) != .zero
+    }
 
     /// The filmstrip has no names at any size.
     private var showsName: Bool { configuredLayout == .grid }
@@ -480,7 +538,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         updateSelectionAppearance()
 
         // After the picture, whose shape decides where the badge is.
-        defer { thumbnailView.showKeywordBadge(of: item.hasKeywords ? item.id : nil, namesFrom: keywordSource) }
+        defer { thumbnailView.showKeywordBadge(of: item.hasKeywords ? item.id : nil, namesFrom: model) }
 
         let rating = [RatingText.spoken(item.rating)].compactMap(\.self)
         if item.isMissing {
