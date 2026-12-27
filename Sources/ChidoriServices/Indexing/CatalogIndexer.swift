@@ -167,6 +167,7 @@ public actor CatalogIndexer {
     let repeatedCheckReader: NASReader
     let batchSize: Int
     let connectionChecker: ConnectionChecker
+    private let slowFolderStore: any SlowFolderStore
     /// The sizes of new and changed files that opening a folder found and no check has compared
     /// yet. One of them may be a moved photo that waits for its label. The next check begins with
     /// them (`matchLeftovers`).
@@ -221,6 +222,7 @@ public actor CatalogIndexer {
         batchSize: Int = 200,
         reader: NASReader = NASReader(),
         repeatedCheckReader: NASReader = NASReader(maxReads: 1, maxThreads: 1),
+        slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
         forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
     ) {
         self.store = store
@@ -232,6 +234,7 @@ public actor CatalogIndexer {
         self.clock = clock
         self.reader = reader
         self.repeatedCheckReader = repeatedCheckReader
+        self.slowFolderStore = slowFolderStore
         self.batchSize = max(1, batchSize)
         connectionChecker = ConnectionChecker(store: store, connection: connection, randomSeed: randomSeed)
         self.forgetPictures = forgetPictures

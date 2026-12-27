@@ -878,6 +878,7 @@ func makeIndexer(
     contentHasher: any ContentHasher = NoopContentHasher(),
     clock: any CatalogClock = FixedClock(value: 5_000),
     reader: NASReader? = nil,
+    slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
     store: (any CatalogStore)? = nil,
     forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
 ) -> CatalogIndexer {
@@ -895,6 +896,7 @@ func makeIndexer(
         randomSeed: 7,
         batchSize: batchSize,
         reader: reader ?? NASReader(maxReads: maxReads),
+        slowFolderStore: slowFolderStore,
         forgetPictures: forgetPictures
     )
 }

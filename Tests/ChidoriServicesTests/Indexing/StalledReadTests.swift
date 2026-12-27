@@ -256,14 +256,44 @@ struct StalledReadTests {
         let run = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)
         timeLimit.pass()
+        // B is tried once more, after C.
+        try await stall.waitForBlocked(2)
+        timeLimit.pass()
 
         #expect(try await run.value?.jobID == job.id)
-        #expect(stall.blockedCount == 1)
+        #expect(stall.blockedCount == 2)
         #expect(try folder("B").failure == .timedOut)
         #expect(try folder("B").indexState == .notIndexed)
         #expect(try folder("A").indexState == .indexed)
         #expect(try folder("C").indexState == .indexed)
         #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+    }
+
+    /// The first listing of B is still stuck when the second one begins, and it changes nothing.
+    @Test func pauseTakesEffectDuringTheSecondTry() async throws {
+        let stall = StalledReads(blocks: { _ in false })
+        defer { stall.open() }
+        try addFolders(["A", "B", "C"])
+        fileSystem.setBeforeListing { path in
+            if path.hasSuffix("/B") {
+                try? stall.block()
+            }
+        }
+        let indexer = makeIndexer(decoder: stall)
+        let job = try queueEverything(catalog)
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        timeLimit.pass()
+        try await stall.waitForBlocked(2)
+        run.cancel()
+        await #expect(throws: CancellationError.self) { try await run.value }
+        #expect(try folder("B").failure == nil)
+        #expect(try folder("C").indexState == .indexed)
+
+        stall.letNewReadsPass()
+        #expect(try await indexer.runNextJob()?.jobID == job.id)
+        #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
+        #expect(stall.blockedCount == 2)
     }
 
     /// `B` is stalled: either its listing, or the metadata of its 40 photos.

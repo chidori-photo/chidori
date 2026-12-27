@@ -199,6 +199,7 @@ struct AppEnvironment: Sendable {
         workActivity: any WorkActivity = SystemWorkActivity(),
         contentHasher: any ContentHasher = FileContentHasher(),
         indexingReader: NASReader = NASReader(),
+        slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
         folderTreeReader: NASReader = AppEnvironment.makeFolderTreeReader(),
         clock: any CatalogClock = SystemCatalogClock(),
         folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
@@ -283,6 +284,7 @@ struct AppEnvironment: Sendable {
             clock: clock,
             randomSeed: randomSeed,
             reader: indexingReader,
+            slowFolderStore: slowFolderStore,
             forgetPictures: { item in
                 await thumbnailService.forgetThumbnail(of: item)
                 await largePhotos.forget(item)
@@ -447,12 +449,14 @@ struct AppEnvironment: Sendable {
         build: AppBuild = .current,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
         shuffleSettingsStore: ShuffleSettingsStore,
+        slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         fileManager: FileManager,
         willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
         try open(
             databaseURL: AppCatalogLocation.defaultDatabaseURL(build: build, fileManager: fileManager),
+            slowFolderStore: slowFolderStore,
             thumbnailCacheDirectoryURL: AppCacheLocation.defaultCacheDirectoryURL(
                 build: build,
                 fileManager: fileManager
