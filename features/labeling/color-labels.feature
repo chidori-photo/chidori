@@ -89,6 +89,21 @@ Feature: Folder and media item color labels
     And I have to select it before I can label it
 
   @ui
+  Scenario Outline: A key right after a refused change never goes to another photo
+    Given a selected photo whose place another photo took
+    And <a change> to it that was refused, also while chidori wanted to quit
+    When I rate, label or add a keyword before chidori has found out which photo this is
+    Then the other photo doesn't change
+    And I read that the photo I chose has moved or changed
+    And I have to select the other one before I can change it
+
+    Examples:
+      | a change  |
+      | a rating  |
+      | a label   |
+      | a keyword |
+
+  @ui
   Scenario: Labels never go to a photo that I didn't choose
     Given I selected photos in a folder or a smart collection, some of which I never scrolled to
     When other photos take the places of some of them and are then moved
