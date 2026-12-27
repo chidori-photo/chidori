@@ -36,6 +36,15 @@ public enum CollectionEntry: Hashable, Sendable {
     }
 }
 
+/// Where something goes that is put into another place. A type, so that nil can mean that it stays
+/// where it is.
+public struct CollectionDestination: Hashable, Sendable {
+    /// The collection folder that it goes into, or nil for the top level.
+    public let folderID: Int64?
+
+    public init(folderID: Int64?) { self.folderID = folderID }
+}
+
 /// What deleting a collection folder deletes, for asking the user first.
 ///
 /// The IDs and not only how many there are: with one more and one less, the numbers would be the
@@ -190,6 +199,10 @@ public struct CollectionTree: Equatable, Sendable {
             }
         }
     }
+
+    /// Checks that a folder or collection of this tree can have this name and this place at once.
+    /// Not built yet.
+    public func checkChange(of entry: CollectionEntry, to name: CollectionName, inFolder folderID: Int64?) throws {}
 
     /// The one rule about names: everything directly in one folder has different ones, folders
     /// and collections together. The same goes for the top level.

@@ -74,6 +74,28 @@ func foldersThatDoNotFitTogetherAreNoTree(places: [(Int64, Int64?)]) throws {
     #expect(throws: CatalogError.collectionFolderNotFound(9)) { try tree.checkNew(CollectionName("Best"), inFolder: 9) }
 }
 
+/// features/collections/move-smart-collections.feature
+@Test func aNameAndAPlaceAreCheckedTogether() throws {
+    let tree = try makeTree()
+    let best = CollectionEntry.collection(try tree.collection(id: 2)), red = CollectionEntry.collection(try tree.collection(id: 3))
+    // "Best" is taken in Trips, and "Red" at the top level.
+    #expect(throws: CatalogError.collectionNameTaken(by: best)) {
+        try tree.checkChange(of: red, to: CollectionName("BEST"), inFolder: 3)
+    }
+    try tree.checkChange(of: red, to: CollectionName("Best"), inFolder: 4)
+    #expect(throws: CatalogError.collectionNameTaken(by: red)) {
+        try tree.checkChange(of: best, to: CollectionName("Red"), inFolder: nil)
+    }
+    // Its own name and place.
+    try tree.checkChange(of: best, to: CollectionName("best"), inFolder: 3)
+    #expect(throws: CatalogError.collectionFolderNotFound(9)) {
+        try tree.checkChange(of: best, to: CollectionName("Best"), inFolder: 9)
+    }
+    #expect(throws: CatalogError.collectionFolderInsideItself(3)) {
+        try tree.checkChange(of: .folder(tree.folder(id: 3)), to: CollectionName("Trips"), inFolder: 1)
+    }
+}
+
 // features/collections/duplicate-smart-collections.feature
 @Test(arguments: [
     (["Italy"], "Italy", "Italy copy"), (["Italy", "ITALY COPY"], "Italy", "Italy copy 2"),

@@ -1421,15 +1421,18 @@ extension WindowTests {
         let trips = try #require(model.collections.tree?.folders.first)
         let sidebar = OffscreenWindow(LibrarySidebar(model: model), width: 260, height: 500)
         defer { sidebar.close() }
+        // Somewhere to move Trips to.
+        try model.addCollectionFolder("Work")
+        await model.readCollections()
         let items = ["New Smart Collection…", "New Collection Folder…", "Edit Rules…", "Rename Smart Collection…",
-            "Duplicate Smart Collection", "Delete Smart Collection…"]
+            "Duplicate Smart Collection", "Move Smart Collection to", "Delete Smart Collection…"]
         func areOff() -> [Bool] {
             let gray = grayItems(NSHostingMenu(rootView: LibraryMenuItems(model: model)))
             return items.map { gray[$0] != nil } + model.collectionMenu(for: [.collection(italy.id)]).map { !$0.isEnabled }
                 + model.collectionMenu(for: [.folder(trips.id)]).map { !$0.isEnabled }
                 + [!model.canSaveFilter, sidebar.isButtonEnabled("New Smart Collection or Collection Folder") == false]
         }
-        #expect(areOff() == Array(repeating: false, count: 18))
+        #expect(areOff() == Array(repeating: false, count: 21))
         #expect(sidebar.tooltips().contains("New Smart Collection (⌘N) or Collection Folder"))
         switch open {
         case "editor": try await model.edit(italy)
@@ -1440,7 +1443,7 @@ extension WindowTests {
         default: model.collections.toReplaceRules = italy
         }
         await waitUntilMainThreadIsIdle()
-        #expect(areOff() == Array(repeating: true, count: 18))
+        #expect(areOff() == Array(repeating: true, count: 21))
         // A key or a double-click can still ask for one.
         let (editor, naming) = (model.collections.editor, model.collections.naming)
         await model.editRules(of: italy)
@@ -1448,8 +1451,9 @@ extension WindowTests {
         model.askToDelete(trips)
         model.askToRename(.collection(italy))
         model.duplicate(italy)
+        model.move(.collection(italy.id), to: nil)
         await model.newestChange?.value
-        #expect(model.collectionRows == ["Trips(Italy)", "To Print"])
+        #expect(model.collectionRows == ["Trips(Italy)", "Work", "To Print"])
         await model.newSmartCollection()
         model.askToSaveFilter()
         model.askToDelete(italy)

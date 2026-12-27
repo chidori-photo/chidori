@@ -129,6 +129,9 @@ extension AppModel {
         }
     }
 
+    /// Puts something in the list into another folder, or at the top level for nil. Not built yet.
+    func move(_ row: CollectionRowID, to folderID: Int64?) {}
+
     // MARK: - Deleting
 
     /// Asks before a collection folder is deleted, and says how much is in it.

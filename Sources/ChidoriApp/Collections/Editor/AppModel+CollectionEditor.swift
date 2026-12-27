@@ -126,7 +126,7 @@ extension AppModel {
 
     // MARK: - Saving
 
-    /// Saves the name and the rules in one step and closes the sheet. If that fails, the sheet
+    /// Saves the name, the place and the rules in one step and closes the sheet. If that fails, the sheet
     /// stays with everything in it and says why.
     func saveEditedCollection() {
         guard let editor = collections.editor, !editor.isSaving, editor.whyNotSaved(in: collections.tree) == nil,
@@ -148,7 +148,8 @@ extension AppModel {
             do {
                 let saved = try await Task.detached(priority: .userInitiated) {
                     if let edited {
-                        try service.change(edited.id, to: name, rules: rules)
+                        try service.change(
+                            edited.id, to: name, movingTo: CollectionDestination(folderID: folderID), rules: rules)
                     } else {
                         try service.save(rules, as: name, inFolder: folderID)
                     }

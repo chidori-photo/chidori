@@ -75,8 +75,10 @@ public struct SmartCollections: Sendable {
     ///
     /// Throws what `save` does, `smartCollectionNotFound`, and `smartCollectionLoop` if it would
     /// use itself.
-    public func change(_ id: Int64, to name: CollectionName, rules: RuleTree) throws -> SmartCollection {
-        try writer.changeSmartCollection(id, to: name, rules: rules)
+    public func change(
+        _ id: Int64, to name: CollectionName, movingTo destination: CollectionDestination?, rules: RuleTree
+    ) throws -> SmartCollection {
+        try writer.changeSmartCollection(id, to: name, movingTo: destination, rules: rules)
     }
 
     /// Saves another smart collection with the same rules in the same folder, named as

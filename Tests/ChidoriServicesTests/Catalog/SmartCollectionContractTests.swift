@@ -79,7 +79,7 @@ func theNameAndTheRulesChangeTogether(kind: CatalogKind) throws {
     let printed = try library.create("Already printed", library.red)
     let italy = try library.create("Italy", .not(.collection(printed.id)))
     let blue = try RuleTree(.label(.blue))
-    let changed = try catalog.changeSmartCollection(printed.id, to: CollectionName("Printed"), rules: blue)
+    let changed = try catalog.changeSmartCollection(printed.id, to: CollectionName("Printed"), movingTo: nil, rules: blue)
     #expect(changed == SmartCollection(id: printed.id, name: try CollectionName("Printed"), rules: blue))
     let before = try library.state()
     #expect(before == [changed, italy])
@@ -93,12 +93,48 @@ func theNameAndTheRulesChangeTogether(kind: CatalogKind) throws {
         (new, .folder(99, includesSubfolders: false), .folderNotFound(99)),
         (italy.name, library.red, .collectionNameTaken(by: .collection(italy.reference))),
     ] as [(CollectionName, CollectionRule, CatalogError)] {
-        #expect(throws: error) { try catalog.changeSmartCollection(printed.id, to: name, rules: RuleTree(rule)) }
+        #expect(throws: error) { try catalog.changeSmartCollection(printed.id, to: name, movingTo: nil, rules: RuleTree(rule)) }
         #expect(try library.state() == before)
     }
     #expect(throws: CatalogError.smartCollectionNotFound(99)) {
-        try catalog.changeSmartCollection(99, to: new, rules: blue)
+        try catalog.changeSmartCollection(99, to: new, movingTo: nil, rules: blue)
     }
+}
+
+/// The new name can be taken in the old folder, and the old one in the new folder.
+@Test(arguments: CatalogKind.allCases)
+func aSmartCollectionGetsANameAndAPlaceAtOnce(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let trips = try catalog.createCollectionFolder(named: CollectionName("Trips"), inFolder: nil).id
+    let blue = try RuleTree(.label(.blue)), red = try RuleTree(library.red)
+    let (italy, rome) = (try CollectionName("Italy"), try CollectionName("Rome"))
+    let moved = try library.create("Italy", library.red)
+    let atTheTop = try library.create("Rome", library.red)
+    let inTrips = try catalog.createSmartCollection(named: italy, rules: red, inFolder: trips)
+    #expect(try catalog.changeSmartCollection(moved.id, to: rome, movingTo: CollectionDestination(folderID: trips), rules: blue)
+        == SmartCollection(id: moved.id, folderID: trips, name: rome, rules: blue))
+
+    let before = try library.state()
+    #expect(throws: CatalogError.collectionNameTaken(by: .collection(inTrips.reference))) {
+        try catalog.changeSmartCollection(moved.id, to: italy, movingTo: CollectionDestination(folderID: trips), rules: red)
+    }
+    #expect(throws: CatalogError.collectionNameTaken(by: .collection(atTheTop.reference))) {
+        try catalog.changeSmartCollection(moved.id, to: rome, movingTo: CollectionDestination(folderID: nil), rules: red)
+    }
+    #expect(throws: CatalogError.collectionFolderNotFound(99)) {
+        try catalog.changeSmartCollection(moved.id, to: rome, movingTo: CollectionDestination(folderID: 99), rules: red)
+    }
+    // Without a new place, it stays, and the name has to be free there.
+    #expect(throws: CatalogError.collectionNameTaken(by: .collection(inTrips.reference))) {
+        try catalog.changeSmartCollection(moved.id, to: italy, movingTo: nil, rules: red)
+    }
+    #expect(try catalog.changeSmartCollection(moved.id, to: rome, movingTo: nil, rules: blue).folderID == trips)
+    // Rules that are refused leave it where it is.
+    #expect(throws: CatalogError.smartCollectionNotFound(99)) {
+        try catalog.changeSmartCollection(moved.id, to: CollectionName("New"), movingTo: CollectionDestination(folderID: nil), rules: RuleTree(.collection(99)))
+    }
+    #expect(try library.state() == before)
 }
 
 @Test(arguments: CatalogKind.allCases)

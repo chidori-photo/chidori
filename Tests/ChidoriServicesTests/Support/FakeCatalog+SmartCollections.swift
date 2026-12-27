@@ -92,9 +92,13 @@ extension FakeCatalog: SmartCollectionCatalog {
             id: id, folderID: collection.folderID, name: collection.name, rules: rules)
     }
 
-    func changeSmartCollection(_ id: Int64, to name: CollectionName, rules: RuleTree) throws -> SmartCollection {
+    func changeSmartCollection(
+        _ id: Int64, to name: CollectionName, movingTo destination: CollectionDestination?, rules: RuleTree
+    ) throws -> SmartCollection {
         let before = try smartCollection(id: id)
-        try renameSmartCollection(id, to: name)
+        let folderID = destination.map(\.folderID) ?? before.folderID
+        try collectionTree().checkChange(of: .collection(before.reference), to: name, inFolder: folderID)
+        storedSmartCollections[id] = SmartCollection(id: id, folderID: folderID, name: name, rules: before.rules)
         do {
             try setRules(rules, ofSmartCollection: id)
         } catch {

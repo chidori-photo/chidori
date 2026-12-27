@@ -72,7 +72,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
     }
 
     public func changeSmartCollection(
-        _ id: Int64, to name: CollectionName, rules: RuleTree
+        _ id: Int64, to name: CollectionName, movingTo destination: CollectionDestination?, rules: RuleTree
     ) throws -> SmartCollection {
         try writeSmartCollections { db in
             try Self.rename(db, id, to: name)

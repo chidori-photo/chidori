@@ -472,7 +472,7 @@ extension WindowTests {
         model.collections.editor = nil
         await waitUntil { app.window.attachedSheet == nil }
 
-        // An old one stays where it is.
+        // An old one is where it was.
         await model.editRules(of: try #require(model.collections.tree?.collections.first))
         let editor = try #require(model.collections.editor)
         #expect(editor.folderID == 1 && !editor.hasChanges)
@@ -480,7 +480,7 @@ extension WindowTests {
         await app.settle()
         let next = try #require(app.window.attachedSheet)
         let menus = app.views(NSPopUpButton.self, in: next.contentView).map { $0.accessibilityLabel() }
-        #expect(menus.contains("What the rule is about") && !menus.contains("In"))
+        #expect(menus.contains("What the rule is about") && menus.contains("In"))
     }
 
     /// Also with a reason that the window doesn't see by itself. Then it can be tried again.
