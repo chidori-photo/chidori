@@ -8,9 +8,9 @@ import GRDB
 /// who reads, also for a connection that can't write. That does no harm while chidori is closed:
 /// SQLite makes that file anew from the log when it needs to.
 ///
-/// Two copies of an unchanged catalog have the same bytes. So a later copy shows whether chidori
-/// was opened since this one: GRDB makes and removes a table when it opens a catalog, which alone
-/// changes some bytes.
+/// Two copies of an unchanged catalog have the same bytes. So a later copy shows whether anything was
+/// written since this one. chidori notes in the catalog when it has looked for changes on the NAS, so
+/// opening it is usually enough.
 public func copyCatalog(_ catalog: URL, to copy: URL) throws {
     try copyCatalog(catalog, to: copy, pagesPerStep: -1) {}
 }
@@ -81,7 +81,7 @@ private func requireOwnNumber(_ db: Database) throws {
 /// chidori's catalog has a write-ahead log. Each connection to such a file keeps a lock on one
 /// byte of the file ending in `-shm`, as long as it is open. This asks for that lock without
 /// taking it (`WAL_WRITE_LOCK` and `UNIX_SHM_DMS` in SQLite's source).
-private func isOpenElsewhere(_ catalog: URL) throws -> Bool {
+func isOpenElsewhere(_ catalog: URL) throws -> Bool {
     let file = open(catalog.path + "-shm", O_RDONLY | O_CLOEXEC)
     guard file >= 0 else {
         // Without that file, nobody has it open.

@@ -107,6 +107,19 @@ release version="":
 build-release:
     @{{slot}} 900 swift build -c release --force-resolved-versions
 
+# Quit chidori and LightCraft first. Tools/LightCraftTakeover/README.md says what to do with it; it is deleted once it was used.
+# Take over what photos have in LightCraft, into a copy of the catalog, or put such a copy in place.
+[positional-arguments]
+[group('Takeover from LightCraft')]
+take-over *args:
+    @{{slot}} 900 swift build -c release --force-resolved-versions --product TakeOverFromLightCraft
+    @.build/release/TakeOverFromLightCraft "$@"
+
+# Check a run in a second way, before it is put in place.
+[group('Takeover from LightCraft')]
+take-over-check run:
+    @/usr/bin/python3 Tools/LightCraftTakeover/check.py {{quote(run)}}
+
 # Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default).
 [group('Benchmarks')]
 bench-m2:

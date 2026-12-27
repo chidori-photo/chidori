@@ -18,14 +18,22 @@ struct RunFolder {
     /// Runs `body` while no other run can use the folder. Its own folder is removed if it
     /// throws. If the Mac was turned off instead, the next run does that.
     static func use<Result>(_ base: URL, _ body: (RunFolder) throws -> Result) throws -> Result {
-        let files = FileManager.default
-        try files.createDirectory(at: base, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return try lock(base) { try useLocked(base, body) }
+    }
+
+    /// Runs `body` while no other run, and nobody who puts one in place, can use the folder.
+    static func lock<Result>(_ base: URL, _ body: () throws -> Result) throws -> Result {
         let lock = open(base.appending(path: "lock").path, O_RDONLY | O_CREAT | O_CLOEXEC, 0o600)
         guard lock >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         defer { close(lock) }
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw TakeoverRefusal.anotherRun }
         defer { flock(lock, LOCK_UN) }
+        return try body()
+    }
 
+    private static func useLocked<Result>(_ base: URL, _ body: (RunFolder) throws -> Result) throws -> Result {
+        let files = FileManager.default
         var last = 0
         for name in try files.contentsOfDirectory(atPath: base.path) {
             guard let match = name.wholeMatch(of: /run-([0-9]{1,9})(-unfinished)?/), let number = Int(match.1) else { continue }

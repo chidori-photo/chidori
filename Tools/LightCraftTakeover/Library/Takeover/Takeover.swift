@@ -22,6 +22,10 @@ public struct Takeover {
         public static let photos = "photos.sqlite"
         public static let reportData = "report.json"
         public static let reportText = "report.txt"
+        /// The same with all rows of each list.
+        public static let completeReportText = "report-complete.txt"
+        /// The answer of `check.py`.
+        public static let check = "check.json"
         /// What was decided. It goes beside the runs when `after` is put in place, and away again when
         /// the catalog from before comes back. The next run checks that the two belong together.
         public static let taken = RunFolder.taken
@@ -89,6 +93,7 @@ public struct Takeover {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             try encoder.encode(report).write(to: file(File.reportData))
             try Data(report.text.utf8).write(to: file(File.reportText))
+            try Data(report.completeText.utf8).write(to: file(File.completeReportText))
             return (try folder.finish(), report)
         }
     }
@@ -159,6 +164,7 @@ public struct Takeover {
             folderIDs: folderLabels.compactMap { $0.result.isDecided ? $0.id : nil }, collections: collections.taken)
 
         var report = TakeoverReport()
+        report.mountPoints = mountPoints
         report.add(library)
         report.add(matches, includesMoved: includesMoved)
         report.labels = .init(given: gifts.labels.values.reduce(0) { $0 + $1.count }, alreadyThere: gifts.labelsAlreadyThere)

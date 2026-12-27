@@ -103,7 +103,7 @@ final class TakenBefore {
     }
 
     /// 0 if no run was put in place yet.
-    private static func mark(of db: Database) throws -> Int32? { try Int32.fetchOne(db, sql: "PRAGMA user_version") }
+    static func mark(of db: Database) throws -> Int32? { try Int32.fetchOne(db, sql: "PRAGMA user_version") }
 
     func photo(_ id: UInt64) throws -> Photo? {
         guard !isEmpty else { return nil }
