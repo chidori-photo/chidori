@@ -18,6 +18,8 @@ public indirect enum CollectionRule: Hashable, Sendable {
     /// Has this keyword itself or, if `includesNested`, one nested in it.
     case keyword(Int64, includesNested: Bool)
     case noKeyword
+    /// Was given so many keywords. `exactly` 0 finds the same as `noKeyword`.
+    case numberOfKeywords(NumberOfKeywords.Condition)
     case captured(CaptureDateRange)
     case kind(MediaKind)
     case folder(Int64, includesSubfolders: Bool)
@@ -31,7 +33,8 @@ public indirect enum CollectionRule: Hashable, Sendable {
         switch self {
         case .all(let rules), .any(let rules): rules
         case .not(let rule): [rule]
-        case .label, .rejected, .stars, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains, .collection: []
+        case .label, .rejected, .stars, .keyword, .noKeyword, .numberOfKeywords, .captured, .kind, .folder,
+             .pathContains, .collection: []
         }
     }
 
@@ -54,7 +57,8 @@ public indirect enum CollectionRule: Hashable, Sendable {
         case .keyword(let id, _): .keyword(id)
         case .folder(let id, _): .folder(id)
         case .collection(let id): .collection(id)
-        case .all, .any, .not, .label, .rejected, .stars, .noKeyword, .captured, .kind, .pathContains: nil
+        case .all, .any, .not, .label, .rejected, .stars, .noKeyword, .numberOfKeywords, .captured, .kind,
+             .pathContains: nil
         }
     }
 }

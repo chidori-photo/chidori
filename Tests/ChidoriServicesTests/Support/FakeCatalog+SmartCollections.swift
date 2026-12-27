@@ -186,7 +186,8 @@ extension FakeCatalog: SmartCollectionCatalog {
         case .all(let rules), .any(let rules): rules.flatMap(namedCollections)
         case .not(let rule): namedCollections(rule)
         case .collection(let id): [id]
-        case .label, .rejected, .stars, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: []
+        case .label, .rejected, .stars, .keyword, .noKeyword, .numberOfKeywords, .captured, .kind, .folder,
+             .pathContains: []
         }
     }
 
@@ -203,6 +204,16 @@ extension FakeCatalog: SmartCollectionCatalog {
             guard case .stars(let stars) = item.rating else { return false }
             return stars >= least
         case .noKeyword: return keywordIDs.isEmpty
+        case .numberOfKeywords(let condition):
+            let count = keywordIDs.count
+            return switch condition {
+            case .exactly(let number): count == number.value
+            case .lessThan(let number): count < number.value
+            case .atMost(let number): count <= number.value
+            case .atLeast(let number): count >= number.value
+            case .moreThan(let number): count > number.value
+            case .between(let numbers): count >= numbers.lowerBound.value && count <= numbers.upperBound.value
+            }
         case .keyword(let id, includesNested: false): return keywordIDs.contains(id)
         case .keyword(let id, includesNested: true):
             return keywordIDs.contains { isInside($0, id) { storedKeywords[$0]?.parentID } }

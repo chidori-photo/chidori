@@ -4,8 +4,8 @@ import ChidoriDomain
 import ChidoriPersistence
 
 // Benchmark of smart collections (decision 0023): how long does it take to find the
-// photos of a collection in the largest library, by label, keyword, capture date, folder
-// and path, and with other collections that it uses or leaves out?
+// photos of a collection in the largest library, by label, keyword, number of keywords,
+// capture date, folder and path, and with other collections that it uses or leaves out?
 //
 // How long does it take to open one, in several orders? Set CHIDORI_OPENING_ONLY to measure
 // only that.
@@ -64,6 +64,11 @@ private func fill(_ path: String) throws {
     }
     try queue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
     try queue.close()
+}
+
+private func number(_ value: Int) throws -> NumberOfKeywords {
+    guard let number = NumberOfKeywords(value) else { throw CatalogError.invalidRuleTree }
+    return number
 }
 
 private struct Bench {
@@ -132,6 +137,8 @@ private struct Bench {
         print("| \(photoCount) photos | Order | Found | Median | Longest |\n|---|---|---:|---:|---:|")
         try await measureOpening("Label", .label(.red))
         try await measureOpening("Keyword with 1,000 nested ones", .keyword(1, includesNested: true))
+        try await measureOpening("Number of keywords is at least 2", .numberOfKeywords(.atLeast(number(2))))
+        try await measureOpening("Number of keywords is less than 2", .numberOfKeywords(.lessThan(number(2))))
         try await measureOpening("No label", .label(nil))
     }
 
@@ -150,6 +157,12 @@ private struct Bench {
         try await measure("Keyword with 1,000 nested ones", many)
         try await measure("Not that keyword", .not(many))
         try await measure("No keyword", .noKeyword)
+        let five = try number(5), two = try number(2)
+        try await measure("Number of keywords is 5", .numberOfKeywords(.exactly(five)))
+        try await measure("Number of keywords is not 5", .not(.numberOfKeywords(.exactly(five))))
+        try await measure("Number of keywords is at least 2", .numberOfKeywords(.atLeast(two)))
+        try await measure("Number of keywords is less than 2", .numberOfKeywords(.lessThan(two)))
+        try await measure("Number of keywords is any of 2, 3, 4 and 5", .any((2...5).map { .numberOfKeywords(.exactly(try number($0))) }))
         try await measure("That keyword, one year and red, the keyword first", .all([many, .captured(year), red]))
         try await measure("The same, the keyword last", .all([red, .captured(year), many]))
         for count in [10, 100] as [Int64] {

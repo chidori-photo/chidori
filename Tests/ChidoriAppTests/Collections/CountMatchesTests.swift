@@ -333,6 +333,24 @@ func nothingIsCountedOnceTheSheetIsClosed(how: String, when: String) async throw
     #expect(sheet.text == "No photos or videos fit")
 }
 
+@MainActor
+@Test func keywordsThatAreSavedBehindTheSheetCount() async throws {
+    let sheet = try await Sheet()
+    let italy = try #require(sheet.editor.collection).id
+    let store = try #require(sheet.model.environment).catalogStore
+    let photo = try #require(try store.mediaItems(ids: try await sheet.catalog.itemIDs(inSmartCollection: italy)).first)
+    let rules = try RuleTree(.numberOfKeywords(.atLeast(#require(NumberOfKeywords(4)))))
+    try #require(try await sheet.catalog.matchCount(of: rules, editing: nil).total == 0)
+    sheet.set(.numberOfKeywords(DraftNumbers(form: .atLeast, first: "4", last: "4")))
+    await sheet.finishCounting()
+    #expect(sheet.text == "No photos or videos fit")
+    let keywords = try #require(sheet.model.environment).photoKeywords
+    let four = try ["One", "Two", "Three", "Four"].map { KeywordChoice.new(KeywordPath(try KeywordName($0)), inside: nil) }
+    sheet.model.afterEarlierChanges { _ in _ = try? keywords.add(four, to: [photo]) }
+    await sheet.model.newestChange?.value
+    await waitUntil { sheet.text == "1 photo or video fits" }
+}
+
 /// Indexing changes the catalog all the time. If that began a search anew, none would ever end.
 @MainActor
 @Test func indexingNeitherEndsASearchNorHoldsItBack() async throws {

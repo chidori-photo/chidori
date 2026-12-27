@@ -39,6 +39,12 @@ struct StoredRule: Codable {
         func rules(_ key: Key) throws -> [CollectionRule] {
             try values.decode([StoredRule].self, forKey: key).map(\.rule)
         }
+        func number(_ key: Key) throws -> NumberOfKeywords {
+            guard let number = NumberOfKeywords(try values.decode(Int.self, forKey: key)) else {
+                throw CatalogError.invalidRuleTree
+            }
+            return number
+        }
         let keys = Set(values.allKeys.map(\.stringValue))
         switch keys {
         case ["all"]: rule = .all(try rules("all"))
@@ -64,6 +70,13 @@ struct StoredRule: Codable {
             rule = .keyword(
                 try values.decode(Int64.self, forKey: "keyword"),
                 includesNested: try values.decode(Bool.self, forKey: "nested"))
+        case ["keywordCount"]: rule = .numberOfKeywords(.exactly(try number("keywordCount")))
+        case ["keywordCountBelow"]: rule = .numberOfKeywords(.lessThan(try number("keywordCountBelow")))
+        case ["keywordCountTo"]: rule = .numberOfKeywords(.atMost(try number("keywordCountTo")))
+        case ["keywordCountFrom"]: rule = .numberOfKeywords(.atLeast(try number("keywordCountFrom")))
+        case ["keywordCountAbove"]: rule = .numberOfKeywords(.moreThan(try number("keywordCountAbove")))
+        case ["keywordCountFrom", "keywordCountTo"]:
+            rule = .numberOfKeywords(.between(try number("keywordCountFrom"), and: try number("keywordCountTo")))
         case ["capturedFrom"], ["capturedBefore"], ["capturedFrom", "capturedBefore"]:
             guard let range = CaptureDateRange(
                 from: try values.decodeIfPresent(Int64.self, forKey: "capturedFrom"),
@@ -100,6 +113,17 @@ struct StoredRule: Codable {
         case .rejected: try values.encode(true, forKey: "rejected")
         case .stars(let stars): try values.encode(stars.rawValue, forKey: "minStars")
         case .noKeyword: try values.encodeNil(forKey: "keyword")
+        case .numberOfKeywords(let condition):
+            switch condition {
+            case .exactly(let number): try values.encode(number.value, forKey: "keywordCount")
+            case .lessThan(let number): try values.encode(number.value, forKey: "keywordCountBelow")
+            case .atMost(let number): try values.encode(number.value, forKey: "keywordCountTo")
+            case .atLeast(let number): try values.encode(number.value, forKey: "keywordCountFrom")
+            case .moreThan(let number): try values.encode(number.value, forKey: "keywordCountAbove")
+            case .between(let numbers):
+                try values.encode(numbers.lowerBound.value, forKey: "keywordCountFrom")
+                try values.encode(numbers.upperBound.value, forKey: "keywordCountTo")
+            }
         case .keyword(let id, let includesNested):
             try values.encode(id, forKey: "keyword")
             try values.encode(includesNested, forKey: "nested")

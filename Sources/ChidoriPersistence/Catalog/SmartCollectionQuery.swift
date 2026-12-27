@@ -143,7 +143,8 @@ struct SmartCollectionQuery {
         case .all(let rules), .any(let rules): for rule in rules { countUses(rule, in: &counts) }
         case .not(let rule): countUses(rule, in: &counts)
         case .collection(let id): counts[id, default: 0] += 1
-        case .label, .rejected, .stars, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: break
+        case .label, .rejected, .stars, .keyword, .noKeyword, .numberOfKeywords, .captured, .kind, .folder,
+             .pathContains: break
         }
     }
 
@@ -335,6 +336,20 @@ struct SmartCollectionQuery {
         case .noKeyword:
             return Condition(sql: """
                 (NOT EXISTS (SELECT 1 FROM media_item_keywords AS links WHERE links.item_id = items.id))
+                """, cost: 4)
+        case .numberOfKeywords(let condition):
+            let comparison = switch condition {
+            case .exactly(let number): "= \(argument(number.value))"
+            case .lessThan(let number): "< \(argument(number.value))"
+            case .atMost(let number): "<= \(argument(number.value))"
+            case .atLeast(let number): ">= \(argument(number.value))"
+            case .moreThan(let number): "> \(argument(number.value))"
+            case .between(let numbers):
+                "BETWEEN \(argument(numbers.lowerBound.value)) AND \(argument(numbers.upperBound.value))"
+            }
+            // Never NULL: without any keyword, `count` is 0.
+            return Condition(sql: """
+                ((SELECT count(*) FROM media_item_keywords AS links WHERE links.item_id = items.id) \(comparison))
                 """, cost: 4)
         case .collection(let id):
             // "Not in" a missing one would find everything, so ending the app is better.

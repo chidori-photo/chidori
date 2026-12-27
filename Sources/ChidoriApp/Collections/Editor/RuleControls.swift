@@ -375,7 +375,7 @@ struct RuleDatePicker: NSViewRepresentable {
     }
 }
 
-/// The text of a rule for the path.
+/// What is typed for a rule: a text in the path, or a number.
 struct RuleTextField: NSViewRepresentable {
     let label: String
     let text: String
@@ -390,13 +390,14 @@ struct RuleTextField: NSViewRepresentable {
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.setAccessibilityLabel(label)
         return field
     }
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.view = self
         place.focus.register(field, row: place.row, column: place.column)
+        // SwiftUI can use the same view for the first number and for the only one.
+        field.setAccessibilityLabel(label)
         if field.stringValue != text { field.stringValue = text }
     }
 

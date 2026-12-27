@@ -32,7 +32,7 @@ private func nested(_ depth: Int) -> CollectionRule {
     let tree = try RuleTree(.all([
         .not(.collection(7)), .keyword(3, includesNested: true), .folder(3, includesSubfolders: false),
         .any([.collection(2), .keyword(3, includesNested: false), .not(.not(.collection(7)))]),
-        red, .noKeyword, .kind(.photo), .pathContains(try #require(PathText("Winter"))),
+        red, .noKeyword, .numberOfKeywords(.exactly(try #require(NumberOfKeywords(3)))), .kind(.photo), .pathContains(try #require(PathText("Winter"))),
     ]))
     #expect(tree.targets == [.collection(7), .keyword(3), .folder(3), .collection(2)])
     #expect(tree.usedCollectionIDs == [2, 7])
@@ -45,6 +45,20 @@ private func nested(_ depth: Int) -> CollectionRule {
     #expect(CaptureDateRange(from: 5, before: 6) != nil)
     #expect(CaptureDateRange(from: 5, before: nil) != nil)
     #expect(CaptureDateRange(from: nil, before: -5) != nil)
+}
+
+@Test func aNumberOfKeywordsIsOneThatAPhotoCanHave() throws {
+    #expect([-1, 10_000, .min, .max].allSatisfy { NumberOfKeywords($0) == nil })
+    #expect(NumberOfKeywords(0)?.value == 0)
+    #expect(NumberOfKeywords(9_999)?.value == 9_999)
+}
+
+@Test func theNumbersOfKeywordsAreInOrder() throws {
+    let (two, five) = (try #require(NumberOfKeywords(2)), try #require(NumberOfKeywords(5)))
+    for condition in [NumberOfKeywords.Condition.between(two, and: five), .between(five, and: two)] {
+        #expect(condition == .between(two...five))
+    }
+    #expect(NumberOfKeywords.Condition.between(two, and: two) == .between(two...two))
 }
 
 @Test func aCollectionNameIsCleanedAndHasSomethingVisible() throws {

@@ -338,6 +338,7 @@ struct DraftRule: Equatable {
         /// Nil until one is chosen.
         case keyword(Int64?, includesNested: Bool)
         case noKeyword
+        case numberOfKeywords(DraftNumbers)
         case captured(DraftDates)
         case kind(MediaKind)
         case path(String)
@@ -366,6 +367,7 @@ struct DraftRule: Equatable {
         case .rejected: .rating(.rejected)
         case .keyword(let id, let includesNested): .keyword(id, includesNested: includesNested)
         case .noKeyword: .noKeyword
+        case .numberOfKeywords(let condition): .numberOfKeywords(DraftNumbers(condition))
         case .captured(let range): DraftDates(range).map(Value.captured) ?? .fixed(rule)
         case .kind(let kind): .kind(kind)
         case .pathContains(let text): .path(text.text)
@@ -386,6 +388,9 @@ struct DraftRule: Equatable {
             guard context.hasKeyword(id) else { throw .keywordDeleted }
             rule = .keyword(id, includesNested: includesNested)
         case .noKeyword: rule = .noKeyword
+        case .numberOfKeywords(let numbers):
+            guard let condition = numbers.condition else { throw .noSuchNumber }
+            rule = .numberOfKeywords(condition)
         case .captured(let dates):
             guard let range = dates.range else { throw .daysReversed }
             rule = .captured(range)
@@ -413,7 +418,7 @@ struct DraftRule: Equatable {
 
 /// What the first menu of a rule offers.
 enum RuleKind: CaseIterable, Sendable {
-    case label, rating, keyword, keywordCount, date, kind, folder, path, collection
+    case label, rating, keyword, anyKeyword, numberOfKeywords, date, kind, folder, path, collection
 }
 
 extension DraftRule {
@@ -423,7 +428,8 @@ extension DraftRule {
         case .label: .label
         case .rating: .rating
         case .keyword: .keyword
-        case .noKeyword: .keywordCount
+        case .noKeyword: .anyKeyword
+        case .numberOfKeywords: .numberOfKeywords
         case .captured: .date
         case .kind: .kind
         case .path: .path
@@ -439,7 +445,8 @@ extension DraftRule {
         case .label: .label(.red)
         case .rating: .rating(.atLeast(.one))
         case .keyword: .keyword(nil, includesNested: true)
-        case .keywordCount: .noKeyword
+        case .anyKeyword: .noKeyword
+        case .numberOfKeywords: .numberOfKeywords(DraftNumbers(form: .exactly, first: "1", last: "1"))
         case .date: .captured(DraftDates(form: .between, first: today, last: today))
         case .kind: .kind(.photo)
         case .path: .path("")
@@ -524,10 +531,76 @@ struct DraftDates: Equatable {
     }
 }
 
+/// The numbers of a rule about how many keywords a photo has, as they are typed.
+struct DraftNumbers: Equatable {
+    enum Form: CaseIterable, Sendable {
+        case exactly, lessThan, atMost, atLeast, moreThan, between
+    }
+
+    var form: Form
+    /// The only one, except for "is between".
+    var first: String
+    var last: String
+
+    init(form: Form, first: String, last: String) {
+        self.form = form
+        self.first = first
+        self.last = last
+    }
+
+    init(_ condition: NumberOfKeywords.Condition) {
+        let (form, first, last): (Form, NumberOfKeywords, NumberOfKeywords) = switch condition {
+        case .exactly(let number): (.exactly, number, number)
+        case .lessThan(let number): (.lessThan, number, number)
+        case .atMost(let number): (.atMost, number, number)
+        case .atLeast(let number): (.atLeast, number, number)
+        case .moreThan(let number): (.moreThan, number, number)
+        case .between(let numbers): (.between, numbers.lowerBound, numbers.upperBound)
+        }
+        self.init(form: form, first: String(first.value), last: String(last.value))
+    }
+
+    /// The same numbers, compared in another way.
+    ///
+    /// "Is between" shows the second number again, which may be older than the first one. If it is
+    /// smaller by now, it starts as the same: "is 5" becomes "is between 5 and 5", not "5 and 1".
+    func compared(_ form: Form) -> DraftNumbers {
+        var numbers = self
+        numbers.form = form
+        if self.form != .between, form == .between, let low = Self.number(first), let high = Self.number(last), high < low {
+            numbers.last = first
+        }
+        return numbers
+    }
+
+    /// Also as chidori writes large numbers, such as "9,999". But "2,5" is no number, because
+    /// it means two and a half in many countries.
+    private static func number(_ typed: String) -> NumberOfKeywords? {
+        let text = typed.trimmingCharacters(in: .whitespaces)
+        if let value = Int(text) { return NumberOfKeywords(value) }
+        guard let separator = Locale.autoupdatingCurrent.groupingSeparator,
+              let value = Int(text.replacing(separator, with: "")), value.formatted() == text else { return nil }
+        return NumberOfKeywords(value)
+    }
+
+    /// Nil if a text is no number that a rule can have.
+    fileprivate var condition: NumberOfKeywords.Condition? {
+        guard let first = Self.number(first) else { return nil }
+        return switch form {
+        case .exactly: .exactly(first)
+        case .lessThan: .lessThan(first)
+        case .atMost: .atMost(first)
+        case .atLeast: .atLeast(first)
+        case .moreThan: .moreThan(first)
+        case .between: Self.number(last).map { .between(first, and: $0) }
+        }
+    }
+}
+
 /// Why the rules can't be saved yet, and at which one the user has to do something.
 struct RuleProblem: Error, Equatable {
     enum Reason: Error, Equatable {
-        case noKeywordChosen, keywordDeleted, daysReversed, noPathText, pathTextTooLong
+        case noKeywordChosen, keywordDeleted, noSuchNumber, daysReversed, noPathText, pathTextTooLong
         case pathTextHasHiddenCharacters, noFolderChosen, folderDeleted
         case noCollectionChosen, collectionDeleted, makesLoop, tooMany
     }

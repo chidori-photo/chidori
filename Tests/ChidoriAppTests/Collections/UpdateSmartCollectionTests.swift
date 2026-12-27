@@ -150,6 +150,32 @@ private extension ShuffledBrowser {
     #expect(browser.shown == shown)
 }
 
+/// A second keyword and undoing it change how many the photo has.
+@MainActor
+@Test func theNumberOfKeywordsIsCompared() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    browser.comparison.wait = { _ in }
+    let red = try await browser.createItaly().id
+    let atMostOne = CollectionRule.numberOfKeywords(.atMost(try #require(NumberOfKeywords(1))))
+    await model.openCollection(try await browser.create("Few", .all([.collection(red), atMostOne])))
+    let shown = browser.shown
+    try #require(shown.count == 4)
+    model.selectItem(shown[0])
+    // Two levels, but one keyword.
+    await model.addKeywords("Places > Rome")
+    await browser.finishComparing()
+    #expect(!model.canUpdateCollection)
+    await model.addKeywords("Family")
+    await browser.finishComparing()
+    #expect(browser.comparison.changes == CollectionChanges(leavingCount: 1, arrivingCount: 0))
+    #expect(browser.shown == shown)
+    await model.takeBack(.undo).value
+    await browser.finishComparing()
+    #expect(!model.canUpdateCollection)
+}
+
 @MainActor
 @Test func whatACheckFindsIsCompared() async throws {
     let browser = try await ShuffledBrowser(order: .filename)

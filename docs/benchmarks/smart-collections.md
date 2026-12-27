@@ -48,6 +48,38 @@ Measured on 2026-12-24 at `97d7fe33`, after the rule for a text in the path ([#4
 
 The rules in the first table take as long as before. In one of three runs, 10 shared collections in a row took up to 2.1 seconds. In the other two it was 1.6 at most, so that was probably other work on the Mac.
 
+## Number of keywords
+
+Measured on 2026-12-27, after the rule for the number of keywords ([#968](https://github.com/chidori-photo/chidori/issues/968)), in the same way. Two thirds of the photos have no keyword, and all others have five.
+
+| 3,500,000 photos | Found | Median | Longest |
+|---|---:|---:|---:|
+| No keyword, as before | 2,333,334 | 0.72 s | 0.73 s |
+| Keyword with 1,000 nested ones, as before | 1,166,666 | 0.66 s | 0.67 s |
+| Number of keywords is 5 | 1,166,666 | 0.78 s | 0.79 s |
+| Number of keywords is not 5 | 2,333,334 | 0.83 s | 0.83 s |
+| Number of keywords is at least 2 | 1,166,666 | 0.78 s | 0.79 s |
+| Number of keywords is less than 2 | 2,333,334 | 0.83 s | 0.84 s |
+| Any of four rules: the number of keywords is 2, 3, 4 or 5 | 1,166,666 | 2.02 s | 2.02 s |
+
+- **It takes about as long as other rules about keywords,** so there is no new index.
+- **Each further one in an "any of" group adds about 0.4 seconds,** because SQLite counts again for each. Two or three stay below the goal of 2 seconds, and "is between" is one rule. So these aren't worked out together, unlike several keywords.
+
+Opening such a collection, from the catalog to a finished order:
+
+| 3,500,000 photos | Order | Found | Median | Longest |
+|---|---|---:|---:|---:|
+| Number of keywords is at least 2 | Filename | 1,166,666 | 1.04 s | 1.06 s |
+| Number of keywords is at least 2 | Capture date | 1,166,666 | 1.22 s | 1.28 s |
+| Number of keywords is at least 2 | Random | 1,166,666 | 0.92 s | 1.04 s |
+| Number of keywords is at least 2 | Random, balanced by folder | 1,166,666 | 0.97 s | 1.05 s |
+| Number of keywords is less than 2 | Filename | 2,333,334 | 1.34 s | 1.43 s |
+| Number of keywords is less than 2 | Capture date | 2,333,334 | 1.68 s | 1.69 s |
+| Number of keywords is less than 2 | Random | 2,333,334 | 1.07 s | 1.19 s |
+| Number of keywords is less than 2 | Random, balanced by folder | 2,333,334 | 1.12 s | 1.12 s |
+
+In the same run, the keyword with 1,000 nested ones took 0.92, 1.09, 0.81 and 0.85 seconds.
+
 ## Opening one
 
 Measured on 2026-12-26 with `just bench-smart-collections`: the time from the catalog to a finished order, without the first page of photos. The median and the longest of 5. `CHIDORI_OPENING_ONLY=1` measures only this.

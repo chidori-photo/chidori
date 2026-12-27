@@ -6,7 +6,7 @@ import ChidoriDomain
 /// `⌘Return` saves from anywhere. Return alone belongs to the rules, where it goes into a row.
 struct CollectionEditorView: View {
     /// The widest rule has room for its controls, however far in it is.
-    static let minWidth: CGFloat = 740
+    static let minWidth: CGFloat = 806
 
     let model: AppModel
     @Bindable var editor: CollectionEditor
@@ -286,6 +286,7 @@ private struct RuleRow: View {
                     .font(.role(.small))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 40)
+                    .accessibilityLabel(hint == EditorText.countsAsOne ? EditorText.countsAsOneSpoken : hint)
             }
         }
         .padding(.vertical, 3)
@@ -402,7 +403,7 @@ private struct RuleParts: View {
                 // Choosing the same again keeps the value.
                 if kinds[index] != kind { set(DraftRule(kinds[index], today: editor.today)) }
             }
-            .frame(width: 110)
+            .frame(width: 176)
             let relations = EditorText.relations(of: rule)
             RuleMenu(
                 label: "How it is meant", choices: relations.map { .init(title: $0.name) },
@@ -458,6 +459,8 @@ private struct RuleParts: View {
             keyword(keywordID, includesNested)
         case .noKeyword:
             EmptyView()
+        case .numberOfKeywords(let numbers):
+            self.numbers(numbers)
         case .captured(let dates):
             days(dates)
         case .path(let text):
@@ -530,6 +533,30 @@ private struct RuleParts: View {
         ) { set(.folder(folderID, includesSubfolders: !includesSubfolders)) }
             .fixedSize()
     }
+
+    @ViewBuilder
+    private func numbers(_ numbers: DraftNumbers) -> some View {
+        let isBetween = numbers.form == .between
+        RuleTextField(label: isBetween ? "First number" : "Number", text: numbers.first, place: place(2)) { typed in
+            var numbers = numbers
+            numbers.first = typed
+            set(.numberOfKeywords(numbers))
+        }
+        .frame(width: Self.numberWidth)
+        if isBetween {
+            Text("and")
+                .accessibilityHidden(true)
+            RuleTextField(label: "Second number", text: numbers.last, place: place(3)) { typed in
+                var numbers = numbers
+                numbers.last = typed
+                set(.numberOfKeywords(numbers))
+            }
+            .frame(width: Self.numberWidth)
+        }
+    }
+
+    /// Room for the largest number.
+    private static let numberWidth: CGFloat = 60
 
     @ViewBuilder
     private func days(_ dates: DraftDates) -> some View {
