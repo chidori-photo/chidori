@@ -8,11 +8,13 @@ import ChidoriDomain
 
 /// The panel with the Keyword List, in a window that takes clicks. Italy is open.
 @MainActor
-private func openList(adding typed: String = "", selecting names: [String]) async throws -> HostedApp {
+private func openList(
+    adding typed: String = "", selecting names: [String], showsKeywording: Bool = false
+) async throws -> HostedApp {
     let (model, _) = try makeKeywordModel()
     if !typed.isEmpty { try model.createKeywords(typed) }
     model.expandsKeywordList = true
-    model.expandsKeywording = false
+    model.expandsKeywording = showsKeywording
     model.showsRightPanel = true
     await model.readKeywordTree()
     model.keywordList.setOpen(true, try model.keywordID("Italy"))
@@ -283,31 +285,27 @@ extension WindowTests {
         model.keywordList.setOpen(opens, parent)
         try #require(list.numberOfRows == count)
         #expect(model.keywordList.field.takeKeyboard(
-            rowsBelow: model.keywordList.rows.count, inListOf: model.keywordField))
+            rowsBelow: model.keywordList.rows.count, inListOf: model.keywordList.nameField))
         await app.settle()
         #expect(app.isInKeywordList)
     }
 
-    /// Keywording has so many keywords that the list begins below the window, and the user
-    /// drags the scroll bar past its field.
+    /// Renaming a keyword while the panel is hidden shows its row right away, far below the field.
     @Test func aClickFindsAFieldThatWasNeverInView() async throws {
         let app = try await openList(
-            adding: (1...300).map { "K\($0)" }.joined(separator: ","), selecting: ["missing.jpg"])
+            adding: (1...300).map { "K\($0)" }.joined(separator: ","), selecting: ["harbor.jpg"])
         defer { app.close() }
         let model = app.model
         model.showsRightPanel = false
         await app.settle()
-        model.expandsKeywording = true
-        await waitUntil { model.shownKeywords?.entries?.count == 300 }
-        model.showsRightPanel = true
-        await app.settle()
-        let list = try app.panelList()
-        list.scrollRowToVisible(list.numberOfRows - 1)
+        model.startRenamingKeyword(try model.keywordID("K300"))
+        await waitUntil { app.isInKeywordName }
         await app.settle()
         try #require(model.keywordList.field.field?.window == nil)
-        try await app.click(at: app.point(.name, of: "K300"))
-        #expect(app.highlightedPath == "K300" && app.isInKeywordList)
-        _ = try app.frameInPanel("K300")
+        try await app.press(.escape)
+        try await app.click(at: app.point(.name, of: "K299"))
+        #expect(app.highlightedPath == "K299" && app.isInKeywordList)
+        _ = try app.frameInPanel("K299")
     }
 
     @Test func theButtonsOfARowHighlightNothing() async throws {
@@ -317,7 +315,6 @@ extension WindowTests {
         try await app.click(at: app.point(.box, of: "Family"))
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Family"]])
-        // The photo's new keyword has a row of its own above the list, which moves down.
         await app.settle()
         try await app.click(at: app.point(.beforeBox, of: "Italy"))
         #expect(model.keywordList.rows.map(\.path) == ["Family", "Italy"])
@@ -440,6 +437,222 @@ extension WindowTests {
         let button = try #require((field.cell as? NSSearchFieldCell)?.cancelButtonCell)
         try #require(field.sendAction(button.action, to: button.target))
         #expect(app.model.keywordList.text == "" && app.isInKeywordList)
+    }
+}
+
+// MARK: - The list stays under the pointer
+
+private let manyKeywords = (100...399).map { "K\($0)" }
+
+/// Where a list is, each time that this changes. It never asks the list for a row, because AppKit
+/// tells about most changes while it is laying out.
+@MainActor
+private final class Places {
+    private(set) var changes: [String] = []
+    private let place: () -> [CGFloat]
+    private var last: [CGFloat]
+
+    init(of place: @escaping () -> [CGFloat]) {
+        self.place = place
+        last = place()
+    }
+
+    func note() {
+        let now = place()
+        // AppKit guesses how high rows are that were never in view, and corrects the place of the
+        // list by a tiny part of a pixel once it knows.
+        if zip(now, last).contains(where: { abs($0 - $1) >= 0.25 }) { changes.append("\(last) to \(now)") }
+        last = now
+    }
+}
+
+private extension HostedApp {
+    /// Scrolls the list so that this keyword is in the middle of what is in view.
+    func scrollList(to path: String) async throws {
+        let list = try panelList()
+        let index = try #require(model.keywordList.rows.firstIndex { $0.path == path })
+        // Twice, because AppKit guesses how high rows are that were never in view.
+        for _ in 1...2 {
+            let row = list.rect(ofRow: list.numberOfRows - model.keywordList.rows.count + index)
+            let clip = try #require(list.enclosingScrollView?.contentView)
+            clip.scroll(to: NSPoint(x: 0, y: row.midY - clip.bounds.height / 2))
+            list.enclosingScrollView?.reflectScrolledClipView(clip)
+            await settle()
+        }
+    }
+
+    /// What happened to the place of the list, its height or how far it is scrolled, also if that was
+    /// only for a moment.
+    func changesOfList(while change: () async throws -> Void) async throws -> [String] {
+        let list = try panelList()
+        let clip = try #require(list.enclosingScrollView?.contentView)
+        clip.postsBoundsChangedNotifications = true
+        clip.postsFrameChangedNotifications = true
+        list.postsFrameChangedNotifications = true
+        let places = Places { [clip.bounds.minY, clip.convert(clip.bounds, to: nil).maxY, clip.bounds.height, list.frame.height] }
+        let observers = [(NSView.boundsDidChangeNotification, clip), (NSView.frameDidChangeNotification, clip),
+                         (NSView.frameDidChangeNotification, list as NSView)].map { name, view in
+            NotificationCenter.default.addObserver(forName: name, object: view, queue: nil) { _ in
+                // AppKit lays out on the main thread only.
+                MainActor.assumeIsolated { places.note() }
+            }
+        }
+        defer { observers.forEach(NotificationCenter.default.removeObserver) }
+        try await change()
+        places.note()
+        return places.changes
+    }
+}
+
+extension WindowTests {
+    /// Each tick gives Keywording a row more. The second click is where the next box was before.
+    @Test(arguments: [false, true])
+    func iTickNeighborsWithoutLookingAgain(reducesMotion: Bool) async throws {
+        let app = try await openList(
+            adding: manyKeywords.joined(separator: ","), selecting: ["harbor.jpg"], showsKeywording: true)
+        defer { app.close() }
+        await app.setReduceMotion(reducesMotion)
+        let model = app.model
+        try await app.scrollList(to: "K250")
+        let boxes = try ["K250", "K251", "K252"].map { try app.point(.box, of: $0) }
+        let changes = try await app.changesOfList {
+            for box in boxes {
+                try await app.click(at: box)
+                await model.newestChange?.value
+                // The panel has read what the photo has now.
+                await waitUntil { model.selectionKeywordsRevision == model.keywordRevision }
+                await app.settle()
+            }
+        }
+        #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["K250", "K251", "K252"]])
+        #expect(changes == [], "not even for a moment")
+        for (path, box) in zip(["K250", "K251", "K252"], boxes) {
+            #expect(try app.point(.box, of: path) == box, "\(path)")
+        }
+    }
+
+    @Test func theListStaysWhenIGoToAPhotoWithMoreOrFewerKeywords() async throws {
+        // missing.jpg has them all.
+        let app = try await openList(
+            adding: manyKeywords.joined(separator: ","), selecting: ["harbor.jpg"], showsKeywording: true)
+        defer { app.close() }
+        let model = app.model
+        try await app.scrollList(to: "K250")
+        let box = try app.point(.box, of: "K250")
+        for (name, count) in [("beach.jpg", 2), ("missing.jpg", manyKeywords.count), ("harbor.jpg", 0), ("sunset.jpg", 1)] {
+            try await app.select(name)
+            await waitUntil { model.shownKeywords?.entries?.count == count }
+            await app.settle()
+            #expect(try app.point(.box, of: "K250") == box, "\(name)")
+        }
+        // Nor do the recent keywords move it, which come and go with the selection.
+        await model.addKeywords("K101, K102, K103")
+        try await app.select("beach.jpg")
+        await waitUntil { (try? app.panelTexts().contains("Add K103")) == true }
+        await app.settle()
+        #expect(try app.point(.box, of: "K250") == box)
+    }
+
+    @Test func iSeeKeywordingGrowAtTheTopOfThePanel() async throws {
+        let app = try await openList(
+            adding: manyKeywords.joined(separator: ","), selecting: ["harbor.jpg"], showsKeywording: true)
+        defer { app.close() }
+        let model = app.model
+        for path in ["Family", "K100", "K101"] {
+            try await app.click(at: app.point(.box, of: path))
+            await model.newestChange?.value
+            await waitUntil { (try? app.panelTexts().contains("Remove \(path)")) == true }
+            await app.settle()
+            #expect(try app.isInView("Remove \(path)"), "\(path)")
+            #expect(try app.isInView("Filter by \(path)"), "\(path)")
+        }
+    }
+
+    /// What the keyboard is about has to be in view, although Keywording has only half of the
+    /// panel.
+    @Test func theArrowKeysKeepWhatTheyChooseInViewInTheSmallestWindow() async throws {
+        let (model, _) = try makeKeywordModel()
+        try model.createKeywords(manyKeywords.joined(separator: ","))
+        model.showsRightPanel = true
+        model.expandsKeywordList = true
+        let app = await HostedApp(model, size: HostedApp.smallest)
+        defer { app.close() }
+        try await app.select("harbor.jpg")
+        model.goToKeywordField()
+        await waitUntil { app.isInKeywordField }
+        try app.pressAnywhere("K")
+        await waitUntil { model.keywordSuggestions?.options.count == 8 }
+        await app.settle()
+        let above = try #require(app.panelLists().first)
+        let options = try #require(model.keywordSuggestions?.options.map(\.path))
+        for path in options {
+            try await app.press(.down)
+            try #require(model.keywordEntry.highlighted?.path == path)
+            #expect(try app.isInView(path, in: above), "\(path)")
+        }
+        for _ in options { try await app.press(.up) }
+        try #require(model.keywordEntry.highlighted == nil)
+        #expect(try app.isInView("Add Keywords", in: above), "I see where I type")
+
+        // With an empty field, they go through the keywords of the photo, of which it has 300.
+        model.keywordEntry.text = ""
+        try model.select(["missing.jpg"])
+        await waitUntil { model.shownKeywords?.entries?.count == manyKeywords.count }
+        for path in manyKeywords.prefix(12) {
+            try await app.press(.down)
+            try #require(model.highlightedKeyword?.path == path)
+            #expect(try app.isInView("Remove \(path)", in: above), "\(path)")
+        }
+        #expect(app.isInKeywordField)
+
+        // A name in several places is a question, with as many answers as there are suggestions.
+        try model.createKeywords((1...8).map { "Place \($0) > Twin" }.joined(separator: ","))
+        try model.select(["harbor.jpg"])
+        await model.addKeywords("Twin")
+        await app.settle()
+        let answers = try #require(model.keywordQuestions?.current?.options)
+        try #require(answers.count == 8)
+        for answer in answers {
+            try await app.press(.down)
+            try #require(model.keywordQuestions?.highlighted == answer)
+            #expect(try app.isInView(KeywordText.spoken(answer), in: above), "\(answer.path)")
+        }
+    }
+
+    @Test func eachSectionHasRoomInTheSmallestWindow() async throws {
+        let (model, _) = try makeKeywordModel()
+        try model.createKeywords(manyKeywords.joined(separator: ","))
+        model.showsRightPanel = true
+        model.expandsKeywordList = true
+        let app = await HostedApp(model, size: HostedApp.smallest)
+        defer { app.close() }
+        try await app.select("harbor.jpg")
+        await waitUntil { (try? app.panelTexts().contains("Filter by K102")) == true }
+        await app.settle()
+        // Without scrolling, whatever is above the list.
+        for name in ["Keywording", "Add Keywords", "Keyword List", "Find Keywords", "Filter by Family", "Filter by K100"] {
+            #expect(try app.isInView(name), "\(name)")
+        }
+        // Closed, only its heading is there, and the others have its room.
+        func heightAbove() throws -> CGFloat { try #require(app.panelLists().first?.enclosingScrollView).frame.height }
+        let half = try heightAbove()
+        model.expandsKeywordList = false
+        await app.settle()
+        #expect(try heightAbove() > half * 1.5)
+        #expect(try app.isInView("Keyword List") && !app.panelTexts().contains("Filter by Family"))
+        #expect(try app.isInView("Recent Keywords"))
+        // And if only the list is open, it has the room of the others.
+        model.expandsKeywordList = true
+        await app.settle()
+        let height = try #require(app.panelList().enclosingScrollView).frame.height
+        model.expandsKeywording = false
+        model.expandsRecentKeywords = false
+        await app.settle()
+        #expect(try #require(app.panelList().enclosingScrollView).frame.height > height * 1.5)
+        #expect(try app.panelHeadings().map(\.name) == ["Keywording", "Recent Keywords", "Keyword List"])
+        for name in ["Keywording", "Recent Keywords", "Keyword List", "Find Keywords"] {
+            #expect(try app.isInView(name), "\(name)")
+        }
     }
 }
 #endif

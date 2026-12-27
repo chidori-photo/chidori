@@ -309,7 +309,7 @@ extension WindowTests {
         let after = try app.panelHeadings()
         #expect(after.map(\.name) == sections)
         #expect(try !app.panelTexts().contains("Add Boats"))
-        #expect(try #require(after.last).top > #require(before.last).top + 40, "the Keyword List has their room")
+        #expect(after.last?.top == before.last?.top, "the Keyword List has its own half")
 
         // The section above it doesn't take it along.
         model.expandsRecentKeywords = true
