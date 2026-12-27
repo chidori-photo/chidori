@@ -84,13 +84,11 @@ extension AppModel {
 
     // MARK: - What the window shows
 
-    /// Whether the row with the filter is there: the whole bar, or without it a line that
-    /// says what is filtered. Not in a smart collection, but the bar comes back in the next folder.
+    /// See `FilterState.showsRow`.
     var showsFilterRow: Bool {
-        guard (shownContents?.source ?? selectedSource)?.collectionID == nil else {
-            return false
-        }
-        return filtering.showsBar || shownContents.map { !$0.filter.isEmpty || !filtering.chosen.isEmpty } == true
+        filtering.showsRow(
+            over: shownContents?.filter,
+            inCollection: (shownContents?.source ?? selectedSource)?.collectionID != nil)
     }
 
     /// Whether the photos in view are the answer to another filter than the chosen one.
@@ -107,10 +105,9 @@ extension AppModel {
         return folderList.marks.isPartial(contents.allItems.population, openFolder: folder)
     }
 
-    /// The filter to name while the bar is hidden. After Clear Filter, that is still the
-    /// one before until all photos are there.
+    /// See `FilterState.named`.
     var namedFilter: MediaFilter {
-        filtering.chosen.isEmpty ? shownContents?.filter ?? MediaFilter() : filtering.chosen
+        filtering.named(over: shownContents?.filter ?? MediaFilter())
     }
 
     /// The message about a search that failed. If it was for the filter in view, something

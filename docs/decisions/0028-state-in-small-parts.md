@@ -18,7 +18,33 @@
 4. **What isn't about the window belongs in a service** ([#489](https://github.com/chidori-photo/chidori/issues/489)).
 5. **`AppModel` never stores more values than today.** `AppModelSizeTests` counts them while it runs. It also fails when there are fewer, until its limit is lowered to the new number. Otherwise the room that one part made would be filled again. A new part takes one place in `AppModel`, so something else has to move out with it.
 
+6. **A part is done when the tests of its rules build it without `AppModel`.** Values alone in a class of their own satisfy the count of rule 5, but no rule is easier to test or change for it ([#939](https://github.com/chidori-photo/chidori/issues/939)). Tests through the window stay for what only the window shows.
+
 There is no big rewrite. A part moves out when a feature changes it anyway, in a pull request of its own before the feature. The issue lists the parts and when each one is due.
+
+## Which parts are done
+
+These are the parts that `AppModel` holds, as of 2026-12-27, by the code and its tests. Update a row when its part changes.
+
+| Part | Done | Rules that are still in `AppModel`, or tested only through it |
+|---|---|---|
+| `ThumbnailsInMemory` | Yes | |
+| `DockProgress` | Yes | |
+| `NewPhotosAbove` | Yes | |
+| `PlaceChanges` | Yes | |
+| `PhotosInMenu` | Yes | |
+| `ProblemState` | No | When a failure is news for VoiceOver, and that asking for the details again opens them again. Dismissing messages is tested without it |
+| `FilterState` | No | When to search again and what ends a filter are in `AppModel+Filter.swift`. Only when the row above the photos is there, and which filter it names, is tested without it |
+| `LoadedMediaItems` | No | What a menu is told about many photos, and which details have to be read again. Which ones are released is tested without it |
+| `KeywordListState` | No | Nearly all. Only what happens to the rows when a keyword moves is tested without it |
+| `CollectionListState` | No | All |
+| `CollectionComparison` | No | When to compare is in an extension of `AppModel`. Only the pause before it is tested without it |
+| `LabelNaming` | No | All. Saving a name is in an extension of `AppModel` |
+| `FilmstripSize`, `SidebarDivision` | No | Steps, dragging and limits. Only reading a saved value is tested without it |
+| `LoupeZoom` | No | Which size of a photo counts, and which level is remembered. Only the setting for small photos is tested without it |
+| `FolderList` | No | What Index Folder does with missing folders and those below the root folder, and new labels. The root folder and what a listing adds are tested without it |
+| `PacedCount`, `KeywordEntry`, `KeywordsChangedDuringLoad` | No | All |
+| `OutageLosses` | No | All. They are in `AppModel+Recovery.swift` |
 
 ## Alternatives not chosen
 

@@ -122,17 +122,47 @@ extension AppModel {
     func makePhotoMenu(for itemID: Int64, _ item: MediaItem?, select: ((Int64) -> Void)? = nil) -> NSMenu {
         let target = itemsToLabel
         let isSelected = target.contains(itemID)
-        let photos = PhotosInMenu(
-            isSelected ? target : MediaSelection(itemID), areSelected: isSelected, clicked: item, in: self)
+        let photos = photosInMenu(
+            isSelected ? target : MediaSelection(itemID), areSelected: isSelected, clicked: item)
         return NSHostingMenu(rootView: MediaItemMenuItems(
             model: self, photos: photos, select: select ?? { self.selectItem($0) }))
+    }
+
+    /// What a menu about these photos says, with what is known now. What is missing is read in the
+    /// background.
+    func photosInMenu(_ selection: MediaSelection, areSelected: Bool, clicked: MediaItem?) -> PhotosInMenu {
+        // More can get neither a label nor keywords. Choosing one says so.
+        guard selection.count <= Self.labelLimit, let loaded = folderContents?.loadedItems else {
+            return PhotosInMenu(selection, areSelected: areSelected, clicked: clicked, summary: nil)
+        }
+        var keywordCount: Int?
+        if showsRightPanel, let shown = selectionKeywords, shown.entries != nil, shown.itemIDs == selection.itemIDs {
+            // The panel has asked the catalog about the same photos, also those that aren't loaded.
+            keywordCount = shown.canAdd ? shown.total : 0
+        }
+        let photos = PhotosInMenu(
+            selection, areSelected: areSelected, clicked: clicked, summary: loaded.summary(of: selection.itemIDs),
+            keywordCount: keywordCount)
+        if photos.needsLabels || photos.needsRatings, let service = environment?.getMediaItems {
+            let (itemIDs, needsLabels, needsRatings) = (selection.itemIDs, photos.needsLabels, photos.needsRatings)
+            photos.catalogRead = Task {
+                let read = Task.detached(priority: .userInitiated) {
+                    // Without an answer, nothing is checked.
+                    (labels: needsLabels ? try? service.colorLabels(of: itemIDs) : nil,
+                     ratings: needsRatings ? try? service.ratings(of: itemIDs) : nil)
+                }
+                let (labels, ratings) = await read.value
+                photos.show(labels: labels, ratings: ratings)
+            }
+        }
+        return photos
     }
 
     /// Finds out what the menu bar says about the selected photos. Only now: SwiftUI works out
     /// its items after every change, and going through 100,000 photos each time would hold up
     /// the arrow keys.
     func menuBarDidOpen() {
-        photosInOpenedMenuBar = PhotosInMenu(itemsToLabel, areSelected: true, clicked: selectedItem, in: self)
+        photosInOpenedMenuBar = photosInMenu(itemsToLabel, areSelected: true, clicked: selectedItem)
     }
 
     /// What the menu bar knows about the selected photos, or nil if others are selected since it
@@ -171,7 +201,7 @@ extension NSView {
     model.selectAllItems(activating: nil)
     return Menu("Right-click") {
         MediaItemMenuItems(
-            model: model, photos: PhotosInMenu(model.selection, areSelected: true, clicked: model.selectedItem, in: model),
+            model: model, photos: model.photosInMenu(model.selection, areSelected: true, clicked: model.selectedItem),
             select: { model.selectItem($0) })
     }
     .padding(24)

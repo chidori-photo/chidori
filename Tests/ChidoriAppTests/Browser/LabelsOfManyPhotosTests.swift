@@ -18,7 +18,7 @@ private func selectAll(_ labels: [ChidoriDomain.Label?]) async throws -> (LargeF
     for (item, label) in zip(try probe.base.mediaItems(ids: ids), labels) {
         _ = try writer.setMediaItemColorLabels([item], label: label)
     }
-    model.environment?.catalogStore = probe
+    model.environment?.getMediaItems = GetMediaItems(store: probe)
     await model.refreshLibrary()
     model.selectAllItems(activating: nil)
     try #require(folder.items.count < labels.count)
@@ -26,6 +26,12 @@ private func selectAll(_ labels: [ChidoriDomain.Label?]) async throws -> (LargeF
 }
 
 private let title = "Color Label for 6 Photos"
+
+/// What a context menu is about.
+@MainActor
+private func photos(in menu: NSMenu) throws -> PhotosInMenu {
+    try #require(menu as? NSHostingMenu<MediaItemMenuItems>).rootView.photos
+}
 
 @MainActor
 @Test(arguments: [
@@ -47,7 +53,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     #expect(menuTitles(menu) == [title, "Rating", "Add Keywords…", "-", "Reveal in Finder"])
     #expect(checkedItems(in: title, of: menu) == [])
     gate.release()
-    await folder.model.menuLabelRead?.value
+    await (try photos(in: menu)).catalogRead?.value
     // SwiftUI looks for changes only after this function has paused.
     await waitUntilMainThreadIsIdle()
     await waitUntil { checkedItems(in: title, of: menu) == checked }
@@ -62,10 +68,13 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     let (folder, probe) = try await selectAll([.red, .blue, .red, .red, .red, .red])
     defer { folder.remove() }
     let photo = try #require(folder.items.first)
-    #expect(checkedItems(in: title, of: folder.model.makePhotoMenu(for: photo.id, photo)) == [])
+    let ofAll = folder.model.makePhotoMenu(for: photo.id, photo)
+    #expect(checkedItems(in: title, of: ofAll) == [])
     folder.model.selectItem(photo.id)
-    #expect(checkedItems(in: "Color Label", of: folder.model.makePhotoMenu(for: photo.id, photo)) == ["Red label"])
-    await folder.model.menuLabelRead?.value
+    let ofOne = folder.model.makePhotoMenu(for: photo.id, photo)
+    #expect(checkedItems(in: "Color Label", of: ofOne) == ["Red label"])
+    await (try photos(in: ofAll)).catalogRead?.value
+    await (try photos(in: ofOne)).catalogRead?.value
     #expect(probe.labelReadsOnMainThread.isEmpty)
 }
 
@@ -114,7 +123,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
 @Test func theLabelsOfTooManyPhotosAreNotRead() async throws {
     let model = PreviewFixtures.makeModel()
     let probe = BrowserReadProbe(base: try #require(model.environment).catalogStore)
-    model.environment?.catalogStore = probe
+    model.environment?.getMediaItems = GetMediaItems(store: probe)
     let folder = try #require(model.folderContents?.folder)
     let ids = (1...Int64(AppModel.labelLimit + 1)).map { $0 }
     model.folderContents = OpenFolderContents(
@@ -123,7 +132,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     model.selectAllItems(activating: nil)
     let menu = model.makePhotoMenu(for: 1, nil)
     #expect(menuTitles(menu).prefix(3) == ["Color Label for 100,001 Photos", "Rating", "Add Keywords…"])
-    await model.menuLabelRead?.value
+    await (try photos(in: menu)).catalogRead?.value
     #expect(probe.labelReadsOnMainThread.isEmpty)
 }
 
@@ -179,7 +188,7 @@ func theMenuBarChecksALabelOnlyIfAllSelectedPhotosHaveIt(
     await photo.open()
     #expect(checkedItems(in: title, of: photo.menu) == [], "the catalog hasn't answered")
     gate.release()
-    await folder.model.menuLabelRead?.value
+    await folder.model.photosInOpenedMenuBar?.catalogRead?.value
     await waitUntilMainThreadIsIdle()
     #expect(checkedItems(in: title, of: photo.menu) == checked)
     #expect(probe.labelReadsOnMainThread == [false])
