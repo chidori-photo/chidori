@@ -91,9 +91,9 @@ Feature: NAS outages during indexing
     And everything else is indexed
 
     Examples:
-      | slow   | result                               |
-      | photo  | it is shown as an unsupported file   |
-      | folder | it is shown as failed: it's too slow |
+      | slow   | result                                                            |
+      | photo  | it is shown as an unsupported file                                |
+      | folder | it is tried once more, and shown as failed if it is too slow then |
 
   @services
   Scenario: A stalled NAS is shown as a disconnect

@@ -20,7 +20,8 @@ import ChidoriDomain
 /// connected, the folder's failure is recorded and the job continues without
 /// it and everything inside it. Several such folders in a row interrupt the
 /// job anyway, in case the check is wrong. A folder that is gone from the NAS is
-/// marked missing instead, and doesn't count as failed.
+/// marked missing instead, and doesn't count as failed. One that only takes too long
+/// is tried once more at the end of the job, before it counts as failed.
 ///
 /// An actor runs one piece of code at a time, but only between `await`s: while
 /// a run waits for a metadata read, another call can start on the same actor.
@@ -167,6 +168,7 @@ public actor CatalogIndexer {
     let repeatedCheckReader: NASReader
     let batchSize: Int
     let connectionChecker: ConnectionChecker
+    private let slowFolderStore: any SlowFolderStore
     /// The sizes of new and changed files that opening a folder found and no check has compared
     /// yet. One of them may be a moved photo that waits for its label. The next check begins with
     /// them (`matchLeftovers`).
@@ -221,6 +223,7 @@ public actor CatalogIndexer {
         batchSize: Int = 200,
         reader: NASReader = NASReader(),
         repeatedCheckReader: NASReader = NASReader(maxReads: 1, maxThreads: 1),
+        slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
         forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
     ) {
         self.store = store
@@ -232,6 +235,7 @@ public actor CatalogIndexer {
         self.clock = clock
         self.reader = reader
         self.repeatedCheckReader = repeatedCheckReader
+        self.slowFolderStore = slowFolderStore
         self.batchSize = max(1, batchSize)
         connectionChecker = ConnectionChecker(store: store, connection: connection, randomSeed: randomSeed)
         self.forgetPictures = forgetPictures
@@ -368,6 +372,17 @@ public actor CatalogIndexer {
         try interruptRunningJob(active)
     }
 
+    /// The folders that already took too long in a job that goes on. A job that never ran has
+    /// none. Whatever is remembered then is of an earlier one, or even of another catalog,
+    /// where the same number stood for another job.
+    private func rememberedSlowFolderIDs(of job: IndexJob, isResumed: Bool) -> Set<Int64> {
+        guard isResumed else {
+            slowFolderStore.save(nil)
+            return []
+        }
+        return slowFolderStore.load().flatMap { $0.jobID == job.id ? $0.folderIDs : nil } ?? []
+    }
+
     /// Starts and completes the next queued or interrupted job, if any.
     ///
     /// Returns nil when there is no active job. A job found already `running`
@@ -424,7 +439,14 @@ public actor CatalogIndexer {
         var shares: [Int64: Double] = [:]
         var seenFolderIDs: Set<Int64> = []
         var skippedFolderIDs: Set<Int64> = []
-        var failuresInARow = 0
+        // The slow folders, each with what is known inside it. They take their turns once the
+        // worklist is empty, and are in the same order as that one.
+        var slowFolders: [[Folder]] = []
+        // Those that took too long in this job, also before it was interrupted.
+        var slowFolderIDs = rememberedSlowFolderIDs(of: job, isResumed: isResumed)
+        var folderTriedAgainID: Int64?
+        // A slow folder can fail twice, but is only one folder.
+        var failedInARow: Set<Int64> = []
         var processedFolders = 0
         var mediaCount = 0
         do {
@@ -445,11 +467,35 @@ public actor CatalogIndexer {
                 parentIDs[folder.id] = folder.parentID
             }
 
-            while let next = worklist.last {
+            /// Leaves `folder` and everything inside it for the end of the job.
+            func setAside(_ folder: Folder) {
+                var group = [folder]
+                // What is inside it would have come next, so it is at the end.
+                while let inside = worklist.last, inside.path.isInside(folder.path) {
+                    group.append(inside)
+                    worklist.removeLast()
+                }
+                slowFolders.append(group.reversed())
+            }
+
+            while true {
+                if worklist.isEmpty, !slowFolders.isEmpty {
+                    worklist = slowFolders.removeFirst()
+                    folderTriedAgainID = worklist.last?.id
+                }
+                guard let next = worklist.last else {
+                    break
+                }
+                if slowFolderIDs.contains(next.id), next.id != folderTriedAgainID {
+                    // It was too slow before the job was interrupted.
+                    worklist.removeLast()
+                    setAside(next)
+                    continue
+                }
                 try Task.checkCancellation()
                 reportFolders(
                     finished: finishedFolders,
-                    found: finishedFolders + worklist.count,
+                    found: finishedFolders + worklist.count + slowFolders.reduce(0) { $0 + $1.count },
                     finishedShare: finishedShare,
                     // Goes up from the folder until there is none above.
                     reading: Array(sequence(first: next.id) { parentIDs[$0] }),
@@ -488,21 +534,31 @@ public actor CatalogIndexer {
                         connection: connection,
                         run: run
                     )
-                    try Task.checkCancellation()
+                    // Only the current run may remember a slow folder either.
+                    try checkCanContinue(run)
                     if isGone {
                         skippedFolderIDs.formUnion(
                             try currentWriter(for: run).markFolderMissing(folderID: folder.id)
                         )
                         continue
                     }
-                    skippedFolderIDs.formUnion(
-                        try currentWriter(for: run).recordFolderFailure(
-                            folderID: folder.id,
-                            failure: failure
+                    if failure == .timedOut, slowFolderIDs.insert(folderID).inserted {
+                        // Not a failure yet. It isn't done either, and gets its share back.
+                        slowFolderStore.save(SlowFolders(jobID: job.id, folderIDs: slowFolderIDs))
+                        setAside(next)
+                        finishedFolders -= 1
+                        finishedShare -= share
+                        shares[folderID] = share
+                    } else {
+                        skippedFolderIDs.formUnion(
+                            try currentWriter(for: run).recordFolderFailure(
+                                folderID: folder.id,
+                                failure: failure
+                            )
                         )
-                    )
-                    failuresInARow += 1
-                    guard failuresInARow < Self.maxFailuresInARow else {
+                    }
+                    failedInARow.insert(folderID)
+                    guard failedInARow.count < Self.maxFailuresInARow else {
                         throw IndexingError.tooManyFolderFailures
                     }
                     continue
@@ -513,7 +569,7 @@ public actor CatalogIndexer {
                     checkedAt: clock.nowMilliseconds()
                 )
                 skippedFolderIDs.formUnion(contents.missingFolderIDs)
-                failuresInARow = 0
+                failedInARow = []
                 processedFolders += 1
                 mediaCount += contents.mediaCount
                 var found: [Folder] = []

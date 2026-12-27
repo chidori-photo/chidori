@@ -46,7 +46,7 @@ public enum IndexingError: Error, Equatable, Sendable {
     /// interrupted so indexed items are never treated as missing.
     case volumeDisconnected(folderID: Int64)
     /// Several folders in a row couldn't be read although the volume seemed to
-    /// be connected. The job was interrupted; resuming it skips them.
+    /// be connected. The job was interrupted; resuming it reads the others first.
     case tooManyFolderFailures
     /// ffprobe is missing, so videos can't be read. It stops an index job. A check for
     /// changes throws it only at its end, once everything else is done.

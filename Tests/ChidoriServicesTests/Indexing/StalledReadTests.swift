@@ -256,14 +256,68 @@ struct StalledReadTests {
         let run = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)
         timeLimit.pass()
+        // B is tried once more, after C.
+        try await stall.waitForBlocked(2)
+        timeLimit.pass()
 
         #expect(try await run.value?.jobID == job.id)
-        #expect(stall.blockedCount == 1)
+        #expect(stall.blockedCount == 2)
         #expect(try folder("B").failure == .timedOut)
         #expect(try folder("B").indexState == .notIndexed)
         #expect(try folder("A").indexState == .indexed)
         #expect(try folder("C").indexState == .indexed)
         #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+    }
+
+    /// The first listing of B is still stuck when the second one begins, and it changes nothing.
+    @Test func pauseTakesEffectDuringTheSecondTry() async throws {
+        let stall = StalledReads(blocks: { _ in false })
+        defer { stall.open() }
+        try addFolders(["A", "B", "C"])
+        fileSystem.setBeforeListing { path in
+            if path.hasSuffix("/B") {
+                try? stall.block()
+            }
+        }
+        let indexer = makeIndexer(decoder: stall)
+        let job = try queueEverything(catalog)
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        timeLimit.pass()
+        try await stall.waitForBlocked(2)
+        run.cancel()
+        await #expect(throws: CancellationError.self) { try await run.value }
+        #expect(try folder("B").failure == nil)
+        #expect(try folder("C").indexState == .indexed)
+
+        stall.letNewReadsPass()
+        #expect(try await indexer.runNextJob()?.jobID == job.id)
+        #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
+        #expect(stall.blockedCount == 2)
+    }
+
+    /// The late run would say that B is slow, although the job is done with it.
+    @Test func aLateRunRemembersNoSlowFolder() async throws {
+        let stall = StalledReads(blocks: { _ in false })
+        defer { stall.open() }
+        try addFolders(["A", "B"])
+        fileSystem.setBeforeListing { path in
+            if path.hasSuffix("/B") {
+                try? stall.block()
+            }
+        }
+        let slowFolders = EphemeralSlowFolderStore()
+        let indexer = makeIndexer(decoder: stall, slowFolderStore: slowFolders)
+        _ = try queueEverything(catalog)
+        let late = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        stall.letNewReadsPass()
+        _ = try #require(try await indexer.runNextJob())
+
+        timeLimit.pass()
+        await #expect(throws: CancellationError.self) { try await late.value }
+        #expect(slowFolders.load() == nil)
+        #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
     }
 
     /// `B` is stalled: either its listing, or the metadata of its 40 photos.
@@ -493,7 +547,8 @@ struct StalledReadTests {
         hasher: any ContentHasher = NoopContentHasher(),
         maxReads: Int = 16,
         maxThreads: Int = 64,
-        reader: NASReader? = nil
+        reader: NASReader? = nil,
+        slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore()
     ) -> CatalogIndexer {
         ChidoriServicesTests.makeIndexer(
             catalog: catalog,
@@ -501,7 +556,8 @@ struct StalledReadTests {
             decoder: decoder,
             connection: connection,
             contentHasher: hasher,
-            reader: reader ?? makeReader(maxReads: maxReads, maxThreads: maxThreads)
+            reader: reader ?? makeReader(maxReads: maxReads, maxThreads: maxThreads),
+            slowFolderStore: slowFolderStore
         )
     }
 

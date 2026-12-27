@@ -21,7 +21,8 @@ final class IndexProgressStore: @unchecked Sendable {
 /// `foundFolderCount` grows while the job runs, because it finds subfolders
 /// only when it reads the folder above them.
 public struct IndexProgress: Equatable, Sendable {
-    /// Folders the run is done with, including those it couldn't read.
+    /// Folders the run is done with, including those it couldn't read, but not those that it
+    /// tries once more.
     public let finishedFolderCount: Int
     /// Folders the run has to read, as far as it knows.
     public let foundFolderCount: Int

@@ -382,6 +382,7 @@ func makeTestEnvironment(
     mountResolver: any VolumeMountResolver = FakeMountResolver(path: "/Volumes/Test"),
     // Nil for one that is connected while `mountResolver` finds the volume.
     connection: (any VolumeConnection)? = nil,
+    slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
     volumeMonitor: any VolumeMonitor = FakeVolumeMonitor(),
     workActivity: any WorkActivity = FakeWorkActivity(),
     hasher: (any ContentHasher)? = nil,
@@ -420,6 +421,7 @@ func makeTestEnvironment(
         contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint),
         // A read that a test holds must not fail after a minute.
         indexingReader: NASReader(timeLimit: .never),
+        slowFolderStore: slowFolderStore,
         folderTreeReader: NASReader(maxReads: 4, maxThreads: 16, timeLimit: .never),
         clock: clock,
         folderLocationResolver: folderLocationResolver,

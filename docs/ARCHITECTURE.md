@@ -94,6 +94,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `BackupFileStore` | The temporary copy on the Mac and the files in the backup folder on the NAS | `SystemBackupFileStore` |
 | `ICloudCopyStore` | chidori's folder in iCloud Drive, and what macOS has uploaded from it | `SystemICloudCopyStore` |
 | `CatalogBackupSettingsStore` | The backup folder, whether iCloud copies are on, when the last backup and iCloud copy were made, and whether there was ever a library | `UserDefaults`, in the app target |
+| `SlowFolderStore` | The [slow folders](#glossary) of the unfinished index job | `UserDefaults`, in the app target |
 | `VolumeMonitor` | Reports that macOS mounted or unmounted a volume, as a hint to look at the volume status again (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeMonitor` |
 | `WorkActivity` | Tells macOS that chidori is at work, so that it isn't slowed down while nobody can see it (decision [0026](decisions/0026-running-without-a-window.md)) | `SystemWorkActivity`, in the app target |
 | `DockIcon` | The bar on the app's icon in the Dock while an index job runs (decision [0026](decisions/0026-running-without-a-window.md)). In the app target, because it is only about how something looks | `SystemDockIcon`, in the app target |
@@ -361,6 +362,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Outage | A time in which the connection check fails, because the volume is gone or the NAS doesn't answer. The volume can still be `available` then. |
 | Stop rule | What becomes of a folder when indexing ends before finishing it: `stale` if it has items or was completely indexed before, or else `notIndexed`. |
 | Failed folder | A folder that couldn't be read although the NAS was connected, with the reason. Other folders continue; the user can retry it. |
+| Slow folder | A folder that took longer than the time limit in an index job although the NAS was connected. The job leaves it `indexing` and tries it once more at its end. If it takes too long again, it is a failed folder (decision [0017](decisions/0017-folder-states-and-missing-files.md#slow-folders)). |
 | Name conflict | Two names in one folder that differ only by case or Unicode form. One is used; the other is shown to the user. |
 | Replaced photo | A photo whose place another one took under the same name. With a color label or keywords it is a missing file from then on, and the new photo is a new item (decision [0017](decisions/0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo)). |
 | Twins | Photos in the catalog with the same size and, to the second, the same modification time but not the same fingerprint, so that a listing can't tell which is which. Those with a label or keywords are read again by each scheduled rescan, and once more right after they got the first one, because that is for the photo in the file (decision [0017](decisions/0017-folder-states-and-missing-files.md#twins)). |

@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8), and checks [without ffprobe](#without-ffprobe) (section 4). Amended 2026-12-26: what is checked [after an outage](#after-an-outage), [two kinds of checks](#two-kinds-of-checks), so that every folder is looked at, which photos others wait for, what follows [after opening a folder](#after-opening-a-folder), and that photos that [can be copies](#copies-first) are read before the rest (section 4).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8), and checks [without ffprobe](#without-ffprobe) (section 4). Amended 2026-12-26: what is checked [after an outage](#after-an-outage), [two kinds of checks](#two-kinds-of-checks), so that every folder is looked at, which photos others wait for, what follows [after opening a folder](#after-opening-a-folder), and that photos that [can be copies](#copies-first) are read before the rest (section 4). Amended 2026-12-27: an index job tries [slow folders](#slow-folders) once more (section 2).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -38,7 +38,7 @@ A paused index job doesn't block rescans; only a running one does. Folders that 
 
 ### 2. One bad folder doesn't stop a job
 
-- When a folder fails and the connection check passes, record the failure and continue. Skip everything inside that folder for the rest of the job, also after resuming; those folders follow the stop rule.
+- When a folder fails and the connection check passes, record the failure and continue, unless it is the first time that it took too long ([slow folders](#slow-folders)). Skip everything inside that folder for the rest of the job, also after resuming; those folders follow the stop rule.
 - **A job completes** when no folder in its scope is still `indexing`. Failed folders don't hold it up.
 - **Missing folders are never in scope,** and neither is anything inside them. Queuing and resuming skip them, and they don't count as remaining or in a folder's mark (#158).
 - After five failed folders in a row, interrupt the job, even if the connection check passes. The five stay recorded as failed.
@@ -46,6 +46,18 @@ A paused index job doesn't block rescans; only a running one does. Folders that 
 - Everything that isn't about one folder, such as a full disk or damaged catalog data, still interrupts the job.
 - **Abandoning a job deletes it.** Its folders follow the stop rule. Every folder in its scope that was never completely indexed is no longer chosen, whatever its state. Only a queued or interrupted job can be abandoned.
 - A folder found by a job is in its scope even if the tree already listed it as `notIndexed`, so the job indexes it too.
+
+#### Slow folders
+
+Decided and built on 2026-12-27 ([#859](https://github.com/chidori-photo/chidori/issues/859)). A folder often takes longer than the time limit only because the NAS is busy just then.
+
+- **An index job tries a slow folder once more,** after everything else, one after the other in the order in which they were slow. Only one whose listing passed the time limit while the connection check says that the NAS answers. Any other failure is recorded at once.
+- **Until then it isn't a failed folder.** Nothing is recorded in the catalog: it stays `indexing`, and so does everything inside it, which isn't read before it. So the job can't complete, and the folder isn't counted as done. If it takes too long again, it fails as described above.
+- **The rule of five in a row counts it like a failure in both tries,** but each folder only once. If the first try of five pauses the job, resuming it reads the other folders first, so it always gets on.
+- **An interrupted try doesn't count.** After a pause, an outage or quitting, resuming leaves the slow folders for the end and gives each the one more try that it still has to get. A new job begins anew.
+- **Which folders are slow is remembered in the app's settings** (`SlowFolderStore`), with the number of the job, and not in the catalog. That would have taken a migration, for something that matters for minutes and that nothing of the user's depends on. The catalog has what lasts: a folder that took too long twice is a failed one, and resuming skips it. If the settings are lost, an unfinished job tries a slow folder one time more than it had to.
+- **The number of the job doesn't say which catalog it is from.** After restoring a backup from the middle of a job, a few folders could be tried once instead of twice. That is accepted: they show up as failed, and Try Again reads them.
+- **Checks for changes don't do this.** A folder that is too slow becomes `stale` there, and the next check looks at it again anyway.
 
 ### 3. Missing files and folders
 
