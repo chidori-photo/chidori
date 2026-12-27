@@ -81,7 +81,7 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 
 ## Random tests
 
-Most tests that try random changes run in full everywhere, above all those about labels, keywords and ratings. Two that only look at where photos are in the window, `thePhotosStayThroughAnyOrderOfChanges` and `theNumberIsExactThroughAnyOrderOfChanges`, take seconds for each of their 40 seeds. A merge and `just test` run nine of them, and the nightly `CI` all, because it sets `CHIDORI_ALL_LAYOUT_SEEDS=1` ([#763](https://github.com/chidori-photo/chidori/issues/763)). After a change to how the grid keeps its place, run all of them before merging: `CHIDORI_ALL_LAYOUT_SEEDS=1 just test --filter AnyOrderOfChanges`.
+Most tests that try random changes run in full everywhere, above all those about labels, keywords and ratings. Two that only look at where photos are in the window, `thePhotosStayThroughAnyOrderOfChanges` and `theNumberIsExactThroughAnyOrderOfChanges`, take seconds for each of their 42 seeds. A merge and `just test` run 18 of them, with either kind of scroll bars, and the nightly `CI` all, because it sets `CHIDORI_ALL_LAYOUT_SEEDS=1` ([#763](https://github.com/chidori-photo/chidori/issues/763)). After a change to how the grid keeps its place, run all of them before merging: `CHIDORI_ALL_LAYOUT_SEEDS=1 just test --filter AnyOrderOfChanges`.
 
 ## A home folder for each run
 

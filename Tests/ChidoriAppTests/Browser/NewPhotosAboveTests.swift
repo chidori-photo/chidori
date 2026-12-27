@@ -19,9 +19,10 @@ private extension HostedApp {
     /// Opens a folder with the photos from `first` on. A refresh that finds a lower number has
     /// found new photos that come first.
     static func open(
-        from first: Int = 5_000, to last: Int = 5_300, size: NSSize = NSSize(width: 960, height: 900)
+        from first: Int = 5_000, to last: Int = 5_300, size: NSSize = NSSize(width: 960, height: 900),
+        scrollBars: NSScroller.Style? = nil
     ) async throws -> HostedApp {
-        let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: size, scrollBars: scrollBars)
         try await app.show(first...last)
         // As if the folder had just been opened with them.
         app.model.forgetNewPhotos()
@@ -349,13 +350,13 @@ extension WindowTests {
     /// The number is exact whatever happens in whatever order. The test finds it out by looking
     /// at each photo.
     ///
-    /// The first three seeds have a window of each height.
-    @Test(arguments: layoutSeeds(1...16, inMerge: 3))
+    /// The first six seeds have a window of each height with either kind of scroll bars.
+    @Test(arguments: layoutSeeds(1...18, inMerge: 6))
     func theNumberIsExactThroughAnyOrderOfChanges(seed: UInt64) async throws {
         var random = SplitMix64(seed: seed)
         let heights: [CGFloat] = [900, 600, 1_200]
         var size = NSSize(width: 960, height: heights[Int(seed) % heights.count])
-        let app = try await HostedApp.open(size: size)
+        let app = try await HostedApp.open(size: size, scrollBars: (seed - 1) / 3 % 2 == 0 ? .overlay : .legacy)
         defer { app.close() }
         let model = app.model
         try app.scrollGrid(to: 4_000)
@@ -790,6 +791,29 @@ extension WindowTests {
         let topmost = try app.photosInView().range.lowerBound
         try #require(topmost > 1 && topmost <= 3 * columns)
         #expect(try app.newPhotosText() == "\(topmost) new photos above")
+    }
+
+    /// The grid goes to its former place first, where the new ones are, and on to my photo from
+    /// there. I never see them.
+    @Test(arguments: PreferredScrollBars.all)
+    func afterLoupeViewNewPhotosWhereIWasAreStillNews(scrollBars: NSScroller.Style) async throws {
+        let app = try await HostedApp.open(scrollBars: scrollBars)
+        defer { app.close() }
+        let model = app.model
+        try app.scrollGrid(to: 2_000)
+        await app.settle()
+        let first = try app.photosInView().range.lowerBound
+        try await app.click(first + 1, in: app.grid())
+        model.openLoupe()
+        await app.settle()
+        try #require(app.largePhoto != nil)
+        try await app.refresh { $0.insert(contentsOf: (4_980..<5_000).map(itemID), at: first) }
+        model.selectItem(app.itemIDs.last)
+        model.closeLoupe()
+        await waitUntil { app.largePhoto == nil }
+        await app.settle()
+        try #require(try app.photosInView().range.lowerBound >= first + 20)
+        #expect(try app.newPhotosText() == "20 new photos above")
     }
 
     /// What was there when I chose it isn't new, although there was no grid to show it.
