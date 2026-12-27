@@ -27,7 +27,16 @@ enum CollectionText {
     static func deleted(_ name: String) -> String { "Deleted the smart collection “\(name)”" }
 
     static let update = "Update Collection"
-    static let nothingToUpdate = "All photos fit the rules, and no others do."
+
+    /// Beside the button.
+    static func state(_ fit: CollectionFit) -> String {
+        switch fit {
+        case .allFit: "All photos fit the rules, and no others do."
+        case .differs(let changes): self.changes(changes)
+        case .notCompared: "Finding out which photos fit the rules."
+        case .unknown: "Couldn't find out which photos fit the rules."
+        }
+    }
 
     /// What Update would change.
     static func changes(_ changes: CollectionChanges) -> String {

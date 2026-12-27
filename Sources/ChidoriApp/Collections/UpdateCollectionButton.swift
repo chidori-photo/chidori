@@ -8,9 +8,7 @@ struct UpdateCollectionButton: View {
 
     @FocusState private var hasKeyboard: Bool
 
-    private var state: String {
-        model.collections.comparison.changes.map(CollectionText.changes) ?? CollectionText.nothingToUpdate
-    }
+    private var state: String { CollectionText.state(model.collections.comparison.fit) }
 
     var body: some View {
         Button {

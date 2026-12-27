@@ -166,10 +166,45 @@ Feature: Opening a smart collection
       And if looking takes long, it pauses ten times as long before it looks again
 
     @ui
+    Scenario: Nobody knows yet what fits
+      Given an open smart collection whose photos all fit
+      When I give one of them a label
+      Then the tooltip of Update Collection says "Finding out which photos fit the rules."
+      And it says that all photos fit only once chidori has looked again
+
+    @ui
     Scenario: What fits can't be found
       Given a smart collection is open
       When a keyword that its rules name is deleted, or the catalog can't be read
       Then the photos stay as they are, and a message says why, but not again after each label
+      And the tooltip of Update Collection says "Couldn't find out which photos fit the rules."
+      And once it could be found, a new failure is told again
+
+    @ui
+    Scenario: An update that fails
+      Given photos of an open smart collection no longer fit
+      When I choose Update Collection, and the catalog can't be read
+      Then nothing changes, and I am told so once
+      And I can choose Update Collection again
+
+    @ui
+    Scenario: The photos were just read
+      Given I labeled photos of a smart collection a moment ago
+      When I open another smart collection, choose another sort order or shuffle
+      Then I see what fits now, and chidori doesn't look again before something changes
+
+    @ui
+    Scenario: Nothing in view fits any longer
+      Given none of the photos in view fits any longer
+      When I choose Update Collection
+      Then the next ones that fit are in their place
+      And if none fits at all, I read "No photo fits the rules of this collection."
+
+    @ui
+    Scenario: The large photo no longer fits
+      Given the active photo is shown in Loupe view and no longer fits
+      When I choose Update Collection
+      Then Loupe view stays, and I can go on to the other photos with the arrow keys
 
     @services @ui
     Scenario: Something else opens during an update

@@ -7,7 +7,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-/// The real catalog, but a test can make a comparison fail or hold it up, and count them.
+/// The real catalog, but a test can make a comparison fail or hold it up, and count them. One
+/// that is held up has already read the catalog, so later changes aren't in its answer.
 private final class ComparedCatalog: SmartCollectionCatalog, @unchecked Sendable {
     let gate = AppTestGate()
     private let base: any SmartCollectionCatalog
@@ -27,10 +28,11 @@ private final class ComparedCatalog: SmartCollectionCatalog, @unchecked Sendable
             searches += 1
             return (self.fails, self.isHeld)
         }
+        let found = try await base.itemIDs(inSmartCollection: id)
         if isHeld { await gate.wait() }
         try Task.checkCancellation()
         if fails { throw CatalogError.storageFailure }
-        return try await base.itemIDs(inSmartCollection: id)
+        return found
     }
 
     func collectionTree() throws -> CollectionTree { try base.collectionTree() }
@@ -80,6 +82,13 @@ private extension ShuffledBrowser {
     func setLabel(_ label: ChidoriDomain.Label?, of photo: Int64) async {
         model.selectItem(photo)
         await model.setSelectedItemLabel(label)
+    }
+
+    /// Comparisons wait until the test opens this.
+    func holdBackComparisons() -> ComparisonWaits {
+        let waits = ComparisonWaits()
+        comparison.wait = { try await waits.wait($0) }
+        return waits
     }
 }
 
@@ -176,15 +185,165 @@ func theTextSaysHowMany(leaving: Int, arriving: Int, text: String) {
     #expect(CollectionText.changes(CollectionChanges(leavingCount: leaving, arrivingCount: arriving)) == text)
 }
 
+@Test(arguments: [
+    (CollectionFit.allFit, "All photos fit the rules, and no others do."),
+    (.differs(CollectionChanges(leavingCount: 3, arrivingCount: 0)), "3 photos no longer fit"),
+    (.notCompared, "Finding out which photos fit the rules."),
+    (.unknown, "Couldn't find out which photos fit the rules."),
+])
+func theButtonSaysWhatIsKnown(fit: CollectionFit, text: String) {
+    #expect(CollectionText.state(fit) == text)
+}
+
+/// It is said by the button, but not by VoiceOver on its own.
+@MainActor
+@Test func untilTheyAreComparedNobodyKnowsWhetherAllFit() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    #expect(browser.comparison.fit == .allFit)
+
+    let waits = browser.holdBackComparisons()
+    await browser.setLabel(.red, of: shown[1])
+    let spoken = model.spokenText?.number
+    #expect(browser.comparison.fit == .notCompared && !model.canUpdateCollection)
+    waits.open()
+    await browser.finishComparing()
+    #expect(browser.comparison.fit == .allFit)
+    #expect(model.spokenText?.number == spoken)
+
+    // The numbers from before stay until there are others.
+    await browser.setLabel(.blue, of: shown[1])
+    await browser.finishComparing()
+    let changes = CollectionChanges(leavingCount: 1, arrivingCount: 0)
+    #expect(browser.comparison.fit == .differs(changes))
+    let more = browser.holdBackComparisons()
+    await browser.setLabel(.blue, of: shown[2])
+    #expect(browser.comparison.fit == .differs(changes) && model.canUpdateCollection)
+    more.open()
+}
+
 // MARK: - When it compares
+
+/// The first answer says that all fit, but is too old by then.
+@MainActor
+@Test func aChangeDuringAComparisonIsComparedAfterwards() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let shown = try await browser.openItaly().shown
+    let catalog = try browser.watchComparisons()
+    catalog.hold()
+    await browser.setLabel(.red, of: shown[0])
+    await waitUntil { catalog.searchCount == 1 || browser.comparison.isUpToDate }
+    try #require(catalog.searchCount == 1)
+    await browser.setLabel(.blue, of: shown[1])
+    let waits = browser.holdBackComparisons()
+    catalog.gate.open()
+    await waitUntil { waits.all.count == 1 || browser.comparison.isUpToDate }
+    #expect(browser.comparison.fit == .notCompared)
+    waits.open()
+    await browser.finishComparing()
+    #expect(catalog.searchCount == 2)
+    #expect(browser.comparison.changes?.leavingCount == 1)
+}
+
+/// Another order replaces the photos that are being compared, but is given up.
+@MainActor
+@Test func aComparisonThatIsCanceledIsMadeUpFor() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    let catalog = try browser.watchComparisons()
+    catalog.hold()
+    await browser.setLabel(.blue, of: shown[1])
+    await waitUntil { catalog.searchCount == 1 || browser.comparison.isUpToDate }
+    try #require(catalog.searchCount == 1)
+    let order = try await browser.startHeld { await $0.setFolderSortOrder(.dateAdded) }
+    catalog.gate.open()
+    await model.cancelOrder()
+    await order.value
+    browser.catalog.release()
+    try #require(browser.shown == shown)
+    await browser.finishComparing()
+    #expect(catalog.searchCount == 2 && model.canUpdateCollection)
+}
+
+/// Its photos were read after the label, so nothing is left to find out.
+@MainActor
+@Test func aLabelInAnotherCollectionStartsNoComparison() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    let photos = try await browser.create("Photos", .kind(.photo))
+    let waits = browser.holdBackComparisons()
+    await browser.setLabel(.blue, of: shown[1])
+    await waitUntil { waits.all.count == 1 }
+    await model.openCollection(photos)
+    try browser.requireOpen("Photos")
+    await model.leaveTurns()
+    #expect(waits.all.count == 1 && browser.comparison.isUpToDate)
+    #expect(browser.comparison.fit == .allFit)
+}
+
+/// Those that open were read before the change.
+@MainActor
+@Test func aChangeWhileACollectionOpensIsComparedAfterwards() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    let red = try await browser.create("Red", .label(.red))
+    let opening = try await browser.startHeld { await $0.openCollection(red) }
+    try browser.label(.blue, [shown[1]])
+    await model.afterEarlierChanges { _ in }.value
+    browser.catalog.release()
+    await opening.value
+    try browser.requireOpen("Red")
+    try #require(browser.shown == shown)
+    await browser.finishComparing()
+    #expect(browser.comparison.changes?.leavingCount == 1)
+}
+
+/// - Parameter isGivenUp: The new order was complete, but I chose yet another one before it was
+///   shown, and canceled that. So the first one is shown after all.
+@MainActor
+@Test(arguments: [false, true])
+func anotherOrderForgetsTheNumbers(isGivenUp: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    await browser.setLabel(.blue, of: shown[1])
+    await browser.finishComparing()
+    try #require(model.canUpdateCollection)
+    // No comparison corrects the numbers.
+    let waits = browser.holdBackComparisons()
+    if isGivenUp {
+        let finish = try await browser.startUntilComplete { await $0.setFolderSortOrder(.captureDate) }
+        let sorting = try await browser.startHeld { await $0.setFolderSortOrder(.dateAdded) }
+        await finish()
+        await model.cancelOrder()
+        browser.catalog.release()
+        await sorting.value
+        try #require(model.folderSortOrder == .captureDate)
+    } else {
+        await model.reshuffleCurrentFolder()
+        try #require(model.folderSortOrder == .random)
+    }
+    #expect(browser.shown.count == 3 && !browser.shown.contains(shown[1]))
+    #expect(browser.comparison.fit == .allFit && !model.canUpdateCollection)
+    #expect(waits.all.isEmpty)
+}
 
 @MainActor
 @Test func quickLabelingComparesOnceAfterAPause() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
     let (id, shown) = try await browser.openItaly()
-    let (catalog, waits) = (try browser.watchComparisons(), ComparisonWaits())
-    browser.comparison.wait = { try await waits.wait($0) }
+    let (catalog, waits) = (try browser.watchComparisons(), browser.holdBackComparisons())
     for (number, photo) in shown.prefix(3).enumerated() {
         await browser.setLabel(.blue, of: photo)
         // Each label starts the wait again.
@@ -246,8 +405,7 @@ func aComparisonForPhotosThatAreGoneIsForgotten(opensFolder: Bool) async throws 
     defer { browser.remove() }
     let model = browser.model
     let shown = try await browser.openItaly().shown
-    let waits = ComparisonWaits()
-    browser.comparison.wait = { try await waits.wait($0) }
+    let waits = browser.holdBackComparisons()
     await browser.setLabel(.blue, of: shown[1])
     let order = try await browser.startHeld { await $0.setFolderSortOrder(.dateAdded) }
     waits.open()
@@ -291,6 +449,25 @@ func anUpdateShowsWhatFitsNow(order: FolderSortOrder) async throws {
     await browser.finishComparing()
     try #require(model.canUpdateCollection)
     #expect(model.spokenText?.text == "1 photo no longer fits")
+}
+
+/// I took a label back right before the update, so no photo leaves or comes.
+@MainActor
+@Test func anUpdateThatFindsTheSamePhotosKnowsThatAllFit() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    await browser.setLabel(.blue, of: shown[1])
+    await browser.finishComparing()
+    let waits = browser.holdBackComparisons()
+    await browser.setLabel(.red, of: shown[1])
+    await waitUntil { waits.all.count == 1 }
+    try #require(model.canUpdateCollection)
+    await model.updateCollection()
+    await model.leaveTurns()
+    #expect(browser.shown == shown && browser.comparison.fit == .allFit)
+    #expect(waits.all.count == 1, "the update has read what is newest")
 }
 
 /// The last label is set while the photos are read.
@@ -362,6 +539,29 @@ func aFolderThatOpensDuringAnUpdateCounts(order: FolderSortOrder) async throws {
     await browser.setLabel(.blue, of: shown[1])
     await browser.finishComparing()
     #expect(catalog.searchCount == 1 && model.collections.error == nil)
+    #expect(browser.comparison.fit == .unknown)
+}
+
+/// It is news again once it could be found out in between.
+@MainActor
+@Test func aFailureAfterASuccessIsToldAgain() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    let catalog = try browser.watchComparisons()
+    for round in 1...2 {
+        catalog.setFails(true)
+        await browser.setLabel(.red, of: shown[1])
+        await browser.finishComparing()
+        #expect(model.collections.error == .couldNotCompare(name: "Italy"), "round \(round)")
+        #expect(browser.comparison.fit == .unknown)
+        model.collections.error = nil
+        catalog.setFails(false)
+        await browser.setLabel(.red, of: shown[1])
+        await browser.finishComparing()
+        #expect(browser.comparison.fit == .allFit)
+    }
 }
 
 @MainActor
@@ -400,6 +600,51 @@ func aFolderThatOpensDuringAnUpdateCounts(order: FolderSortOrder) async throws {
     browser.catalog.setOrderFailure(nil)
     await model.updateCollection()
     #expect(browser.shown.count == 3 && model.collections.error == nil)
+}
+
+/// Nothing has changed, so a comparison would only fail too.
+@MainActor
+@Test func anUpdateThatFailsIsToldOnce() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    await browser.setLabel(.blue, of: shown[1])
+    await browser.finishComparing()
+    try #require(model.canUpdateCollection)
+    let spoken = try #require(model.spokenText?.number)
+    let catalog = try browser.watchComparisons()
+    catalog.setFails(true)
+    browser.catalog.setOrderFailure(CatalogError.storageFailure)
+    await model.updateCollection()
+    await browser.finishComparing()
+    #expect(model.collections.error == .couldNotUpdate(name: "Italy"))
+    #expect(model.spokenText?.number == spoken + 1)
+    #expect(catalog.searchCount == 0)
+}
+
+/// Before the update, or while it reads.
+@MainActor
+@Test(arguments: [false, true])
+func aChangeIsComparedAlsoIfTheUpdateFails(isDuring: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    await browser.setLabel(.blue, of: shown[1])
+    await browser.finishComparing()
+    try #require(model.canUpdateCollection)
+    let waits = browser.holdBackComparisons()
+    if !isDuring { await browser.setLabel(.blue, of: shown[2]) }
+    let update = try await browser.startHeld { await $0.updateCollection() }
+    if isDuring { await browser.setLabel(.blue, of: shown[2]) }
+    browser.catalog.setOrderFailure(CatalogError.storageFailure)
+    browser.catalog.release()
+    await update.value
+    try #require(model.collections.error == .couldNotUpdate(name: "Italy"))
+    waits.open()
+    await browser.finishComparing()
+    #expect(browser.comparison.changes?.leavingCount == 2)
 }
 
 // MARK: - In the window
@@ -483,6 +728,93 @@ extension WindowTests {
         #expect(!browser.shown.contains(gone))
         #expect(try app.cellFrame(ofItem: index).minY == place.minY)
         #expect(model.selectedItemID == photo)
+    }
+
+    /// The next ones that are left take their place.
+    @Test func anUpdateWithoutAnyOfThePhotosInView() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        browser.comparison.wait = { _ in }
+        for number in 0..<90 {
+            try browser.save(1_000 + Int64(number), as: String(format: "a%02d.jpg", number), in: browser.trip)
+        }
+        try browser.label(.red, try browser.ids(in: browser.trip))
+        await model.openCollection(try await browser.create("Red", .label(.red)))
+        let app = await HostedApp(model, size: NSSize(width: 900, height: 600))
+        defer { app.close() }
+        try await app.scrollGrid(by: 500)
+        let inView = try app.photosInView().range
+        try #require(inView.lowerBound > 0 && inView.upperBound + 1 < browser.shown.count)
+        let next = browser.shown[inView.upperBound + 1]
+        let place = try app.cellFrame(ofItem: inView.lowerBound)
+
+        try browser.label(nil, Array(browser.shown[inView]))
+        await model.afterEarlierChanges { _ in }.value
+        await browser.finishComparing()
+        try #require(browser.comparison.changes?.leavingCount == inView.count)
+        await app.settle()
+        let height = try app.cellFrame(ofItem: inView.lowerBound).minY
+        #expect(height == place.minY)
+        await model.updateCollection()
+        await app.settle()
+        #expect(browser.shown[inView.lowerBound] == next)
+        #expect(abs(try app.cellFrame(ofItem: inView.lowerBound).minY - height) < 1)
+    }
+
+    @Test(arguments: [false, true])
+    func anUpdateThatLeavesNothing(inLoupeView: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let shown = try await browser.openItaly().shown
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        model.selectItem(shown[1])
+        if inLoupeView {
+            model.openLoupe()
+            await waitUntil { app.largePhoto != nil }
+        }
+        try browser.label(nil, shown)
+        await model.afterEarlierChanges { _ in }.value
+        await browser.finishComparing()
+        try #require(browser.comparison.changes?.leavingCount == 4)
+        await model.updateCollection()
+        await app.settle()
+        #expect(browser.shown.isEmpty && model.selection.isEmpty && model.loupe == nil)
+        #expect(try app.texts().contains("No photo fits the rules of this collection."))
+        #expect(model.spokenText?.text == "Updated the collection, 0 photos")
+        #expect(browser.comparison.fit == .allFit)
+    }
+
+    /// - Parameter others: Whether I selected another photo too, which then takes its place.
+    @Test(arguments: [false, true])
+    func anUpdateWithoutTheLargePhoto(others: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let shown = try await browser.openItaly().shown
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        model.selectItem(shown[1])
+        if others { model.toggleItem(shown[3]) }
+        try #require(model.selectedItemID == shown[1])
+        model.openLoupe()
+        await waitUntil { app.largePhoto != nil }
+        try browser.label(nil, [shown[1]])
+        await model.afterEarlierChanges { _ in }.value
+        await browser.finishComparing()
+        try #require(model.canUpdateCollection)
+        await model.updateCollection()
+        await app.settle()
+        #expect(browser.shown == [shown[0], shown[2], shown[3]])
+        #expect(model.loupe != nil && model.selectedItemID == (others ? shown[3] : nil))
+        if !others {
+            #expect(app.largePhoto?.accessibilityLabel() == "No photo selected")
+            app.window.makeFirstResponder(app.largePhoto)
+            try await app.press(.right)
+            #expect(model.selectedItemID.map(browser.shown.contains) == true)
+        }
     }
 
     @Test func aComparisonThatFailedHasAButtonToTryAgain() async throws {

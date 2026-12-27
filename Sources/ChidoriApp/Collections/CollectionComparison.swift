@@ -27,6 +27,19 @@ struct ComparisonPace {
     }
 }
 
+/// What is known about the photos of the open smart collection.
+enum CollectionFit: Equatable {
+    /// They are what its rules find, and nothing has changed since that was found out.
+    case allFit
+    /// They were others when they were compared last. The numbers stay until there are newer
+    /// ones, so that Update doesn't go off and on with each label.
+    case differs(CollectionChanges)
+    /// Something may have changed, and they haven't been compared since.
+    case notCompared
+    /// Comparing them failed.
+    case unknown
+}
+
 /// Whether the photos of the open smart collection are still those that its rules find. It is
 /// worked out in the background, and moves no photo.
 @MainActor
@@ -34,6 +47,7 @@ struct ComparisonPace {
 final class CollectionComparison {
     /// What Update would change, or nil if that is nothing or nobody knows yet.
     var changes: CollectionChanges?
+    var fit: CollectionFit { changes.map(CollectionFit.differs) ?? .allFit }
     /// Whether Update is working.
     var isUpdating = false
 
