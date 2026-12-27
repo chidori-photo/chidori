@@ -28,7 +28,7 @@ jobs:
   check:
     name: Check
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,8 +74,17 @@ jobs:
           just build
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
 
+      # Without what is inside `#if DEBUG`, and optimized. Otherwise `just release` would be
+      # the first to build it. Before the tests, because tests that run into their limit can
+      # leave a process behind that holds up every other build in this folder.
+      - name: Build the release version
+        timeout-minutes: 15
+        run: just build-release
+
       - name: Test
         id: test
+        # Also if only the release version doesn't build.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         # A hung test must fail this step, not cancel the job at its own limit:
         # a canceled job runs neither the summary nor the upload.
         timeout-minutes: 25
