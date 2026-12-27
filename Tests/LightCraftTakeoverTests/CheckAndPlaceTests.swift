@@ -615,6 +615,33 @@ import Testing
         #expect(try TestTakeover.annotations(test.catalog)[item[2]]?.label == .yellow)
     }
 
+    /// chidori's own backups are what is left if both catalogs turn out to be wrong.
+    @Test func aRunIsPutInPlaceOnlyAfterAFreshBackup() throws {
+        let (test, _) = try makeTest()
+        let run = try test.run(), backups = test.base.appending(path: "backups", directoryHint: .isDirectory)
+        try expectPassed(test.check(run))
+        try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: false)
+        let before = try files(test)
+        func place(_ backups: URL) throws -> URL {
+            try CatalogSwap(catalog: test.catalog, run: run.folder, backups: backups, openPrograms: { [] }).putInPlace()
+        }
+        func addBackup(hoursAgo hours: Double, _ ending: String = "") throws -> String {
+            let name = CatalogBackupName(time: .now - hours * 3_600, catalogNumber: 1, annotationCount: 3).fileName
+            try Data().write(to: backups.appending(path: name + ending))
+            return name
+        }
+        #expect(refusal { try place(backups) } == .noBackup(folder: backups.path))
+        #expect(throws: CocoaError.self) { try place(test.base.appending(path: "not connected")) }
+        #expect(try files(test) == before)
+        _ = try addBackup(hoursAgo: 60)
+        let newest = try addBackup(hoursAgo: 30)
+        // It hasn't fully arrived.
+        _ = try addBackup(hoursAgo: 1, ".\(UUID().uuidString).unfinished")
+        #expect(refusal { try place(backups) } == .oldBackup(newest, hours: 30))
+        _ = try addBackup(hoursAgo: 23)
+        #expect(try place(backups).lastPathComponent == "chidori before LightCraft run-1")
+    }
+
     /// Whatever its name is.
     @Test func whileAnotherProgramHasTheCatalogOpenNothingIsMoved() throws {
         let (test, _) = try makeTest()

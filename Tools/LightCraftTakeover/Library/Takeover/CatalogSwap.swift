@@ -21,6 +21,20 @@ public enum SwapRefusal: Error, Equatable, Sendable {
     case notInPlace
     /// Another run was put in place since. That one has to be taken back first.
     case anotherRunInPlace
+    case noBackup(folder: String)
+    case oldBackup(String, hours: Int)
+    case interruptedForAnotherCatalog(String)
+    case folderIsGone(String)
+    case unfinished(Unfinished)
+
+    public struct Unfinished: Equatable, Sendable {
+        public let command: String
+        public let run: String
+        public let catalog: String
+        public let isMoved: Bool
+        public let other: String?
+        public let why: String
+    }
 }
 
 /// Puts the catalog of a run in the place of chidori's, and takes it back (#470).
@@ -34,11 +48,13 @@ public struct CatalogSwap {
     private let run: URL
     private let openPrograms: () -> [String]
     private let files = FileManager.default
+    enum Step: CaseIterable, Sendable { case copied, swapped, forgotten }
+    var afterStep: (Step) -> Void = { _ in }
 
     /// - Parameters:
     ///   - run: A folder that `Takeover.run` returned.
     ///   - openPrograms: `chidori` if it is running. It is asked again right before anything is moved.
-    public init(catalog: URL, run: URL, openPrograms: @escaping () -> [String]) {
+    public init(catalog: URL, run: URL, backups: URL? = nil, say: (String) -> Void = { _ in }, openPrograms: @escaping () -> [String]) {
         // SQLite goes to where a link leads.
         self.catalog = catalog.resolvingSymlinksInPath()
         self.run = run.standardizedFileURL
@@ -72,11 +88,15 @@ public struct CatalogSwap {
                 try files.copyItem(at: run.appending(path: Takeover.File.after), to: new.appending(path: catalog.lastPathComponent))
                 try files.copyItem(at: run.appending(path: RunFolder.taken), to: new.appending(path: RunFolder.taken))
                 try requireClosed()
+                afterStep(.copied)
                 try Moves.all { moves in
                     try moves.move(folder, to: before)
+                    afterStep(.swapped)
                     try moves.move(new, to: folder)
+                    afterStep(.swapped)
                     if exists(taken) { try moves.move(taken, to: before.appending(path: RunFolder.taken)) }
                     try moves.move(folder.appending(path: RunFolder.taken), to: taken)
+                    afterStep(.forgotten)
                 }
             } catch {
                 // Only a copy, and only if it isn't in place.
@@ -99,10 +119,13 @@ public struct CatalogSwap {
             guard let after = names.first(where: { !exists($0) }) else { throw SwapRefusal.notInPlace }
             try Moves.all { moves in
                 try moves.move(folder, to: after)
+                afterStep(.swapped)
                 try moves.move(before, to: folder)
+                afterStep(.swapped)
                 try moves.move(taken, to: after.appending(path: RunFolder.taken))
                 let own = folder.appending(path: RunFolder.taken)
                 if exists(own) { try moves.move(own, to: taken) }
+                afterStep(.forgotten)
             }
             return after
         }

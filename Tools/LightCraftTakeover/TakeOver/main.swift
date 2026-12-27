@@ -36,7 +36,7 @@ if arguments.count == 3, let command = arguments.first, ["place", "back"].contai
         }
         exit(0)
     } catch {
-        print("Nothing was moved.", explanation(of: error))
+        print("Nothing was moved.", explained(error))
         exit(1)
     }
 }
@@ -77,12 +77,12 @@ do {
         Read \(run.lastPathComponent)/\(Takeover.File.reportText) in the folder. The catalog itself is unchanged.
         """)
 } catch {
-    print("Nothing was taken over, and nothing was changed.", explanation(of: error))
+    print("Nothing was taken over, and nothing was changed.", explained(error))
     exit(1)
 }
 
 /// What the maintainer can do about it.
-func explanation(of error: any Error) -> String {
+func explained(_ error: any Error) -> String {
     switch error {
     case TakeoverRefusal.keywordNames(let problems):
         "\(problems.count) keywords can't have the same name in chidori. They are in keywords-to-rename.txt in the folder. "

@@ -30,6 +30,9 @@ public enum TakeoverRefusal: Error, Equatable, Sendable {
     /// The catalog doesn't come from the run whose `taken.sqlite` is in the folder. One of them was
     /// put in place or set back without the other.
     case notTheCatalogOfTheLastRun
+    /// `place` or `back` was interrupted for this run. Until the same command was started once more, the
+    /// catalog and `taken.sqlite` can be of two runs.
+    case interruptedMove(String, run: String)
 }
 
 /// A keyword that can't have the same name in chidori. The maintainer renames it in LightCraft, or
