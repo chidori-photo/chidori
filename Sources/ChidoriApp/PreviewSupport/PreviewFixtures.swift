@@ -47,6 +47,14 @@ enum PreviewFixtures {
         case missingFolder
     }
 
+    /// A long and a short name of the user's own. The other labels are called by their color.
+    static let ownLabelText: ColorLabelText = {
+        let own = [(ChidoriDomain.Label.blue, "To print for the grandparents"), (.green, "Done")]
+        return ColorLabelText(names: own.reduce(LabelNames()) { names, own in
+            (try? names.naming(own.0, LabelName(own.1))) ?? names
+        })
+    }()
+
     static let backupFolder: FolderLocation? = {
         guard let identity = VolumeIdentity(networkServer: "server", share: "share"),
               let path = try? RelativePath("backups/chidori") else {

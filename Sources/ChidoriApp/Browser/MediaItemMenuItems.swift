@@ -74,6 +74,7 @@ struct PhotoLabelMenu: View {
     var body: some View {
         Menu(ColorLabelText.menuTitle(for: count)) {
             ColorLabelMenuItems(
+                text: model.labelText,
                 isChecked: { photos?.isChecked($0) == true },
                 key: { isInMenuBar ? key(for: $0) : nil },
                 onSelect: { choose($0, goesOn: false) })
@@ -82,7 +83,7 @@ struct PhotoLabelMenu: View {
                 ForEach(ColorLabelText.choices, id: \.self) { label in
                     Button { choose(label, goesOn: true) } label: {
                         ColorLabelMenuItemLabel(
-                            label: label, name: AnnotationKey.nameWithNextPhoto(ColorLabelText.labelText(for: label)))
+                            label: label, name: AnnotationKey.nameWithNextPhoto(model.labelText.labelText(for: label)))
                     }
                     .keyboardShortcut(key(for: label, goesOn: true))
                 }

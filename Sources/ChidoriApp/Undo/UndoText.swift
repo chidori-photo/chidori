@@ -27,10 +27,12 @@ struct UndoReport: Equatable {
 enum UndoText {
     /// - Parameter namesPhotos: Says that it is about photos. After a folder got a label,
     ///   which can't be undone, "Undo Set Red Label" would seem to mean the folder.
-    static func name(_ action: UndoHistory.Action, namesPhotos: Bool = false) -> String {
+    static func name(
+        _ action: UndoHistory.Action, namesPhotos: Bool = false, labels: ColorLabelText
+    ) -> String {
         switch action {
         case .setLabel(let label):
-            "Set \(ColorLabelText.name(for: label)) Label" + (namesPhotos ? " on Photos" : "")
+            (labels.names[label] == nil ? "Set \(labels.name(for: label)) Label" : "Set Label \(labels.quoted(label))") + (namesPhotos ? " on Photos" : "")
         case .removeLabel:
             "Remove Label" + (namesPhotos ? " from Photos" : "")
         case .rate(.unrated): "Remove Rating"
@@ -49,19 +51,27 @@ enum UndoText {
         }
     }
 
-    static func report(_ result: UndoHistory.Result, _ direction: UndoDirection) -> String {
-        let name = name(result.action)
+    /// The name of a step in quotes. A name inside it gets single ones.
+    private static func quoted(_ action: UndoHistory.Action, _ labels: ColorLabelText) -> String {
+        let name = name(action, labels: labels).replacing("“", with: "‘").replacing("”", with: "’")
+        return "“\(name)”"
+    }
+
+    static func report(
+        _ result: UndoHistory.Result, _ direction: UndoDirection, labels: ColorLabelText
+    ) -> String {
+        let name = quoted(result.action, labels)
         let count = result.undone.change.photoCount
         let leftOut = result.undone.leftOutCount
         if let taken = result.undone.takenName {
-            return "Couldn't \(verb(direction)) “\(name)”, because another keyword is called “\(taken.text)” by now."
+            return "Couldn't \(verb(direction)) \(name), because another keyword is called “\(taken.text)” by now."
         }
         let done: String
         if leftOut > 0 || !result.undone.notMoved.isEmpty, result.undone.change.isEmpty {
-            done = "Couldn't \(verb(direction)) “\(name)”."
+            done = "Couldn't \(verb(direction)) \(name)."
         } else {
             let target = count > 0 ? " for \(KeywordText.photos(count, others: result.undone.change.otherCount))" : ""
-            done = "\(direction == .undo ? "Undid" : "Redid") “\(name)”\(target)."
+            done = "\(direction == .undo ? "Undid" : "Redid") \(name)\(target)."
         }
         let renamed = result.undone.newNames.map {
             " “\($0.before.text)” is called “\($0.after.text)” now, because another keyword has its name."
@@ -78,8 +88,10 @@ enum UndoText {
         return done + renamed + leftOutText
     }
 
-    static func failure(_ action: UndoHistory.Action?, _ direction: UndoDirection) -> String {
-        "Couldn't \(verb(direction)) \(action.map { "“\(name($0))”" } ?? "the last change"). Try again."
+    static func failure(
+        _ action: UndoHistory.Action?, _ direction: UndoDirection, labels: ColorLabelText
+    ) -> String {
+        "Couldn't \(verb(direction)) \(action.map { quoted($0, labels) } ?? "the last change"). Try again."
     }
 
     /// When the change before it failed.
@@ -95,9 +107,10 @@ enum UndoText {
     /// Without the period at the end, as VoiceOver says it.
     ///
     /// - Parameter count: How many photos and videos were to get the label, or to lose theirs.
-    static func alreadyLabeled(_ label: Label?, _ count: Int) -> String {
-        let reason = if let name = label.map({ ColorLabelText.name(for: $0).lowercased() }) {
-            count == 1 ? "it already has a \(name) label" : "all of them already have a \(name) label"
+    static func alreadyLabeled(_ label: Label?, _ count: Int, labels: ColorLabelText) -> String {
+        let reason = if let label {
+            (count == 1 ? "it already has " : "all of them already have ") + (labels.names[label] == nil
+                ? "a \(labels.labelTextInSentence(for: label))" : "the label \(labels.quoted(label))")
         } else {
             count == 1 ? "it has no label" : "none of them has a label"
         }

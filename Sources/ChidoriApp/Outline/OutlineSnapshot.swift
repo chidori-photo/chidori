@@ -36,15 +36,18 @@ struct OutlineCount: Equatable, Sendable {
 /// A short text at the end of a node's row, with an optional dot before it.
 ///
 /// `ExpressibleByStringLiteral` lets callers write a plain text in quotes instead.
-struct OutlineDetail: Equatable, Sendable, ExpressibleByStringLiteral {
+struct OutlineDetail: Hashable, Sendable, ExpressibleByStringLiteral {
     let text: String
     /// What VoiceOver reads, where the shown text relies on the dot.
     let spokenText: String
+    /// What the row's tooltip says about it, if the row may have to cut the text off.
+    let tooltip: String?
     let dotColor: NSColor?
 
-    init(text: String, spokenText: String? = nil, dotColor: NSColor? = nil) {
+    init(text: String, spokenText: String? = nil, tooltip: String? = nil, dotColor: NSColor? = nil) {
         self.text = text
         self.spokenText = spokenText ?? text
+        self.tooltip = tooltip
         self.dotColor = dotColor
     }
 
@@ -215,6 +218,8 @@ enum OutlinePresentationMetrics {
     static let indentationPerLevel: CGFloat = 12
     /// The dot before a row's detail.
     static let dotSize: CGFloat = 8
+    /// A detail that is longer than this gives the title room first. "Purple" needs less.
+    static let detailWidth: CGFloat = 44
     /// The space for the folder symbol, and for the mark.
     static let symbolSize: CGFloat = 16
 }

@@ -288,7 +288,7 @@ private func hold(_ gate: ReadGate, afterReading ids: [Int64], in store: Browser
     model.extendSelection(to: ids[7])
     await model.chooseSelectedItemLabel(.green)
     let question = try #require(model.labelToConfirm)
-    #expect(question.title == "Set the color label Green for 8 photos and videos?")
+    #expect(question.title(.colors) == "Set the color label Green for 8 photos and videos?")
     #expect(try labeled() == 1)
     await model.confirmLabel(question)
     #expect(try labeled() == 8)

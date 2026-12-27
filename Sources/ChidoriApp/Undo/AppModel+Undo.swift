@@ -65,10 +65,10 @@ extension AppModel {
         }
         return UndoMenu(
             undo: undoState.undo.map {
-                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeUndo < newestFolderLabel)
+                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeUndo < newestFolderLabel, labels: labelText)
             },
             redo: undoState.redo.map {
-                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeRedo < newestFolderLabel)
+                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeRedo < newestFolderLabel, labels: labelText)
             }
         )
     }
@@ -121,13 +121,13 @@ extension AppModel {
             let hasLeftOut = result.undone.leftOutCount > 0 || result.undone.takenName != nil
                 || !result.undone.newNames.isEmpty || !result.undone.notMoved.isEmpty
             report(UndoReport(
-                text: UndoText.report(result, direction),
+                text: UndoText.report(result, direction, labels: labelText),
                 isShown: hasLeftOut || isAfterEmptyChange || visibleItemIDs.isDisjoint(with: itemIDs),
                 kind: hasLeftOut ? .problem : .done
             ))
         } catch {
             let action = direction == .undo ? undoState.undo : undoState.redo
-            report(UndoReport(text: UndoText.failure(action, direction), isShown: true, kind: .problem))
+            report(UndoReport(text: UndoText.failure(action, direction, labels: labelText), isShown: true, kind: .problem))
         }
     }
 

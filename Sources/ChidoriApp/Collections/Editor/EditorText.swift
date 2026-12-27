@@ -140,9 +140,9 @@ enum EditorText {
     }
 
     /// The value as VoiceOver reads it, and as a rule that can't be changed is shown.
-    static func value(of rule: DraftRule, in context: RuleContext) -> String {
+    static func value(of rule: DraftRule, in context: RuleContext, labels: ColorLabelText) -> String {
         switch rule.value {
-        case .label(let label): return ColorLabelText.shortText(for: label)
+        case .label(let label): return labels.ruleText(for: label)
         case .rating(let rating): return FilterText.rating(rating)
         case .keyword(nil, _): return "no keyword chosen"
         case .keyword(let id?, let includesNested):
@@ -189,12 +189,14 @@ enum EditorText {
 
     /// What VoiceOver says about a row, such as "Keyword has Places, Italy, with nested ones.
     /// Rule 1 of 3 in All of".
-    static func spoken(_ line: RuleDraft.Line, isClosed: Bool, in context: RuleContext) -> String {
+    static func spoken(
+        _ line: RuleDraft.Line, isClosed: Bool, in context: RuleContext, labels: ColorLabelText
+    ) -> String {
         let text = switch line.row.content {
         case .group(let kind, let rows):
             "\(name(kind)) \(theseFit), \(rows.count == 1 ? "1 rule" : "\(rows.count) rules")\(isClosed ? ", closed" : "")"
         case .rule(let rule):
-            ([rule.kind.map(name) ?? "", relation(of: rule), value(of: rule, in: context)])
+            ([rule.kind.map(name) ?? "", relation(of: rule), value(of: rule, in: context, labels: labels)])
                 .filter { !$0.isEmpty }.joined(separator: " ")
         }
         guard let parent = line.parent else { return text }

@@ -55,7 +55,7 @@ private extension ShuffledBrowser {
     (.removeKeyword, "Remove Keyword"), (.renameKeyword, "Rename Keyword"), (.deleteKeyword, "Delete Keyword"),
 ])
 func theMenuNamesEachChange(action: UndoHistory.Action, name: String) {
-    #expect(UndoText.name(action) == name)
+    #expect(UndoText.name(action, labels: .colors) == name)
 }
 
 @Test(arguments: [
@@ -72,7 +72,7 @@ func aKeywordThatCannotGoBackIsNamed(photoCount: Int64, start: String) throws {
     let result = try #require(history.undo { _ in
         UndoneChange(change: .keywords(KeywordChange(.removed, photos: photos)), leftOutCount: 0, notMoved: [japan])
     })
-    #expect(UndoText.report(result, .undo)
+    #expect(UndoText.report(result, .undo, labels: .colors)
         == "\(start) “Japan” stays where it is, because its former place is taken, gone or inside it now.")
 }
 
@@ -94,7 +94,7 @@ func undoCallsUnsupportedFilesFiles(count: Int64, others: Int, leftOut: Int, lef
     let result = try #require(history.undo { _ in
         UndoneChange(change: .keywords(change), leftOutCount: leftOut, leftOutOtherCount: leftOutOthers)
     })
-    #expect(UndoText.report(result, .undo) == text)
+    #expect(UndoText.report(result, .undo, labels: .colors) == text)
 }
 
 @MainActor

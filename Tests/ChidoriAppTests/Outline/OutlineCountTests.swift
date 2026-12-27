@@ -111,7 +111,7 @@ extension WindowTests {
         for depth in (0...6).reversed() {
             nodes = [Node(
                 id: depth, title: long, mark: FolderMark.partlyIndexed.outlineMark,
-                detail: ColorLabelText.outlineDetail(for: .purple), children: nodes)]
+                detail: ColorLabelText.colors.outlineDetail(for: .purple), children: nodes)]
         }
         let controller = makeController(nodes, height: 400)
         for depth in 0...6 { controller.setExpanded(true, for: depth) }

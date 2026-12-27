@@ -96,6 +96,13 @@ func cellItem(
     )
 }
 
+extension ThumbnailCollectionItem {
+    /// For tests that aren't about the user's own names for the labels.
+    func configure(item: MediaItem, state: ThumbnailState?, layout: ThumbnailGridViewLayout = .grid) {
+        configure(item: item, state: state, labels: .colors, layout: layout)
+    }
+}
+
 /// A real cell with the size that the grid or filmstrip gives it, in a window
 /// that is never shown.
 @MainActor
@@ -133,8 +140,8 @@ final class CellOnScreen {
             width: place.side, height: ThumbnailGridMetrics.nameHeight)
     }
 
-    func show(_ item: MediaItem, _ state: ThumbnailState? = nil) {
-        cell.configure(item: item, state: state, layout: place.layout)
+    func show(_ item: MediaItem, _ state: ThumbnailState? = nil, labels: ColorLabelText = .colors) {
+        cell.configure(item: item, state: state, labels: labels, layout: place.layout)
     }
 
     /// Draws the cell as it looks in the window, with two pixels per point.

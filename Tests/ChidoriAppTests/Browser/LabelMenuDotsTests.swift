@@ -30,7 +30,7 @@ private extension HostedApp {
         // SwiftUI fills the real one only when it opens, so this makes a menu of the same view.
         case .toolbar:
             try submenu("Red label", of: ColorLabelMenu(
-                label: .red, isDisabled: false, accessibilityName: "Color label", onSelect: { _ in }))
+                text: .colors, label: .red, isDisabled: false, accessibilityName: "Color label", onSelect: { _ in }))
         }
         menu.update()
         return menu
@@ -93,7 +93,7 @@ extension WindowTests {
             == labels + (place == .photoMenu ? labels.map { "\($0), then next photo" } : []))
         #expect(try #require(menu.items.first { $0.title == "No label" }).image == nil)
         for label in ChidoriDomain.Label.allCases {
-            let item = try #require(menu.items.first { $0.title == ColorLabelText.labelText(for: label) })
+            let item = try #require(menu.items.first { $0.title == ColorLabelText.colors.labelText(for: label) })
             let image = try #require(item.image)
             // macOS draws a template in the color of the text.
             #expect(!image.isTemplate, "\(label)")

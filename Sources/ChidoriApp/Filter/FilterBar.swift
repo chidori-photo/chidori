@@ -76,7 +76,7 @@ struct FilterBar: View {
     private var chosen: MediaFilter { model.filtering.chosen }
 
     private var summary: some View {
-        let text = FilterText.summary(model.namedFilter, in: model.filtering.keywords)
+        let text = FilterText.summary(model.namedFilter, in: model.filtering.keywords, labels: model.labelText)
         return Label {
             Text(text.isEmpty ? "" : "Filter: \(text)")
                 .lineLimit(1)
@@ -239,7 +239,7 @@ private struct FilterLabelButton: View {
             HStack(spacing: 4) {
                 mark
                 if showsName {
-                    Text(label.map(ColorLabelText.name) ?? spokenName)
+                    Text(label.map(ColorLabelText.colors.name) ?? spokenName)
                 }
             }
             .padding(.horizontal, showsName ? 5 : 3)
@@ -252,12 +252,12 @@ private struct FilterLabelButton: View {
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
-    private var spokenName: String { ColorLabelText.labelText(for: label) }
+    private var spokenName: String { ColorLabelText.colors.labelText(for: label) }
 
     @ViewBuilder
     private var mark: some View {
         if let label {
-            Text(ColorLabelText.name(for: label).prefix(1))
+            Text(ColorLabelText.colors.name(for: label).prefix(1))
                 .font(.system(size: 10, weight: .bold))
                 // Black can be read on all five colors, in light and dark appearance.
                 .foregroundStyle(.black)

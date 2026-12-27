@@ -318,7 +318,7 @@ private extension ShuffledBrowser {
         #expect(quitting.ask() == .terminateLater)
         gate.open()
         await quitting.waitUntilItStaysOpen()
-        #expect(model.undoReport?.text == UndoText.failure(.setLabel(.red), .undo))
+        #expect(model.undoReport?.text == UndoText.failure(.setLabel(.red), .undo, labels: .colors))
         #expect(browser.savedLabels(photos) == [.red, .green, nil, nil])
         #expect(quitting.ask() == .terminateNow)
     }

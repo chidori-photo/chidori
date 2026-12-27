@@ -185,7 +185,7 @@ private struct RuleList: View {
 
     private var spoken: String {
         editor.selectedLine.map {
-            EditorText.spoken($0, isClosed: editor.closed.contains($0.id), in: editor.context)
+            EditorText.spoken($0, isClosed: editor.closed.contains($0.id), in: editor.context, labels: model.labelText)
         } ?? ""
     }
 
@@ -247,7 +247,8 @@ private struct RuleRow: View {
         .padding(.trailing, 6)
         .padding(.leading, 6 + indent)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(EditorText.spoken(line, isClosed: isClosed, in: editor.context))
+        .accessibilityLabel(EditorText.spoken(
+            line, isClosed: isClosed, in: editor.context, labels: model.labelText))
     }
 
     private var isClosed: Bool { editor.closed.contains(id) }
@@ -349,10 +350,10 @@ private struct RuleParts: View {
             HStack(spacing: 6) { value }
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Text(EditorText.value(of: rule, in: editor.context))
+            Text(EditorText.value(of: rule, in: editor.context, labels: model.labelText))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .help(EditorText.value(of: rule, in: editor.context))
+                .help(EditorText.value(of: rule, in: editor.context, labels: model.labelText))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -370,7 +371,10 @@ private struct RuleParts: View {
             let labels = ColorLabelText.choices
             RuleMenu(
                 label: "Color label",
-                choices: labels.map { .init(title: ColorLabelText.shortText(for: $0), image: $0?.swatch) },
+                choices: labels.map { label in
+                    let text = model.labelText.ruleText(for: label)
+                    return .init(title: text, image: label?.swatch(called: text))
+                },
                 chosen: labels.firstIndex(of: label), place: place(2)
             ) { set(.label(labels[$0])) }
                 .frame(width: 130)

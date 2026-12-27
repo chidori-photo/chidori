@@ -239,7 +239,7 @@ struct LoupeView: View {
             isZoomed: isZoomed,
             isEnlarged: isEnlarged,
             canZoom: model.canZoomLoupe,
-            description: LoupeText.description(of: item)
+            description: LoupeText.description(of: item, labels: model.labelText)
         )
     }
 

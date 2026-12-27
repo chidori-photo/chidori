@@ -135,6 +135,8 @@ struct AppEnvironment: Sendable {
     var getFolderContentsPage: GetFolderContentsPage
     var getMediaItems: GetMediaItems
     let setFolderColorLabel: SetFolderColorLabel
+    /// Nil only in tests that make an environment of their own.
+    var labelNames: ColorLabelNames?
     /// Every change to the labels and keywords of photos goes through this one, which
     /// lasts as long as the app (`AppModel.changePhotos`).
     var undoableChanges: UndoableChanges
@@ -309,6 +311,7 @@ struct AppEnvironment: Sendable {
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: folderPageSize),
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
+            labelNames: ColorLabelNames(catalog: database, writer: database),
             undoableChanges: UndoableChanges(
                 keywords: database, writer: database,
                 // Only with a fingerprint do labels and keywords follow a photo that moves. A

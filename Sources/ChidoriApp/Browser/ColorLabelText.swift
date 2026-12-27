@@ -2,13 +2,22 @@ import AppKit
 import SwiftUI
 import ChidoriDomain
 
-/// Presentation text and colors for the five shared color labels.
+/// What the window and VoiceOver call the five color labels, with the names that the user gave them.
 ///
-/// Labels are always shown by name as well as color (domain invariant D8):
-/// the menu title, folder details, grid captions and accessibility labels all
-/// include the label name.
-enum ColorLabelText {
-    static func name(for label: ChidoriDomain.Label) -> String {
+/// The only place that decides that. It has no default for the names, so nothing can leave them out
+/// by mistake: whoever says a label's name needs one of these, and `AppModel.labelText` is the one
+/// with the user's names.
+///
+/// Labels are always shown by name as well as color (domain invariant D8). No two are called the
+/// same (`LabelNames`), so the short name is enough beside a dot. The whole text says the color as
+/// well, for whoever knows a label by that or can't see the dot.
+struct ColorLabelText: Equatable, Sendable {
+    let names: LabelNames
+
+    /// Without the user's names, for the few places that need the colors themselves.
+    static let colors = ColorLabelText(names: LabelNames())
+
+    static func color(of label: ChidoriDomain.Label) -> String {
         switch label {
         case .red: return "Red"
         case .yellow: return "Yellow"
@@ -16,6 +25,16 @@ enum ColorLabelText {
         case .blue: return "Blue"
         case .purple: return "Purple"
         }
+    }
+
+    /// The user's own name, or else the color.
+    func name(for label: ChidoriDomain.Label) -> String {
+        Self.color(of: label)
+    }
+
+    /// The name inside a sentence or title: quoted if it is the user's own.
+    func quoted(_ label: ChidoriDomain.Label) -> String {
+        Self.color(of: label)
     }
 
     /// Everything a label menu offers, starting with no label.
@@ -26,41 +45,64 @@ enum ColorLabelText {
         photoCount > 1 ? "Color Label for \(photoCount.formatted()) Photos" : "Color Label"
     }
 
-    static func labelText(for label: ChidoriDomain.Label?) -> String {
+    /// The whole text, such as "Blue label" or "To print (blue label)".
+    func labelText(for label: ChidoriDomain.Label?) -> String {
         guard let label else {
             return "No label"
         }
-        return "\(name(for: label)) label"
+        return "\(Self.color(of: label)) label"
+    }
+
+    /// The same after the first words of a sentence. A name of the user's own stays as it is.
+    func labelTextInSentence(for label: ChidoriDomain.Label?) -> String {
+        let text = labelText(for: label)
+        return label.flatMap { names[$0] } == nil ? text.lowercased() : text
+    }
+
+    /// The whole text for a tooltip where only the name is shown, and that may be cut off. Nil
+    /// for a color, which always has room.
+    func tooltip(for label: ChidoriDomain.Label?) -> String? {
+        nil
     }
 
     /// Without the word "label" after a color. "None" alone wouldn't say of what.
-    static func shortText(for label: ChidoriDomain.Label?) -> String {
+    func shortText(for label: ChidoriDomain.Label?) -> String {
         label.map(name) ?? labelText(for: nil)
     }
 
+    /// What a rule of a smart collection says. The color alone goes without "label" there.
+    func ruleText(for label: ChidoriDomain.Label?) -> String {
+        tooltip(for: label) ?? shortText(for: label)
+    }
+
+    /// What the menu in the toolbar shows. After a name of the user's own, "label" says nothing.
+    ///
+    /// - Parameter isShort: Whether there is only room for the color.
+    func menuText(for label: ChidoriDomain.Label?, isShort: Bool) -> String {
+        isShort || label.flatMap { names[$0] } != nil ? shortText(for: label) : labelText(for: label)
+    }
+
     /// What VoiceOver says once a label was set or removed.
-    static func changed(_ label: ChidoriDomain.Label?, _ target: String) -> String {
+    func changed(_ label: ChidoriDomain.Label?, _ target: String) -> String {
         label.map { "\(labelText(for: $0)) set for \(target)" } ?? "Label removed from \(target)"
     }
 
     /// The label at the end of a folder's row: a dot and the name.
-    static func outlineDetail(for label: ChidoriDomain.Label) -> OutlineDetail {
-        OutlineDetail(text: name(for: label), spokenText: labelText(for: label), dotColor: label.nsColor)
+    func outlineDetail(for label: ChidoriDomain.Label) -> OutlineDetail {
+        OutlineDetail(
+            text: name(for: label), spokenText: labelText(for: label), tooltip: tooltip(for: label),
+            dotColor: label.nsColor)
     }
 
-    /// Caption line for a grid cell. The label drops the word "label" before a state or after
-    /// a rating, so that a narrow cell shows its whole name.
-    static func caption(detail: String, label: ChidoriDomain.Label?, isAlone: Bool = true) -> String {
-        guard let label else {
-            return detail
-        }
-        guard detail.isEmpty else {
-            return "\(name(for: label)) · \(detail)"
-        }
-        return isAlone ? labelText(for: label) : name(for: label)
+    /// What replaces the details of the folder tree, which is made without the user's names
+    /// (`OutlineTreeController.setReplacedDetails`).
+    var replacedOutlineDetails: [OutlineDetail: OutlineDetail] {
+        Dictionary(uniqueKeysWithValues: ChidoriDomain.Label.allCases.filter { names[$0] != nil }.map {
+            (Self.colors.outlineDetail(for: $0), outlineDetail(for: $0))
+        })
     }
 
-    static func accessibilityLabel(
+    func accessibilityLabel(
         parts: [String],
         label: ChidoriDomain.Label?,
         hasKeywords: Bool = false
@@ -104,11 +146,11 @@ extension ChidoriDomain.Label {
     /// A dot in the label's color. Menus draw a plain symbol in their text color and
     /// leave shapes out, but they keep the colors of an image like this. Since macOS 27
     /// they hide it too, unless the item asks for it, as those with a label do.
-    /// VoiceOver reads it as the label and not as "Circle".
-    var swatch: NSImage {
+    ///
+    /// - Parameter name: What VoiceOver reads instead of "Circle".
+    func swatch(called name: String) -> NSImage {
         let configuration = NSImage.SymbolConfiguration(paletteColors: [nsColor])
             .applying(NSImage.SymbolConfiguration(scale: .small))
-        let name = ColorLabelText.labelText(for: self)
         let image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: name)?
             .withSymbolConfiguration(configuration) ?? NSImage()
         image.isTemplate = false
@@ -118,6 +160,7 @@ extension ChidoriDomain.Label {
 
 /// The choices of a color label menu, with a check mark at the current one.
 struct ColorLabelMenuItems: View {
+    let text: ColorLabelText
     let isChecked: (ChidoriDomain.Label?) -> Bool
     /// Only the Photo menu shows keys (`PhotoLabelMenu`).
     var key: (ChidoriDomain.Label?) -> KeyboardShortcut? = { _ in nil }
@@ -127,7 +170,7 @@ struct ColorLabelMenuItems: View {
         ForEach(ColorLabelText.choices, id: \.self) { choice in
             // In a menu, a `Toggle` is an item with a check mark.
             Toggle(isOn: Binding(get: { isChecked(choice) }, set: { _ in onSelect(choice) })) {
-                ColorLabelMenuItemLabel(label: choice, name: ColorLabelText.labelText(for: choice))
+                ColorLabelMenuItemLabel(label: choice, name: text.labelText(for: choice))
             }
             .keyboardShortcut(key(choice))
         }
@@ -142,7 +185,7 @@ struct ColorLabelMenuItemLabel: View {
     var body: some View {
         if let label {
             // With this style, the item asks macOS to show its image.
-            SwiftUI.Label { Text(name) } icon: { Image(nsImage: label.swatch) }
+            SwiftUI.Label { Text(name) } icon: { Image(nsImage: label.swatch(called: name)) }
                 .labelStyle(.titleAndIcon)
         } else {
             Text(name)
@@ -152,6 +195,7 @@ struct ColorLabelMenuItemLabel: View {
 
 /// Accessible menu for setting or clearing a color label.
 struct ColorLabelMenu: View {
+    let text: ColorLabelText
     let label: ChidoriDomain.Label?
     let isDisabled: Bool
     let accessibilityName: String
@@ -161,26 +205,21 @@ struct ColorLabelMenu: View {
 
     var body: some View {
         Menu {
-            ColorLabelMenuItems(isChecked: { $0 == label }, onSelect: onSelect)
+            ColorLabelMenuItems(text: text, isChecked: { $0 == label }, onSelect: onSelect)
         } label: {
             HStack(spacing: 6) {
                 if let label {
-                    Image(nsImage: swatch(of: label))
+                    // AppKit takes the description of an image in a menu's title for the name of the
+                    // whole menu, so this one has that name. Without any, VoiceOver would say "Circle".
+                    Image(nsImage: label.swatch(called: accessibilityName))
                 }
-                Text(isShort ? ColorLabelText.shortText(for: label) : ColorLabelText.labelText(for: label))
+                Text(text.menuText(for: label, isShort: isShort))
+                    .lineLimit(1)
             }
         }
         .disabled(isDisabled)
         .accessibilityLabel(accessibilityName)
-        .accessibilityValue(ColorLabelText.labelText(for: label))
-    }
-
-    /// AppKit takes the description of an image in a menu's title for the name of the
-    /// whole menu, so this one has that name. Without any, VoiceOver would say "Circle".
-    private func swatch(of label: ChidoriDomain.Label) -> NSImage {
-        let image = label.swatch
-        image.accessibilityDescription = accessibilityName
-        return image
+        .accessibilityValue(text.labelText(for: label))
     }
 }
 
@@ -189,6 +228,7 @@ struct ColorLabelMenu: View {
     VStack(alignment: .leading, spacing: 12) {
         ForEach(ChidoriDomain.Label.allCases, id: \.self) { label in
             ColorLabelMenu(
+                text: .colors,
                 label: label,
                 isDisabled: false,
                 accessibilityName: "Folder color label",
@@ -196,12 +236,14 @@ struct ColorLabelMenu: View {
             )
         }
         ColorLabelMenu(
+            text: PreviewFixtures.ownLabelText,
             label: nil,
             isDisabled: false,
             accessibilityName: "Folder color label",
             onSelect: { _ in }
         )
         ColorLabelMenu(
+            text: PreviewFixtures.ownLabelText,
             label: .green,
             isDisabled: true,
             accessibilityName: "Folder color label",

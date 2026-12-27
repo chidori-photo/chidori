@@ -14,7 +14,7 @@ enum LibraryFolderOutline {
                 parentID: row.folder.parentID,
                 title: row.folder.displayName,
                 mark: marks.mark(for: row.folder).outlineMark,
-                detail: row.folder.colorLabel.map(ColorLabelText.outlineDetail),
+                detail: row.folder.colorLabel.map(ColorLabelText.colors.outlineDetail),
                 mayHaveChildren: row.folder.mayHaveMoreSubfolders
             )
         }

@@ -101,7 +101,7 @@ func aVideoHasAMarkInTheFilmstrip(appearance: NSAppearance.Name, place: CellPlac
         shown.show(try video(label: label), state)
         _ = try shown.picture()
         let text = try #require(shownTexts(shown).first)
-        #expect(text.stringValue.hasSuffix("● \(ColorLabelText.name(for: label))"))
+        #expect(text.stringValue.hasSuffix("● \(ColorLabelText.colors.name(for: label))"))
         #expect(!isCutOff(text), "\(label)")
     }
 }

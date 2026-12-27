@@ -452,7 +452,7 @@ func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bo
     let mark = OutlineMark(symbolName: "circle.lefthalf.filled", text: "Partly indexed")
     let longName = "2024-08-17 Summer holidays with the whole family"
     let longestLabel = try #require(
-        Label.allCases.map(ColorLabelText.outlineDetail).max { $0.text.count < $1.text.count }
+        Label.allCases.map(ColorLabelText.colors.outlineDetail).max { $0.text.count < $1.text.count }
     )
     // The root folder and six levels inside it, such as year, month, event.
     var nodes: [OutlineNodeSnapshot<Int>] = []

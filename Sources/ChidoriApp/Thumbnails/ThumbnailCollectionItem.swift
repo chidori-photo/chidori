@@ -401,6 +401,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     func configure(
         item: MediaItem,
         state: ThumbnailState?,
+        labels: ColorLabelText,
         layout: ThumbnailGridViewLayout = .grid
     ) {
         if configuredItem == item,
@@ -438,7 +439,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
             setCaption(detail: "Missing", label: item.colorLabel, rating: item.rating)
             view.setAccessibilityLabel(
-                ColorLabelText.accessibilityLabel(
+                labels.accessibilityLabel(
                     parts: [item.displayName, "Missing"] + rating,
                     label: item.colorLabel,
                     hasKeywords: item.hasKeywords
@@ -451,7 +452,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
             setCaption(detail: "Unsupported", label: item.colorLabel, rating: item.rating)
             view.setAccessibilityLabel(
-                ColorLabelText.accessibilityLabel(
+                labels.accessibilityLabel(
                     parts: [item.displayName, "Unsupported"] + rating,
                     label: item.colorLabel,
                     hasKeywords: item.hasKeywords
@@ -478,7 +479,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             }
             parts += rating
             view.setAccessibilityLabel(
-                ColorLabelText.accessibilityLabel(
+                labels.accessibilityLabel(
                     parts: parts, label: item.colorLabel, hasKeywords: item.hasKeywords)
             )
         }

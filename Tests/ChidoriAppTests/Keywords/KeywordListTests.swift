@@ -365,7 +365,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     model.filterByKeyword(try model.keywordID("Italy"))
     await model.waitForFilter()
     #expect(model.folderContents?.items.map(\.displayName) == ["beach.jpg"], "Rome is in Italy")
-    #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords) == "Italy")
+    #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords, labels: .colors) == "Italy")
     model.toggleFilterLabel(.yellow)
     model.filterByKeyword(try model.keywordID("Family"))
     #expect(model.filtering.chosen == MediaFilter(keywordIDs: [try model.keywordID("Family")], labels: [.yellow]))

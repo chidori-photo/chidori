@@ -72,6 +72,7 @@ struct GridToolbar: View {
             // With several selected, it shows the label of the active one and sets
             // that of all.
             ColorLabelMenu(
+                text: model.labelText,
                 label: item?.colorLabel,
                 isDisabled: !model.canLabelSelectedItem,
                 accessibilityName: labelTarget(item).map { "Color label for \($0)" }
@@ -82,7 +83,7 @@ struct GridToolbar: View {
                 }
             )
             .frame(width: room.labelWidth)
-            .help(labelTarget(item).map { "Color label for \($0)" } ?? "Select a photo or video to label it")
+            .help(labelHelp(item))
             Group {
                 if model.loupe == nil {
                     ThumbnailSizeSlider(model: model)
@@ -108,6 +109,13 @@ struct GridToolbar: View {
     private func labelTarget(_ item: MediaItem?) -> String? {
         let count = model.itemsToLabel.count
         return count > 1 ? "\(count.formatted()) photos and videos" : item?.displayName
+    }
+
+    private func labelHelp(_ item: MediaItem?) -> String {
+        guard let target = labelTarget(item) else {
+            return "Select a photo or video to label it"
+        }
+        return "Color label for \(target)" + (model.labelText.tooltip(for: item?.colorLabel).map { ": \($0)" } ?? "")
     }
 
     /// - Parameter total: How many can be selected.

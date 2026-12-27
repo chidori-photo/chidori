@@ -256,10 +256,10 @@ extension AppModel {
                 help: isUpdatingLabel ? "Another color label is still being saved." : nil,
                 submenu: ColorLabelText.choices.map { label in
                     OutlineMenuItem(
-                        title: ColorLabelText.labelText(for: label),
+                        title: labelText.labelText(for: label),
                         isEnabled: true,
                         isChecked: labels.isChecked(label),
-                        image: label?.swatch
+                        image: label?.swatch(called: labelText.labelText(for: label))
                     ) { [weak self] in
                         // At once, so that quitting right after it waits for it.
                         Task.immediate { await self?.setFolderLabel(label, for: labels) }
@@ -315,9 +315,9 @@ extension AppModel {
         let labeled = await setFolderLabel(label, for: menu.folderIDs)
         let all = LibrarySummaryText.foldersText(menu.folderIDs.count)
         if labeled == menu.folderIDs.count {
-            say(ColorLabelText.changed(label, all))
+            say(labelText.changed(label, all))
         } else if labeled > 0 {
-            say(ColorLabelText.changed(label, "\(labeled.formatted()) of \(all)"))
+            say(labelText.changed(label, "\(labeled.formatted()) of \(all)"))
         }
     }
 }

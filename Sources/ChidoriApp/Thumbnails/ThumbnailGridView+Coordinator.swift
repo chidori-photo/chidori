@@ -45,6 +45,8 @@ extension ThumbnailGridView {
         /// How many of the model's `placeChanges` this view shows.
         private var seenChanges = 0
         private var unavailableItemIDs: Set<Int64> = []
+        /// What the cells call the color labels. `updateNSView` sets it before each update.
+        var labels = ColorLabelText.colors
         private var accessibilityLabel = ""
         /// Whether the app scrolls or lays out the grid, which isn't the user's scrolling. In a
         /// wider window a message has fewer lines, and while `cover` lays the grid out for that,
@@ -180,6 +182,7 @@ extension ThumbnailGridView {
                     cell.configure(
                         item: item,
                         state: state,
+                        labels: labels,
                         layout: layout
                     )
                     if needsRequest(itemID, in: state) {
@@ -1142,6 +1145,7 @@ extension ThumbnailGridView {
                 cell.configure(
                     item: item,
                     state: state,
+                    labels: labels,
                     layout: layout
                 )
                 if needsRequest(itemID, in: state) {

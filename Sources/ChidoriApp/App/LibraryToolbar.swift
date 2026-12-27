@@ -168,7 +168,7 @@ struct LibraryDetails: View {
                             .textSelection(.enabled)
                         Text(LibrarySummaryText.folderDetails(
                             mark: model.openFolderMark,
-                            label: folder.colorLabel,
+                            label: folder.colorLabel.map(model.labelText.labelText),
                             items: LibrarySummaryText.itemsText(contents),
                             includesSubfolders: contents.snapshot.population.includesSubfolders
                         ))

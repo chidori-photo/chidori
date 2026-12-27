@@ -18,19 +18,14 @@ enum FilmstripCaption {
         let isActive: Bool
     }
 
-    private static var made: [Key: NSAttributedString] = [:]
+    private static var made = CaptionCache<Key>()
 
     /// - Parameter isActive: Whether the line is filled, as below the active photo.
     static func text(
         detail: String, label: ChidoriDomain.Label?, rating: Rating, isVideo: Bool, isActive: Bool
     ) -> NSAttributedString {
         let key = Key(detail: detail, label: label, rating: rating, isVideo: isVideo, isActive: isActive)
-        if let text = made[key] {
-            return text
-        }
-        let text = make(key)
-        made[key] = text
-        return text
+        return made.text(for: key) { make(key) }
     }
 
     private static func make(_ key: Key) -> NSAttributedString {
@@ -46,7 +41,7 @@ enum FilmstripCaption {
             line.addPart("●", key.isActive
                 ? [.foregroundColor: label.nsColor, .strokeColor: color, .strokeWidth: -12]
                 : [.foregroundColor: label.nsColor])
-            line.add(" \(ColorLabelText.name(for: label))")
+            line.add(" \(ColorLabelText.colors.name(for: label))")
         }
         if !key.detail.isEmpty {
             line.addPart(key.detail, after: key.label == nil && key.rating == .unrated ? " " : " · ")

@@ -381,7 +381,7 @@ extension WindowTests {
     @Test func theMenusCheckWhatIsSetAndChangeIt() async throws {
         var chosen: [ChidoriDomain.Label?] = []
         let labels = NSHostingMenu(rootView: ColorLabelMenuItems(
-            isChecked: { $0 == .green }, onSelect: { chosen.append($0) }
+            text: .colors, isChecked: { $0 == .green }, onSelect: { chosen.append($0) }
         ))
         labels.update()
         #expect(labels.items.map(\.title)

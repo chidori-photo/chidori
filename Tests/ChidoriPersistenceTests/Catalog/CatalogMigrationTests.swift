@@ -665,6 +665,38 @@ private func everything(_ db: Database) throws -> [String] {
     try catalog.read(expectNewestAndSound)
 }
 
+/// Releases 0.1.17 to 0.1.20 have catalog number 13. What migration 14 adds is empty, so all labels
+/// are called by their color.
+@Test func aCatalogOfRelease0_1_20KeepsEverythingAndCanHaveLabelNames() throws {
+    let old = try OldCatalog(catalogNumber: 13, content: contentOfRelease0_1_15 + keywordsOfRelease0_1 + """
+        UPDATE media_items SET rating = 4 WHERE id = 1;
+        UPDATE media_items SET rating = -1 WHERE id = 3;
+        """)
+    defer { old.remove() }
+    /// Every column of every table, with the ratings that `everything` leaves out.
+    func allTables(_ db: Database) throws -> [String] {
+        try everything(db)
+            + Row.fetchAll(db, sql: "SELECT id, rating FROM media_items ORDER BY id").map { "\($0)" }
+    }
+    let before = try old.read(allTables)
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(CatalogDatabase.catalogNumber > 13)
+    #expect(try catalog.read(allTables) == before)
+    try catalog.read(expectNewestAndSound)
+    let items = try catalog.mediaItems(ids: [1, 2, 3, 4])
+    #expect(items.map(\.colorLabel) == [.red, nil, .yellow, .blue])
+    #expect(items.map(\.rating) == [.stars(.four), .unrated, .rejected, .unrated])
+    #expect(try catalog.activeIndexJob()?.status == .interrupted)
+    #expect(try catalog.labelNames() == LabelNames())
+
+    let named = try catalog.setLabelName(LabelName("To print"), for: .blue)
+    #expect(named[.blue]?.text == "To print")
+    #expect(try catalog.labelNames() == named)
+    #expect(try catalog.mediaItems(ids: [1, 2, 3, 4]) == items)
+    try catalog.read(expectNewestAndSound)
+}
+
 /// Copies the catalog's files right before every commit, as a crash at that
 /// moment would leave them.
 private final class CrashCopies: TransactionObserver {
@@ -705,8 +737,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 11)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+    #expect(crash.copies.count == 12)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))

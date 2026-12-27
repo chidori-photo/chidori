@@ -6,7 +6,7 @@ import ChidoriDomain
 ///
 /// Stars and dot are characters of the text, so they always stay next to the name and
 /// need no view of their own. Each text is put together once, and all cells share
-/// it: there are only a few ratings, labels and states.
+/// it (`CaptionCache`): there are only a few ratings, labels and states.
 @MainActor
 enum CellCaption {
     private struct Key: Hashable {
@@ -15,16 +15,11 @@ enum CellCaption {
         let rating: Rating
     }
 
-    private static var made: [Key: NSAttributedString] = [:]
+    private static var made = CaptionCache<Key>()
 
     static func text(detail: String, label: ChidoriDomain.Label?, rating: Rating) -> NSAttributedString {
         let key = Key(detail: detail, label: label, rating: rating)
-        if let text = made[key] {
-            return text
-        }
-        let text = make(key)
-        made[key] = text
-        return text
+        return made.text(for: key) { make(key) }
     }
 
     private static func make(_ key: Key) -> NSAttributedString {
@@ -33,11 +28,34 @@ enum CellCaption {
         if let label = key.label {
             // Only the dot has the label's color.
             line.addPart("● ", [.foregroundColor: label.nsColor])
-            line.add(ColorLabelText.caption(detail: key.detail, label: label, isAlone: key.rating == .unrated))
+            line.add([
+                key.detail.isEmpty && key.rating == .unrated
+                    ? ColorLabelText.colors.labelText(for: label) : ColorLabelText.colors.name(for: label),
+                key.detail,
+            ].filter { !$0.isEmpty }.joined(separator: " · "))
         } else if !key.detail.isEmpty {
             line.addPart(key.detail, after: " · ")
         }
         return line.text
+    }
+}
+
+/// The texts of one kind of line, each put together once. While the user scrolls, all cells take
+/// them from here.
+struct CaptionCache<Key: Hashable> {
+    static var limit: Int { 1_000 }
+
+    private var texts: [Key: NSAttributedString] = [:]
+
+    var count: Int { texts.count }
+
+    mutating func text(for key: Key, _ make: () -> NSAttributedString) -> NSAttributedString {
+        if let text = texts[key] {
+            return text
+        }
+        let text = make()
+        texts[key] = text
+        return text
     }
 }
 

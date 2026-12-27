@@ -296,11 +296,11 @@ enum LibrarySummaryText {
     /// The open folder's state, label and number of items, and whether those of subfolders are
     /// shown.
     static func folderDetails(
-        mark: FolderMark?, label: ChidoriDomain.Label?, items: String?, includesSubfolders: Bool
+        mark: FolderMark?, label: String?, items: String?, includesSubfolders: Bool
     ) -> String {
         [
             mark?.text,
-            label.map(ColorLabelText.labelText),
+            label,
             items,
             includesSubfolders ? FolderSortText.includesSubfolders : nil,
         ].compactMap { $0 }.joined(separator: " · ")
