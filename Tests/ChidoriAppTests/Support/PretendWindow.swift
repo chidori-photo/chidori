@@ -19,6 +19,12 @@ final class PretendWindow: NSWindow {
         collectionBehavior = []
     }
 
+    /// How many pixels a point has: two on the display of a MacBook, one on GitHub's Mac and many
+    /// external displays. macOS scrolls to whole pixels and draws letters with them. Nil for what
+    /// this Mac's display has. Set it before the window gets its views.
+    var pixelsPerPoint: CGFloat?
+    override var backingScaleFactor: CGFloat { pixelsPerPoint ?? super.backingScaleFactor }
+
     /// Whether a sheet over it is the one in front.
     var isBehindSheet = false
 

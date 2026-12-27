@@ -57,7 +57,9 @@ extension WindowTests {
         default: try await app.click(2, in: try app.grid(), clickCount: 2)
         }
         await waitUntil { app.largePhoto != nil }
-        #expect(!app.showsGrid())
+        // Asked before, because a failure prints all that is in the expression: 10,000 lines.
+        let showsGrid = app.showsGrid()
+        #expect(!showsGrid)
         #expect(app.filmstrip != nil)
         #expect(try app.folderPaneWidth() == 260)
         #expect(app.selectedNumbers == [3])

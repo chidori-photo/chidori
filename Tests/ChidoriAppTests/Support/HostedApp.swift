@@ -86,7 +86,11 @@ final class HostedApp {
     ///   - size: The size of the window below its toolbar.
     ///   - scrollBars: Which ones macOS shows until the window is closed. Nil for those that
     ///     this Mac shows.
-    init(_ model: AppModel, size: NSSize = HostedApp.smallest, scrollBars: NSScroller.Style? = nil) async {
+    ///   - pixelsPerPoint: Nil for those of this Mac's display.
+    init(
+        _ model: AppModel, size: NSSize = HostedApp.smallest, scrollBars: NSScroller.Style? = nil,
+        pixelsPerPoint: CGFloat? = nil
+    ) async {
         self.model = model
         self.scrollBars = scrollBars
         PreferredScrollBars.style = scrollBars
@@ -99,6 +103,7 @@ final class HostedApp {
             backing: .buffered,
             defer: false
         )
+        window.pixelsPerPoint = pixelsPerPoint
         // Otherwise closing it would release it a second time.
         window.isReleasedWhenClosed = false
         // SwiftUI describes its controls to assistive apps only while one is
@@ -537,8 +542,10 @@ final class HostedApp {
             return "\(type(of: view)) \"\(view.accessibilityLabel() ?? "")\"\(photos)"
         }
         let photoViews = (views(ThumbnailCollectionView.self) + views(LoupePhotoView.self)).map(name)
+        // Asked before, because a failure prints all that the views hold: thousands of lines.
+        let hasKeyboard = window.firstResponder === view
         #expect(
-            window.firstResponder === view,
+            hasKeyboard,
             "\(comment) \(name(window.firstResponder)) has the keyboard. In the window: \(photoViews)",
             sourceLocation: sourceLocation)
     }

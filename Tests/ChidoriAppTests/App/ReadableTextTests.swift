@@ -7,17 +7,19 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-/// A view as macOS draws it, in a window that is never shown.
+/// A view as macOS draws it, in a window that is never shown. A point has two pixels, whatever
+/// display this Mac has: tests count the pixels of letters.
 @MainActor
 final class DrawnView {
-    private let window: NSWindow
+    private let window: PretendWindow
     private let host: NSView
     private let bitmap: NSBitmapImageRep
 
     init(_ view: some View, width: CGFloat, height: CGFloat, _ appearance: NSAppearance.Name) async throws {
-        window = NSWindow(
+        window = PretendWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: .titled, backing: .buffered, defer: false)
+        window.pixelsPerPoint = 2
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: appearance)
         describeScrolledContent()

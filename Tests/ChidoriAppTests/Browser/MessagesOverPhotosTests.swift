@@ -37,6 +37,8 @@ private struct WindowKind: CustomTestStringConvertible {
     var showsPanel = false
     /// Nil for those that this Mac shows.
     var scrollBars: NSScroller.Style?
+    /// Nil for those of this Mac's display.
+    var pixelsPerPoint: CGFloat?
 
     static let all = [
         WindowKind(testDescription: "smallest", size: HostedApp.smallest),
@@ -60,7 +62,8 @@ private extension HostedApp {
     static func open(_ kind: WindowKind = WindowKind.all[2], photos: Int = 200) async throws -> HostedApp {
         let model = PreviewFixtures.makeModel()
         model.showsRightPanel = kind.showsPanel
-        let app = await HostedApp(model, size: kind.size, scrollBars: kind.scrollBars)
+        let app = await HostedApp(
+            model, size: kind.size, scrollBars: kind.scrollBars, pixelsPerPoint: kind.pixelsPerPoint)
         try await app.showPhotos(photos)
         return app
     }
@@ -290,12 +293,16 @@ extension WindowTests {
     }
 
     /// The messages have fewer lines in a wider window. So they and the grid change in the same
-    /// layout, and what macOS scrolls for one of them isn't my scrolling.
-    @Test(arguments: [(GridPlace.middle, false), (.middle, true), (.end, false)], PreferredScrollBars.all)
+    /// layout, and what macOS scrolls for one of them isn't my scrolling. Neither is that it
+    /// scrolls to whole pixels, which are larger on a display with one for each point.
+    @Test(arguments: [
+        (GridPlace.middle, false, 2), (.middle, true, 2), (.middle, true, 1), (.end, false, 2),
+    ], PreferredScrollBars.all)
     fileprivate func aWiderWindowBelowMessagesAndBackEndsWhereItBegan(
-        step: (place: GridPlace, hasSmallerPhotos: Bool), scrollBars: NSScroller.Style
+        step: (place: GridPlace, hasSmallerPhotos: Bool, pixelsPerPoint: CGFloat), scrollBars: NSScroller.Style
     ) async throws {
-        let kind = WindowKind.all[1].with(scrollBars)
+        var kind = WindowKind.all[1].with(scrollBars)
+        kind.pixelsPerPoint = step.pixelsPerPoint
         let app = try await HostedApp.open(kind)
         defer { app.close() }
         try await app.go(to: step.place)
@@ -536,12 +543,13 @@ extension WindowTests {
     /// empty while it has photos.
     ///
     /// The first twelve seeds have each kind of window with few and many photos, and with either
-    /// kind of scroll bars.
+    /// kind of scroll bars. Half of all seeds have a display with one pixel for each point.
     @Test(arguments: layoutSeeds(1...24, inMerge: 12))
     func thePhotosStayThroughAnyOrderOfChanges(seed: UInt64) async throws {
         var random = SplitMix64(seed: seed)
-        let kind = WindowKind.all[Int(seed) % WindowKind.all.count]
+        var kind = WindowKind.all[Int(seed) % WindowKind.all.count]
             .with((seed - 1) / 6 % 2 == 0 ? .overlay : .legacy)
+        kind.pixelsPerPoint = seed / 4 % 2 == 0 ? 2 : 1
         var numbers = 100...(seed.isMultiple(of: 2) ? 103 : 300)
         let app = try await HostedApp.open(kind, photos: 1)
         defer { app.close() }
