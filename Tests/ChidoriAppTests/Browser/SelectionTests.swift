@@ -62,6 +62,30 @@ private func functionKey(_ key: Int) -> String {
 }
 
 extension WindowTests {
+    /// Between two pixels, macOS would move the photos in its next layout.
+    @Test(arguments: [NSSize(width: 1_200, height: 800), NSSize(width: 1_201, height: 801)], [1, 2] as [CGFloat])
+    func theChosenPhotoIsShownOnWholePixels(size: NSSize, pixelsPerPoint: CGFloat) async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: size, pixelsPerPoint: pixelsPerPoint)
+        defer { app.close() }
+        try await app.showPhotos(200)
+        func expectWholePixels(_ comment: Comment) throws {
+            for view in try app.both {
+                let place = try #require(view.enclosingScrollView).contentView.bounds.origin
+                try #require(max(place.x, place.y) > 100, "it has scrolled")
+                for part in [place.x * pixelsPerPoint, place.y * pixelsPerPoint] {
+                    #expect(part == part.rounded(), comment)
+                }
+            }
+        }
+        for number in [60, 107] {
+            app.model.selectItem(10_000 + Int64(number))
+            await app.settle()
+            try expectWholePixels("photo \(number)")
+        }
+        await app.resize(to: NSSize(width: size.width + 51, height: size.height))
+        try expectWholePixels("in a wider window")
+    }
+
     @Test func clickingSelectsAsInLightroom() async throws {
         let app = try await openApp()
         defer { app.close() }
