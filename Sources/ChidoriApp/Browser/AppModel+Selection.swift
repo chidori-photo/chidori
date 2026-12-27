@@ -48,8 +48,12 @@ extension AppModel {
         changeSelection { $0.selectAll(in: $1, activating: candidate) }
     }
 
-    func deselectItem(_ itemID: Int64) {
-        changeSelection(byUser: false) { $0.remove([itemID], in: $1) }
+    /// Drops these from the selection because they stand for other photos now. In one step: each
+    /// change of the selection goes through all of it.
+    func deselectItems(_ itemIDs: Set<Int64>) {
+        if !itemIDs.isDisjoint(with: selection.itemIDs) {
+            changeSelection(byUser: false) { $0.remove(itemIDs, in: $1) }
+        }
     }
 
     /// `change` gets the selection and all items of the view in their order.

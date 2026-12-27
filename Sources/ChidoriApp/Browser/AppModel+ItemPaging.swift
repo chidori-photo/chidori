@@ -88,20 +88,28 @@ extension AppModel {
     /// Adds items just read from the catalog to the loaded ones, and drops
     /// `goneIDs`, which the catalog no longer has in this folder. A changed file
     /// also loses its thumbnail, so its cell requests a new one.
+    ///
+    /// Selected items that stand for another photo now are deselected. An item without a label takes
+    /// over another file in its place, and matching can then move it along with that file (decision
+    /// 0017). If it stayed selected, the next label would go to a photo the user didn't choose.
     func showReadItems(_ read: [MediaItem], removing goneIDs: Set<Int64> = []) {
         guard let loadedItems = folderContents?.loadedItems else {
             return
         }
+        var replacedIDs: Set<Int64> = []
         for item in read {
             if let old = loadedItems.insert(item), !item.isSameFile(as: old) {
                 invalidateThumbnail(for: item.id)
-                deselect(item, ifItIsAnotherPhotoThan: old)
+                if selection.contains(item.id), item.isAnotherPhoto(than: old) {
+                    replacedIDs.insert(item.id)
+                }
             }
             // Not only if there was an old one: its details may have been released.
             if item.id == mediaActionItem?.id {
                 endMediaItemActionIfPhotoIsGone()
             }
         }
+        deselectItems(replacedIDs)
         if !unavailableItemIDs.isEmpty {
             unavailableItemIDs.subtract(read.map(\.id))
         }
@@ -111,18 +119,6 @@ extension AppModel {
             invalidateThumbnail(for: id)
         }
         releaseUnusedItems()
-    }
-
-    /// Drops a selected item from the selection if it stands for another photo now.
-    ///
-    /// An item without a label takes over another file in its place, and matching can
-    /// then move it along with that file (decision 0017). The item has both another
-    /// place and another file by then. If it stayed selected, the next label would go
-    /// to a photo the user didn't choose.
-    private func deselect(_ item: MediaItem, ifItIsAnotherPhotoThan old: MediaItem) {
-        if selection.contains(item.id), item.isAnotherPhoto(than: old) {
-            deselectItem(item.id)
-        }
     }
 
     /// Releases the details that weren't used for longest once there are more
@@ -285,9 +281,17 @@ extension AppModel {
 }
 
 extension MediaItem {
-    /// Whether the item has both another place and another file than it had.
+    /// Whether the item stands for another photo than it did, wherever it is now. A photo that was
+    /// only moved, renamed or not found is still the same one.
+    ///
+    /// The rule for what the user gave to a photo (decision 0017, section 8): another file is another
+    /// photo, also under the same name, unless its content is known to be the same.
+    ///
+    /// Other content with the same size and time doesn't count. An item gets that only after the user
+    /// labeled it, from a twin that had been there unnoticed ("Twins" there). It is the photo that
+    /// they meant.
     func isAnotherPhoto(than old: MediaItem) -> Bool {
-        path.canonicalKey != old.path.canonicalKey
-            && !KnownFile(self).isSameFile(size: old.fileSize, modifiedAt: old.modifiedAt)
+        !KnownFile(self).isSameFile(size: old.fileSize, modifiedAt: old.modifiedAt)
+            && (contentFingerprint == nil || contentFingerprint != old.contentFingerprint)
     }
 }

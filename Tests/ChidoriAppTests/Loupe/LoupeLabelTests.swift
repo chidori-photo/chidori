@@ -116,7 +116,7 @@ func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: S
     model.loadItemsIfNeeded(ids: [item])
     await waitUntil { model.selectedItem == nil }
     // As a check does with another photo of the selection.
-    model.deselectItem(browser.shown[5])
+    model.deselectItems([browser.shown[5]])
     try browser.prepareMatch(of: item, showing: 2, as: "back.jpg", in: browser.trip).match()
 
     await model.setSelectedItemLabel(.blue)
