@@ -171,7 +171,7 @@ import Testing
     @Test func theReportListsEveryKeywordBelowTheOneThatItIsIn() throws {
         let test = try TestTakeover()
         test.listed = (1...1_100).map { "Numbers|\($0)" } + ["zoo", "Animals", "Numbers 2"]
-        let text = try test.run().report.text
+        let text = try test.run().report.completeText
         let list = text.split(separator: "\n").filter { $0.hasSuffix(" — 0, new") }.map { $0.dropFirst(2).dropLast(9) }
         #expect(list.count == 1_104)
         #expect(list.prefix(3) == ["Animals", "Numbers", "Numbers|1"] && list.suffix(2) == ["Numbers 2", "zoo"])
@@ -200,8 +200,6 @@ import Testing
         let text = try String(contentsOf: run.folder.appending(path: "report.txt"), encoding: .utf8)
         #expect(text == report.text)
         #expect(text.contains("3 photos with stars") && text.contains("Rome — 3, new") && text.contains("2 keywords that are marked as persons"))
-        // The next run refuses the catalog if he only puts one of the two in place.
-        #expect(text.contains("put after.sqlite in the place") && text.contains("delete that taken.sqlite"))
 
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: run.folder.appending(path: "report.json")))
         #expect((json as? [String: Any])?["starred"] as? Int == 3)

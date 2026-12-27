@@ -21,12 +21,14 @@ struct MadeUpPhoto {
     var isDeleted = false
     var isBrowsed = false
     var copyOf: UInt64?
+    /// One of the pictures that LightCraft draws itself, which have no path.
+    var isDrawn = false
 
     /// As LightCraft writes it: what the photo doesn't have is left out.
     var json: String {
         get throws {
             var photo: [String: Any] = [
-                "id": id, "source": ["type": "file", "path": path], "file_name": "", "format": "JPEG", "width": width,
+                "id": id, "source": isDrawn ? ["type": "demo", "scene": 1] : ["type": "file", "path": path] as [String: Any], "file_name": "", "format": "JPEG", "width": width,
                 "height": height, "imported": imported, "develop": [:] as [String: Any],
             ]
             if size > 0 { photo["file_size"] = size }
@@ -393,8 +395,41 @@ final class TestTakeover {
         return Run(folder: folder, report: report)
     }
 
-    /// As pull request 5 of #470 will do it: the copy becomes the catalog, and what the run has decided counts
-    /// for the next ones.
+    /// What `check.py` says about a run. The program shares no code with this one, and changes nothing.
+    struct CheckAnswer: Decodable {
+        struct Check: Decodable {
+            let title: String
+            let problems: [String]
+            let notChecked: [String]
+        }
+
+        let passed: Bool
+        let checks: [Check]
+        /// What the maintainer sees.
+        var text = ""
+
+        private enum CodingKeys: CodingKey { case passed, checks }
+    }
+
+    func check(_ run: Run) throws -> CheckAnswer {
+        let program = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../Tools/LightCraftTakeover/check.py")
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(filePath: "/usr/bin/python3")
+        process.arguments = [program.standardizedFileURL.path, run.folder.path]
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        let text = String(decoding: try output.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        process.waitUntilExit()
+        let data = try #require(FileManager.default.contents(atPath: run.folder.appending(path: "check.json").path), "\(text)")
+        var answer = try JSONDecoder().decode(CheckAnswer.self, from: data)
+        #expect(process.terminationStatus == (answer.passed ? 0 : 1), "\(text)")
+        #expect(try String(contentsOf: run.folder.appending(path: "check.txt"), encoding: .utf8) == text)
+        answer.text = text
+        return answer
+    }
+
+    /// What `CatalogSwap` does, but without the check before and without keeping anything.
     func putInPlace(_ run: Run) throws {
         let files = FileManager.default
         try files.removeItem(at: catalog.deletingLastPathComponent())

@@ -21,6 +21,9 @@ public enum TakeoverRefusal: Error, Equatable, Sendable {
     case invalidMountPoint(String)
     /// Another run uses the folder.
     case anotherRun
+    /// The folder for the runs is in the folder of the catalog. That one is moved aside when a run is put
+    /// in place, and the runs would go along.
+    case runsBesideTheCatalog
     /// The file with the keywords to leave out has lines that aren't a keyword of the library.
     case unknownKeywordsToLeaveOut([String])
     /// chidori can't have these names as they are.
@@ -30,6 +33,9 @@ public enum TakeoverRefusal: Error, Equatable, Sendable {
     /// The catalog doesn't come from the run whose `taken.sqlite` is in the folder. One of them was
     /// put in place or set back without the other.
     case notTheCatalogOfTheLastRun
+    /// `place` or `back` was interrupted for this run. Until the same command was started once more, the
+    /// catalog and `taken.sqlite` can be of two runs.
+    case interruptedMove(String, run: String)
 }
 
 /// A keyword that can't have the same name in chidori. The maintainer renames it in LightCraft, or
