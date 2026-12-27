@@ -7,7 +7,7 @@ import ChidoriServices
 ///
 /// The probe runs as an external process. It is ended when the read is canceled,
 /// or after the timeout, which is as long as any other NAS read may take
-/// (decision 0016). Only width, height, codec name, duration and the two date
+/// (decision 0016). Only width, height, turn, codec name, duration and the two date
 /// tags are requested; container tags for user metadata are never copied
 /// (system invariant S2).
 struct FFprobeVideoMetadataReader: Sendable {
@@ -34,7 +34,8 @@ struct FFprobeVideoMetadataReader: Sendable {
             "-v", "error",
             "-select_streams", "v:0",
             "-show_entries",
-            "stream=width,height,codec_name,duration:stream_tags=creation_time:format=duration"
+            "stream=width,height,codec_name,duration:stream_tags=creation_time"
+                + ":stream_side_data=rotation:format=duration"
                 + ":format_tags=creation_time,\(Self.localCreationTag)",
             "-of", "json",
             path,
@@ -76,6 +77,9 @@ struct FFprobeVideoMetadataReader: Sendable {
     /// The capture date is the local clock time at capture, stored as if that
     /// clock showed UTC, so that videos sort with photos (decision 0002).
     /// `timeZone` is used only for a video that recorded nothing but UTC.
+    ///
+    /// Width and height are those of the upright picture, as in the still picture
+    /// that ffmpeg makes.
     static func parseVideoMetadata(from data: Data, timeZone: TimeZone) throws -> VideoMetadata {
         let object: Any
         do {
@@ -108,8 +112,11 @@ struct FFprobeVideoMetadataReader: Sendable {
         }
         let stream = streams.first ?? [:]
 
-        let width = try parseDimension(stream["width"])
-        let height = try parseDimension(stream["height"])
+        var width = try parseDimension(stream["width"])
+        var height = try parseDimension(stream["height"])
+        if isOnItsSide(stream) {
+            swap(&width, &height)
+        }
         let codec: String?
         if let rawCodec = stream["codec_name"] {
             guard let value = rawCodec as? String else {
@@ -160,6 +167,17 @@ struct FFprobeVideoMetadataReader: Sendable {
         } catch {
             throw ImageDecodingError.invalidMetadata
         }
+    }
+
+    /// Whether the picture is stored lying on its side, as phones store upright videos.
+    ///
+    /// ffprobe gives the turn in degrees, in either direction, and beside it an empty entry for
+    /// each other kind of side data. A turn that can't be read counts as none, so that the video
+    /// keeps its other details.
+    private static func isOnItsSide(_ stream: [String: Any]) -> Bool {
+        let sideData = stream["side_data_list"] as? [[String: Any]] ?? []
+        let turn = sideData.lazy.compactMap { $0["rotation"] as? Double }.first ?? 0
+        return abs(turn.truncatingRemainder(dividingBy: 180)) == 90
     }
 
     private static func parseDimension(_ value: Any?) throws -> Int? {
