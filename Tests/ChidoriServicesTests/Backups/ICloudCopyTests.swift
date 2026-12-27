@@ -134,7 +134,7 @@ struct ICloudCopyTests {
         #expect(await !backups.backUp())
 
         #expect(await backups.newestStatus().failure == .catalogDamaged)
-        #expect(await backups.newestStatus().iCloud.failure == .catalog(.catalogDamaged))
+        #expect(await backups.newestStatus().iCloud.failure == nil, "said once")
         #expect(lab.iCloudNames().isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: lab.temporaryDirectory.path).isEmpty)
         // It is copied once for both places, also when that fails.

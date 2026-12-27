@@ -24,6 +24,9 @@ public enum CatalogBackupError: Error, Equatable, Sendable {
     case catalogNotCopied
     /// The catalog itself didn't pass the check.
     case catalogDamaged
+
+    /// Whether this is about the catalog on the Mac, and so about no place for backups.
+    public var isAboutCatalog: Bool { self == .catalogNotCopied || self == .catalogDamaged }
 }
 
 /// What is in a copy of the catalog.

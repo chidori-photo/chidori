@@ -188,6 +188,14 @@ Feature: Catalog backups
       | that part of the catalog is damaged       | the catalog is damaged          |
       | of something else, such as a locked file  | the catalog couldn't be copied  |
 
+  @services @ui
+  Scenario: I switch a place while the catalog can't be read
+    Given both places are on, and the catalog can't be read or copied
+    Then chidori says so once, not for each place
+    When I switch one of them off, or on again
+    Then chidori still says so once, without waiting for the next backup
+    And it stops saying so once the catalog can be read and copied again
+
   @ui
   Scenario Outline: The catalog is too damaged to be opened
     Given the catalog is so damaged that chidori can't open it

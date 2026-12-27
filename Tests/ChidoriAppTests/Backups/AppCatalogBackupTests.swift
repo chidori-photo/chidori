@@ -106,14 +106,15 @@ private final class ICloudAccount: @unchecked Sendable {
     }
 }
 
-/// Finds the catalog damaged each time.
+/// Can't copy the catalog, usually because it is damaged.
 private struct DamagedCatalogCopier: CatalogCopier {
     /// What the check after the launch finds, once the gate is open.
     var check: CatalogBackupError?
     var gate: AppTestGate?
+    var copying = CatalogBackupError.catalogDamaged
     let catalogFileID: UInt64? = 7
 
-    func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog { throw CatalogBackupError.catalogDamaged }
+    func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog { throw copying }
     func checkCatalog() throws {
         gate?.blockUntilOpen()
         if let check { throw check }
@@ -1112,8 +1113,9 @@ extension WindowTests {
         defer { settings.close() }
 
         Announcement.post("Sorted by capture date")
+        let before = model.newestCatalogBackup
         try #require(settings.pressCheckBox("Back up to iCloud Drive"))
-        await waitUntil { model.catalogBackupStatus?.iCloud.failure != nil && !model.isBackingUpCatalog }
+        await waitUntil { model.newestCatalogBackup != before && !model.isBackingUpCatalog }
         let status = try #require(model.catalogBackupStatus)
         let expected = trouble == .iCloudIsOff
             ? "Problem: \(try #require(CatalogBackupText.iCloudProblem(status.iCloud)))"
@@ -1462,6 +1464,17 @@ func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
     let news = await model.setCopiesBackupsToICloud(true)
     #expect(news?.contains("iCloud Drive is off on this Mac.") == true)
     #expect(app.backupCount(in: iCloudFolder) == 1)
+}
+
+/// The message about it is the one of the folder.
+@MainActor
+@Test func turningICloudOnSaysThatTheCatalogCannotBeCopied() async throws {
+    let app = try BackupApp(copier: DamagedCatalogCopier(copying: .catalogNotCopied))
+    defer { app.remove() }
+    await app.model.start()
+    let reason = "The catalog couldn't be backed up. The catalog couldn't be copied on this Mac. Reopen chidori, then try again."
+    #expect(await app.model.setCopiesBackupsToICloud(true) == "Problem: \(reason)")
+    #expect(app.model.catalogBackupNotice == reason, "said once")
 }
 
 #if DEBUG

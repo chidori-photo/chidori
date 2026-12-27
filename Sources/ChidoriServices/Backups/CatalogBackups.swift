@@ -13,7 +13,8 @@ public struct CatalogBackupStatus: Equatable, Sendable {
     public var lastBackupDuration: TimeInterval?
     /// Whether there has been no backup for several days. Never while the folder is off.
     public var isOverdue: Bool
-    /// Why the newest attempt failed, or nil if it worked or there was none.
+    /// Why the newest attempt failed, or nil if it worked or there was none. A catalog that can't
+    /// be read or copied is said by only one place that is on, here or in `iCloud`.
     public var failure: CatalogBackupError?
     /// Whether the user asked for that attempt. An automatic one that leaves the folder out
     /// changes neither.
@@ -161,7 +162,13 @@ public actor CatalogBackups {
     private var isCatalogDamaged: Bool
     /// Read once, because the file can be replaced only while chidori isn't open.
     private let catalogFileID: UInt64?
+    /// Why the catalog itself couldn't be read or copied the last time, and when copying it
+    /// failed. Apart from the failures of the places, because it is about none of them:
+    /// `status()` says it once, for one that is on, whatever is switched meanwhile.
+    private var catalogFailure: (error: CatalogBackupError, copyingFailedAt: Date?)?
+    /// Why the newest attempt in the folder failed, if that was about the folder.
     private var failure: (error: CatalogBackupError, at: Date, wasAskedFor: Bool)?
+    /// The same for iCloud Drive.
     private var iCloudFailure: (error: ICloudCopyError, at: Date)?
     /// Why the folder in iCloud Drive couldn't be looked at last time.
     private var iCloudAccessError: ICloudCopyError?
@@ -220,15 +227,17 @@ public actor CatalogBackups {
     /// `refreshICloudUploads()` first for the newest state there.
     public func status() -> CatalogBackupStatus {
         let known = settings.loadHistory()
+        let isFolderOn = folderInUse != nil
+        let ownFailure = failure?.error
         return CatalogBackupStatus(
             folder: settings.loadFolder(),
             isFolderOff: settings.loadIsFolderOff(),
             lastBackup: known.lastBackup,
             lastBackupDuration: known.duration,
-            isOverdue: folderInUse != nil && known.isOverdue(at: now),
-            failure: failure?.error,
+            isOverdue: isFolderOn && known.isOverdue(at: now),
+            failure: ownFailure ?? (isFolderOn ? catalogFailure?.error : nil),
             wasFailureAskedFor: failure?.wasAskedFor ?? false,
-            iCloud: iCloudStatus(),
+            iCloud: iCloudStatus(saysCatalogFailure: !isFolderOn || ownFailure != nil),
             isCatalogDamaged: isCatalogDamaged
         )
     }
@@ -257,6 +266,7 @@ public actor CatalogBackups {
             throw BackupFolderError.insideLibrary
         }
         failure = nil
+        mayCopyCatalogAgain()
         guard folder != settings.loadFolder() else {
             setBacksUpToFolder(true)
             return
@@ -277,6 +287,7 @@ public actor CatalogBackups {
         failure = nil
         settings.saveIsFolderOff(!isOn)
         if isOn {
+            mayCopyCatalogAgain()
             var history = settings.loadHistory()
             history.folderChosen = now
             settings.saveHistory(history)
@@ -295,11 +306,19 @@ public actor CatalogBackups {
         iCloudAccessError = nil
         newestICloudCopy = nil
         if isOn {
+            mayCopyCatalogAgain()
             history.turnOn(at: now)
         } else {
             history.turnedOn = nil
         }
         settings.saveICloudCopies(history)
+    }
+
+    /// Whoever has just chosen a place wants a backup there now.
+    private func mayCopyCatalogAgain() {
+        if catalogFailure?.copyingFailedAt != nil {
+            catalogFailure?.copyingFailedAt = .distantPast
+        }
     }
 
     /// Whether it is time for the daily backup in one of the places. Ask every few
@@ -366,6 +385,10 @@ public actor CatalogBackups {
             settings.saveHistory(history)
             failure = nil
             return isOn
+        case .failure(let error) where error.isAboutCatalog && isCopyMissing:
+            // `catalogFailure` has it.
+            failure = nil
+            return false
         case .failure(let error):
             if isOn {
                 failure = (error, now, isAskedFor)
@@ -419,14 +442,21 @@ public actor CatalogBackups {
     }
 
     private func isWaitingToRetry(at now: Date) -> Bool {
+        if isWaiting(since: catalogFailure?.copyingFailedAt, at: now) {
+            return true
+        }
         // Trying again after these costs little: while they last, a backup ends
         // before anything is copied.
         let isCheap: Set<CatalogBackupError> = [.notConnected, .folderMissing, .folderInsideLibrary]
         guard let failure, !isCheap.contains(failure.error) else {
             return false
         }
+        return isWaiting(since: failure.at, at: now)
+    }
+
+    private func isWaiting(since failure: Date?, at now: Date) -> Bool {
         // A clock that was set back must not make this wait longer.
-        return (0..<Self.retryDelay).contains(now.timeIntervalSince(failure.at))
+        failure.map { (0..<Self.retryDelay).contains(now.timeIntervalSince($0)) } ?? false
     }
 
     /// Where the library is on the NAS.
@@ -449,23 +479,25 @@ public actor CatalogBackups {
         return Library(volume: volume, root: root.path)
     }
 
-    /// Also returns nil if the catalog can't be read, which counts as a failure.
+    /// Also returns nil if the catalog can't be read, which counts as a failure. Reading this
+    /// little costs nothing, so there is no wait before the next time.
     private func readLibrary() -> Library? {
         do {
-            return try library()
+            let library = try library()
+            // Whether it can be copied as well, only the next copy tells.
+            if catalogFailure?.copyingFailedAt == nil {
+                catalogFailure = nil
+            }
+            return library
         } catch {
             let isDamaged = error as? CatalogError == .damaged
             if isDamaged {
                 noteCheck(isDamaged: true)
             }
-            let error = isDamaged ? CatalogBackupError.catalogDamaged : .catalogNotCopied
-            // Said once, and about a place that is on, or nobody would hear of it.
-            if folderInUse != nil {
-                // Whether the user asked makes no difference: the window says both reasons anyway.
-                failure = (error, now, false)
-            } else if settings.loadICloudCopies().isOn {
-                iCloudFailure = (.catalog(error), now)
-            }
+            catalogFailure = (isDamaged ? .catalogDamaged : .catalogNotCopied, nil)
+            // This is newer.
+            failure = nil
+            iCloudFailure = nil
             return nil
         }
     }
@@ -654,16 +686,25 @@ public actor CatalogBackups {
             let content = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
             let copy = PreparedCopy(path: path, time: time, duration: seconds(since: start), content: content)
             prepared = .success(copy)
+            catalogFailure = nil
             noteCheck(isDamaged: false)
             return copy
         } catch {
             let error = error as? CatalogBackupError ?? .catalogNotCopied
             prepared = .failure(error)
+            if error.isAboutCatalog {
+                catalogFailure = (error, now)
+            }
             if error == .catalogDamaged {
                 noteCheck(isDamaged: true)
             }
             throw error
         }
+    }
+
+    /// Whether the running backup tried to copy the catalog and couldn't.
+    private var isCopyMissing: Bool {
+        if case .failure = prepared { true } else { false }
     }
 
     private func removePreparedCopy() async {
@@ -688,10 +729,12 @@ public actor CatalogBackups {
         let result: Result<Date, ICloudCopyError>
         do {
             result = .success(try await makeICloudCopy())
-        } catch let error as CatalogBackupError {
-            result = .failure(error == .macFull ? .macFull : .catalog(error))
+        } catch let error as CatalogBackupError where error.isAboutCatalog {
+            // `catalogFailure` has it.
+            iCloudFailure = nil
+            return false
         } catch {
-            result = .failure(error as? ICloudCopyError ?? .failed)
+            result = .failure(error as? ICloudCopyError ?? (error as? CatalogBackupError == .macFull ? .macFull : .failed))
         }
         // The user may have turned this off meanwhile. Then the copy is there all the same.
         var history = settings.loadICloudCopies()
@@ -732,11 +775,14 @@ public actor CatalogBackups {
     }
 
     private func isWaitingToRetryICloud(at now: Date) -> Bool {
+        if isWaiting(since: catalogFailure?.copyingFailedAt, at: now) {
+            return true
+        }
         // Without iCloud Drive, an attempt ends before anything is copied.
         guard let iCloudFailure, iCloudFailure.error != .unavailable else {
             return false
         }
-        return (0..<Self.retryDelay).contains(now.timeIntervalSince(iCloudFailure.at))
+        return isWaiting(since: iCloudFailure.at, at: now)
     }
 
     private static func copies(among files: [ICloudFile]) -> [(name: CatalogBackupName, upload: ICloudUpload)] {
@@ -778,7 +824,8 @@ public actor CatalogBackups {
         settings.saveICloudCopies(history)
     }
 
-    private func iCloudStatus() -> ICloudCopyStatus {
+    /// - Parameter saysCatalogFailure: Whether the folder doesn't say it.
+    private func iCloudStatus(saysCatalogFailure: Bool) -> ICloudCopyStatus {
         let history = settings.loadICloudCopies()
         guard history.isOn else {
             return ICloudCopyStatus(lastCopy: history.lastCopy, lastCopyDuration: history.copyDuration)
@@ -788,6 +835,10 @@ public actor CatalogBackups {
         let upload = newestICloudCopy.flatMap { newest in
             history.lastCopy.flatMap { newest.time >= $0.addingTimeInterval(-1) ? newest.upload : nil }
         }
+        let ownFailure = iCloudAccessError ?? iCloudFailure?.error
+        // Only a newer attempt here goes before it.
+        let catalogFailure = saysCatalogFailure && iCloudFailure == nil
+            ? catalogFailure.map { ICloudCopyError.catalog($0.error) } : nil
         return ICloudCopyStatus(
             isOn: true,
             lastCopy: history.lastCopy,
@@ -795,7 +846,7 @@ public actor CatalogBackups {
             upload: upload,
             lastUploaded: history.lastUploaded,
             isOverdue: history.isOverdue(at: now),
-            failure: iCloudAccessError ?? iCloudFailure?.error
+            failure: catalogFailure ?? ownFailure
         )
     }
 

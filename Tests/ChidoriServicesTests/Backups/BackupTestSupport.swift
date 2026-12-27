@@ -363,9 +363,10 @@ final class BackupLab: Sendable {
         return FolderLocation(volumeIdentity: share, relativePath: try RelativePath(path))
     }
 
-    /// Makes reading the root folder fail.
-    func breakRootFolder() throws {
-        try catalog.write { try $0.execute(sql: "UPDATE folders SET display_path = '../x' WHERE id = 1") }
+    /// Makes reading the root folder fail, or work again.
+    func breakRootFolder(_ isBroken: Bool = true) throws {
+        let path = isBroken ? "../x" : "Library"
+        try catalog.write { try $0.execute(sql: "UPDATE folders SET display_path = ? WHERE id = 1", arguments: [path]) }
     }
 
     /// Makes looking for a photo fail, while everything else in the catalog can be read.

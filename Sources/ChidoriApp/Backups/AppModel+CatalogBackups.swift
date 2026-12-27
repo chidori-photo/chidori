@@ -174,10 +174,13 @@ extension AppModel {
         guard let status = catalogBackupStatus else {
             return nil
         }
-        // The same words as in the window's message, so that VoiceOver says them once.
-        return status.isCatalogDamaged
-            ? MessageKind.danger.spoken(CatalogBackupText.damaged(status))
-            : CatalogBackupText.iCloudProblem(status.iCloud).map(MessageKind.problem.spoken)
+        if status.isCatalogDamaged {
+            return MessageKind.danger.spoken(CatalogBackupText.damaged(status))
+        }
+        // The same words as in the window's message, so that VoiceOver says them once. If the
+        // catalog can't be copied, that message can be about the folder.
+        let catalogFailure = status.failure.flatMap { $0.isAboutCatalog ? CatalogBackupText.failureText($0, status) : nil }
+        return (CatalogBackupText.iCloudProblem(status.iCloud) ?? catalogFailure).map(MessageKind.problem.spoken)
     }
 
     private func backUpWhatIsDueAfterTheRunningBackup(_ backups: CatalogBackups) async {
