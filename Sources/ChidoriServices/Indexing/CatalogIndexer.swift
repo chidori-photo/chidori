@@ -263,7 +263,7 @@ public actor CatalogIndexer {
     /// Reports the folders `run` is done with, those it has found and the one it reads
     /// next, with those above it.
     private func reportFolders(
-        finished: Int, found: Int, reading: [Int64], isResumed: Bool, run: RunToken
+        finished: Int, found: Int, finishedShare: Double, reading: [Int64], isResumed: Bool, run: RunToken
     ) {
         guard currentRun == run else {
             return
@@ -271,6 +271,7 @@ public actor CatalogIndexer {
         progressStore.value = IndexProgress(
             finishedFolderCount: finished,
             foundFolderCount: found,
+            finishedShare: finishedShare,
             mediaCount: progress?.mediaCount ?? 0,
             isResumed: isResumed,
             readingFolderIDs: reading
@@ -413,6 +414,10 @@ public actor CatalogIndexer {
         // The next folder is the last one, because removing that moves no others.
         var worklist: [Folder] = []
         var finishedFolders = 0
+        // How much of the run the finished folders are (`IndexProgress.finishedShare`), and
+        // how much each of those is that were found on the way.
+        var finishedShare = 0.0
+        var shares: [Int64: Double] = [:]
         var seenFolderIDs: Set<Int64> = []
         var skippedFolderIDs: Set<Int64> = []
         var failuresInARow = 0
@@ -428,6 +433,7 @@ public actor CatalogIndexer {
                 .filter { covered.contains($0.id) && $0.indexState == .indexing }
                 .sorted { $1.path.isBeforeInTree($0.path) }
             seenFolderIDs = Set(worklist.map(\.id))
+            let knownFolderShare = 1 / Double(max(worklist.count, 1))
             // The folder that each one is in. The root folder is in none.
             var parentIDs: [Int64: Int64] = [:]
             parentIDs.reserveCapacity(folders.count)
@@ -440,6 +446,7 @@ public actor CatalogIndexer {
                 reportFolders(
                     finished: finishedFolders,
                     found: finishedFolders + worklist.count,
+                    finishedShare: finishedShare,
                     // Goes up from the folder until there is none above.
                     reading: Array(sequence(first: next.id) { parentIDs[$0] }),
                     isResumed: isResumed,
@@ -448,6 +455,8 @@ public actor CatalogIndexer {
                 let folderID = next.id
                 worklist.removeLast()
                 finishedFolders += 1
+                let share = shares.removeValue(forKey: folderID) ?? knownFolderShare
+                finishedShare += share
                 guard !skippedFolderIDs.contains(folderID) else {
                     continue
                 }
@@ -512,6 +521,10 @@ public actor CatalogIndexer {
                     }
                 }
                 if !found.isEmpty {
+                    finishedShare -= share
+                    for folder in found {
+                        shares[folder.id] = share / Double(found.count)
+                    }
                     // What was known inside this folder comes next, so it is at the end.
                     while let known = worklist.last, known.path.isInside(folder.path) {
                         found.append(known)
