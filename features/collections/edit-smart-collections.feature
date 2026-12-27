@@ -123,6 +123,7 @@ Feature: Editing smart collections
     Scenario: Many levels
       Given groups inside each other, as deep as they can be
       Then all controls of each rule are in the sheet
+      And also if macOS always shows scroll bars, as it does with some mice
 
     @ui
     Scenario: Groups

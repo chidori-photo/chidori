@@ -1097,29 +1097,33 @@ private func wideRules() throws -> [CollectionRule] {
     ]
 }
 
-@MainActor
-@Test(arguments: [0, 1, 4, 7])
-func theButtonsOfDeepRulesStayInTheSheet(groups: Int) async throws {
-    let model = PreviewFixtures.makeModel()
-    let editor = try PreviewFixtures.makeEditor(of: .nested(try wideRules(), groups: groups))
-    let sheet = EditorWindow(model, editor, width: 720)
-    defer { sheet.close() }
-    let list = try await sheet.list()
-    let area = list.convert(list.bounds, to: nil)
-    #expect(area.minX == 16 && area.maxX == 720 - 16, "the rows don't make the sheet wider")
-    let controls = try await sheet.allControls().filter { $0.enclosingScrollView != nil && !($0 is NSScroller) }
-    try #require(controls.count > 10)
-    for control in controls {
-        let frame = control.convert(control.bounds, to: nil)
-        #expect(frame.minX >= area.minX + 8 && frame.maxX <= area.maxX - 8, "\(control.accessibilityLabel() ?? "")")
+/// In `WindowTests`, because the scroll bars count for the whole process.
+extension WindowTests {
+    @Test(arguments: [0, 1, 4, 7], PreferredScrollBars.all)
+    func theButtonsOfDeepRulesStayInTheSheet(groups: Int, scrollBars: NSScroller.Style) async throws {
+        PreferredScrollBars.style = scrollBars
+        defer { PreferredScrollBars.style = nil }
+        let model = PreviewFixtures.makeModel()
+        let editor = try PreviewFixtures.makeEditor(of: .nested(try wideRules(), groups: groups))
+        let sheet = EditorWindow(model, editor, width: 720)
+        defer { sheet.close() }
+        let list = try await sheet.list()
+        let area = list.convert(list.bounds, to: nil)
+        #expect(area.minX == 16 && area.maxX == 720 - 16, "the rows don't make the sheet wider")
+        let controls = try await sheet.allControls().filter { $0.enclosingScrollView != nil && !($0 is NSScroller) }
+        try #require(controls.count > 10)
+        for control in controls {
+            let frame = control.convert(control.bounds, to: nil)
+            #expect(frame.minX >= area.minX + 8 && frame.maxX <= area.maxX - 8, "\(control.accessibilityLabel() ?? "")")
+        }
+        let removing = controls.filter { $0.accessibilityLabel()?.hasPrefix("Remove") == true }
+        #expect(Set(removing.map { $0.convert($0.bounds, to: nil).maxX }).count == 1, "they stand in a column")
+        // Each group is still further in than the one around it.
+        let menus = controls.filter { ["What the rule is about", "How the rules count together"].contains($0.accessibilityLabel()) }
+        let left = Set(menus.map { $0.convert($0.bounds, to: nil).minX }).sorted()
+        #expect(left.count == groups + 2)
+        #expect(zip(left, left.dropFirst()).allSatisfy { $1 - $0 >= 8 })
     }
-    let removing = controls.filter { $0.accessibilityLabel()?.hasPrefix("Remove") == true }
-    #expect(Set(removing.map { $0.convert($0.bounds, to: nil).maxX }).count == 1, "they stand in a column")
-    // Each group is still further in than the one around it.
-    let menus = controls.filter { ["What the rule is about", "How the rules count together"].contains($0.accessibilityLabel()) }
-    let left = Set(menus.map { $0.convert($0.bounds, to: nil).minX }).sorted()
-    #expect(left.count == groups + 2)
-    #expect(zip(left, left.dropFirst()).allSatisfy { $1 - $0 >= 8 })
 }
 
 // MARK: - In the window

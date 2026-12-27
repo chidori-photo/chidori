@@ -180,8 +180,9 @@ private struct RuleList: View {
     }
 
     /// How much further in each level is. The narrowest sheet has room for this many points beside
-    /// the longest row, so many levels share them instead of pushing the buttons out.
-    private static func indent(deepest: Int) -> CGFloat { min(20, 80 / CGFloat(max(deepest, 1))) }
+    /// the longest row and a permanent scroll bar, so many levels share them instead of pushing
+    /// the buttons out.
+    private static func indent(deepest: Int) -> CGFloat { min(20, 72 / CGFloat(max(deepest, 1))) }
 
     private var spoken: String {
         editor.selectedLine.map {
