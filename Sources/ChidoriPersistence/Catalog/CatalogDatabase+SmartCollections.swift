@@ -43,15 +43,13 @@ extension CatalogDatabase: SmartCollectionCatalog {
     }
 
     public func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {
-        try writeSmartCollections { try Self.rename($0, id, to: name) }
-    }
-
-    private static func rename(_ db: Database, _ id: Int64, to name: CollectionName) throws {
-        let tree = try fetchCollectionTree(db)
-        try tree.checkRename(of: .collection(tree.collection(id: id)), to: name)
-        try db.execute(
-            sql: "UPDATE smart_collections SET name = ?, canonical_name = ? WHERE id = ?",
-            arguments: [name.text, name.canonicalText, id])
+        try writeSmartCollections { db in
+            let tree = try Self.fetchCollectionTree(db)
+            try tree.checkRename(of: .collection(tree.collection(id: id)), to: name)
+            try db.execute(
+                sql: "UPDATE smart_collections SET name = ?, canonical_name = ? WHERE id = ?",
+                arguments: [name.text, name.canonicalText, id])
+        }
     }
 
     public func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws {
@@ -75,7 +73,14 @@ extension CatalogDatabase: SmartCollectionCatalog {
         _ id: Int64, to name: CollectionName, movingTo destination: CollectionDestination?, rules: RuleTree
     ) throws -> SmartCollection {
         try writeSmartCollections { db in
-            try Self.rename(db, id, to: name)
+            let tree = try Self.fetchCollectionTree(db)
+            let collection = try tree.collection(id: id)
+            let folderID = destination.map(\.folderID) ?? collection.folderID
+            try tree.checkChange(of: .collection(collection), to: name, inFolder: folderID)
+            // Both at once, because the new name can be taken in the old folder.
+            try db.execute(
+                sql: "UPDATE smart_collections SET folder_id = ?, name = ?, canonical_name = ? WHERE id = ?",
+                arguments: [folderID, name.text, name.canonicalText, id])
             try Self.setRules(db, rules, of: id)
             return try Self.fetchSmartCollection(db, id: id)
         }

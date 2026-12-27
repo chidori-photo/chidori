@@ -446,6 +446,15 @@ private final class OutlineListView: NSOutlineView {
     }
 }
 
+/// How the user drags a node of a tree into another one.
+struct OutlineDragging<ID> {
+    /// Whether a node can have others in it. A drop on one that can't counts for the node around it.
+    let holdsOthers: @MainActor (ID) -> Bool
+    /// Whether the first node can go into the second one, or to the top level for nil.
+    let canMove: @MainActor (ID, ID?) -> Bool
+    let onMove: @MainActor (ID, ID?) -> Void
+}
+
 /// Owns an `NSOutlineView` and maps stable-ID snapshots to its data source.
 ///
 /// Keeping this controller outside the SwiftUI wrapper makes expansion,
@@ -534,6 +543,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// it yet.
     private var syncedSelection: [ID]?
     private var isApplyingState = false
+    /// Lets the user drag nodes into others, if there is any.
+    var dragging: OutlineDragging<ID>?
+    /// The node of this tree that is being dragged, if any. The pasteboard only says that there is one,
+    /// because nothing but this tree can do anything with it.
+    private var draggedID: ID?
+    private static var draggedNode: NSPasteboard.PasteboardType { .init("org.chidori.outline-node") }
     /// The column width for a tree that is too deep for the pane.
     private var scrollingColumnWidth: CGFloat { columnWidth(forDeepestRow: 220) }
 
@@ -578,6 +593,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             return true
         }
         outlineView.doubleAction = #selector(doubleClick)
+        outlineView.registerForDraggedTypes([Self.draggedNode])
+        outlineView.setDraggingSourceOperationMask(.move, forLocal: true)
+        outlineView.setDraggingSourceOperationMask([], forLocal: false)
 
         outlineScrollView.documentView = outlineView
         outlineScrollView.hasVerticalScroller = true
@@ -1222,6 +1240,66 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         return cell
     }
 
+    // MARK: - Dragging
+
+    /// AppKit asks this when a drag begins on a row. Without an answer, there is none.
+    func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
+        guard dragging != nil, item is OutlineNodeBox<ID> else {
+            return nil
+        }
+        let item = NSPasteboardItem()
+        item.setData(Data(), forType: Self.draggedNode)
+        return item
+    }
+
+    func outlineView(
+        _ outlineView: NSOutlineView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint,
+        forItems draggedItems: [Any]
+    ) {
+        draggedID = draggedItems.count == 1 ? (draggedItems.first as? OutlineNodeBox<ID>)?.id : nil
+    }
+
+    func outlineView(
+        _ outlineView: NSOutlineView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint,
+        operation: NSDragOperation
+    ) {
+        draggedID = nil
+    }
+
+    /// AppKit proposes a row, or a place between two. The rows are in the order of their names, so only
+    /// what they are in counts, and that is highlighted: a node, or the whole tree for the top level.
+    func outlineView(
+        _ outlineView: NSOutlineView, validateDrop info: any NSDraggingInfo, proposedItem item: Any?,
+        proposedChildIndex index: Int
+    ) -> NSDragOperation {
+        let target = holder(of: item)
+        guard let dragging, let draggedID, dragging.canMove(draggedID, target?.id) else {
+            return []
+        }
+        outlineView.setDropItem(target, dropChildIndex: NSOutlineViewDropOnItemIndex)
+        return .move
+    }
+
+    /// Only after `validateDrop` agreed.
+    func outlineView(
+        _ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo, item: Any?, childIndex index: Int
+    ) -> Bool {
+        guard let dragging, let draggedID else {
+            return false
+        }
+        dragging.onMove(draggedID, holder(of: item)?.id)
+        return true
+    }
+
+    /// The node that a drop on this one goes into, or nil for the top level.
+    private func holder(of item: Any?) -> OutlineNodeBox<ID>? {
+        var holder = item as? OutlineNodeBox<ID>
+        while let box = holder, dragging?.holdsOthers(box.id) == false {
+            holder = box.parent
+        }
+        return holder
+    }
+
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
         !(item is NSNull)
     }
@@ -1329,6 +1407,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var takesKeyboard = false
     /// Whether the view is only as high as its rows, if it is offered more.
     var fitsRows = false
+    /// See `OutlineTreeController.dragging`.
+    var dragging: OutlineDragging<ID>?
     /// See `OutlineTreeController.reveal`.
     var revealed: OutlineReveal<ID>?
     /// Keeps what is open in the tree while the view is gone. Without one, the next view begins anew.
@@ -1388,6 +1468,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.onEscape = onEscape
         controller.onCommandDelete = onCommandDelete
         controller.onKeyboard = onKeyboard
+        controller.dragging = dragging
         controller.outlineView.allowsMultipleSelection = allowsSeveral
         controller.spokenCount = spokenCount
         let binding = selection

@@ -63,6 +63,16 @@ public struct SmartCollections: Sendable {
         }
     }
 
+    /// Puts a smart collection, or a collection folder with everything in it, into a collection folder,
+    /// or at the top level for nil. Throws what `CollectionTree.checkMove(of:toFolder:)` does, and
+    /// `smartCollectionNotFound` if it is gone.
+    public func move(_ entry: CollectionEntry, toFolder folderID: Int64?) throws {
+        switch entry {
+        case .folder(let folder): try writer.moveCollectionFolder(folder.id, toFolder: folderID)
+        case .collection(let collection): try writer.moveSmartCollection(collection.id, toFolder: folderID)
+        }
+    }
+
     /// Deletes a collection folder and everything in it, but no photo. Throws what
     /// `CatalogWriter.deleteCollectionFolder(_:expecting:)` does.
     ///
@@ -71,10 +81,12 @@ public struct SmartCollections: Sendable {
         try writer.deleteCollectionFolder(id, expecting: contents)
     }
 
-    /// Saves another name and other rules for a smart collection, or neither of them.
+    /// Saves another name, another place and other rules for a smart collection, or none of them.
     ///
     /// Throws what `save` does, `smartCollectionNotFound`, and `smartCollectionLoop` if it would
     /// use itself.
+    ///
+    /// - Parameter destination: Nil if it stays where it is by then.
     public func change(
         _ id: Int64, to name: CollectionName, movingTo destination: CollectionDestination?, rules: RuleTree
     ) throws -> SmartCollection {

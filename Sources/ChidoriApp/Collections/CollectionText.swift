@@ -99,6 +99,28 @@ enum CollectionText {
     static let gone = "It was deleted."
     static let duplicate = "Duplicate"
     static func duplicated(_ name: String, as copy: String) -> String { "Duplicated “\(name)” as “\(copy)”" }
+    static let moveTo = "Move to"
+    static func moveTitle(isFolder: Bool) -> String {
+        isFolder ? "Move Collection Folder to" : "Move Smart Collection to"
+    }
+    static let noOtherPlace = "Make a collection folder first."
+    /// - Parameter path: From `path(ofFolder:in:)`, or nil for the top level.
+    static func moved(_ name: String, into path: String?) -> String {
+        KeywordText.moved(name, into: path, highlighted: nil)
+    }
+
+    /// Why it can't go there. Nil if trying again may help.
+    static func whyNotMoved(_ error: any Error, to folderID: Int64?, in tree: CollectionTree?) -> String? {
+        switch error {
+        case CatalogError.collectionNameTaken(let other):
+            nameTaken(by: other).dropLast()
+                + (folderID.map { " in “\(path(ofFolder: $0, in: tree))”." } ?? " at the top level.")
+        case CatalogError.collectionFolderInsideItself: "A collection folder can't go into itself or one inside it."
+        case CatalogError.collectionFolderNotFound(folderID): placeGone
+        case CatalogError.collectionFolderNotFound, CatalogError.smartCollectionNotFound: gone
+        default: nil
+        }
+    }
     static let placeGone = "The collection folder that it should go into was deleted."
 
     static func newFolderNote(inFolder folderID: Int64?, in tree: CollectionTree?) -> String {
@@ -146,7 +168,7 @@ enum CollectionText {
     ///
     /// - Parameters:
     ///   - entry: What has another name so far, or nil for something new.
-    ///   - folderID: Where the new one goes, or nil for the top level.
+    ///   - folderID: Where it is or goes, or nil for the top level.
     ///   - tree: Nil if it couldn't be read. Then the catalog decides when saving.
     static func problem(
         withName typed: String, of entry: CollectionEntry? = nil, inFolder folderID: Int64? = nil,
@@ -155,7 +177,7 @@ enum CollectionText {
         do {
             let name = try CollectionName(typed)
             if let entry {
-                try tree?.checkRename(of: entry, to: name)
+                try tree?.checkChange(of: entry, to: name, inFolder: folderID)
             } else {
                 try tree?.checkNew(name, inFolder: folderID)
             }
@@ -194,6 +216,8 @@ extension CollectionActionError {
             "The smart collection “\(name)” wasn't duplicated, because \(problem.reason)."
         case .notDuplicated(let name, nil):
             "Couldn't duplicate the smart collection “\(name)”. Try again."
+        case .notMoved(let name, let reason):
+            reason.map { "“\(name)” wasn't moved. \($0)" } ?? "Couldn't move “\(name)”. Try again."
         case .notDeleted(let name):
             "Couldn't delete the smart collection “\(name)”. Try again."
         case .inUse(let name, let users):

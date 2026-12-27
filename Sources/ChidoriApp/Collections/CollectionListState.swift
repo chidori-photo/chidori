@@ -7,6 +7,9 @@ import ChidoriDomain
 enum CollectionRowID: Hashable, Sendable {
     case folder(Int64)
     case collection(Int64)
+
+    /// The ID of a collection folder, or nil for a smart collection.
+    var folderID: Int64? { if case .folder(let id) = self { id } else { nil } }
 }
 
 extension CollectionEntry {
@@ -18,6 +21,18 @@ extension CollectionEntry {
         case .collection(let collection): .collection(collection.id)
         }
     }
+}
+
+extension CollectionTree {
+    func entry(_ row: CollectionRowID) -> CollectionEntry? {
+        switch row {
+        case .folder(let id): (try? folder(id: id)).map(CollectionEntry.folder)
+        case .collection(let id): (try? collection(id: id)).map(CollectionEntry.collection)
+        }
+    }
+
+    /// The same one with the name and the place that it has by now, or nil if it is gone.
+    func current(_ entry: CollectionEntry) -> CollectionEntry? { self.entry(entry.row) }
 }
 
 /// What the sidebar shows of the smart collections and their folders, and what the user is
@@ -124,10 +139,7 @@ final class CollectionListState {
 
     /// What a row stands for, or nil if that is gone.
     func entry(_ row: CollectionRowID) -> CollectionEntry? {
-        switch row {
-        case .folder(let id): (try? tree?.folder(id: id)).map(CollectionEntry.folder)
-        case .collection(let id): collection(id).map(CollectionEntry.collection)
-        }
+        tree?.entry(row)
     }
 
     /// After something else couldn't be opened.
@@ -226,6 +238,8 @@ enum CollectionActionError: Error, Equatable {
     case notEditable(name: String?, CollectionProblem?)
     /// Without a problem, trying again may help.
     case notDuplicated(name: String, CollectionProblem?)
+    /// Without a reason, trying again may help.
+    case notMoved(name: String, reason: String?)
     case notDeleted(name: String)
     /// Others use it, whose names these are.
     case inUse(name: String, by: [String])

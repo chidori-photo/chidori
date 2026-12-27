@@ -46,6 +46,13 @@ private struct CollectionsSection: View {
         )
     }
 
+    private var dragging: OutlineDragging<CollectionRowID> {
+        OutlineDragging(
+            holdsOthers: { if case .folder = $0 { true } else { false } },
+            canMove: { model.collections.canMove($0, to: $1?.folderID) },
+            onMove: { model.move($0, to: $1?.folderID) })
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Divider()
@@ -103,6 +110,7 @@ private struct CollectionsSection: View {
                     onCommandDelete: { model.collections.highlightedEntry.map(model.askToDelete) },
                     onKeyboard: { model.collections.hasKeyboard = $0 },
                     fitsRows: true,
+                    dragging: dragging,
                     revealed: model.collections.revealed,
                     memory: model.collections.memory
                 )

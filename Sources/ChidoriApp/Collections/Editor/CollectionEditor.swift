@@ -7,8 +7,8 @@ import ChidoriDomain
 @MainActor
 @Observable
 final class CollectionEditor: Identifiable {
-    /// Nil for a new one.
-    let collection: CollectionReference?
+    /// Nil for a new one. An earlier change can still move it while the sheet is open.
+    private(set) var collection: CollectionReference?
     /// The rules couldn't be read, so these are new ones that take their place.
     let replacesRules: Bool
     let today: CaptureDay
@@ -22,12 +22,19 @@ final class CollectionEditor: Identifiable {
     }
     /// The collection folder that it is or will be in, or nil for the top level.
     var folderID: Int64? {
-        didSet {
-            guard folderID != oldValue else { return }
+        get { destination.map(\.folderID) ?? placeBefore }
+        set {
+            guard newValue != folderID else { return }
+            destination = newValue == placeBefore ? nil : CollectionDestination(folderID: newValue)
             nameProblem = nil
             failure = nil
         }
     }
+    /// Where the user wants it instead. Nil if it stays where it is, which an earlier change can
+    /// still decide.
+    private(set) var destination: CollectionDestination?
+    /// Where it is, or where a new one goes without a choice.
+    private var placeBefore: Int64?
     private(set) var draft: RuleDraft
     private(set) var context: RuleContext
     /// The groups whose rules aren't shown.
@@ -65,7 +72,6 @@ final class CollectionEditor: Identifiable {
     @ObservationIgnored let focus = RuleFocus()
 
     @ObservationIgnored private let nameBefore: String
-    @ObservationIgnored private let folderBefore: Int64?
     @ObservationIgnored private let draftBefore: RuleDraft
 
     /// - Parameters:
@@ -76,8 +82,7 @@ final class CollectionEditor: Identifiable {
         today: CaptureDay
     ) {
         self.collection = collection
-        folderBefore = folderID
-        self.folderID = folderID
+        placeBefore = folderID
         replacesRules = collection != nil && rules == nil
         self.context = context
         self.today = today
@@ -91,7 +96,7 @@ final class CollectionEditor: Identifiable {
 
     var lines: [RuleDraft.Line] { draft.lines(closed: closed) }
     var selectedLine: RuleDraft.Line? { lines.first { $0.id == selectedRow } }
-    var hasChanges: Bool { name != nameBefore || folderID != folderBefore || draft != draftBefore }
+    var hasChanges: Bool { name != nameBefore || destination != nil || draft != draftBefore }
 
     // MARK: - Saving
 
@@ -204,7 +209,12 @@ final class CollectionEditor: Identifiable {
     func show(_ context: RuleContext) { self.context = context }
 
     /// The smart collections in the sidebar changed. This doesn't look into the catalog.
-    func show(_ collections: CollectionTree?) { context.collections = collections }
+    func show(_ collections: CollectionTree) {
+        context.collections = collections
+        guard let old = collection, let new = try? collections.collection(id: old.id) else { return }
+        collection = new
+        placeBefore = new.folderID
+    }
 
     // MARK: - Keys
 

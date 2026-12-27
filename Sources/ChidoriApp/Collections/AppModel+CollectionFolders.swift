@@ -36,7 +36,10 @@ final class CollectionNaming: Identifiable {
 
     /// Why Save is off for this text, or nil if it isn't.
     func problem(with text: String, in tree: CollectionTree?) -> String? {
-        CollectionText.problem(withName: text, of: renamed, inFolder: folderID, in: tree)
+        // An earlier change can move it while the sheet is open.
+        let entry = renamed.map { tree?.current($0) ?? $0 }
+        return CollectionText.problem(
+            withName: text, of: entry, inFolder: entry.map(\.folderID) ?? folderID, in: tree)
     }
 
     /// Why this text couldn't be saved the last time. It can be tried again.
@@ -128,9 +131,6 @@ extension AppModel {
             collections.naming = nil
         }
     }
-
-    /// Puts something in the list into another folder, or at the top level for nil. Not built yet.
-    func move(_ row: CollectionRowID, to folderID: Int64?) {}
 
     // MARK: - Deleting
 

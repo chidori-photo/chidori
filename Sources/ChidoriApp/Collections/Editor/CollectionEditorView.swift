@@ -57,7 +57,6 @@ struct CollectionEditorView: View {
         .frame(minWidth: 720, minHeight: 360, idealHeight: 440)
         .letsQuit()
         // Indexing and other changes go on behind the sheet.
-        .onChange(of: tree) { _, tree in editor.show(tree) }
         .task(id: NamedByRules(editor.draft.targets, in: model)) { await model.updateRuleContext(of: editor) }
         .confirmationDialog(EditorText.discardQuestion, isPresented: $editor.isAskingToDiscard) {
             Button(EditorText.discard, role: .destructive) { model.closeEditor(editor) }
@@ -86,8 +85,8 @@ struct CollectionEditorView: View {
                     .accessibilityLabel("Name")
                     .accessibilityHint(problem ?? "")
                 let places = model.collections.places
-                // An old one is moved in the sidebar. Without collection folders, there is no choice.
-                if editor.collection == nil, places.count > 1 {
+                // Without collection folders, there is no choice.
+                if places.count > 1 {
                     Text("In")
                         .accessibilityHidden(true)
                     CollectionPlaceMenu(places: places, folderID: $editor.folderID)
