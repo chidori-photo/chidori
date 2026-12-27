@@ -31,9 +31,10 @@ private final class ComparedCatalog: SmartCollectionCatalog, @unchecked Sendable
             searches += 1
             return (self.fails, self.isHeld)
         }
+        // Also if the search itself is canceled, which can be before it gets to the gate.
+        defer { lock.withLock { canceled.append(Task.isCancelled) } }
         let found = try await base.itemIDs(inSmartCollection: id)
         if isHeld { await gate.wait() }
-        lock.withLock { canceled.append(Task.isCancelled) }
         try Task.checkCancellation()
         if fails { throw CatalogError.storageFailure }
         return found
