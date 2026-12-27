@@ -178,6 +178,7 @@ Feature: Select several photos
       Given several photos are selected, in any sort order, with or without the photos of subfolders
       When chidori finds out that one of them is a photo that was moved here
       Then that photo is selected in its place
+      But if the selected one is there again before I see that, it stays selected, and nothing takes its place later
 
     @domain @ui
     Scenario: A selected photo is gone

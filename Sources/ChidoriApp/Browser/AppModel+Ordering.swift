@@ -620,8 +620,13 @@ extension AppModel {
             if refresh.contains(.contents) {
                 clearUnavailableThumbnailStates()
             }
-            let request = filtering.request
+            let (request, waiting) = (filtering.request, selectionReplacements)
             await refreshOrderAfterChanges()?.value
+            if pendingOrder == nil {
+                // The photos that these were for are back. By the time one goes again, the other item
+                // can stand for a photo that the user never chose.
+                selectionReplacements = selectionReplacements.filter { waiting[$0.key] != $0.value }
+            }
             if filtering.request == request {
                 // The order is the same, but other photos may fit the filter.
                 filterAgain()

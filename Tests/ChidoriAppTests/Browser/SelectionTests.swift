@@ -622,6 +622,27 @@ func aRecognizedPhotoTakesThePlaceOfTheSelectedOneInAnyOrder(order: FolderSortOr
     #expect(model.selectionReplacements.isEmpty)
 }
 
+/// It was back in its place before the window looked. By the time it really goes, the other item can
+/// stand for a photo that I never chose.
+@MainActor
+@Test(arguments: [FolderSortOrder.random, .filename], [false, true])
+func aPhotoThatCameBackHasNoReplacementLater(order: FolderSortOrder, isFiltered: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: order, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    if isFiltered { await model.filter(labels: [nil]) }
+    let shown = browser.shown
+    model.selectItem(shown[4])
+    model.selectionReplacements = [shown[4]: shown[9]]
+    await model.refreshLibrary()
+    await model.waitForFilter()
+    #expect(model.selection == MediaSelection(shown[4]) && model.selectionReplacements.isEmpty)
+    try browser.move(shown[4], to: browser.other)
+    await model.refreshLibrary()
+    await model.waitForFilter()
+    #expect(!browser.shown.contains(shown[4]) && model.selection.isEmpty)
+}
+
 /// I asked for photos without a label right before. The search for them doesn't find the photo in its
 /// old place anymore, although the window still has it.
 @MainActor
