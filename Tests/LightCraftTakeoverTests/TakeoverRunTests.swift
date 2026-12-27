@@ -34,7 +34,7 @@ import Testing
     }
 
     /// Another program that has opened the catalog, done something, and waits for the next command.
-    private final class OtherProgram {
+    final class OtherProgram {
         private let process = Process()
         private let commands = Pipe()
 
@@ -71,7 +71,7 @@ import Testing
         #expect(try TestTakeover.annotations(run.folder.appending(path: "before.sqlite"))[item] == .init(label: .green))
         #expect(try run.annotations()[item] == .init(label: .green, rating: -1, keywords: ["Places|Rome", "Family"]))
         #expect(try Set(FileManager.default.contentsOfDirectory(atPath: run.folder.path)) == [
-            "before.sqlite", "after.sqlite", "photos.sqlite", "taken.sqlite", "report.json", "report.txt", "library",
+            "before.sqlite", "after.sqlite", "photos.sqlite", "taken.sqlite", "report.json", "report.txt", "report-complete.txt", "library",
         ])
     }
 
@@ -190,6 +190,8 @@ import Testing
             dog: .init(label: .purple, keywords: ["Say \"cheese\" \\ smile"]),
         ])
         #expect(try run.keywords().count == 11)
+        let answer = try test.check(run)
+        #expect(answer.passed, "\(answer.text)")
         // The virtual copy is found too. The deleted photo isn't there, and the browsed one is
         // outside of the root folder's folders that chidori has.
         #expect(report[.found].all == 5 && report[.gone].all == 2)

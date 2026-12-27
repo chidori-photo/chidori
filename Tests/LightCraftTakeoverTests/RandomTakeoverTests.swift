@@ -226,6 +226,11 @@ import Testing
     }
 
     private func check(_ run: TestTakeover.Run, of test: TestTakeover, leavesOutFamily: Bool, isFirst: Bool) throws {
+        // In a second way, which knows nothing of this one.
+        let answer = try test.check(run)
+        // Without any photo that both have, it can't check anything, and says so.
+        let isEmpty = answer.checks.contains { $0.title.hasSuffix("have: 0") }
+        #expect(answer.passed || isEmpty && answer.checks.count { !$0.problems.isEmpty } == 1, "\(answer.text)")
         let before = try TestTakeover.annotations(test.catalog), after = try run.annotations()
         let items = try items(of: test)
         let datesBefore = try TestTakeover.datesAdded(test.catalog), datesAfter = try run.datesAdded()

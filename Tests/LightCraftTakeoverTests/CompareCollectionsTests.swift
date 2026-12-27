@@ -92,7 +92,7 @@ import Testing
         #expect(run.report.comparedPhotos == 11)
 
         let text = run.report.text
-        #expect(text.contains("7 OF THEM FIND OTHER PHOTOS than in LightCraft, listed first below"))
+        #expect(text.contains("7 OF THEM FIND OTHER PHOTOS than in LightCraft, see part 3"))
         #expect(text.contains("    1 fewer: chidori knows no capture date. LightCraft may have taken the date of the file. Such as library/scan.jpg\n"))
         let sections = try [
             "find OTHER PHOTOS than in LightCraft, of the 11 that both have", "Red — 5 photos, new", "that find the same", "Green — 1 photos, new",

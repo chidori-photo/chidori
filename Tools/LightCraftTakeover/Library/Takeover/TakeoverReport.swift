@@ -324,6 +324,8 @@ extension TakeoverReport {
         Set(folderLabels.lazy.filter { $0.result == result }.map(\.id)).count
     }
 
+    public var completeText: String { text }
+
     public var text: String {
         var lines: [String] = []
         func section(_ title: String, _ rows: [String]) {
