@@ -19,6 +19,8 @@ public struct LightCraftPhoto: Equatable, Sendable {
     public internal(set) var captured: String?
     /// Each with those that it is in, from the top.
     public internal(set) var keywords: [[String]]
+    /// The same as LightCraft stores them, which is what its rules look at.
+    public internal(set) var storedKeywords: [String]
     /// Stars, from 0 for none to 5. They aren't taken over, only counted.
     public internal(set) var rating: UInt8
     public internal(set) var label: Label?

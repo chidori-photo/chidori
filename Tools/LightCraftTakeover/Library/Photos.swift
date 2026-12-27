@@ -11,6 +11,7 @@ func readPhoto(_ reader: inout JSONReader) throws -> LightCraftPhoto {
     var height: UInt32 = 0
     var captured: String?
     var keywords: [[String]] = []
+    var storedKeywords: [String] = []
     var rating: UInt8 = 0
     var label: Label?
     var flag = LightCraftPhoto.Flag.none
@@ -25,7 +26,9 @@ func readPhoto(_ reader: inout JSONReader) throws -> LightCraftPhoto {
         case "width": width = try reader.integer()
         case "height": height = try reader.integer()
         case "captured": captured = try reader.null() ? nil : reader.string()
-        case "meta": keywords = try readKeywords(&reader)
+        case "meta":
+            storedKeywords = try readKeywords(&reader)
+            keywords = keywordsByLevels(storedKeywords)
         case "rating": rating = try reader.integer()
         case "label": label = try reader.null() ? nil : knownValue(reader.string(), of: "label")
         case "flag": flag = try knownValue(reader.string(), of: "flag")
@@ -37,21 +40,21 @@ func readPhoto(_ reader: inout JSONReader) throws -> LightCraftPhoto {
     }
     return LightCraftPhoto(
         id: id, path: path, fileSize: fileSize, width: width, height: height, captured: captured,
-        keywords: keywords, rating: rating, label: label, flag: flag, isDeleted: isDeleted, isBrowsed: isBrowsed, copyOf: copyOf)
+        keywords: keywords, storedKeywords: storedKeywords, rating: rating, label: label, flag: flag, isDeleted: isDeleted,
+        isBrowsed: isBrowsed, copyOf: copyOf)
 }
 
-/// The keywords in a photo's metadata, or none if it leaves them out.
-func readKeywords(_ reader: inout JSONReader) throws -> [[String]] {
-    var keywords: [[String]] = []
+/// The keywords in a photo's metadata as they are stored, or none if it leaves them out.
+func readKeywords(_ reader: inout JSONReader) throws -> [String] {
+    var keywords: [String] = []
     try reader.members(.metadata) { reader, key in
         guard case "keywords" = key else { return try reader.skipValue() }
-        try reader.elements { reader in
-            let levels = keywordLevels(try reader.string())
-            if !levels.isEmpty { keywords.append(levels) }
-        }
+        try reader.elements { reader in keywords.append(try reader.string()) }
     }
     return keywords
 }
+
+func keywordsByLevels(_ stored: [String]) -> [[String]] { stored.map(keywordLevels).filter { !$0.isEmpty } }
 
 /// `{"type":"file","path":"…"}`, or `{"type":"demo","scene":3}` for a picture that LightCraft
 /// draws itself.

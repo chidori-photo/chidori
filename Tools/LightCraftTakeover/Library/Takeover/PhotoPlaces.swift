@@ -134,3 +134,6 @@ func secondsOfCapture(_ text: String?) -> Int64? {
     let days = marchYear * 365 + marchYear / 4 - marchYear / 100 + marchYear / 400 + yearDay - 719_468
     return Int64(((days * 24 + hour) * 60 + minute) * 60 + second)
 }
+
+/// A capture time of chidori as LightCraft writes it, the opposite of `secondsOfCapture`. Not yet.
+func captureText(_ milliseconds: Int64) -> String { "" }

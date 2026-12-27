@@ -42,6 +42,45 @@ struct MadeUpPhoto {
     }
 }
 
+/// A collection, a smart one, or a folder of LightCraft.
+struct MadeUpAlbum {
+    let id: UInt64
+    var name: String
+    var parent: UInt64?
+    var isFolder = false
+    var photos: [UInt64] = []
+    /// The filter of a smart one, with every field that LightCraft always writes.
+    var filter: [String: Any]?
+    var cover: UInt64?
+    var order: Int?
+
+    var json: [String: Any] {
+        var json: [String: Any] = [
+            "id": id, "name": name, "parent": parent as Any? ?? NSNull(), "folder": isFolder, "photos": photos,
+            "cover": cover as Any? ?? NSNull(),
+        ]
+        json["smart"] = filter
+        json["order"] = order
+        return json
+    }
+
+    static func filter(_ members: [String: Any]) -> [String: Any] {
+        let empty: [String: Any] = Dictionary(uniqueKeysWithValues: [
+            "flag", "label", "kind", "edited", "album", "date", "libraryFolder", "keyword", "person", "camera", "lens",
+            "dateFrom", "dateTo", "imported", "importedFrom", "merged", "folder",
+        ].map { ($0, NSNull()) })
+        return empty.merging(["text": "", "rating": 0, "ratingOp": "atLeast", "deleted": false, "subfolders": false]) { $1 }
+            .merging(members) { $1 }
+    }
+}
+
+/// A rule of a smart collection as LightCraft stores it.
+func rule(_ field: String, _ op: String, _ value: Any = NSNull()) -> [String: Any] {
+    ["field": field, "op": op, "value": value]
+}
+
+func group(_ match: String, _ rules: [[String: Any]]) -> [String: Any] { ["group": ["match": match, "rules": rules]] }
+
 /// What the maintainer has given an item in chidori.
 struct Annotations: Equatable {
     var label: Label?
@@ -63,6 +102,7 @@ final class TestTakeover {
     var folder: URL { base.appending(path: "takeover", directoryHint: .isDirectory) }
 
     var photos: [MadeUpPhoto] = []
+    var albums: [MadeUpAlbum] = []
     /// Keywords without photos.
     var listed: [String] = []
     /// Those of them that are marked as persons.
@@ -100,12 +140,44 @@ final class TestTakeover {
         return id
     }
 
-    /// Every third photo is only in the log.
+    private func add(_ album: (_ id: UInt64) -> MadeUpAlbum) -> UInt64 {
+        albums.append(album((albums.map(\.id).max() ?? 0) + 1))
+        return albums[albums.count - 1].id
+    }
+
+    @discardableResult
+    func addAlbumFolder(_ name: String, in parent: UInt64? = nil) -> UInt64 {
+        add { MadeUpAlbum(id: $0, name: name, parent: parent, isFolder: true) }
+    }
+
+    @discardableResult
+    func addAlbum(_ name: String, in parent: UInt64? = nil, photos: [UInt64]) -> UInt64 {
+        add { MadeUpAlbum(id: $0, name: name, parent: parent, photos: photos) }
+    }
+
+    /// - Parameter filter: What the filter has besides the rules.
+    @discardableResult
+    func addSmartAlbum(
+        _ name: String = "Smart", in parent: UInt64? = nil, match: String = "all", _ rules: [[String: Any]]?, filter: [String: Any] = [:]
+    ) -> UInt64 {
+        var filter = filter
+        if let rules { filter["ruleSet"] = ["match": match, "rules": rules] }
+        return add { MadeUpAlbum(id: $0, name: name, parent: parent, filter: MadeUpAlbum.filter(filter)) }
+    }
+
+    /// One at the top level whose name doesn't matter.
+    @discardableResult
+    func addSmartAlbum(_ rules: [[String: Any]]) -> UInt64 { addSmartAlbum("Smart", rules) }
+
+    /// Every third photo and every third album that is no folder are only in the log.
     func writeLibrary() throws {
         let list = Dictionary(uniqueKeysWithValues: listed.map { path in
             let info = ["includeOnExport": true, "exportContaining": true, "exportSynonyms": true, "person": persons.contains(path)]
             return (comparedPath(keywordLevels(path)).text, ["path": path, "info": info] as [String: Any])
         })
+        func text(_ json: [String: Any]) throws -> String {
+            String(decoding: try JSONSerialization.data(withJSONObject: json, options: .sortedKeys), as: UTF8.self)
+        }
         try? FileManager.default.removeItem(at: library.appending(path: "segments"))
         try FileManager.default.createDirectory(at: library.appending(path: "segments"), withIntermediateDirectories: true)
         let all = photos.sorted { $0.id < $1.id }
@@ -122,17 +194,24 @@ final class TestTakeover {
                 "crc": data.withUnsafeBytes(crc32),
             ])
         }
-        let snapshot: [String: Any] = [
-            "format": "lightcraft-catalog", "version": 15, "seq": 1, "defaults": [:] as [String: Any],
-            "catalog": [
-                "photos": [:] as [String: Any], "albums": [:] as [String: Any], "next_photo": (stored.last?.id ?? 0) + 1,
-                "next_album": 1, "next_stack": 1, "keyword_list": list,
-                "label_names": Dictionary(uniqueKeysWithValues: labelNames.map { ($0.rawValue, $1) }),
-            ] as [String: Any],
-            "segments": segments, "photos": stored.count,
-        ]
-        try JSONSerialization.data(withJSONObject: snapshot, options: .sortedKeys).write(to: library.appending(path: "catalog.snap"))
-        let lines = try zip(2..., logged).map { logLine($0, #"{"op":"addPhoto","photo":\#(try $1.json)}"#) + "\n" }
+        // Folders are needed by the albums in them.
+        let inLog = { (album: MadeUpAlbum) in album.id % 3 == 0 && !album.isFolder }
+        let storedAlbums = albums.filter { !inLog($0) }.sorted { $0.id < $1.id }
+        // By ID, as LightCraft writes them. `sortedKeys` would put 10 before 9.
+        let albumText = try storedAlbums.map { try "\"\($0.id)\":" + text($0.json) }.joined(separator: ",")
+        let catalog = try text([
+            "photos": [:] as [String: Any], "next_photo": (stored.last?.id ?? 0) + 1, "next_album": (storedAlbums.last?.id ?? 0) + 1,
+            "next_stack": 1, "keyword_list": list, "label_names": Dictionary(uniqueKeysWithValues: labelNames.map { ($0.rawValue, $1) }),
+        ])
+        let snapshot = try text([
+            "format": "lightcraft-catalog", "version": 15, "seq": 1, "defaults": [:] as [String: Any], "segments": segments,
+            "photos": stored.count,
+        ])
+        try Data("{\"catalog\":{\"albums\":{\(albumText)},\(catalog.dropFirst()),\(snapshot.dropFirst())\n".utf8)
+            .write(to: library.appending(path: "catalog.snap"))
+        let changes = try logged.map { #"{"op":"addPhoto","photo":\#(try $0.json)}"# }
+            + albums.filter(inLog).map { #"{"op":"addAlbum","album":\#(try text($0.json))}"# }
+        let lines = zip(2..., changes).map { logLine($0, $1) + "\n" }
         try Data(lines.joined().utf8).write(to: library.appending(path: "catalog.log"))
         try Data().write(to: library.appending(path: "catalog.lock"))
     }
@@ -245,6 +324,30 @@ final class TestTakeover {
 
         func annotations() throws -> [Int64: Annotations] { try TestTakeover.annotations(after) }
         func keywords() throws -> Set<String> { try TestTakeover.keywordPaths(after) }
+
+        /// The paths of the smart collections in the copy, and those of the folders for them.
+        func collections() throws -> [String: Int64] {
+            let tree = try CatalogDatabase(path: after.path).collectionTree()
+            return Dictionary(uniqueKeysWithValues: tree.collections.map { ((path(of: $0.folderID, in: tree) + [$0.name?.text ?? "?"]).joined(separator: "/"), $0.id) })
+        }
+
+        func collectionFolders() throws -> Set<String> {
+            let tree = try CatalogDatabase(path: after.path).collectionTree()
+            return Set(tree.folders.map { path(of: $0.id, in: tree).joined(separator: "/") })
+        }
+
+        private func path(of folderID: Int64?, in tree: CollectionTree) -> [String] {
+            guard let folder = tree.folders.first(where: { $0.id == folderID }) else { return [] }
+            return path(of: folder.parentID, in: tree) + [folder.name?.text ?? "?"]
+        }
+
+        func items(in collectionID: Int64) async throws -> Set<Int64> {
+            try await Set(CatalogDatabase(path: after.path).itemIDs(inSmartCollection: collectionID))
+        }
+
+        func collection(_ albumID: UInt64) throws -> TakeoverReport.Collection {
+            try #require(report.collections.first { $0.albumID == albumID })
+        }
     }
 
     func run(
@@ -267,6 +370,9 @@ final class TestTakeover {
         let taken = folder.appending(path: Takeover.File.taken)
         try? files.removeItem(at: taken)
         try files.copyItem(at: run.folder.appending(path: Takeover.File.taken), to: taken)
+        // He starts chidori, which makes the two files beside the catalog. A test may have opened the copy, and
+        // it can't be read without them then.
+        _ = try open()
     }
 
     func leaveOut(_ text: String) throws {

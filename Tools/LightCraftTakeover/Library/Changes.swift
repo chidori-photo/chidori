@@ -23,7 +23,8 @@ enum PhotoEdit {
     case path(String?)
     case content(width: UInt32, height: UInt32, fileSize: UInt64)
     case captured(String?)
-    case keywords([[String]])
+    /// As they are stored.
+    case keywords([String])
     case rating(UInt8)
     case label(Label?)
     case flag(LightCraftPhoto.Flag)
@@ -47,7 +48,7 @@ extension LightCraftPhoto {
         case .content(let width, let height, let fileSize):
             (self.width, self.height, self.fileSize) = (width, height, fileSize)
         case .captured(let captured): self.captured = captured
-        case .keywords(let keywords): self.keywords = keywords
+        case .keywords(let stored): (keywords, storedKeywords) = (keywordsByLevels(stored), stored)
         case .rating(let rating): self.rating = rating
         case .label(let label): self.label = label
         case .flag(let flag): self.flag = flag

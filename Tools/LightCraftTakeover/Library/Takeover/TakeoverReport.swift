@@ -86,6 +86,88 @@ public struct TakeoverReport: Encodable, Equatable, Sendable {
         public let result: Result
     }
 
+    /// A smart collection of LightCraft.
+    public struct Collection: Encodable, Equatable, Sendable {
+        public enum State: String, Encodable, Sendable {
+            case new, takenBefore, removedInChidori, refused
+            /// An earlier run took it over. It stays in chidori.
+            case removedInLightCraft
+        }
+
+        /// The keywords that a rule about their text stands for now.
+        public struct KeywordRule: Encodable, Equatable, Sendable {
+            public struct Named: Encodable, Equatable, Sendable {
+                /// In LightCraft.
+                public let path: [String]
+                /// Whether those inside it count too, also later ones.
+                public let includesNested: Bool
+            }
+
+            public let text: String
+            public let keywords: [Named]
+        }
+
+        /// Photos that both programs have, and that only one of them finds.
+        public struct Difference: Encodable, Equatable, Sendable {
+            /// What chidori knows about these photos, or can't have for them, unlike LightCraft.
+            public enum Reason: String, Encodable, CaseIterable, Sendable {
+                case hidden, severalRecords, unsupported, keywordLeftOut, mergedKeywords, otherKeywords, fileDate, otherDate, otherLabel,
+                     otherRejection, moved
+                /// Only for one that an earlier run took over. Its rules, or those of one that it uses,
+                /// were changed in one of the programs, or there are more keywords or folders by now.
+                case otherRules
+                /// Also only for such a one: the rules would be wrong for these photos if it was taken
+                /// over now. The earlier run didn't have them to compare.
+                case wrongTranslation
+            }
+
+            public let reason: Reason
+            /// Only chidori finds them.
+            public let more: Int
+            /// Only LightCraft finds them.
+            public let fewer: Int
+            /// Of a few of them, in chidori.
+            public let paths: [String]
+        }
+
+        /// Photos that LightCraft has in it, virtual copies among them, and that nobody can compare.
+        public struct Uncompared: Encodable, Equatable, Sendable {
+            public let reason: PhotoResult
+            public let count: Int
+        }
+
+        /// What was done in LightCraft since an earlier run took it over.
+        public enum Change: String, Encodable, Sendable {
+            case rules, place
+        }
+
+        public let albumID: UInt64
+        /// In LightCraft, with the folders that it is in.
+        public let path: [String]
+        public let state: State
+        public let id: Int64?
+        /// In chidori, if it is there. A name that was taken has got a number.
+        public let chidoriPath: [String]?
+        /// How many photos a new one finds in chidori, missing ones among them.
+        public let photos: Int?
+        /// For one that is refused, everything that chidori doesn't have.
+        public let reasons: [CollectionRefusal]
+        public let keywordRules: [KeywordRule]
+        /// Empty if it finds the same.
+        public let differences: [Difference]
+        /// False if nobody knows, because LightCraft's rules changed to some that this program doesn't
+        /// know, or because chidori can't open it anymore. Only for one that an earlier run took over.
+        public let isCompared: Bool
+        /// How many of the photos that both programs have are in it, in either of the two. If there are
+        /// none, no difference means nothing.
+        public let comparedPhotos: Int
+        public let uncompared: [Uncompared]
+        public let changes: [Change]
+
+        /// It has no photo that both programs have, so nobody knows whether they agree about it.
+        public var hasNothingCompared: Bool { (state == .new || state == .takenBefore) && isCompared && comparedPhotos == 0 }
+    }
+
     // LightCraft's library
     public var photos = 0
     public var starred = 0
@@ -99,6 +181,11 @@ public struct TakeoverReport: Encodable, Equatable, Sendable {
     public var damagedLogs: [String] = []
     /// Files that LightCraft kept when it upgraded the library.
     public var keptCopies = 0
+    /// Collections that photos were put in by hand.
+    public var normalCollections = 0
+    public var covers = 0
+    /// Collections and folders with a place, or an order of their photos, that was chosen by hand.
+    public var orderedByHand = 0
 
     // What was found
     public var results: [String: PhotoCount] = [:]
@@ -110,6 +197,11 @@ public struct TakeoverReport: Encodable, Equatable, Sendable {
     public var labels = Given()
     public var rejections = Given()
     public var labelNames: [LabelName] = []
+    /// All smart collections, also those that weren't given.
+    public var collections: [Collection] = []
+    public var newCollectionFolders = 0
+    /// Photos that both programs have. Only these count for the differences.
+    public var comparedPhotos = 0
 
     // What wasn't
     public var conflicts: [Conflict] = []

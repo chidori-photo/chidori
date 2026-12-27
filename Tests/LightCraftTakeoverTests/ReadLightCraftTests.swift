@@ -13,7 +13,8 @@ private func photo(
 ) -> LightCraftPhoto {
     LightCraftPhoto(
         id: id, path: path, fileSize: size, width: width, height: height, captured: "2019-07-14T19:21:0\(second)",
-        keywords: keywords, rating: rating, label: label, flag: flag, isDeleted: isDeleted, isBrowsed: isBrowsed, copyOf: copyOf)
+        keywords: keywords, storedKeywords: keywords.map { $0.joined(separator: "|") }, rating: rating, label: label, flag: flag,
+        isDeleted: isDeleted, isBrowsed: isBrowsed, copyOf: copyOf)
 }
 
 @Test func allPhotosAreRead() throws {
@@ -134,7 +135,8 @@ func aLibraryIsReadAsLightCraftReadsIt(_ example: ExampleLibrary) throws {
     let expectedPhotos = try expected.photos.map { photo in
         LightCraftPhoto(
             id: photo.id, path: photo.path, fileSize: photo.fileSize, width: photo.width, height: photo.height,
-            captured: photo.captured, keywords: photo.keywords.map(keywordLevels), rating: photo.rating,
+            captured: photo.captured, keywords: photo.keywords.map(keywordLevels), storedKeywords: photo.keywords,
+            rating: photo.rating,
             label: photo.label.flatMap(Label.init), flag: try #require(LightCraftPhoto.Flag(rawValue: photo.flag)),
             isDeleted: photo.deleted, isBrowsed: photo.browsed, copyOf: photo.copyOf)
     }
@@ -190,7 +192,7 @@ func aLibraryIsReadAsLightCraftReadsIt(_ example: ExampleLibrary) throws {
     var tree = KeywordTreeBuilder()
     func photo(_ id: UInt64, _ keyword: String, isDeleted: Bool = false) -> LightCraftPhoto {
         LightCraftPhoto(
-            id: id, path: nil, fileSize: 0, width: 1, height: 1, captured: nil, keywords: [keywordLevels(keyword)],
+            id: id, path: nil, fileSize: 0, width: 1, height: 1, captured: nil, keywords: [keywordLevels(keyword)], storedKeywords: [keyword],
             rating: 0, label: nil, flag: .none, isDeleted: isDeleted, isBrowsed: false, copyOf: nil)
     }
     tree.add(photo(1, "ITALY|ROME", isDeleted: true))
