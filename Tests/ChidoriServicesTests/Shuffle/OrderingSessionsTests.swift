@@ -176,8 +176,49 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
     #expect(during.revision == first.revision)
 
     let end = try #require(try await library.sessions.refresh(.indexingEnded, of: library.whole))
-    #expect(end.itemIDs.sorted() == (trip.dropFirst() + [other[0]]).sorted())
-    #expect(end.itemIDs == (try await library.freshOrder(library.whole, byFolder)))
+    #expect(end.itemIDs == first.itemIDs.filter { $0 != trip[0] } + [other[0]])
+}
+
+@Test(arguments: [1, 100, 101])
+func photosAreOnlyShuffledAgainIfMostAreNewWhenIndexingEnds(count: Int) async throws {
+    let library = try ShuffledLibrary()
+    try library.add(100, to: library.trip)
+    let first = try await library.sessions.start(library.whole, configuration: byFolder)
+    let added = try library.add(count, to: library.day)
+    let during = try #require(try await library.sessions.refresh(.whileIndexing, of: library.whole))
+
+    let end = try #require(try await library.sessions.refresh(.indexingEnded, of: library.whole))
+    let fresh = try await library.freshOrder(library.whole, byFolder)
+    #expect(end.itemIDs.sorted() == fresh.sorted())
+    if count > 100 {
+        #expect(end.itemIDs == fresh)
+    } else {
+        #expect(end.itemIDs.starts(with: first.itemIDs))
+        #expect(end.itemIDs.suffix(count).sorted() == added)
+        #expect(end.revision == during.revision)
+    }
+
+    // A reshuffle mixes everything.
+    let reshuffled = try await library.sessions.start(library.whole, configuration: byFolder, seed: .new)
+    #expect(reshuffled.itemIDs == (try await library.freshOrder(library.whole, byFolder)))
+}
+
+/// Several jobs, or one that is paused again and again.
+@Test func photosOfSeveralIndexJobsDontAddUp() async throws {
+    let library = try ShuffledLibrary()
+    try library.add(20, to: library.trip)
+    var shown = try await library.sessions.start(library.whole, configuration: byFolder)
+    for job in 0..<8 {
+        try library.add(10, to: library.day)
+        // The end of a job finds what no refresh found before.
+        if job.isMultiple(of: 2) {
+            _ = try await library.sessions.refresh(.whileIndexing, of: library.whole)
+        }
+        let end = try #require(try await library.sessions.refresh(.indexingEnded, of: library.whole))
+        #expect(end.itemIDs.count == 30 + job * 10)
+        #expect(end.itemIDs.starts(with: shown.itemIDs), "job \(job)")
+        shown = end
+    }
 }
 
 @Test func aRescanAddsAndRemovesPhotosWithoutMovingTheOthers() async throws {
@@ -275,10 +316,27 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
     #expect(end.revision == rescanned.revision)
 
     // The next one does, and then everything is balanced.
-    try library.add(1, to: library.trip)
+    try library.add(62, to: library.trip)
     let balanced = try #require(
         try await library.sessions.refresh(.indexingEnded, of: library.whole))
     #expect(balanced.itemIDs == (try await library.freshOrder(library.whole, byFolder)))
+}
+
+/// Photos of an index job that is still running may be most of the order.
+@Test func aRescanNeverMovesPhotos() async throws {
+    let library = try ShuffledLibrary()
+    try library.add(3, to: library.trip)
+    _ = try await library.sessions.start(library.whole, configuration: byFolder)
+    try library.add(40, to: library.trip)
+    let during = try #require(try await library.sessions.refresh(.whileIndexing, of: library.whole))
+    let found = try library.add(1, to: library.day)
+
+    let rescanned = try #require(try await library.sessions.refresh(.afterChanges, of: library.whole))
+    #expect(rescanned.itemIDs == during.itemIDs + found)
+
+    // The end of the job still balances all of them.
+    let end = try #require(try await library.sessions.refresh(.indexingEnded, of: library.whole))
+    #expect(end.itemIDs == (try await library.freshOrder(library.whole, byFolder)))
 }
 
 @Test func aRefreshForAnotherViewDoesNothing() async throws {

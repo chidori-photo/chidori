@@ -82,7 +82,7 @@ In this order, because each step needs the ones before it:
 
 How it works in the app is in `AppModel+Ordering.swift`. What it settles beyond the decision:
 
-- **With subfolders, only the end of a job balances the order.** A folder on its own is balanced once it is done, even if the job goes on elsewhere.
+- **With subfolders, only the end of a job balances the order,** and only if most of it is new ([decision 0019](../decisions/0019-shuffle-strategies.md#6-ordering-sessions)). A folder on its own is balanced once it is done, even if the job goes on elsewhere.
 - **A folder that takes long to shuffle** shows the progress in place of its photos. Canceling returns to the folder from before. After launch there is none, so the folder is then sorted by filename until the next launch or choice.
 - **Balancing after indexing has no progress and can't be canceled,** because the photos stay usable meanwhile.
 - **Not checked by hand yet:** the menu, the settings sheet, Escape and VoiceOver in the real window.

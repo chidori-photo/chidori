@@ -9,12 +9,15 @@ import ChidoriServices
 
 private let balanced = ShuffledBrowser.balanced
 
-/// Trip, with two more photos and a new subfolder whose photos can't be read yet.
+/// More new photos than Trip and its subfolders had before.
+private let most = 28
+
+/// Trip, with more photos and a new subfolder whose photos can't be read yet.
 @MainActor
-private func addPhotosToTrip(_ browser: ShuffledBrowser) {
+private func addPhotosToTrip(_ browser: ShuffledBrowser, _ count: Int = 2) {
     browser.fileSystem.setListing(
         [ShuffledBrowser.folder("Day"), ShuffledBrowser.folder("Late")]
-            + ShuffledBrowser.photos("t", 14),
+            + ShuffledBrowser.photos("t", 12 + count),
         at: "\(ShuffledBrowser.library)/Trip")
     browser.fileSystem.setListing(
         ShuffledBrowser.photos("l", 4), at: "\(ShuffledBrowser.library)/Trip/Late")
@@ -488,7 +491,7 @@ func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: Shuf
 
 @MainActor
 @Test(arguments: [true, false])
-func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) async throws {
+func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwardsIfMostAreNew(isPaused: Bool) async throws {
     let browser = try await ShuffledBrowser(settings: balanced, showsSubfolders: true)
     defer { browser.remove() }
     let model = browser.model
@@ -496,11 +499,11 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     let selected = try #require(before.last)
     model.selectItem(selected)
     let reads = browser.catalog.orderReads
-    addPhotosToTrip(browser)
+    addPhotosToTrip(browser, most)
 
     let job = Task { await model.indexFolders([browser.trip.id], again: true) }
-    await waitUntil { browser.shown.count == before.count + 2 }
-    #expect(browser.shown.count == before.count + 2)
+    await waitUntil { browser.shown.count == before.count + most }
+    #expect(browser.shown.count == before.count + most)
     #expect(Array(browser.shown.prefix(before.count)) == before)
     #expect(model.isIndexing)
     #expect(browser.catalog.orderReads == reads)
@@ -515,24 +518,67 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     let expected = try await browser.freshOrder(of: browser.trip, balanced)
     await waitUntil { browser.shown == expected }
     #expect(browser.shown == expected)
-    #expect(expected.count >= before.count + 2)
+    #expect(expected.count >= before.count + most)
     #expect(model.selectedItemID == selected)
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func aFewNewPhotosNeverMoveTheOthers(isPaused: Bool) async throws {
+    let browser = try await ShuffledBrowser(settings: balanced, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    let before = browser.shown
+    let reads = browser.catalog.orderReads
+    addPhotosToTrip(browser)
+
+    let job = Task { await model.indexFolders([browser.trip.id], again: true) }
+    await waitUntil { browser.shown.count == before.count + 2 }
+    if isPaused { model.cancelIndexing() }
+    browser.lateGate.open()
+    await job.value
+    await model.orderRefreshTask?.value
+    #expect(browser.shown.count >= before.count + (isPaused ? 2 : 6))
+    #expect(browser.shown.starts(with: before))
+    #expect(browser.catalog.orderReads == reads)
+
+    // Only when I ask for it.
+    await model.reshuffleCurrentFolder()
+    #expect(try await browser.shown == browser.freshOrder(of: browser.trip, balanced))
+    #expect(!browser.shown.starts(with: before))
+}
+
+/// chidori indexes a new folder by itself after a check has found it.
+@MainActor
+@Test func aNewFolderThatACheckFindsMovesNothing() async throws {
+    let browser = try await ShuffledBrowser(settings: balanced, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    let before = browser.shown
+    browser.addLateFolder(photos: 1)
+    browser.lateGate.open()
+    await model.rescanIndexedFolders()
+    await model.indexNewChosenFolders(using: browser.environment)?.value
+    await waitUntil { browser.shown.count == before.count + 1 && !model.isIndexing }
+    await model.orderRefreshTask?.value
+    #expect(browser.shown.count == before.count + 1)
+    #expect(browser.shown.starts(with: before))
 }
 
 @MainActor
 @Test func aSingleFolderIsBalancedOnceItIsDoneWhileOthersAreIndexed() async throws {
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }
-    addPhotosToTrip(browser)
+    addPhotosToTrip(browser, most)
     let job = Task { await browser.model.indexFolders([browser.trip.id], again: true) }
     let count = browser.shown.count
-    await waitUntil { browser.shown.count == count + 2 }
-    // Both photos of Trip are in the catalog by now. The order follows a moment later.
+    await waitUntil { browser.shown.count == count + most }
+    // All photos of Trip are in the catalog by now. The order follows a moment later.
     let balanced = try await browser.freshOrder(of: browser.trip, .uniform)
     await waitUntil { browser.shown == balanced }
     #expect(browser.model.isIndexing)
     #expect(try await browser.shown == browser.freshOrder(of: browser.trip, .uniform))
-    #expect(browser.shown.count == count + 2)
+    #expect(browser.shown.count == count + most)
     browser.lateGate.open()
     await job.value
 }
@@ -542,9 +588,9 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     let browser = try await ShuffledBrowser(settings: balanced, showsSubfolders: true)
     defer { browser.remove() }
     let model = browser.model
-    addPhotosToTrip(browser)
+    addPhotosToTrip(browser, most)
     let job = Task { await model.indexFolders([browser.trip.id], again: true) }
-    await waitUntil { browser.shown.count == 19 }
+    await waitUntil { browser.shown.count == 17 + most }
     browser.catalog.hold(refreshes: true)
     // One refresh is reading and the next one waits.
     await waitUntil { browser.catalog.isHolding && !model.queuedOrderRefreshes.isEmpty }
@@ -553,7 +599,7 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     await job.value
     browser.catalog.release()
     await model.orderRefreshTask?.value
-    #expect(browser.shown.count == 23)
+    #expect(browser.shown.count == 21 + most)
     #expect(try await browser.shown == browser.freshOrder(of: browser.trip, balanced))
 }
 
@@ -563,12 +609,12 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     let browser = try await ShuffledBrowser(pollInterval: .seconds(3_600))
     defer { browser.remove() }
     let before = browser.shown
-    addPhotosToTrip(browser)
+    addPhotosToTrip(browser, most)
     let job = Task { await browser.model.indexFolders([browser.trip.id], again: true) }
-    await waitUntil { (try? browser.ids(in: browser.trip).count) == 14 }
+    await waitUntil { (try? browser.ids(in: browser.trip).count) == 12 + most }
     await browser.model.refreshLibrary()
     #expect(Array(browser.shown.prefix(before.count)) == before)
-    #expect(browser.shown.count == before.count + 2)
+    #expect(browser.shown.count == before.count + most)
     browser.lateGate.open()
     await job.value
     await browser.model.orderRefreshTask?.value
@@ -580,9 +626,9 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     let browser = try await ShuffledBrowser(settings: balanced, showsSubfolders: true)
     defer { browser.remove() }
     let before = browser.shown
-    addPhotosToTrip(browser)
+    addPhotosToTrip(browser, most)
     let job = Task { await browser.model.indexFolders([browser.trip.id], again: true) }
-    await waitUntil { browser.shown.count == before.count + 2 }
+    await waitUntil { browser.shown.count == before.count + most }
     browser.catalog.setOrderFailure(CatalogError.storageFailure)
     browser.lateGate.open()
     await job.value

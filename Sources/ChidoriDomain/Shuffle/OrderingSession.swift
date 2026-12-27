@@ -17,11 +17,23 @@ public struct OrderingSession: Sendable {
     /// The highest item ID in the catalog when it was last read. Reading only
     /// what is above it finds the items added since.
     public private(set) var lastItemID: Int64
-    /// Whether indexing added items since the population was balanced. They follow
-    /// at the end, and may be most of the order, so it is worth balancing again.
-    /// The few that a rescan finds aren't: they would make all others move. A sorted
-    /// order has nothing to balance.
-    public private(set) var needsBalancing = false
+    /// How many items at the start of the order aren't new. All others follow after them,
+    /// because new items only ever come at the end.
+    private var settledCount: Int
+
+    /// How much of an order must be new to balance it again. Up to half of it, the photos
+    /// that the user has seen in their places are at least as many as the new ones, and all
+    /// of them would move. Above that, most of the order only follows the order of indexing.
+    /// It also means that the order has more than doubled each time, so not even a job that is
+    /// paused again and again balances it often.
+    private static let largestShareOfNewItems = 0.5
+
+    /// Whether most of a shuffled order is new: added by indexing since the order was made or
+    /// `settle` was called. What a rescan finds isn't new. A sorted order has nothing to balance.
+    public var needsBalancing: Bool {
+        let newCount = snapshot.count - settledCount
+        return configuration != nil && Double(newCount) > Double(snapshot.count) * Self.largestShareOfNewItems
+    }
 
     public var population: Population { snapshot.population }
 
@@ -58,6 +70,7 @@ public struct OrderingSession: Sendable {
         order = .shuffled(configuration, seed: seed)
         // `ShuffleInput` refuses repeated IDs, and a shuffle has each exactly once.
         snapshot = MediaIDSnapshot(population: population, checkedItemIDs: itemIDs)
+        settledCount = itemIDs.count
         lastItemID = read.lastItemID
     }
 
@@ -66,6 +79,7 @@ public struct OrderingSession: Sendable {
         self.order = .sorted(order)
         // The catalog reads each item once and refuses impossible IDs.
         snapshot = MediaIDSnapshot(population: population, checkedItemIDs: read.itemIDs)
+        settledCount = read.itemIDs.count
         lastItemID = read.lastItemID
     }
 
@@ -90,10 +104,16 @@ public struct OrderingSession: Sendable {
             let arrivals = try Shuffle.arrivals(
                 newer.itemIDs, seed: sourceSeed, checkCancellation: checkCancellation)
             snapshot = try snapshot.appending(arrivals)
-            needsBalancing = true
         }
         lastItemID = max(lastItemID, newer.lastItemID)
         return !newer.itemIDs.isEmpty
+    }
+
+    /// From now on, no item counts as new. Call it when indexing has ended and the order stays:
+    /// the user has seen the items in their places by then. Otherwise those of several jobs
+    /// would add up, and a job that finds a single photo could make all of them move.
+    public mutating func settle() {
+        settledCount = snapshot.count
     }
 
     /// Compares the order with everything the population has now: items that left
@@ -125,10 +145,14 @@ public struct OrderingSession: Sendable {
             notShown.insert(id)
         }
         var gone = Set<Int64>()
-        for id in snapshot.itemIDs {
+        var settledGoneCount = 0
+        for (index, id) in snapshot.itemIDs.enumerated() {
             try cancellation.step()
             // `remove` returns nil if the set doesn't have the ID.
-            if notShown.remove(id) == nil { gone.insert(id) }
+            if notShown.remove(id) == nil {
+                gone.insert(id)
+                if index < settledCount { settledGoneCount += 1 }
+            }
         }
 
         lastItemID = max(lastItemID, all.lastItemID)
@@ -136,9 +160,16 @@ public struct OrderingSession: Sendable {
         let itemIDs = try Shuffle.updatedOrder(
             snapshot.itemIDs, removing: gone, adding: Array(notShown), seed: sourceSeed,
             checkCancellation: checkCancellation)
+        let hadNewItems = settledCount < snapshot.count
         // `updatedOrder` has every ID once if the order before did.
         snapshot = MediaIDSnapshot(population: population, checkedItemIDs: itemIDs)
-        if afterIndexing, !notShown.isEmpty { needsBalancing = true }
+        if afterIndexing || hadNewItems {
+            // After new items, those of a rescan can't be told apart anymore. That only happens
+            // if balancing failed when indexing ended.
+            settledCount -= settledGoneCount
+        } else {
+            settle()
+        }
         return true
     }
 }

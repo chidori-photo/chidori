@@ -523,7 +523,8 @@ struct OverlappingSessionsTests {
     @Test func readingNeverRunsOnTheMainThread() async throws {
         gate.open()
         _ = try await sessions.start(library.own, configuration: .uniform)
-        try library.add(1, to: library.trip)
+        // Enough for reading twice: to compare everything, and to balance it.
+        try library.add(21, to: library.trip)
         _ = try await sessions.refresh(.indexingEnded, of: library.own)
         _ = try await sessions.start(library.own, sortedBy: .filename)
         #expect(library.gated.readsOnMainThread == [false, false, false, false])

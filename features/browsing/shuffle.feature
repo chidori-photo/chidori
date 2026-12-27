@@ -248,6 +248,25 @@ Feature: Shuffle strategies
       Then new photos follow at the end, and those already there keep their places
       And once indexing ends, all photos are balanced as if I opened the folder now
 
+    @domain @services
+    Scenario Outline: Indexing that finds more photos
+      Given a shuffled folder with 100 photos
+      When chidori indexes it, finds <new> more and ends
+      Then the 100 photos <what happens>
+
+      Examples:
+        | new | what happens                                     |
+        | 1   | keep their places, and the new one is at the end |
+        | 100 | keep their places, and the new ones follow       |
+        | 101 | are shuffled again together with the new ones    |
+
+    @domain @services
+    Scenario: Several index jobs that each find some photos
+      Given a shuffled folder
+      When chidori indexes it again and again, or I pause and resume that, and each time some photos are new
+      Then the photos that were there keep their places every time
+      And also when all new photos together are more than those from the beginning
+
     @services
     Scenario: Indexing that finds nothing new moves nothing
       Given a shuffled folder

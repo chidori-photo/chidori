@@ -24,8 +24,9 @@ public enum OrderingRefresh: Hashable, Sendable {
     /// a rescan.
     case afterChanges
     /// No folder of the population is being indexed anymore. Finds everything,
-    /// and balances the whole order again if indexing added items: those found by
-    /// `whileIndexing`, and those that only this comparison finds.
+    /// and balances the whole order again if indexing added most of the items: those found
+    /// by `whileIndexing`, and those that only this comparison finds. Otherwise the order
+    /// stays, and the next job begins to count anew (`OrderingSession.needsBalancing`).
     case indexingEnded
     /// The user wants to see what a smart collection finds now. The only reason that changes
     /// one, and only for those. Finds everything like `afterChanges`.
@@ -432,9 +433,12 @@ public actor OrderingSessions {
                     read(), afterIndexing: reason == .indexingEnded,
                     checkCancellation: Task.checkCancellation)
             }
-            if reason == .indexingEnded, result.session.needsBalancing {
+            guard reason == .indexingEnded else { return result }
+            if result.session.needsBalancing {
                 result.session = try await shuffledSession(session.population, configuration, seed, catalog)
                 result.isChanged = true
+            } else {
+                result.session.settle()
             }
         }
         return result
