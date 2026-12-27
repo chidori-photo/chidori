@@ -197,7 +197,7 @@ class LightCraftRules:
     DEFAULTS = {"text": "", "rating": 0, "deleted": False, "subfolders": False, "onlyNone": False, "ratingOp": "atLeast"}
 
     def __init__(self, library):
-        self.library, self.albums, self.sets, self.texts = library, library.smart_albums(), {}, []
+        self.library, self.albums, self.sets, self.texts, self.text_sets = library, library.smart_albums(), {}, [], {}
         for album in self.albums.values():
             self.find_texts(album.get("ruleSet") or {})
 
@@ -212,12 +212,12 @@ class LightCraftRules:
                 self.find_texts(rule["group"])
             elif rule["field"] == "filePath" and isinstance(rule["value"], str) and self.path_text(rule["value"]) not in self.texts:
                 self.texts.append(self.path_text(rule["value"]))
-        # As many as a number of SQLite has bits.
-        del self.texts[62:]
 
     def found_texts(self, path):
+        """The number of the set of texts that are in this path. Many photos share one, as with keywords."""
         path = path.replace("\\", "/").lower()
-        return sum(1 << position for position, text in enumerate(self.texts) if text in path)
+        found = frozenset(text for text in self.texts if text in path)
+        return self.text_sets.setdefault(found, len(self.text_sets))
 
     def album(self, number, prefix, way=()):
         if number not in self.albums:
@@ -276,10 +276,8 @@ class LightCraftRules:
             return self.keyword_rule(comparison, value, prefix)
         if field == "filePath" and comparison in ("contains", "notContains"):
             text = self.path_text(self.text(value))
-            if text not in self.texts:
-                raise Unknown("there are too many different texts in rules about paths")
-            condition = f"({prefix}texts >> {self.texts.index(text)} & 1)"
-            return condition if comparison == "contains" else f"(NOT {condition})"
+            fitting = ", ".join(str(number) for found, number in self.text_sets.items() if (text in found) == (comparison == "contains"))
+            return f"({prefix}texts IN ({fitting}))"
         raise Unknown(f"it has a rule “{field} {comparison}”")
 
     @staticmethod
