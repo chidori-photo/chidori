@@ -39,6 +39,13 @@ Feature: Catalog backups
     And no folder is created in its place
 
   @services
+  Scenario: A renamed folder of the library isn't an outage
+    Given I renamed a large folder of the library on the NAS, and chidori hasn't noticed yet
+    When a backup to the same share fails because I may not write there
+    Then I am told so, not that the share isn't connected
+    And the next attempt comes an hour later
+
+  @services
   Scenario: I choose another backup folder
     Given backups in one folder
     When I choose another folder

@@ -386,6 +386,38 @@ struct LargePhotosTests {
         _ = try await photos.show(items[1], fitting: Self.box)
     }
 
+    /// Photos next to each other in the catalog are gone together after their folder was
+    /// renamed. That isn't an outage, wherever the photo is that the user looks at.
+    @Test(arguments: ["Trips/A", "Trips", "Else"], ["Library", "Library/Year"])
+    func renamedFolderIsNotAnOutage(photoFolder: String, parent: String) async throws {
+        var ids = ["Library": catalog.root.id]
+        for path in [parent, "\(parent)/Else", "\(parent)/Trips", "\(parent)/Trips/A", "\(parent)/Trips/B"]
+        where ids[path] == nil {
+            let above = String(path[..<(try #require(path.lastIndex(of: "/")))])
+            ids[path] = try catalog.database.seedFolder(
+                parentID: ids[above], path: path, indexState: .indexed
+            ).id
+        }
+        let folder = "\(parent)/\(photoFolder)"
+        let photo = try addItem("photo.jpg", folderID: ids[folder], folder: folder)
+        let renamed = try #require(ids["\(parent)/Trips/B"])
+        // So many that random choices alone would hardly find other.jpg.
+        try catalog.database.upsertMediaItems((1...500).map { number in
+            try MediaItemDraft(
+                volumeID: catalog.root.volumeID, folderID: renamed, kind: .photo,
+                path: try RelativePath("\(parent)/Trips/B/\(number).jpg"), metadata: .photo(try PhotoMetadata()),
+                fileSize: 100, modifiedAt: 1_000, dateAdded: 1_000
+            )
+        })
+        connection.setResult(.gone)
+        connection.setResult(.succeeded, atPath: absolute("Library/Other/other.jpg"))
+        loader.failReading(absolute("\(folder)/photo.jpg"), .missing)
+
+        await #expect(throws: LargePhotoError.missing) {
+            try await makePhotos().show(photo, fitting: Self.box)
+        }
+    }
+
     @Test(arguments: [true, false])
     func slowPhotoGivesUpAtTheTimeLimit(answers: Bool) async throws {
         defer { stall.open() }

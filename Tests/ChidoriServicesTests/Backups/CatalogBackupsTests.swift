@@ -674,6 +674,57 @@ struct CatalogBackupsTests {
         #expect(!lab.connection.readPaths.isEmpty)
     }
 
+    /// After a folder of the library was renamed, its photos are gone. That isn't an outage,
+    /// so the reason stays, and with it the hour until the next attempt.
+    @Test func aRenamedFolderOfTheLibraryIsNotAnOutage() async throws {
+        let lab = try BackupLab()
+        lab.settings.saveFolder(FolderLocation(
+            volumeIdentity: lab.libraryShare, relativePath: lab.location.relativePath
+        ))
+        lab.connection.setMount(lab.mount, of: lab.libraryShare)
+        let root = try #require(try lab.catalog.rootFolder())
+        try lab.catalog.markMediaItemsMissing(ids: lab.catalog.mediaItems(inFolder: root.id).map(\.id))
+        // So many in one of them that random choices alone would hardly find the other photo.
+        for (name, count) in [("Renamed", 500), ("Other", 1)] {
+            let folder = try lab.catalog.seedFolder(parentID: root.id, path: "Library/\(name)", indexState: .indexed)
+            try lab.catalog.upsertMediaItems((1...count).map { number in
+                try MediaItemDraft(
+                    volumeID: root.volumeID, folderID: folder.id, kind: .photo,
+                    path: try RelativePath("Library/\(name)/\(number).jpg"), metadata: .photo(try PhotoMetadata()),
+                    fileSize: 10, modifiedAt: 1_000, dateAdded: 2_000
+                )
+            })
+        }
+        lab.connection.setReadResult(.gone)
+        lab.connection.setReadResult(.succeeded, atPath: lab.mount.path + "/Library/Other/1.jpg")
+        lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.noPermission } }
+        let backups = lab.makeBackups()
+
+        await backups.backUp()
+
+        #expect(await backups.status().failure == .noPermission)
+        #expect(await !backups.isBackupDue())
+    }
+
+    /// If the catalog can't say which photos there are, nobody knows whether the NAS answers.
+    /// The first reason stays then.
+    @Test func aCatalogThatCannotNameAPhotoIsNotAnOutage() async throws {
+        let lab = try BackupLab()
+        lab.settings.saveFolder(FolderLocation(
+            volumeIdentity: lab.libraryShare, relativePath: lab.location.relativePath
+        ))
+        lab.connection.setMount(lab.mount, of: lab.libraryShare)
+        lab.connection.setReadResult(.failed)
+        try lab.breakPhotoNames()
+        lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.noPermission } }
+        let backups = lab.makeBackups()
+
+        await backups.backUp()
+
+        #expect(await backups.status().failure == .noPermission)
+        #expect(lab.connection.readPaths.isEmpty)
+    }
+
     @Test func anotherFolderGetsABackupAtOnceAndTheFirstOneKeepsItsFiles() async throws {
         let lab = try BackupLab()
         let backups = lab.makeBackups()

@@ -118,6 +118,7 @@ public actor CatalogBackups {
     private let files: any BackupFileStore
     private let iCloudStore: any ICloudCopyStore
     private let connection: any VolumeConnection
+    private let connectionChecker: ConnectionChecker
     private let settings: any CatalogBackupSettingsStore
     private let clock: any CatalogClock
     private let reader: NASReader
@@ -176,6 +177,9 @@ public actor CatalogBackups {
         self.files = files
         iCloudStore = iCloud
         self.connection = connection
+        connectionChecker = ConnectionChecker(
+            store: store, connection: connection, randomSeed: UInt64.random(in: .min ... .max)
+        )
         self.settings = settings
         self.clock = clock
         self.reader = reader
@@ -490,57 +494,35 @@ public actor CatalogBackups {
         let known = error is NASReadError ? .tookTooLong : error as? CatalogBackupError ?? .nasFailed
         switch known {
         case .tookTooLong, .noPermission, .folderMissing, .nasFailed, .copyDamaged:
-            return await isConnected(volume, folder: folder, library: library) ? known : .notConnected
+            return await isDisconnected(volume, folder: folder, library: library) ? .notConnected : known
         case .notConnected, .folderInsideLibrary, .nasFull, .macFull, .catalogNotCopied, .catalogDamaged:
             return known
         }
     }
 
-    /// The connection check of decision 0016: the volume still has the same mount,
-    /// and a file known to be on it can be read.
+    /// Runs the connection check of decision 0016.
     ///
-    /// On the library's volume that is a photo or video. A volume without the
-    /// library has none, so there it is the newest backup. Any other file would do
-    /// as well, but this is the only one chidori knows. Without either, the mount
-    /// has to do, as for a new library. Then the worst that can happen is a wrong
-    /// reason until the next attempt.
-    private func isConnected(
+    /// On the library's volume it reads a photo or video. A volume without the library has
+    /// none, so there it reads the newest backup. Any other file would do as well, but this
+    /// is the only one chidori knows.
+    private func isDisconnected(
         _ volume: Volume, folder: MountedBackupFolder, library: Library?
     ) async -> Bool {
-        let connection = self.connection
-        guard let current = try? await reader.read({ connection.currentMount(of: volume) }),
-              current == folder.mount else {
+        let check = if volume.identity == library?.volume.identity {
+            ConnectionCheck(mount: folder.mount)
+        } else {
+            ConnectionCheck(mount: folder.mount, onlyFile: knownBackup.flatMap {
+                try? RelativePath(folder.path.displayPath + "/" + $0.fileName)
+            })
+        }
+        do {
+            return try await connectionChecker.run(check, on: volume, using: reader) == .disconnected
+        } catch is CancellationError {
+            return true
+        } catch {
+            // The catalog couldn't be read, which says nothing about the NAS.
             return false
         }
-        guard volume.identity == library?.volume.identity else {
-            guard let knownBackup,
-                  let file = try? RelativePath(folder.path.displayPath + "/" + knownBackup.fileName) else {
-                return true
-            }
-            // Gone together with a folder that was renamed, it proves nothing.
-            return await read(file, on: folder.mount) != .failed
-        }
-        var generator = SplitMix64(seed: UInt64.random(in: .min ... .max))
-        // A file may be gone, so try up to three.
-        for _ in 0..<3 {
-            guard let file = try? store?.randomPresentItemPath(
-                using: &generator, outside: [], notDirectlyIn: nil
-            ) else {
-                return true
-            }
-            switch await read(file, on: folder.mount) {
-            case .succeeded: return true
-            case .gone: continue
-            case .failed: return false
-            }
-        }
-        return false
-    }
-
-    private func read(_ file: RelativePath, on mount: VolumeMount) async -> UncachedReadResult {
-        let connection = self.connection
-        let path = VolumeMountPath.absolutePath(mountPath: mount.path, relative: file)
-        return (try? await reader.read { connection.readFirstBytes(atPath: path) }) ?? .failed
     }
 
     // MARK: - The copy on the Mac

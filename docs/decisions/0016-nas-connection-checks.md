@@ -30,6 +30,18 @@ Not known: whether a listing can come back empty or cut short without an error, 
 1. The mount table lists the volume's server and share with the same `f_fsid` as when the job or rescan started or was last resumed. It changes with every mount, so a remount in between counts as a disconnect. This is session data only and never identifies the volume ([decision 0013](0013-volume-identity-on-smb.md)).
 2. Reading the first bytes of a known file outside the failed folder succeeds with `F_NOCACHE`, within the same 60 s limit as other reads. Use a file this job or rescan has already read, or else one chosen at random from the catalog. If the file is gone, choose another at random, up to three in all. A fixed choice could fail forever after a folder is renamed. How the random one is found is in [decision 0019](0019-shuffle-strategies.md#7-no-stored-random-keys).
 
+**One check for all.** Index jobs and rescans, large photos and backups had three versions of it, which differed. Since 2026-12-27 ([#497](https://github.com/chidori-photo/chidori/issues/497)), `ConnectionCheck` decides for all of them which file comes next and what the answers mean. What they give it and do with the result differs:
+
+| | Index jobs and rescans | Large photos | Backups |
+|---|---|---|---|
+| Left out | what failed or isn't listed anymore | the photo's own folder | nothing, because no photo is in doubt |
+| First file | one that the job has read, or else one that the folder's listing still shows, or else a random one | a random one | on the library's volume a random one, on another one the newest backup, the only file known there |
+| After one that is gone | outside the deepest folder that the gone file and the failed folder share | outside the outermost folder of the gone file; if there is none, outside the next one inside | the same for photos; if the newest backup is gone, only the mount counts |
+| No file at all | only the mount counts, and nothing is marked missing | only the mount counts | only the mount counts |
+| Disconnected | the job or rescan ends, and the job can be resumed | Loupe view says so | the next attempt comes within minutes, not after an hour |
+
+If there is no file outside, any file does. The check that waits for the end of an outage has nothing in doubt and leaves out nothing, so it looks for the next file as backups do.
+
 **Errors.**
 
 - `ENOTCONN` and `ETIMEDOUT` always mean a disconnect: stop starting new reads, and leave the job resumable.

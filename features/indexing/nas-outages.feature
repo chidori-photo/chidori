@@ -106,6 +106,12 @@ Feature: NAS outages during indexing
     And the next check passes once the NAS answers
 
   @services
+  Scenario: A renamed folder doesn't make an outage seem longer
+    Given I renamed a large folder on the NAS, and chidori hasn't noticed yet
+    When chidori checks whether the NAS is back
+    Then the check passes, because it also tries a file outside that folder
+
+  @services
   Scenario: Disconnect during metadata decoding interrupts without a false unsupported item
     Given a folder listing succeeds and the volume unmounts during photo decoding
     When the indexer runs the next job
