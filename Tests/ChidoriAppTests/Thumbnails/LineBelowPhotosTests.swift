@@ -262,18 +262,24 @@ private func narrowestSpace(in text: NSAttributedString) -> CGFloat {
         shown.cell.view.layoutSubtreeIfNeeded()
         return try #require(shown.cell.line?.objectValue as? NSAttributedString)
     }
+    func sharesLines(_ isMissing: Bool, _ labels: ColorLabelText) throws -> Bool {
+        for shown in cells {
+            shown.show(try cellItem(isMissing: isMissing, label: .purple, rating: .stars(.five)), labels: labels)
+        }
+        let first = try text(cells[0])
+        let isSharedAtOnce = try first === text(cells[1])
+        cells[1].resize(side: 320)
+        #expect(try first.string != text(cells[1]).string, "another width has a line of its own")
+        cells[1].resize(side: 96)
+        return try isSharedAtOnce && first === text(cells[1])
+    }
     let long = try naming(.purple, "Print large and matt for Italy")
     for labels in [ColorLabelText.colors, long] {
         for isMissing in [false, true] {
-            for shown in cells {
-                shown.show(try cellItem(isMissing: isMissing, label: .purple, rating: .stars(.five)), labels: labels)
-            }
-            let first = try text(cells[0])
-            #expect(try first === text(cells[1]), "\(first.string)")
-            cells[1].resize(side: 320)
-            #expect(try first.string != text(cells[1]).string, "another width has a line of its own")
-            cells[1].resize(side: 96)
-            #expect(try first === text(cells[1]), "\(first.string)")
+            // Other tests fill the same store of lines, which is emptied when it is full. That can
+            // happen here too, but not twice within so few lines.
+            let isShared = try sharesLines(isMissing, labels) || sharesLines(isMissing, labels)
+            #expect(isShared, "missing: \(isMissing)")
         }
     }
 }
