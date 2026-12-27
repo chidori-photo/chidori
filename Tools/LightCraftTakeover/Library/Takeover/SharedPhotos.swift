@@ -23,9 +23,9 @@ struct KeywordSets {
     struct Members: Hashable {
         /// Positions in `texts`, in order.
         var texts: [Int32]
-        /// It has some that LightCraft doesn't know. No text can find those, but the photo isn't
-        /// without keywords.
-        var hasOthers = false
+        /// How many keywords these are to the program whose photo has them. In chidori, that can be more
+        /// than the texts, because LightCraft doesn't know some, or fewer, because several are one there.
+        var count: Int
     }
 
     /// As LightCraft stores them, but in lower case: `places|italy`.
@@ -45,6 +45,15 @@ struct KeywordSets {
         return position
     }
 
+    /// For a photo of LightCraft.
+    mutating func position(ofTexts texts: [Int32]) -> Int32 { position(of: Members(texts: texts, count: count(texts))) }
+
+    /// As LightCraft counts them (`Photo::keyword_count`): a keyword with all its levels is one, spaces
+    /// around it don't matter, and text without anything in it is none.
+    func count(_ texts: [Int32]) -> Int {
+        Set(texts.map { ExactText(text: trimmedText(self.texts[Int($0)])) }.filter { !$0.text.isEmpty }).count
+    }
+
     mutating func position(of set: Members) -> Int32 {
         if let known = setPositions[set] { return known }
         sets.append(set)
@@ -58,7 +67,7 @@ extension RulePhoto {
     init(_ photo: LightCraftPhoto, _ keywords: inout KeywordSets) {
         let texts = Set(photo.storedKeywords.map { keywords.position(ofText: $0) }).sorted()
         self.init(
-            path: comparedPath(photo.path ?? ""), captured: photo.captured ?? "", keywords: keywords.position(of: .init(texts: texts)),
+            path: comparedPath(photo.path ?? ""), captured: photo.captured ?? "", keywords: keywords.position(ofTexts: texts),
             label: photo.label, isRejected: photo.flag == .reject, isHidden: photo.isDeleted || photo.isBrowsed)
     }
 }
@@ -203,7 +212,7 @@ struct SharedPhotos {
 
         let leftOut = keywords.levels.map { levels in library.position(ofKeyword: levels).map { places[$0] == .leftOut } ?? false }
         for set in keywords.sets {
-            withoutLeftOut.append(keywords.position(of: .init(texts: set.texts.filter { !leftOut[Int($0)] }, hasOthers: set.hasOthers)))
+            withoutLeftOut.append(keywords.position(ofTexts: set.texts.filter { !leftOut[Int($0)] }))
         }
         var textsByID: [Int64: [Int32]] = [:]
         for (keyword, place) in zip(library.keywords, places) {
@@ -211,10 +220,13 @@ struct SharedPhotos {
         }
         // Also those that were just added.
         for set in keywords.sets {
-            let texts = set.texts.flatMap { text in
-                library.position(ofKeyword: keywords.levels[Int(text)]).flatMap { places[$0].id }.flatMap { textsByID[$0] } ?? [text]
+            var ids: Set<Int64> = [], others: [Int32] = []
+            for text in set.texts {
+                let id = library.position(ofKeyword: keywords.levels[Int(text)]).flatMap { places[$0].id }
+                if let id { ids.insert(id) } else { others.append(text) }
             }
-            merged.append(keywords.position(of: .init(texts: Set(texts).sorted(), hasOthers: set.hasOthers)))
+            let texts = Set(ids.flatMap { textsByID[$0] ?? [] } + others)
+            merged.append(keywords.position(of: .init(texts: texts.sorted(), count: ids.count + keywords.count(others))))
         }
 
         var configuration = Configuration()
@@ -233,14 +245,14 @@ struct SharedPhotos {
                     captured: (row[4] as Int64?).map(captureText) ?? "", records: start..<next))
             }
             // An item without keywords has no row here.
-            let none = keywords.position(of: .init(texts: []))
+            let none = keywords.position(ofTexts: [])
             for position in items.indices { items[position].keywords = none }
-            var position = 0, set = KeywordSets.Members(texts: [])
+            var position = 0, set = KeywordSets.Members(texts: [], count: 0)
             func finish() {
-                guard position < items.count, !set.texts.isEmpty || set.hasOthers else { return }
+                guard position < items.count, set.count > 0 else { return }
                 set.texts.sort()
                 items[position].keywords = keywords.position(of: set)
-                set = .init(texts: [])
+                set = .init(texts: [], count: 0)
             }
             let links = try Row.fetchCursor(db, sql: "SELECT item_id, keyword_id FROM media_item_keywords ORDER BY item_id")
             while position < items.count, let link = try links.next() {
@@ -250,7 +262,9 @@ struct SharedPhotos {
                     while position < items.count, items[position].id < id { position += 1 }
                 }
                 guard position < items.count, items[position].id == id else { continue }
-                if let texts = textsByID[link[1]] { set.texts += texts } else { set.hasOthers = true }
+                // LightCraft doesn't know one that only chidori has. No text finds it, but it counts.
+                set.texts += textsByID[link[1]] ?? []
+                set.count += 1
             }
             finish()
         }

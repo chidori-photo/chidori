@@ -13,8 +13,6 @@ public enum CollectionRefusal: Error, Encodable, Equatable, Sendable {
     case comparison(field: String, String)
     /// chidori has nothing for this value, or it means nothing in LightCraft either.
     case value(field: String, String)
-    /// chidori only knows whether a photo has any keyword.
-    case keywordCount(String, String)
     /// A group without rules finds everything or nothing.
     case emptyGroup
     /// More than `RuleTree` takes, in number or in depth.
@@ -75,8 +73,6 @@ extension CollectionRefusal {
         case .filter(let name): "it has a filter “\(name)” outside of its rules, which chidori doesn't have"
         case .comparison(let field, let comparison): "chidori can't compare “\(field)” with “\(comparison)”"
         case .value(let field, let value): "chidori has nothing for “\(value)” in “\(field)”"
-        case .keywordCount(let comparison, let number):
-            "chidori doesn't count keywords, so it has nothing for “keywordCount \(comparison) \(number)”. It only knows whether a photo has any"
         case .emptyGroup: "it has no rules, or a group without any"
         case .tooManyRules: "it has too many rules, or too many levels of them"
         case .tooLarge: "it uses too many other collections"

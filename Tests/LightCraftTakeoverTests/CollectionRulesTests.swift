@@ -235,9 +235,9 @@ import Testing
         let lists: [([String], count: Int)] = [
             ([], 0), ([" ", ""], 0), (["Places|Italy|Rome", "Food"], 2), (["Food", " food ", "FOOD"], 1), (["a|b", "a | b"], 2),
         ]
-        let sets = lists.map { list, _ in keywords.position(of: .init(texts: Set(list.map { keywords.position(ofText: $0) }).sorted())) }
+        let sets = lists.map { list, _ in keywords.position(ofTexts: Set(list.map { keywords.position(ofText: $0) }).sorted()) }
         // chidori has another one here, which LightCraft doesn't know.
-        let other = keywords.position(of: .init(texts: [], hasOthers: true))
+        let other = keywords.position(of: .init(texts: [], count: 1))
         func found(_ op: String, _ value: Any) throws -> [Int32] {
             let filter = MadeUpAlbum.filter(["ruleSet": ["match": "all", "rules": [rule("keywordCount", op, value)]]])
             var rules = LightCraftRules([1: try AlbumFilter(JSONSerialization.data(withJSONObject: filter))], labelNames: [:], keywords)

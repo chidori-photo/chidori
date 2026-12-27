@@ -120,11 +120,9 @@ struct LightCraftRules {
         return { sets[Int($0.keywords)] }
     }
 
-    /// Text without anything in it is no keyword.
     private func hasNoKeywords() -> Test {
-        let hasSome = anyKeyword { !trimmedText(String(decoding: $0, as: UTF8.self)).isEmpty }
-        let hasOthers = keywords.sets.map(\.hasOthers)
-        return { !hasSome($0) && !hasOthers[Int($0.keywords)] }
+        let sets = keywords.sets.map { $0.count == 0 }
+        return { sets[Int($0.keywords)] }
     }
 
     private func keywords(_ comparison: String, _ value: JSONValue) -> Test? {
@@ -152,7 +150,7 @@ struct LightCraftRules {
         }
     }
 
-    /// `Photo::keyword_count` and `num_op`. One that only chidori has counts too.
+    /// `num_op`. `KeywordSets` has counted them.
     private func keywordCount(_ comparison: String, _ value: JSONValue) -> Test? {
         let fits: (Double) -> Bool
         if comparison == "between" {
@@ -170,11 +168,7 @@ struct LightCraftRules {
             default: return nil
             }
         }
-        // A keyword with all its levels is one.
-        let names = keywords.texts.map { ExactText(text: trimmedText($0)) }
-        let sets = keywords.sets.map { set in
-            fits(Double(Set(set.texts.map { names[Int($0)] }.filter { !$0.text.isEmpty }).count + (set.hasOthers ? 1 : 0)))
-        }
+        let sets = keywords.sets.map { fits(Double($0.count)) }
         return { sets[Int($0.keywords)] }
     }
 

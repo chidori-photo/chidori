@@ -70,10 +70,6 @@ enum JSONValue: Decodable, Equatable {
         }
     }
 
-    /// LightCraft allows a tiny difference for some comparisons and not for others (`num_op` in its `rules.rs`).
-    /// That only matters for numbers that aren't whole, and no rule about a number of things needs one.
-    var wholeNumber: Double? { plainNumber.flatMap { $0 == $0.rounded() ? $0 : nil } }
-
     /// The ID in a rule about an album, which LightCraft also reads from text.
     var albumID: UInt64? {
         switch self {
