@@ -41,6 +41,6 @@ do {
         read twice in \(ContinuousClock.now - start)
         """)
 } catch {
-    print("The library wasn't read, and nothing was changed: \(error)")
+    print("The library wasn't read, and nothing was changed. \(explanation(of: error))")
     exit(1)
 }

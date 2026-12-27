@@ -24,6 +24,8 @@ public struct Takeover {
         public static let reportText = "report.txt"
         /// The same with all rows of each list.
         public static let completeReportText = "report-complete.txt"
+        /// Another copy of the catalog, only to compare it with `before` when `after` is put in place.
+        static let now = "now.sqlite"
         /// The answer of `check.py`.
         public static let check = "check.json"
         /// What was decided. It goes beside the runs when `after` is put in place, and away again when

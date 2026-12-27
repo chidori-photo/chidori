@@ -8,17 +8,63 @@ import LightCraftTakeover
 // It prints numbers and file names, but no keywords or paths of photos, because those are the
 // maintainer's own. They are in the folder of the run, which must stay outside of the repository.
 var arguments = Array(CommandLine.arguments.dropFirst())
-let includesMoved = arguments.contains("--include-moved")
-let startsClean = arguments.contains("--start-clean")
-arguments.removeAll { ["--include-moved", "--start-clean"].contains($0) }
 func openPrograms() -> [String] {
     [("chidori", "io.github.chidori-photo.chidori"), ("LightCraft", "ai.storyteller.lightcraft")]
         .filter { !NSRunningApplication.runningApplications(withBundleIdentifier: $0.1).isEmpty }.map(\.0)
 }
+@MainActor func take(_ option: String) -> Bool {
+    let isThere = arguments.contains(option)
+    arguments.removeAll { $0 == option }
+    return isThere
+}
+func showUsage() -> Never {
+    print("""
+        usage: just take-over LIBRARY CATALOG FOLDER MOUNT_POINT... [--include-moved] [--start-clean]
+               just take-over-check FOLDER/run-1
+               just take-over place CATALOG FOLDER/run-1 --backups BACKUP_FOLDER
+               just take-over back CATALOG FOLDER/run-1
 
-if arguments.count == 3, let command = arguments.first, ["place", "back"].contains(command) {
+        FOLDER         for all runs, outside of the repository and on the same disk as the library
+        MOUNT_POINT    where LightCraft's paths have the volume of chidori's root folder, such as /Volumes/photos
+        BACKUP_FOLDER  where chidori keeps its backups. The newest one must not be older than a day.
+                       With --without-backup instead, nobody looks
+
+        --include-moved  also take what photos have that are probably in another folder now. The report lists them first
+        --start-clean    first remove all keywords, smart collections, their folders, labels and ratings from the copy
+        """)
+    exit(2)
+}
+
+if let command = arguments.first, ["place", "back"].contains(command) {
+    move(command)
+}
+let includesMoved = take("--include-moved"), startsClean = take("--start-clean")
+guard arguments.count >= 4, !arguments.contains(where: { $0.hasPrefix("-") }) else { showUsage() }
+
+/// Puts a run in place, or takes it back.
+@MainActor func move(_ command: String) -> Never {
+    let withoutBackup = take("--without-backup")
+    var backups: URL?
+    if let option = arguments.firstIndex(of: "--backups"), option + 1 < arguments.count {
+        backups = URL(filePath: arguments[option + 1], directoryHint: .isDirectory)
+        arguments.removeSubrange(option...option + 1)
+    }
+    guard arguments.count == 3, !arguments.contains(where: { $0.hasPrefix("-") }) else { showUsage() }
+    guard command == "back" || withoutBackup != (backups != nil) else {
+        print("""
+            Nothing was moved. Name the folder with chidori's backups, so that this program can look whether there is a fresh one:
+            just take-over place CATALOG FOLDER/run-1 --backups BACKUP_FOLDER
+            Or look yourself, and write --without-backup instead.
+            """)
+        exit(2)
+    }
+    var hasSaid = false
     let swap = CatalogSwap(
-        catalog: URL(filePath: arguments[1]), run: URL(filePath: arguments[2], directoryHint: .isDirectory),
+        catalog: URL(filePath: arguments[1]), run: URL(filePath: arguments[2], directoryHint: .isDirectory), backups: backups,
+        say: { text in
+            print(text)
+            hasSaid = true
+        },
         // LightCraft has nothing to do with this.
         openPrograms: { openPrograms().filter { $0 == "chidori" } })
     do {
@@ -27,6 +73,7 @@ if arguments.count == 3, let command = arguments.first, ["place", "back"].contai
                 The new catalog is in place. The one from before is in:
                 \(try swap.putInPlace().path)
                 Start chidori and look at it. If something is wrong, quit it and use "back" instead of "place".
+                Keep that folder until you are sure. Only you delete it. chidori's own backups from before are gone after five days.
                 """)
         } else {
             print("""
@@ -35,25 +82,12 @@ if arguments.count == 3, let command = arguments.first, ["place", "back"].contai
                 """)
         }
         exit(0)
+    } catch SwapRefusal.unfinished(let state) {
+        print(explanation(of: SwapRefusal.unfinished(state)))
     } catch {
-        print("Nothing was moved.", explained(error))
-        exit(1)
+        print(hasSaid ? "Nothing else was moved." : "Nothing was moved.", explanation(of: error))
     }
-}
-guard arguments.count >= 4, !arguments.contains(where: { $0.hasPrefix("-") }) else {
-    print("""
-        usage: just take-over LIBRARY CATALOG FOLDER MOUNT_POINT... [--include-moved] [--start-clean]
-               just take-over-check FOLDER/run-1
-               just take-over place CATALOG FOLDER/run-1
-               just take-over back CATALOG FOLDER/run-1
-
-        FOLDER       for all runs, outside of the repository and on the same disk as the library
-        MOUNT_POINT  where LightCraft's paths have the volume of chidori's root folder, such as /Volumes/photos
-
-        --include-moved  also take what photos have that are probably in another folder now. The report lists them first
-        --start-clean    first remove all keywords, smart collections, their folders, labels and ratings from the copy
-        """)
-    exit(2)
+    exit(1)
 }
 
 let folder = URL(filePath: arguments[2], directoryHint: .isDirectory)
@@ -77,42 +111,6 @@ do {
         Read \(run.lastPathComponent)/\(Takeover.File.reportText) in the folder. The catalog itself is unchanged.
         """)
 } catch {
-    print("Nothing was taken over, and nothing was changed.", explained(error))
+    print("Nothing was taken over, and nothing was changed.", explanation(of: error))
     exit(1)
-}
-
-/// What the maintainer can do about it.
-func explained(_ error: any Error) -> String {
-    switch error {
-    case TakeoverRefusal.keywordNames(let problems):
-        "\(problems.count) keywords can't have the same name in chidori. They are in keywords-to-rename.txt in the folder. "
-            + "Rename them in LightCraft, or write them into leave-out.txt."
-    case TakeoverRefusal.unknownKeywordsToLeaveOut(let lines):
-        "\(lines.count) lines in leave-out.txt aren't a keyword of the library: \(lines.joined(separator: ", "))."
-    case TakeoverRefusal.catalogOpen:
-        "Some program has the catalog open. Quit chidori, and start this again."
-    case TakeoverRefusal.catalogWithoutLogs:
-        "The catalog can't be read, because the files catalog.sqlite-wal and catalog.sqlite-shm aren't next to it. "
-            + "Start and quit chidori once, which makes them. Then start this again."
-    case TakeoverRefusal.takenIsMissing:
-        "This catalog comes from an earlier run, but there is no \(Takeover.File.taken) in the folder. "
-            + "Without it, everything that was removed in chidori since would come back. "
-            + "Copy it from the folder of the run that was put in place, such as run-1/\(Takeover.File.taken), into the folder itself."
-    case TakeoverRefusal.notTheCatalogOfTheLastRun:
-        "The catalog and \(Takeover.File.taken) in the folder aren't from the same run. "
-            + "Put the one there that is in the folder of the run that this catalog came from. "
-            + "If it didn't come from any run, move the one in the folder elsewhere."
-    case TakeoverRefusal.programsOpen(let names), SwapRefusal.programsOpen(let names):
-        "Quit \(names.joined(separator: " and ")) first."
-    case SwapRefusal.notARun: "That isn't the folder of a run, such as run-1."
-    case SwapRefusal.notChecked: "This run wasn't checked yet: just take-over-check FOLDER/run-1"
-    case SwapRefusal.checkFailed: "The check of this run failed. check.txt in its folder says why."
-    case SwapRefusal.changedSinceTheCheck(let name): "\(name) isn't the file that was checked. Let it be checked again, or make a new run."
-    case SwapRefusal.catalogChanged:
-        "The catalog was changed since this run made its copy, and the changes would be lost. Opening chidori can be enough for that. Make a new run."
-    case SwapRefusal.alreadyInPlace: "This run is in place already."
-    case SwapRefusal.notInPlace: "This run isn't in place, so there is nothing to take back."
-    case SwapRefusal.anotherRunInPlace: "Another run was put in place since. Take that one back first."
-    default: "\(error)"
-    }
 }

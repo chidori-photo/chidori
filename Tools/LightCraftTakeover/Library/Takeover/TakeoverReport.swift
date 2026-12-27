@@ -473,7 +473,8 @@ extension TakeoverReport {
     /// The commands are in the Justfile, and `README.md` beside this program says more.
     static let nextSteps = [
         "Let this run be checked in a second way: just take-over-check FOLDER_OF_THIS_RUN",
-        "Put \(Takeover.File.after) in place: just take-over place CATALOG FOLDER_OF_THIS_RUN",
+        "Before you put it in place, chidori needs a backup from today. If there is none, make one with Back Up Now, and then a new run",
+        "Put \(Takeover.File.after) in place: just take-over place CATALOG FOLDER_OF_THIS_RUN --backups FOLDER_OF_THE_BACKUPS",
         "To go back to the catalog from before: just take-over back CATALOG FOLDER_OF_THIS_RUN",
         "Don't move these files by hand: a catalog and its \(Takeover.File.taken) are of no use without each other",
     ]
