@@ -1416,10 +1416,25 @@ private func resultOnItsWay(
     let (newer, gone) = try await resultOnItsWay(browser)
     #expect(newer.revision > older.revision)
 
-    model.noteOrder(newer)
-    model.noteOrder(older)
+    model.noteOrder(newer, readAfter: .unknown)
+    model.noteOrder(older.update, readAfter: .unknown)
     model.showNewestOrder()
     #expect(browser.shown == before.filter { $0 != gone })
+}
+
+/// What a check reported between the two is known to the one that was asked for later.
+@MainActor
+@Test func theSameOrderKnowsWhatWasReportedBeforeItsNewestRead() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    let order = try #require(model.newestOrder).update
+    let before = model.replacedItems.now
+    browser.report(browser.shown[1], for: browser.shown[0])
+    let after = model.replacedItems.now
+    model.noteOrder(order, readAfter: after)
+    model.noteOrder(order, readAfter: before)
+    #expect(model.newestOrder?.moment == after)
 }
 
 @MainActor
@@ -1431,7 +1446,7 @@ private func resultOnItsWay(
     let (update, gone) = try await resultOnItsWay(browser)
     let reshuffle = try await browser.startHeld { await $0.reshuffleCurrentFolder() }
     // It arrives now, but has to wait, because a new order is about to come.
-    model.noteOrder(update)
+    model.noteOrder(update, readAfter: .unknown)
     model.showNewestOrder()
     #expect(browser.shown == before)
 

@@ -199,12 +199,12 @@ func withoutAnySelectedPhotoLeftTheNextOneIsActive(active: Int, expected: Int) a
     await waitUntil { probe.searches.count == 1 }
     // A check found the photo of the first item again as the other one.
     try browser.move(all[2], to: browser.day)
-    model.selectionReplacements = [all[2]: all[5]]
+    browser.report(all[5], for: all[2])
     await model.refreshLibrary()
     gate.open()
     await model.waitForFilter()
     #expect(model.selection == MediaSelection(all[5]))
-    #expect(model.selectionReplacements.isEmpty)
+    #expect(model.replacedItems.isEmpty)
 }
 
 /// No refresh gives up the search that is running.
@@ -222,7 +222,7 @@ func withoutAnySelectedPhotoLeftTheNextOneIsActive(active: Int, expected: Int) a
     defer { gate.open() }
     probe.holdNextSearch(with: gate)
     try browser.move(all[2], to: browser.day)
-    model.selectionReplacements = [all[2]: all[5]]
+    browser.report(all[5], for: all[2])
     for number in 1...3 {
         try browser.save(Int64(number), as: "z\(number).jpg", in: browser.trip)
         await model.refreshLibrary()
@@ -246,7 +246,7 @@ func withoutAnySelectedPhotoLeftTheNextOneIsActive(active: Int, expected: Int) a
     defer { gate.open() }
     await model.filter(labels: [nil])
     probe.holdNextSearch(with: gate)
-    model.selectionReplacements = [browser.shown[2]: browser.shown[8]]
+    browser.report(browser.shown[8], for: browser.shown[2])
     await model.setFolderSortOrder(.dateAdded)
     await waitUntil { probe.searches.count == 2 }
     await model.selectFolder(browser.other.id)

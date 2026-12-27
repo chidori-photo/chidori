@@ -60,8 +60,6 @@ final class FilterState {
     /// The sort change that the photos to look through include. Once a refresh has brought
     /// another one, the next refreshes don't restart the search for it.
     @ObservationIgnored var sortRevision = 0
-    /// What refreshes took from `AppModel.selectionReplacements` for the next search.
-    @ObservationIgnored var replacements: [Int64: Int64] = [:]
     /// The highest ID among all photos that the ones in view were found among. A photo up to it
     /// isn't new if it fits the filter later (`NewPhotosAbove`).
     @ObservationIgnored var highestID: Int64 = 0

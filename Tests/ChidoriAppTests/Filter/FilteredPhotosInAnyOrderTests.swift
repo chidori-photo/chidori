@@ -46,7 +46,12 @@ private struct SimpleWindow {
     var order: FolderSortOrder
     var showsSubfolders = false
     /// All photos of the folder in this order, as the catalog has them now.
-    var folder: [Int64]
+    var folder: [Int64] {
+        didSet {
+            // One that is there needs nothing in its place, now or later.
+            replacements = replacements.filter { !folder.contains($0.key) && folder.contains($0.value) }
+        }
+    }
     var filter = SimpleFilter()
     var shown: [Int64]
     /// The photos that the ones in view were chosen from. Any other is new to me.
@@ -58,6 +63,7 @@ private struct SimpleWindow {
     var request: Request?
     /// Whether something came into the folder or left it that I don't see yet.
     var isOutdated = false
+    /// What stands for photos that are gone and that I still see.
     var replacements: [Int64: Int64] = [:]
     /// Whether I asked for another order or other folders, and didn't get them.
     var missesOrder = false
@@ -216,6 +222,10 @@ private final class RandomUser {
     var log: [String] = []
     /// What I changed. Checks leave these alone, because undo would then leave them out.
     var mine: Set<Int64> = []
+    /// The one that a check reported last as replaced, although it was in its place.
+    var stayed: Int64?
+    /// Where the photos were that have gone.
+    var gone: [Int64: (folder: Folder, name: String)] = [:]
     /// Whether a photo was selected for me, which I may not have seen before.
     var hasUnseenPhoto = false
     var number = 0
@@ -289,6 +299,9 @@ private final class RandomUser {
             window.select(photo)
             note("select \(photo)")
         }
+        // Chidori can't read one that isn't in the folder anymore. If it comes back, it is still one
+        // that nobody saw.
+        hasUnseenPhoto = !window.selected.isSubset(of: window.folder)
     }
 
     /// Returns what it does once it is saved, or nil if there was nothing to press a key for.
@@ -336,23 +349,39 @@ private final class RandomUser {
     func check() async throws {
         number += 1
         let others = window.folder.filter { !mine.contains($0) && !window.selected.contains($0) }
-        switch Int.random(in: 0..<5, using: &random) {
+        switch Int.random(in: 0..<7, using: &random) {
         case 0, 1:
             note("new \(try addPhoto())")
         case 2:
-            guard let photo = pick(window.folder), window.folder.count > 6 else { return }
-            try browser.move(photo, to: browser.other)
+            // Often the one that stayed before. Nothing may take its place now.
+            let before = stayed.flatMap { window.folder.contains($0) && random.happens(70) ? $0 : nil }
+            guard let photo = before ?? pick(window.folder), window.folder.count > 6 else { return }
+            try takeAway(photo)
             note("gone \(photo)")
-        case 3:
+        case 3, 4:
             // Another item stands for the photo that I selected. Checks tell only about those.
             guard window.request == nil || random.happens(50), let photo = pick(window.shown) else { return }
             model.selectItem(photo)
             window.select(photo)
+            // Its details may not be loaded.
+            hasUnseenPhoto = true
             let other = try pick(window.folder.filter { $0 != photo }).flatMap { random.happens(50) ? $0 : nil } ?? addPhoto()
-            try browser.move(photo, to: browser.other)
-            model.selectionReplacements = [photo: other]
+            // Or it is in its place again by the time the window looks.
+            let isGone = random.happens(70)
+            if isGone { try takeAway(photo) } else { stayed = photo }
+            browser.report(other, for: photo)
             window.replacements[photo] = other
-            note("replaced \(photo) by \(other)")
+            note("replaced \(photo) by \(other)\(isGone ? "" : ", but there")")
+        case 5:
+            // Rather one that I still see and that another one stands for. Checks don't know what I
+            // changed, so undo wouldn't find those of mine in their place.
+            let known = gone.keys.filter { !mine.contains($0) }.sorted()
+            let waiting = known.filter { window.replacements[$0] != nil }
+            guard let photo = pick(waiting.isEmpty ? known : waiting), let place = gone.removeValue(forKey: photo) else {
+                return
+            }
+            try browser.move(photo, to: place.folder, as: place.name)
+            note("\(waiting.isEmpty ? "back" : "back-replaced") \(photo)")
         default:
             guard let photo = pick(others) else { return }
             let label = pick([nil, .red] as [ChidoriDomain.Label?])!
@@ -363,6 +392,12 @@ private final class RandomUser {
         await model.refreshLibrary()
         window.folder = try await browser.folderInOrder(window.order, showsSubfolders: window.showsSubfolders)
         window.isOutdated = true
+    }
+
+    private func takeAway(_ photo: Int64) throws {
+        let item = try browser.item(photo)
+        gone[photo] = (item.folderID == browser.day.id ? browser.day : browser.trip, item.displayName)
+        try browser.move(photo, to: browser.other)
     }
 
     private func addPhoto() throws -> Int64 {
@@ -568,7 +603,8 @@ extension ShuffledBrowser {
 /// Also while the filter is still looking, while an earlier change is still being saved, and after a
 /// search that failed.
 @MainActor
-@Test(arguments: 1...12 as ClosedRange<UInt64>)
+// The last two fail if another item could take the place of a photo that is there, or is back.
+@Test(arguments: Array(1...12) + [35, 276] as [UInt64])
 func inAnyOrderOfChangesTheViewIsThatOfASimpleModel(seed: UInt64) async throws {
     let user = try await RandomUser(seed: seed)
     defer { user.remove() }

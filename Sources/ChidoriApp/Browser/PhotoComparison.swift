@@ -194,7 +194,7 @@ extension AppModel {
         collections.error = nil
         comparison.toldError = nil
         comparison.stop()
-        let changeCount = comparison.changeCount
+        let (changeCount, moment) = (comparison.changeCount, replacedItems.now)
         comparison.isUpdating = true
         defer {
             comparison.isUpdating = false
@@ -209,7 +209,7 @@ extension AppModel {
             }
             if let update {
                 let hadSelection = !selection.isEmpty
-                noteOrder(update)
+                noteOrder(update, readAfter: moment)
                 showNewestOrder()
                 if hadSelection, selection.isEmpty {
                     changeSelection(byUser: false) { selection, _ in selection = newSelection }
@@ -237,13 +237,16 @@ extension AppModel {
 
     /// What is selected once this update is shown: the same as after a filter has hidden what is
     /// gone. `shown` are the photos in view.
+    ///
+    /// No other item takes the place of a photo here, although a check may just have said that one
+    /// does: nothing tells whether a photo is gone or only doesn't fit anymore.
     private func selection(after update: OrderingUpdate?, of shown: MediaIDSnapshot) async -> MediaSelection {
         while true {
             let before = selection
             guard let found = update?.session.snapshot, !before.isEmpty else {
                 return before
             }
-            let new = await Self.selection(before, from: shown, to: found, replacements: selectionReplacements)
+            let new = await Self.selection(before, from: shown, to: found)
             filtering.whilePlacing?()
             // The user may have selected something else meanwhile.
             if selection == before {
@@ -255,12 +258,11 @@ extension AppModel {
     /// Off the main actor, because it goes through all photos of the view.
     @concurrent
     private nonisolated static func selection(
-        _ old: MediaSelection, from shown: MediaIDSnapshot, to found: MediaIDSnapshot, replacements: [Int64: Int64]
+        _ old: MediaSelection, from shown: MediaIDSnapshot, to found: MediaIDSnapshot
     ) async -> MediaSelection {
         var new = old
         new.goOn(
-            from: shown.itemIDs, to: found.itemIDs, in: shown, keeping: { shown.keeping(Set(found.itemIDs)) },
-            replacements: replacements)
+            from: shown.itemIDs, to: found.itemIDs, in: shown, keeping: { shown.keeping(Set(found.itemIDs)) })
         return new
     }
 

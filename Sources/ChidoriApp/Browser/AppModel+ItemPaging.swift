@@ -25,18 +25,6 @@ extension AppModel {
         filterAgain()
     }
 
-    /// Takes the replacements for photos that this order no longer has, so that they are used once.
-    /// The others wait for the next one: a refresh of a random order, or of a folder with the photos
-    /// of its subfolders, first shows the order from before.
-    func takeReplacements(for order: MediaIDSnapshot) -> [Int64: Int64] {
-        guard !selectionReplacements.isEmpty else {
-            return [:]
-        }
-        let taken = selectionReplacements
-        selectionReplacements = taken.filter { order.itemIDs.contains($0.key) }
-        return taken.filter { selectionReplacements[$0.key] == nil }
-    }
-
     /// Reads that are still running are for an earlier order or state of the folder, so
     /// their results are dropped.
     func dropItemReads() {
@@ -61,17 +49,19 @@ extension AppModel {
     ///
     /// With a filter, `showRefreshedFolder` does the rest.
     ///
-    /// - Parameter isBeforeOrder: Whether these are still the photos from before, and the session is
-    ///   about to find out which ones there are. The caller then calls `filterAgain`.
-    func showFolderContents(_ loaded: ReadPhotos, isBeforeOrder: Bool = false) {
+    /// - Parameter moment: `ReplacedItems.now` from before the order was read. Nil if these are still
+    ///   the photos from before, and the session is about to find out which ones there are. The caller
+    ///   then calls `filterAgain`.
+    func showFolderContents(_ loaded: ReadPhotos, readAfter moment: ReplacedItems.Moment?) {
+        if let moment {
+            replacedItems.orderWasRead(
+                loaded.snapshot.itemIDs, after: moment, isOfCollection: loaded.opened.source.collectionID != nil)
+        }
         if let previous = folderContents, previous.source == loaded.opened.source, isFiltering {
-            showRefreshedFolder(loaded, in: previous, isBeforeOrder: isBeforeOrder)
+            showRefreshedFolder(loaded, in: previous, isBeforeOrder: moment == nil)
             return
         }
-        // Used once: later, the same item can stand for another photo.
-        defer { _ = takeReplacements(for: loaded.snapshot) }
         filtering.sortRevision = sortRevision
-        filtering.replacements.removeAll()
         let loadedItems: LoadedMediaItems
         // If nobody looked into the subfolders, what is shown about them stays.
         var hasPhotosInSubfolders = loaded.hasPhotosInSubfolders
@@ -94,6 +84,7 @@ extension AppModel {
         ))
         showReadItems(loaded.items)
         updateSelection(from: previousOrder)
+        replacedItems.viewShows(loaded.snapshot.itemIDs)
         if loaded.snapshot.isEmpty {
             // The large photo has left the window, and with it whatever handles G and Esc.
             loupe = nil

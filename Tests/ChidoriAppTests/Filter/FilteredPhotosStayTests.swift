@@ -294,7 +294,7 @@ private extension AppModel {
     _ = await browser.openUnlabeled()
     model.selectItem(all[2])
     try browser.move(all[2], to: browser.day)
-    model.selectionReplacements = [all[2]: all[8]]
+    browser.report(all[8], for: all[2])
     await browser.refresh()
     #expect(browser.shown == all.filter { $0 != all[2] })
     #expect(model.selection == MediaSelection(all[8]))
@@ -507,7 +507,7 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     try await browser.setLabelWithoutAnswer(.red, of: shown[4])
     model.selectItem(shown[6])
     try browser.move(shown[6], to: browser.other)
-    model.selectionReplacements = [shown[6]: shown[8]]
+    browser.report(shown[8], for: shown[6])
     await model.refreshLibrary()
     gate.open()
     await update.value

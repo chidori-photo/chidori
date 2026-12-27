@@ -129,6 +129,7 @@ Feature: Photos stay in a filtered folder until I update it
       Given a photo that I see is in another place now
       When a check finds out that another item stands for it
       Then that one is in view and selected, whether it fits or not
+      But if the photo is in its place again before I see that, nothing takes its place, also after an update
 
   Rule: chidori looks in the background
 

@@ -265,9 +265,7 @@ extension AppModel {
         _ changes: FoundChanges,
         using environment: AppEnvironment
     ) async {
-        for (itemID, other) in changes.replacedItemIDs where selection.contains(itemID) {
-            selectionReplacements[itemID] = other
-        }
+        replacedItems.report(changes.replacedItemIDs.filter { selection.contains($0.key) })
         var refresh: BrowserRefresh = []
         if changes.hasFolderChanges {
             refresh.insert(.folderList)

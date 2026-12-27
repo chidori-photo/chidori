@@ -207,6 +207,7 @@ Feature: Opening a smart collection
       Given the active photo is shown in Loupe view and no longer fits
       When I choose Update Photos
       Then Loupe view shows the next photo that is left, or else the last one before it
+      And that is also so if a check found out before that another item stands for the photo
       And if none of the photos from before is left, I am back in the grid and nothing is selected
 
     @services @ui

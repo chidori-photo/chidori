@@ -44,7 +44,6 @@ extension AppModel {
     func clearThumbnailState() {
         releaseThumbnails()
         selection = MediaSelection()
-        selectionReplacements.removeAll()
         mediaActionRevision += 1
         mediaActionError = nil
         dropItemReads()

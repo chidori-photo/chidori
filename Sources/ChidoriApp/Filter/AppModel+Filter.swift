@@ -247,8 +247,6 @@ extension AppModel {
         // search would end while photos are being indexed.
         let isOtherOrder = filtering.sortRevision != sortRevision
         filtering.sortRevision = sortRevision
-        // A selected item gives way to its replacement only in an answer that has that one.
-        filtering.replacements.merge(takeReplacements(for: loaded.snapshot)) { $1 }
         if placeChanges.nextCause == .refresh {
             // Another order waits for the search, because the views go to the active photo
             // when they get it.
@@ -285,7 +283,7 @@ extension AppModel {
         // From before the catalog is read, so that a change meanwhile isn't lost.
         let changeCount = collections.comparison.changeCount
         // Those that come meanwhile are for the next answer.
-        let replacements = filtering.replacements
+        let replacements = replacedItems.confirmed
         guard !Task.isCancelled, let environment, let contents = folderContents else {
             return
         }
@@ -386,20 +384,21 @@ extension AppModel {
     ) async {
         var found = fitting
         var changes = FitChanges(leavingCount: 0, arrivingCount: 0)
+        // Without those whose photo came back since.
+        let replacements = replacements.filter { replacedItems.confirmed[$0.key] == $0.value }
         if !filtering.showsOnlyWhatFits, let shown = folderContents, shown.filter == filter,
            let searched = filtering.searched {
             (found, changes) = await Self.keeping(
                 shown.snapshot, of: searched, addingNew: fitting, in: all, replacements: replacements)
         }
+        let gone = await findUndecidedPhotosThatAreGone()
         var before: Place
         var new: NewPlace
         repeat {
             before = Place(selection: selection, anchors: browserScrollAnchors)
-            // Also those that wait for an order without their photos, because the catalog doesn't
-            // find these anymore.
-            let known = filtering.replacements.merging(selectionReplacements) { $1 }
             new = await Self.place(
-                before, from: folderContents?.snapshot, to: found, in: all, replacements: known)
+                before, from: folderContents?.snapshot, to: found, in: all,
+                replacements: replacedItems.replacements(alsoFor: gone))
             filtering.whilePlacing?()
             guard !Task.isCancelled else {
                 return
@@ -436,7 +435,7 @@ extension AppModel {
             // The grid doesn't look again, but the filter may hide photos that were just found.
             newPhotos.show(found.itemIDs, highestOfAll: new.highestID)
         }
-        filtering.replacements = filtering.replacements.filter { replacements[$0.key] == nil }
+        replacedItems.viewShows(found.itemIDs)
         filtering.isNewOrderMissing = false
         forgetFailure(of: filter, after: changes)
         showComparison(changes, after: changeCount)
@@ -454,6 +453,25 @@ extension AppModel {
             // Nothing is left that handles G and Esc.
             loupe = nil
         }
+    }
+
+    /// The items that a check reported as replaced and that are gone from the folder, although no
+    /// order says so yet. The search doesn't find them, but that can also be because they don't fit
+    /// the filter. The reports about those that are still there are forgotten.
+    ///
+    /// There are hardly ever any reports, and nothing is read then.
+    private func findUndecidedPhotosThatAreGone() async -> Set<Int64> {
+        let ids = replacedItems.undecidedIDs
+        guard !ids.isEmpty, let service = environment?.getMediaItems else {
+            return []
+        }
+        let read = try? await Task.detached(priority: .userInitiated) { try service.execute(ids: ids) }.value
+        guard let read, let contents = folderContents else {
+            return []
+        }
+        let there = read.filter(contents.includes).map(\.id)
+        replacedItems.areThere(there)
+        return Set(ids)
     }
 
     /// What is in view after a refresh, and how that differs from what fits. Off the main actor,

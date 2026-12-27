@@ -124,7 +124,7 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
 
 extension AppModel {
     func showFolderContents(_ loaded: FolderContents) {
-        showFolderContents(ReadPhotos(loaded))
+        showFolderContents(ReadPhotos(loaded), readAfter: replacedItems.now)
     }
 }
 

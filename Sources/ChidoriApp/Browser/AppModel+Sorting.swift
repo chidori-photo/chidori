@@ -292,7 +292,7 @@ extension AppModel {
         if shownOrder == nil {
             await closeOrder()
         } else if let current = await environment.shuffle.sessions.cancel() {
-            noteOrder(current)
+            noteOrder(current, readAfter: .unknown)
         }
     }
 }

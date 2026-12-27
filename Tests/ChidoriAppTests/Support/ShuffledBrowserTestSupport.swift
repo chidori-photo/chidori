@@ -342,9 +342,9 @@ final class ShuffledBrowser {
 
     /// Moves a photo on the NAS and in the catalog, as after a rescan that found the
     /// renamed file: it keeps its ID.
-    func move(_ id: Int64, to folder: Folder) throws {
+    func move(_ id: Int64, to folder: Folder, as name: String? = nil) throws {
         let item = try item(id)
-        let name = "moved \(id).jpg"
+        let name = name ?? "moved \(id).jpg"
         let volume = "/Volumes/Test/"
         let old = volume + item.path.displayPath.split(separator: "/").dropLast().joined(separator: "/")
         let new = volume + folder.path.displayPath
@@ -386,6 +386,12 @@ private final class SeedCounter: @unchecked Sendable {
 
 /// What a check does to the catalog, step by step.
 extension ShuffledBrowser {
+    /// Tells the window what a check found out: the photo of `old` is that of `new`. The next refresh
+    /// shows it.
+    func report(_ new: Int64, for old: Int64) {
+        model.replacedItems.report([old: new])
+    }
+
     var writer: any CatalogWriter {
         get throws { try #require(store.base as? any CatalogWriter) }
     }

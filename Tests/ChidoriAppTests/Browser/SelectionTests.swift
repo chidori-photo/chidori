@@ -614,33 +614,12 @@ func aRecognizedPhotoTakesThePlaceOfTheSelectedOneInAnyOrder(order: FolderSortOr
     let shown = browser.shown
     model.selectItem(shown[4])
     try browser.move(shown[4], to: browser.other)
-    model.selectionReplacements = [shown[4]: shown[9]]
+    browser.report(shown[9], for: shown[4])
     await model.refreshLibrary()
     await model.waitForFilter()
     #expect(!browser.shown.contains(shown[4]))
     #expect(model.selection == MediaSelection(shown[9]))
-    #expect(model.selectionReplacements.isEmpty)
-}
-
-/// It was back in its place before the window looked. By the time it really goes, the other item can
-/// stand for a photo that I never chose.
-@MainActor
-@Test(arguments: [FolderSortOrder.random, .filename], [false, true])
-func aPhotoThatCameBackHasNoReplacementLater(order: FolderSortOrder, isFiltered: Bool) async throws {
-    let browser = try await ShuffledBrowser(order: order, showsSubfolders: true)
-    defer { browser.remove() }
-    let model = browser.model
-    if isFiltered { await model.filter(labels: [nil]) }
-    let shown = browser.shown
-    model.selectItem(shown[4])
-    model.selectionReplacements = [shown[4]: shown[9]]
-    await model.refreshLibrary()
-    await model.waitForFilter()
-    #expect(model.selection == MediaSelection(shown[4]) && model.selectionReplacements.isEmpty)
-    try browser.move(shown[4], to: browser.other)
-    await model.refreshLibrary()
-    await model.waitForFilter()
-    #expect(!browser.shown.contains(shown[4]) && model.selection.isEmpty)
+    #expect(model.replacedItems.isEmpty)
 }
 
 /// I asked for photos without a label right before. The search for them doesn't find the photo in its
@@ -654,7 +633,7 @@ func aPhotoThatCameBackHasNoReplacementLater(order: FolderSortOrder, isFiltered:
     model.selectItem(shown[4])
     browser.catalog.hold(refreshes: true)
     try browser.move(shown[4], to: browser.other)
-    model.selectionReplacements = [shown[4]: shown[9]]
+    browser.report(shown[9], for: shown[4])
     let refresh = Task { await model.refreshLibrary() }
     await waitUntil { browser.catalog.isHolding }
     await model.filter(labels: [nil])
