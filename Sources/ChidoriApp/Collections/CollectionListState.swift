@@ -51,14 +51,25 @@ final class CollectionListState {
     @ObservationIgnored var folderBefore: Int64?
     /// The filter whose name is being asked for.
     var filterToSave: FilterToSave?
+    /// The sheet for a new smart collection or the rules of an old one.
+    var editor: CollectionEditor?
+    /// The smart collection whose rules this version can't read. The user is asked whether to
+    /// replace them.
+    var toReplaceRules: CollectionReference?
     /// The smart collection that the user is asked about before it is deleted.
     var toDelete: CollectionReference?
+    /// Whether a sheet or a question about smart collections is open. Only one can be at a time,
+    /// whatever it is about.
+    var isAsking: Bool {
+        editor != nil || filterToSave != nil || toReplaceRules != nil || toDelete != nil
+    }
     var error: CollectionActionError?
     /// Whether the photos of the open one still fit.
     let comparison = CollectionComparison()
 
-    /// Without any, the sidebar has only the folder tree.
-    var isShown: Bool { !nodes.isEmpty || couldNotRead }
+    /// Whether the sidebar has them. Not before they were read, or it would say for a moment
+    /// that there are none.
+    var isShown: Bool { tree != nil || couldNotRead }
 
     /// The smart collection that the Library menu is about.
     var highlightedCollection: CollectionReference? {
@@ -131,6 +142,8 @@ enum CollectionActionError: Error, Equatable {
     case notSaved(name: String, isSomethingGone: Bool)
     /// The window didn't know this one yet, or couldn't read the list.
     case nameTaken(by: CollectionEntry)
+    /// Its rules couldn't be read. Without a name, a new one couldn't be started.
+    case notEditable(name: String?, CollectionProblem?)
     case notDeleted(name: String)
     /// Others use it, whose names these are.
     case inUse(name: String, by: [String])

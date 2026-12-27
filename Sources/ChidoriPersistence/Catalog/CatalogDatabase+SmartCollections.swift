@@ -39,27 +39,41 @@ extension CatalogDatabase: SmartCollectionCatalog {
     }
 
     public func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {
-        try writeSmartCollections { db in
-            let tree = try Self.fetchCollectionTree(db)
-            try tree.checkRename(of: .collection(tree.collection(id: id)), to: name)
-            try db.execute(
-                sql: "UPDATE smart_collections SET name = ?, canonical_name = ? WHERE id = ?",
-                arguments: [name.text, name.canonicalText, id])
-        }
+        try writeSmartCollections { try Self.rename($0, id, to: name) }
+    }
+
+    private static func rename(_ db: Database, _ id: Int64, to name: CollectionName) throws {
+        let tree = try fetchCollectionTree(db)
+        try tree.checkRename(of: .collection(tree.collection(id: id)), to: name)
+        try db.execute(
+            sql: "UPDATE smart_collections SET name = ?, canonical_name = ? WHERE id = ?",
+            arguments: [name.text, name.canonicalText, id])
     }
 
     public func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws {
+        try writeSmartCollections { try Self.setRules($0, rules, of: id) }
+    }
+
+    private static func setRules(_ db: Database, _ rules: RuleTree, of id: Int64) throws {
+        _ = try fetchReference(db, id: id)
+        try requireTargets(db, of: rules)
+        // The trigger `check_new_smart_collection_use` refuses it too, but can't say
+        // which collections are on the way.
+        if let loop = try fetchUses(db).loop(from: id, using: rules.usedCollectionIDs) {
+            throw CatalogError.smartCollectionLoop(try loop.map { try fetchReference(db, id: $0) })
+        }
+        try db.execute(
+            sql: "UPDATE smart_collections SET rules = ? WHERE id = ?",
+            arguments: [try StoredRule.text(of: rules), id])
+    }
+
+    public func changeSmartCollection(
+        _ id: Int64, to name: CollectionName, rules: RuleTree
+    ) throws -> SmartCollection {
         try writeSmartCollections { db in
-            _ = try Self.fetchReference(db, id: id)
-            try Self.requireTargets(db, of: rules)
-            // The trigger `check_new_smart_collection_use` refuses it too, but can't say
-            // which collections are on the way.
-            if let loop = try Self.fetchUses(db).loop(from: id, using: rules.usedCollectionIDs) {
-                throw CatalogError.smartCollectionLoop(try loop.map { try Self.fetchReference(db, id: $0) })
-            }
-            try db.execute(
-                sql: "UPDATE smart_collections SET rules = ? WHERE id = ?",
-                arguments: [try StoredRule.text(of: rules), id])
+            try Self.rename(db, id, to: name)
+            try Self.setRules(db, rules, of: id)
+            return try Self.fetchSmartCollection(db, id: id)
         }
     }
 

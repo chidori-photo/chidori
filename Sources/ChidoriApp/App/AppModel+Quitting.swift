@@ -7,13 +7,16 @@ import ChidoriDomain
 ///
 /// If one of them fails, is refused or needs an answer, chidori stays open, because the window
 /// says so. The next time it quits, unless that happens to a newer change.
+///
+/// Rules of a smart collection that the user hasn't saved are only asked about, each time.
 extension AppModel {
     /// Set from the wish to quit until chidori quits or stays open.
     struct Quitting {
         /// What `failedChangeCount` was without the failures that no message has told yet.
         let failuresBefore: Int
         /// Whether something failed that isn't counted there, because ⌘Z after it doesn't
-        /// mean it: the label of a folder, or an undo that was refused.
+        /// mean it: the label of a folder, or an undo that was refused. Also set if the user wants
+        /// to keep on editing rules.
         var hasOtherFailure = false
         /// The last messages about failures. A later change that succeeds takes them away, and so
         /// does a key that did nothing, whose message isn't kept here (`isFailure`).
@@ -26,8 +29,14 @@ extension AppModel {
     /// Whether chidori can quit now. If not, `answer` is called once all changes are in the
     /// catalog or have failed, and says whether it can then. Asking again meanwhile doesn't
     /// call it twice.
-    func canQuit(answer: @escaping @MainActor (_ canQuit: Bool) -> Void) -> Bool {
-        guard unsavedChange != nil else {
+    ///
+    /// - Parameter showWindow: Called before the window asks whether changed rules can go. `answer`
+    ///   then waits for the user, however long that takes. If macOS shuts down, it gives up by itself
+    ///   after a while, and nothing is lost.
+    func canQuit(
+        showWindow: @escaping @MainActor () -> Void = {}, answer: @escaping @MainActor (_ canQuit: Bool) -> Void
+    ) -> Bool {
+        guard unsavedChange != nil || changedRules != nil else {
             return true
         }
         guard quitting == nil else {
@@ -38,8 +47,18 @@ extension AppModel {
         endWindowUpdate()
         Task {
             // Each time anew, because the user can go on changing photos until the end.
-            while let change = unsavedChange {
-                await change.value
+            while true {
+                if let change = unsavedChange {
+                    await change.value
+                } else if !hasFailedSinceQuitting, let editor = changedRules {
+                    showWindow()
+                    await editor.askToDiscard()
+                    if collections.editor === editor {
+                        quitting?.hasOtherFailure = true
+                    }
+                } else {
+                    break
+                }
             }
             // Nothing can come in between: there is no `await` after the last look.
             answer(!staysOpen())
@@ -50,7 +69,7 @@ extension AppModel {
     /// Whether a change failed since the wish to quit. Then chidori goes on as if nobody had
     /// asked, and shows the messages again that later changes took away.
     private func staysOpen() -> Bool {
-        guard let quitting, quitting.hasOtherFailure || failedChangeCount != quitting.failuresBefore else {
+        guard let quitting, hasFailedSinceQuitting else {
             return false
         }
         self.quitting = nil
@@ -61,6 +80,15 @@ extension AppModel {
             undoReport = problem
         }
         return true
+    }
+
+    private var hasFailedSinceQuitting: Bool {
+        quitting.map { $0.hasOtherFailure || failedChangeCount != $0.failuresBefore } ?? false
+    }
+
+    /// The sheet with rules that would be lost.
+    private var changedRules: CollectionEditor? {
+        collections.editor.flatMap { $0.hasChanges ? $0 : nil }
     }
 
     /// The last change that runs or waits, or nil if all are in the catalog. Each of these

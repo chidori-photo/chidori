@@ -19,6 +19,10 @@ extension AppModel {
         collections.couldNotRead = read == nil
         if let read {
             collections.tree = read
+            // The title has its name.
+            if case .collection(let old)? = folderContents?.opened, let new = collections.collection(old.id), new != old {
+                folderContents = folderContents?.with(new)
+            }
         }
     }
 
@@ -66,6 +70,23 @@ extension AppModel {
         }
     }
 
+    /// What Return on a row does. It opens a smart collection, and edits the rules of the one that
+    /// is open.
+    func enterCollectionRow(_ row: CollectionRowID) {
+        if case .collection(let id) = row, selectedSource == .collection(id), let collection = collections.collection(id) {
+            Task.immediate { await editRules(of: collection) }
+        } else {
+            chooseCollectionRow(row)
+        }
+    }
+
+    /// What a double-click does. Its first click has opened the smart collection.
+    func editCollectionRow(_ row: CollectionRowID) {
+        if case .collection(let id) = row, let collection = collections.collection(id) {
+            Task.immediate { await editRules(of: collection) }
+        }
+    }
+
     /// What the window's title names.
     var openName: String? { namedSource?.name }
 
@@ -85,7 +106,7 @@ extension AppModel {
 
     // MARK: - Saving the filter
 
-    var canSaveFilter: Bool { canFilter && !filtering.chosen.isEmpty }
+    var canSaveFilter: Bool { canFilter && !filtering.chosen.isEmpty && !collections.isAsking }
 
     /// Asks for a name. The smart collection gets the folder and the filter that the window has
     /// now.
@@ -134,6 +155,9 @@ extension AppModel {
     // MARK: - Deleting
 
     func askToDelete(_ collection: CollectionReference) {
+        guard !collections.isAsking else {
+            return
+        }
         collections.error = nil
         collections.toDelete = collection
     }
@@ -173,7 +197,13 @@ extension AppModel {
         guard case .collection(let id)? = rows.first, let collection = collections.collection(id) else {
             return []
         }
-        return [OutlineMenuItem(title: "Delete…", isEnabled: true) { [weak self] in self?.askToDelete(collection) }]
+        return [
+            OutlineMenuItem(title: CollectionText.editRules, isEnabled: canEditCollections) { [weak self] in
+                // At once, so that a second click finds it.
+                Task.immediate { await self?.editRules(of: collection) }
+            },
+            OutlineMenuItem(title: "Delete…", isEnabled: !collections.isAsking) { [weak self] in self?.askToDelete(collection) },
+        ]
     }
 
     private func fail(_ error: CollectionActionError) {

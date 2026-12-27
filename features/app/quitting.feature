@@ -78,6 +78,12 @@ Feature: Quit chidori
     Then it quits without adding or renaming anything
 
   @ui
+  Scenario: Rules that I haven't saved
+    Given I changed the rules of a smart collection, but didn't save them
+    When I quit chidori
+    Then it saves what waits, and then asks me whether the new rules can go
+
+  @ui
   Scenario: A waiting keyword needs an answer
     Given I added a keyword, and chidori has to ask me about it once its turn comes
     When I quit chidori before that

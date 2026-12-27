@@ -88,6 +88,18 @@ extension FakeCatalog: SmartCollectionCatalog {
             id: id, folderID: collection.folderID, name: collection.name, rules: rules)
     }
 
+    func changeSmartCollection(_ id: Int64, to name: CollectionName, rules: RuleTree) throws -> SmartCollection {
+        let before = try smartCollection(id: id)
+        try renameSmartCollection(id, to: name)
+        do {
+            try setRules(rules, ofSmartCollection: id)
+        } catch {
+            storedSmartCollections[id] = before
+            throw error
+        }
+        return try smartCollection(id: id)
+    }
+
     func deleteSmartCollection(_ id: Int64) throws {
         _ = try smartCollection(id: id)
         let users = storedSmartCollections.values.filter { $0.rules.usedCollectionIDs.contains(id) }

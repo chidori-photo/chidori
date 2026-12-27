@@ -267,7 +267,6 @@ private func choose(_ title: String, in items: some View) {
     #expect(model.collections.error?.userMessage == message)
     #expect(model.spokenText?.text == "Problem: \(message)")
     #expect(model.rows == [])
-    #expect(!model.collections.isShown)
 }
 
 @MainActor
@@ -349,8 +348,8 @@ func quittingWaitsForASmartCollection(isRefused: Bool) async throws {
     #expect(model.rows == ["Best", "Italy"])
 
     let menu = model.collectionMenu(for: [.collection(id)])
-    #expect(menu.map(\.title) == ["Delete…"])
-    menu.first?.action()
+    #expect(menu.map(\.title) == ["Edit Rules…", "Delete…"])
+    menu.last?.action()
     #expect(model.collections.toDelete?.id == id)
     #expect(try model.savedNames == ["Italy", "Best"])
     try await model.deleteCollection(id)
@@ -438,7 +437,7 @@ extension WindowTests {
         let menu = try #require(try app.menu(onRightClickAt: NSPoint(x: row.midX, y: row.midY)))
         // AppKit asks for the items right before the menu opens.
         try #require(menu.delegate).menuNeedsUpdate?(menu)
-        #expect(menuTitles(menu) == ["Delete…"])
+        #expect(menuTitles(menu) == ["Edit Rules…", "Delete…"])
         try app.choose("Delete…", in: menu)
         #expect(model.collections.toDelete?.name?.text == "Italy")
         #expect(model.collections.highlighted == nil, "a right-click highlights nothing")
@@ -474,7 +473,7 @@ extension WindowTests {
         #expect(tree.height > height * 0.6 - 1)
     }
 
-    @Test func theListComesWithTheFirstSmartCollectionAndTheFolderTreeStaysAsItWas() async throws {
+    @Test func theFirstSmartCollectionComesIntoTheListAndTheFolderTreeStaysAsItWas() async throws {
         let model = PreviewFixtures.makeModel()
         try await model.requireReadableCollections()
         let app = await HostedApp(model)
@@ -482,7 +481,7 @@ extension WindowTests {
         await waitUntil { model.collections.tree != nil }
         await app.settle()
         let tree = try app.folderTree()
-        #expect(app.collectionList() == nil)
+        #expect(app.collectionList()?.numberOfRows == 0)
         tree.collapseItem(tree.item(atRow: 0))
         await app.settle()
         try #require(tree.numberOfRows == 1)
@@ -495,7 +494,7 @@ extension WindowTests {
 
         try await model.deleteCollection(try #require(model.collections.highlightedCollection).id)
         await app.settle()
-        #expect(app.collectionList() == nil)
+        #expect(app.collectionList()?.numberOfRows == 0)
     }
 
     @Test func theHeadingHidesTheList() async throws {

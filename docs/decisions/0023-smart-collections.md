@@ -1,6 +1,6 @@
 # 0023: Smart collections
 
-- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection) and delete one, but not edit one yet. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
+- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection), delete and [edit](#9-the-editor) one. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
 - **Date:** 2026-12-24
 - **Decides:** which rules a smart collection can have, how they are stored, what keeps collections that use each other sound, and how folders hold them ([#300](https://github.com/chidori-photo/chidori/issues/300), [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path, and [#469](https://github.com/chidori-photo/chidori/issues/469) for folders; domain invariants D15 and D20).
 
@@ -154,6 +154,17 @@ The maintainer decided on 2026-12-25 ([#542](https://github.com/chidori-photo/ch
 - **The next launch opens the folder from before,** because the saved place has no collection yet. Deleting the open one opens that folder too.
 
 Rejected: a collection as a filter on the root folder. It is less code, but would sort the whole library for ten photos, and each refresh would move them.
+
+### 9. The editor
+
+- **A sheet, because half-finished rules mustn't change what the grid shows.** Nothing is saved before Save, and the name and the rules are saved in one transaction, so neither changes without the other. If that is refused, the sheet stays and says why.
+- **While they are edited, rules are a `RuleDraft`,** whose values can be missing. Only saving makes a `RuleTree` of it, which checks them. A group also says "none of" and "not all of": both are stored as "not" around a group. The outermost rule is always a group. A stored rule alone gets one, which finds the same.
+- **A rating has the words and the order of the filter** ([decision 0025](0025-ratings-and-rejected-photos.md)): so many stars or more, no rating, rejected. The filter's "not rejected" is "is not" and "rejected" here. "No rating" is several rules in the catalog, but one in the editor, so none of one star or more and rejected in a group is shown as that too. With "is not" before stars, a line says that rejected and unrated photos are found as well.
+- **What the editor can't change, it shows in words and saves as it was:** folders, other smart collections, and capture dates that aren't whole days, with their times.
+- **Rules that this version can't read are replaced only after a question.** If the name can't be read, the rules may be good, so the editor doesn't open.
+- **Cancel takes back a save that still waits** for earlier changes, because one of them can wait for the NAS. Once the rules are being written, nothing stops them. That takes a moment and closes the sheet.
+- **Changes in the sheet are never lost without a question,** also when chidori quits. macOS refuses to quit an app with an open sheet, without saying why, unless the sheet allows it. This one does. Then macOS closes it before it asks chidori, so chidori keeps the sheet if something changed, and answers macOS only after the user has. The window itself can't be closed while a sheet is open.
+- **Saving other rules for the open collection updates it,** because the user asked for other photos. One that uses the edited collection is only compared.
 
 ## For the editor
 

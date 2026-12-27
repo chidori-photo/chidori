@@ -26,6 +26,16 @@ enum CollectionText {
     static func saved(_ name: String) -> String { "Saved the smart collection “\(name)”" }
     static func deleted(_ name: String) -> String { "Deleted the smart collection “\(name)”" }
 
+    static let new = "New Smart Collection…"
+    static let editRules = "Edit Rules…"
+    static let none = "No collections yet."
+    static let enterName = "Enter a name."
+    static let changeName = "Choose another name."
+
+    static func replaceQuestion(_ name: String) -> String { "Replace the rules of “\(name)”?" }
+    static let replaceDetails =
+        "This version of chidori can't read them. They stay until you save new ones, which you can't undo."
+
     static let update = "Update Collection"
 
     /// Beside the button.
@@ -66,18 +76,29 @@ enum CollectionText {
         }
     }
 
-    /// Why a new smart collection can't have this name at the top level, or nil if it can.
+    /// Why a smart collection can't have this name, or nil if it can.
     ///
-    /// - Parameter tree: Nil if it couldn't be read. Then the catalog decides when saving.
-    static func problem(withName typed: String, in tree: CollectionTree?) -> String? {
+    /// - Parameters:
+    ///   - collection: Nil for a new one at the top level.
+    ///   - tree: Nil if it couldn't be read. Then the catalog decides when saving.
+    static func problem(
+        withName typed: String, of collection: CollectionReference? = nil, in tree: CollectionTree?
+    ) -> String? {
         do {
             let name = try CollectionName(typed)
-            try tree?.checkNew(name, inFolder: nil)
+            if let collection {
+                try tree?.checkRename(of: .collection(collection), to: name)
+            } else {
+                try tree?.checkNew(name, inFolder: nil)
+            }
             return nil
         } catch CatalogError.collectionNameTaken(let other) {
             return nameTaken(by: other)
+        } catch CatalogError.invalidCollectionName {
+            return enterName
         } catch {
-            return "Enter a name."
+            // It was deleted meanwhile, which saving finds out.
+            return nil
         }
     }
 }
@@ -93,6 +114,12 @@ extension CollectionActionError {
             "Couldn't save the smart collection “\(name)”. Try again."
         case .nameTaken(let other):
             "The filter wasn't saved. \(CollectionText.nameTaken(by: other))"
+        case .notEditable(let name?, let problem?):
+            "The rules of “\(name)” can't be edited, because \(problem.reason)."
+        case .notEditable(let name?, nil):
+            "Couldn't read the rules of “\(name)”. Try again."
+        case .notEditable(nil, _):
+            "Couldn't read your keywords for a new smart collection. Try again."
         case .notDeleted(let name):
             "Couldn't delete the smart collection “\(name)”. Try again."
         case .inUse(let name, let users):

@@ -67,7 +67,7 @@ public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
         guard let model else {
             return .terminateNow
         }
-        let canQuit = model.canQuit { [reply, showWindow] canQuit in
+        let canQuit = model.canQuit(showWindow: showWindow) { [reply, showWindow] canQuit in
             reply(canQuit)
             if !canQuit {
                 // It has the message or the question. Without it, chidori would go on unseen.

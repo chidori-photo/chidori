@@ -35,7 +35,13 @@ struct Chidori: App {
             AppShellView(model: model)
                 // The same goes for this one: once the window is closed, only macOS could open
                 // it again, and a message about a change that failed would stay unseen.
-                .onAppear { delegate.showWindow = { openWindow(id: "library") } }
+                .onAppear {
+                    delegate.showWindow = {
+                        openWindow(id: "library")
+                        // Quit in the Dock and shutting down don't bring chidori to the front.
+                        NSApplication.shared.activate()
+                    }
+                }
         }
         .defaultSize(width: 1_440, height: 900)
         // Also if it was closed when chidori quit, and macOS opens the settings again.

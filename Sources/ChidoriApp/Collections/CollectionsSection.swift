@@ -1,7 +1,7 @@
 import SwiftUI
 import ChidoriDomain
 
-/// The sidebar: the folder tree, and below it the smart collections if there are any.
+/// The sidebar: the folder tree, and below it the smart collections.
 struct LibrarySidebar: View {
     let model: AppModel
 
@@ -49,27 +49,44 @@ private struct CollectionsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Divider()
-            Button {
-                model.expandsCollections.toggle()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: model.expandsCollections ? "chevron.down" : "chevron.right")
-                        .imageScale(.small)
-                        .frame(width: 14)
-                    Text("Collections")
-                        .fontWeight(.semibold)
+            HStack(spacing: 0) {
+                Button {
+                    model.expandsCollections.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: model.expandsCollections ? "chevron.down" : "chevron.right")
+                            .imageScale(.small)
+                            .frame(width: 14)
+                        Text("Collections")
+                            .fontWeight(.semibold)
+                    }
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .contentShape(.rect)
                 }
-                .font(.subheadline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .contentShape(.rect)
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(model.expandsCollections ? "Hide" : "Show") Collections")
+                Button {
+                    Task { await model.newSmartCollection() }
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 24, height: 22)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(!model.canEditCollections)
+                .padding(.trailing, 8)
+                .help("New Smart Collection (⌘N)")
+                .accessibilityLabel("New Smart Collection")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(model.expandsCollections ? "Hide" : "Show") Collections")
             if model.expandsCollections {
                 if model.collections.couldNotRead {
                     unreadable
+                }
+                if model.collections.nodes.isEmpty, !model.collections.couldNotRead {
+                    empty
                 }
                 OutlineTreeView(
                     nodes: model.collections.nodes,
@@ -77,11 +94,27 @@ private struct CollectionsSection: View {
                     accessibilityLabel: "Collections",
                     menuItems: { model.collectionMenu(for: $0) },
                     onChoose: { model.chooseCollectionRow($0) },
+                    onReturn: { model.enterCollectionRow($0) },
+                    onDoubleClick: { model.editCollectionRow($0) },
                     allowsSeveral: false,
                     fitsRows: true
                 )
             }
         }
+    }
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(CollectionText.none)
+            Button(CollectionText.new) {
+                Task { await model.newSmartCollection() }
+            }
+            .disabled(!model.canEditCollections)
+        }
+        .font(.callout)
+        .controlSize(.small)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
     }
 
     private var unreadable: some View {
@@ -108,6 +141,29 @@ extension View {
             set: { model.collections.filterToSave = $0 }
         )) { filter in
             SaveFilterView(model: model, filter: filter)
+        }
+        .sheet(item: Binding(
+            get: { model.collections.editor },
+            // SwiftUI only ever sets it to nil.
+            set: { _ in model.editorWasDismissed() }
+        )) { editor in
+            CollectionEditorView(model: model, editor: editor)
+        }
+        .confirmationDialog(
+            model.collections.toReplaceRules.map {
+                CollectionText.replaceQuestion(CollectionText.name($0.name))
+            } ?? "",
+            isPresented: Binding(
+                get: { model.collections.toReplaceRules != nil },
+                set: { if !$0 { model.collections.toReplaceRules = nil } }
+            ),
+            presenting: model.collections.toReplaceRules
+        ) { collection in
+            Button("Replace Rules…") {
+                Task { await model.replaceRules(of: collection) }
+            }
+        } message: { _ in
+            Text(CollectionText.replaceDetails)
         }
         .confirmationDialog(
             model.collections.toDelete.map { CollectionText.question(CollectionText.name($0.name)) } ?? "",

@@ -1,0 +1,1201 @@
+// Scenarios: features/collections/edit-smart-collections.feature
+#if DEBUG
+import AppKit
+import SwiftUI
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+private let red = CollectionRule.label(.red)
+
+@MainActor
+private extension AppModel {
+    var catalog: any CatalogWriter & SmartCollectionCatalog {
+        get throws { try #require(environment?.catalogStore as? any CatalogWriter & SmartCollectionCatalog) }
+    }
+
+    @discardableResult
+    func create(_ name: String, _ rule: CollectionRule = red) async throws -> CollectionReference {
+        let saved = try catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule))
+        await readCollections()
+        return saved.reference
+    }
+
+    /// Opens the sheet for a smart collection, or for a new one.
+    @discardableResult
+    func edit(_ collection: CollectionReference?) async throws -> CollectionEditor {
+        if let collection { await editRules(of: collection) } else { await newSmartCollection() }
+        return try #require(collections.editor)
+    }
+
+    func save() async {
+        saveEditedCollection()
+        await newestChange?.value
+    }
+
+    func rules(_ name: String) throws -> CollectionRule {
+        let id = try #require(try catalog.smartCollections().first { $0.name?.text == name }).id
+        return try catalog.smartCollection(id: id).rules.root
+    }
+
+    var savedNames: [String] {
+        get throws { try catalog.smartCollections().map { CollectionText.name($0.name) } }
+    }
+}
+
+@MainActor
+private extension CollectionEditor {
+    var texts: [String] { lines.map { EditorText.spoken($0, isClosed: closed.contains($0.id), in: context) } }
+}
+
+/// The sheet's view in a window that is never shown, with its AppKit controls.
+@MainActor
+private final class EditorWindow {
+    private let window: NSWindow
+
+    init(_ model: AppModel, _ editor: CollectionEditor, width: CGFloat = 700) {
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 500), styleMask: .borderless, backing: .buffered,
+            defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: CollectionEditorView(model: model, editor: editor))
+    }
+
+    /// What VoiceOver finds.
+    func texts() async throws -> [String] {
+        await layOut()
+        return ExposedElement(try #require(window.contentView)).all.map(\.text)
+    }
+
+    func allControls() async throws -> [NSControl] {
+        await layOut()
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        return all(try #require(window.contentView)).compactMap { $0 as? NSControl }
+    }
+
+    /// The controls by their labels. VoiceOver reads the same ones, as buttons and menus.
+    func controls() async throws -> [String: NSControl] {
+        Dictionary(try await allControls().map { ($0.accessibilityLabel() ?? "", $0) }, uniquingKeysWith: { $1 })
+    }
+
+    /// The rows behind which `RuleListView` is.
+    func list() async throws -> RuleListView {
+        await layOut()
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let content = try #require(window.contentView)
+        return try #require(all(content).lazy.compactMap { $0 as? RuleListView }.first)
+    }
+
+    var focused: NSResponder? {
+        get { window.firstResponder }
+        set { window.makeFirstResponder(newValue) }
+    }
+
+    /// Presses a key in the view that has the keyboard.
+    func press(_ key: NSEvent.SpecialKey?, characters: String? = nil, isRepeat: Bool = false) async throws {
+        try send(try #require(characters ?? key.map { String($0.unicodeScalar) }), isRepeat: isRepeat)
+        await layOut()
+    }
+
+    func send(_ characters: String, isRepeat: Bool = false) throws {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            characters: characters, charactersIgnoringModifiers: characters, isARepeat: isRepeat, keyCode: 0))
+        try #require(window.firstResponder).keyDown(with: event)
+    }
+
+    private func layOut() async {
+        await waitUntilMainThreadIsIdle()
+        window.layoutIfNeeded()
+        await waitUntilMainThreadIsIdle()
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+}
+
+/// Does what a click on a button does. AppKit's `performClick` also waits for events in the middle
+/// of the test, and that can end the whole run.
+@MainActor
+private func click(_ button: NSControl?) {
+    #expect(button?.isEnabled == true)
+    button?.sendAction(button?.action, to: button?.target)
+}
+
+// MARK: - Making and changing one
+
+@MainActor
+@Test func aNewSmartCollectionIsSavedAndHighlighted() async throws {
+    let model = PreviewFixtures.makeModel()
+    await model.readCollections()
+    let shown = model.folderContents?.snapshot
+    let editor = try await model.edit(nil)
+    #expect(editor.texts == ["All of these fit, 1 rule", "Label is Red. Rule 1 of 1 in All of"])
+    #expect(editor.whyNotSaved(in: model.collections.tree) == "Enter a name.")
+    await model.save()
+    #expect(try model.savedNames == [])
+
+    editor.name = "Best"
+    let rule = editor.lines[1].id
+    editor.setRule(DraftRule(.label(.blue), isNegated: true), of: rule)
+    editor.add(group: true, to: 0)
+    #expect(editor.texts[editor.lines.firstIndex { $0.id == editor.selectedRow } ?? 0].hasPrefix("Any of these fit"))
+    #expect(editor.whyNotSaved(in: model.collections.tree) == nil)
+    await model.save()
+    #expect(model.collections.editor == nil)
+    #expect(try model.rules("Best") == .all([.not(.label(.blue)), .any([red])]))
+    #expect(model.collections.highlightedCollection?.name?.text == "Best")
+    #expect(model.spokenText?.text == "Saved the smart collection “Best”")
+    #expect(model.folderContents?.snapshot == shown && model.openName == "Photos")
+}
+
+@MainActor
+@Test func theRulesAndTheNameOfAnOldOneChange() async throws {
+    let model = PreviewFixtures.makeModel()
+    let rules = CollectionRule.all([.folder(1, includesSubfolders: true), .not(.any([red, .noKeyword])), .rejected])
+    let italy = try await model.create("Italy", rules)
+    try await model.create("Best")
+    var editor = try await model.edit(italy)
+    #expect(editor.name == "Italy" && !editor.hasChanges)
+    #expect(editor.texts == [
+        "All of these fit, 3 rules", "Is in the folder “Library” or its subfolders. Rule 1 of 3 in All of",
+        "None of these fit, 2 rules. Rule 2 of 3 in All of", "Label is Red. Rule 1 of 2 in None of",
+        "Keywords has none. Rule 2 of 2 in None of", "Rating is Rejected. Rule 3 of 3 in All of",
+    ])
+    // Its own name, also in another spelling, is free.
+    editor.name = "ITALY"
+    #expect(editor.whyNotSaved(in: model.collections.tree) == nil)
+    editor.name = "best"
+    #expect(editor.shownNameProblem(in: model.collections.tree) == "There is already a smart collection named “Best”.")
+    #expect(editor.whyNotSaved(in: model.collections.tree) == "Choose another name.")
+    editor.name = "Rome"
+    await model.save()
+    #expect(try model.rules("Rome") == rules)
+    #expect(try model.savedNames == ["Rome", "Best"])
+
+    editor = try await model.edit(model.collections.collection(italy.id))
+    editor.remove(try #require(editor.lines.last).id)
+    #expect(editor.hasChanges)
+    await model.save()
+    #expect(try model.rules("Rome") == .all([.folder(1, includesSubfolders: true), .not(.any([red, .noKeyword]))]))
+}
+
+@MainActor
+@Test func cancelingSavesNothing() async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    let editor = try await model.edit(italy)
+    let sheet = OffscreenWindow(CollectionEditorView(model: model, editor: editor))
+    defer { sheet.close() }
+    editor.name = "Rome"
+    #expect(sheet.pressButton("Cancel"))
+    #expect(editor.isAskingToDiscard && model.collections.editor != nil)
+    editor.isAskingToDiscard = false
+    editor.name = "Italy"
+    #expect(sheet.pressButton("Cancel"))
+    #expect(model.collections.editor == nil)
+    #expect(try model.savedNames == ["Italy"])
+}
+
+@MainActor
+@Test func rulesOfTheOpenOneShowTheirPhotosAtOnce() async throws {
+    let browser = try await ShuffledBrowser(order: .random)
+    defer { browser.remove() }
+    let model = browser.model
+    let id = try await browser.createItaly().id
+    let used = try await browser.create("Uses Italy", .collection(id))
+    await model.openCollection(id)
+    try browser.requireOpen("Italy")
+    let shown = browser.shown
+    let new = try browser.ids(in: browser.other)
+    model.selectItem(shown[2])
+    let editor = try await model.edit(model.collections.collection(id))
+    editor.name = "Rome"
+    editor.setGroupKind(.any, of: 0)
+    let rule = try #require(editor.draft.lines().last).id
+    editor.add(group: false, to: 0)
+    editor.setRule(DraftRule(.path("/Other/")), of: editor.selectedRow)
+    try #require(rule != editor.selectedRow)
+    await model.save()
+    await waitUntil { browser.shown != shown || model.openName != "Rome" }
+    #expect(model.openName == "Rome")
+    #expect(browser.shown.prefix(4) == shown[...], "the others keep their order")
+    #expect(Set(browser.shown) == Set(shown + new))
+    #expect(model.selectedItemID == shown[2])
+
+    // Of one that others use, only what they find is compared.
+    browser.comparison.wait = { _ in }
+    await model.openCollection(used)
+    let before = browser.shown
+    let again = try await model.edit(model.collections.collection(id))
+    again.remove(try #require(again.lines.last).id)
+    await model.save()
+    await browser.finishComparing()
+    #expect(browser.shown == before)
+    #expect(browser.comparison.changes?.leavingCount == 5)
+}
+
+// MARK: - What can't be saved
+
+@MainActor
+@Test func aDeletedKeywordHasToBeReplaced() async throws {
+    let model = PreviewFixtures.makeModel()
+    let rome = try model.keywordID("Italy > Rome")
+    let collection = try await model.create("Rome", .all([red, .keyword(rome, includesNested: true)]))
+    _ = try #require(model.environment).photoKeywords.delete(rome)
+    let editor = try await model.edit(collection)
+    #expect(editor.texts[2] == "Keyword has Deleted keyword. Rule 2 of 2 in All of")
+    #expect(editor.whyNotSaved(in: model.collections.tree) == "A keyword was deleted. Choose another.")
+    let window = OffscreenWindow(CollectionEditorView(model: model, editor: editor))
+    defer { window.close() }
+    #expect(window.isButtonEnabled("Save") == false)
+    #expect(window.spokenNames(.staticText).contains("Deleted keyword"))
+    let sheet = EditorWindow(model, editor)
+    defer { sheet.close() }
+    #expect((try await sheet.controls()["Choose a Keyword"] as? NSButton)?.isEnabled == true)
+    let family = try model.keywordID("Family")
+    editor.setRule(DraftRule(.keyword(family, includesNested: false)), of: editor.lines[2].id)
+    await model.save()
+    #expect(try model.rules("Rome") == .all([red, .keyword(family, includesNested: false)]))
+}
+
+/// Something changed after the sheet was opened.
+@MainActor
+@Test(arguments: ["keyword", "name", "collection"])
+func theSheetStaysIfSavingIsRefused(gone: String) async throws {
+    let model = PreviewFixtures.makeModel()
+    let collection = try await model.create("Italy")
+    let rome = try model.keywordID("Italy > Rome")
+    let editor = try await model.edit(collection)
+    editor.name = "Rome"
+    editor.setRule(DraftRule(.keyword(rome, includesNested: true)), of: editor.lines[1].id)
+    switch gone {
+    case "keyword": _ = try #require(model.environment).photoKeywords.delete(rome)
+    case "name":
+        _ = try model.catalog.createSmartCollection(named: CollectionName("rome"), rules: RuleTree(red))
+    default: try model.catalog.deleteSmartCollection(collection.id)
+    }
+    await model.save()
+    #expect(model.collections.editor === editor && !editor.isSaving)
+    #expect(editor.name == "Rome")
+    switch gone {
+    case "keyword":
+        #expect(editor.failure == "The smart collection wasn't saved, because a keyword was deleted.")
+        #expect(editor.whyNotSaved(in: model.collections.tree) == "A keyword was deleted. Choose another.")
+        #expect(try model.rules("Italy") == red)
+    case "name":
+        #expect(editor.shownNameProblem(in: model.collections.tree) == "There is already a smart collection named “rome”.")
+        #expect(try model.rules("Italy") == red)
+        editor.name = "Roma"
+        await model.save()
+        #expect(model.collections.editor == nil)
+    default:
+        #expect(editor.failure == "The smart collection wasn't saved, because it was deleted.")
+        #expect(try model.savedNames.isEmpty)
+    }
+}
+
+@MainActor
+@Test func quittingWaitsForTheRules() async throws {
+    let model = PreviewFixtures.makeModel()
+    let editor = try await model.edit(nil)
+    editor.name = "Red"
+    model.saveEditedCollection()
+    var answers: [Bool] = []
+    #expect(!model.canQuit { answers.append($0) })
+    await waitUntil { !answers.isEmpty }
+    #expect(answers == [true])
+    #expect(try model.savedNames == ["Red"])
+}
+
+/// As a rule of a newer version would be.
+private struct NewerRules: SmartCollectionCatalog {
+    let base: any SmartCollectionCatalog
+    let reference: CollectionReference
+
+    func smartCollection(id: Int64) throws -> SmartCollection { throw CatalogError.unreadableSmartCollection(reference) }
+    func collectionTree() throws -> CollectionTree { try base.collectionTree() }
+    func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
+    func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
+}
+
+@MainActor
+@Test func rulesThatCannotBeReadAreReplacedOnlyAfterAQuestion() async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    model.environment?.smartCollections = SmartCollections(
+        catalog: NewerRules(base: try model.catalog, reference: italy), writer: try model.catalog)
+    await model.editRules(of: italy)
+    #expect(model.collections.editor == nil)
+    #expect(model.collections.toReplaceRules == italy)
+    #expect(try model.rules("Italy") == red)
+
+    // The question goes away only after its button has done this.
+    await model.replaceRules(of: italy)
+    #expect(model.collections.toReplaceRules == nil)
+    let editor = try #require(model.collections.editor)
+    #expect(editor.replacesRules && editor.name == "Italy")
+    // Also if the user takes the new rules as they are.
+    await model.save()
+    #expect(try model.rules("Italy") == .all([red]))
+
+    // Without a name nobody knows whether its rules are good, so they aren't replaced.
+    let unnamed = CollectionReference(id: italy.id, name: nil)
+    model.environment?.smartCollections = SmartCollections(
+        catalog: NewerRules(base: try model.catalog, reference: unnamed), writer: try model.catalog)
+    await model.editRules(of: unnamed)
+    #expect(model.collections.toReplaceRules == nil && model.collections.editor == nil)
+    #expect(model.collections.error?.userMessage
+        == "The rules of “Italy” can't be edited, because this version of chidori can't read its name or rules.")
+}
+
+// MARK: - The keys in the list
+
+@MainActor
+@Test func theArrowKeysGoThroughTheRulesAsInTheFolderTree() async throws {
+    let model = PreviewFixtures.makeModel()
+    let editor = try await model.edit(try await model.create("Italy", .all([.any([red, .noKeyword]), .kind(.photo)])))
+    let ids = editor.lines.map(\.id)
+    #expect(editor.selectedRow == ids[1], "the first rule")
+    #expect(editor.step(.into) && editor.selectedRow == ids[2])
+    #expect(editor.step(.down) && editor.selectedRow == ids[3])
+    #expect(!editor.step(.into))
+    #expect(editor.step(.out) && editor.selectedRow == ids[1])
+    #expect(editor.step(.out) && editor.closed == [ids[1]])
+    #expect(editor.texts[1] == "Any of these fit, 2 rules, closed. Rule 1 of 2 in All of")
+    #expect(editor.step(.down) && editor.selectedRow == ids[4])
+    #expect(!editor.step(.down))
+    #expect(editor.step(.up) && editor.step(.into) && editor.closed.isEmpty)
+    #expect(editor.selectedRow == ids[1])
+    #expect(editor.step(.up) && editor.selectedRow == ids[0])
+    #expect(!editor.step(.up) && !editor.step(.out))
+
+    editor.selectedRow = ids[2]
+    editor.remove(ids[2])
+    #expect(editor.selectedRow == ids[3])
+    editor.remove(ids[3])
+    #expect(editor.selectedRow == ids[4], "the group is gone too")
+    editor.remove(ids[4])
+    #expect(editor.lines.map(\.id) == [ids[0], ids[4]])
+}
+
+// MARK: - Cancel while saving, and quitting
+
+/// Holds up reading the list of smart collections, which follows right after saving, or the rules
+/// of one.
+private struct HeldCatalog: SmartCollectionCatalog {
+    let base: any SmartCollectionCatalog
+    let gate = ReadGate()
+    var holdsRules = false
+    /// What reading the rules gives.
+    var error: CatalogError?
+
+    func collectionTree() throws -> CollectionTree {
+        if !holdsRules { gate.pass() }
+        return try base.collectionTree()
+    }
+    func smartCollection(id: Int64) throws -> SmartCollection {
+        if holdsRules { gate.pass() }
+        if let error { throw error }
+        return try base.smartCollection(id: id)
+    }
+    func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
+    func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
+}
+
+@MainActor
+private extension AppModel {
+    /// What saving has to wait for.
+    func holdChanges(until gate: AppTestGate) { afterEarlierChanges { _ in await gate.wait() } }
+
+    func hold(rules: Bool = false, error: CatalogError? = nil) throws -> ReadGate {
+        let held = HeldCatalog(base: try catalog, holdsRules: rules, error: error)
+        environment?.smartCollections = SmartCollections(catalog: held, writer: try catalog)
+        return held.gate
+    }
+}
+
+@MainActor
+@Test(arguments: ["Cancel", "Escape"])
+func aSaveThatWaitsIsTakenBack(key: String) async throws {
+    let model = PreviewFixtures.makeModel()
+    await model.readCollections()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    model.holdChanges(until: gate)
+    let editor = try await model.edit(nil)
+    editor.name = "Rome"
+    let sheet = EditorWindow(model, editor)
+    defer { sheet.close() }
+    #expect(try await sheet.controls()["Add Rule"]?.isEnabled == true)
+    model.saveEditedCollection()
+    let view = OffscreenWindow(CollectionEditorView(model: model, editor: editor))
+    defer { view.close() }
+    #expect(view.spokenNames(.staticText).contains("Waiting for earlier changes to be saved. Cancel stops this."))
+    #expect(view.isButtonEnabled("Cancel") == true && view.isButtonEnabled("Save") == false)
+    #expect(editor.saving == .waiting)
+    let isOn = try await sheet.controls().filter { $0.key != "Cancel" && $0.value.isEnabled }.keys.sorted()
+    #expect(isOn == [], "no rule can be changed")
+    if key == "Escape" {
+        sheet.focused = try await sheet.list()
+        try await sheet.press(nil, characters: "\u{1b}")
+    } else {
+        #expect(view.pressButton("Cancel"))
+    }
+    #expect(editor.isAskingToDiscard && !editor.isSaving)
+    model.closeEditor(editor)
+    let next = try await model.edit(nil)
+    next.name = "Florence"
+    gate.open()
+    await model.newestChange?.value
+    #expect(model.collections.editor === next && next.name == "Florence")
+    #expect(try model.savedNames == [])
+}
+
+/// What was taken back still has its turn among the changes.
+@MainActor
+@Test func onlyTheLastSaveCounts() async throws {
+    let model = PreviewFixtures.makeModel()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    model.holdChanges(until: gate)
+    let editor = try await model.edit(nil)
+    editor.name = "Rome"
+    model.saveEditedCollection()
+    model.cancelEditing(editor)
+    editor.isAskingToDiscard = false
+    editor.name = "Roma"
+    model.saveEditedCollection()
+    gate.open()
+    await model.newestChange?.value
+    #expect(try model.savedNames == ["Roma"])
+    #expect(model.collections.editor == nil && model.collections.error == nil)
+}
+
+@MainActor
+@Test func rulesThatAreBeingWrittenCannotBeTakenBack() async throws {
+    let model = PreviewFixtures.makeModel()
+    await model.readCollections()
+    let editor = try await model.edit(nil)
+    editor.name = "Rome"
+    let gate = try model.hold()
+    defer { gate.release() }
+    model.saveEditedCollection()
+    await waitUntil { gate.didEnter }
+    #expect(try model.savedNames == ["Rome"], "it is in the catalog, and only the list isn't read yet")
+    let sheet = OffscreenWindow(CollectionEditorView(model: model, editor: editor))
+    defer { sheet.close() }
+    #expect(sheet.isButtonEnabled("Cancel") == false)
+    model.cancelEditing(editor)
+    #expect(!editor.isAskingToDiscard && model.collections.editor === editor)
+    editor.setRule(DraftRule(.noKeyword), of: editor.lines[1].id)
+    editor.add(group: false, to: 0)
+    #expect(editor.texts == ["All of these fit, 1 rule", "Label is Red. Rule 1 of 1 in All of"], "nothing changes that isn't saved")
+
+    let next = try PreviewFixtures.makeEditor(of: nil)
+    model.collections.editor = next
+    gate.release()
+    await model.newestChange?.value
+    #expect(model.collections.editor === next, "only its own sheet closes")
+}
+
+@MainActor
+@Test func quittingAsksAboutChangedRules() async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    let editor = try await model.edit(italy)
+    #expect(model.canQuit { _ in }, "nothing has changed")
+    editor.name = "Rome"
+    let delegate = LibraryAppDelegate()
+    delegate.model = model
+    var answers: [Bool] = []
+    delegate.reply = { answers.append($0) }
+    var shownWindowCount = 0
+    delegate.showWindow = { shownWindowCount += 1 }
+    try #require(delegate.applicationShouldTerminate(.shared) == .terminateLater)
+    await waitUntil { editor.isAskingToDiscard }
+    #expect(shownWindowCount == 1 && answers.isEmpty, "the question has to be seen")
+    // Keep Editing.
+    editor.isAskingToDiscard = false
+    await waitUntil { !answers.isEmpty }
+    #expect(answers == [false])
+    #expect(model.collections.editor === editor && editor.name == "Rome")
+
+    // The next time, it asks again.
+    try #require(delegate.applicationShouldTerminate(.shared) == .terminateLater)
+    await waitUntil { editor.isAskingToDiscard }
+    // Something else is still being saved when the user agrees.
+    let gate = AppTestGate()
+    defer { gate.open() }
+    var isSaved = false
+    model.afterEarlierChanges { _ in
+        await gate.wait()
+        isSaved = true
+    }
+    model.closeEditor(editor)
+    await model.leaveTurns()
+    #expect(answers == [false])
+    gate.open()
+    await waitUntil { answers.count == 2 }
+    #expect(answers == [false, true] && isSaved)
+    #expect(try model.savedNames == ["Italy"])
+}
+
+@MainActor
+@Test func aSaveThatFailsWhileQuittingKeepsChidoriOpen() async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    let gate = AppTestGate()
+    defer { gate.open() }
+    model.holdChanges(until: gate)
+    let editor = try await model.edit(italy)
+    editor.name = "Rome"
+    model.saveEditedCollection()
+    try model.catalog.deleteSmartCollection(italy.id)
+    var answers: [Bool] = []
+    #expect(!model.canQuit { answers.append($0) })
+    gate.open()
+    await waitUntil { !answers.isEmpty }
+    #expect(answers == [false])
+    #expect(!editor.isAskingToDiscard, "first the user has to read this")
+    #expect(model.collections.editor === editor)
+    #expect(editor.failure == "The smart collection wasn't saved, because it was deleted.")
+}
+
+// MARK: - One sheet at a time
+
+@MainActor
+@Test(arguments: ["editor", "unreadable"])
+func twoSheetsNeverOpenAtOnce(second: String) async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    // Without a sheet at all, this fails here and not after the longest wait below.
+    try await model.edit(italy)
+    model.collections.editor = nil
+    let gate = try model.hold(rules: true, error: second == "editor" ? nil : .unreadableSmartCollection(italy))
+    defer { gate.release() }
+    let slow = Task { await model.editRules(of: italy) }
+    await waitUntil { gate.didEnter }
+    let editor = try await model.edit(nil)
+    gate.release()
+    await slow.value
+    #expect(model.collections.editor === editor)
+    #expect(model.collections.toReplaceRules == nil && model.collections.error == nil)
+}
+
+// MARK: - Messages and the sidebar
+
+@MainActor
+@Test func messagesGoWithWhatTheyWereAbout() async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    model.collections.error = .couldNotCompare(name: "Italy")
+    let editor = try await model.edit(italy)
+    #expect(model.collections.error == nil)
+    editor.failure = "It failed."
+    editor.nameProblem = "It is taken."
+    editor.name = "Rome"
+    #expect(editor.failure == nil && editor.nameProblem == nil)
+}
+
+@MainActor
+@Test func aNameOfOnlySpacesIsNone() async throws {
+    let model = PreviewFixtures.makeModel()
+    let editor = try await model.edit(nil)
+    editor.name = "  "
+    #expect(editor.whyNotSaved(in: model.collections.tree) == "Enter a name.")
+    #expect(editor.shownNameProblem(in: model.collections.tree) == nil)
+    await model.save()
+    #expect(try model.savedNames == [] && model.collections.editor === editor)
+}
+
+@MainActor
+@Test func theSidebarShowsWhatWasSaved() async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    model.expandsCollections = false
+    model.collections.unopenable = [italy.id]
+    let editor = try await model.edit(italy)
+    editor.name = "Rome"
+    await model.save()
+    #expect(model.expandsCollections)
+    #expect(model.collections.unopenable.isEmpty, "it can be opened with other rules")
+}
+
+/// The update may have read the rules from before.
+@MainActor
+@Test func newRulesAreShownAfterAnUpdateThatIsRunning() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let id = try await browser.createItaly().id
+    browser.comparison.wait = { _ in }
+    await model.openCollection(id)
+    try browser.requireOpen("Italy")
+    let shown = browser.shown
+    let editor = try await model.edit(model.collections.collection(id))
+    let update = try await browser.startHeld { await $0.showNewRules() }
+    editor.setRule(DraftRule(.path("/Other/")), of: editor.lines[1].id)
+    await model.save()
+    await waitUntilMainThreadIsIdle()
+    try #require(browser.shown == shown)
+    browser.catalog.release()
+    await update.value
+    #expect(try Set(browser.shown) == Set(browser.ids(in: browser.other)))
+}
+
+// MARK: - The keys in a row
+
+@MainActor
+@Test func aHeldDeleteRemovesOneRow() async throws {
+    let model = PreviewFixtures.makeModel()
+    let editor = try await model.edit(try await model.create("Italy", .all([red, .noKeyword, .kind(.photo)])))
+    let sheet = EditorWindow(model, editor)
+    defer { sheet.close() }
+    sheet.focused = try await sheet.list()
+    try await sheet.press(.delete)
+    #expect(editor.lines.count == 3)
+    for _ in 1...3 { try await sheet.press(.delete, isRepeat: true) }
+    #expect(editor.lines.count == 3)
+}
+
+@MainActor
+@Test func escapeInAControlGoesBackToTheRule() async throws {
+    let model = PreviewFixtures.makeModel()
+    let editor = try await model.edit(nil)
+    editor.name = "Rome"
+    editor.setRule(DraftRule(.captured(DraftDates(form: .between, first: editor.today, last: editor.today))), of: editor.lines[1].id)
+    let sheet = EditorWindow(model, editor)
+    defer { sheet.close() }
+    let list = try await sheet.list()
+    for name in ["How it is meant", "First day", "Add Rule"] {
+        let control = try await sheet.controls()[name]
+        sheet.focused = try #require(control)
+        try #require(sheet.focused !== list)
+        try await sheet.press(nil, characters: "\u{1b}")
+        #expect(sheet.focused === list, "\(name)")
+        #expect(!editor.isAskingToDiscard && model.collections.editor === editor)
+    }
+}
+
+@MainActor
+@Test func spacePressesTheControlThatHasTheKeyboard() async throws {
+    let model = PreviewFixtures.makeModel()
+    let rome = try model.keywordID("Italy > Rome")
+    let editor = try await model.edit(try await model.create("Rome", .keyword(rome, includesNested: true)))
+    let sheet = EditorWindow(model, editor)
+    defer { sheet.close() }
+    let nested = try await sheet.controls()["Nested"]
+    sheet.focused = try #require(nested)
+    try await sheet.press(nil, characters: " ")
+    #expect(editor.texts[1] == "Keyword has Italy, Rome. Rule 1 of 1 in All of")
+    #expect((nested as? NSButton)?.state == .off && sheet.focused === nested)
+    try await sheet.press(nil, characters: " ", isRepeat: true)
+    #expect(editor.texts[1] == "Keyword has Italy, Rome. Rule 1 of 1 in All of", "once, however long it is held")
+    let add = try await sheet.controls()["Add Rule"]
+    sheet.focused = try #require(add)
+    try await sheet.press(nil, characters: " ")
+    #expect(editor.lines.count == 3)
+
+    // An open menu would be on the user's screen and wait for a key, so this takes the place of
+    // what opens it.
+    let menu = try await sheet.controls()["How it is meant"]
+    sheet.focused = try #require(menu)
+    var openedCount = 0
+    let method = try #require(class_getInstanceMethod(NSPopUpButton.self, #selector(NSButton.performClick)))
+    let opens: @convention(block) (AnyObject, AnyObject?) -> Void = { button, _ in
+        if button === menu { openedCount += 1 }
+    }
+    let original = method_setImplementation(method, imp_implementationWithBlock(opens))
+    defer { method_setImplementation(method, original) }
+    try sheet.send(" ")
+    #expect(openedCount == 1)
+}
+
+@MainActor
+@Test func aButtonThatGoesOffGivesTheKeyboardBack() async throws {
+    let model = PreviewFixtures.makeModel()
+    let editor = try await model.edit(try await model.create("Italy", .all([red, .noKeyword])))
+    let sheet = EditorWindow(model, editor)
+    defer { sheet.close() }
+    let list = try await sheet.list()
+    editor.selectedRow = editor.lines[1].id
+    // Both rows have such a button, and this finds the one of the last row.
+    let found = try await sheet.controls()["Remove Rule"]
+    let button = try #require(found)
+    sheet.focused = button
+    try #require(sheet.focused === button)
+    editor.remove(editor.lines[1].id)
+    await waitUntil { !button.isEnabled && sheet.focused === list }
+}
+
+// MARK: - Deep groups
+
+private extension CollectionRule {
+    /// These rules inside so many groups.
+    static func nested(_ rules: [CollectionRule], groups: Int) -> CollectionRule {
+        (0..<groups).reduce(.all(rules)) { rule, _ in .all([.kind(.photo), rule]) }
+    }
+}
+
+/// The widest rows there are: two days, and a keyword that was deleted.
+private func wideRules() throws -> [CollectionRule] {
+    let days = CollectionRule.captured(try #require(CaptureDateRange(from: 1_735_603_200_000, before: 1_767_225_600_000)))
+    return [days, .not(days), .keyword(99, includesNested: true), .captured(try #require(CaptureDateRange(from: 5, before: 9)))]
+}
+
+@MainActor
+@Test(arguments: [0, 1, 4, 7])
+func theButtonsOfDeepRulesStayInTheSheet(groups: Int) async throws {
+    let model = PreviewFixtures.makeModel()
+    let editor = try PreviewFixtures.makeEditor(of: .nested(try wideRules(), groups: groups))
+    let sheet = EditorWindow(model, editor, width: 720)
+    defer { sheet.close() }
+    let list = try await sheet.list()
+    let area = list.convert(list.bounds, to: nil)
+    #expect(area.minX == 16 && area.maxX == 720 - 16, "the rows don't make the sheet wider")
+    let controls = try await sheet.allControls().filter { $0.enclosingScrollView != nil && !($0 is NSScroller) }
+    try #require(controls.count > 10)
+    for control in controls {
+        let frame = control.convert(control.bounds, to: nil)
+        #expect(frame.minX >= area.minX + 8 && frame.maxX <= area.maxX - 8, "\(control.accessibilityLabel() ?? "")")
+    }
+    let removing = controls.filter { $0.accessibilityLabel()?.hasPrefix("Remove") == true }
+    #expect(Set(removing.map { $0.convert($0.bounds, to: nil).maxX }).count == 1, "they stand in a column")
+    // Each group is still further in than the one around it.
+    let menus = controls.filter { ["What the rule is about", "How the rules count together"].contains($0.accessibilityLabel()) }
+    let left = Set(menus.map { $0.convert($0.bounds, to: nil).minX }).sorted()
+    #expect(left.count == groups + 2)
+    #expect(zip(left, left.dropFirst()).allSatisfy { $1 - $0 >= 8 })
+}
+
+// MARK: - In the window
+
+@MainActor
+private extension HostedApp {
+    /// The sheet with the rules.
+    func editorSheet() async throws -> NSWindow {
+        try #require(model.collections.editor != nil)
+        window.openForSheets()
+        await waitUntil { self.window.attachedSheet.map { self.views(RuleListView.self, in: $0.contentView).count == 1 } == true }
+        await settle()
+        let sheet = try #require(window.attachedSheet)
+        try #require(sheet.alphaValue == 0, "nobody sees it")
+        return sheet
+    }
+
+    func ruleList(in sheet: NSWindow) throws -> RuleListView {
+        try #require(views(RuleListView.self, in: sheet.contentView).first)
+    }
+
+    /// Presses a key as macOS does: its first view gets it, and then those around it.
+    func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags = [], in sheet: NSWindow) async throws {
+        try #require(sheet.firstResponder).keyDown(with: try keyEvent(key, modifiers))
+        await settle()
+    }
+
+    func tab(in sheet: NSWindow, back: Bool = false) async throws {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: back ? .shift : [], timestamp: 0,
+            windowNumber: sheet.windowNumber, context: nil, characters: back ? "\u{19}" : "\t",
+            charactersIgnoringModifiers: back ? "\u{19}" : "\t", isARepeat: false, keyCode: 48))
+        try #require(sheet.firstResponder).keyDown(with: event)
+        await settle()
+    }
+
+    /// The label of the control that has the keyboard.
+    func focused(in sheet: NSWindow) -> String? {
+        let view = (sheet.firstResponder as? NSText)?.delegate as? NSView ?? sheet.firstResponder as? NSView
+        return view?.accessibilityLabel()
+    }
+}
+
+extension WindowTests {
+    @Test func theEditorOpensWhereTheSmartCollectionsAre() async throws {
+        let model = PreviewFixtures.makeCollectionsModel()
+        let italy = try #require(model.collections.tree?.collections.first)
+        // The menu bar.
+        func library() -> NSMenu { NSHostingMenu(rootView: LibraryMenuItems(model: model)) }
+        #expect(grayItems(library())["Edit Rules…"] != nil && grayItems(library())["New Smart Collection…"] == nil)
+        let menu = library()
+        menu.update()
+        let new = try #require(menu.items.first { $0.title == "New Smart Collection…" })
+        #expect(new.keyEquivalent == "n" && new.keyEquivalentModifierMask == .command)
+        model.collections.highlighted = .collection(italy.id)
+        #expect(grayItems(library())["Edit Rules…"] == nil)
+
+        let sidebar = OffscreenWindow(LibrarySidebar(model: model), width: 260, height: 500)
+        defer { sidebar.close() }
+        try #require(sidebar.pressButton("New Smart Collection"))
+        await waitUntil { model.collections.editor != nil }
+        #expect(model.collections.editor?.collection == nil)
+        #expect(grayItems(library())["New Smart Collection…"] != nil, "one at a time")
+        model.collections.editor = nil
+
+        let items = model.collectionMenu(for: [.collection(italy.id)])
+        #expect(items.map(\.title) == ["Edit Rules…", "Delete…"])
+        items.first?.action()
+        await waitUntil { model.collections.editor?.collection == italy }
+    }
+
+    @Test func withoutSmartCollectionsTheSidebarOffersANewOne() async throws {
+        let model = PreviewFixtures.makeModel()
+        await model.readCollections()
+        let sidebar = OffscreenWindow(LibrarySidebar(model: model), width: 260, height: 500)
+        defer { sidebar.close() }
+        try #require(sidebar.spokenNames(.staticText).contains("No collections yet."))
+        try #require(sidebar.pressButton("New Smart Collection…"))
+        await waitUntil { model.collections.editor != nil }
+        await model.save()
+        try await model.create("Italy")
+        await waitUntil { !sidebar.spokenNames(.staticText).contains("No collections yet.") }
+    }
+
+    /// Return opens one, and edits it once it is open.
+    @Test func returnAndADoubleClickEdit() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let id = try await browser.createItaly().id
+        try await model.edit(model.collections.collection(id))
+        model.collections.editor = nil
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        let list = try #require(app.views(NSOutlineView.self).first { $0.accessibilityLabel() == "Collections" })
+        model.collections.highlighted = .collection(id)
+        await app.settle()
+        app.window.makeFirstResponder(list)
+        try app.pressAnywhere("\r")
+        await waitUntil { model.openName == "Italy" && model.openContents != nil }
+        #expect(model.collections.editor == nil)
+        try app.pressAnywhere("\r")
+        await waitUntil { model.collections.editor != nil }
+        model.collections.editor = nil
+
+        // AppKit knows the clicked row only while it handles a click, and would then wait for the
+        // mouse button. So this answers for it while the action runs.
+        let row = try #require((0..<list.numberOfRows).first { list.rowView(atRow: $0, makeIfNecessary: true) != nil })
+        let method = try #require(class_getInstanceMethod(NSTableView.self, #selector(getter: NSTableView.clickedRow)))
+        let clickedRow: @convention(block) (AnyObject) -> Int = { _ in row }
+        let original = method_setImplementation(method, imp_implementationWithBlock(clickedRow))
+        list.sendAction(list.doubleAction, to: list.target)
+        method_setImplementation(method, original)
+        await app.settle()
+        #expect(model.collections.editor?.collection?.id == id)
+    }
+
+    @Test func iMakeASmartCollectionWithTheKeysAlone() async throws {
+        let model = PreviewFixtures.makeModel()
+        await model.readCollections()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        await model.newSmartCollection()
+        let sheet = try await app.editorSheet()
+        let editor = try #require(model.collections.editor)
+        try #require(sheet.firstResponder is NSText, "the name")
+        for letter in "Rome" { try app.pressAnywhere(String(letter), in: sheet) }
+        await app.settle()
+        #expect(editor.name == "Rome")
+        let list = try app.ruleList(in: sheet)
+        // The Tab key, whatever Keyboard Navigation is set to.
+        (sheet.firstResponder as? NSText)?.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        await app.settle()
+        #expect(sheet.firstResponder === list)
+        #expect(list.accessibilityRole() == .list && list.accessibilityLabel() == "Rules")
+        #expect(list.accessibilityValue() as? String == "Label is Red. Rule 1 of 1 in All of")
+
+        try await app.press(.returnKey, in: sheet)
+        #expect(app.focused(in: sheet) == "What the rule is about")
+        let menu = try #require(sheet.firstResponder as? NSPopUpButton)
+        #expect(menu.itemTitles == ["Label", "Rating", "Keyword", "Keywords", "Date", "Kind", "Path"])
+        menu.menu?.performActionForItem(at: menu.indexOfItem(withTitle: "Path"))
+        await app.settle()
+        #expect(editor.texts[1] == "Path contains no text. Rule 1 of 1 in All of")
+        #expect(app.focused(in: sheet) == "What the rule is about", "the menu keeps the keyboard")
+        try await app.tab(in: sheet)
+        #expect(app.focused(in: sheet) == "How it is meant")
+        #expect((sheet.firstResponder as? NSPopUpButton)?.itemTitles == ["contains", "doesn't contain"])
+        try await app.tab(in: sheet)
+        #expect(app.focused(in: sheet) == "Text in the path")
+        for letter in "/Rome/" { try app.pressAnywhere(String(letter), in: sheet) }
+        await app.settle()
+        try await app.press(.escape, in: sheet)
+        #expect(sheet.firstResponder === list, "back to the rule, and the sheet stays")
+        #expect(model.collections.editor === editor && !editor.isAskingToDiscard)
+
+        _ = await announcements.said(in: app)
+        try await app.press(.up, in: sheet)
+        #expect(editor.selectedRow == 0)
+        #expect(await announcements.said(in: app) == ["All of these fit, 1 rule"])
+        try await app.press(.returnKey, in: sheet)
+        try await app.tab(in: sheet)
+        #expect(app.focused(in: sheet) == "Add Rule")
+        click(sheet.firstResponder as? NSButton)
+        await app.settle()
+        #expect(sheet.firstResponder === list && editor.lines.count == 3 && editor.selectedRow == editor.lines[2].id)
+        try await app.press(.delete, in: sheet)
+        #expect(editor.lines.count == 2)
+        let save = try app.keyEvent(.returnKey, .command)
+        #expect(sheet.performKeyEquivalent(with: save))
+        await waitUntil { app.window.attachedSheet == nil }
+        #expect(model.collections.editor == nil)
+        #expect(try model.rules("Rome") == .all([.pathContains(try #require(PathText("/Rome/")))]))
+    }
+
+    /// With changes it would ask, which `cancelingSavesNothing` tests: here the question would be a
+    /// window on the user's screen.
+    @Test func escapeInTheListClosesTheSheet() async throws {
+        let model = PreviewFixtures.makeModel()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        _ = try await model.edit(nil)
+        let sheet = try await app.editorSheet()
+        sheet.makeFirstResponder(try app.ruleList(in: sheet))
+        try await app.press(.escape, in: sheet)
+        #expect(model.collections.editor == nil)
+        await waitUntil { app.window.attachedSheet == nil }
+    }
+
+    /// macOS closes sheets before it asks chidori to quit, unless they forbid quitting.
+    @Test(arguments: [true, false])
+    func macOSCanQuitWhileTheSheetIsOpen(hasChanges: Bool) async throws {
+        let model = PreviewFixtures.makeModel()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        let editor = try await model.edit(nil)
+        let sheet = try await app.editorSheet()
+        #expect(!sheet.preventsApplicationTerminationWhenModal)
+        // SwiftUI's answer to macOS, which has no public name.
+        let dismiss = Selector(("_dismissModalForTerminate"))
+        try #require(sheet.responds(to: dismiss))
+        guard hasChanges else {
+            _ = sheet.perform(dismiss)
+            await waitUntil { app.window.attachedSheet == nil }
+            #expect(model.collections.editor == nil)
+            return
+        }
+        editor.name = "Rome"
+        _ = sheet.perform(dismiss)
+        await app.settle()
+        #expect(model.collections.editor === editor && app.window.attachedSheet === sheet, "chidori asks first")
+
+        // Nor does a window that goes away take the changes with it.
+        app.closeForGood()
+        await app.settle()
+        #expect(model.collections.editor === editor && editor.name == "Rome")
+    }
+
+    /// New rules that take the place of unreadable ones can be saved as they are. So nothing has
+    /// changed in the sheet, but it says how saving goes.
+    @Test(arguments: ["closes", "quits"])
+    func theSheetStaysWhileASaveWaits(window: String) async throws {
+        let model = PreviewFixtures.makeModel()
+        let italy = try await model.create("Italy", .noKeyword)
+        await model.replaceRules(of: italy)
+        let editor = try #require(model.collections.editor)
+        try #require(!editor.hasChanges)
+        let gate = AppTestGate()
+        defer { gate.open() }
+        model.holdChanges(until: gate)
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        let sheet = try await app.editorSheet()
+        model.saveEditedCollection()
+        try #require(editor.saving == .waiting)
+        if window == "closes" {
+            app.closeForGood()
+        } else {
+            // As in `macOSCanQuitWhileTheSheetIsOpen`.
+            _ = sheet.perform(Selector(("_dismissModalForTerminate")))
+        }
+        await app.settle()
+        #expect(model.collections.editor === editor && editor.saving == .waiting)
+        #expect(model.spokenText == nil)
+        if window == "quits" { #expect(app.window.attachedSheet === sheet) }
+
+        gate.open()
+        await model.newestChange?.value
+        #expect(model.collections.editor == nil)
+        #expect(model.spokenText?.text == "Saved the smart collection “Italy”")
+        #expect(try model.rules("Italy") == .all([red]))
+    }
+
+    @Test(arguments: ["editor", "filter", "delete", "replace"])
+    func whatOpensASheetIsOffWhileOneIsOpen(open: String) async throws {
+        let model = PreviewFixtures.makeCollectionsModel()
+        await model.loadFilterKeywords()
+        await model.filter(keywords: [], labels: [.red])
+        let italy = try #require(model.collections.tree?.collections.first)
+        model.collections.highlighted = .collection(italy.id)
+        let sidebar = OffscreenWindow(LibrarySidebar(model: model), width: 260, height: 500)
+        defer { sidebar.close() }
+        let items = ["New Smart Collection…", "Edit Rules…", "Delete Smart Collection…"]
+        func areOff() -> [Bool] {
+            let gray = grayItems(NSHostingMenu(rootView: LibraryMenuItems(model: model)))
+            return items.map { gray[$0] != nil } + model.collectionMenu(for: [.collection(italy.id)]).map { !$0.isEnabled }
+                + [!model.canSaveFilter, sidebar.isButtonEnabled("New Smart Collection") == false]
+        }
+        #expect(areOff() == Array(repeating: false, count: 7))
+        switch open {
+        case "editor": try await model.edit(italy)
+        case "filter": model.askToSaveFilter()
+        case "delete": model.askToDelete(italy)
+        default: model.collections.toReplaceRules = italy
+        }
+        await waitUntilMainThreadIsIdle()
+        #expect(areOff() == Array(repeating: true, count: 7))
+        // A key or a double-click can still ask for one.
+        let editor = model.collections.editor
+        await model.editRules(of: italy)
+        await model.newSmartCollection()
+        model.askToSaveFilter()
+        model.askToDelete(italy)
+        #expect(model.collections.editor === editor)
+        #expect((model.collections.filterToSave != nil) == (open == "filter"))
+        #expect((model.collections.toDelete != nil) == (open == "delete"))
+    }
+
+    /// The frame is blue only while the list has the keyboard.
+    @Test(.enabled(if: PretendWindow.canBePictured, "The display is asleep"), arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func theChosenRowCanAlwaysBeSeen(appearance: NSAppearance.Name) async throws {
+        let model = PreviewFixtures.makeModel()
+        let window = PretendWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 440), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance)
+        let editor = try await model.edit(nil)
+        window.contentView = NSHostingView(rootView: CollectionEditorView(model: model, editor: editor))
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        await waitUntilMainThreadIsIdle()
+        window.layoutIfNeeded()
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let content = try #require(window.contentView)
+        let list = try #require(all(content).lazy.compactMap { $0 as? RuleListView }.first)
+        try #require(window.firstResponder !== list && !window.isKeyWindow, "the name has it")
+        let area = list.convert(list.bounds, to: nil)
+        // Where the left edge of the second row's frame is, far from its corners. A row has 30
+        // points and there are 2 between them, beside a margin of 8.
+        let edge = NSRect(x: area.minX + 4, y: area.maxY - 8 - 32 - 20, width: 8, height: 10)
+        let without = try await window.picture(showing: [edge])
+        #expect(without.contrast(in: edge) >= 3)
+        window.makeFirstResponder(list)
+        await waitUntilMainThreadIsIdle()
+        let behind = try await window.picture(showing: [edge])
+        #expect(behind.largestDifference(from: without, in: edge) < 20, "another app is in front")
+        window.isInFront = true
+        await waitUntilMainThreadIsIdle()
+        let with = try await window.picture(showing: [edge])
+        #expect(with.contrast(in: edge) >= 3)
+        #expect(with.largestDifference(from: without, in: edge) > 100, "it is blue now")
+    }
+
+    @Test func eachKindHasItsControls() async throws {
+        let model = PreviewFixtures.makeModel()
+        let rome = try model.keywordID("Italy > Rome")
+        let day = CaptureDay(containing: 1_704_067_200_000)
+        let editor = try await model.edit(nil)
+        let window = EditorWindow(model, editor)
+        defer { window.close() }
+        let id = editor.lines[1].id
+        var found = try await window.controls()
+        #expect((found["Color label"] as? NSPopUpButton)?.itemTitles == ["No label", "Red", "Yellow", "Green", "Blue", "Purple"])
+        let kinds = try #require(found["What the rule is about"] as? NSPopUpButton)
+        func choose(_ title: String, in menu: NSControl?) throws {
+            let menu = try #require(menu as? NSPopUpButton)
+            menu.menu?.performActionForItem(at: menu.indexOfItem(withTitle: title))
+        }
+        try choose("Kind", in: kinds)
+        found = try await window.controls()
+        #expect((found["Kind of file"] as? NSPopUpButton)?.itemTitles == ["Photo", "Video", "Other file"])
+        try choose("is not", in: found["How it is meant"])
+        found = try await window.controls()
+        try choose("Video", in: found["Kind of file"])
+        #expect(editor.draft[id]?.content == .rule(DraftRule(.kind(.video), isNegated: true)))
+
+        try choose("Rating", in: kinds)
+        #expect(editor.draft[id]?.content == .rule(DraftRule(.rating(.atLeast(.one)))))
+        found = try await window.controls()
+        let ratings = try #require(found["Rating"] as? NSPopUpButton)
+        #expect(ratings.itemTitles == [
+            "1 star or more", "2 stars or more", "3 stars or more", "4 stars or more", "5 stars", "No rating", "Rejected",
+        ], "the words and the order of the filter")
+        for title in ratings.itemTitles {
+            try choose(title, in: ratings)
+            _ = try await window.controls()
+            #expect(ratings.titleOfSelectedItem == title)
+            #expect(ratings.sizeThatFits(.zero).width <= ratings.frame.width, "\(title) needs \(ratings.sizeThatFits(.zero).width)")
+        }
+        #expect(editor.draft[id]?.content == .rule(DraftRule(.rating(.rejected))))
+        let starsHint = "Also finds rejected photos and those without a rating."
+        try choose("4 stars or more", in: ratings)
+        #expect(try await !window.texts().contains(starsHint))
+        found = try await window.controls()
+        try #require((found["How it is meant"] as? NSPopUpButton)?.itemTitles == ["is", "is not"])
+        try choose("is not", in: found["How it is meant"])
+        #expect(editor.draft[id]?.content == .rule(DraftRule(.rating(.atLeast(.four)), isNegated: true)))
+        #expect(try await window.texts().contains(starsHint))
+
+        try choose("Date", in: kinds)
+        found = try await window.controls()
+        #expect((found["How it is meant"] as? NSPopUpButton)?.itemTitles == [
+            "is between", "is from", "is before", "is not between", "is not from", "is not before",
+        ])
+        let first = try #require(found["First day"] as? NSDatePicker)
+        first.dateValue = day.date
+        first.sendAction(first.action, to: first.target)
+        let dates = DraftDates(form: .between, first: day, last: editor.today)
+        #expect(editor.draft[id]?.content == .rule(DraftRule(.captured(dates))))
+        found = try await window.controls()
+        try choose("is not before", in: found["How it is meant"])
+        found = try await window.controls()
+        #expect(found["Last day"] == nil && found["Day"] is NSDatePicker)
+        #expect((found["Day"] as? NSDatePicker)?.dateValue == day.date)
+        #expect(try await window.texts().contains("Also finds photos without a capture date."))
+
+        try choose("Keyword", in: kinds)
+        found = try await window.controls()
+        #expect((found["Nested"] as? NSButton)?.state == .on)
+        #expect(editor.whyNotSaved(in: nil) == "Enter a name.")
+        editor.name = "Rome"
+        #expect(editor.whyNotSaved(in: nil) == "Choose a keyword.")
+        editor.setRule(DraftRule(.keyword(rome, includesNested: true)), of: id)
+        found = try await window.controls()
+        #expect((found["Keyword: Italy > Rome"] as? NSButton)?.title == "Italy > Rome")
+        click(found["Nested"])
+        #expect(editor.draft[id]?.content == .rule(DraftRule(.keyword(rome, includesNested: false))))
+        #expect((found["Remove Rule"] as? NSButton)?.isEnabled == false, "the last rule")
+    }
+
+    @Test func aKeywordIsFoundByTyping() async throws {
+        let model = PreviewFixtures.makeModel()
+        let rome = try model.keywordID("Italy > Rome")
+        let keywords = try #require(model.environment).photoKeywords.all()
+        var chosen: [Int64?] = []
+        let window = PretendWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: KeywordChoiceList(keywords: keywords) { chosen.append($0) })
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        await waitUntil { window.firstResponder is NSText }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        for letter in "rom" { editor.insertText(String(letter), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+        await waitUntilMainThreadIsIdle()
+        window.layoutIfNeeded()
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(chosen == [rome])
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        #expect(chosen == [rome, nil])
+    }
+}
+#endif

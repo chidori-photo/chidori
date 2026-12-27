@@ -1,0 +1,438 @@
+import SwiftUI
+import ChidoriDomain
+
+/// The sheet for a new or an old smart collection: its name, its rules as a list, and Save.
+///
+/// `⌘Return` saves from anywhere. Return alone belongs to the rules, where it goes into a row.
+struct CollectionEditorView: View {
+    let model: AppModel
+    @Bindable var editor: CollectionEditor
+
+    private var tree: CollectionTree? { model.collections.tree }
+
+    var body: some View {
+        let why = editor.whyNotSaved(in: tree)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(EditorText.title(isNew: editor.collection == nil))
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            if editor.replacesRules {
+                Label(EditorText.replaces, systemImage: MessageKind.note.symbol)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            nameField
+                .disabled(editor.isSaving)
+            RuleList(editor: editor) { model.cancelEditing(editor) }
+                .disabled(editor.isSaving)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                // The reason stands beside the button that is off. It may take two lines, for which
+                // there is always room.
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if editor.failure != nil {
+                        Image(systemName: MessageKind.problem.symbol)
+                            .accessibilityHidden(true)
+                    }
+                    let waits = editor.saving == .waiting ? EditorText.waits : nil
+                    Text(editor.failure ?? waits ?? why ?? "")
+                        .lineLimit(2)
+                        .accessibilityLabel(editor.failure.map(MessageKind.problem.spoken) ?? waits ?? why ?? "")
+                        .accessibilityHidden(editor.failure == nil && waits == nil && why == nil)
+                }
+                .font(.callout)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                Button("Cancel", role: .cancel) { model.cancelEditing(editor) }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(editor.saving == .writing)
+                Button("Save") { model.saveEditedCollection() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(why != nil || editor.isSaving)
+                    .help(why ?? "Save (⌘Return)")
+                    .accessibilityHint(why ?? "")
+            }
+        }
+        .padding()
+        // The smallest window has 960 by 500 points.
+        .frame(minWidth: 720, minHeight: 360, idealHeight: 440)
+        .background { LetsQuit() }
+        .confirmationDialog(EditorText.discardQuestion, isPresented: $editor.isAskingToDiscard) {
+            Button(EditorText.discard, role: .destructive) { model.closeEditor(editor) }
+            Button(EditorText.keepEditing, role: .cancel) {}
+        }
+        // VoiceOver doesn't notice text that appears elsewhere.
+        .onChange(of: editor.failure) { _, failure in
+            if let failure { Announcement.post(MessageKind.problem.spoken(failure)) }
+        }
+        .onChange(of: editor.saving) { _, saving in
+            if saving == .waiting { Announcement.post(EditorText.waits) }
+        }
+        .onChange(of: editor.shownNameProblem(in: tree)) { _, problem in
+            if let problem { Announcement.post(problem) }
+        }
+    }
+
+    private var nameField: some View {
+        let problem = editor.shownNameProblem(in: tree)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text("Name")
+                    .accessibilityHidden(true)
+                TextField("Name", text: $editor.name)
+                    .labelsHidden()
+                    .accessibilityLabel("Name")
+                    .accessibilityHint(problem ?? "")
+            }
+            // Always takes up its line, so that the rules don't move while typing.
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if problem != nil {
+                    Image(systemName: MessageKind.problem.symbol)
+                        .accessibilityHidden(true)
+                }
+                Text(problem ?? " ")
+                    .accessibilityHidden(problem == nil)
+            }
+            .font(.callout)
+        }
+    }
+}
+
+/// Lets macOS ask chidori to quit while the sheet around this is open. Otherwise it refuses, for
+/// `⌘Q` as well as for shutting down, and neither chidori nor the user learns why.
+private struct LetsQuit: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { SheetView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    /// An empty view, which only knows its window.
+    private final class SheetView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.preventsApplicationTerminationWhenModal = false
+        }
+    }
+}
+
+/// The rules as one list, whose keys are those of the folder tree.
+private struct RuleList: View {
+    let editor: CollectionEditor
+    let onEscape: () -> Void
+
+    @State private var hasKeyboard = false
+    @Environment(\.appearsActive) private var isInFront
+
+    var body: some View {
+        let lines = editor.lines
+        let indent = Self.indent(deepest: lines.map(\.depth).max() ?? 0)
+        ScrollViewReader { scrolling in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(lines) { line in
+                        RuleRow(editor: editor, line: line, indent: CGFloat(line.depth) * indent)
+                            .overlay { frame(line) }
+                            // A click beside the controls. They handle their own.
+                            .contentShape(.rect)
+                            .onTapGesture { select(line.id) }
+                    }
+                }
+                .padding(8)
+            }
+            .onChange(of: editor.selectedRow) { _, row in
+                scrolling.scrollTo(row)
+                // The list keeps the keyboard, so VoiceOver doesn't go to the row by itself.
+                if hasKeyboard { Announcement.post(spoken) }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            RuleListKeys(spoken: spoken, focus: editor.focus, onKey: take) { hasKeyboard = $0 }
+        }
+        .background(Color(nsColor: .tertiarySystemFill), in: .rect(cornerRadius: 8))
+    }
+
+    /// How much further in each level is. The narrowest sheet has room for this many points beside
+    /// the longest row, so many levels share them instead of pushing the buttons out.
+    private static func indent(deepest: Int) -> CGFloat { min(20, 80 / CGFloat(max(deepest, 1))) }
+
+    private var spoken: String {
+        editor.selectedLine.map {
+            EditorText.spoken($0, isClosed: editor.closed.contains($0.id), in: editor.context)
+        } ?? ""
+    }
+
+    /// Blue only while the keys go to the list, as everywhere. Otherwise it is as clear as around
+    /// the chosen label in the filter, also while another window is in front.
+    @ViewBuilder
+    private func frame(_ line: RuleDraft.Line) -> some View {
+        if line.id == editor.selectedRow {
+            let isBlue = hasKeyboard && isInFront
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(isBlue ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary.opacity(0.75)), lineWidth: isBlue ? 2 : 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func select(_ row: Int) {
+        editor.selectedRow = row
+        editor.focus.returnToList()
+    }
+
+    private func take(_ key: RuleListView.Key) {
+        switch key {
+        case .step(let step): editor.step(step)
+        case .enter: editor.focus.enter(editor.selectedRow)
+        case .remove: editor.remove(editor.selectedRow)
+        case .escape: onEscape()
+        }
+    }
+}
+
+/// One rule, or the line that begins a group.
+private struct RuleRow: View {
+    let editor: CollectionEditor
+    let line: RuleDraft.Line
+    let indent: CGFloat
+
+    private var id: Int { line.id }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                switch line.row.content {
+                case .group(let kind, let rows): group(kind, rows.count)
+                case .rule(let rule): RuleParts(editor: editor, id: id, rule: rule)
+                }
+                removeButton
+            }
+            .frame(height: 24)
+            if case .rule(let rule) = line.row.content, let hint = EditorText.hint(rule) {
+                Text(hint)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 20)
+            }
+        }
+        .padding(.vertical, 3)
+        .padding(.trailing, 6)
+        .padding(.leading, 6 + indent)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(EditorText.spoken(line, isClosed: isClosed, in: editor.context))
+    }
+
+    private var isClosed: Bool { editor.closed.contains(id) }
+
+    private func place(_ column: Int) -> RulePlace { RulePlace(focus: editor.focus, row: id, column: column) }
+
+    @ViewBuilder
+    private func group(_ kind: RuleDraft.GroupKind, _ count: Int) -> some View {
+        Button {
+            editor.setClosed(!isClosed, id)
+        } label: {
+            Image(systemName: isClosed ? "chevron.right" : "chevron.down")
+                .imageScale(.small)
+                .frame(width: 14, height: 20)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isClosed ? "Open Group" : "Close Group")
+        let kinds = RuleDraft.GroupKind.allCases
+        RuleMenu(
+            label: "How the rules count together",
+            choices: kinds.map { .init(title: EditorText.name($0)) }, chosen: kinds.firstIndex(of: kind),
+            place: place(0)
+        ) { editor.setGroupKind(kinds[$0], of: id) }
+            .frame(width: 110)
+        Text(isClosed ? "\(EditorText.theseFit) (\(count))" : EditorText.theseFit)
+            .monospacedDigit()
+            .accessibilityHidden(true)
+        Spacer(minLength: 0)
+        addButton(EditorText.addRule, "plus", isGroup: false, column: 1)
+        addButton(EditorText.addGroup, "plus.square.on.square", isGroup: true, column: 2)
+    }
+
+    private func addButton(_ title: String, _ symbol: String, isGroup: Bool, column: Int) -> some View {
+        let isEnabled = editor.draft.canAdd(group: isGroup, to: id)
+        return RuleButton(
+            label: title, look: .symbol(symbol), help: isEnabled ? title : EditorText.full, isEnabled: isEnabled,
+            place: place(column)
+        ) {
+            editor.add(group: isGroup, to: id)
+            editor.focus.returnToList()
+        }
+        .frame(width: 22, height: 22)
+    }
+
+    /// The outermost group has none, but its room stays, so that the buttons stand in columns.
+    @ViewBuilder
+    private var removeButton: some View {
+        if line.parent == nil {
+            Color.clear.frame(width: 22, height: 22)
+        } else {
+            let isGroup = if case .group = line.row.content { true } else { false }
+            let title = isGroup ? EditorText.removeGroup : EditorText.removeRule
+            let isEnabled = editor.draft.canRemove(id)
+            RuleButton(
+                label: title, look: .symbol("minus"), help: isEnabled ? title : EditorText.lastRule,
+                isEnabled: isEnabled, place: place(9)
+            ) {
+                editor.remove(id)
+                editor.focus.returnToList()
+            }
+            .frame(width: 22, height: 22)
+        }
+    }
+}
+
+/// The menus and the value of a rule.
+private struct RuleParts: View {
+    let editor: CollectionEditor
+    let id: Int
+    let rule: DraftRule
+
+    @State private var isChoosingKeyword = false
+
+    var body: some View {
+        // The place of the arrow that closes a group. A triangle there says that something is wrong.
+        Image(systemName: MessageKind.problem.symbol)
+            .opacity(hasProblem ? 1 : 0)
+            .frame(width: 14)
+            .accessibilityHidden(true)
+        if let kind = rule.kind {
+            let kinds = RuleKind.allCases
+            RuleMenu(
+                label: "What the rule is about", choices: kinds.map { .init(title: EditorText.name($0)) },
+                chosen: kinds.firstIndex(of: kind), place: place(0)
+            ) { index in
+                // Choosing the same again keeps the value.
+                if kinds[index] != kind { set(DraftRule(kinds[index], today: editor.today)) }
+            }
+            .frame(width: 110)
+            let relations = EditorText.relations(of: rule)
+            RuleMenu(
+                label: "How it is meant", choices: relations.map { .init(title: $0.name) },
+                chosen: relations.firstIndex { $0.rule == rule }, place: place(1)
+            ) { set(relations[$0].rule) }
+                .frame(width: 130)
+            HStack(spacing: 6) { value }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text(EditorText.value(of: rule, in: editor.context))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(EditorText.value(of: rule, in: editor.context))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// A value that is only missing isn't marked. The line beside Save tells about it.
+    private var hasProblem: Bool {
+        if case .keyword(let id?, _) = rule.value { !editor.context.hasKeyword(id) } else { false }
+    }
+
+    private func place(_ column: Int) -> RulePlace { RulePlace(focus: editor.focus, row: id, column: column) }
+
+    private func set(_ rule: DraftRule) { editor.setRule(rule, of: id) }
+
+    private func set(_ value: DraftRule.Value) { set(DraftRule(value, isNegated: rule.isNegated)) }
+
+    @ViewBuilder
+    private var value: some View {
+        switch rule.value {
+        case .label(let label):
+            let labels = ColorLabelText.choices
+            RuleMenu(
+                label: "Color label",
+                choices: labels.map { .init(title: ColorLabelText.shortText(for: $0), image: $0?.swatch) },
+                chosen: labels.firstIndex(of: label), place: place(2)
+            ) { set(.label(labels[$0])) }
+                .frame(width: 130)
+        case .rating(let rating):
+            let ratings = EditorText.ratings
+            RuleMenu(
+                label: FilterText.ratingName, choices: ratings.map { .init(title: FilterText.rating($0)) },
+                chosen: ratings.firstIndex(of: rating), place: place(2)
+            ) { set(.rating(ratings[$0])) }
+                .frame(width: 150)
+        case .kind(let kind):
+            let kinds = MediaKind.allCases
+            RuleMenu(
+                label: "Kind of file", choices: kinds.map { .init(title: EditorText.name($0)) },
+                chosen: kinds.firstIndex(of: kind), place: place(2)
+            ) { set(.kind(kinds[$0])) }
+                .frame(width: 130)
+        case .keyword(let keywordID, let includesNested):
+            keyword(keywordID, includesNested)
+        case .noKeyword:
+            EmptyView()
+        case .captured(let dates):
+            days(dates)
+        case .path(let text):
+            RuleTextField(label: "Text in the path", text: text, place: place(2)) { set(.path($0)) }
+        case .fixed:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func keyword(_ keywordID: Int64?, _ includesNested: Bool) -> some View {
+        let isKnown = keywordID.map(editor.context.hasKeyword) == true
+        if let keywordID, !isKnown {
+            Text(FilterText.keyword(keywordID, in: editor.context.keywords))
+                .fixedSize()
+        }
+        let path = isKnown ? keywordID.map { FilterText.keyword($0, in: editor.context.keywords) } : nil
+        RuleButton(
+            label: path.map { "Keyword: \($0)" } ?? "Choose a Keyword", look: .title(path ?? EditorText.choose),
+            help: path ?? "", place: place(2)
+        ) { isChoosingKeyword = true }
+            .frame(maxWidth: 260)
+            .fixedSize(horizontal: path == nil, vertical: false)
+            .popover(isPresented: $isChoosingKeyword, arrowEdge: .bottom) {
+                KeywordChoiceList(keywords: editor.context.keywords) { chosen in
+                    if let chosen { set(.keyword(chosen, includesNested: includesNested)) }
+                    isChoosingKeyword = false
+                }
+            }
+        RuleButton(
+            label: EditorText.nested, look: .checkBox(EditorText.nested, isOn: includesNested),
+            help: EditorText.nestedHelp, place: place(3)
+        ) { set(.keyword(keywordID, includesNested: !includesNested)) }
+            .fixedSize()
+    }
+
+    @ViewBuilder
+    private func days(_ dates: DraftDates) -> some View {
+        RuleDatePicker(
+            label: dates.form == .between ? "First day" : "Day", day: dates.first, place: place(2)
+        ) { day in
+            var dates = dates
+            dates.first = day
+            set(.captured(dates))
+        }
+        .fixedSize()
+        if dates.form == .between {
+            Text("and")
+                .accessibilityHidden(true)
+            RuleDatePicker(label: "Last day", day: dates.last, place: place(3)) { day in
+                var dates = dates
+                dates.last = day
+                set(.captured(dates))
+            }
+            .fixedSize()
+        }
+    }
+}
+
+#if DEBUG
+#Preview("New") {
+    if let editor = try? PreviewFixtures.makeEditor(of: nil) {
+        CollectionEditorView(model: PreviewFixtures.makeCollectionsModel(), editor: editor)
+    }
+}
+
+#Preview("Rules of every kind") {
+    if let editor = try? PreviewFixtures.makeEditor(of: PreviewFixtures.ruleOfEveryKind()) {
+        CollectionEditorView(model: PreviewFixtures.makeCollectionsModel(), editor: editor)
+    }
+}
+#endif
