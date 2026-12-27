@@ -718,7 +718,7 @@ extension AppModel {
             return
         }
         if newestOrder.session.order != shownOrder?.session.order
-            || newestOrder.session.population != contents.snapshot.population {
+            || newestOrder.session.population != contents.allItems.population {
             let (before, new) = (orderChoice, choice(of: newestOrder.session))
             use(new, isReshuffled: true)
             say(FolderSortText.changed(

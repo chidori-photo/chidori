@@ -132,7 +132,27 @@ Feature: Photos stay in a filtered folder until I update it
       Then all photos stay, and a message says that some may not fit, but not again after each label
       When I choose Try Again
       Then chidori looks again, and still no photo goes
+      And I read the message again if that fails too, and VoiceOver says each time what came of it
       But after an update that failed, Try Again updates the photos
+
+    @ui
+    Scenario: What I asked for failed
+      Given I chose Update Photos, and the catalog couldn't be read
+      Then the photos stay, and so does the message, also after indexing or a check
+      But once all photos fit again, the message is gone
+
+    @ui
+    Scenario Outline: Another order that failed
+      Given photos in view no longer fit the filter
+      When I <ask>, and the catalog can't be read
+      Then I still see the photos from before, and a message says so
+      When indexing or a check finds something, and the catalog can be read again
+      Then I see exactly the photos that fit, in the new order, and the message is gone
+
+      Examples:
+        | ask                                       |
+        | choose another sort order, or reshuffle   |
+        | turn Show Photos in Subfolders on or off  |
 
     @ui
     Scenario: Any order of changes, undo, updates and checks

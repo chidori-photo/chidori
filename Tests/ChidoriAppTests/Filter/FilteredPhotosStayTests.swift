@@ -691,16 +691,252 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     await browser.setLabel(.blue, of: shown[0])
     await browser.finishComparing()
     #expect(model.filterFailureText == FilterText.notUpdated)
-    // A refresh takes nothing out of view meanwhile.
+    // A refresh takes nothing out of view meanwhile, so the message is still true.
     await model.refreshLibrary()
     await model.waitForFilter()
     #expect(browser.shown == shown && browser.changes == [1, 0])
-    probe.setFails(true)
-    await model.updatePhotos()
-    probe.setFails(false)
+    #expect(model.filterFailureText == FilterText.notUpdated)
     model.tryFilterAgain()
     await model.waitForFilter()
     #expect(browser.shown == Array(shown.dropFirst()), "that is what I wanted")
+    #expect(model.filterFailureText == nil)
+}
+
+/// Then an update would show the same photos.
+@MainActor
+@Test(arguments: [false, true])
+func theMessageAboutAnUpdateGoesOnceAllPhotosFit(byRefresh: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = await browser.openUnlabeled()
+    await browser.setLabel(.red, of: shown[0])
+    await browser.finishComparing()
+    let probe = try #require(model.probeFilter())
+    probe.setFails(true)
+    await model.updatePhotos()
+    try #require(model.filterFailureText == FilterText.notUpdated)
+    probe.setFails(false)
+    if byRefresh {
+        try browser.label(nil, [shown[0]])
+        await browser.refresh()
+    } else {
+        await model.takeBack(.undo).value
+        await browser.finishComparing()
+    }
+    #expect(model.filterFailureText == nil && browser.comparison.fit == .allFit)
+}
+
+private enum FailedSearch: CaseIterable {
+    case comparison, update, anotherFilter
+}
+
+/// The same message as before is news too, because I asked for it.
+@MainActor
+@Test(arguments: FailedSearch.allCases, [false, true])
+private func tryingAgainAlwaysTellsWhatCameOfIt(search: FailedSearch, failsAgain: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = await browser.openUnlabeled()
+    await browser.setLabel(.red, of: shown[0])
+    await browser.finishComparing()
+    let probe = try #require(model.probeFilter())
+    probe.setFails(true)
+    switch search {
+    case .comparison:
+        await browser.setLabel(.blue, of: shown[0])
+        await browser.finishComparing()
+    case .update: await model.updatePhotos()
+    case .anotherFilter: await model.filter(labels: [.red])
+    }
+    let message = try #require(model.filterFailureText)
+    let spoken = model.spokenText?.number
+    probe.setFails(failsAgain)
+    for _ in 1...2 {
+        let count = model.filtering.failureCount
+        model.tryFilterAgain()
+        await model.waitForFilter()
+        await browser.finishComparing()
+        guard failsAgain else { break }
+        #expect(model.filterFailureText == message && browser.shown == shown)
+        #expect(model.filtering.failureCount == count + 1, "VoiceOver says it each time")
+    }
+    guard !failsAgain else { return }
+    #expect(model.filterFailureText == nil)
+    switch search {
+    case .comparison:
+        #expect(model.spokenText?.number != spoken && model.spokenText?.text == "1 photo no longer fits")
+    case .update:
+        #expect(model.spokenText?.text == "Showing what fits now, 11 photos")
+        #expect(browser.shown == Array(shown.dropFirst()))
+    case .anotherFilter: #expect(browser.shown == [shown[0]])
+    }
+}
+
+@MainActor
+@Test func tryingAgainSaysThatAllPhotosFit() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = await browser.openUnlabeled()
+    let probe = try #require(model.probeFilter())
+    probe.setFails(true)
+    await browser.setLabel(.red, of: shown[0])
+    await browser.finishComparing()
+    await model.takeBack(.undo).value
+    await browser.finishComparing()
+    probe.setFails(false)
+    model.tryFilterAgain()
+    await model.waitForFilter()
+    #expect(model.filterFailureText == nil && browser.comparison.fit == .allFit)
+    #expect(model.spokenText?.text == "All photos fit, and no others do.")
+    // It is over then. A refresh isn't news.
+    var spoken = model.spokenText?.number
+    await browser.refresh()
+    #expect(model.spokenText?.number == spoken)
+
+    // And if I choose another filter meanwhile, only that is told.
+    probe.setFails(true)
+    await browser.setLabel(.red, of: shown[0])
+    await browser.finishComparing()
+    try #require(model.filterFailureText == FilterText.notUpdated)
+    probe.setFails(false)
+    spoken = model.spokenText?.number
+    model.tryFilterAgain()
+    await model.filter(labels: [.red])
+    #expect(browser.shown == [shown[0]] && model.spokenText?.number == spoken)
+}
+
+/// Another order, or the photos of subfolders, are chosen already. So a refresh shows them as soon as
+/// it can, all at once and not mixed with those from before.
+@MainActor
+@Test(arguments: NewView.allCases)
+func theNextRefreshShowsTheOrderThatFailed(view: NewView) async throws {
+    let browser = try await ShuffledBrowser(order: view == .random ? .random : .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    try browser.save(1, as: "a.jpg", in: browser.trip)
+    await model.refreshLibrary()
+    let shown = await browser.openUnlabeled()
+    try #require(shown.count == 13)
+    await browser.setLabel(.red, of: shown[3])
+    await browser.finishComparing()
+    let probe = try #require(model.probeFilter())
+    probe.setFails(true)
+    switch view {
+    case .sortOrder: await model.setFolderSortOrder(.dateAdded)
+    case .random: await model.reshuffleCurrentFolder()
+    case .subfolders: await model.setShowsSubfolders(true)
+    }
+    await model.waitForFilter()
+    #expect(browser.shown == shown && model.filterFailureText == FilterText.notUpdated)
+    // Neither do the photos of subfolders come one by one with a comparison.
+    probe.setFails(false)
+    await browser.setLabel(.blue, of: shown[3])
+    await browser.finishComparing()
+    #expect(browser.shown == shown && model.filterFailureText == FilterText.notUpdated)
+    await browser.refresh()
+    let all = try #require(model.openContents).allItems.itemIDs
+    #expect(all.count == (view == .subfolders ? 18 : 13))
+    #expect(browser.shown == all.filter { $0 != shown[3] })
+    #expect(model.filterFailureText == nil && browser.comparison.fit == .allFit)
+}
+
+/// The other filter failed together with the photos of subfolders, which fit too.
+@MainActor
+@Test func nobodySaysThatAllFitWhileOtherPhotosAreMissing() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = await browser.openUnlabeled()
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    model.setFilter(MediaFilter(labels: [.red]))
+    await waitUntil { probe.searches.count == 1 }
+    probe.setFails(true)
+    await model.setShowsSubfolders(true)
+    await model.waitForFilter()
+    await browser.finishComparing()
+    #expect(model.filterFailureText == FilterText.failed && browser.shown == shown)
+    #expect(browser.comparison.fit == .unknown)
+    probe.setFails(false)
+    await browser.refresh()
+    #expect(browser.shown.count == 17 && browser.comparison.fit == .allFit)
+}
+
+/// Without a filter, all photos can always be shown.
+@MainActor
+@Test func anotherOrderComesAlthoughTheFirstFilterFails() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    try browser.save(1, as: "a.jpg", in: browser.trip)
+    await model.refreshLibrary()
+    let shown = browser.shown
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    model.setFilter(unlabeled)
+    await waitUntil { probe.searches.count == 1 }
+    probe.setFails(true)
+    await model.setFolderSortOrder(.dateAdded)
+    await model.waitForFilter()
+    #expect(model.filterFailureText == FilterText.failed)
+    #expect(browser.shown == Array(shown.dropFirst()) + [shown[0]])
+}
+
+/// What I asked for failed, so nobody shows it later without being asked.
+@MainActor
+@Test func aChangeThatEndsAfterAFailedFilterMovesNothing() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = await browser.openUnlabeled()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    model.afterEarlierChanges { _ in await gate.wait() }
+    model.selectItem(shown[2])
+    Task.immediate { await model.setSelectedItemLabel(.red) }
+    let probe = try #require(model.probeFilter())
+    probe.setFails(true)
+    await model.filter(labels: [.blue])
+    try #require(model.filterFailureText == FilterText.failed)
+    probe.setFails(false)
+    gate.open()
+    try await model.requireChangesToEnd()
+    await model.waitForFilter()
+    await browser.finishComparing()
+    #expect(browser.shown == shown && browser.changes == [1, 0])
+}
+
+/// Each refresh would begin the search anew, and none would end while photos are being indexed.
+@MainActor
+@Test func subfoldersAppearAlthoughNewPhotosKeepArriving() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    _ = await browser.openUnlabeled()
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    await model.setShowsSubfolders(true)
+    await waitUntil { probe.searches.count == 1 }
+    let spoken = model.spokenText?.number
+    for number in 1...3 {
+        try browser.save(Int64(number), as: "z\(number).jpg", in: browser.trip)
+        await model.refreshLibrary()
+        #expect(model.openContents?.allItems.count == 17 + number)
+    }
+    await model.leaveTurns()
+    #expect(probe.searches.count == 1 && model.spokenText?.number == spoken)
+    gate.open()
+    await model.waitForFilter()
+    #expect(browser.shown.count == 20)
 }
 
 // MARK: - A simple model
@@ -836,6 +1072,30 @@ func inAnyOrderOfChangesTheViewIsThatOfASimpleModel(seed: UInt64) async throws {
 // MARK: - In the window
 
 extension WindowTests {
+    /// The message may be gone for less than a moment in between.
+    @Test func voiceOverSaysAgainThatTryingAgainFailed() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let shown = await browser.openUnlabeled()
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        try #require(model.probeFilter()).setFails(true)
+        await browser.setLabel(.red, of: shown[0])
+        await browser.finishComparing()
+        func saysSo() async -> Bool { await announcements.said(in: app).joined().contains(FilterText.notUpdated) }
+        #expect(await saysSo())
+        for _ in 1...2 {
+            #expect(await !saysSo())
+            let button = try #require(try app.element("AXButton", "Try Again to Filter the Photos"))
+            _ = button.perform(Selector(("accessibilityPerformPress")))
+            await model.waitForFilter()
+            #expect(await saysSo())
+        }
+    }
+
     @Test(arguments: [false, true], [false, true])
     func updateIsBesideTheNumberOfPhotos(showsBar: Bool, isLoupe: Bool) async throws {
         let browser = try await ShuffledBrowser(order: .filename)

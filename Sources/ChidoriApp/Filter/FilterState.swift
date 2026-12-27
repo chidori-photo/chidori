@@ -29,6 +29,8 @@ final class FilterState {
     var couldNotReadKeywords = false
     /// A filter whose photos couldn't be found, until the user dismisses the message.
     var failed: MediaFilter?
+    /// Counts the messages about that, so that the same one is news again after another try.
+    var failureCount = 0
 
     /// The search that is running. When it ends, it starts the next one if `request` went
     /// up meanwhile.
@@ -42,6 +44,11 @@ final class FilterState {
     @ObservationIgnored var showsOnlyWhatFits = false
     /// Whether the search that failed would have done that.
     @ObservationIgnored var failedShowsOnlyWhatFits = false
+    /// Whether the user chose another order, or the photos of other folders, and hasn't got them yet.
+    /// The next answer then shows them, whoever asks for it.
+    @ObservationIgnored var isNewOrderMissing = false
+    /// Whether the user chose to try again after a message, and waits to be told what came of it.
+    @ObservationIgnored var isRetry = false
     /// How many changes to photos weren't done yet when the user asked for that. The search may
     /// have been too early to know them.
     @ObservationIgnored var earlierChangeCount = 0

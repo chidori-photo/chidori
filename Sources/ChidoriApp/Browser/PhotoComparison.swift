@@ -150,7 +150,7 @@ extension AppModel {
         }
     }
 
-    private func showWhatFitsTheFilter() async {
+    func showWhatFitsTheFilter() async {
         guard let contents = openContents else {
             return
         }
@@ -349,8 +349,8 @@ extension AppModel {
             showComparison(changes, after: changeCount)
             if let id = contents.source.collectionID {
                 collections.unopenable.remove(id)
-            } else if filtering.failed == contents.filter, !filtering.failedShowsOnlyWhatFits {
-                filtering.failed = nil
+            } else {
+                forgetFailure(of: contents.filter, after: changes)
             }
         case .failure(let error):
             if let id = contents.source.collectionID {
@@ -363,12 +363,12 @@ extension AppModel {
         compareIfNeeded()
     }
 
-    /// VoiceOver says it once, and not again after each further label.
+    /// VoiceOver says it once, and not again after each further label, but always after Try Again.
     func showComparison(_ changes: FitChanges, after changeCount: Int) {
-        let isNews = comparison.changes == nil && !changes.isEmpty
+        let isNews = filtering.isRetry || comparison.changes == nil && !changes.isEmpty
         comparison.photosWereCompared(after: changeCount, changes)
         if isNews, !isWindowClosed {
-            say(FitText.changes(changes))
+            say(FitText.state(changes.isEmpty ? .allFit : .differs(changes)))
         }
     }
 

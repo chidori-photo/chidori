@@ -77,18 +77,22 @@ extension AppModel {
         setFilter(filter)
     }
 
-    /// After an error.
+    /// After an error. What comes of it is always told, also if it is the same as before.
     func tryFilterAgain() {
         guard canFilter, let failed = filtering.failed else {
             return
         }
-        filtering.failed = nil
-        // The same filter can have failed after a refresh or in a comparison. Then nobody asked
-        // for the photos that no longer fit to go.
-        if failed != folderContents?.filter || filtering.failedShowsOnlyWhatFits {
+        if failed != folderContents?.filter {
+            filtering.failed = nil
             filtering.chosen = failed
             searchForWhatFits()
+        } else if filtering.failedShowsOnlyWhatFits {
+            Task.immediate { await showWhatFitsTheFilter() }
         } else {
+            // It failed after a refresh or in a comparison. So nobody asked for the photos that no
+            // longer fit to go.
+            filtering.failed = nil
+            filtering.isRetry = true
             filterAgain()
         }
     }
@@ -164,6 +168,7 @@ extension AppModel {
     /// no longer fit go, and others that fit by now come.
     func searchForWhatFits() {
         filtering.showsOnlyWhatFits = true
+        filtering.isRetry = false
         filtering.earlierChangeCount = runningChangeCount
         filtering.knownChangeCount = collections.comparison.changeCount
         restartSearch()
@@ -259,6 +264,7 @@ extension AppModel {
         }
         if isOtherOrder {
             // The user asked for it, or for the photos of subfolders, and reads all of them anew.
+            filtering.isNewOrderMissing = true
             searchForWhatFits()
         } else if isOutdated {
             restartSearch()
@@ -270,6 +276,10 @@ extension AppModel {
     private func startSearch() {
         // The answer tells what a comparison would.
         collections.comparison.stop()
+        if filtering.isNewOrderMissing {
+            // Also after a search for it that failed. Otherwise the view would mix both.
+            filtering.showsOnlyWhatFits = true
+        }
         // A `Task` made on the main actor runs there too, except while it awaits. So nothing
         // else can come between a check for cancellation and the lines after it.
         filtering.search = Task {
@@ -293,6 +303,13 @@ extension AppModel {
             if !Task.isCancelled {
                 filtering.chosen = folderContents?.filter ?? MediaFilter()
                 noteFailure(of: filter, after: changeCount)
+                // A change that ends later has nothing to do with it anymore.
+                filtering.earlierChangeCount = 0
+                if filtering.chosen.isEmpty {
+                    // A refresh or another order may wait for the answer, and showing all photos
+                    // can't fail.
+                    filtering.request += 1
+                }
             }
         }
         // Whoever canceled it has taken care of the rest.
@@ -301,6 +318,7 @@ extension AppModel {
         }
         filtering.answer = request
         filtering.showsOnlyWhatFits = false
+        filtering.isRetry = false
         if filtering.request == request {
             filtering.search = nil
             compareIfNeeded()
@@ -309,20 +327,32 @@ extension AppModel {
         }
     }
 
-    /// The photos stay, and a message says so. If the user didn't ask for others, it is said only
-    /// once, and not after each further label.
+    /// The photos stay, and a message says so. If the user asked neither for others nor to try
+    /// again, it is said only once, and not after each further label.
     ///
     /// - Parameter count: `PhotoComparison.changeCount` from before the search.
     func noteFailure(of filter: MediaFilter, after count: Int) {
         let isInView = filter == folderContents?.filter
         let isAsked = filtering.showsOnlyWhatFits || !isInView
         // The message about what the user asked for counts more, too.
-        if isAsked || !collections.comparison.hasFailed && filtering.failed == nil {
+        if isAsked || filtering.isRetry || !collections.comparison.hasFailed && filtering.failed == nil {
             filtering.failed = filter
+            filtering.failureCount += 1
             filtering.failedShowsOnlyWhatFits = isAsked
         }
-        if isInView {
+        // Nor does anybody know how many photos fit among those of an order that is still missing.
+        if isInView || filtering.isNewOrderMissing {
             collections.comparison.photosWereCompared(after: count, nil)
+        }
+    }
+
+    /// The message about a filter goes once the photos in view are those that the user asked for.
+    ///
+    /// - Parameter changes: How they differ from what fits.
+    func forgetFailure(of filter: MediaFilter, after changes: FitChanges) {
+        if filtering.failed == filter,
+           !filtering.failedShowsOnlyWhatFits || changes.isEmpty && !filtering.isNewOrderMissing {
+            filtering.failed = nil
         }
     }
 
@@ -403,9 +433,8 @@ extension AppModel {
             newPhotos.show(found.itemIDs, highestOfAll: new.highestID)
         }
         filtering.replacements.removeAll()
-        if filtering.failed == filter {
-            filtering.failed = nil
-        }
+        filtering.isNewOrderMissing = false
+        forgetFailure(of: filter, after: changes)
         showComparison(changes, after: changeCount)
         if selection != new.place.selection {
             selection = new.place.selection
