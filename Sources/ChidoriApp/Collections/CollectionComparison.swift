@@ -191,9 +191,11 @@ extension AppModel {
         collectionMayHaveChanged(byUser: true)
     }
 
-    /// Compares after a pause, unless nothing has changed or an order is on its way.
+    /// Compares after a pause, unless nothing has changed or an order is on its way. Without the
+    /// window nobody sees the numbers, and indexing can go on for hours.
     func compareCollectionIfNeeded() {
-        guard comparison.isNeeded, !comparison.isComparing, pendingOrder == nil, !comparison.isUpdating else {
+        guard comparison.isNeeded, !comparison.isComparing, pendingOrder == nil, !comparison.isUpdating,
+              !isWindowClosed else {
             return
         }
         comparison.task?.cancel()

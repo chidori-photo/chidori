@@ -12,11 +12,13 @@ extension AppModel {
         }
         isWindowClosed = false
         updateMenuBar()
+        compareCollectionIfNeeded()
     }
 
     func windowDidClose() {
         isWindowClosed = true
         releaseThumbnails()
+        collections.comparison.stop()
         // The views that come next are new ones and know no place.
         restoreScroll(browserScrollAnchors, because: .window)
         updateMenuBar()
