@@ -60,7 +60,7 @@ Feature: Smart collections in the sidebar
     @ui
     Scenario: No smart collections yet
       Given I never saved one
-      Then the sidebar has only the folder tree
+      Then below the folder tree, the sidebar says that there are none yet
 
     @ui
     Scenario: Many smart collections

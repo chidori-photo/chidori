@@ -62,8 +62,6 @@ private final class ComparisonWaits: @unchecked Sendable {
 
 @MainActor
 private extension ShuffledBrowser {
-    var comparison: CollectionComparison { model.collections.comparison }
-
     /// Italy with its four red photos, compared without a pause.
     func openItaly() async throws -> (id: Int64, shown: [Int64]) {
         comparison.wait = { _ in }
@@ -79,9 +77,6 @@ private extension ShuffledBrowser {
         model.environment?.smartCollections = SmartCollections(catalog: catalog, writer: database)
         return catalog
     }
-
-    /// Returns once chidori knows whether something is different, or that it can't find out.
-    func finishComparing() async { await waitUntil { self.comparison.isUpToDate } }
 
     func setLabel(_ label: ChidoriDomain.Label?, of photo: Int64) async {
         model.selectItem(photo)

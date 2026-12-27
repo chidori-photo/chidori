@@ -420,6 +420,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// Gets a selected node that the user clicked or pressed Return on. That changes no
     /// selection, so `onSelectionChange` doesn't.
     var onChoose: ((ID) -> Void)?
+    /// The same for Return alone, if it does something else.
+    var onReturn: ((ID) -> Void)?
+    /// Gets a node that the user double-clicked, after `onChoose`.
+    var onDoubleClick: ((ID) -> Void)?
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
     /// What VoiceOver and the tooltip say for a number, such as "12 photos and videos".
@@ -505,10 +509,11 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         outlineView.target = self
         outlineView.action = #selector(choose)
         (outlineView as? OutlineListView)?.onReturn = { [weak self] in
-            guard let self, onChoose != nil else { return false }
-            choose()
+            guard let self, let action = onReturn ?? onChoose else { return false }
+            if let id = selectedIDs.first, selectedIDs.count == 1 { action(id) }
             return true
         }
+        outlineView.doubleAction = #selector(doubleClick)
 
         outlineScrollView.documentView = outlineView
         outlineScrollView.hasVerticalScroller = true
@@ -529,6 +534,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         let clicked = (outlineView.item(atRow: outlineView.clickedRow) as? OutlineNodeBox<ID>)?.id
         if let id = ids.first, ids.count == 1, clicked == nil || clicked == id {
             onChoose?(id)
+        }
+    }
+
+    @objc private func doubleClick() {
+        if let box = outlineView.item(atRow: outlineView.clickedRow) as? OutlineNodeBox<ID> {
+            onDoubleClick?(box.id)
         }
     }
 
@@ -1194,6 +1205,10 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var menuItems: (([ID]) -> [OutlineMenuItem])?
     /// See `OutlineTreeController.onChoose`.
     var onChoose: ((ID) -> Void)?
+    /// See `OutlineTreeController.onReturn`.
+    var onReturn: ((ID) -> Void)?
+    /// See `OutlineTreeController.onDoubleClick`.
+    var onDoubleClick: ((ID) -> Void)?
     /// Whether the user can select more than one node.
     var allowsSeveral = true
     /// Whether the view is only as high as its rows, if it is offered more.
@@ -1241,6 +1256,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.onExpand = onExpand
         controller.menuItems = menuItems
         controller.onChoose = onChoose
+        controller.onReturn = onReturn
+        controller.onDoubleClick = onDoubleClick
         controller.outlineView.allowsMultipleSelection = allowsSeveral
         controller.spokenCount = spokenCount
         let binding = selection

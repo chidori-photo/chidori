@@ -588,6 +588,10 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.setRules(rules, ofSmartCollection: id)
     }
 
+    func changeSmartCollection(_ id: Int64, to name: CollectionName, rules: RuleTree) throws -> SmartCollection {
+        try base.changeSmartCollection(id, to: name, rules: rules)
+    }
+
     func deleteSmartCollection(_ id: Int64) throws {
         try base.deleteSmartCollection(id)
     }

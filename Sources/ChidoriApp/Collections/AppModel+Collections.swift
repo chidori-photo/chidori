@@ -19,6 +19,10 @@ extension AppModel {
         collections.couldNotRead = read == nil
         if let read {
             collections.tree = read
+            // The title has its name.
+            if case .collection(let old)? = folderContents?.opened, let new = collections.collection(old.id), new != old {
+                folderContents = folderContents?.with(new)
+            }
         }
     }
 
@@ -63,6 +67,23 @@ extension AppModel {
             // would only begin after both. This one runs up to its first `await` at once, and then
             // the collection counts as chosen.
             Task.immediate { await openCollection(id) }
+        }
+    }
+
+    /// What Return on a row does. It opens a smart collection, and edits the rules of the one that
+    /// is open.
+    func enterCollectionRow(_ row: CollectionRowID) {
+        if case .collection(let id) = row, selectedSource == .collection(id), let collection = collections.collection(id) {
+            Task.immediate { await editRules(of: collection) }
+        } else {
+            chooseCollectionRow(row)
+        }
+    }
+
+    /// What a double-click does. Its first click has opened the smart collection.
+    func editCollectionRow(_ row: CollectionRowID) {
+        if case .collection(let id) = row, let collection = collections.collection(id) {
+            Task.immediate { await editRules(of: collection) }
         }
     }
 

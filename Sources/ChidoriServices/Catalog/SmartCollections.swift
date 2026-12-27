@@ -15,6 +15,12 @@ public struct SmartCollections: Sendable {
         try catalog.collectionTree()
     }
 
+    /// A smart collection with its rules, to edit them. Throws what
+    /// `SmartCollectionCatalog.smartCollection(id:)` does.
+    public func collection(_ id: Int64) throws -> SmartCollection {
+        try catalog.smartCollection(id: id)
+    }
+
     /// How the items of a smart collection differ from those that are shown of it. Interrupts the
     /// search if the task is canceled.
     ///
@@ -32,6 +38,14 @@ public struct SmartCollections: Sendable {
     /// is gone, and `collectionNameTaken`.
     public func save(_ rules: RuleTree, as name: CollectionName) throws -> SmartCollection {
         try writer.createSmartCollection(named: name, rules: rules)
+    }
+
+    /// Saves another name and other rules for a smart collection, or neither of them.
+    ///
+    /// Throws what `save` does, `smartCollectionNotFound`, and `smartCollectionLoop` if it would
+    /// use itself.
+    public func change(_ id: Int64, to name: CollectionName, rules: RuleTree) throws -> SmartCollection {
+        try writer.changeSmartCollection(id, to: name, rules: rules)
     }
 
     /// Deletes a smart collection, but none of its photos. Throws

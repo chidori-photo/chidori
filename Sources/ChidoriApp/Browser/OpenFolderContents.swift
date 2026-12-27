@@ -57,6 +57,13 @@ struct OpenFolderContents: Sendable {
         self.hasPhotosInSubfolders = hasPhotosInSubfolders
     }
 
+    /// The same photos after the smart collection got another name or place.
+    func with(_ collection: CollectionReference) -> OpenFolderContents {
+        OpenFolderContents(
+            opened: .collection(collection), snapshot: snapshot, allItems: allItems, filter: filter,
+            loadedItems: loadedItems, hasPhotosInSubfolders: hasPhotosInSubfolders)
+    }
+
     /// The same photos after the folder's label or state changed, or what is in its
     /// subfolders. If nobody looked there, that stays.
     func with(_ folder: Folder, hasPhotosInSubfolders: Bool? = nil) -> OpenFolderContents {

@@ -42,6 +42,32 @@ extension PreviewFixtures {
         return model
     }
 
+    /// The sheet for a new smart collection, or for one with this rule.
+    @MainActor
+    static func makeEditor(of rule: CollectionRule?) throws -> CollectionEditor {
+        let model = makeCollectionsModel()
+        guard let environment = model.environment else {
+            throw PreviewFixtureError.missingFolder("Library")
+        }
+        let context = RuleContext(
+            keywords: try environment.photoKeywords.all(), folders: model.folderList, collections: model.collections.tree)
+        return CollectionEditor(
+            rule == nil ? nil : model.collections.tree?.collections.first, rules: try rule.map(RuleTree.init),
+            context: context, today: CaptureDay(containing: 1_704_067_200_000))
+    }
+
+    static func ruleOfEveryKind() -> CollectionRule {
+        let from2024 = CaptureDateRange(from: 1_704_067_200_000, before: nil).map(CollectionRule.captured)
+        return .all([
+            .keyword(1, includesNested: true), .not(.noKeyword), .not(.rejected), RatingFilter.unrated.rule,
+            .any([
+                .label(.red), .stars(atLeast: .three), .kind(.video),
+                PathText("/Winter/").map(CollectionRule.pathContains) ?? .noKeyword,
+                .not(from2024 ?? .noKeyword),
+            ]),
+        ])
+    }
+
     /// The smart collection Italy is open, and Update would change this. Its photos are made up,
     /// because previews can't wait for an ordering session.
     @MainActor

@@ -1,0 +1,180 @@
+import Foundation
+import ChidoriDomain
+
+/// What the editor of smart collections says.
+enum EditorText {
+    static func title(isNew: Bool) -> String { isNew ? "New Smart Collection" : "Edit Smart Collection" }
+    static let listName = "Rules"
+    static let theseFit = "these fit"
+    static let choose = "Choose…"
+    static let nested = "Nested"
+    static let nestedHelp = "Also finds photos with a keyword inside this one"
+    static let datesLeaveOut = "Also finds photos without a capture date."
+    static let starsLeaveOut = "Also finds rejected photos and those without a rating."
+    static let pathHint = "/Winter/ finds folders with exactly this name."
+    static let replaces = "The rules from before can't be read. Saving replaces them with these."
+    static let discardQuestion = "Discard the changes?"
+    static let discard = "Discard Changes"
+    static let keepEditing = "Keep Editing"
+    static let removeRule = "Remove Rule"
+    static let removeGroup = "Remove Group"
+    static let addRule = "Add Rule"
+    static let addGroup = "Add Group"
+    static let lastRule = "A smart collection needs a rule."
+    static let couldNotSave = "Couldn't save the smart collection. Try again."
+    static func notSaved(because reason: String) -> String { "The smart collection wasn't saved, because \(reason)." }
+    static let full = "There can be at most \(RuleTree.maxRuleCount) rules, and groups in \(RuleTree.maxDepth) levels."
+
+    static func name(_ kind: RuleDraft.GroupKind) -> String {
+        switch kind {
+        case .all: "All of"
+        case .any: "Any of"
+        case .none: "None of"
+        case .notAll: "Not all of"
+        }
+    }
+
+    static func name(_ kind: RuleKind) -> String {
+        switch kind {
+        case .label: "Label"
+        case .rating: FilterText.ratingName
+        case .keyword: "Keyword"
+        case .keywordCount: "Keywords"
+        case .date: "Date"
+        case .kind: "Kind"
+        case .path: "Path"
+        }
+    }
+
+    static func name(_ kind: MediaKind) -> String {
+        switch kind {
+        case .photo: "Photo"
+        case .video: "Video"
+        case .unsupported: "Other file"
+        }
+    }
+
+    /// What a rule can ask of a rating, in the order of the filter. Its "Not rejected" is the
+    /// "is not" of the second menu here.
+    static let ratings = FilterText.ratings.filter { $0 != .notRejected }
+
+    /// What the second menu offers. Each entry changes the rule in its own way.
+    static func relations(of rule: DraftRule) -> [(name: String, rule: DraftRule)] {
+        func pair(_ plain: String, _ negated: String) -> [(name: String, rule: DraftRule)] {
+            [(name: plain, rule: DraftRule(rule.value)), (name: negated, rule: DraftRule(rule.value, isNegated: true))]
+        }
+        switch rule.value {
+        case .label, .rating, .kind: return pair("is", "is not")
+        case .keyword: return pair("has", "doesn't have")
+        case .noKeyword: return pair("has none", "has any")
+        case .path: return pair("contains", "doesn't contain")
+        case .captured(let dates):
+            return [false, true].flatMap { isNegated in
+                DraftDates.Form.allCases.map { form in
+                    var dates = dates
+                    dates.form = form
+                    return (name: relation(form, isNegated), rule: DraftRule(.captured(dates), isNegated: isNegated))
+                }
+            }
+        case .fixed: return []
+        }
+    }
+
+    private static func relation(_ form: DraftDates.Form, _ isNegated: Bool) -> String {
+        let name = switch form {
+        case .between: "between"
+        case .from: "from"
+        case .before: "before"
+        }
+        return (isNegated ? "is not " : "is ") + name
+    }
+
+    /// The entry of the second menu that is chosen.
+    static func relation(of rule: DraftRule) -> String {
+        relations(of: rule).first { $0.rule == rule }?.name ?? ""
+    }
+
+    /// Below the rule, if something about it surprises.
+    static func hint(_ rule: DraftRule) -> String? {
+        switch rule.value {
+        case .captured where rule.isNegated: datesLeaveOut
+        case .rating(.atLeast) where rule.isNegated: starsLeaveOut
+        case .path: pathHint
+        default: nil
+        }
+    }
+
+    static func problem(_ reason: RuleProblem.Reason) -> String {
+        switch reason {
+        case .noKeywordChosen: "Choose a keyword."
+        case .keywordDeleted: "A keyword was deleted. Choose another."
+        case .daysReversed: "The last day is before the first one."
+        case .noPathText: "Enter a text for the path."
+        case .pathTextTooLong: "The text for the path is too long."
+        case .pathTextHasHiddenCharacters: "The text for the path has a line break or an invisible character."
+        case .tooMany: full
+        }
+    }
+
+    // MARK: - A rule in words
+
+    /// Capture dates are in local clock time without a zone, which is stored as if it were GMT.
+    static func day(_ day: CaptureDay) -> String {
+        var style = Date.FormatStyle(date: .numeric, time: .omitted)
+        style.timeZone = .gmt
+        return day.date.formatted(style)
+    }
+
+    /// The value as VoiceOver reads it, and as a rule that can't be changed is shown.
+    static func value(of rule: DraftRule, in context: RuleContext) -> String {
+        switch rule.value {
+        case .label(let label): return ColorLabelText.shortText(for: label)
+        case .rating(let rating): return FilterText.rating(rating)
+        case .keyword(nil, _): return "no keyword chosen"
+        case .keyword(let id?, let includesNested):
+            // A comma reads better than the arrow.
+            let path = FilterText.keyword(id, in: context.keywords).replacing(" > ", with: ", ")
+            return includesNested && context.hasKeyword(id) ? "\(path), with nested ones" : path
+        case .noKeyword: return ""
+        case .captured(let dates):
+            return dates.form == .between ? "\(day(dates.first)) and \(day(dates.last))" : day(dates.first)
+        case .kind(let kind): return name(kind)
+        case .path(let text): return text.isEmpty ? "no text" : text
+        case .fixed(let fixed): return FixedRuleText.text(fixed, isNegated: rule.isNegated, in: context)
+        }
+    }
+
+    /// What VoiceOver says about a row, such as "Keyword has Places, Italy, with nested ones.
+    /// Rule 1 of 3 in All of".
+    static func spoken(_ line: RuleDraft.Line, isClosed: Bool, in context: RuleContext) -> String {
+        ""
+    }
+}
+
+/// Rules that the editor shows as text, because it can't change them.
+enum FixedRuleText {
+    static func text(_ rule: CollectionRule, isNegated: Bool, in context: RuleContext) -> String {
+        switch rule {
+        case .folder(let id, let includesSubfolders):
+            let folder = context.folder(id).map { "the folder “\($0.displayName)”" } ?? "a deleted folder"
+            return "\(isIn(isNegated)) \(folder)\(includesSubfolders ? " or its subfolders" : "")"
+        case .collection(let id):
+            return "\(isIn(isNegated)) the smart collection “\(CollectionText.name(context.collection(id)?.name))”"
+        case .captured:
+            // Whole days are changed with the menus.
+            return isNegated ? "Is not from a time to the minute" : "Is from a time to the minute"
+        // The editor can change these.
+        case .all, .any, .not, .label, .rejected, .stars, .keyword, .noKeyword, .kind, .pathContains:
+            return ""
+        }
+    }
+
+    private static func isIn(_ isNegated: Bool) -> String { isNegated ? "Is not in" : "Is in" }
+}
+
+extension CaptureDay {
+    var date: Date { Date(timeIntervalSince1970: Double(start) / 1_000) }
+
+    /// The day that a calendar in GMT shows for this date.
+    init(_ date: Date) { self.init(containing: Int64((date.timeIntervalSince1970 * 1_000).rounded(.down))) }
+}

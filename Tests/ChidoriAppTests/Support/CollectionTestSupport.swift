@@ -7,6 +7,11 @@ import ChidoriServices
 /// Smart collections of the made-up library, whose folders have the IDs 1 to 4.
 @MainActor
 extension ShuffledBrowser {
+    var comparison: CollectionComparison { model.collections.comparison }
+
+    /// Returns once chidori knows whether something is different, or that it can't find out.
+    func finishComparing() async { await waitUntil { self.comparison.isUpToDate } }
+
     @discardableResult
     func create(_ name: String, _ rule: CollectionRule, in folderID: Int64? = nil) async throws -> Int64 {
         let id = try writer.createSmartCollection(

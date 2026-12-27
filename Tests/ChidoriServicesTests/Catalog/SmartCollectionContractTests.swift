@@ -71,6 +71,36 @@ func aSmartCollectionIsSavedWithItsNameAndRules(kind: CatalogKind) throws {
     #expect(try catalog.smartCollection(id: italy.id).name.text == "Italy")
 }
 
+/// Saving in the editor changes both or neither.
+@Test(arguments: CatalogKind.allCases)
+func theNameAndTheRulesChangeTogether(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let printed = try library.create("Already printed", library.red)
+    let italy = try library.create("Italy", .not(.collection(printed.id)))
+    let blue = try RuleTree(.label(.blue))
+    let changed = try catalog.changeSmartCollection(printed.id, to: CollectionName("Printed"), rules: blue)
+    #expect(changed == SmartCollection(id: printed.id, name: try CollectionName("Printed"), rules: blue))
+    let before = try library.state()
+    #expect(before == [changed, italy])
+
+    let new = try CollectionName("New")
+    // The user reads the name that was just typed.
+    let renamed = CollectionReference(id: printed.id, name: new)
+    for (name, rule, error) in [
+        (new, .collection(italy.id), CatalogError.smartCollectionLoop([renamed, italy.reference])),
+        (new, .keyword(99, includesNested: false), .keywordNotFound(99)),
+        (new, .folder(99, includesSubfolders: false), .folderNotFound(99)),
+        (italy.name, library.red, .collectionNameTaken(by: .collection(italy.reference))),
+    ] as [(CollectionName, CollectionRule, CatalogError)] {
+        #expect(throws: error) { try catalog.changeSmartCollection(printed.id, to: name, rules: RuleTree(rule)) }
+        #expect(try library.state() == before)
+    }
+    #expect(throws: CatalogError.smartCollectionNotFound(99)) {
+        try catalog.changeSmartCollection(99, to: new, rules: blue)
+    }
+}
+
 @Test(arguments: CatalogKind.allCases)
 func aSmartCollectionThatIsGoneCannotBeChanged(kind: CatalogKind) throws {
     let library = try Library(kind)

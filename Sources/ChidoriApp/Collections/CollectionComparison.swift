@@ -130,8 +130,21 @@ extension AppModel {
     /// Shows what the rules of the open smart collection find now: photos that no longer fit
     /// leave, and new ones come. What was in view stays where it is.
     func updateCollection() async {
-        guard canUpdateCollection, let environment, let contents = openContents,
-              case .collection(let id) = contents.source else {
+        if canUpdateCollection {
+            await showWhatFitsNow()
+        }
+    }
+
+    /// The same without a question whether something is different, after the user saved other rules
+    /// for the open one.
+    func showNewRules() async {
+        if !comparison.isUpdating {
+            await showWhatFitsNow()
+        }
+    }
+
+    private func showWhatFitsNow() async {
+        guard let environment, let contents = openContents, case .collection(let id) = contents.source else {
             return
         }
         collections.error = nil
