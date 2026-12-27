@@ -1,6 +1,6 @@
 # 0023: Smart collections
 
-- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection), delete and [edit](#9-the-editor) one. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
+- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection), delete and [edit](#9-the-editor) one, and make and delete [folders](#10-folders-in-the-window) for them. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
 - **Date:** 2026-12-24
 - **Decides:** which rules a smart collection can have, how they are stored, what keeps collections that use each other sound, and how folders hold them ([#300](https://github.com/chidori-photo/chidori/issues/300), [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path, and [#469](https://github.com/chidori-photo/chidori/issues/469) for folders; domain invariants D15 and D20).
 
@@ -128,8 +128,8 @@ At first, this decision suggested no folders, and names that are unique among al
 - **The form for comparing that the catalog stored decides which names are taken,** in the domain and in SQLite. chidori always writes it together with the name. If something else changes only the name, so that it can't be read (section 2), its collection or folder still takes the name it had. The error then has the ID of that one and no name. It can be moved to where that name is free, and a new name frees the old one.
 - **A folder can't get into itself,** directly or through others.
 - **Deleting a folder deletes everything in it,** folders and collections, but no photo.
-    - **The user reads first how many of each that is,** the folder itself included, as for keywords. The numbers go along with the deletion and are compared in its transaction. If they are others by then, nothing is deleted, and the error has the new ones for asking again.
-    - **It is refused while a collection outside uses one inside,** for the same reason as in [section 4](#4-deleting-what-a-rule-names). The error names those outside, as when deleting a single one. This is looked at before the numbers, because agreeing to other numbers wouldn't help.
+    - **The user reads first how many of each that is,** the folder itself included, as for keywords. Which ones they are goes along with the deletion and is compared in its transaction. If anything else would go by then, also if the numbers are the same, nothing is deleted, and the error has what is in it now for asking again. IDs are never used again, so they are enough for that.
+    - **It is refused while a collection outside uses one inside,** for the same reason as in [section 4](#4-deleting-what-a-rule-names). The error names those outside, as when deleting a single one. This is looked at first, because agreeing to something else wouldn't help.
     - **Collections inside can use each other,** across all folders in it. SQLite refuses to delete one while another still uses it, also within one statement. So they go one by one, each before those that it uses, and then the folders from the inside out.
 
 `CollectionTree` in the domain has all of these rules, for the catalog and for the fake in the tests. Each change reads all names and places again in its own transaction. There are at most hundreds, so that costs nothing worth saving.
@@ -170,6 +170,17 @@ Rejected: a collection as a filter on the root folder. It is less code, but woul
 - **What a rule names stays in it, whatever happens to it.** A deleted folder or collection has to be replaced or the rule removed. A missing folder is only marked, because the rule still finds its photos: on the NAS it may only have another name now. While the sheet is open, chidori looks into the catalog again if a folder, collection or keyword that the rules name changes in the window, and not for every other folder that indexing finds. Only the newest look counts, so that an older one can't take back what a refused save has marked.
 - **Folders and collections are shown with their paths,** because only those tell equal names apart. Both are written like any folder on the NAS, as `Trips/Italy`, and VoiceOver reads the same.
 - **Saving other rules for the open collection updates it,** because the user asked for other photos. One that uses the edited collection is only compared.
+
+### 10. Folders in the window
+
+- **Something new goes where the highlight is:** into that collection folder, or beside that smart collection, also when a filter is saved. A right-click is about its row instead. The sheets say where, and the one for a new smart collection can change it.
+- **A sheet asks for a name and stays until it is saved.** The window tells about most names that are taken while they are typed. If the catalog refuses one anyway, because of a change that the window didn't know, the text is still there with the reason below it. If its collection folder is gone, the new one goes to the top level when it is saved again. Only Save Filter as Smart Collection closes its sheet before that, and then a message says why nothing was saved.
+- **Quitting closes such a sheet,** and the one for saving a filter. Unlike rules, a name alone is quickly typed again, so nobody is asked. One that is being saved keeps the sheet until that is done, and then chidori quits.
+- **Quitting closes no question before something is deleted.** macOS could ask chidori to quit then too, but it closes the question first. In one of two trials it did that by choosing the first button, which deletes, and in the other as Cancel does. As long as nobody knows what decides that, `⌘Q` does nothing until the user has answered.
+- **Before a folder is deleted, the question has the numbers of the window.** If the catalog has something else in it by then ([section 7](#7-folders)), the question comes again and says so. If something outside uses a collection inside, the message has the paths of those that do, because equal names can be in several folders.
+- **No change of the list has the open collection compared again,** because rules never name a place or a name, and what others use can't be deleted. Only new rules can change which photos fit.
+- **What the user closed stays closed** when the list comes back after it was hidden. SwiftUI makes a new view then, so the state of the list remembers what was open (`OutlineMemory`).
+- **If the open collection is deleted with a folder,** the folder on the NAS from before opens, as when it is deleted alone.
 
 ## For the editor
 

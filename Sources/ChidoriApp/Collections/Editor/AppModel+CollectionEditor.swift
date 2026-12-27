@@ -9,8 +9,9 @@ extension AppModel {
         environment?.smartCollections != nil && hasLibrary && !collections.isAsking
     }
 
-    func newSmartCollection() async {
-        await openEditor(of: nil) { _ in nil }
+    /// - Parameter row: The one that it goes into or beside. Without one, the highlighted row.
+    func newSmartCollection(at row: CollectionRowID? = nil) async {
+        await openEditor(of: nil, inFolder: collections.folderForNew(at: row ?? collections.highlighted)) { _ in nil }
     }
 
     /// Reads the rules and opens the sheet. If this version can't read them, asks first whether
@@ -27,7 +28,8 @@ extension AppModel {
     }
 
     private func openEditor(
-        of collection: CollectionReference?, reading readRules: @escaping @Sendable (SmartCollections) throws -> RuleTree?
+        of collection: CollectionReference?, inFolder folderID: Int64? = nil,
+        reading readRules: @escaping @Sendable (SmartCollections) throws -> RuleTree?
     ) async {
         guard canEditCollections, let environment, let service = environment.smartCollections else {
             return
@@ -49,7 +51,8 @@ extension AppModel {
             let context = RuleContext(
                 keywords: named.keywords, folders: named.folders, collections: collections.tree, uses: named.uses,
                 editedID: collection?.id)
-            collections.editor = CollectionEditor(collection, rules: rules, context: context, today: today)
+            collections.editor = CollectionEditor(
+                collection, inFolder: collection?.folderID ?? folderID, rules: rules, context: context, today: today)
         } catch CatalogError.unreadableSmartCollection(let reference) where reference.name != nil {
             if !collections.isAsking {
                 collections.toReplaceRules = reference
@@ -136,7 +139,7 @@ extension AppModel {
             return
         }
         let number = editor.beginSaving(hasToWait: runningChangeCount > 0)
-        let edited = editor.collection
+        let (edited, folderID) = (editor.collection, editor.folderID)
         // Quitting waits for it here too.
         afterEarlierChanges { model in
             guard editor.beginWriting(number) else {
@@ -147,14 +150,14 @@ extension AppModel {
                     if let edited {
                         try service.change(edited.id, to: name, rules: rules)
                     } else {
-                        try service.save(rules, as: name)
+                        try service.save(rules, as: name, inFolder: folderID)
                     }
                 }.value
                 await model.readCollections()
                 model.closeEditor(editor)
                 model.collections.unopenable.remove(saved.id)
                 model.expandsCollections = true
-                model.collections.highlighted = .collection(saved.id)
+                model.collections.show(.collection(saved.id))
                 model.say(CollectionText.saved(name.text))
                 if model.openContents?.source == .collection(saved.id) {
                     // Not awaited by the change, because quitting waits for that.
@@ -179,6 +182,10 @@ extension AppModel {
         case CatalogError.folderNotFound:
             await updateRuleContext(of: editor)
             editor.failure = EditorText.notSaved(because: "a folder is no longer in the catalog")
+        case CatalogError.collectionFolderNotFound:
+            await readCollections()
+            editor.folderID = nil
+            editor.failure = EditorText.notSaved(because: "the collection folder that it should go into was deleted")
         case CatalogError.smartCollectionNotFound(let id) where id == editor.collection?.id:
             editor.failure = EditorText.notSaved(because: "it was deleted")
         case CatalogError.smartCollectionLoop(let loop):

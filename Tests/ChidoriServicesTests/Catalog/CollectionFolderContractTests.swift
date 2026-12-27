@@ -43,7 +43,7 @@ private struct Library {
     }
 
     func delete(_ folder: CollectionFolder) throws {
-        try catalog.deleteCollectionFolder(folder.id, expecting: catalog.collectionTree().deletionSize(of: folder.id))
+        try catalog.deleteCollectionFolder(folder.id, expecting: catalog.collectionTree().contents(of: folder.id))
     }
 }
 
@@ -210,14 +210,14 @@ func whatIsGoneCannotBeMovedOrChanged(kind: CatalogKind) throws {
     let gone = try library.folder("Gone"), trips = try library.folder("Trips"), red = try library.collection("Red")
     try library.delete(gone)
     let name = try CollectionName("New")
-    let size = CollectionFolderDeletionSize(folderCount: 1, collectionCount: 0)
+    let contents = CollectionFolderContents(folderIDs: [gone.id], collectionIDs: [])
     for change in [
         { _ = try library.folder("New", in: gone.id) }, { _ = try library.collection("New", in: gone.id) },
         { try catalog.renameCollectionFolder(gone.id, to: name) },
         { try catalog.moveCollectionFolder(gone.id, toFolder: nil) },
         { try catalog.moveCollectionFolder(trips.id, toFolder: gone.id) },
         { try catalog.moveSmartCollection(red.id, toFolder: gone.id) },
-        { try catalog.deleteCollectionFolder(gone.id, expecting: size) },
+        { try catalog.deleteCollectionFolder(gone.id, expecting: contents) },
     ] as [() throws -> Void] {
         try library.expectRefused(.collectionFolderNotFound(gone.id), change)
     }
@@ -244,9 +244,10 @@ func deletingACollectionFolderDeletesCollectionsThatUseEachOther(kind: CatalogKi
     try catalog.setRules(RuleTree(.collection(second.id)), ofSmartCollection: third.id)
     #expect(first.id > third.id)
 
-    let size = try catalog.collectionTree().deletionSize(of: trips.id)
-    #expect(size == CollectionFolderDeletionSize(folderCount: 3, collectionCount: 4))
-    try catalog.deleteCollectionFolder(trips.id, expecting: size)
+    let contents = try catalog.collectionTree().contents(of: trips.id)
+    #expect(contents == CollectionFolderContents(
+        folderIDs: [trips.id, europe.id, italy.id], collectionIDs: [first.id, second.id, third.id, last.id]))
+    try catalog.deleteCollectionFolder(trips.id, expecting: contents)
     #expect(try catalog.collectionTree() == CollectionTree(folders: [], collections: [outside.reference]))
     #expect(try catalog.smartCollection(id: outside.id) == outside)
     try catalog.deleteSmartCollection(outside.id)
@@ -257,19 +258,26 @@ func aCollectionFolderThatChangedIsNotDeleted(kind: CatalogKind) throws {
     let library = try Library(kind)
     let catalog = library.catalog
     let trips = try library.folder("Trips"), europe = try library.folder("Europe", in: trips.id)
-    _ = try library.collection("Red", in: europe.id)
-    let shown = try catalog.collectionTree().deletionSize(of: trips.id)
+    let red = try library.collection("Red", in: europe.id)
+    let shown = try catalog.collectionTree().contents(of: trips.id)
+    func expectRefused(folders: Set<Int64>, collections: Set<Int64>, _ location: SourceLocation = #_sourceLocation) throws {
+        let now = CollectionFolderContents(folderIDs: folders, collectionIDs: collections)
+        try library.expectRefused(.collectionFolderChanged(now), {
+            try catalog.deleteCollectionFolder(trips.id, expecting: shown)
+        }, location)
+    }
 
     let new = try library.collection("New", in: europe.id)
-    try library.expectRefused(.collectionFolderChanged(CollectionFolderDeletionSize(folderCount: 2, collectionCount: 2))) {
-        try catalog.deleteCollectionFolder(trips.id, expecting: shown)
-    }
+    try expectRefused(folders: [trips.id, europe.id], collections: [red.id, new.id])
+    // Now it is one again, but another one.
+    try catalog.moveSmartCollection(red.id, toFolder: nil)
+    try expectRefused(folders: [trips.id, europe.id], collections: [new.id])
+    try catalog.moveSmartCollection(red.id, toFolder: trips.id)
     try catalog.moveSmartCollection(new.id, toFolder: nil)
     let inner = try library.folder("Inner", in: europe.id)
-    try library.expectRefused(.collectionFolderChanged(CollectionFolderDeletionSize(folderCount: 3, collectionCount: 1))) {
-        try catalog.deleteCollectionFolder(trips.id, expecting: shown)
-    }
+    try expectRefused(folders: [trips.id, europe.id, inner.id], collections: [red.id])
     try catalog.moveCollectionFolder(inner.id, toFolder: nil)
+    // The same ones again, wherever they are in it.
     try catalog.deleteCollectionFolder(trips.id, expecting: shown)
     #expect(try catalog.collectionTree() == CollectionTree(
         folders: [catalog.collectionTree().folder(id: inner.id)], collections: [catalog.collectionTree().collection(id: new.id)]))
@@ -289,9 +297,10 @@ func aCollectionFolderIsNotDeletedWhileOneInsideIsUsedOutside(kind: CatalogKind)
     _ = try library.collection("World", .collection(italy.id))
 
     try library.expectRefused(.smartCollectionInUse(by: [italy.reference, france.reference])) { try library.delete(trips) }
-    // Also with old numbers: agreeing to the new ones wouldn't help.
+    // Also if it isn't what the user agreed to: agreeing again wouldn't help.
     try library.expectRefused(.smartCollectionInUse(by: [italy.reference, france.reference])) {
-        try catalog.deleteCollectionFolder(trips.id, expecting: CollectionFolderDeletionSize(folderCount: 1, collectionCount: 0))
+        try catalog.deleteCollectionFolder(
+            trips.id, expecting: CollectionFolderContents(folderIDs: [trips.id], collectionIDs: []))
     }
     // For the folder inside, the one around it is outside too.
     try library.expectRefused(.smartCollectionInUse(by: [beside, italy, france].map(\.reference))) { try library.delete(europe) }
@@ -328,7 +337,7 @@ func aCollectionFolderIsNotDeletedWhileOneInsideIsUsedOutside(kind: CatalogKind)
                     case (6, let folder?, _): try catalog.moveCollectionFolder(folder, toFolder: place)
                     case (7, _, let collection?): try catalog.moveSmartCollection(collection, toFolder: place)
                     case (8, let folder?, _):
-                        try catalog.deleteCollectionFolder(folder, expecting: tree.deletionSize(of: folder))
+                        try catalog.deleteCollectionFolder(folder, expecting: tree.contents(of: folder))
                     default: break
                     }
                     return nil

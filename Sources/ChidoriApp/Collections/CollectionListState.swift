@@ -21,7 +21,7 @@ final class CollectionListState {
     var tree: CollectionTree? {
         didSet {
             updateNodes()
-            if case .collection(let id) = highlighted, collection(id) == nil {
+            if let row = highlighted, entry(row) == nil {
                 highlighted = nil
             }
         }
@@ -34,6 +34,12 @@ final class CollectionListState {
     /// The row that the user clicked or went to with the arrow keys. A smart collection opens
     /// then, but one that was just saved, or a collection folder, is only highlighted.
     var highlighted: CollectionRowID?
+    /// The row that the list was asked to show last.
+    private(set) var revealed: OutlineReveal<CollectionRowID>?
+    /// Which rows are open, also while the list is hidden.
+    @ObservationIgnored let memory = OutlineMemory<CollectionRowID>()
+    /// Whether the keys go to the list. Only then `⌘⌫` is about what is highlighted in it.
+    var hasKeyboard = false
     /// The smart collection that is open or about to (`AppModel.selectedSource`).
     var requested: Int64? {
         didSet {
@@ -51,6 +57,8 @@ final class CollectionListState {
     @ObservationIgnored var folderBefore: Int64?
     /// The filter whose name is being asked for.
     var filterToSave: FilterToSave?
+    /// The sheet that asks for the name of a collection folder.
+    var naming: CollectionNaming?
     /// The sheet for a new smart collection or the rules of an old one.
     var editor: CollectionEditor?
     /// The smart collection whose rules this version can't read. The user is asked whether to
@@ -58,10 +66,13 @@ final class CollectionListState {
     var toReplaceRules: CollectionReference?
     /// The smart collection that the user is asked about before it is deleted.
     var toDelete: CollectionReference?
+    /// The collection folder that the user is asked about before it is deleted.
+    var folderToDelete: CollectionFolderDeletion?
     /// Whether a sheet or a question about smart collections is open. Only one can be at a time,
     /// whatever it is about.
     var isAsking: Bool {
-        editor != nil || filterToSave != nil || toReplaceRules != nil || toDelete != nil
+        editor != nil || filterToSave != nil || naming != nil || toReplaceRules != nil || toDelete != nil
+            || folderToDelete != nil
     }
     var error: CollectionActionError?
     /// Whether the photos of the open one still fit.
@@ -71,9 +82,41 @@ final class CollectionListState {
     /// that there are none.
     var isShown: Bool { tree != nil || couldNotRead }
 
+    /// Highlights a row after a change, and opens and scrolls the list so far that it can be seen.
+    func show(_ row: CollectionRowID) {
+        highlighted = row
+        revealed = OutlineReveal(id: row, number: (revealed?.number ?? 0) + 1)
+    }
+
     /// The smart collection that the Library menu is about.
     var highlightedCollection: CollectionReference? {
         if case .collection(let id) = highlighted { collection(id) } else { nil }
+    }
+
+    /// What is highlighted, for the items of the Library menu that are about either.
+    var highlightedEntry: CollectionEntry? { highlighted.flatMap(entry) }
+
+    /// The one that is highlighted, or nil if that is a smart collection.
+    var highlightedFolder: CollectionFolder? {
+        if case .folder(let id) = highlighted { try? tree?.folder(id: id) } else { nil }
+    }
+
+    /// The collection folder that something new goes into: the one in this row, or the one that the
+    /// smart collection in it is in. Nil is the top level.
+    func folderForNew(at row: CollectionRowID?) -> Int64? {
+        switch row {
+        case .folder(let id): id
+        case .collection(let id): collection(id)?.folderID
+        case nil: nil
+        }
+    }
+
+    /// What a row stands for, or nil if that is gone.
+    func entry(_ row: CollectionRowID) -> CollectionEntry? {
+        switch row {
+        case .folder(let id): (try? tree?.folder(id: id)).map(CollectionEntry.folder)
+        case .collection(let id): collection(id).map(CollectionEntry.collection)
+        }
     }
 
     /// After something else couldn't be opened.
@@ -90,6 +133,19 @@ final class CollectionListState {
     /// Its name after those of the collection folders that it is in, from the top level on.
     func path(of collection: CollectionReference) -> String {
         CollectionText.path(of: collection, in: tree)
+    }
+
+    /// Where a smart collection can be: at the top level, or in one of the collection folders, in the
+    /// order of the list.
+    var places: [CollectionPlace] {
+        func folders(in nodes: [OutlineNodeSnapshot<CollectionRowID>]) -> [Int64] {
+            nodes.flatMap { node -> [Int64] in
+                if case .folder(let id) = node.id { [id] + folders(in: node.children) } else { [] }
+            }
+        }
+        return [CollectionPlace(folderID: nil, path: CollectionText.topLevel)] + folders(in: nodes).map {
+            CollectionPlace(folderID: $0, path: CollectionText.path(ofFolder: $0, in: tree))
+        }
     }
 
     /// Folders first, and both in the order that Finder would sort them. There are at most
@@ -125,14 +181,34 @@ struct FilterToSave: Identifiable {
     let rules: RuleTree
     /// What it is made of, in words.
     let text: String
+    /// The collection folder that it goes into, or nil for the top level.
+    let folderID: Int64?
 
     var id: RuleTree { rules }
 }
 
-/// Why something couldn't be done with a smart collection.
+/// A place for a smart collection or a collection folder.
+struct CollectionPlace: Equatable {
+    /// Nil for the top level.
+    let folderID: Int64?
+    /// As in `Trips/Europe`.
+    let path: String
+}
+
+/// A collection folder to delete, and what that deletes.
+struct CollectionFolderDeletion: Equatable {
+    let folder: CollectionFolder
+    let contents: CollectionFolderContents
+    /// Whether the user has agreed already, but to something else than what is in it by now.
+    var isAskedAgain = false
+}
+
+/// Why something couldn't be done with a smart collection or a collection folder.
 enum CollectionActionError: Error, Equatable {
     case tooManyRules
     case notSaved(name: String, isSomethingGone: Bool)
+    /// The collection folder that it should go into was deleted.
+    case placeGone(name: String)
     /// The window didn't know this one yet, or couldn't read the list.
     case nameTaken(by: CollectionEntry)
     /// Its rules couldn't be read. Without a name, a new one couldn't be started.
@@ -140,6 +216,9 @@ enum CollectionActionError: Error, Equatable {
     case notDeleted(name: String)
     /// Others use it, whose names these are.
     case inUse(name: String, by: [String])
+    case folderNotDeleted(name: String)
+    /// Others outside the collection folder use a smart collection in it. These are their names.
+    case folderInUse(name: String, by: [String])
     case notOpened(name: String, CollectionProblem)
     /// Trying again may help.
     case couldNotBeOpened(name: String, id: Int64)

@@ -768,10 +768,10 @@ public protocol CatalogWriter: Sendable {
     /// `CatalogError.smartCollectionInUse` with those outside. Collections inside may use each
     /// other.
     ///
-    /// - Parameter size: What the user agreed to, from `CollectionTree.deletionSize(of:)`. If
-    ///   it would delete more or less by now, nothing changes, and this throws
-    ///   `CatalogError.collectionFolderChanged` with the new numbers.
-    func deleteCollectionFolder(_ id: Int64, expecting size: CollectionFolderDeletionSize) throws
+    /// - Parameter contents: What the user agreed to, from `CollectionTree.contents(of:)`. If
+    ///   it would delete anything else by now, nothing changes, and this throws
+    ///   `CatalogError.collectionFolderChanged` with what is in it now.
+    func deleteCollectionFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws
 }
 
 public extension CatalogWriter {

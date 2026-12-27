@@ -1212,17 +1212,16 @@ extension WindowTests {
         model.collections.highlighted = .collection(italy.id)
         #expect(grayItems(library())["Edit Rules…"] == nil)
 
-        let sidebar = OffscreenWindow(LibrarySidebar(model: model), width: 260, height: 500)
-        defer { sidebar.close() }
-        try #require(sidebar.pressButton("New Smart Collection"))
+        let add = OffscreenWindow(CollectionAddItems(model: model))
+        defer { add.close() }
+        try #require(add.pressButton("New Smart Collection…"))
         await waitUntil { model.collections.editor != nil }
         #expect(model.collections.editor?.collection == nil)
         #expect(grayItems(library())["New Smart Collection…"] != nil, "one at a time")
         model.collections.editor = nil
 
         let items = model.collectionMenu(for: [.collection(italy.id)])
-        #expect(items.map(\.title) == ["Edit Rules…", "Delete…"])
-        items.first?.action()
+        items.first { $0.title == "Edit Rules…" }?.action()
         await waitUntil { model.collections.editor?.collection == italy }
     }
 
@@ -1412,37 +1411,46 @@ extension WindowTests {
         #expect(try model.rules("Italy") == .all([red]))
     }
 
-    @Test(arguments: ["editor", "filter", "delete", "replace"])
+    @Test(arguments: ["editor", "filter", "delete", "replace", "name", "delete folder"])
     func whatOpensASheetIsOffWhileOneIsOpen(open: String) async throws {
         let model = PreviewFixtures.makeCollectionsModel()
         await model.loadFilterKeywords()
         await model.filter(keywords: [], labels: [.red])
         let italy = try #require(model.collections.tree?.collections.first)
         model.collections.highlighted = .collection(italy.id)
+        let trips = try #require(model.collections.tree?.folders.first)
         let sidebar = OffscreenWindow(LibrarySidebar(model: model), width: 260, height: 500)
         defer { sidebar.close() }
-        let items = ["New Smart Collection…", "Edit Rules…", "Delete Smart Collection…"]
+        let items = ["New Smart Collection…", "New Collection Folder…", "Edit Rules…", "Delete Smart Collection…"]
         func areOff() -> [Bool] {
             let gray = grayItems(NSHostingMenu(rootView: LibraryMenuItems(model: model)))
             return items.map { gray[$0] != nil } + model.collectionMenu(for: [.collection(italy.id)]).map { !$0.isEnabled }
-                + [!model.canSaveFilter, sidebar.isButtonEnabled("New Smart Collection") == false]
+                + model.collectionMenu(for: [.folder(trips.id)]).map { !$0.isEnabled }
+                + [!model.canSaveFilter, sidebar.isButtonEnabled("New Smart Collection or Collection Folder") == false]
         }
-        #expect(areOff() == Array(repeating: false, count: 7))
+        #expect(areOff() == Array(repeating: false, count: 13))
+        #expect(sidebar.tooltips().contains("New Smart Collection (⌘N) or Collection Folder"))
         switch open {
         case "editor": try await model.edit(italy)
         case "filter": model.askToSaveFilter()
         case "delete": model.askToDelete(italy)
+        case "name": model.newCollectionFolder()
+        case "delete folder": model.askToDelete(trips)
         default: model.collections.toReplaceRules = italy
         }
         await waitUntilMainThreadIsIdle()
-        #expect(areOff() == Array(repeating: true, count: 7))
+        #expect(areOff() == Array(repeating: true, count: 13))
         // A key or a double-click can still ask for one.
-        let editor = model.collections.editor
+        let (editor, naming) = (model.collections.editor, model.collections.naming)
         await model.editRules(of: italy)
+        model.newCollectionFolder()
+        model.askToDelete(trips)
         await model.newSmartCollection()
         model.askToSaveFilter()
         model.askToDelete(italy)
         #expect(model.collections.editor === editor)
+        #expect(model.collections.naming === naming)
+        #expect((model.collections.folderToDelete != nil) == (open == "delete folder"))
         #expect((model.collections.filterToSave != nil) == (open == "filter"))
         #expect((model.collections.toDelete != nil) == (open == "delete"))
     }

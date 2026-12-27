@@ -21,14 +21,16 @@ enum CollectionText {
     /// Its name after those of the collection folders that it is in, from the top level on. As with
     /// folders on the NAS, slashes stand between them, also for VoiceOver.
     static func path(of collection: CollectionReference, in tree: CollectionTree?) -> String {
-        var names = [name(collection.name)]
-        var parentID = collection.folderID
-        // The tree has no loops.
-        while let folder = tree?.folders.first(where: { $0.id == parentID }) {
-            names.insert(name(folder.name), at: 0)
-            parentID = folder.parentID
-        }
-        return names.joined(separator: "/")
+        path((tree?.path(ofFolder: collection.folderID) ?? []).map(\.name) + [collection.name])
+    }
+
+    /// The same for a collection folder.
+    static func path(ofFolder folderID: Int64, in tree: CollectionTree?) -> String {
+        path((tree?.path(ofFolder: folderID) ?? []).map(\.name))
+    }
+
+    private static func path(_ names: [CollectionName?]) -> String {
+        names.map(name).joined(separator: "/")
     }
 
     /// - Parameter filter: From `FilterText.summary`.
@@ -40,6 +42,12 @@ enum CollectionText {
     static func deleted(_ name: String) -> String { "Deleted the smart collection “\(name)”" }
 
     static let new = "New Smart Collection…"
+    static let newFolder = "New Collection Folder…"
+    /// Of the button beside the heading.
+    static let add = "New Smart Collection or Collection Folder"
+    /// Its tooltip. The Library menu has the key.
+    static let addHelp = "New Smart Collection (⌘N) or Collection Folder"
+    static let topLevel = KeywordText.topLevel
     static let editRules = "Edit Rules…"
     static let none = "No collections yet."
     static let enterName = "Enter a name."
@@ -79,6 +87,43 @@ enum CollectionText {
         "Updated the collection, \(FilterText.photos(count))"
     }
 
+    static let deleteFolder = "Delete Collection Folder…"
+    static func folderCreated(_ name: String) -> String { "Made the collection folder “\(name)”" }
+    static func folderDeleted(_ name: String) -> String { "Deleted the collection folder “\(name)”" }
+    static let folderNotCreated = "Couldn't make the collection folder. Try again."
+    static let placeGone = "The collection folder that it should go into was deleted."
+
+    static func newFolderNote(inFolder folderID: Int64?, in tree: CollectionTree?) -> String {
+        "\(place(inFolder: folderID, in: tree)) It can hold smart collections and other collection folders."
+    }
+
+    /// Where something new will be: in this collection folder, or at the top level for nil, and if the
+    /// folder is gone.
+    static func place(inFolder folderID: Int64?, in tree: CollectionTree?) -> String {
+        let path = folderID.map { path(ofFolder: $0, in: tree) } ?? ""
+        return "It will be \(path.isEmpty ? "at the top level" : "in “\(path)”")."
+    }
+
+    static func folderQuestion(_ name: String) -> String { "Delete the collection folder “\(name)”?" }
+
+    /// How much is deleted with the folder, and the button that does it.
+    static func folderQuestionDetails(_ deletion: CollectionFolderDeletion) -> String {
+        (deletion.isAskedAgain ? "Something in it has changed meanwhile. " : "")
+            + "\(inFolder(deletion.contents)) No photo is deleted. You can't undo it."
+    }
+
+    private static func inFolder(_ contents: CollectionFolderContents) -> String {
+        // The folder itself is among them.
+        let folders = contents.folderIDs.count - 1
+        let collections = contents.collectionIDs.count
+        let parts = [
+            folders == 0 ? nil : folders == 1 ? "1 collection folder" : "\(folders.formatted()) collection folders",
+            collections == 0 ? nil
+                : collections == 1 ? "1 smart collection" : "\(collections.formatted()) smart collections",
+        ].compactMap(\.self)
+        return parts.isEmpty ? "It is empty." : "This also deletes \(parts.joined(separator: " and ")) in it."
+    }
+
     static func question(_ name: String) -> String { "Delete the smart collection “\(name)”?" }
     static let questionDetails = "This deletes only its rules, and no photo. You can't undo it."
 
@@ -92,17 +137,19 @@ enum CollectionText {
     /// Why a smart collection can't have this name, or nil if it can.
     ///
     /// - Parameters:
-    ///   - collection: Nil for a new one at the top level.
+    ///   - collection: Nil for a new one, or a new collection folder.
+    ///   - folderID: Where the new one goes, or nil for the top level.
     ///   - tree: Nil if it couldn't be read. Then the catalog decides when saving.
     static func problem(
-        withName typed: String, of collection: CollectionReference? = nil, in tree: CollectionTree?
+        withName typed: String, of collection: CollectionReference? = nil, inFolder folderID: Int64? = nil,
+        in tree: CollectionTree?
     ) -> String? {
         do {
             let name = try CollectionName(typed)
             if let collection {
                 try tree?.checkRename(of: .collection(collection), to: name)
             } else {
-                try tree?.checkNew(name, inFolder: nil)
+                try tree?.checkNew(name, inFolder: folderID)
             }
             return nil
         } catch CatalogError.collectionNameTaken(let other) {
@@ -125,6 +172,8 @@ extension CollectionActionError {
             "The smart collection “\(name)” wasn't saved, because a keyword or the folder of the filter is gone."
         case .notSaved(let name, isSomethingGone: false):
             "Couldn't save the smart collection “\(name)”. Try again."
+        case .placeGone(let name):
+            "The smart collection “\(name)” wasn't saved. \(CollectionText.placeGone)"
         case .nameTaken(let other):
             "The filter wasn't saved. \(CollectionText.nameTaken(by: other))"
         case .notEditable(let name?, let problem?):
@@ -137,6 +186,10 @@ extension CollectionActionError {
             "Couldn't delete the smart collection “\(name)”. Try again."
         case .inUse(let name, let users):
             "The smart collection “\(name)” wasn't deleted, because the rules of \(users.map { "“\($0)”" }.formatted(.list(type: .and))) name it."
+        case .folderNotDeleted(let name):
+            "Couldn't delete the collection folder “\(name)”. Try again."
+        case .folderInUse(let name, let users):
+            "The collection folder “\(name)” wasn't deleted, because the rules of \(users.map { "“\($0)”" }.formatted(.list(type: .and))) name a smart collection in it."
         case .notOpened(let name, let problem):
             "The smart collection “\(name)” wasn't opened, because \(problem.reason)."
         case .couldNotBeOpened(let name, _):

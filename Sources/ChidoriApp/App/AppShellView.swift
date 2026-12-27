@@ -676,6 +676,7 @@ private struct LibraryWorkspaceView: View {
         .confirmsKeywords(model: model)
         .confirmsKeywordDeletion(model: model)
         .asksAboutCollections(model: model)
+        .asksAboutCollectionFolders(model: model)
         .background(PhotoUndo(model: model))
         .task(id: model.keywordRevision) { await model.readKeywordTree() }
         .showsShuffleSettings(model: model)

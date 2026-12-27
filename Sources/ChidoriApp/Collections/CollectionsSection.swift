@@ -68,18 +68,21 @@ private struct CollectionsSection: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(model.expandsCollections ? "Hide" : "Show") Collections")
-                Button {
-                    Task { await model.newSmartCollection() }
+                Menu {
+                    CollectionAddItems(model: model)
                 } label: {
                     Image(systemName: "plus")
                         .frame(width: 24, height: 22)
                         .contentShape(.rect)
                 }
+                .menuStyle(.button)
                 .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .disabled(!model.canEditCollections)
                 .padding(.trailing, 8)
-                .help("New Smart Collection (⌘N)")
-                .accessibilityLabel("New Smart Collection")
+                .help(CollectionText.addHelp)
+                .accessibilityLabel(CollectionText.add)
             }
             if model.expandsCollections {
                 if model.collections.couldNotRead {
@@ -97,7 +100,11 @@ private struct CollectionsSection: View {
                     onReturn: { model.enterCollectionRow($0) },
                     onDoubleClick: { model.editCollectionRow($0) },
                     allowsSeveral: false,
-                    fitsRows: true
+                    onCommandDelete: { model.collections.highlightedEntry.map(model.askToDelete) },
+                    onKeyboard: { model.collections.hasKeyboard = $0 },
+                    fitsRows: true,
+                    revealed: model.collections.revealed,
+                    memory: model.collections.memory
                 )
             }
         }
@@ -182,21 +189,38 @@ extension View {
     }
 }
 
+/// What the + beside the heading offers. The Library menu has the keys.
+struct CollectionAddItems: View {
+    let model: AppModel
+
+    var body: some View {
+        Button(CollectionText.new) {
+            Task { await model.newSmartCollection() }
+        }
+        Button(CollectionText.newFolder) { model.newCollectionFolder() }
+    }
+}
+
 struct SaveFilterView: View {
     let model: AppModel
     let filter: FilterToSave
 
     var body: some View {
+        let tree = model.collections.tree
         TextEntryView(
             title: "Save Filter as Smart Collection",
-            note: filter.text,
+            // Without collection folders, there is only one place.
+            note: tree?.folders.isEmpty == false
+                ? "\(filter.text) \(CollectionText.place(inFolder: filter.folderID, in: tree))" : filter.text,
             label: "Name",
             text: "",
             action: "Save",
-            problem: { CollectionText.problem(withName: $0, in: model.collections.tree) },
+            problem: { CollectionText.problem(withName: $0, inFolder: filter.folderID, in: tree) },
             onEnter: { model.saveFilter(filter, as: $0) },
             onCancel: { model.collections.filterToSave = nil }
         )
+        // Save closes it at once, so only a name that wasn't saved can go with the sheet.
+        .letsQuit()
     }
 }
 
@@ -211,6 +235,11 @@ struct SaveFilterView: View {
     model.collections.couldNotRead = true
     return LibrarySidebar(model: model)
         .frame(width: 260, height: 500)
+}
+
+#Preview("The menu of the +") {
+    VStack(alignment: .leading) { CollectionAddItems(model: PreviewFixtures.makeCollectionsModel()) }
+        .padding()
 }
 
 #Preview("Saving a filter") {

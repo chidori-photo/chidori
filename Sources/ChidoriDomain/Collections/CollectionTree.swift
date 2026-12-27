@@ -36,16 +36,19 @@ public enum CollectionEntry: Hashable, Sendable {
     }
 }
 
-/// How much deleting a collection folder deletes, for asking the user first.
-public struct CollectionFolderDeletionSize: Hashable, Sendable {
+/// What deleting a collection folder deletes, for asking the user first.
+///
+/// The IDs and not only how many there are: with one more and one less, the numbers would be the
+/// same, but something else would go. IDs are never used again.
+public struct CollectionFolderContents: Hashable, Sendable {
     /// The folder and all that are nested in it.
-    public let folderCount: Int
+    public let folderIDs: Set<Int64>
     /// The collections in any of them.
-    public let collectionCount: Int
+    public let collectionIDs: Set<Int64>
 
-    public init(folderCount: Int, collectionCount: Int) {
-        self.folderCount = folderCount
-        self.collectionCount = collectionCount
+    public init(folderIDs: Set<Int64>, collectionIDs: Set<Int64>) {
+        self.folderIDs = folderIDs
+        self.collectionIDs = collectionIDs
     }
 }
 
@@ -121,6 +124,19 @@ public struct CollectionTree: Equatable, Sendable {
         return collection
     }
 
+    /// This folder and those that it is in, from the top level on. Empty for the top level, and if
+    /// the folder isn't in the tree.
+    public func path(ofFolder folderID: Int64?) -> [CollectionFolder] {
+        var path: [CollectionFolder] = []
+        var next = folderID
+        // The tree has no loops.
+        while let folder = folders.first(where: { $0.id == next }) {
+            path.append(folder)
+            next = folder.parentID
+        }
+        return path.reversed()
+    }
+
     // MARK: Names and places
 
     /// Checks that a new folder or collection can have this name in this folder, or at the top
@@ -167,13 +183,12 @@ public struct CollectionTree: Equatable, Sendable {
 
     // MARK: Deleting a folder
 
-    /// How much deleting a folder deletes, for asking the user first.
+    /// What deleting a folder deletes, for asking the user first.
     ///
     /// - Throws: `CatalogError.collectionFolderNotFound`.
-    public func deletionSize(of folderID: Int64) throws -> CollectionFolderDeletionSize {
+    public func contents(of folderID: Int64) throws -> CollectionFolderContents {
         let folderIDs = try branch(of: folderID)
-        return CollectionFolderDeletionSize(
-            folderCount: folderIDs.count, collectionCount: collectionIDs(in: folderIDs).count)
+        return CollectionFolderContents(folderIDs: Set(folderIDs), collectionIDs: collectionIDs(in: folderIDs))
     }
 
     /// What has to be deleted with a folder, first the collections and then the folders. Each
@@ -181,23 +196,23 @@ public struct CollectionTree: Equatable, Sendable {
     /// the one it is in.
     ///
     /// - Parameters:
-    ///   - size: What the user agreed to.
+    ///   - contents: What the user agreed to.
     ///   - uses: Those of all collections.
     /// - Throws: `CatalogError.smartCollectionInUse` with the collections outside that use one
-    ///   inside, `collectionFolderChanged` if the numbers are others by now, and
+    ///   inside, `collectionFolderChanged` if anything else would go by now, and
     ///   `collectionFolderNotFound`.
     public func deletionOrder(
-        of folderID: Int64, expecting size: CollectionFolderDeletionSize, uses: CollectionUses
+        of folderID: Int64, expecting contents: CollectionFolderContents, uses: CollectionUses
     ) throws -> (collectionIDs: [Int64], folderIDs: [Int64]) {
         let folderIDs = try branch(of: folderID)
         let collectionIDs = collectionIDs(in: folderIDs)
-        // First, because agreeing to other numbers wouldn't help.
+        // First, because agreeing to something else wouldn't help.
         let users = uses.users(of: collectionIDs)
         guard users.isEmpty else {
             throw CatalogError.smartCollectionInUse(by: collections.filter { users.contains($0.id) })
         }
-        let current = CollectionFolderDeletionSize(folderCount: folderIDs.count, collectionCount: collectionIDs.count)
-        guard current == size else { throw CatalogError.collectionFolderChanged(current) }
+        let current = CollectionFolderContents(folderIDs: Set(folderIDs), collectionIDs: collectionIDs)
+        guard current == contents else { throw CatalogError.collectionFolderChanged(current) }
         // Only a damaged catalog has a loop.
         guard let usedFirst = uses.order(of: collectionIDs) else { throw CatalogError.invalidStoredData }
         return (usedFirst.reversed(), folderIDs.reversed())

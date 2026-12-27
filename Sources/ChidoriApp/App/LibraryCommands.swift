@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The Library menu: every indexing action, with keyboard shortcuts (#121), the
-/// color label of the selected folders, Reveal in Finder for one, the details, deleting the
-/// highlighted smart collection and a backup.
+/// color label of the selected folders, Reveal in Finder for one, the details, the smart
+/// collections and their folders, and a backup.
 ///
 /// An item is enabled exactly when its button is, because both ask
 /// `AppModel.canPerform`. The buttons have no shortcuts of their own, or a key
@@ -83,17 +83,36 @@ struct LibraryMenuItems: View {
         }
         .keyboardShortcut("n")
         .disabled(!model.canEditCollections)
+        Button(CollectionText.newFolder) {
+            model.newCollectionFolder()
+        }
+        .disabled(!model.canEditCollections)
         Button("Edit Rules…") {
             if let collection = model.collections.highlightedCollection {
                 Task { await model.editRules(of: collection) }
             }
         }
         .disabled(model.collections.highlightedCollection == nil || !model.canEditCollections)
-        Button("Delete Smart Collection…") {
-            if let collection = model.collections.highlightedCollection {
-                model.askToDelete(collection)
-            }
+        let isOff = model.collections.highlightedEntry == nil || model.collections.isAsking
+        Button(model.collections.highlightedFolder == nil ? "Delete Smart Collection…" : CollectionText.deleteFolder) {
+            deleteHighlightedCollection()
         }
-        .disabled(model.collections.highlightedCollection == nil || model.collections.isAsking)
+        // Elsewhere, ⌘⌫ belongs to the text fields and to the Keyword List.
+        .keyboardShortcut(
+            isOff || !model.collections.hasKeyboard ? nil : KeyboardShortcut(.delete, modifiers: .command))
+        .disabled(isOff)
+    }
+
+    /// As with the Keyword List, the menu bar can still have the key after the list has lost the
+    /// keyboard. So the key then goes on to what has it now, and also from another window. The other
+    /// way around, the list knows ⌘⌫ itself (`OutlineTreeController.onCommandDelete`).
+    private func deleteHighlightedCollection() {
+        // Without ⌘, it is the Return key that chose the item in the open menu.
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.modifierFlags.contains(.command),
+           !model.collections.hasKeyboard || event.window !== model.panels?.window {
+            SelectionMenuItems.handOn(event)
+        } else if let entry = model.collections.highlightedEntry {
+            model.askToDelete(entry)
+        }
     }
 }

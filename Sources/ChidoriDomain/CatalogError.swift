@@ -92,8 +92,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     /// The collection folder with this ID would be inside itself, directly or through others.
     case collectionFolderInsideItself(Int64)
     /// Something changed in the collection folder since the user was asked about deleting it.
-    /// This is how much it would delete now.
-    case collectionFolderChanged(CollectionFolderDeletionSize)
+    /// This is what it would delete now.
+    case collectionFolderChanged(CollectionFolderContents)
     /// Collection folders contain each other, share an ID or are inside one that isn't there.
     case invalidCollectionTree
     /// This version can't read the rules or the name of a smart collection: a newer one

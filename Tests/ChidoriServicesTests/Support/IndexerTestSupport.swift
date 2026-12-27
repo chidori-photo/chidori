@@ -580,8 +580,8 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.moveCollectionFolder(id, toFolder: parentID)
     }
 
-    func deleteCollectionFolder(_ id: Int64, expecting size: CollectionFolderDeletionSize) throws {
-        try base.deleteCollectionFolder(id, expecting: size)
+    func deleteCollectionFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws {
+        try base.deleteCollectionFolder(id, expecting: contents)
     }
 
     func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {

@@ -219,7 +219,8 @@ private func choose(_ title: String, in items: some View) {
     let sheet = OffscreenWindow(SaveFilterView(model: model, filter: try #require(model.collections.filterToSave)))
     defer { sheet.close() }
     #expect(sheet.isButtonEnabled("Save") == false, "without a name")
-    #expect(sheet.spokenNames(.staticText).contains("The photos in “Photos” that fit the filter: Red."))
+    #expect(sheet.spokenNames(.staticText).contains(
+        "The photos in “Photos” that fit the filter: Red. It will be at the top level."))
     #expect(sheet.press(.escape))
     #expect(model.collections.filterToSave == nil)
     #expect(try model.savedNames.count == 2)
@@ -350,7 +351,7 @@ func quittingWaitsForASmartCollection(isRefused: Bool) async throws {
     #expect(model.rows == ["Best", "Italy"])
 
     let menu = model.collectionMenu(for: [.collection(id)])
-    #expect(menu.map(\.title) == ["Edit Rules…", "Delete…"])
+    #expect(menu.map(\.title) == ["New Smart Collection…", "New Collection Folder…", "Edit Rules…", "Delete…"])
     menu.last?.action()
     #expect(model.collections.toDelete?.id == id)
     #expect(try model.savedNames == ["Italy", "Best"])
@@ -439,7 +440,9 @@ extension WindowTests {
         let menu = try #require(try app.menu(onRightClickAt: NSPoint(x: row.midX, y: row.midY)))
         // AppKit asks for the items right before the menu opens.
         try #require(menu.delegate).menuNeedsUpdate?(menu)
-        #expect(menuTitles(menu) == ["Edit Rules…", "Delete…"])
+        #expect(menuTitles(menu) == [
+            "New Smart Collection…", "New Collection Folder…", "-", "Edit Rules…", "-", "Delete…",
+        ])
         try app.choose("Delete…", in: menu)
         #expect(model.collections.toDelete?.name?.text == "Italy")
         #expect(model.collections.highlighted == nil, "a right-click highlights nothing")

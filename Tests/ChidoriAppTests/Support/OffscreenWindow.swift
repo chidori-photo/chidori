@@ -63,9 +63,10 @@ final class OffscreenWindow {
         return true
     }
 
-    /// Nil if there is no such button.
+    /// Nil if there is no such button. One that opens a menu counts too.
     func isButtonEnabled(_ name: String) -> Bool? {
-        control(.button, name)?.value(forKey: "accessibilityEnabled") as? Bool
+        let button = control(.button, name) ?? control(.menuButton, name)
+        return button?.value(forKey: "accessibilityEnabled") as? Bool
     }
 
     private func control(_ role: NSAccessibility.Role, _ name: String) -> NSObject? {
@@ -74,8 +75,13 @@ final class OffscreenWindow {
             guard element.responds(to: Selector(("accessibilityRole"))) else {
                 return nil
             }
+            // The title of a menu's button has a style.
+            func text(_ key: String) -> String? {
+                let value = element.value(forKey: key)
+                return (value as? NSAttributedString)?.string ?? value as? String
+            }
             if element.value(forKey: "accessibilityRole") as? String == role.rawValue,
-               ["accessibilityLabel", "accessibilityTitle"].contains(where: { element.value(forKey: $0) as? String == name }) {
+               ["accessibilityLabel", "accessibilityTitle"].contains(where: { text($0) == name }) {
                 return element
             }
             return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(search).first
