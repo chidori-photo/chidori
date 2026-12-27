@@ -256,10 +256,14 @@ import ChidoriServices
 private func upgradeToVisible(
     _ item: MediaItem, in model: AppModel, _ environment: AppEnvironment
 ) async {
+    let before = model.thumbnails.requests.running[item.id]?.generation
     model.requestThumbnail(for: item, priority: .visible)
-    // The model notes the request right before it calls the service. The service
+    // The model notes the new request right before it calls the service. The service
     // is an actor, so it answers this question after that call.
-    await waitUntil { model.thumbnails.requests.running[item.id]?.sentModifiedAt != nil }
+    await waitUntil {
+        guard let request = model.thumbnails.requests.running[item.id] else { return false }
+        return request.generation != before && request.sentModifiedAt != nil
+    }
     _ = await environment.thumbnailService.currentBudget
 }
 
