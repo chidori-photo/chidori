@@ -9,7 +9,7 @@ import ChidoriServices
 /// its result. Canceling the request ends it, as in the real one.
 final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     let base: any ShuffleCatalog
-    private let testName = Test.current?.name ?? "a test"
+    private let test = TestInCharge()
     private let lock = NSLock()
     private var holdsOrders = false
     private var holdsRefreshes = false
@@ -62,11 +62,11 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
         // A forgotten release makes the test fail instead of hanging it. It also
         // ends the hold, so that an app that tries again without end gets its order.
         let deadline = SuspendingClock.now + hangLimit
-        try BlockedPoolThreads.shared.hold(for: testName) {
+        try BlockedPoolThreads.shared.hold(for: test) {
             while isHeld() {
                 try checkCancellation()
                 guard SuspendingClock.now < deadline else {
-                    Issue.record("Gave up waiting for a test to release the shuffle catalog")
+                    test.record("Gave up waiting for a test to release the shuffle catalog")
                     release()
                     throw UnexpectedFailure()
                 }

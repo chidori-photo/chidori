@@ -9,8 +9,7 @@ import ChidoriServices
 final class AppTestGate: @unchecked Sendable {
     /// A lock that can also wake the threads in `blockUntilOpen`.
     private let lock = NSCondition()
-    /// The threads that wait don't belong to a test, so a report has to name it.
-    private let testName = Test.current?.name ?? "a test"
+    private let test: TestInCharge
     private let threads: BlockedPoolThreads
     private var isOpen = false
     private var blockedThreads = 0
@@ -18,6 +17,7 @@ final class AppTestGate: @unchecked Sendable {
 
     init(threads: BlockedPoolThreads = .shared) {
         self.threads = threads
+        test = TestInCharge()
     }
 
     private func suspendUntilOpen() async {
@@ -53,7 +53,7 @@ final class AppTestGate: @unchecked Sendable {
                 lock.broadcast()
             }
         }
-        threads.hold(for: testName) {
+        threads.hold(for: test) {
             let deadline = SuspendingClock.now + hangLimit
             let opened = lock.withLock {
                 while !isOpen, SuspendingClock.now < deadline {
@@ -62,7 +62,7 @@ final class AppTestGate: @unchecked Sendable {
                 return isOpen
             }
             if !opened {
-                Issue.record("Gave up waiting for \(testName) to open a gate")
+                test.record("Gave up waiting for \(test.name) to open a gate")
             }
         }
     }

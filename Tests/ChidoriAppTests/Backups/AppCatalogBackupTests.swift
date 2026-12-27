@@ -499,6 +499,7 @@ func settingsOpenedBeforeTheCatalogFillInOnceItIsReady() async throws {
     let app = try BackupApp()
     defer { app.remove() }
     let opening = AppTestGate()
+    defer { opening.open() }
     let open = app.model.openEnvironment
     let model = AppModel(
         openEnvironment: {

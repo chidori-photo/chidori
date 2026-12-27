@@ -264,6 +264,7 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
 
     // A reshuffle that is complete has replaced the seed already.
     let gate = ReadGate()
+    defer { gate.release() }
     browser.pages.afterNextItemsRead { gate.pass() }
     let complete = Task { await model.reshuffleCurrentFolder() }
     await waitUntil { gate.didEnter }
@@ -892,6 +893,7 @@ extension WindowTests {
 
     // Other settings, while only the first page of the order before is missing
     let gate = ReadGate()
+    defer { gate.release() }
     browser.pages.afterNextItemsRead { gate.pass() }
     let complete = Task { await model.reshuffleCurrentFolder() }
     await waitUntil { gate.didEnter }

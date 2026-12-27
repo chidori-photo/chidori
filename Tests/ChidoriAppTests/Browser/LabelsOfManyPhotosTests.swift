@@ -37,6 +37,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     let (folder, probe) = try await selectAll(labels)
     defer { folder.remove() }
     let gate = ReadGate()
+    defer { gate.release() }
     probe.blockLabelReads(with: gate)
     let ids = folder.model.selection.itemIDs
     let photo = try #require(folder.items.first)

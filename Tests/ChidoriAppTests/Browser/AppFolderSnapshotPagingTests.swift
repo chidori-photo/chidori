@@ -266,6 +266,7 @@ private func readSelectedItems(of folder: LargeFolder, until gate: ReadGate) asy
     let model = folder.model
     model.selectAllItems(activating: nil)
     let gate = ReadGate()
+    defer { gate.release() }
     let reading = try await readSelectedItems(of: folder, until: gate)
     await model.selectFolder(folder.travel.id)
     try #require(model.folderContents?.folder?.id == folder.travel.id)
@@ -282,6 +283,7 @@ private func readSelectedItems(of folder: LargeFolder, until gate: ReadGate) asy
     model.selectAllItems(activating: nil)
     let ids = Array(model.selection.itemIDs)
     let gate = ReadGate()
+    defer { gate.release() }
     let reading = try await readSelectedItems(of: folder, until: gate)
     _ = try await folder.environment.undoableChanges.setColorLabels(
         try folder.environment.catalogStore.mediaItems(ids: ids), label: .green)

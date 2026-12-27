@@ -34,6 +34,7 @@ private extension ShuffledBrowser {
             return HeldOpening(release: { catalog.release() }, task: task)
         }
         let gate = ReadGate()
+        readGates.append(gate)
         pages.afterNextItemIDsRead { gate.pass() }
         let model = model
         let task = Task { await model.selectFolder(folder.id) }
@@ -401,7 +402,9 @@ extension WindowTests {
         let shuffle = try await browser.startHeld { await $0.setFolderSortOrder(.random) }
         let gate = ReadGate()
         defer { gate.release() }
-        browser.pages.afterNextItemIDsRead { gate.pass() }
+        // The shuffle may still hold up its thread. Nobody waits for the first read of the other
+        // folder anymore, so this one takes its place (`BlockedPoolThreads`).
+        browser.pages.afterNextItemIDsRead { [others = browser.readGates] in gate.pass(insteadOf: others) }
         var hasSortingEnded = false
         // Both run up to their first `await`, before anything else can.
         let sorting = Task.immediate {

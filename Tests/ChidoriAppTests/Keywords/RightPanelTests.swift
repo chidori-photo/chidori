@@ -333,6 +333,7 @@ extension WindowTests {
         #expect(try !app.panelTexts().contains(KeywordText.noKeywords))
         // The error isn't about another photo.
         let gate = AppTestGate()
+        defer { gate.open() }
         probe.blockNextRead(with: gate)
         try await app.select("sunset.jpg")
         #expect(try !app.panelTexts().contains(KeywordText.notRead))
@@ -356,6 +357,7 @@ extension WindowTests {
         let app = await openApp(model)
         defer { app.close() }
         let gate = AppTestGate()
+        defer { gate.open() }
         probe.blockNextRead(with: gate)
         try await app.select("beach.jpg")
         await waitUntil { probe.readCount == 1 }
@@ -400,6 +402,7 @@ extension WindowTests {
         defer { app.close() }
         // The first read is still running, with what the catalog had before.
         let gate = AppTestGate()
+        defer { gate.open() }
         probe.blockNextRead(with: gate)
         try await app.select("harbor.jpg")
         await waitUntil { probe.readCount == 1 }
