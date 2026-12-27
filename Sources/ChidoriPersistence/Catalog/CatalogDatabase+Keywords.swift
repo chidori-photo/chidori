@@ -241,7 +241,7 @@ extension CatalogDatabase: KeywordCatalog {
 
     /// Returns the ID of the chosen keyword. Names that are missing on the way to a new
     /// one are created and added to `newKeywords`.
-    private static func findOrCreateKeyword(
+    static func findOrCreateKeyword(
         _ db: Database, _ choice: KeywordChoice, newKeywords: inout [Keyword]
     ) throws -> Int64 {
         switch choice {
