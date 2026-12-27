@@ -287,7 +287,11 @@ extension AppModel {
             }
             let foundIDs = Set(validFetched.map(\.id))
             let goneIDs = requested.subtracting(foundIDs)
-            self.unavailableItemIDs.formUnion(goneIDs)
+            // One that was read but has left the view, such as with the photos of subfolders, can come
+            // back with them and is then read again.
+            let elsewhere = goneIDs.intersection(fetched.map(\.id))
+            let stillShown = elsewhere.isEmpty ? [] : current.snapshot.itemIDs.filter(elsewhere.contains)
+            self.unavailableItemIDs.formUnion(goneIDs.subtracting(elsewhere).union(stillShown))
             self.showReadItems(validFetched, removing: goneIDs)
         }
     }

@@ -24,6 +24,7 @@ Feature: Photos in subfolders
       Given I see the photos of a folder and its subfolders
       When I turn off Show Photos in Subfolders
       Then I see only the folder's own photos, in the same sort order as before
+      And if I turn it on again, no photo of the subfolders stays blank
 
     @ui
     Scenario: The switch stays when I go on
