@@ -241,6 +241,8 @@ public final class AppModel {
     }
     /// Tells macOS that chidori is at work, for as long as it is here (`updateWorkActivity`).
     @ObservationIgnored var workActivity: (any Sendable)?
+    /// Shows index jobs in the Dock (`updateDockProgress`). Nil in tests and previews.
+    @ObservationIgnored let dockProgress: DockProgress?
     /// The backup that is running, or else the last one that ran.
     @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
     /// The check of the catalog after the launch. Tests wait for its end.
@@ -710,6 +712,7 @@ public final class AppModel {
             try? await Task.sleep(for: .seconds(1))
         },
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
+        dockProgress: DockProgress? = nil,
         pollInterval: Duration = .milliseconds(400),
         folderListInterval: Duration = .seconds(5),
         scheduledRescansEnabled: Bool = true,
@@ -757,6 +760,7 @@ public final class AppModel {
             }
         }
         self.folderPicker = folderPicker
+        self.dockProgress = dockProgress
         self.pollInterval = pollInterval
         self.folderListInterval = folderListInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled
