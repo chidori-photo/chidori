@@ -50,7 +50,8 @@ extension PreviewFixtures {
             throw PreviewFixtureError.missingFolder("Library")
         }
         let context = RuleContext(
-            keywords: try environment.photoKeywords.all(), folders: model.folderList, collections: model.collections.tree)
+            keywords: try environment.photoKeywords.all(), folders: model.folderList.rows.map(\.folder),
+            collections: model.collections.tree)
         return CollectionEditor(
             rule == nil ? nil : model.collections.tree?.collections.first, rules: try rule.map(RuleTree.init),
             context: context, today: CaptureDay(containing: 1_704_067_200_000))

@@ -41,6 +41,7 @@ private final class ComparedCatalog: SmartCollectionCatalog, @unchecked Sendable
 
     func collectionTree() throws -> CollectionTree { try base.collectionTree() }
     func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
+    func collectionUses() throws -> CollectionUses { try base.collectionUses() }
     func smartCollection(id: Int64) throws -> SmartCollection { try base.smartCollection(id: id) }
 }
 

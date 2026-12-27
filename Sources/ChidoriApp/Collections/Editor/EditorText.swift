@@ -13,6 +13,10 @@ enum EditorText {
     static let starsLeaveOut = "Also finds rejected photos and those without a rating."
     static let pathHint = "/Winter/ finds folders with exactly this name."
     static let replaces = "The rules from before can't be read. Saving replaces them with these."
+    static let subfolders = "Subfolders"
+    static let folderMissing = "This folder is missing. If it was renamed or moved, choose it again."
+    static let foldersNotRead = "Folders that chidori hasn't read yet aren't here. Expand them in the sidebar first."
+    static let noOtherCollections = "There are no others that it can use."
     static let discardQuestion = "Discard the changes?"
     static let discard = "Discard Changes"
     static let keepEditing = "Keep Editing"
@@ -44,6 +48,8 @@ enum EditorText {
         case .date: "Date"
         case .kind: "Kind"
         case .path: "Path"
+        case .folder: "Folder"
+        case .collection: "Collection"
         }
     }
 
@@ -69,6 +75,7 @@ enum EditorText {
         case .keyword: return pair("has", "doesn't have")
         case .noKeyword: return pair("has none", "has any")
         case .path: return pair("contains", "doesn't contain")
+        case .folder, .collection: return pair("is in", "is not in")
         case .captured(let dates):
             return [false, true].flatMap { isNegated in
                 DraftDates.Form.allCases.map { form in
@@ -96,7 +103,7 @@ enum EditorText {
     }
 
     /// Below the rule, if something about it surprises.
-    static func hint(_ rule: DraftRule) -> String? {
+    static func hint(_ rule: DraftRule, in context: RuleContext) -> String? {
         switch rule.value {
         case .captured where rule.isNegated: datesLeaveOut
         case .rating(.atLeast) where rule.isNegated: starsLeaveOut
@@ -113,6 +120,11 @@ enum EditorText {
         case .noPathText: "Enter a text for the path."
         case .pathTextTooLong: "The text for the path is too long."
         case .pathTextHasHiddenCharacters: "The text for the path has a line break or an invisible character."
+        case .noFolderChosen: "Choose a folder."
+        case .folderDeleted: "A folder is no longer in the catalog. Choose another."
+        case .noCollectionChosen: "Choose a smart collection."
+        case .collectionDeleted: "A smart collection was deleted. Choose another."
+        case .makesLoop: "This smart collection would use itself. Choose another for the rule."
         case .tooMany: full
         }
     }
@@ -141,8 +153,25 @@ enum EditorText {
             return dates.form == .between ? "\(day(dates.first)) and \(day(dates.last))" : day(dates.first)
         case .kind(let kind): return name(kind)
         case .path(let text): return text.isEmpty ? "no text" : text
-        case .fixed(let fixed): return FixedRuleText.text(fixed, isNegated: rule.isNegated, in: context)
+        case .folder(let id, _): return folder(id, in: context)
+        case .collection(let id): return collection(id, in: context)
+        case .fixed(let fixed): return FixedRuleText.text(fixed, isNegated: rule.isNegated)
         }
+    }
+
+    /// The whole path, because folders in different places often have the same name.
+    static func folder(_ id: Int64?, in context: RuleContext) -> String {
+        id.flatMap(context.folder)?.displayName ?? ""
+    }
+
+    /// With the collection folders that it is in, because a name is only unique in its folder.
+    static func collection(_ id: Int64?, in context: RuleContext) -> String {
+        CollectionText.name(id.flatMap(context.collection)?.name)
+    }
+
+    /// Why the catalog refused the rules: each one uses the next, and the last one the first.
+    static func loop(_ collections: [CollectionReference], in tree: CollectionTree?) -> String {
+        couldNotSave
     }
 
     /// What VoiceOver says about a row, such as "Keyword has Places, Italy, with nested ones.
@@ -162,13 +191,8 @@ enum EditorText {
 
 /// Rules that the editor shows as text, because it can't change them.
 enum FixedRuleText {
-    static func text(_ rule: CollectionRule, isNegated: Bool, in context: RuleContext) -> String {
+    static func text(_ rule: CollectionRule, isNegated: Bool) -> String {
         switch rule {
-        case .folder(let id, let includesSubfolders):
-            let folder = context.folder(id).map { "the folder “\($0.displayName)”" } ?? "a deleted folder"
-            return "\(isIn(isNegated)) \(folder)\(includesSubfolders ? " or its subfolders" : "")"
-        case .collection(let id):
-            return "\(isIn(isNegated)) the smart collection “\(CollectionText.name(context.collection(id)?.name))”"
         case .captured(let range):
             // Whole days are changed with the menus. A photo from the last moment isn't found, which
             // "until" says.
@@ -180,7 +204,7 @@ enum FixedRuleText {
             }
             return "Date is \(isNegated ? "not " : "")\(moments)"
         // The editor can change these.
-        case .all, .any, .not, .label, .rejected, .stars, .keyword, .noKeyword, .kind, .pathContains:
+        case .all, .any, .not, .label, .rejected, .stars, .keyword, .noKeyword, .kind, .pathContains, .folder, .collection:
             return ""
         }
     }
@@ -193,8 +217,6 @@ enum FixedRuleText {
         if milliseconds % 1_000 != 0 { style = style.secondFraction(.fractional(3)) }
         return Date(timeIntervalSince1970: Double(milliseconds) / 1_000).formatted(style)
     }
-
-    private static func isIn(_ isNegated: Bool) -> String { isNegated ? "Is not in" : "Is in" }
 }
 
 extension CaptureDay {

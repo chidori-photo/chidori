@@ -95,7 +95,7 @@ extension WindowTests {
         let details = OffscreenWindow(
             LibraryDetails(model: model, snapshot: try #require(model.currentSnapshot)) { _ in }, width: 560, height: 500)
         defer { details.close() }
-        #expect(details.spokenNames(.staticText).contains("Trips / Europe / Italy"))
+        #expect(details.spokenNames(.staticText).contains("Trips/Europe/Italy"))
         #expect(details.spokenNames(.staticText).contains("3 items"))
         #expect(await voiceOver.said(in: app).allSatisfy { !$0.contains("Trip") })
 

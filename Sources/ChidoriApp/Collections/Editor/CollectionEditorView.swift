@@ -23,7 +23,7 @@ struct CollectionEditorView: View {
             }
             nameField
                 .disabled(editor.isSaving)
-            RuleList(editor: editor) { model.cancelEditing(editor) }
+            RuleList(model: model, editor: editor) { model.cancelEditing(editor) }
                 .disabled(editor.isSaving)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 // The reason stands beside the button that is off. It may take two lines, for which
@@ -56,6 +56,8 @@ struct CollectionEditorView: View {
         // The smallest window has 960 by 500 points.
         .frame(minWidth: 720, minHeight: 360, idealHeight: 440)
         .background { LetsQuit() }
+        // Indexing and other changes go on behind the sheet.
+        .task { await model.updateRuleContext(of: editor) }
         .confirmationDialog(EditorText.discardQuestion, isPresented: $editor.isAskingToDiscard) {
             Button(EditorText.discard, role: .destructive) { model.closeEditor(editor) }
             Button(EditorText.keepEditing, role: .cancel) {}
@@ -114,6 +116,7 @@ private struct LetsQuit: NSViewRepresentable {
 
 /// The rules as one list, whose keys are those of the folder tree.
 private struct RuleList: View {
+    let model: AppModel
     let editor: CollectionEditor
     let onEscape: () -> Void
 
@@ -127,7 +130,7 @@ private struct RuleList: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(lines) { line in
-                        RuleRow(editor: editor, line: line, indent: CGFloat(line.depth) * indent)
+                        RuleRow(model: model, editor: editor, line: line, indent: CGFloat(line.depth) * indent)
                             .overlay { frame(line) }
                             // A click beside the controls. They handle their own.
                             .contentShape(.rect)
@@ -189,6 +192,7 @@ private struct RuleList: View {
 
 /// One rule, or the line that begins a group.
 private struct RuleRow: View {
+    let model: AppModel
     let editor: CollectionEditor
     let line: RuleDraft.Line
     let indent: CGFloat
@@ -200,12 +204,12 @@ private struct RuleRow: View {
             HStack(spacing: 6) {
                 switch line.row.content {
                 case .group(let kind, let rows): group(kind, rows.count)
-                case .rule(let rule): RuleParts(editor: editor, id: id, rule: rule)
+                case .rule(let rule): RuleParts(model: model, editor: editor, id: id, rule: rule)
                 }
                 removeButton
             }
             .frame(height: 24)
-            if case .rule(let rule) = line.row.content, let hint = EditorText.hint(rule) {
+            if case .rule(let rule) = line.row.content, let hint = EditorText.hint(rule, in: editor.context) {
                 Text(hint)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
@@ -285,16 +289,18 @@ private struct RuleRow: View {
 
 /// The menus and the value of a rule.
 private struct RuleParts: View {
+    let model: AppModel
     let editor: CollectionEditor
     let id: Int
     let rule: DraftRule
 
     @State private var isChoosingKeyword = false
+    @State private var isChoosingFolder = false
 
     var body: some View {
         // The place of the arrow that closes a group. A triangle there says that something is wrong.
         Image(systemName: MessageKind.problem.symbol)
-            .opacity(hasProblem ? 1 : 0)
+            .opacity(editor.context.marks(rule) ? 1 : 0)
             .frame(width: 14)
             .accessibilityHidden(true)
         if let kind = rule.kind {
@@ -322,11 +328,6 @@ private struct RuleParts: View {
                 .help(EditorText.value(of: rule, in: editor.context))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    /// A value that is only missing isn't marked. The line beside Save tells about it.
-    private var hasProblem: Bool {
-        if case .keyword(let id?, _) = rule.value { !editor.context.hasKeyword(id) } else { false }
     }
 
     private func place(_ column: Int) -> RulePlace { RulePlace(focus: editor.focus, row: id, column: column) }
@@ -368,6 +369,16 @@ private struct RuleParts: View {
             days(dates)
         case .path(let text):
             RuleTextField(label: "Text in the path", text: text, place: place(2)) { set(.path($0)) }
+        case .folder(let folderID, let includesSubfolders):
+            folder(folderID, includesSubfolders)
+        case .collection(let chosen):
+            RuleCollectionMenu(
+                title: chosen == nil ? EditorText.choose : EditorText.collection(chosen, in: editor.context),
+                choices: CollectionChoice.choices(in: model.collections.nodes, context: editor.context),
+                noChoice: editor.context.collections == nil ? CollectionText.couldNotRead : EditorText.noOtherCollections,
+                chosen: chosen, place: place(2)
+            ) { set(.collection($0)) }
+                .frame(maxWidth: 260)
         case .fixed:
             EmptyView()
         }
@@ -397,6 +408,33 @@ private struct RuleParts: View {
             label: EditorText.nested, look: .checkBox(EditorText.nested, isOn: includesNested),
             help: EditorText.nestedHelp, place: place(3)
         ) { set(.keyword(keywordID, includesNested: !includesNested)) }
+            .fixedSize()
+    }
+
+    @ViewBuilder
+    private func folder(_ folderID: Int64?, _ includesSubfolders: Bool) -> some View {
+        let known = folderID.flatMap(editor.context.folder)
+        if folderID != nil, known == nil {
+            Text(EditorText.folder(folderID, in: editor.context))
+                .fixedSize()
+        }
+        let path = known?.path.displayPath
+        RuleButton(
+            label: path.map { "Folder: \($0)" } ?? "Choose a Folder", look: .title(path ?? EditorText.choose),
+            help: path ?? "", place: place(2)
+        ) { isChoosingFolder = true }
+            .frame(maxWidth: 260)
+            .fixedSize(horizontal: known == nil, vertical: false)
+            .popover(isPresented: $isChoosingFolder, arrowEdge: .bottom) {
+                FolderChoiceTree(list: model.folderList, chosen: folderID) { chosen in
+                    if let chosen { editor.choose(chosen, includesSubfolders: includesSubfolders, isNegated: rule.isNegated, for: id) }
+                    isChoosingFolder = false
+                }
+            }
+        RuleButton(
+            label: EditorText.subfolders, look: .checkBox(EditorText.subfolders, isOn: includesSubfolders),
+            help: FolderSortText.includesSubfolders, place: place(3)
+        ) { set(.folder(folderID, includesSubfolders: !includesSubfolders)) }
             .fixedSize()
     }
 

@@ -22,6 +22,9 @@ public protocol SmartCollectionCatalog: Sendable {
     ///   uses for it than its rules name, so that it could be part of a loop; and
     ///   `storageFailure`.
     func smartCollection(id: Int64) throws -> SmartCollection
+    /// Which smart collections use which others, so that a rule that would make a loop needn't be
+    /// offered. Whether one is refused is decided when it is saved.
+    func collectionUses() throws -> CollectionUses
     /// The IDs of all items in a smart collection, in no particular order. Missing items
     /// are in it like all others, as with a filter.
     ///

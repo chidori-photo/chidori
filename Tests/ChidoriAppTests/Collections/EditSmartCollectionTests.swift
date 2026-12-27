@@ -117,6 +117,43 @@ private final class EditorWindow {
     }
 }
 
+/// The folder tree for a rule in a window that is never shown.
+@MainActor
+private final class FolderWindow {
+    private(set) var chosen: [Int64?] = []
+    private let window = PretendWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 320, height: 320), styleMask: .titled, backing: .buffered, defer: false)
+
+    init(_ list: FolderList, chosen: Int64?) {
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: FolderChoiceTree(list: list, chosen: chosen) { [weak self] in
+            self?.chosen.append($0?.id)
+        })
+    }
+
+    /// It has the keyboard by itself.
+    func tree() async throws -> NSOutlineView {
+        window.layoutIfNeeded()
+        await waitUntilMainThreadIsIdle()
+        window.layoutIfNeeded()
+        return try #require(window.firstResponder as? NSOutlineView)
+    }
+
+    func texts() -> [String] { window.contentView.map { ExposedElement($0).all.map(\.text) } ?? [] }
+
+    func key(_ character: String) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false,
+            keyCode: character == "\r" ? 36 : 53))
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+}
+
 /// Does what a click on a button does. AppKit's `performClick` also waits for events in the middle
 /// of the test, and that can end the whole run.
 @MainActor
@@ -161,7 +198,7 @@ private func click(_ button: NSControl?) {
     var editor = try await model.edit(italy)
     #expect(editor.name == "Italy" && !editor.hasChanges)
     #expect(editor.texts == [
-        "All of these fit, 3 rules", "Is in the folder “Library” or its subfolders. Rule 1 of 3 in All of",
+        "All of these fit, 3 rules", "Folder is in Library and its subfolders. Rule 1 of 3 in All of",
         "None of these fit, 2 rules. Rule 2 of 3 in All of", "Label is Red. Rule 1 of 2 in None of",
         "Keywords has none. Rule 2 of 2 in None of", "Rating is Rejected. Rule 3 of 3 in All of",
     ])
@@ -264,7 +301,7 @@ private func click(_ button: NSControl?) {
 
 /// Something changed after the sheet was opened.
 @MainActor
-@Test(arguments: ["keyword", "name", "collection"])
+@Test(arguments: ["keyword", "used", "name", "collection"])
 func theSheetStaysIfSavingIsRefused(gone: String) async throws {
     let model = PreviewFixtures.makeModel()
     let collection = try await model.create("Italy")
@@ -272,7 +309,13 @@ func theSheetStaysIfSavingIsRefused(gone: String) async throws {
     let editor = try await model.edit(collection)
     editor.name = "Rome"
     editor.setRule(DraftRule(.keyword(rome, includesNested: true)), of: editor.lines[1].id)
+    let used = try await model.create("Used")
+    if gone == "used" {
+        editor.show(RuleContext(keywords: editor.context.keywords, collections: model.collections.tree))
+        editor.setRule(DraftRule(.collection(used.id)), of: editor.lines[1].id)
+    }
     switch gone {
+    case "used": try model.catalog.deleteSmartCollection(used.id)
     case "keyword": _ = try #require(model.environment).photoKeywords.delete(rome)
     case "name":
         _ = try model.catalog.createSmartCollection(named: CollectionName("rome"), rules: RuleTree(red))
@@ -286,6 +329,11 @@ func theSheetStaysIfSavingIsRefused(gone: String) async throws {
         #expect(editor.failure == "The smart collection wasn't saved, because a keyword was deleted.")
         #expect(editor.whyNotSaved(in: model.collections.tree) == "A keyword was deleted. Choose another.")
         #expect(try model.rules("Italy") == red)
+    case "used":
+        #expect(editor.failure == "The smart collection wasn't saved, because another smart collection was deleted.")
+        #expect(editor.whyNotSaved(in: model.collections.tree) == "A smart collection was deleted. Choose another.")
+        #expect(editor.texts[1] == "Collection is in Deleted smart collection. Rule 1 of 1 in All of")
+        #expect(try model.rules("Italy") == red)
     case "name":
         #expect(editor.shownNameProblem(in: model.collections.tree) == "There is already a smart collection named “rome”.")
         #expect(try model.rules("Italy") == red)
@@ -294,8 +342,279 @@ func theSheetStaysIfSavingIsRefused(gone: String) async throws {
         #expect(model.collections.editor == nil)
     default:
         #expect(editor.failure == "The smart collection wasn't saved, because it was deleted.")
-        #expect(try model.savedNames.isEmpty)
+        #expect(try model.savedNames == ["Used"])
     }
+}
+
+/// The folder is no longer in the catalog when the rules are saved.
+@MainActor
+@Test func aChosenFolderIsKnownUntilTheCatalogRefusesIt() async throws {
+    let model = PreviewFixtures.makeModel()
+    let editor = try await model.edit(try await model.create("Italy"))
+    let rule = editor.lines[1].id
+    let gone = try Folder(id: 999, volumeID: 1, parentID: 1, path: RelativePath("Library/New"), indexState: .notIndexed)
+    editor.choose(gone, includesSubfolders: false, isNegated: true, for: rule)
+    #expect(editor.texts[1] == "Folder is not in Library/New. Rule 1 of 1 in All of")
+    #expect(editor.whyNotSaved(in: model.collections.tree) == nil)
+    await model.save()
+    #expect(editor.failure == "The smart collection wasn't saved, because a folder is no longer in the catalog.")
+    #expect(editor.texts[1] == "Folder is not in Deleted folder. Rule 1 of 1 in All of")
+    #expect(try model.rules("Italy") == red)
+}
+
+/// The catalog. It counts how often the editor looks up what the rules name, and can hold up the
+/// next time or not know which smart collections use which.
+private final class WatchedUses: SmartCollectionCatalog, @unchecked Sendable {
+    private let base: any SmartCollectionCatalog
+    private let lock = NSLock()
+    private var count = 0
+    private var nextGate: ReadGate?
+    private var isFailing = false
+
+    init(_ base: any SmartCollectionCatalog) { self.base = base }
+
+    var lookUpCount: Int { lock.withLock { count } }
+    var fails: Bool {
+        get { lock.withLock { isFailing } }
+        set { lock.withLock { isFailing = newValue } }
+    }
+
+    /// The next look-up knows what the catalog has when it begins, and ends when this is released.
+    func holdNext() -> ReadGate {
+        let gate = ReadGate()
+        lock.withLock { nextGate = gate }
+        return gate
+    }
+
+    func collectionUses() throws -> CollectionUses {
+        let gate = lock.withLock {
+            count += 1
+            defer { nextGate = nil }
+            return nextGate
+        }
+        if fails { throw CatalogError.storageFailure }
+        let uses = try base.collectionUses()
+        gate?.pass()
+        return uses
+    }
+
+    func smartCollection(id: Int64) throws -> SmartCollection { try base.smartCollection(id: id) }
+    func collectionTree() throws -> CollectionTree { try base.collectionTree() }
+    func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
+    func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
+}
+
+@MainActor
+private extension AppModel {
+    /// - Parameter writer: Nil for the catalog of the previews.
+    func watchUses(of writer: (any CatalogWriter)? = nil) throws -> WatchedUses {
+        let writer = try writer ?? catalog
+        let watched = WatchedUses(try #require(writer as? any SmartCollectionCatalog))
+        environment?.smartCollections = SmartCollections(catalog: watched, writer: writer)
+        return watched
+    }
+}
+
+@MainActor
+@Test func aFolderChosenWhileTheRulesAreLookedUpStaysKnown() async throws {
+    let model = PreviewFixtures.makeModel()
+    let editor = try await model.edit(try await model.create("Italy"))
+    let gate = try model.watchUses().holdNext()
+    defer { gate.release() }
+    let looking = Task { await model.updateRuleContext(of: editor) }
+    await waitUntil { gate.didEnter }
+    let root = try #require(model.folderList.rows.first).folder
+    editor.choose(root, includesSubfolders: true, isNegated: false, for: editor.lines[1].id)
+    gate.release()
+    await looking.value
+    #expect(editor.texts[1] == "Folder is in Library and its subfolders. Rule 1 of 1 in All of")
+}
+
+/// Winter uses Italy only since the sheet was opened.
+@MainActor
+@Test func aLoopIsRefusedAndMarked() async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    let winter = try await model.create("Winter")
+    let editor = try await model.edit(italy)
+    let rule = editor.lines[1].id
+    editor.setRule(DraftRule(.collection(winter.id)), of: rule)
+    #expect(editor.whyNotSaved(in: model.collections.tree) == nil)
+    try model.catalog.setRules(RuleTree(.collection(italy.id)), ofSmartCollection: winter.id)
+    await model.save()
+    #expect(model.collections.editor === editor)
+    #expect(editor.failure == "“Italy” would use itself: it uses “Winter”, which uses “Italy”.")
+    #expect(editor.ruleProblem == RuleProblem(rowID: rule, reason: .makesLoop))
+    #expect(try model.rules("Italy") == red)
+}
+
+/// It began before the other smart collection changed, and ends after the refusal.
+@MainActor
+@Test func anOlderLookUpTakesNoMarkBack() async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    let winter = try await model.create("Winter")
+    let editor = try await model.edit(italy)
+    let rule = DraftRule(.collection(winter.id))
+    editor.setRule(rule, of: editor.lines[1].id)
+    let watched = try model.watchUses()
+    let gate = watched.holdNext()
+    defer { gate.release() }
+    let older = Task { await model.updateRuleContext(of: editor) }
+    await waitUntil { gate.didEnter }
+    try model.catalog.setRules(RuleTree(.collection(italy.id)), ofSmartCollection: winter.id)
+    await model.save()
+    try #require(editor.failure != nil && editor.context.marks(rule))
+    gate.release()
+    await older.value
+    #expect(editor.context.marks(rule))
+    #expect(editor.ruleProblem?.reason == .makesLoop)
+}
+
+/// The catalog decides then, when the rules are saved.
+@MainActor
+@Test func rulesCanBeEditedIfNobodyKnowsWhatUsesWhat() async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    let winter = try await model.create("Winter", .collection(italy.id))
+    try model.watchUses().fails = true
+    let new = try await model.edit(nil)
+    new.name = "New"
+    await model.save()
+    #expect(try model.rules("New") == .all([red]))
+
+    let editor = try await model.edit(italy)
+    #expect(model.collections.error == nil)
+    editor.setRule(DraftRule(.kind(.video)), of: editor.lines[1].id)
+    await model.save()
+    #expect(try model.rules("Italy") == .all([.kind(.video)]))
+
+    let again = try await model.edit(model.collections.collection(italy.id))
+    #expect(!again.context.canOffer(italy.id) && again.context.canOffer(winter.id))
+    again.setRule(DraftRule(.collection(winter.id)), of: again.lines[1].id)
+    await model.save()
+    #expect(again.failure == "“Italy” would use itself: it uses “Winter”, which uses “Italy”.")
+    #expect(try model.rules("Italy") == .all([.kind(.video)]))
+}
+
+/// The editor looks up which smart collections use the edited one.
+@MainActor
+@Test func whatUsesTheEditedOneIsNotOffered() async throws {
+    let model = PreviewFixtures.makeModel()
+    let italy = try await model.create("Italy")
+    let winter = try await model.create("Winter", .collection(italy.id))
+    try await model.create("Europe", .not(.collection(winter.id)))
+    let printed = try await model.create("Printed")
+    let editor = try await model.edit(italy)
+    #expect(CollectionChoice.choices(in: model.collections.nodes, context: editor.context)
+        == [.collection(printed.id, "Printed")])
+}
+
+/// As if they had been deleted, renamed or moved behind the sheet.
+@MainActor
+@Test func rulesSayWhatHappenedToWhatTheyName() async throws {
+    let model = PreviewFixtures.makeModel()
+    let used = try await model.create("Used")
+    let missing = try #require(PreviewFixtures.folderID(for: .missingFolder, in: model.folderList.rows))
+    let rules = CollectionRule.all([.collection(used.id), .folder(missing, includesSubfolders: false)])
+    let editor = try await model.edit(try await model.create("Italy", rules))
+    try #require(editor.texts[1...] == [
+        "Collection is in Used. Rule 1 of 2 in All of",
+        "Folder is in Library/Old Trips, missing. Rule 2 of 2 in All of",
+    ])
+    let sheet = OffscreenWindow(CollectionEditorView(model: model, editor: editor))
+    defer { sheet.close() }
+    try model.catalog.renameSmartCollection(used.id, to: CollectionName("Printed"))
+    await model.readCollections()
+    await waitUntil { editor.texts[1].hasPrefix("Collection is in Printed.") }
+    try model.catalog.setRules(RuleTree(red), ofSmartCollection: #require(editor.collection).id)
+    try model.catalog.deleteSmartCollection(used.id)
+    await model.readCollections()
+    await waitUntil { editor.texts[1].hasPrefix("Collection is in Deleted smart collection.") }
+    #expect(editor.lines.count == 3 && !editor.hasChanges, "nothing was dropped")
+}
+
+/// Indexing finds out that the folder of a rule is missing, and later that it is there again.
+@MainActor
+@Test func aFolderThatGoesMissingBehindTheSheetIsShownSoUntilItIsBack() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let id = try await browser.create("Italy", .folder(browser.day.id, includesSubfolders: true))
+    let editor = try await model.edit(model.collections.collection(id))
+    let sheet = OffscreenWindow(CollectionEditorView(model: model, editor: editor))
+    defer { sheet.close() }
+    let before = editor.texts[1]
+    let rule = DraftRule(.folder(browser.day.id, includesSubfolders: true))
+    try #require(before.hasPrefix("Folder is in ") && !before.contains("missing") && !editor.context.marks(rule))
+    _ = try browser.writer.markFolderMissing(folderID: browser.day.id)
+    try browser.showFoldersNow()
+    await waitUntil { editor.texts[1].contains(", missing.") }
+    #expect(editor.context.marks(rule))
+    #expect(editor.whyNotSaved(in: model.collections.tree) == nil)
+
+    let day = browser.day
+    _ = try browser.writer.upsertFolder(
+        volumeID: day.volumeID, parentID: day.parentID, path: day.path, otherName: nil, foundBy: .indexJob)
+    try browser.showFoldersNow()
+    await waitUntil { editor.texts[1] == before }
+    #expect(!editor.context.marks(rule), "no triangle anymore")
+}
+
+@MainActor
+private extension ShuffledBrowser {
+    /// What indexing does after it has changed a folder.
+    func showFoldersNow() throws {
+        model.folderList = FolderList(rows: try environment.getLibraryFolders.execute(), previous: model.folderList)
+    }
+}
+
+/// Indexing changes the list of folders several times a second for hours.
+@MainActor
+@Test func onlyAChangeOfWhatTheRulesNameIsLookedUp() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let keywords = try #require(model.environment).photoKeywords
+    _ = try keywords.add(
+        KeywordPath.list(in: "Rome, Family").map { KeywordChoice.new($0, inside: nil) },
+        to: [try browser.item(browser.shown[0])])
+    await model.readKeywordTree()
+    let rome = try model.keywordID("Rome")
+    let used = try await browser.create("Used", .label(.red))
+    let id = try await browser.create("Italy", .all([
+        .folder(browser.day.id, includesSubfolders: true), .collection(used), .keyword(rome, includesNested: true),
+    ]))
+    let editor = try await model.edit(model.collections.collection(id))
+    try #require(editor.texts[1].hasPrefix("Folder is in "))
+    let watched = try model.watchUses(of: browser.writer)
+    let sheet = OffscreenWindow(CollectionEditorView(model: model, editor: editor))
+    defer { sheet.close() }
+    await waitUntil { watched.lookUpCount == 1 }
+
+    // Another folder, another smart collection and another keyword.
+    _ = try browser.writer.markFolderMissing(folderID: browser.other.id)
+    try browser.showFoldersNow()
+    await waitUntilMainThreadIsIdle()
+    let new = try await browser.create("New", .label(.red))
+    await waitUntil { editor.context.canOffer(new) }
+    _ = try keywords.rename(try model.keywordID("Family"), to: "Friends")
+    await model.readKeywordTree()
+    await waitUntilMainThreadIsIdle()
+    #expect(watched.lookUpCount == 1)
+
+    _ = try browser.writer.markFolderMissing(folderID: browser.day.id)
+    try browser.showFoldersNow()
+    await waitUntil { editor.texts[1].contains(", missing.") }
+    #expect(watched.lookUpCount == 2)
+    _ = try keywords.rename(rome, to: "Roma")
+    await model.readKeywordTree()
+    await waitUntil { editor.texts[3].hasPrefix("Keyword has Roma,") }
+    #expect(watched.lookUpCount == 3)
+    _ = try browser.writer.renameSmartCollection(used, to: CollectionName("Printed"))
+    await model.readCollections()
+    await waitUntil { watched.lookUpCount == 4 }
+    #expect(editor.texts[2].hasPrefix("Collection is in Printed."))
 }
 
 @MainActor
@@ -319,6 +638,7 @@ private struct NewerRules: SmartCollectionCatalog {
     func smartCollection(id: Int64) throws -> SmartCollection { throw CatalogError.unreadableSmartCollection(reference) }
     func collectionTree() throws -> CollectionTree { try base.collectionTree() }
     func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
+    func collectionUses() throws -> CollectionUses { try base.collectionUses() }
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
 }
 
@@ -402,6 +722,7 @@ private struct HeldCatalog: SmartCollectionCatalog {
         if let error { throw error }
         return try base.smartCollection(id: id)
     }
+    func collectionUses() throws -> CollectionUses { try base.collectionUses() }
     func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
 }
@@ -453,6 +774,32 @@ func aSaveThatWaitsIsTakenBack(key: String) async throws {
     await model.newestChange?.value
     #expect(model.collections.editor === next && next.name == "Florence")
     #expect(try model.savedNames == [])
+}
+
+@MainActor
+@Test func noRuleCanBeChangedWhileASaveWaits() async throws {
+    let model = PreviewFixtures.makeModel()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    model.holdChanges(until: gate)
+    let editor = try await model.edit(nil)
+    editor.name = "Rome"
+    let root = try #require(model.folderRows.first).folder.id
+    editor.setRule(DraftRule(.folder(root, includesSubfolders: true)), of: editor.lines[1].id)
+    let sheet = EditorWindow(model, editor)
+    defer { sheet.close() }
+    func thoseThatAreOn() async throws -> [String] {
+        try await sheet.controls().filter { $0.key != "Cancel" && $0.value.isEnabled }.keys.sorted()
+    }
+    try #require(try await thoseThatAreOn().contains("Subfolders"))
+    model.saveEditedCollection()
+    try #require(editor.saving == .waiting)
+    #expect(try await thoseThatAreOn() == [])
+    // The list gets the keyboard, which draws the rows again.
+    sheet.focused = try await sheet.list()
+    #expect(try await thoseThatAreOn() == [])
+    sheet.focused = nil
+    #expect(try await thoseThatAreOn() == [])
 }
 
 /// What was taken back still has its turn among the changes.
@@ -741,10 +1088,13 @@ private extension CollectionRule {
     }
 }
 
-/// The widest rows there are: two days, and a keyword that was deleted.
+/// The widest rows there are: two days, and something that was deleted.
 private func wideRules() throws -> [CollectionRule] {
     let days = CollectionRule.captured(try #require(CaptureDateRange(from: 1_735_603_200_000, before: 1_767_225_600_000)))
-    return [days, .not(days), .keyword(99, includesNested: true), .captured(try #require(CaptureDateRange(from: 5, before: 9)))]
+    return [
+        days, .not(days), .keyword(99, includesNested: true), .folder(99, includesSubfolders: true), .collection(99),
+        .captured(try #require(CaptureDateRange(from: 5, before: 9))),
+    ]
 }
 
 @MainActor
@@ -912,7 +1262,9 @@ extension WindowTests {
         try await app.press(.returnKey, in: sheet)
         #expect(app.focused(in: sheet) == "What the rule is about")
         let menu = try #require(sheet.firstResponder as? NSPopUpButton)
-        #expect(menu.itemTitles == ["Label", "Rating", "Keyword", "Keywords", "Date", "Kind", "Path"])
+        #expect(menu.itemTitles == [
+            "Label", "Rating", "Keyword", "Keywords", "Date", "Kind", "Folder", "Path", "Collection",
+        ])
         menu.menu?.performActionForItem(at: menu.indexOfItem(withTitle: "Path"))
         await app.settle()
         #expect(editor.texts[1] == "Path contains no text. Rule 1 of 1 in All of")
@@ -1172,6 +1524,149 @@ extension WindowTests {
         click(found["Nested"])
         #expect(editor.draft[id]?.content == .rule(DraftRule(.keyword(rome, includesNested: false))))
         #expect((found["Remove Rule"] as? NSButton)?.isEnabled == false, "the last rule")
+    }
+
+    @Test func anotherSmartCollectionIsInTheMenuOfItsFolder() async throws {
+        let model = PreviewFixtures.makeCollectionsModel()
+        let collections = try #require(model.collections.tree).collections
+        let (italy, toPrint) = (try #require(collections.first), try #require(collections.last))
+        let editor = try await model.edit(toPrint)
+        let id = editor.lines[1].id
+        editor.setRule(DraftRule(.collection(nil), isNegated: true), of: id)
+        let window = EditorWindow(model, editor)
+        defer { window.close() }
+        func button() async throws -> NSPopUpButton {
+            try #require(try await window.controls()["Smart collection"] as? NSPopUpButton)
+        }
+        #expect(try await button().itemTitles == ["Choose…", "Trips"], "To Print can't use itself")
+        #expect(try await button().acceptsFirstResponder)
+        let submenu = try #require(try await button().menu?.items.last?.submenu)
+        try #require(submenu.items.map(\.title) == ["Italy"])
+        submenu.performActionForItem(at: 0)
+        #expect(editor.draft[id]?.content == .rule(DraftRule(.collection(italy.id), isNegated: true)))
+        #expect(try await button().itemTitles.first == "Trips/Italy")
+        #expect(try await button().accessibilityValue() as? String == "Trips/Italy")
+        #expect(try await button().menu?.items.last?.submenu?.items.first?.state == .on)
+        await model.save()
+        #expect(try model.rules("To Print") == .all([.not(.collection(italy.id))]))
+        #expect(model.collections.editor == nil)
+    }
+
+    @Test func withoutOthersTheMenuSaysSo() async throws {
+        let model = PreviewFixtures.makeModel()
+        let editor = try await model.edit(try await model.create("Italy"))
+        editor.setRule(DraftRule(.collection(nil)), of: editor.lines[1].id)
+        let window = EditorWindow(model, editor)
+        defer { window.close() }
+        let button = try #require(try await window.controls()["Smart collection"] as? NSPopUpButton)
+        button.menu?.update()
+        #expect(button.itemTitles == ["Choose…", "There are no others that it can use."])
+        #expect(button.lastItem?.isEnabled == false)
+    }
+
+    @Test func aFolderIsChosenInTheTree() async throws {
+        let model = PreviewFixtures.makeModel()
+        let root = try #require(model.folderList.rows.first).folder
+        let window = FolderWindow(model.folderList, chosen: root.id)
+        defer { window.close() }
+        let tree = try await window.tree()
+        #expect(tree.accessibilityLabel() == "Folder for the rule")
+        #expect(tree.selectedRow == 0)
+        tree.selectRowIndexes([1], byExtendingSelection: false)
+        #expect(window.chosen.isEmpty, "the arrow keys only go there")
+        tree.keyDown(with: try window.key("\r"))
+        let second = try #require(model.folderNodes.first?.children.first).id
+        #expect(window.chosen == [second])
+        tree.keyDown(with: try window.key("\u{1b}"))
+        #expect(window.chosen == [second, nil])
+        // AppKit sends the action after a click on a row.
+        _ = tree.sendAction(tree.action, to: tree.target)
+        #expect(window.chosen == [second, nil, second])
+    }
+
+    /// From the button in the row to the folder in the rule. The keyboard is enough for it.
+    @Test(arguments: ["click", "Space"])
+    func theFolderTreeOpensFromItsButton(how: String) async throws {
+        let model = PreviewFixtures.makeModel()
+        let editor = try await model.edit(nil)
+        let rule = editor.lines[1].id
+        editor.setRule(DraftRule(.folder(nil, includesSubfolders: true), isNegated: true), of: rule)
+        let window = PretendWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 440), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: CollectionEditorView(model: model, editor: editor))
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        window.openForSheets()
+        await waitUntilMainThreadIsIdle()
+        func all(_ view: NSView?) -> [NSView] { view.map { [$0] + $0.subviews.flatMap(all) } ?? [] }
+        func tree() -> NSOutlineView? {
+            (window.childWindows ?? []).flatMap { all($0.contentView) }.lazy.compactMap { $0 as? NSOutlineView }.first
+        }
+        let button = try #require(all(window.contentView).lazy.compactMap { $0 as? NSButton }
+            .first { $0.accessibilityLabel() == "Choose a Folder" })
+        if how == "Space" {
+            window.makeFirstResponder(button)
+            try #require(window.firstResponder === button)
+            button.keyDown(with: try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)))
+        } else {
+            click(button)
+        }
+        await waitUntil { window.childWindows?.isEmpty == false }
+        await waitUntilMainThreadIsIdle()
+        let folders = try #require(tree())
+        #expect(folders.accessibilityLabel() == "Folder for the rule")
+        #expect(folders.window?.firstResponder === folders, "the arrow keys go through it at once")
+        folders.selectRowIndexes([0], byExtendingSelection: false)
+        _ = folders.sendAction(folders.action, to: folders.target)
+        await waitUntil { tree() == nil }
+        #expect(editor.texts[1] == "Folder is not in Library and its subfolders. Rule 1 of 1 in All of")
+    }
+
+    /// A folder in the sidebar would be looked into on the NAS. Here it has no triangle.
+    @Test func choosingAFolderNeverAsksTheNAS() async throws {
+        let rows = try [("Library", nil), ("Library/A", 1), ("Library/B", 1)].enumerated().map { index, row in
+            LibraryFolderRow(folder: try Folder(
+                id: Int64(index + 1), volumeID: 1, parentID: row.1, path: RelativePath(row.0), indexState: .notIndexed,
+                subfoldersKnown: false), depth: index == 0 ? 0 : 1)
+        }
+        let list = FolderList(rows: rows)
+        try #require(list.nodes.first?.children.map(\.mayHaveChildren) == [true, true])
+        let window = FolderWindow(list, chosen: nil)
+        defer { window.close() }
+        let tree = try await window.tree()
+        try #require(tree.numberOfRows == 3)
+        #expect((0..<3).map { tree.isExpandable(tree.item(atRow: $0)) } == [true, false, false])
+        #expect(window.texts().contains(EditorText.foldersNotRead))
+    }
+
+    /// The chosen one is in view, however many there are, and only the rows in view get views.
+    @Test func thousandsOfFoldersOpenAtTheChosenOne() async throws {
+        var rows = [LibraryFolderRow(folder: try Folder(
+            id: 1, volumeID: 1, parentID: nil, path: RelativePath("Library"), indexState: .notIndexed), depth: 0)]
+        for year in 1...40 {
+            let parent = Int64(year * 1_000)
+            let name = "Library/\(1_000 + year)"
+            rows.append(LibraryFolderRow(folder: try Folder(
+                id: parent, volumeID: 1, parentID: 1, path: RelativePath(name), indexState: .notIndexed), depth: 1))
+            for number in 1...500 {
+                rows.append(LibraryFolderRow(folder: try Folder(
+                    id: parent + Int64(number), volumeID: 1, parentID: parent, path: RelativePath("\(name)/\(1_000 + number)"),
+                    indexState: .notIndexed), depth: 2))
+            }
+        }
+        let window = FolderWindow(FolderList(rows: rows), chosen: 30_400)
+        defer { window.close() }
+        let tree = try await window.tree()
+        #expect(tree.numberOfRows == 541, "only the folder around it is open")
+        #expect(tree.selectedRow >= 0)
+        let shown = tree.rows(in: tree.visibleRect)
+        #expect(shown.contains(tree.selectedRow))
+        #expect(shown.length < 30)
     }
 
     @Test func aKeywordIsFoundByTyping() async throws {

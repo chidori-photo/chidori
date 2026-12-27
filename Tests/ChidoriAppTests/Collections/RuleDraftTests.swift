@@ -7,11 +7,24 @@ import ChidoriServices
 
 private let day = CaptureDay.length
 
-/// Rome is keyword 1.
-private func makeContext() throws -> RuleContext {
-    RuleContext(
+/// Rome is keyword 1, and 2024/Winter and the missing Old are the folders 7 and 6. Italy in Trips is
+/// edited: Europe uses it, World uses Europe, and France uses Printed. The name of 13 can't be read.
+private func makeContext(isNew: Bool = false, readsCollections: Bool = true) throws -> RuleContext {
+    let names: [(Int64, String)] = [(5, "Italy"), (9, "Printed"), (10, "France"), (11, "Europe"), (12, "World")]
+    let tree = try CollectionTree(
+        folders: [CollectionFolder(id: 1, parentID: nil, name: CollectionName("Trips"))],
+        collections: names.map {
+            CollectionReference(id: $0.0, folderID: $0.0 == 5 ? 1 : nil, name: try CollectionName($0.1))
+        } + [CollectionReference(id: 13, name: nil)])
+    return RuleContext(
         keywords: try KeywordTree([Keyword(id: 1, parentID: nil, name: KeywordName("Rome"))]),
-        folders: FolderList(), collections: nil)
+        folders: [
+            try Folder(id: 7, volumeID: 1, parentID: 2, path: RelativePath("2024/Winter"), indexState: .notIndexed),
+            try Folder(
+                id: 6, volumeID: 1, parentID: 2, path: RelativePath("2024/Old"), indexState: .notIndexed, isMissing: true),
+        ],
+        collections: readsCollections ? tree : nil,
+        uses: CollectionUses([10: [9], 11: [5], 12: [11]]), editedID: isNew ? nil : 5)
 }
 
 private extension RuleDraft {
@@ -169,7 +182,9 @@ func whatIsShownInAnotherFormFindsTheSame(stored: CollectionRule, saved: Collect
     let ids = draft.ids
     for (value, reason) in [
         (.keyword(nil, includesNested: true), .noKeywordChosen), (.keyword(2, includesNested: false), .keywordDeleted),
-        (.path(""), .noPathText), (.path(" / "), .noPathText), (.path("a\u{200B}b"), .pathTextHasHiddenCharacters),
+        (.folder(nil, includesSubfolders: true), .noFolderChosen), (.folder(8, includesSubfolders: true), .folderDeleted),
+        (.collection(nil), .noCollectionChosen), (.collection(99), .collectionDeleted),
+        (.collection(5), .makesLoop), (.collection(12), .makesLoop), (.path(""), .noPathText), (.path(" / "), .noPathText), (.path("a\u{200B}b"), .pathTextHasHiddenCharacters),
         (.path(String(repeating: "a", count: 401)), .pathTextTooLong),
         (.captured(DraftDates(form: .between, first: CaptureDay(containing: day), last: CaptureDay(containing: 0))), .daysReversed),
     ] as [(DraftRule.Value, RuleProblem.Reason)] {
@@ -190,6 +205,62 @@ func whatIsShownInAnotherFormFindsTheSame(stored: CollectionRule, saved: Collect
     let new = try #require(added4)
     draft.setRule(DraftRule(.noKeyword), of: new)
     #expect(draft == before)
+}
+
+// MARK: - Other smart collections and folders
+
+@Test(arguments: [(false, [9, 10]), (true, [5, 9, 10, 11, 12])] as [(Bool, [Int64])])
+func onlyWhatMakesNoLoopIsOffered(isNew: Bool, offered: [Int64]) throws {
+    let context = try makeContext(isNew: isNew)
+    let ids: [Int64] = [5, 9, 10, 11, 12, 13]
+    func node(_ id: Int64) -> OutlineNodeSnapshot<CollectionRowID> {
+        OutlineNodeSnapshot(id: .collection(id), title: "\(id)", detail: nil, children: [])
+    }
+    let choices = offered.map { CollectionChoice.collection($0, "\($0)") }
+    #expect(CollectionChoice.choices(in: ids.map(node), context: context) == choices)
+    // As submenus. One without anything to choose is left out.
+    let folders = [
+        OutlineNodeSnapshot<CollectionRowID>(id: .folder(1), title: "Trips", detail: nil, children: ids.map(node)),
+        OutlineNodeSnapshot(id: .folder(2), title: "Empty", detail: nil, children: [node(13)]),
+    ]
+    #expect(CollectionChoice.choices(in: folders, context: context) == [.folder("Trips", choices)])
+}
+
+@Test func theWayOfALoopIsNamed() throws {
+    let tree = try #require(makeContext().collections)
+    let collections = ([5, 11, 12] as [Int64]).compactMap { id in tree.collections.first { $0.id == id } }
+    #expect(EditorText.loop(collections, in: tree)
+        == "“Trips/Italy” would use itself: it uses “Europe”, which uses “World”, which uses “Trips/Italy”.")
+    #expect(EditorText.loop([collections[0]], in: tree) == "“Trips/Italy” would use itself.")
+}
+
+@Test(arguments: [
+    (.folder(8, includesSubfolders: true), true), (.folder(6, includesSubfolders: true), true),
+    (.folder(7, includesSubfolders: true), false), (.folder(nil, includesSubfolders: true), false),
+    (.collection(99), true), (.collection(5), true), (.collection(11), true),
+    (.collection(9), false), (.collection(13), false), (.collection(nil), false),
+    (.keyword(2, includesNested: true), true), (.keyword(1, includesNested: true), false),
+] as [(DraftRule.Value, Bool)])
+func whatIsGoneMissingOrALoopIsMarked(value: DraftRule.Value, isMarked: Bool) throws {
+    #expect(try makeContext().marks(DraftRule(value)) == isMarked)
+}
+
+/// Nobody knows then what was deleted. The catalog looks when the rules are saved.
+@Test func rulesStayGoodIfTheSmartCollectionsCannotBeRead() throws {
+    var draft = RuleDraft()
+    draft.setRule(DraftRule(.collection(9)), of: draft.ids[1])
+    #expect(try draft.rules(in: makeContext(readsCollections: false)).root == .all([.collection(9)]))
+}
+
+@Test func aMissingFolderCanBeSavedAndHasAHint() throws {
+    var draft = RuleDraft()
+    let rule = DraftRule(.folder(6, includesSubfolders: false))
+    draft.setRule(rule, of: draft.ids[1])
+    #expect(try draft.saved() == .all([.folder(6, includesSubfolders: false)]))
+    let context = try makeContext()
+    #expect(EditorText.hint(rule, in: context)
+        == "This folder is missing. If it was renamed or moved, choose it again.")
+    #expect(EditorText.hint(DraftRule(.folder(7, includesSubfolders: false)), in: context) == nil)
 }
 
 // MARK: - Whole days
@@ -247,7 +318,15 @@ func whatIsShownInAnotherFormFindsTheSame(stored: CollectionRule, saved: Collect
     (DraftRule(.rating(.atLeast(.five)), isNegated: true), "Rating is not 5 stars"),
     (DraftRule(.rating(.unrated)), "Rating is No rating"),
     (DraftRule(.rating(.rejected), isNegated: true), "Rating is not Rejected"),
-    (DraftRule(.fixed(.folder(3, includesSubfolders: true))), "Is in a deleted folder or its subfolders"),
+    (DraftRule(.folder(7, includesSubfolders: true)), "Folder is in 2024/Winter and its subfolders"),
+    (DraftRule(.folder(7, includesSubfolders: false), isNegated: true), "Folder is not in 2024/Winter"),
+    (DraftRule(.folder(6, includesSubfolders: true)), "Folder is in 2024/Old and its subfolders, missing"),
+    (DraftRule(.folder(3, includesSubfolders: true)), "Folder is in Deleted folder"),
+    (DraftRule(.collection(5)), "Collection is in Trips/Italy"),
+    (DraftRule(.collection(9), isNegated: true), "Collection is not in Printed"),
+    (DraftRule(.collection(13)), "Collection is in Unreadable name"),
+    (DraftRule(.collection(99)), "Collection is in Deleted smart collection"),
+    (DraftRule(.collection(nil)), "Collection is in no smart collection chosen"),
 ])
 func voiceOverReadsARule(rule: DraftRule, text: String) throws {
     var draft = RuleDraft(try RuleTree(.any([red, red, red])))

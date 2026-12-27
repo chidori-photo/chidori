@@ -75,7 +75,33 @@ Feature: Editing smart collections
         | Keywords | has none, has any                                       | none                                     |
         | Date     | is between, is from, is before, and "is not" for each   | one day or two                           |
         | Kind     | is, is not                                              | photo, video or other file               |
+        | Folder   | is in, is not in                                        | a folder from the folder tree, its subfolders included or not |
         | Path     | contains, doesn't contain                               | a text                                   |
+        | Collection | is in, is not in                                      | another smart collection, which I find in its collection folder |
+
+    @ui
+    Scenario: Choosing a folder
+      When I press the button for a folder in a rule, or Space while it has the keyboard
+      Then I see the folder tree, go through it with the arrow keys and take one with Return or a click
+      And Escape takes none
+
+    @ui
+    Scenario: Choosing a folder without the NAS
+      Given the NAS isn't there, and chidori hasn't looked into every folder yet
+      Then the folders that chidori knows are there at once, and expanding one never asks the NAS
+      And I read where to find the others
+
+    @ui
+    Scenario: Folders and smart collections with the same name
+      Given two folders named "Winter", and a smart collection "Italy" in "Trips" and one in "Family"
+      When a rule names one of them
+      Then I see and hear in which folder or collection folder it is, as in "Trips/Italy"
+
+    @services @ui
+    Scenario: No smart collection uses itself
+      Given "Winter" uses "Italy", and "Europe" uses "Winter"
+      When I choose a smart collection for a rule of "Italy"
+      Then "Italy", "Winter" and "Europe" aren't offered, but all others are
 
     @ui
     Scenario: Whole days
@@ -127,10 +153,39 @@ Feature: Editing smart collections
       Then I read that below the name, and can't save
 
     @ui
-    Scenario: A keyword was deleted
-      Given a smart collection whose keyword was deleted
+    Scenario: A keyword or folder is gone
+      Given a smart collection with a rule for a keyword or folder that is no longer in the catalog
       When I open it in the editor
-      Then that rule has a triangle, and I have to choose another keyword or remove it
+      Then that rule has a triangle, and I have to choose something else or remove it
+
+    @ui
+    Scenario: A folder is missing
+      Given a smart collection with a rule for a folder that got another name on the NAS
+      When I open it in the editor
+      Then that rule has a triangle and its old name, and I read that the folder is missing
+      And I can save it as it is, or choose the folder with its new name
+
+    @ui
+    Scenario: Something changes while the sheet is open
+      Given a rule names a folder, a keyword and another smart collection
+      When the folder goes missing, the keyword gets another name, or the other smart collection is
+        renamed or deleted
+      Then the rule stays in its place and says so without my doing anything
+      And if the folder comes back, its triangle goes
+      And what a refused save has marked stays marked
+
+    @services @ui
+    Scenario: A loop that nobody saw coming
+      Given I chose "Winter" for a rule of "Italy", and since then "Winter" uses "Italy"
+      When I save
+      Then nothing has changed, and I read "“Italy” would use itself: it uses “Winter”, which uses “Italy”."
+      And that rule has a triangle, and I have to choose another one or remove it
+
+    @services @ui
+    Scenario: Nobody knows which smart collections use which others
+      Given chidori can't read that
+      Then I can make a smart collection and edit the rules of any other
+      And rules that would make a loop are still refused when I save
 
     @services @ui
     Scenario: Saving fails

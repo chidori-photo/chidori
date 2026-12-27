@@ -16,6 +16,10 @@ extension CatalogDatabase: SmartCollectionCatalog {
         try readSmartCollections { try Self.fetchSmartCollection($0, id: id) }
     }
 
+    public func collectionUses() throws -> CollectionUses {
+        CollectionUses([:])
+    }
+
     public func createSmartCollection(
         named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
     ) throws -> SmartCollection {
