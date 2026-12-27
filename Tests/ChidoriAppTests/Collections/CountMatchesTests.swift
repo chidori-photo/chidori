@@ -362,6 +362,13 @@ func nothingIsCountedOnceTheSheetIsClosed(how: String, when: String) async throw
 
 // MARK: - VoiceOver
 
+/// What was said about the number. The announcements are those of the whole process, so another
+/// test's sheet, which is still closing, can say something of its own meanwhile.
+@MainActor
+private func saidOfTheNumber(_ announcements: RecordedAnnouncements) -> [String] {
+    announcements.said().filter { $0.contains(" fit") || $0.contains("ount the photos") || $0.contains("ounting") }
+}
+
 extension WindowTests {
     @Test func openingTheSheetSaysNoNumber() async throws {
         let model = PreviewFixtures.makeCollectionsModel()
@@ -374,7 +381,7 @@ extension WindowTests {
         defer { window.close() }
         await waitUntil { !editor.matches.isCounting }
         await waitUntilMainThreadIsIdle()
-        #expect(announcements.said() == [])
+        #expect(saidOfTheNumber(announcements) == [])
     }
 
     @Test func voiceOverSaysTheNumberAfterAChange() async throws {
@@ -387,17 +394,17 @@ extension WindowTests {
         sheet.matches.catalogChanged()
         await sheet.finishCounting()
         await waitUntilMainThreadIsIdle()
-        #expect(announcements.said() == [])
+        #expect(saidOfTheNumber(announcements) == [])
         sheet.set(.kind(.photo))
         await sheet.finishCounting()
         await waitUntilMainThreadIsIdle()
-        #expect(announcements.said() == ["5 photos and videos fit · Not everything is indexed"])
+        #expect(saidOfTheNumber(announcements) == ["5 photos and videos fit · Not everything is indexed"])
         // The same number is an answer too.
         sheet.catalog.fail(.storageFailure)
         sheet.set(.label(.green))
         await sheet.finishCounting()
         await waitUntilMainThreadIsIdle()
-        #expect(announcements.said() == ["Couldn't count the photos."])
+        #expect(saidOfTheNumber(announcements) == ["Couldn't count the photos."])
     }
 }
 #endif
