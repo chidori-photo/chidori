@@ -93,8 +93,6 @@ enum AppCatalogLocation {
 
 /// Location rules for the disposable thumbnail cache.
 enum AppCacheLocation {
-    static let defaultThumbnailConcurrency = 8
-
     static func cacheDirectoryURL(in cachesDirectory: URL, build: AppBuild) -> URL {
         cachesDirectory.appendingPathComponent(build.directoryName, isDirectory: true)
     }
@@ -190,6 +188,9 @@ struct AppEnvironment: Sendable {
     /// this on the main actor during UI interaction; the app shell invokes it
     /// from a detached task so startup I/O never blocks the window.
     ///
+    /// Work in the background makes way for what the user waits for, so `indexingReader` needs
+    /// the same `userWaits`.
+    ///
     /// With `backsUpCatalog` it never makes a new catalog where there was one. Only
     /// `startAnew` does.
     static func open(
@@ -216,7 +217,6 @@ struct AppEnvironment: Sendable {
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
         shuffleSettingsStore: ShuffleSettingsStore = .ephemeral(),
         thumbnailSpec: ThumbnailSpec = .current,
-        thumbnailMaxConcurrentGenerations: Int = AppCacheLocation.defaultThumbnailConcurrency,
         thumbnailAccessBatchSize: Int = 32,
         largePhotoLoader: any LargePhotoLoader = ImageIOLargePhotoLoader(),
         largePhotoReader: NASReader = AppEnvironment.makeLargePhotoReader(),
@@ -268,7 +268,7 @@ struct AppEnvironment: Sendable {
             budget: budget,
             spec: thumbnailSpec,
             reader: thumbnailReader,
-            maxConcurrentGenerations: thumbnailMaxConcurrentGenerations,
+            userWaits: userWaits,
             accessBatchSize: thumbnailAccessBatchSize
         )
         let largePhotos = LargePhotos(
@@ -276,6 +276,7 @@ struct AppEnvironment: Sendable {
             connection: connection,
             loader: largePhotoLoader,
             reader: largePhotoReader,
+            userWaits: userWaits,
             randomSeed: randomSeed
         )
         let indexer = CatalogIndexer(
@@ -287,7 +288,7 @@ struct AppEnvironment: Sendable {
             contentHasher: contentHasher,
             clock: clock,
             randomSeed: randomSeed,
-            reader: indexingReader ?? NASReader(),
+            reader: indexingReader ?? makeIndexingReader(makingWayFor: userWaits),
             slowFolderStore: slowFolderStore,
             forgetPictures: { item in
                 await thumbnailService.forgetThumbnail(of: item)
@@ -423,6 +424,14 @@ struct AppEnvironment: Sendable {
             isCatalogDamaged: isDamaged,
             randomSeed: randomSeed
         )
+    }
+
+    /// The reader for index jobs, checks for changes and fingerprints.
+    ///
+    /// They make way for what the user waits for, on the NAS and, as `.utility`, also when macOS
+    /// chooses which thread runs next.
+    static func makeIndexingReader(makingWayFor userWaits: UserWaits) -> NASReader {
+        NASReader(qualityOfService: .utility, makesWayFor: userWaits)
     }
 
     /// The reader for folders that the user expands in the tree.

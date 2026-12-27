@@ -39,7 +39,7 @@ struct Options {
             prefetch: intValue(environment["CHIDORI_M2_PREFETCH"], default: 20),
             scrollItems: intValue(environment["CHIDORI_M2_SCROLL_ITEMS"], default: 160),
             capMiB: intValue(environment["CHIDORI_M2_CAP_MIB"], default: 2),
-            concurrency: max(1, intValue(environment["CHIDORI_M2_CONCURRENCY"], default: 8)),
+            concurrency: max(1, intValue(environment["CHIDORI_M2_CONCURRENCY"], default: 16)),
             itemCount: max(1, intValue(environment["CHIDORI_M2_ITEMS"], default: 200)),
             sourceDirectory: source
         )
@@ -302,7 +302,6 @@ func makeService(
         budget: budget,
         spec: .current,
         reader: NASReader(maxReads: concurrency, maxThreads: concurrency * 2),
-        maxConcurrentGenerations: concurrency,
         accessBatchSize: 32
     )
     return (service, index, monitor)
@@ -699,7 +698,6 @@ func runCancellationProbe(
         budget: budget,
         spec: .current,
         reader: NASReader(maxReads: options.concurrency, maxThreads: options.concurrency * 2),
-        maxConcurrentGenerations: options.concurrency,
         accessBatchSize: 32
     )
     let prefetchRequests = Array(requests[window..<(window + prefetch)])

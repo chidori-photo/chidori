@@ -51,7 +51,7 @@ The file-sharing settings were checked, not changed. Encryption is off, and the 
 
 ## Conclusions
 
-- Index with 16 reads always in progress, instead of groups of 8 (built in #106). Thumbnails need a separate limit (#135), because each single read gets slower.
+- Index with 16 reads always in progress, instead of groups of 8 (built in #106). Thumbnails need a separate limit (#135), because each single read gets slower, and indexing makes way for those in view ([#901](waiting-thumbnails.md)).
 - The threads of `NASReader` cost about 0.1 ms per photo, measured with synthetic photos on the Mac's own disk on 2026-12-22. That doesn't matter next to 41 ms or more per read from the NAS.
 - Keep letting ImageIO decide what to read.
 - Speed up the network rather than the code if the full run has to be shorter still. A network cable should cut most of the 7 ms per round trip, but wasn't measured.
