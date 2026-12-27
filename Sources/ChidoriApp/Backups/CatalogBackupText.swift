@@ -4,12 +4,12 @@ import ChidoriServices
 /// Everything the window says about catalog backups.
 enum CatalogBackupText {
     static let noFolder = "Your keywords, color labels and everything else in the catalog aren't backed up yet. Choose a folder on the volume for the backups."
-    static let noFolderButICloud = "Your keywords, color labels and everything else in the catalog are only copied to iCloud Drive. Choose a folder on the volume for the backups too."
-    static let bothOff = "A stub."
+    static let bothOff = "Your keywords, color labels and everything else in the catalog aren't backed up, because both backups are off in Settings. Turn on at least one."
     static let backedUp = "The catalog is backed up."
     static let catalogNotOpen = "The catalog isn't open yet."
     static let catalogNotOpened = "The catalog couldn't be opened, so it isn't backed up."
     static let developmentBuild = "A development build doesn't back up its catalog."
+    static let folderTurnedOff = "Backups that are already in the folder stay."
     static let iCloudTurnedOff = "Copies that are already in iCloud Drive stay."
 
     /// The folder as `server/share/folder`.
@@ -17,11 +17,19 @@ enum CatalogBackupText {
         "\(folder.volumeIdentity.displayName)/\(folder.relativePath.displayPath)"
     }
 
-    static func duration(_ seconds: TimeInterval) -> String { "" }
-    static func iCloudDuration(_ seconds: TimeInterval) -> String { "" }
-
     static func lastBackup(_ status: CatalogBackupStatus, now: Date) -> String {
         status.lastBackup.map { rowText($0, now: now) } ?? "None yet"
+    }
+
+    /// How long making a backup took, such as "4 min, 12 sec".
+    static func duration(_ seconds: TimeInterval) -> String {
+        seconds < 1 ? "Less than a second" : Duration.seconds(seconds.rounded()).formatted(
+            .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+    }
+
+    /// The same for iCloud Drive, where the backup isn't finished with that.
+    static func iCloudDuration(_ seconds: TimeInterval) -> String {
+        "\(duration(seconds)), without the upload"
     }
 
     /// The day of a backup in the words of the last days, or nil if it is too long ago for them.
@@ -41,7 +49,7 @@ enum CatalogBackupText {
         }
     }
 
-    /// The line with which the backup part of the settings begins, about every chosen place. A
+    /// The line with which the backup part of the settings begins, about every place that is on. A
     /// damaged catalog has a message of its own instead.
     /// - Parameter now: Nil for full dates.
     static func settingsStatus(_ status: CatalogBackupStatus, now: Date?) -> (kind: MessageKind, text: String) {
@@ -60,7 +68,7 @@ enum CatalogBackupText {
         func look(_ date: Date?, _ place: String) {
             if let date { dates.append(date) } else { missing.append(place) }
         }
-        if status.folder != nil { look(status.lastBackup, "in the folder") }
+        if status.isFolderOn { look(status.lastBackup, "in the folder") }
         if status.iCloud.isOn { look(status.iCloud.lastCopy, "in iCloud Drive") }
         // The older one, because what was added after it isn't in both places.
         guard missing.isEmpty, let date = dates.min() else {
@@ -76,12 +84,16 @@ enum CatalogBackupText {
         status.isCatalogDamaged ? damaged(status) : joined(problems(status, wasAskedFor: status.wasFailureAskedFor))
     }
 
-    /// What needs attention in either place while the catalog is fine.
+    /// What needs attention while the catalog is fine: in each place that is on, or that none is.
     /// - Parameter now: Nil for full dates. The window has those, because VoiceOver would say a
     ///   message again whenever "4 days ago" became "5 days ago".
     /// - Parameter wasAskedFor: Whether every reason counts, also a NAS that is only away.
     static func problems(_ status: CatalogBackupStatus, now: Date? = nil, wasAskedFor: Bool = false) -> [String] {
-        [folderNotice(status, now: now, wasAskedFor: wasAskedFor), iCloudNotice(status.iCloud, now: now)].compactMap(\.self)
+        guard status.hasPlace else {
+            return [status.mayHaveBackups ? bothOff : noFolder]
+        }
+        return [folderNotice(status, now: now, wasAskedFor: wasAskedFor), iCloudNotice(status.iCloud, now: now)]
+            .compactMap(\.self)
     }
 
     /// The part of `problems` that this text gives the reason for. If a backup is overdue, the
@@ -106,13 +118,10 @@ enum CatalogBackupText {
     }
 
     /// A NAS that is only away for a while is normal, so that alone says nothing
-    /// until a backup is overdue.
+    /// until a backup is overdue. A folder that is off has neither a failure nor an overdue backup.
     private static func folderNotice(_ status: CatalogBackupStatus, now: Date?, wasAskedFor: Bool = false) -> String? {
-        guard status.folder != nil else {
-            return status.iCloud.isOn ? noFolderButICloud : noFolder
-        }
         if status.isOverdue {
-            let age = status.lastBackup.map { "The last backup of your catalog is from \(dateText($0, now: now))." }
+            let age = status.lastBackup.map { "The last backup of your catalog in the folder is from \(dateText($0, now: now))." }
                 ?? "Your catalog has not been backed up to the chosen folder yet."
             return status.failure.map { "\(age) \(advice(for: $0, status))" } ?? age
         }
@@ -249,7 +258,7 @@ enum CatalogBackupText {
     private static func iCloudFailureText(_ failure: ICloudCopyError) -> String {
         let advice = switch failure {
         case .unavailable:
-            "iCloud Drive is off on this Mac. Turn it on in System Settings, or turn off the copies in chidori's Settings."
+            "iCloud Drive is off on this Mac. Turn it on in System Settings, or turn off the backup to iCloud Drive in chidori's Settings."
         case .noPermission:
             "chidori has no permission to use it. Allow it in System Settings > Privacy & Security, then back up again."
         case .macFull:

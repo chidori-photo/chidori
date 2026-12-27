@@ -11,10 +11,15 @@ import ChidoriServices
 /// `@unchecked`.
 struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unchecked Sendable {
     static let folderKey = "catalogBackupFolder"
+    /// Beside the folder and not in its place, so that an earlier version of chidori, which has
+    /// no switch, still finds the folder and backs up there.
+    static let folderOffKey = "catalogBackupFolderOff"
     static let lastBackupKey = "catalogBackupLastTime"
+    static let durationKey = "catalogBackupLastDuration"
     static let folderChosenKey = "catalogBackupFolderChosen"
     static let iCloudTurnedOnKey = "catalogBackupICloudTurnedOn"
     static let iCloudLastCopyKey = "catalogBackupICloudLastTime"
+    static let iCloudDurationKey = "catalogBackupICloudLastDuration"
     static let iCloudWaitingSinceKey = "catalogBackupICloudWaitingSince"
     static let iCloudLastUploadedKey = "catalogBackupICloudLastUploaded"
     static let damagedCatalogKey = "damagedCatalogFile"
@@ -46,18 +51,40 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         )
     }
 
-    func loadIsFolderOff() -> Bool { false }
-    func saveIsFolderOff(_ isOff: Bool) {}
+    func loadIsFolderOff() -> Bool { defaults.object(forKey: Self.folderOffKey) as? Bool ?? false }
+    // Setting nil removes the value.
+    func saveIsFolderOff(_ isOff: Bool) { defaults.set(isOff ? true : nil, forKey: Self.folderOffKey) }
+
+    /// The duration is stored with the time of its backup. An earlier version of chidori doesn't
+    /// know it, and would leave the one of an older backup beside the time of a new one.
+    private func loadDuration(_ key: String, of backup: Date?) -> TimeInterval? {
+        guard let backup, let stored = defaults.object(forKey: key) as? [String: Any],
+              stored["backup"] as? Date == backup else {
+            return nil
+        }
+        return stored["seconds"] as? TimeInterval
+    }
+
+    private func saveDuration(_ duration: TimeInterval?, _ key: String, of backup: Date?) {
+        var stored: [String: Any]?
+        if let duration, let backup {
+            stored = ["backup": backup, "seconds": duration]
+        }
+        defaults.set(stored, forKey: key)
+    }
+
     func loadHistory() -> CatalogBackupHistory {
-        CatalogBackupHistory(
-            lastBackup: defaults.object(forKey: Self.lastBackupKey) as? Date,
+        let lastBackup = defaults.object(forKey: Self.lastBackupKey) as? Date
+        return CatalogBackupHistory(
+            lastBackup: lastBackup,
+            duration: loadDuration(Self.durationKey, of: lastBackup),
             folderChosen: defaults.object(forKey: Self.folderChosenKey) as? Date
         )
     }
 
     func saveHistory(_ history: CatalogBackupHistory) {
-        // Setting nil removes the value.
         defaults.set(history.lastBackup, forKey: Self.lastBackupKey)
+        saveDuration(history.duration, Self.durationKey, of: history.lastBackup)
         defaults.set(history.folderChosen, forKey: Self.folderChosenKey)
     }
 
@@ -67,9 +94,11 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     func saveHadLibrary() { defaults.set(true, forKey: Self.hadLibraryKey) }
 
     func loadICloudCopies() -> ICloudCopyHistory {
-        ICloudCopyHistory(
+        let lastCopy = defaults.object(forKey: Self.iCloudLastCopyKey) as? Date
+        return ICloudCopyHistory(
             turnedOn: defaults.object(forKey: Self.iCloudTurnedOnKey) as? Date,
-            lastCopy: defaults.object(forKey: Self.iCloudLastCopyKey) as? Date,
+            lastCopy: lastCopy,
+            copyDuration: loadDuration(Self.iCloudDurationKey, of: lastCopy),
             lastUploaded: defaults.object(forKey: Self.iCloudLastUploadedKey) as? Date,
             waitingSince: defaults.object(forKey: Self.iCloudWaitingSinceKey) as? Date
         )
@@ -78,6 +107,7 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     func saveICloudCopies(_ history: ICloudCopyHistory) {
         defaults.set(history.turnedOn, forKey: Self.iCloudTurnedOnKey)
         defaults.set(history.lastCopy, forKey: Self.iCloudLastCopyKey)
+        saveDuration(history.copyDuration, Self.iCloudDurationKey, of: history.lastCopy)
         defaults.set(history.lastUploaded, forKey: Self.iCloudLastUploadedKey)
         defaults.set(history.waitingSince, forKey: Self.iCloudWaitingSinceKey)
     }
@@ -87,6 +117,7 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
 final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unchecked Sendable {
     private let lock = NSLock()
     private var folder: FolderLocation?
+    private var isFolderOff = false
     private var history = CatalogBackupHistory()
     private var iCloudCopies = ICloudCopyHistory()
     private var damagedCatalog: UInt64?
@@ -94,8 +125,8 @@ final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @un
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
-    func loadIsFolderOff() -> Bool { false }
-    func saveIsFolderOff(_ isOff: Bool) {}
+    func loadIsFolderOff() -> Bool { lock.withLock { isFolderOff } }
+    func saveIsFolderOff(_ isOff: Bool) { lock.withLock { isFolderOff = isOff } }
     func loadHistory() -> CatalogBackupHistory { lock.withLock { history } }
     func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
     func loadICloudCopies() -> ICloudCopyHistory { lock.withLock { iCloudCopies } }

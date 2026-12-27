@@ -101,12 +101,14 @@ public protocol BackupFileStore: Sendable {
 }
 
 /// Port for what chidori remembers about backups on the Mac: the folder the user
-/// chose, and when the last backup was made. That must be known while the NAS is
+/// chose, whether it is switched off, and when the last backup was made. That must be known while the NAS is
 /// away too.
 public protocol CatalogBackupSettingsStore: Sendable {
     /// Nil until the user has chosen a folder.
     func loadFolder() -> FolderLocation?
     func saveFolder(_ folder: FolderLocation)
+    /// Whether the user switched the backups to that folder off. False without having been
+    /// asked, so that whoever has a folder from before there was a switch keeps the backups.
     func loadIsFolderOff() -> Bool
     func saveIsFolderOff(_ isOff: Bool)
     func loadHistory() -> CatalogBackupHistory
@@ -126,10 +128,10 @@ extension CatalogBackupSettingsStore {
     /// Whether there was a catalog, as far as the Mac remembers. This looks at no backup, so
     /// it is known at once and also while the NAS is away.
     ///
-    /// A place for backups can only be chosen with a library. Those who chose one before
-    /// chidori remembered the library itself have only that.
+    /// A place for backups can only be chosen with a library, whether it is still on or not.
+    /// Those who chose one before chidori remembered the library itself have only that.
     public var rememberCatalog: Bool {
         loadHadLibrary() || loadFolder() != nil || loadHistory().lastBackup != nil
-            || loadICloudCopies().isOn
+            || loadICloudCopies().isOn || loadICloudCopies().lastCopy != nil
     }
 }
