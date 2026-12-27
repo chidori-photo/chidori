@@ -371,6 +371,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         self.view = root
     }
 
+    /// What the tooltip says at a place in the cell's view.
+    func tooltip(at point: NSPoint) -> String { "" }
+
     /// The filmstrip has no names at any size.
     private var showsName: Bool { configuredLayout == .grid }
 

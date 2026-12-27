@@ -161,6 +161,9 @@ public final class AppModel {
             thumbnailChangeCount += 1
         }
     }
+    /// Why thumbnails couldn't be loaded, for their tooltips. Has only those that are `.unavailable`,
+    /// because `forgetThumbnailState(of:)` removes both together.
+    @ObservationIgnored var thumbnailFailures: [Int64: any Error] = [:]
     /// Goes up with every change to `thumbnailStates`. SwiftUI compares this
     /// number instead of all thumbnails to see whether the grid needs an update.
     private(set) var thumbnailChangeCount = 0
