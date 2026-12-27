@@ -320,14 +320,31 @@ extension WindowTests {
             try #require(browser.model.showsSubfolders == isOn)
             let draft = try #require(await browser.model.makeShuffleSettingsDraft())
             let form = OffscreenWindow(ShuffleSettingsView(
-                draft: draft, presets: ShufflePresets(), makeSeed: { draft.seed },
-                onPresetsChange: { _ in }, onApply: { _ in }, onCancel: {}))
+                draft: draft, makeSeed: { draft.seed }, onApply: { _ in }, onCancel: {}))
             defer { form.close() }
             return form.spokenNames(.staticText)
         }
         let note = "Applying this also turns on Show Photos in Subfolders"
         #expect(try await texts(.hierarchical()).contains { $0.hasPrefix(note) } == !isOn)
         #expect(try await !texts(.stratified(by: .captureYear)).contains { $0.contains("ubfolder") })
+    }
+
+    /// A smart collection has photos from anywhere in the library, so nothing is "directly in" it.
+    @Test func theShuffleSettingsSayWhichFoldersAreGroups() async throws {
+        let browser = try await ShuffledBrowser(
+            settings: ShuffleSettings(configuration: .stratified(by: .topLevelFolder)), showsSubfolders: true)
+        defer { browser.remove() }
+        func explanation() async throws -> String? {
+            let draft = try #require(await browser.model.makeShuffleSettingsDraft())
+            let form = OffscreenWindow(ShuffleSettingsView(
+                draft: draft, makeSeed: { draft.seed }, onApply: { _ in }, onCancel: {}))
+            defer { form.close() }
+            return form.spokenNames(.staticText).first { $0.hasPrefix("Each folder") }
+        }
+        #expect(try await explanation()?.hasPrefix("Each folder directly in the open one is a group") == true)
+        browser.model.selectedSource = .collection(1)
+        try #require(!browser.model.canShowSubfolders)
+        #expect(try await explanation()?.hasPrefix("Each folder directly in the root folder is a group") == true)
     }
 }
 

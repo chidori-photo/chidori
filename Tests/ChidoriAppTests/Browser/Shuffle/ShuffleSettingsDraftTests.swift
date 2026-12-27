@@ -11,7 +11,9 @@ private func makeDraft(
     _ configuration: ShuffleConfiguration = .uniform, showsSubfolders: Bool = false
 ) -> ShuffleSettingsDraft {
     ShuffleSettingsDraft(
-        settings: ShuffleSettings(configuration: configuration), seed: seed, showsSubfolders: showsSubfolders)
+        strategy: ShuffleStrategy(configuration),
+        options: chosenBefore(ShuffleSettings(configuration: configuration)), seed: seed,
+        showsSubfolders: showsSubfolders)
 }
 
 /// Every strategy with all of its options set, and without a limit on runs.
@@ -41,6 +43,12 @@ private func runLimit(of configuration: ShuffleConfiguration) -> ShuffleRunLimit
         let .hierarchical(limit):
         limit
     }
+}
+
+private func chosenBefore(_ settings: ShuffleSettings) -> ShuffleOptions {
+    var options = ShuffleOptions()
+    options.remember(settings)
+    return options
 }
 
 @Test func aNewDraftShowsTheSettingsInUse() throws {
@@ -76,8 +84,8 @@ func anotherStrategyKeepsSharedOptions(from old: ShuffleStrategy, to new: Shuffl
         let after = draft.settings.configuration
         #expect(ShuffleStrategy(after) == new)
         if new.hasGrouping {
-            // A hierarchical shuffle balances folders; a uniform one nothing yet.
-            #expect(after.grouping == before.grouping ?? .captureYear)
+            // A hierarchical shuffle balances folders, and at first the others do too.
+            #expect(after.grouping == before.grouping ?? .folder)
         }
         if new.hasRunLimit {
             #expect(runLimit(of: after) == runLimit(of: before))
@@ -96,15 +104,15 @@ func anotherStrategyKeepsSharedOptions(from old: ShuffleStrategy, to new: Shuffl
 @Test func optionsSetInTheDraftAreInItsSettings() throws {
     var draft = makeDraft()
     draft.strategy = .weighted
-    draft.grouping = .kind
-    draft.strengthPercent = 70
-    draft.limitsRuns = true
-    draft.runLimit = 4
+    draft.options.grouping = .kind
+    draft.options.strengthPercent = 70
+    draft.options.limitsRuns = true
+    draft.options.runLimit = 4
     #expect(draft.hasChanges)
-    // Exactly 0.7, as in a preset. Even a tiny difference would give another order.
+    // Exactly 0.7, as in saved settings. Even a tiny difference would give another order.
     #expect(draft.settings == ShuffleSettings(
         configuration: .weighted(by: .kind, strength: try strength(0.7), runLimit: try runLimit(4))))
-    draft.limitsRuns = false
+    draft.options.limitsRuns = false
     #expect(draft.settings.configuration == .weighted(by: .kind, strength: try strength(0.7)))
 }
 
@@ -112,32 +120,32 @@ func anotherStrategyKeepsSharedOptions(from old: ShuffleStrategy, to new: Shuffl
     var draft = makeDraft(.weighted(
         by: .kind, strength: try strength(0.3), runLimit: try runLimit(3)))
     for percent in [-1, 101, Double.nan, .infinity] {
-        draft.strengthPercent = percent
+        draft.options.strengthPercent = percent
     }
     for limit in [0, -1, Int.min] {
-        draft.runLimit = limit
+        draft.options.runLimit = limit
     }
-    #expect(draft.strengthPercent == 30)
-    #expect(draft.runLimit == 3)
+    #expect(draft.options.strengthPercent == 30)
+    #expect(draft.options.runLimit == 3)
     #expect(!draft.hasChanges)
 }
 
 @Test func strengthsReachBothEnds() throws {
     var draft = makeDraft(.weighted(by: .kind, strength: try strength(0.3)))
-    draft.strengthPercent = 0
+    draft.options.strengthPercent = 0
     #expect(draft.settings.configuration == .weighted(by: .kind, strength: try strength(0)))
-    draft.strengthPercent = 100
+    draft.options.strengthPercent = 100
     #expect(draft.settings.configuration == .weighted(by: .kind, strength: try strength(1)))
 }
 
 @Test func aDraftSaysWhetherItTurnsOnSubfolders() {
     var draft = makeDraft(.stratified(by: .kind))
     #expect(!draft.turnsOnSubfolders)
-    draft.grouping = .topLevelFolder
+    draft.options.grouping = .topLevelFolder
     #expect(draft.turnsOnSubfolders)
     draft.strategy = .uniform
     #expect(!draft.turnsOnSubfolders)
-    draft.use(.builtIn(.hierarchicalFolders))
+    draft.strategy = .hierarchical
     #expect(draft.turnsOnSubfolders)
     draft.reset()
     #expect(!draft.turnsOnSubfolders)
@@ -186,59 +194,31 @@ func seedsThatCannotBeTyped(text: String) {
 }
 
 @Test func resettingGoesBackToTheSettingsInUse() throws {
-    let inUse = try weightedSettings()
-    var draft = ShuffleSettingsDraft(settings: inUse, seed: seed, showsSubfolders: true)
-    draft.strategy = .uniform
-    draft.grouping = .captureDay
+    let options = chosenBefore(try weightedSettings())
+    let before = ShuffleSettingsDraft(
+        strategy: .uniform, options: options, seed: seed, showsSubfolders: true, isForCollection: true)
+    var draft = before
+    draft.strategy = .weighted
+    draft.options.grouping = .captureDay
     draft.seed = ShuffleSeed(rawValue: 7)
     draft.reset()
-    #expect(draft == ShuffleSettingsDraft(settings: inUse, seed: seed, showsSubfolders: true))
-    #expect(draft.settings == inUse)
+    #expect(draft == before)
+    #expect(draft.settings == .uniform)
     #expect(draft.seed == seed)
     #expect(!draft.hasChanges)
+    draft.strategy = .weighted
+    #expect(draft.settings == (try weightedSettings()))
 }
 
-@Test func usingAPresetReplacesTheSettingsButNotTheSeed() throws {
-    var presets = ShufflePresets()
-    let trips = try presets.save(try weightedSettings(), as: "Trips")
-    var draft = makeDraft(.distributed(by: .kind))
-    draft.seed = ShuffleSeed(rawValue: 7)
-    #expect(draft.preset(in: presets) == nil)
-
-    draft.use(.named(trips))
-    #expect(draft.settings == trips.settings)
-    #expect(draft.seed == ShuffleSeed(rawValue: 7))
-    #expect(draft.preset(in: presets) == .named(trips))
-
-    // Changing the draft leaves the preset alone, and the draft isn't it anymore.
-    draft.strengthPercent = 80
-    #expect(draft.preset(in: presets) == nil)
-    #expect(presets.named == [trips])
-}
-
-@Test func presetsWithTheSameSettingsCanBothBeChosen() throws {
-    var presets = ShufflePresets()
-    let first = try presets.save(.uniform, as: "Plain")
-    let second = try presets.save(.uniform, as: "Also Plain")
-    var draft = makeDraft(.hierarchical())
-    draft.use(.named(second))
-    #expect(draft.preset(in: presets) == .named(second))
-
-    try presets.rename(second.id, to: "Renamed")
-    #expect(draft.preset(in: presets)?.name == "Renamed")
-    // Deleting it leaves the settings, which another preset also has.
-    presets.delete(second.id)
-    presets.delete(first.id)
+/// So Uniform is in use, and the shuffle settings are open.
+@Test func anotherStrategyInTheDraftHasTheOptionsChosenLast() throws {
+    let options = chosenBefore(try weightedSettings())
+    var draft = ShuffleSettingsDraft(strategy: .uniform, options: options, seed: seed, showsSubfolders: true)
     #expect(draft.settings == .uniform)
-    #expect(draft.preset(in: presets) == .builtIn(.uniform))
-}
-
-@Test func aPresetWithoutALimitKeepsTheNumberForLater() throws {
-    var draft = makeDraft(.stratified(by: .kind, runLimit: try runLimit(3)))
-    draft.use(.builtIn(.balancedCaptureYears))
-    #expect(draft.settings.configuration == .stratified(by: .captureYear))
-    draft.limitsRuns = true
-    #expect(draft.runLimit == 3)
+    for strategy in ShuffleStrategy.allCases {
+        draft.strategy = strategy
+        #expect(draft.settings == options.settings(for: strategy))
+    }
 }
 
 @Test func goingBackByHandCountsAsUnchanged() throws {
@@ -249,29 +229,4 @@ func seedsThatCannotBeTyped(text: String) {
     // Going back by hand counts as unchanged too.
     draft.strategy = .stratified
     #expect(!draft.hasChanges)
-}
-
-@Test func aPresetKeepsOptionsThatItDoesNotHaveForLater() throws {
-    var draft = makeDraft(.stratified(by: .kind, runLimit: try runLimit(3)))
-    draft.use(.builtIn(.uniform))
-    draft.strategy = .stratified
-    #expect(draft.settings.configuration == .stratified(by: .kind, runLimit: try runLimit(3)))
-}
-
-@Test func aSavedPresetIsTheChosenOne() throws {
-    // Has the settings of a built-in preset, which would be found first.
-    var draft = makeDraft(.uniform)
-    var presets = ShufflePresets()
-    try draft.savePreset(as: "Plain", in: &presets)
-    let saved = try #require(presets.named.first)
-    #expect(saved.settings == .uniform)
-    #expect(draft.preset(in: presets) == .named(saved))
-
-    // A name that is refused changes nothing.
-    let before = (draft, presets)
-    #expect(throws: ShufflePresetNameProblem.taken(by: "Plain")) {
-        try draft.savePreset(as: "plain", in: &presets)
-    }
-    #expect(draft == before.0)
-    #expect(presets == before.1)
 }

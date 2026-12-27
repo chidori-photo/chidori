@@ -1,7 +1,7 @@
-Feature: Shuffle settings and presets
-  I choose how photos are shuffled in one place, and chidori remembers it. The
-  settings show what each strategy does and only the options it has. Ones I use
-  often can be saved as a preset with a name.
+Feature: Shuffle settings
+  I choose how photos are shuffled, and chidori remembers it. The settings show what
+  each strategy does and only the options it has. grid-toolbar.feature describes the
+  menu, which has the strategies and what they balance.
 
   Rule: I only see what applies to the chosen strategy
 
@@ -21,6 +21,22 @@ Feature: Shuffle settings and presets
         | Hierarchical | limit on runs                        |
 
     @ui
+    Scenario: What a strategy doesn't change
+      When I read what Distributed does
+      Then it says that large groups still fill most of the view, as with Uniform
+
+    @ui
+    Scenario Outline: What a top-level folder is
+      Given <what> is open
+      When I choose to balance by top-level folder in the shuffle settings
+      Then I read that each folder directly in <where> is a group
+
+      Examples:
+        | what               | where           |
+        | a folder           | the open one    |
+        | a smart collection | the root folder |
+
+    @ui
     Scenario: Another strategy keeps the options it shares
       Given the settings say weighted by capture year, with at most 3 in a row
       When I choose the strategy Distributed
@@ -31,6 +47,30 @@ Feature: Shuffle settings and presets
       Given the settings say weighted by capture year, with at most 3 in a row
       When I choose the strategy Uniform and then Weighted again
       Then the grouping, strength and limit are as before
+
+    @ui
+    Scenario: The first strategy with groups
+      Given I never chose what is balanced
+      When I choose the strategy Stratified, Weighted or Distributed
+      Then it is balanced by folder
+
+    @ui
+    Scenario Outline: What I chose last is still there after another strategy
+      Given photos are shuffled weighted by kind, with a strength of 30% and at most 3 in a row
+      When I choose <another strategy>, and later Weighted again
+      Then it has the same grouping, strength and limit as before
+      And also if I quit chidori in between
+
+      Examples:
+        | another strategy |
+        | Uniform          |
+        | Hierarchical     |
+
+    @ui
+    Scenario: The menu and the settings remember the same
+      Given I chose Uniform after balancing by kind
+      When I open the shuffle settings and choose Stratified there
+      Then it is balanced by kind, as when I choose it in the menu
 
     @ui
     Scenario: A limit on runs promises no more than it can hold
@@ -46,6 +86,12 @@ Feature: Shuffle settings and presets
       When I choose to balance by folder, or the strategy Hierarchical
       Then I read that applying this also turns on Show Photos in Subfolders
       But nothing changes before I apply it
+
+    @ui
+    Scenario: The settings start from what I chose last
+      Given I just chose Weighted in the shuffle menu, and its photos aren't there yet
+      When I open the shuffle settings
+      Then they say Weighted, balanced as the menu will do it
 
     @ui
     Scenario Outline: Nothing to say about subfolders
@@ -147,61 +193,6 @@ Feature: Shuffle settings and presets
       When I cancel
       Then photos are shuffled as before
 
-  Rule: Presets save settings under a name
-
-    @ui
-    Scenario: Presets that come with chidori
-      Given I have saved no presets
-      When I open the list of presets
-      Then I see Uniform, Balanced Folders, Balanced Capture Years and Hierarchical Folders
-      And I can't rename or delete them
-
-    @ui
-    Scenario: Using a preset
-      Given I opened the shuffle settings
-      When I choose a preset
-      Then I see its strategy and options, and can change them
-      And the seed stays
-
-    @ui
-    Scenario: Saving a preset
-      Given shuffle settings I want to use again
-      When I save them as "Trips"
-      Then "Trips" is the chosen preset, and in the list also after a restart
-      And changing the settings later doesn't change the preset
-
-    @ui
-    Scenario Outline: Names that can't be used
-      Given I have a preset named "Trips"
-      When I save another one as "<name>"
-      Then it isn't saved, and I read why
-
-      Examples:
-        | name    |
-        |         |
-        | trips   |
-        | uniform |
-        | custom  |
-
-    @ui
-    Scenario: A preset that already has the name Custom
-      Given I saved a preset named "Custom" with an earlier version
-      When I open the list of presets
-      Then it is still there, with the same settings
-
-    @ui
-    Scenario: Renaming a preset
-      Given I have a preset named "trips"
-      When I rename it to "Trips"
-      Then it has the new name and the same settings
-
-    @ui
-    Scenario: Deleting a preset
-      Given I have a preset named "Trips"
-      When I delete it
-      Then chidori asks first
-      And afterwards the other presets are still there, and the settings stay as they are
-
   Rule: Settings that can't be read do no harm
 
     @ui
@@ -212,10 +203,24 @@ Feature: Shuffle settings and presets
       And what was saved stays until I apply other settings
 
     @ui
-    Scenario: Settings and presets of versions up to 0.1.3
-      Given shuffle settings and presets that version 0.1.3 saved with a choice of subfolders
+    Scenario Outline: Settings of versions up to 0.1.26
+      Given shuffle settings that version <version> saved, also some that came from a preset
       When I open this version
-      Then I have the same settings and presets, without that choice
+      Then photos are shuffled as before
+      And another strategy balances what these settings balanced
+      But the presets are gone
+
+      Examples:
+        | version |
+        | 0.1.3   |
+        | 0.1.26  |
+
+    @ui
+    Scenario: What I chose last can't be read
+      Given chidori can read the shuffle settings, but not what I chose before for other strategies
+      When I open chidori
+      Then photos are shuffled as before
+      And another strategy balances what these settings balance, or folders if that is nothing
 
     @ui
     Scenario: There is no saved seed, or it can't be read
@@ -223,10 +228,4 @@ Feature: Shuffle settings and presets
       When I open a folder in random order
       Then its photos are shuffled with a new random seed
       And that seed is still the same after a restart
-      And my shuffle settings and presets are as before
-
-    @ui
-    Scenario: One preset can't be read
-      Given several presets, of which this version of chidori can't read one
-      When I open the list of presets
-      Then I see all others
+      And my shuffle settings are as before

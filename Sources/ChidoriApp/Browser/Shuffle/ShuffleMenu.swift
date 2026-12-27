@@ -7,7 +7,7 @@ struct ShuffleMenu: View {
     let model: AppModel
     /// The most that the menu may take with the name of the preset, or nil if there is only
     /// room for the symbol.
-    let nameWidth: CGFloat?
+    var nameWidth: CGFloat? = nil
 
     /// VoiceOver takes a menu's name from the picture in its title.
     private static let icon =

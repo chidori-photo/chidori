@@ -14,7 +14,7 @@ Feature: Browsing in random order
 
     @ui
     Scenario: The settings count for every folder
-      Given I chose the preset Balanced Folders in one folder
+      Given I chose the strategy Stratified in one folder
       When I open another folder
       Then its photos are shuffled in the same way
 
@@ -26,11 +26,11 @@ Feature: Browsing in random order
       And the other one has another order too the next time I open it
 
     @ui
-    Scenario: Choosing a preset while photos are sorted by filename
+    Scenario: Choosing a strategy while photos are sorted by filename
       Given a folder sorted by filename
-      When I choose a shuffle preset, or apply the shuffle settings
+      When I choose a shuffle strategy, or apply the shuffle settings
       Then I see the folder in random order
-      And the toolbar shows random order and the preset as chosen
+      And the toolbar shows random order and the strategy as chosen
 
     @ui
     Scenario: Applying the settings as they are
@@ -41,7 +41,7 @@ Feature: Browsing in random order
 
     @ui
     Scenario: My order is still there after a restart
-      Given a folder I reshuffled with a shuffle preset
+      Given a folder I reshuffled, balanced by folder
       When I quit chidori and open it again
       Then I see the same photos in the same order
 
@@ -170,7 +170,7 @@ Feature: Browsing in random order
     @ui
     Scenario: Choosing something else in the meantime
       Given a folder that is being shuffled
-      When I open another folder, or choose another sort order or shuffle preset
+      When I open another folder, or choose another sort order or shuffle strategy
       Then I see only what I chose last
       And if I was reshuffling and opened another folder, that one has a new order
 

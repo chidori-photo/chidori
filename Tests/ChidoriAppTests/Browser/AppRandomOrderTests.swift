@@ -137,8 +137,7 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser, _ count: Int = 2) {
         let draft = try #require(await model.makeShuffleSettingsDraft())
         var applied: ShuffleSettingsChange?
         let form = OffscreenWindow(ShuffleSettingsView(
-            draft: draft, presets: ShufflePresets(), makeSeed: { ShuffleSeed(rawValue: 1) },
-            onPresetsChange: { _ in }, onApply: { applied = $0 }, onCancel: {}))
+            draft: draft, makeSeed: { ShuffleSeed(rawValue: 1) }, onApply: { applied = $0 }, onCancel: {}))
         defer { form.close() }
         #expect(form.press(.returnKey))
         guard let applied else { return false }
@@ -301,16 +300,112 @@ func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: Shuf
     #expect(try await browser.shown == browser.freshOrder(of: browser.trip, draft.settings))
 }
 
+/// Weighted, then Uniform, then chidori is opened again, and Weighted once more.
 @MainActor
-@Test func savedPresetsAreInTheMenuAtOnceAndAfterARelaunch() async throws {
+@Test(arguments: [ShuffleStrategy.uniform, .hierarchical])
+func aStrategyHasTheOptionsChosenLastAlsoAfterARelaunch(other: ShuffleStrategy) async throws {
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }
-    var presets = browser.model.shufflePresets
-    try presets.save(balanced, as: "Trips")
-    browser.model.saveShufflePresets(presets)
-    #expect(browser.model.shufflePresets == presets)
+    let weighted = try weightedSettings()
+    await browser.model.applyShuffleSettings(ShuffleSettingsChange(settings: weighted, seed: .kept))
+    let before = browser.shown
+    await browser.model.chooseShuffleStrategy(other)
+    #expect(browser.model.shuffleStrategyInUse == other)
     try await browser.relaunch()
-    #expect(browser.model.shufflePresets == presets)
+    #expect(browser.model.shuffleStrategyInUse == other)
+    // The settings know the same.
+    var draft = try #require(await browser.model.makeShuffleSettingsDraft())
+    draft.strategy = .weighted
+    #expect(draft.settings == weighted)
+
+    try await turnSubfolders(off: browser)
+    await browser.model.chooseShuffleStrategy(.weighted)
+    #expect(browser.model.shuffleSettings == weighted)
+    #expect(browser.shown == before, "one seed for the whole app, and it stays")
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
+}
+
+/// Hierarchical turned them on.
+@MainActor
+private func turnSubfolders(off browser: ShuffledBrowser) async throws {
+    await browser.model.setShowsSubfolders(false)
+    try #require(!browser.model.showsSubfolders)
+}
+
+/// From the menu bar. It shuffles at once, as a strategy does, and so it also turns the switch on.
+@MainActor
+@Test func whatIsBalancedCanBeChosenWhileThePhotosAreSorted() async throws {
+    let browser = try await ShuffledBrowser(
+        order: .filename, settings: ShuffleSettings(configuration: .stratified(by: .captureYear)))
+    defer { browser.remove() }
+    let model = browser.model
+    let requests = model.lastOrderRequest
+    #expect(model.balancingFoldersTurnsOnSubfolders, "the menu says it before")
+    await model.balanceShuffle(by: .folder)
+    #expect(model.lastOrderRequest == requests + 1, "one choice makes one new order")
+    #expect(model.shuffleStrategyInUse == .stratified)
+    #expect(model.showsSubfolders)
+    #expect(try await browser.shown == browser.freshOrder(of: browser.trip, balanced))
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 500), "the seed stays")
+
+    await model.setFolderSortOrder(.filename)
+    try await browser.relaunch()
+    await browser.model.setFolderSortOrder(.random)
+    #expect(browser.model.shuffleSettings == balanced)
+    #expect(browser.model.showsSubfolders)
+}
+
+/// The strategy isn't shown yet, but it is what the user chose last.
+@MainActor
+@Test(arguments: [(FolderSortOrder.filename, ShuffleGrouping.captureYear), (.random, .folder)])
+func whatIsBalancedKeepsAStrategyThatIsNotShownYet(order: FolderSortOrder, before: ShuffleGrouping) async throws {
+    let browser = try await ShuffledBrowser(
+        order: order, settings: ShuffleSettings(configuration: .stratified(by: before)))
+    defer { browser.remove() }
+    let model = browser.model
+    let half = try strength(0.5)
+    let weighting = try await browser.startHeld { await $0.chooseShuffleStrategy(.weighted) }
+    #expect(await model.makeShuffleSettingsDraft()?.settings.configuration == .weighted(by: before, strength: half))
+    let balancing = Task { await model.balanceShuffle(by: .kind) }
+    await weighting.value
+    browser.catalog.release()
+    await balancing.value
+    #expect(model.folderSortOrder == .random)
+    #expect(model.shuffleSettings.configuration == .weighted(by: .kind, strength: half))
+    #expect(browser.settingsStore.loadSettings() == model.shuffleSettings)
+    #expect(try await browser.shown == browser.freshOrder(of: browser.trip, model.shuffleSettings))
+}
+
+@MainActor
+@Test func aStrategyKeepsWhatIsBalancedBeforeThatIsShown() async throws {
+    let browser = try await ShuffledBrowser(settings: ShuffleSettings(configuration: .stratified(by: .colorLabel)))
+    defer { browser.remove() }
+    let model = browser.model
+    let balancing = try await browser.startHeld { await $0.balanceShuffle(by: .kind) }
+    var draft = try #require(await model.makeShuffleSettingsDraft())
+    draft.strategy = .distributed
+    #expect(draft.settings.configuration == .distributed(by: .kind), "the settings start from the same")
+    let choosing = Task { await model.chooseShuffleStrategy(.distributed) }
+    await balancing.value
+    browser.catalog.release()
+    await choosing.value
+    #expect(model.shuffleSettings.configuration == .distributed(by: .kind))
+}
+
+/// Then the next choice starts again from what is shown.
+@MainActor
+@Test func aStrategyThatWasCanceledIsForgotten() async throws {
+    let settings = ShuffleSettings(configuration: .stratified(by: .colorLabel))
+    let browser = try await ShuffledBrowser(settings: settings)
+    defer { browser.remove() }
+    let model = browser.model
+    let weighting = try await browser.startHeld { await $0.chooseShuffleStrategy(.weighted) }
+    await model.cancelOrder()
+    await weighting.value
+    browser.catalog.release()
+    #expect(model.shuffleSettings == settings)
+    await model.balanceShuffle(by: .kind)
+    #expect(model.shuffleSettings.configuration == .stratified(by: .kind))
 }
 
 @MainActor
