@@ -8,7 +8,7 @@ import ChidoriDomain
 /// The volume mount path is session data resolved on demand; the request keeps
 /// the catalog's display spelling for the relative path.
 public struct ThumbnailRequestBuilder: Sendable {
-    /// Part of the cache key, and always 0 until non-destructive edits land in v0.4.
+    /// Part of the cache key, and always 0 until non-destructive edits land in 0.7.
     static let editVersion: Int64 = 0
 
     private let store: any CatalogStore

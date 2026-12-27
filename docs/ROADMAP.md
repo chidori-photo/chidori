@@ -11,18 +11,26 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - Try each new part of the window by hand, with the keyboard and VoiceOver.
 - Restore a backup once, by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
 - Use chidori every day for two weeks. This follows 0.1.0 and doesn't hold it up.
-- Provide a writable test folder on the NAS, away from the library, before v0.3.
+- Provide a writable test folder on the NAS, away from the library, before 0.3.
 
 ## Summary
 
-| Release | Theme |
-|---|---|
-| **MVP** (0.1.0) | Browse and keyword |
-| **v0.2** | Find and organize |
-| **v0.3** | File operations |
-| **v0.4** | Quick Develop: automatic fixes, rotate, flip and crop |
+**One promise for each version** (decided by the maintainer on 2026-12-27, instead of three large ones). A version is done when its promise holds, not when a list is empty. Everything else, such as small improvements, looks and checks of the code, goes into the versions in between (0.2.1, 0.2.2, …).
 
-**Why this order:** browsing and keywording is chidori's core purpose and contains the biggest technical risks (grid at 3.5M items, NAS indexing, thumbnails). File operations come after the catalog has proven itself on real data, because they are the only feature that changes the disk. Editing is the most self-contained part, so it comes last. If you need file operations sooner (for example, if NAS folders need cleaning up), swap v0.2 and v0.3.
+| Release | Promise |
+|---|---|
+| **0.1** (MVP, released) | I can browse and keyword |
+| **0.2** | chidori is my only photo app |
+| **0.3** | What I add stays, whatever happens outside |
+| **0.4** | I find anything |
+| **0.5** | I can rename safely |
+| **0.6** | I can move safely |
+| **0.7** | Photos look right |
+| **0.8** | I can crop |
+
+**Why this order:** once LightCraft is gone, keywords and labels exist only in chidori, so protecting them comes before finding more with them. Files on the NAS change only after that, and first by renaming, which needs the same safety as moving but can break less. Editing is the most self-contained part, so it comes last. The issues of each version are in [GitHub's milestones](https://github.com/chidori-photo/chidori/milestones).
+
+**Releases:** the maintainer allowed the agent on 2026-12-27 to release each `0.x.0` with `just release` without asking again, once its promise holds. The release comes from a clean, up-to-date `main` whose checks pass, without unfinished or unreviewed work that belongs to it, and with a fresh backup of the catalog if the version changes it. Its report says what the version includes, what is still open and why it was ready. The versions in between need his approval each time.
 
 ---
 
@@ -61,66 +69,71 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 
 ---
 
-## After the MVP, or as soon as it bothers
+## 0.2: chidori is my only photo app
+**Goal:** LightCraft isn't needed anymore.
+- Take over keywords, color labels, dates of import and smart collections once ([#470](https://github.com/chidori-photo/chidori/issues/470)). For that, a rule for the number of keywords ([#968](https://github.com/chidori-photo/chidori/issues/968)) and TIFF photos ([#969](https://github.com/chidori-photo/chidori/issues/969)).
+- Smart collections ([decision 0023](decisions/0023-smart-collections.md)): made of a filter or in an editor, in folders, with a live count.
+- Ratings and quick labels: one key for each, and a filter for both.
+- Clean up names on the NAS that cause trouble, once ([#970](https://github.com/chidori-photo/chidori/issues/970)).
+- **Exit:** the takeover is in place and its check passed. The smart collections find the same photos as in LightCraft, or a difference is explained. No file on the NAS has a made-up name in chidori.
 
-### NAS outages
-Until then, reopening chidori or Check for Changes helps in most cases.
-- The NAS going away and coming back is noticed, and nothing stays outdated or empty because of it ([#116](https://github.com/chidori-photo/chidori/issues/116), [#113](https://github.com/chidori-photo/chidori/issues/113), [#142](https://github.com/chidori-photo/chidori/issues/142)).
-- Neither a stalled NAS nor a damaged thumbnail cache stops the app ([#395](https://github.com/chidori-photo/chidori/issues/395), [#139](https://github.com/chidori-photo/chidori/issues/139)).
-- **Exit:** a real outage and a stall cause no hang and no false "missing".
+## 0.3: What I add stays, whatever happens outside
+**Goal:** labels, ratings and keywords survive everything that happens to the files.
+- A label reaches the photo I see, also if its file was just replaced ([#642](https://github.com/chidori-photo/chidori/issues/642)), and a renamed folder keeps everything ([#643](https://github.com/chidori-photo/chidori/issues/643)).
+- The rules behind this are invariants with tests ([#965](https://github.com/chidori-photo/chidori/issues/965)).
+- Another backup after a lot of work ([#915](https://github.com/chidori-photo/chidori/issues/915)).
+- Changes outside chidori are noticed soon, and I can say which folder to check first ([#630](https://github.com/chidori-photo/chidori/issues/630), [#637](https://github.com/chidori-photo/chidori/issues/637)).
+- The rest about outages of the NAS ([#113](https://github.com/chidori-photo/chidori/issues/113), [#395](https://github.com/chidori-photo/chidori/issues/395), [#535](https://github.com/chidori-photo/chidori/issues/535)).
+- **Exit:** renamed folders and replaced files in a test folder on the NAS lose nothing. A changed folder is noticed within minutes. A real outage and a stall cause no hang and no false "missing". Two weeks of daily use without lost work ([#267](https://github.com/chidori-photo/chidori/issues/267)).
 
-### Fast in big folders
-- Thumbnails that stay while a folder refreshes, are decoded off the main thread, and are sharp ([#138](https://github.com/chidori-photo/chidori/issues/138), [#140](https://github.com/chidori-photo/chidori/issues/140), [#141](https://github.com/chidori-photo/chidori/issues/141), [#143](https://github.com/chidori-photo/chidori/issues/143), [#144](https://github.com/chidori-photo/chidori/issues/144)), and show HDR videos as bright as they are ([#253](https://github.com/chidori-photo/chidori/issues/253)).
-- **Exit:** in a real folder of 10,000 photos, a first visit fills the screen within 2 seconds, scrolling stays smooth, and the cache stays under its limit ([#145](https://github.com/chidori-photo/chidori/issues/145)).
-
-### Ratings and quick labels
-- Ratings, which survive moves like keywords do; one key rates or color-labels the whole selection ([#252](https://github.com/chidori-photo/chidori/issues/252)).
-- The right-hand panel also shows technical details: name, folder, capture date, dimensions, duration.
-- The filter also finds ratings, and a smart collection can ask for them.
-- **Exit:** one key rates 10,000 selected photos within a second, and the filter then finds them.
-
----
-
-## v0.2: Find and organize
-**Goal:** find and group what you've labeled.
-- Collections and smart collections ([decision 0023](decisions/0023-smart-collections.md)). The catalog can save smart collections in folders and find their photos. The window makes them of a filter or in an editor, lists, opens, updates, edits, renames, duplicates, moves and deletes them, and makes and deletes folders for them. The editor says how many photos fit, and moves rules by dragging and with the keys. Filtering an open one is missing.
-- Filter bar (label, rating, keyword, capture date, text) for the whole library, reusing the smart-collection compiler.
-- Text search with FTS5.
-- Move keywords by dragging, and merge two of them.
+## 0.4: I find anything
+**Goal:** any photo, wherever it is, and back again.
+- Search the whole library by label, rating, keyword, capture date and text, with the rules of smart collections and FTS5 ([#543](https://github.com/chidori-photo/chidori/issues/543)).
+- Smart collections with the number of their photos, an order of their own and a filter ([#658](https://github.com/chidori-photo/chidori/issues/658), [#917](https://github.com/chidori-photo/chidori/issues/917), [#897](https://github.com/chidori-photo/chidori/issues/897)).
+- Each folder remembers its place, with Back and Forward ([#873](https://github.com/chidori-photo/chidori/issues/873)).
+- Find exact copies ([#546](https://github.com/chidori-photo/chidori/issues/546)). All files stay in place.
 - **Exit:** any photo can be found within 2 seconds on the 3.5M synthetic catalog by label, keyword, rating, capture date or text.
-- **Release:** the maintainer authorized the agent on 2026-12-24 to run `just release 0.2.0` without asking again, once it is confident that 0.2.0 is ready. Ready is judged against this section. The release comes from a clean, up-to-date `main` whose checks pass, without unfinished or unreviewed branches. Its report says what 0.2.0 includes, what was still open and why it was ready. This covers 0.2.0 only: every other release, any 0.1.x before it included, needs approval each time.
 
-## v0.3: File operations
-**Goal:** reorganize the NAS from inside chidori, safely.
+## 0.5: I can rename safely
+**Goal:** the first version that changes something on the NAS, and only names.
 - Catalog check that compares the database to the disk (built first; used to test everything below).
-- Pure move/rename planner; journaled executor (plan, journal, execute, commit).
-- Move folders and photos; rename files and folders.
-- Undo through the journal; same-volume only; collisions, case-only renames, Unicode normalization.
+- Pure planner; journaled executor (plan, journal, execute, commit).
+- Rename photos and folders, one or many with a pattern, also with a CUID.
+- Undo through the journal; collisions, case-only renames, Unicode normalization.
 - Crash recovery on launch.
-- Moves pause index jobs and rescans, go only into indexed folders, and update the catalog in the same step, so folders keep their IDs and labels.
-- Reconnect the library after the NAS or its share got a new name ([decision 0013](decisions/0013-volume-identity-on-smb.md)).
-- Missing-file handling: list, relink, remove from catalog.
+- The catalog is updated in the same step, so folders and photos keep their IDs, labels and thumbnails.
 - Stateful property tests with crash injection on a fake filesystem; integration tests on a real SMB share.
-- **Exit:** thousands of random moves, renames and undos, with injected crashes, always leave the catalog matching the disk.
+- **Exit:** thousands of random renames and undos, with injected crashes, always leave the catalog matching the disk.
 
-## v0.4: Quick Develop
+## 0.6: I can move safely
+**Goal:** reorganize the NAS from inside chidori.
+- Move photos and folders to another folder, on the same volume only and only into indexed folders, on the foundation of 0.5.
+- Moves pause index jobs and checks.
+- Missing-file handling: list, relink, remove from catalog.
+- **Exit:** the same proof as in 0.5, with moves.
+
+## 0.7: Photos look right
 **Goal:** photos look right in chidori, without changing any file.
 - A Quick Develop section in the right-hand panel, for the whole selection in the grid and the photo shown in Loupe view.
 - Four one-click fixes, as in Affinity Photo: Auto Levels, Auto Contrast, Auto Colors and Auto White Balance ([#270](https://github.com/chidori-photo/chidori/issues/270)). No sliders. The calculation exists already; the switches, saving and the final limits are missing.
-- Rotate and flip; crop as a mode in Loupe view; reset. Photos only, not videos.
+- Rotate and flip; reset. Photos only, not videos.
 - Thumbnails rendered with edits; cache keys include the edit version.
 - Reveal in Finder and other apps still show the original.
 - **Exit:** edits look identical in the grid, filmstrip and Loupe view, and no photo file has changed.
+
+## 0.8: I can crop
+**Goal:** the part of the photo that matters.
+- Crop as a mode in Loupe view, with straightening and reset, in the same Quick Develop section.
+- **Exit:** as in 0.7.
 
 ## Later (not scheduled)
 - **Analyzing photos on the Mac,** with Apple's Vision framework and never in the cloud. chidori only suggests; it saves nothing the user hasn't accepted. In this order:
   - Suggest keywords for untagged photos ([#273](https://github.com/chidori-photo/chidori/issues/273)).
   - Find photos by the text in them, such as signs, receipts and screenshots.
   - Show nearly identical photos as a group, so that they can be tagged together.
-  - Straighten the horizon with one click when cropping (v0.4, if it is simple).
+  - Straighten the horizon with one click when cropping (0.8, if it is simple).
 - Subfolders as tiles in the grid ([#66](https://github.com/chidori-photo/chidori/issues/66)). The folder tree covers this for now.
 - Show a Live Photo (a photo with a short video beside it) as one item. Today they are two ([decision 0001](decisions/0001-media-handling.md)).
-- Find exact duplicates, using the stored fingerprints.
 
 ---
 
@@ -133,12 +146,13 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 | SMB quirks (stalls, no change events, Unicode, case) | Hangs, false "missing" files | No NAS I/O on the main thread; rescans; NFC normalization; SMB test suite |
 | Swift 6 strict concurrency errors | Lost evenings | Actors from the start; keep the domain pure |
 | A macOS, Xcode or Homebrew update | SMB or AppKit behaves differently; videos silently lose their thumbnails without ffmpeg | After an update, run `just check` and the benchmarks, and look at a video; the app says once that ffmpeg is missing |
-| Scope creep | Never reaching v0.4 | New ideas go to "Later" unless they replace something |
+| Scope creep | Never reaching 0.8 | New ideas go to "Later" unless they replace something |
 | Long breaks | Lost context | Short release notes and the decision log after each milestone |
 
 ## Decisions
 
 ### Made
+- One promise for each version from 0.2 to 0.8, and a standing permission to release each `0.x.0`, by the maintainer on 2026-12-27: [Summary](#summary). It replaces the plan with three large versions and the permission for 0.2.0 alone.
 - Swift, with AppKit for the grid, filmstrip and trees and SwiftUI for panels.
 - State of the window lives in small parts, `AppModel` only connects them, and a test keeps it from growing: [decision 0028](decisions/0028-state-in-small-parts.md).
 - SQLite through GRDB; catalog on the Mac's local SSD, never on the NAS.

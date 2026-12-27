@@ -20,9 +20,9 @@ Three numbers as in Semantic Versioning, but measured by the roadmap, because th
 |---|---|
 | `0.0.1`, `0.0.2`, … | Releases before the MVP is done, starting with the first `just release` |
 | `0.1.0` | The MVP |
-| `0.2.0`, `0.3.0`, `0.4.0` | The roadmap releases v0.2 to v0.4 |
+| `0.2.0` to `0.8.0` | The roadmap releases, [one promise each](../ROADMAP.md#summary) |
 | `0.x.1`, `0.x.2`, … | Everything between two roadmap releases |
-| `1.0.0` | After v0.4 |
+| `1.0.0` | After 0.8 |
 
 - `just release` takes the next number, or the one it is given, writes the version into the app, and the Git tag `v<version>` records it. It must be newer than the latest tag. A build made any other way calls itself a development build.
 - A pushed version tag is never moved or deleted. A bad release is replaced by the next number. The GitHub ruleset "Protect version tags" blocks both for `v*`, without exceptions.

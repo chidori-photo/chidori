@@ -5,7 +5,7 @@
 
 ## Decision
 
-- Cache keys are **immutable and versioned**: a hash of the cache/spec version (format, max pixel size, quality, renderer version) plus file identity (volume ID, normalized path, file size, modification time) and the item's edit version (fixed for unedited items; incremented by edits in v0.4).
+- Cache keys are **immutable and versioned**: a hash of the cache/spec version (format, max pixel size, quality, renderer version) plus file identity (volume ID, normalized path, file size, modification time) and the item's edit version (fixed for unedited items; incremented by edits in 0.7).
 - Any change produces a **new key and a new file**. Existing entries are never overwritten in place; unreferenced entries are reclaimed by LRU eviction.
 - Corrupt or missing files are cache misses and are regenerated. Rescans and external changes update file identity and therefore the key; moves and renames change the path and therefore the key; edits change the edit version and therefore the key.
 - **An entry belongs to one item.** Two photos with the same size and time that swap places also swap keys, so the key alone would show each other's picture for good ([decision 0017](0017-folder-states-and-missing-files.md#twins)). The cache index knows for which item each entry was made. For any other item it is a miss: the entry is removed, and a new one is made. A photo gets another item than the one that was in its place before, or keeps its own when it moves, so the ID is enough. `LargePhotos` compares the item in the same way for photos in memory.
