@@ -491,7 +491,9 @@ extension WindowTests {
 
     /// Whatever happens in whatever order, the photos in view stay, and the grid is never
     /// empty while it has photos.
-    @Test(arguments: 1...24 as ClosedRange<UInt64>)
+    ///
+    /// The first six seeds have each kind of window with few photos and with many.
+    @Test(arguments: layoutSeeds(1...24, inMerge: 6))
     func thePhotosStayThroughAnyOrderOfChanges(seed: UInt64) async throws {
         var random = SplitMix64(seed: seed)
         let kind = WindowKind.all[Int(seed) % WindowKind.all.count]
@@ -1014,8 +1016,8 @@ extension WindowTests {
             app.model.sortError = .notChanged(.sorting)
             await waitUntil { app.messageArea != nil }
             app.model.sortError = nil
-            await app.settle()
-            #expect(app.messageArea == nil)
+            // Not `settle`, because the filter row is still on its way.
+            await waitUntil { app.messageArea == nil }
         }
         try await withStoppedMotion(.going, isReduced: isReduced) { () async throws in
             app.model.sortError = .notChanged(.sorting)

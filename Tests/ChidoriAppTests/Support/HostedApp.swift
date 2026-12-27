@@ -12,6 +12,17 @@ import ChidoriDomain
 @Suite(.serialized)
 struct WindowTests {}
 
+/// The seeds for a test that does random things in a whole window, which takes seconds for
+/// each. The nightly run tries all of them. A merge tries the first ones, so that everybody
+/// doesn't wait for the rest.
+///
+/// Only for tests about where something is in the window. Random tests about labels, keywords
+/// and ratings always run in full (docs/CI.md).
+func layoutSeeds(_ all: ClosedRange<UInt64>, inMerge count: Int) -> ArraySlice<UInt64> {
+    let runsAll = ProcessInfo.processInfo.environment["CHIDORI_ALL_LAYOUT_SEEDS"] == "1"
+    return Array(all).prefix(runsAll ? all.count : count)
+}
+
 /// SwiftUI describes what is in a `ScrollView` only once an assistive app has set this
 /// attribute, as VoiceOver does. It counts for this test process alone.
 @MainActor
@@ -170,6 +181,9 @@ final class HostedApp {
     ///
     /// It doesn't wait for other threads, such as one that reads a photo, or for the
     /// sidebar to stop sliding: use `waitUntil` for those.
+    ///
+    /// Don't use it while something moves that `Motion.timeScale` slowed down. That still moves
+    /// by a tiny part of a point in each turn, so this can go on for a minute.
     func settle() async {
         let deadline = SuspendingClock.now + hangLimit
         var before: [ViewState] = []
@@ -224,9 +238,10 @@ final class HostedApp {
     ///
     /// - Parameter id: New photos have higher IDs than all others in the catalog. A test needs
     ///   its own if that matters and they come before the others.
+    /// - Parameter settles: False if something then comes that `Motion.timeScale` slowed down.
     func showPhotos(
         numbers: ClosedRange<Int>, metadata: TechnicalMetadata? = nil,
-        id: (Int) -> Int64 = { Int64(10_000 + $0) }
+        id: (Int) -> Int64 = { Int64(10_000 + $0) }, settles: Bool = true
     ) async throws {
         let contents = try #require(model.folderContents)
         let photo = try #require(contents.items.first { $0.kind == .photo && !$0.isMissing })
@@ -251,7 +266,7 @@ final class HostedApp {
         )
         model.selection = MediaSelection()
         model.folderSnapshotRevision += 1
-        await settle()
+        if settles { await settle() }
     }
 
     /// Goes to a button as Tab does with Keyboard Navigation on. That is a setting of the

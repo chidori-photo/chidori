@@ -174,7 +174,8 @@ final class ShuffledBrowser {
 
     init(
         order: FolderSortOrder = .random, settings: ShuffleSettings = .uniform, showsSubfolders: Bool = false,
-        progressDelay: Duration = .seconds(3_600), pollInterval: Duration = .milliseconds(5)
+        progressDelay: Duration = .seconds(3_600), pollInterval: Duration = .milliseconds(5),
+        folderListInterval: Duration = .seconds(5)
     ) async throws {
         directory = try makeTemporaryDirectory()
         let library = Self.library
@@ -199,7 +200,8 @@ final class ShuffledBrowser {
         other = try find("Library/Other")
         (environment, catalog, store, pages, items) = opened
         model = Self.makeModel(
-            opened.environment, sortStore, settingsStore, stateStore, progressDelay, pollInterval)
+            opened.environment, sortStore, settingsStore, stateStore, progressDelay, pollInterval,
+            folderListInterval)
         await model.start()
         await model.selectFolder(trip.id)
     }
@@ -245,10 +247,11 @@ final class ShuffledBrowser {
     private static func makeModel(
         _ environment: AppEnvironment, _ sortStore: FolderSortPreferenceStore,
         _ settingsStore: ShuffleSettingsStore, _ stateStore: BrowserStateStore,
-        _ progressDelay: Duration, _ pollInterval: Duration = .milliseconds(5)
+        _ progressDelay: Duration, _ pollInterval: Duration = .milliseconds(5),
+        _ folderListInterval: Duration = .seconds(5)
     ) -> AppModel {
         AppModel(
-            openEnvironment: { environment }, pollInterval: pollInterval,
+            openEnvironment: { environment }, pollInterval: pollInterval, folderListInterval: folderListInterval,
             scheduledRescansEnabled: false,
             sortPreferenceStore: sortStore, shuffleSettingsStore: settingsStore,
             orderProgressDelay: progressDelay, browserStateStore: stateStore,

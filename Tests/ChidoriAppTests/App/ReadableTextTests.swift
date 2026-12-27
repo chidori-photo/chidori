@@ -117,7 +117,7 @@ final class DrawnView {
     /// The most frequent color in a part of the view, which is the background.
     func background(in frame: NSRect) -> CellPicture.Pixel? {
         var counts: [CellPicture.Pixel: Int] = [:]
-        forEachPixel(in: frame) { color, _, _ in counts[color, default: 0] += 1 }
+        forEachRun(in: frame) { color, _, _, count in counts[color, default: 0] += count }
         return counts.max { $0.value < $1.value }?.key
     }
 
@@ -125,34 +125,46 @@ final class DrawnView {
     func text(in frame: NSRect) -> (start: Double, pixels: Int) {
         guard let background = background(in: frame) else { return (0, 0) }
         var (start, pixels) = (Double.infinity, 0)
-        forEachPixel(in: frame) { color, x, _ in
+        forEachRun(in: frame) { color, x, _, count in
             if color.contrast(to: background) >= 3 {
                 start = min(start, x)
-                pixels += 1
+                pixels += count
             }
         }
         return (start, pixels)
     }
 
-    /// The height at which something has a color and not only a tone of gray.
+    /// The heights at which something has a color and not only a tone of gray.
     func coloredHeights() -> [Double] {
         var heights: [Double] = []
-        forEachPixel(in: host.bounds) { color, _, y in
+        forEachRun(in: host.bounds) { color, _, y, _ in
             if color.saturation > 0.4 { heights.append(y) }
         }
         return heights
     }
 
-    private func forEachPixel(in frame: NSRect, _ body: (CellPicture.Pixel, _ x: Double, _ y: Double) -> Void) {
+    /// Goes through each row in runs of equal pixels, from where the run begins. A window has
+    /// up to two million pixels but few runs, and it takes long to convert the color of each.
+    private func forEachRun(
+        in frame: NSRect, _ body: (CellPicture.Pixel, _ x: Double, _ y: Double, _ pixels: Int) -> Void
+    ) {
+        guard let data = bitmap.bitmapData else { return }
         let scale = Double(bitmap.pixelsWide) / host.bounds.width
         let area = frame.intersection(host.bounds)
+        let columns = Int(area.minX * scale)..<Int(area.maxX * scale)
+        let size = bitmap.bitsPerPixel / 8
         for y in Int(area.minY * scale)..<Int(area.maxY * scale) {
-            for x in Int(area.minX * scale)..<Int(area.maxX * scale) {
-                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            let line = data + y * bitmap.bytesPerRow
+            var start = columns.lowerBound
+            while start < columns.upperBound {
+                var end = start + 1
+                while end < columns.upperBound, memcmp(line + start * size, line + end * size, size) == 0 { end += 1 }
+                defer { start = end }
+                guard let color = bitmap.colorAt(x: start, y: y)?.usingColorSpace(.sRGB) else { continue }
                 func byte(_ part: CGFloat) -> UInt8 { UInt8((min(max(part, 0), 1) * 255).rounded()) }
                 body(.init(
                     red: byte(color.redComponent), green: byte(color.greenComponent), blue: byte(color.blueComponent)
-                ), Double(x) / scale, Double(y) / scale)
+                ), Double(start) / scale, Double(y) / scale, end - start)
             }
         }
     }
@@ -181,7 +193,7 @@ final class DrawnView {
     /// most from it. The edges of letters are paler.
     func contrast(in frame: NSRect) -> Double {
         var counts: [CellPicture.Pixel: Int] = [:]
-        forEachPixel(in: frame) { color, _, _ in counts[color, default: 0] += 1 }
+        forEachRun(in: frame) { color, _, _, count in counts[color, default: 0] += count }
         guard let background = counts.max(by: { $0.value < $1.value })?.key else { return 1 }
         return counts.keys.map { $0.contrast(to: background) }.max() ?? 1
     }
