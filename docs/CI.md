@@ -96,11 +96,11 @@ That Mac differs from the maintainer's: it has three cores, macOS 27.0.1, one pi
 
 ## Few tests at once
 
-`just test` and `just red-first` run at most four tests at once in each process. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core in each process: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the test with a message before it takes a third one, on every Mac, or the last free one. A test lets its threads go also when it fails (`defer`), or the tests after it have fewer. Hosted CI runs one test at a time (`--no-parallel`).
+`just test` and `just red-first` run at most four tests at once in each process. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core in each process: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). On GitHub's Mac, `just test` without arguments runs the tests of each process one after another (`--no-parallel`), because two of them could hold up all three threads. The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the test with a message before it takes a third one, on every Mac, or the last free one. A test lets its threads go also when it fails (`defer`), or the tests after it have fewer.
 
 ## Several processes
 
-The tests that open windows need the main thread of their process, one after another. So on a Mac with at least eight cores, `just test` without arguments runs five `swift test` at once: one for all targets but the app's, three for the files named in `own_process` in `scripts/run-tests.sh`, and one for all other app tests ([#763](https://github.com/chidori-photo/chidori/issues/763), [times](benchmarks/window-tests.md)).
+The tests that open windows need the main thread of their process, one after another. So on a Mac with at least eight cores, `just test` without arguments runs five `swift test` at once: one for all targets but the app's, three for the files named in `own_process` in `scripts/run-tests.sh`, and one for all other app tests ([#763](https://github.com/chidori-photo/chidori/issues/763), [times](benchmarks/window-tests.md)). With fewer cores, as on GitHub's Mac, it runs three: two for the app's tests, and one for all others.
 
 - **A new test or file needs no entry.** It runs with the other app tests. The last lines of a run say how long each process took. Move files between the lists only when one takes much longer than the others, and compare the times of a few runs.
 - **Each test runs in exactly one process,** or the run fails. It compares the tests that ended or were skipped, by their whole IDs, with SwiftPM's list of all tests, so a wrong pattern in a list can't leave out a test. Neither can a process that quits early.
@@ -109,7 +109,7 @@ The tests that open windows need the main thread of their process, one after ano
 - **Nothing replaces what they run.** SwiftPM lets one command at a time use a build, and the script holds SwiftPM's lock until the last process has ended. So a build in the same worktree waits for the whole run. If SwiftPM doesn't notice that lock, for example because a new version names it differently, the run fails and says so.
 - **A name in `own_process` without a file** fails the run before it builds anything, so correct the list when you rename or remove such a file.
 - **What they share:** each has its own home folder and sandbox, and with it its own `UserDefaults`. The folder for temporary files is the same for all, as for the worktrees, so tests give theirs a unique name. No test uses the pasteboard, and the sandbox refuses network ports.
-- **One process,** as before, runs tests that arguments choose, all tests on GitHub's Mac with its three cores, and `just red-first`.
+- **One process** runs tests that arguments choose, and those of `just red-first`.
 
 ## Random tests
 
@@ -146,7 +146,7 @@ A passing `CI` run saves `.build` and the SwiftPM cache under a key made of the 
 
 ## Test reports
 
-Every `CI` run writes a job summary: the toolchain, test counts, failed tests, skipped tests with their reasons, crashed test processes, the tests that were running when a run was stopped, and build and test times. `scripts/test-summary.sh` makes it from the test log. The Build step compiles the tests too (`just build-tests`), so the build time in the summary includes that and the cache holds them. The Test step has its own 25-minute limit, so a hung test still gets a summary and an artifact. When the job fails, the `test-report-<attempt>` artifact holds the log, the xunit results and any crash reports for 14 days. SwiftPM writes no xunit file when a test process crashes; use the log and the crash report then.
+Every `CI` run writes a job summary: the toolchain, test counts, failed tests, skipped tests with their reasons, crashed test processes, the tests that were running when a run was stopped, and build and test times. `scripts/test-summary.sh` makes it from the test log. The Build step compiles the tests too (`just build-tests`), so the build time in the summary includes that and the cache holds them. It comes after the release build, because after that one a debug build compiles nearly everything again. The Test step has its own 25-minute limit, so a hung test still gets a summary and an artifact. When the job fails, the `test-report-<attempt>` artifact holds the log and any crash reports for 14 days.
 
 ## Docs-only paths
 

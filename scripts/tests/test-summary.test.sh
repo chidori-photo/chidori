@@ -65,6 +65,17 @@ expect "stopped while a test was running" \
   "1 of 2 test runs did not finish, so some tests never ran." \
   "Still running: hangs()"
 
+# What `run-tests.sh` finds fails the run too, although no test did.
+cat > "$log" <<'LOG'
+[1]✔ Test run with 2 tests in 0 suites passed after 0.001 seconds.
+error: 1 tests ran in no process, or not to their end. The first ones:
+error: recipe `test` failed on line 26 with exit code 1
+LOG
+expect "a test that ran in no process" \
+  "2 tests: 0 failed, 0 skipped" \
+  "**Errors**" \
+  "- 1 tests ran in no process, or not to their end. The first ones:"
+
 : > "$log"
 expect "build failed before the tests" "The tests did not run."
 

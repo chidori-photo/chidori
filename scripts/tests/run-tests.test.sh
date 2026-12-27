@@ -35,7 +35,7 @@ exit "${STATUS:-0}"
 SH
 # Hosted Linux has none; with-temporary-home.test.sh tests the real one.
 printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
-# A Mac with as many cores as GitHub's, where all tests run in one process.
+# A Mac with as many cores as GitHub's.
 printf '#!/usr/bin/env bash\necho "${CORES:-3}"\n' > "$work/bin/getconf"
 chmod +x "$work/bin/swift" "$work/bin/sandbox-exec" "$work/bin/getconf"
 export PATH="$work/bin:$PATH"
@@ -74,18 +74,16 @@ cat > "$work/log" <<'LOG'
 ✔ Test finishes() passed after 0.001 seconds.
 ✔ Test run with 1 test in 0 suites passed after 0.001 seconds.
 LOG
-run test
+run test --filter .
 check "a test process that quits partway fails the run" test "$status" -eq 1
 check "the message names the problem" says "1 of 3 test runs did not finish"
 check "it names the test that was running, and only that" grep -Fxq "Still running: quits()" "$work/output"
-run check
-check "just check fails too" test "$status" -ne 0
-STATUS=7 run test
+STATUS=7 run test --filter .
 check "an error of swift test keeps its status" test "$status" -eq 7
 
 # The last run is cut off, so nothing follows it.
 printf '◇ Test run started.\n◇ Test quits() started.\n' > "$work/log"
-run test
+run test --filter .
 check "the only test process quits" test "$status" -eq 1
 
 cat > "$work/log" <<'LOG'
@@ -107,10 +105,8 @@ done
 run test --filter 'one|two words'
 check "only a few tests run at once" grep -Fq -- "--experimental-maximum-parallelization-width 4 " "$work/arguments"
 check "a complete run shows its output" diff "$work/log" "$work/output"
-CHIDORI_TEST_LOG="$work/kept" run test
+CHIDORI_TEST_LOG="$work/kept" run test --filter .
 check "a caller can keep the log" diff "$work/log" "$work/kept"
-run check
-check "just check passes after a complete run" test "$status" -eq 0
 
 cat > "$work/log" <<'LOG'
 ◇ Test run started.
@@ -118,19 +114,19 @@ cat > "$work/log" <<'LOG'
 ✘ Test fails() failed after 0.001 seconds with 1 issue.
 ✘ Test run with 1 test in 0 suites failed after 0.001 seconds with 1 issue.
 LOG
-STATUS=1 run test
+STATUS=1 run test --filter .
 check "a failed test isn't an unfinished run" test "$(grep -c "did not finish" "$work/output")" -eq 0
 
 echo "Build complete!" > "$work/log"
-run test
+run test --filter .
 check "a run without any known line fails" test "$status" -eq 1
 check "it says that no tests were found" says "No test run was found"
-STATUS=1 run test
+STATUS=1 run test --filter .
 check "a failed build isn't explained by missing tests" test "$(grep -c "No test run" "$work/output")" -eq 0
 
 printf '◇ Test run started.\n◇ Test hangs() started.\n' > "$work/log"
 rm -f "$work/output"
-{ PAUSE=yes run test; } &
+{ PAUSE=yes run test --filter .; } &
 for ((i = 0; i < 100; i++)); do
   if [[ -e "$work/output" ]] && says "Test hangs() started."; then break; fi
   sleep 0.1
@@ -140,18 +136,18 @@ touch "$work/go"
 wait
 
 # The whole way to the time limit, with one test that hangs. Its own folder for the
-# slots, and no terminal, where nothing is limited.
+# slots, and no terminal, where nothing is limited. The arguments choose tests.
 rm "$work/go"
 limited() {
   status=0
   env -u CHIDORI_SLOT -u GITHUB_ACTIONS PAUSE=yes CHIDORI_SLOT_DIR="$work/slots" \
-    bash "$root/scripts/slot.sh" 3 bash "$root/scripts/run-tests.sh" > "$work/output" 2>&1 || status=$?
+    bash "$root/scripts/slot.sh" 3 bash "$root/scripts/run-tests.sh" "$@" > "$work/output" 2>&1 || status=$?
 }
-limited
+limited --filter .
 check "a test that hangs until the time limit gives no result" test "$status" -eq 124
 check "it is named" grep -Fxq "Still running: hangs()" "$work/output"
 printf '◇ Test fails() started.\n✘ Test fails() failed after 0.001 seconds with 1 issue.\n' >> "$work/log"
-limited
+limited --filter .
 check "with one that failed before, the run failed" test "$status" -eq 1
 check "both are named" test "$(grep -Fxc -e "Failed before that: fails()" -e "Still running: hangs()" "$work/output")" -eq 2
 
@@ -284,6 +280,11 @@ tests "quits"
 run test
 check "a process that quits partway fails the run" test "$status" -eq 1
 check "it names the test that was running, and only that" grep -Fxq "Still running: quits()" "$work/output"
+run check
+check "just check fails too" test "$status" -ne 0
+tests
+run check
+check "just check passes after a complete run" test "$status" -eq 0
 
 # still_running — whether a process that hangs has outlived the run.
 still_running() {
@@ -327,7 +328,6 @@ check "it is named" says "own_process in scripts/run-tests.sh names LoupeViewTes
 slots_of() {
   local want=$1 free=0 slot slots
   shift
-  # Its own ones: on Linux, `just` can end before the processes of the last run do.
   slots=$(mktemp -d "$work/slots.XXXXXX")
   tests "hangs"
   env -u CHIDORI_SLOT -u GITHUB_ACTIONS CHIDORI_SLOT_DIR="$slots" \
@@ -339,7 +339,9 @@ slots_of() {
       free=$((free + 1))
     fi
   done
-  kill "$run"
+  # Ends only the test that hangs, so that the run comes to its end. On Linux, ending `just`
+  # would leave the run behind, with the lock of the build.
+  xargs kill < "$work/hanging"
   wait "$run" || true
   ((3 - free == want))
 }
@@ -350,8 +352,28 @@ check "chosen tests take one" slots_of 1 test --filter hangs
 tests
 run test --filter heavy
 check "chosen tests run in one process" test "$(grep -c . "$work/arguments")" -eq 1
+
+# GitHub's Mac has three cores: two processes for the app's tests, and one for all others.
+export CORES=3
+tests "skipsHere"
+CHIDORI_TEST_LOG="$work/kept" run test
+check "on a Mac with few cores, all tests pass" test "$status" -eq 0
+check "they run in three processes" test "$(grep -c . "$work/arguments")" -eq 3
+check "each test runs once there too" test "$(grep -Ec '^[^ ]+ Test [^ ]+ passed after' "$work/kept")" -eq 8
+check "two processes have the app's tests, and only those" \
+  test "$(grep -E ' Test [^ ]+ passed after' "$work/kept" | grep -Ec '^\[[23]\]')" -eq 6
+check "both have some" test "$(grep -E ' Test [^ ]+ passed after' "$work/kept" | grep -Eo '^\[[23]\]' | sort -u | grep -c .)" -eq 2
+check "they run one at a time, because a few would hold up every thread" \
+  test "$(grep -Fc -- "--no-parallel " "$work/arguments")" -eq 3
+tests "isLost"
+run test
+check "a test that ran in none fails the run" test "$status" -eq 1
+check "it is named" says "ChidoriAppTests.WindowTests/isLost()"
 tests
-CORES=3 run test
-check "so do all on a Mac with few cores" test "$(grep -c . "$work/arguments")" -eq 1
+NO_SKIP=yes run test
+check "a test that ran in two fails the run" test "$status" -eq 1
+tests "fails"
+run test
+check "a test that fails there fails the run" test "$status" -eq 1
 
 exit $((failures > 0))

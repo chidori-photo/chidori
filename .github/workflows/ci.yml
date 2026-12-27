@@ -65,27 +65,29 @@ jobs:
           fi
 
       - name: Install ffmpeg
+        id: tools
         run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ffmpeg
+
+      # Without what is inside `#if DEBUG`, and optimized. Otherwise `just release` would be
+      # the first to build it. Before the other build: after this one, the next debug build
+      # compiles nearly everything again, which would take that time from the tests.
+      - name: Build the release version
+        timeout-minutes: 15
+        run: just build-release
 
       # Build and Test together are `just check`, split to time each part. The tests are
       # compiled here, so that all of the Test step's time is for running them.
       - name: Build
         id: build
+        # Also if only the release version doesn't build.
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |
           just build
           just build-tests
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
 
-      # Without what is inside `#if DEBUG`, and optimized. Otherwise `just release` would be
-      # the first to build it. Before the tests, because tests that run into their limit can
-      # leave a process behind that holds up every other build in this folder.
-      - name: Build the release version
-        timeout-minutes: 15
-        run: just build-release
-
       - name: Test
         id: test
-        # Also if only the release version doesn't build.
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         # A hung test must fail this step, not cancel the job at its own limit:
         # a canceled job runs neither the summary nor the upload.
@@ -98,12 +100,8 @@ jobs:
           report="$RUNNER_TEMP/test-report"
           mkdir -p "$report"
           status=0
-          # Some tests block a thread on purpose. This Mac has few cores, so a few
-          # of them side by side would hold every thread that Swift tasks run on.
-          # The tests can write only to .build in the home folder, and $RUNNER_TEMP is there too.
-          just test --no-parallel --xunit-output "$PWD/.build/tests.xml" 2>&1 | tee "$report/test.log" || status=$?
-          # SwiftPM names it tests-swift-testing.xml.
-          find .build -maxdepth 1 -name 'tests*.xml' -exec mv {} "$report/" \;
+          # Without arguments, so that the app's tests and all others run side by side.
+          just test 2>&1 | tee "$report/test.log" || status=$?
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
           exit "$status"
 
@@ -116,7 +114,7 @@ jobs:
           bash scripts/test-summary.sh "$RUNNER_TEMP/test-report/test.log"
           "$BUILD_SECONDS" "$TEST_SECONDS" >> "$GITHUB_STEP_SUMMARY"
 
-      # The log, SwiftPM's xunit file (missing after a crash) and crash reports.
+      # The log and crash reports.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:
