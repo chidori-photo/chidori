@@ -47,16 +47,16 @@ struct ThumbnailStallTests {
     @Test func thumbnailsNobodyNeedsAnymoreDontHoldUpNewOnes() async throws {
         defer { stall.open() }
         let service = try makeService()
-        let old = try start(1...8, on: service)
-        try await stall.waitForBlocked(8)
+        let old = try start(1...16, on: service)
+        try await stall.waitForBlocked(16)
         for task in old {
             task.cancel()
         }
         stall.letNewReadsPass()
 
-        let new = try request(itemID: 9, path: "new.jpg")
+        let new = try request(itemID: 17, path: "new.jpg")
         #expect(try await service.requestThumbnail(for: new).data == jpeg(tag: 1))
-        #expect(stall.blockedCount == 8)
+        #expect(stall.blockedCount == 16)
 
         stall.open()
         for task in old {
@@ -69,16 +69,16 @@ struct ThumbnailStallTests {
         let reader = ThumbnailService.makeReader()
         let service = try makeService(reader: reader)
         for screen: Int64 in 0..<4 {
-            let requests = try start(screen * 8 + 1...screen * 8 + 8, on: service)
-            // The threads of two screens are all there are. The rest has to wait.
-            try await stall.waitForBlocked(screen == 0 ? 8 : 16)
-            try await waitUntil { reader.waitingCount == (screen < 2 ? 0 : 8) }
+            let requests = try start(screen * 16 + 1...screen * 16 + 16, on: service)
+            // There are threads for one and a half screens. The rest has to wait.
+            try await stall.waitForBlocked(screen == 0 ? 16 : 24)
+            try await waitUntil { reader.waitingCount == [0, 8, 16, 16][Int(screen)] }
             for request in requests {
                 request.cancel()
                 await #expect(throws: CancellationError.self) { try await request.value }
             }
         }
-        #expect(stall.startedCount == 16)
+        #expect(stall.startedCount == 24)
 
         stall.open()
         let new = try request(itemID: 100, path: "new.jpg")

@@ -24,6 +24,7 @@ let package = Package(
         .executable(name: "LoadedItemsBench", targets: ["LoadedItemsBench"]),
         .executable(name: "ShuffleSessionBench", targets: ["ShuffleSessionBench"]),
         .executable(name: "LargePhotoBench", targets: ["LargePhotoBench"]),
+        .executable(name: "WaitingThumbnailsBench", targets: ["WaitingThumbnailsBench"]),
         .executable(name: "KeywordBench", targets: ["KeywordBench"]),
         .executable(name: "SmartCollectionBench", targets: ["SmartCollectionBench"]),
         .executable(name: "MoveMatchingBench", targets: ["MoveMatchingBench"]),
@@ -172,6 +173,13 @@ let package = Package(
             name: "LargePhotoBench",
             dependencies: ["ChidoriServices", "ChidoriImaging"],
             path: "Benchmarks/LargePhotoBench"
+        ),
+        // Standalone benchmark of thumbnails in view beside indexing (#901); not imported by
+        // production modules.
+        .executableTarget(
+            name: "WaitingThumbnailsBench",
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging"],
+            path: "Benchmarks/WaitingThumbnailsBench"
         ),
         // Takes over keywords, labels and collections from LightCraft once (#470). Not part of
         // the app or a release; both are deleted afterwards.

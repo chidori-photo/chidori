@@ -27,6 +27,8 @@ struct ThumbnailRequests {
         /// Tasks that were superseded. Canceling them before the new one has joined the service job
         /// would end that. So they go on until the new one is done or an owner leaves.
         fileprivate var retiredTasks: [Task<Void, Never>] = []
+        /// How urgent it is while the thumbnail service makes it, for the newest task. Nil before.
+        fileprivate var loadPriority: CurrentThumbnailPriority?
         /// How urgent it is while it waits to be decoded, or is being decoded. Nil before.
         fileprivate var decodePriority: CurrentThumbnailPriority?
 
@@ -48,6 +50,7 @@ struct ThumbnailRequests {
                 decodePriority.value = effective
                 return false
             }
+            loadPriority?.value = effective
             guard effective > priority else {
                 return false
             }
@@ -70,6 +73,7 @@ struct ThumbnailRequests {
                 return true
             }
             // The others may only load it ahead.
+            loadPriority?.value = effectivePriority
             decodePriority?.value = effectivePriority
             // The newest task still serves the remaining owners; the superseded ones are no
             // longer needed.
@@ -77,12 +81,16 @@ struct ThumbnailRequests {
             return false
         }
 
-        fileprivate mutating func send(_ request: ThumbnailRequest, generation: Int) -> ThumbnailPriority? {
+        fileprivate mutating func send(
+            _ request: ThumbnailRequest, generation: Int
+        ) -> CurrentThumbnailPriority? {
             guard self.generation == generation else {
                 return nil
             }
             sentModifiedAt = request.modifiedAt
-            return effectivePriority
+            let priority = CurrentThumbnailPriority(effectivePriority)
+            loadPriority = priority
+            return priority
         }
 
         fileprivate mutating func beginDecoding(generation: Int) -> CurrentThumbnailPriority? {
@@ -152,8 +160,11 @@ struct ThumbnailRequests {
 
     /// Notes that the task is about to ask the thumbnail service.
     ///
-    /// - Returns: How urgent that is now, or nil if this task no longer counts.
-    mutating func send(_ request: ThumbnailRequest, for itemID: Int64, generation: Int) -> ThumbnailPriority? {
+    /// - Returns: How urgent that is, also when it changes later, or nil if this task no
+    ///   longer counts.
+    mutating func send(
+        _ request: ThumbnailRequest, for itemID: Int64, generation: Int
+    ) -> CurrentThumbnailPriority? {
         running[itemID]?.send(request, generation: generation)
     }
 

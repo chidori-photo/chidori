@@ -13,7 +13,7 @@ struct ThumbnailSource {
     /// the main thread, because it also asks the catalog.
     var makeRequest: @Sendable (MediaItem) async throws -> ThumbnailRequest
     /// Makes the thumbnail.
-    var load: @MainActor (ThumbnailRequest, ThumbnailPriority) async throws -> ThumbnailResult
+    var load: @MainActor (ThumbnailRequest, CurrentThumbnailPriority) async throws -> ThumbnailResult
     /// Decodes it. A damaged one from the cache is made again, with the request that the last
     /// function returns.
     var decode: @MainActor (

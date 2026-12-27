@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import os
 import ChidoriDomain
 
@@ -11,10 +12,38 @@ public actor ThumbnailService {
         let id: Int
         let key: ThumbnailKey
         let request: ThumbnailRequest
-        var priority: ThumbnailPriority
-        var task: Task<ThumbnailResult, Error>?
-        var waiters: Set<Int>
-        var slotContinuation: CheckedContinuation<Void, Error>?
+        let waiters: Waiters
+        let task: Task<ThumbnailResult, Error>
+    }
+
+    /// The requests that wait for one job, and how urgent each of them is.
+    ///
+    /// Not a part of the actor's state, because `reader` asks for it on any thread when it
+    /// chooses the next job.
+    private final class Waiters: Sendable {
+        private let priorities = Mutex<[Int: CurrentThumbnailPriority]>([:])
+
+        var count: Int { priorities.withLock { $0.count } }
+
+        /// Since when the photo has been in view for one of the requests, whichever was first.
+        var visibleSince: ContinuousClock.Instant? {
+            priorities.withLock { $0.values.lazy.compactMap(\.visibleSince).min() }
+        }
+
+        func add(_ id: Int, _ priority: CurrentThumbnailPriority, wait: UserWaits.Wait?) {
+            priority.count(as: wait)
+            priorities.withLock { $0[id] = priority }
+        }
+
+        /// Returns whether this one was still waiting.
+        @discardableResult
+        func remove(_ id: Int) -> Bool {
+            guard let priority = priorities.withLock({ $0.removeValue(forKey: id) }) else {
+                return false
+            }
+            priority.count(as: nil)
+            return true
+        }
     }
 
     private let generator: any ThumbnailGenerator
@@ -25,19 +54,19 @@ public actor ThumbnailService {
     private var budget: ThumbnailCacheBudget
     private let spec: ThumbnailSpec
     private let reader: NASReader
-    private let maxConcurrentGenerations: Int
+    private let userWaits: UserWaits?
     private let accessBatchSize: Int
     /// How many batches of access times are kept while saving them fails.
     private static let maxPendingAccessBatches = 8
 
     /// Maximum number of thumbnail generations allowed in flight.
     public var currentConcurrencyLimit: Int {
-        maxConcurrentGenerations
+        reader.maxReads
     }
 
     /// How many jobs wait for a free place. Only tests need this and the next one, to
     /// start a request once the one before has arrived.
-    var queuedJobCount: Int { waitingQueue.count }
+    var queuedJobCount: Int { reader.waitingCount }
 
     /// How many requests wait for a job, queued or not.
     var waitingRequestCount: Int { jobs.values.reduce(0) { $0 + $1.waiters.count } }
@@ -46,8 +75,6 @@ public actor ThumbnailService {
     private var nextWaiterID = 0
     private var jobs: [Int: Job] = [:]
     private var jobIDByKey: [ThumbnailKey: Int] = [:]
-    private var waitingQueue: [Int] = []
-    private var activeGenerations = 0
     private var pendingAccessKeys: [ThumbnailKey] = []
     private var pendingAccessSet: Set<ThumbnailKey> = []
     private var accessesSinceFlush = 0
@@ -59,17 +86,20 @@ public actor ThumbnailService {
 
     /// Makes the reader for thumbnails, which nothing else should share.
     ///
-    /// Eight thumbnails are generated at once. A canceled one gives its place back
-    /// immediately, but its thread stays blocked until macOS ends the read. Eight
-    /// spare threads let new thumbnails load meanwhile. There are no more, because
-    /// fast scrolling also leaves canceled reads behind while the NAS is fine, and
-    /// 16 reads at once were the fastest (docs/benchmarks/index-reads.md).
+    /// Sixteen thumbnails are generated at once. Each holds its place while it is decoded, so
+    /// with eight the NAS had little to do on a busy Mac (docs/benchmarks/waiting-thumbnails.md).
+    /// A canceled one gives its place back immediately, but its thread stays blocked until macOS
+    /// ends the read. Eight spare threads let new thumbnails load meanwhile. There are no more,
+    /// because fast scrolling also leaves canceled reads behind while the NAS is fine.
     public static func makeReader(timeLimit: DispatchTimeInterval = .seconds(60)) -> NASReader {
-        NASReader(maxReads: 8, maxThreads: 16, timeLimit: timeLimit)
+        NASReader(maxReads: 16, maxThreads: 24, timeLimit: timeLimit)
     }
 
-    /// - Parameter fileSystem: Tells whether a file is still the one that the catalog knows.
-    ///   Without it, as in previews, that isn't checked.
+    /// - Parameters:
+    ///   - fileSystem: Tells whether a file is still the one that the catalog knows. Without it,
+    ///     as in previews, that isn't checked.
+    ///   - reader: Its limit is also how many thumbnails are generated at once.
+    ///   - userWaits: Learns when the user waits for a thumbnail in view.
     public init(
         generator: any ThumbnailGenerator,
         fileSystem: (any FileSystem)? = nil,
@@ -79,7 +109,7 @@ public actor ThumbnailService {
         budget: ThumbnailCacheBudget,
         spec: ThumbnailSpec = .current,
         reader: NASReader = ThumbnailService.makeReader(),
-        maxConcurrentGenerations: Int = 8,
+        userWaits: UserWaits? = nil,
         accessBatchSize: Int = 32
     ) {
         self.generator = generator
@@ -90,7 +120,7 @@ public actor ThumbnailService {
         self.budget = budget
         self.spec = spec
         self.reader = reader
-        self.maxConcurrentGenerations = max(1, maxConcurrentGenerations)
+        self.userWaits = userWaits
         self.accessBatchSize = max(1, accessBatchSize)
     }
 
@@ -175,9 +205,12 @@ public actor ThumbnailService {
     /// The first request for a key runs the generator once; simultaneous
     /// requests for the same key wait on that shared job. Cancelling a request
     /// removes its waiter and cancels the job when no waiter remains.
+    ///
+    /// - Parameter priority: Change it while this waits instead of asking again. It belongs to
+    ///   this request alone.
     public func requestThumbnail(
         for request: ThumbnailRequest,
-        priority: ThumbnailPriority = .visible
+        priority: CurrentThumbnailPriority
     ) async throws -> ThumbnailResult {
         try Task.checkCancellation()
         if request.kind == .unsupported {
@@ -201,66 +234,43 @@ public actor ThumbnailService {
 
         let waiterID = nextWaiterID
         nextWaiterID += 1
-        let jobID: Int
+        let job: Job
         // One for another item may show the photo that was in this place before.
-        if let existingID = jobIDByKey[key], var existing = jobs[existingID],
-           existing.request.itemID == request.itemID {
-            existing.waiters.insert(waiterID)
-            if priority > existing.priority {
-                existing.priority = priority
-                if existing.slotContinuation != nil,
-                   let queueIndex = waitingQueue.firstIndex(of: existingID) {
-                    waitingQueue.remove(at: queueIndex)
-                    jobs[existingID] = existing
-                    insertWaiting(existingID, priority: priority)
-                } else {
-                    jobs[existingID] = existing
-                }
-            } else {
-                jobs[existingID] = existing
-            }
-            jobID = existingID
+        if let existing = jobIDByKey[key].flatMap({ jobs[$0] }), existing.request.itemID == request.itemID {
+            job = existing
         } else {
-            jobID = nextJobID
-            nextJobID += 1
-            var job = Job(
-                id: jobID,
-                key: key,
-                request: request,
-                priority: priority,
-                task: nil,
-                waiters: [waiterID],
-                slotContinuation: nil
-            )
-            let spec = self.spec
-            job.task = Task<ThumbnailResult, Error> {
-                try await self.runJob(
-                    jobID: jobID,
-                    key: key,
-                    request: request,
-                    spec: spec
-                )
-            }
-            jobs[jobID] = job
-            jobIDByKey[key] = jobID
+            job = startJob(for: request, key: key)
         }
+        job.waiters.add(waiterID, priority, wait: userWaits?.makeWait())
+        // However this ends, the user no longer waits.
+        defer { job.waiters.remove(waiterID) }
+        let result = try await withTaskCancellationHandler {
+            try await job.task.value
+        } onCancel: {
+            Task { await self.cancelWaiter(jobID: job.id, waiterID: waiterID) }
+        }
+        try Task.checkCancellation()
+        return ThumbnailResult(data: result.data, key: result.key, cacheHit: false)
+    }
 
-        guard let task = jobs[jobID]?.task else {
-            throw CancellationError()
-        }
-        do {
-            let result = try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: {
-                Task { await self.cancelWaiter(jobID: jobID, waiterID: waiterID) }
-            }
-            try Task.checkCancellation()
-            detachWaiter(jobID: jobID, waiterID: waiterID)
-            return ThumbnailResult(data: result.data, key: result.key, cacheHit: false)
-        } catch {
-            detachWaiter(jobID: jobID, waiterID: waiterID)
-            throw error
-        }
+    /// The same for a request whose priority never changes.
+    public func requestThumbnail(
+        for request: ThumbnailRequest,
+        priority: ThumbnailPriority = .visible
+    ) async throws -> ThumbnailResult {
+        try await requestThumbnail(for: request, priority: CurrentThumbnailPriority(priority))
+    }
+
+    private func startJob(for request: ThumbnailRequest, key: ThumbnailKey) -> Job {
+        let id = nextJobID
+        nextJobID += 1
+        let waiters = Waiters()
+        // Runs on this actor too, so it can't begin before the job is registered below.
+        let task = Task { try await self.runJob(jobID: id, key: key, request: request, waiters: waiters) }
+        let job = Job(id: id, key: key, request: request, waiters: waiters, task: task)
+        jobs[id] = job
+        jobIDByKey[key] = id
+        return job
     }
 
     /// Removes a thumbnail that can't be decoded, so that the next request makes it again
@@ -410,76 +420,20 @@ public actor ThumbnailService {
         pendingAccessSet.removeAll(keepingCapacity: true)
     }
 
-    private func acquireSlot(jobID: Int) async throws {
-        try Task.checkCancellation()
-        if activeGenerations < maxConcurrentGenerations {
-            activeGenerations += 1
-            return
-        }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            guard var job = jobs[jobID] else {
-                continuation.resume(throwing: CancellationError())
-                return
-            }
-            job.slotContinuation = continuation
-            jobs[jobID] = job
-            // Not the priority the job started with: a visible request may have
-            // joined it since.
-            insertWaiting(jobID, priority: job.priority)
-        }
-    }
-
-    private func insertWaiting(_ jobID: Int, priority: ThumbnailPriority) {
-        if priority == .visible,
-           let firstPrefetch = waitingQueue.firstIndex(where: {
-               jobs[$0]?.priority == .prefetch
-           }) {
-            waitingQueue.insert(jobID, at: firstPrefetch)
-        } else {
-            waitingQueue.append(jobID)
-        }
-    }
-
-    private func releaseSlot() {
-        activeGenerations = max(0, activeGenerations - 1)
-        while activeGenerations < maxConcurrentGenerations, !waitingQueue.isEmpty {
-            let nextID = waitingQueue.removeFirst()
-            guard var job = jobs[nextID], let continuation = job.slotContinuation else {
-                continue
-            }
-            job.slotContinuation = nil
-            jobs[nextID] = job
-            activeGenerations += 1
-            continuation.resume()
-        }
-    }
-
     private func runJob(
         jobID: Int,
         key: ThumbnailKey,
         request: ThumbnailRequest,
-        spec: ThumbnailSpec
+        waiters: Waiters
     ) async throws -> ThumbnailResult {
-        var acquiredSlot = false
         defer {
-            if acquiredSlot {
-                releaseSlot()
-            }
-            // Remove the job only if it is still the one registered for this
-            // key; a cancelled waiter may already have replaced it.
-            if let existing = jobs[jobID], existing.key == key {
-                jobs.removeValue(forKey: jobID)
-                if jobIDByKey[key] == jobID {
-                    jobIDByKey.removeValue(forKey: key)
-                }
+            // Unless it was canceled. Then another one may have its key by now.
+            if let job = jobs[jobID] {
+                forget(job)
             }
         }
-
-        try await acquireSlot(jobID: jobID)
-        acquiredSlot = true
-        try Task.checkCancellation()
-
-        let (data, isOfItem) = try await generate(request, key: key, spec: spec)
+        let spec = self.spec
+        let (data, isOfItem) = try await generate(request, key: key, spec: spec, waiters: waiters)
         try Task.checkCancellation()
         guard Self.isCompleteJPEG(data) else {
             throw ThumbnailServiceError.invalidThumbnailData
@@ -501,11 +455,11 @@ public actor ThumbnailService {
     ///
     /// - Returns: The thumbnail, and whether the file is the one that the catalog knows.
     private func generate(
-        _ request: ThumbnailRequest, key: ThumbnailKey, spec: ThumbnailSpec
+        _ request: ThumbnailRequest, key: ThumbnailKey, spec: ThumbnailSpec, waiters: Waiters
     ) async throws -> (data: Data, isOfItem: Bool) {
         let cancellation = ReadCancellation()
         do {
-            return try await reader.read { [generator, fileSystem] in
+            return try await reader.read(wantedSince: { waiters.visibleSince }) { [generator, fileSystem] in
                 let data = try generator.thumbnailJPEG(
                     atPath: request.absolutePath,
                     kind: request.kind,
@@ -675,43 +629,18 @@ public actor ThumbnailService {
     }
 
     private func cancelWaiter(jobID: Int, waiterID: Int) {
-        guard var job = jobs[jobID], job.waiters.remove(waiterID) != nil else {
+        guard let job = jobs[jobID], job.waiters.remove(waiterID), job.waiters.count == 0 else {
             return
         }
-        guard job.waiters.isEmpty else {
-            jobs[jobID] = job
-            return
-        }
-        removeJob(job)
+        forget(job)
+        job.task.cancel()
     }
 
-    private func detachWaiter(jobID: Int, waiterID: Int) {
-        guard var job = jobs[jobID], job.waiters.remove(waiterID) != nil else {
-            return
-        }
-        if job.waiters.isEmpty {
-            // A normal completion normally finds the job already removed by
-            // runJob's defer; this handles a failure path that leaves it.
-            if job.slotContinuation != nil {
-                removeJob(job)
-            } else {
-                jobs[jobID] = job
-            }
-        } else {
-            jobs[jobID] = job
-        }
-    }
-
-    private func removeJob(_ job: Job) {
+    private func forget(_ job: Job) {
         jobs.removeValue(forKey: job.id)
         if jobIDByKey[job.key] == job.id {
             jobIDByKey.removeValue(forKey: job.key)
         }
-        waitingQueue.removeAll { $0 == job.id }
-        if let continuation = job.slotContinuation {
-            continuation.resume(throwing: CancellationError())
-        }
-        job.task?.cancel()
     }
 
     private static func isCompleteJPEG(_ data: Data) -> Bool {

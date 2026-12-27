@@ -78,6 +78,6 @@ public struct ThumbnailResult: Equatable, Sendable {
 ///
 /// The actor serializes scheduling, in-flight sharing, cache index writes and
 /// eviction decisions. Generation itself runs on the threads of a `NASReader`,
-/// bounded by `maxConcurrentGenerations`; visible requests are
-/// queued before prefetched ones, identical in-flight keys share one job, and
-/// cancelling the last waiter cancels queued or active work.
+/// whose limits bound it and which starts visible requests before prefetched
+/// ones. Identical in-flight keys share one job, and cancelling the last waiter
+/// cancels queued or active work.

@@ -33,7 +33,7 @@ final class ThumbnailRequestsTests {
     }
 
     private func send(_ generation: Int) throws -> ThumbnailPriority? {
-        requests.send(try sentRequest(), for: 1, generation: generation)
+        requests.send(try sentRequest(), for: 1, generation: generation)?.value
     }
 
     private func beginDecoding(_ generation: Int) -> CurrentThumbnailPriority? {
@@ -91,6 +91,19 @@ final class ThumbnailRequestsTests {
         #expect(!cancel(.visible, grid))
         #expect(try send(generation) == .prefetch, "how urgent it is now")
         #expect(ask(.visible, grid) == nil)
+        requests.cancelAll()
+    }
+
+    /// So that indexing makes way exactly while the photo is in view.
+    @Test func whileItIsMadeItsUrgencyFollowsTheViews() throws {
+        let (generation, _) = try start(.visible, grid)
+        #expect(ask(.prefetch, filmstrip) == nil)
+        let priority = try #require(requests.send(try sentRequest(), for: 1, generation: generation))
+        #expect(priority.value == .visible)
+        #expect(!cancel(.visible, grid))
+        #expect(priority.value == .prefetch)
+        #expect(ask(.visible, grid) == nil)
+        #expect(priority.value == .visible)
         requests.cancelAll()
     }
 

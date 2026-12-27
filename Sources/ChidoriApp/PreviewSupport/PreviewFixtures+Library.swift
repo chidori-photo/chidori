@@ -218,7 +218,7 @@ extension PreviewFixtures {
             cacheIndex: PreviewThumbnailCacheIndex(),
             clock: clock,
             budget: budget,
-            maxConcurrentGenerations: 2
+            reader: NASReader(maxReads: 2)
         )
         let indexer = CatalogIndexer(
             store: database,

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import Testing
 import ChidoriDomain
-import ChidoriServices
+@testable import ChidoriServices
 @testable import ChidoriApp
 
 // Steps for features/thumbnails/thumbnail-app-integration.feature. The tests of
@@ -364,6 +364,45 @@ private func upgradeToVisible(
     await waitUntil { generator.cancelledCount == 1 }
     generator.gate.open()
     #expect(generator.callCount == 1)
+}
+
+/// Loading ahead goes on for the other view, and holds nothing up.
+@MainActor
+@Test func indexingMakesWayOnlyWhileAViewShowsThePhoto() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library": [
+            FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let generator = GatedThumbnailGenerator()
+    defer { generator.gate.open() }
+    let userWaits = UserWaits { _ in }
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem, userWaits: userWaits, thumbnailGenerator: generator
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexScope.execute(.everything)
+    _ = try await environment.indexer.runNextJob()
+    let root = try #require(try environment.catalogStore.rootFolder())
+    let item = try #require(try environment.catalogStore.mediaItems(inFolder: root.id).first)
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+
+    let (grid, filmstrip) = (UUID(), UUID())
+    model.requestThumbnail(for: item, priority: .visible, owner: grid)
+    model.requestThumbnail(for: item, priority: .prefetch, owner: filmstrip)
+    await generator.waitUntilStarted("/Volumes/Test/Library/a.jpg")
+    #expect(userWaits.isWaiting)
+    model.thumbnails.cancelRequest(for: item.id, priority: .visible, owner: grid)
+    #expect(!userWaits.isWaiting)
+    model.requestThumbnail(for: item, priority: .visible, owner: grid)
+    #expect(userWaits.isWaiting)
+    generator.gate.open()
+    await waitUntil { model.thumbnails.requests.running.isEmpty }
+    #expect(!userWaits.isWaiting)
 }
 
 @MainActor

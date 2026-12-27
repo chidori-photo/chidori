@@ -97,7 +97,7 @@ import ChidoriServices
     #expect(await service.currentBudget == oldBudget)
 }
 
-@Test func serviceDefaultsToEightConcurrentGenerations() async throws {
+@Test func serviceDefaultsToSixteenConcurrentGenerations() async throws {
     let service = ThumbnailService(
         generator: TestGenerator(),
         fileStore: TestFileStore(),
@@ -105,5 +105,5 @@ import ChidoriServices
         clock: TestClock(10),
         budget: try budget(high: 1_000, low: 500)
     )
-    #expect(await service.currentConcurrencyLimit == 8)
+    #expect(await service.currentConcurrencyLimit == 16)
 }

@@ -1,4 +1,5 @@
-// Covers features/browsing/large-photos.feature.
+// Covers features/browsing/large-photos.feature, and Loupe view in
+// features/indexing/making-way.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -29,12 +30,13 @@ struct LargePhotosTests {
         _ = try addItem("other.jpg", folderID: other.id, folder: "Library/Other")
     }
 
-    private func makePhotos(memoryLimit: Int = 1 << 20) -> LargePhotos {
+    private func makePhotos(memoryLimit: Int = 1 << 20, userWaits: UserWaits? = nil) -> LargePhotos {
         LargePhotos(
             store: catalog.database,
             connection: connection,
             loader: loader,
             reader: makeReader(maxThreads: 4),
+            userWaits: userWaits,
             memoryLimit: memoryLimit,
             randomSeed: 7
         )
@@ -178,6 +180,111 @@ struct LargePhotosTests {
         _ = try await second.value
         await #expect(throws: CancellationError.self) { try await first.value }
         #expect(loader.reads == ["0.jpg"])
+    }
+
+    // MARK: - What the user waits for
+
+    @Test func onlyThePhotoAskedForIsAwaited() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(3)
+        blockReads(of: ["0.jpg", "1.jpg", "2.jpg"])
+        let userWaits = UserWaits { _ in }
+        let photos = makePhotos(userWaits: userWaits)
+        let first = Task { try await photos.show(items[0], fitting: Self.box, next: items[1]) }
+        try await stall.waitForBlocked(1)
+        #expect(userWaits.isWaiting)
+        stall.release(1)
+        _ = try await first.value
+        try await stall.waitForRead(2)
+        #expect(!userWaits.isWaiting, "the next one is only loaded ahead")
+
+        // Now the user goes to it, and then on before it is there.
+        let second = Task { try await photos.show(items[1], fitting: Self.box) }
+        try await waitUntil { userWaits.isWaiting }
+        let third = Task { try await photos.show(items[2], fitting: Self.box) }
+        await #expect(throws: CancellationError.self) { try await second.value }
+        try await stall.waitForRead(3)
+        #expect(userWaits.isWaiting)
+        third.cancel()
+        await #expect(throws: CancellationError.self) { try await third.value }
+        #expect(!userWaits.isWaiting)
+    }
+
+    /// The user goes back to the photo before, or on to a video, before the large photo is there. It
+    /// goes on loading, because it is next to what is shown now, and so does the call for it.
+    @Test(arguments: [MediaKind.photo, .video])
+    func aPhotoThatIsNowOnlyLoadedAheadIsNoLongerAwaited(shown: MediaKind) async throws {
+        defer { stall.open() }
+        let items = try addPhotos(2)
+        let video = try addItem("2.mov", kind: .video)
+        blockReads(of: ["1.jpg"])
+        let userWaits = UserWaits { _ in }
+        let photos = makePhotos(userWaits: userWaits)
+        _ = try await photos.show(items[0], fitting: Self.box)
+        let call = Task { try await photos.show(items[1], fitting: Self.box) }
+        try await stall.waitForBlocked(1)
+        #expect(userWaits.isWaiting)
+
+        if shown == .photo {
+            _ = try await photos.show(items[0], fitting: Self.box, next: items[1])
+        } else {
+            await #expect(throws: LargePhotoError.showThumbnail) {
+                try await photos.show(video, fitting: Self.box, previous: items[1])
+            }
+        }
+        #expect(!userWaits.isWaiting)
+        #expect(await photos.isLoading)
+        // The view cancels it too, but that can come later.
+        call.cancel()
+        stall.open()
+        await #expect(throws: CancellationError.self) { try await call.value }
+        #expect(!userWaits.isWaiting)
+        #expect(loader.reads == ["0.jpg", "1.jpg"], "it went on loading")
+    }
+
+    /// The user goes from photo to photo, zooms, closes Loupe view and comes back, reads end or
+    /// take too long, all in a random order. Once every call has ended, nothing may be left
+    /// behind, or indexing would crawl until chidori is quit.
+    @Test(arguments: 1...20)
+    func nothingIsAwaitedOnceEveryCallHasEnded(seed: UInt64) async throws {
+        defer { stall.open() }
+        var random = SplitMix64(seed: seed)
+        let items = try addPhotos(4) + [addItem("4.mov", kind: .video)]
+        loader.setBeforeRead { [stall] _ in try stall.block() }
+        let userWaits = UserWaits { _ in }
+        // Room for one photo, so that others are loaded again.
+        let photos = makePhotos(memoryLimit: Self.photoBytes, userWaits: userWaits)
+        var calls: [Task<LargePhoto, any Error>] = []
+        for _ in 1...60 {
+            let shown = Int.random(in: 0..<items.count, using: &random)
+            let (item, next) = (items[shown], items[(shown + 1) % items.count])
+            switch Int.random(in: 0..<10, using: &random) {
+            case 0..<4: calls.append(Task { try await photos.show(item, fitting: Self.box, next: next) })
+            case 4: calls.append(Task { try await photos.fullSize(of: item) })
+            case 5, 6: calls.randomElement(using: &random)?.cancel()
+            case 7: await photos.freeMemory()
+            case 8: stall.releaseNewest()
+            default: timeLimit.pass()
+            }
+            await Task.yield()
+        }
+        stall.open()
+        for call in calls { _ = await call.result }
+        #expect(!userWaits.isWaiting)
+    }
+
+    @Test func aPhotoThatFailsIsNoLongerAwaited() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(1)
+        blockReads(of: ["0.jpg"])
+        let userWaits = UserWaits { _ in }
+        let photos = makePhotos(userWaits: userWaits)
+        let call = Task { try await photos.show(items[0], fitting: Self.box) }
+        try await stall.waitForBlocked(1)
+        #expect(userWaits.isWaiting)
+        timeLimit.pass()
+        await #expect(throws: LargePhotoError.tooSlow) { try await call.value }
+        #expect(!userWaits.isWaiting)
     }
 
     // MARK: - Dropping what isn't needed

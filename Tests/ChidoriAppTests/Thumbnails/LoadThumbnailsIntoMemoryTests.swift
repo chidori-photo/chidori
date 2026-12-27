@@ -58,7 +58,7 @@ private final class PretendSource {
             },
             makeRequest: { try await self.locate($0) },
             load: { _, priority in
-                self.priorities.append(priority)
+                self.priorities.append(priority.value)
                 await self.pass(.load)
                 if let error = self.error { throw error }
                 return try self.result(isCached: false)

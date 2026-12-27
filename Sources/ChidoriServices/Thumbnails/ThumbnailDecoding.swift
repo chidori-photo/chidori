@@ -2,22 +2,51 @@ import Foundation
 import ChidoriDomain
 import Synchronization
 
-/// How urgent a thumbnail is at the moment. That changes while it waits to be decoded, when
-/// its photo scrolls into view or out of it.
+/// How urgent a thumbnail is at the moment. That changes while it waits to be read or decoded,
+/// when its photo scrolls into view or out of it.
 ///
-/// The views change it on the main thread, and `ThumbnailDecoding` reads it when it chooses
-/// the next one. `Mutex` is a lock around a value. It lets both do so at once, without an
-/// `await` that would leave time for the value to change again.
+/// The views change it on the main thread, and `ThumbnailService` and `ThumbnailDecoding` read
+/// it when they choose the next one. `Mutex` is a lock around a value. It lets both do so at
+/// once, without an `await` that would leave time for the value to change again.
 public final class CurrentThumbnailPriority: Sendable {
-    private let stored: Mutex<ThumbnailPriority>
+    private struct State {
+        var value: ThumbnailPriority
+        var visibleSince: ContinuousClock.Instant?
+        /// What counts the time in view as waiting, while the thumbnail is being made.
+        var wait: UserWaits.Wait?
+    }
+
+    private let stored: Mutex<State>
 
     public init(_ priority: ThumbnailPriority) {
-        stored = Mutex(priority)
+        stored = Mutex(State(value: priority, visibleSince: priority == .visible ? .now : nil))
     }
 
     public var value: ThumbnailPriority {
-        get { stored.withLock { $0 } }
-        set { stored.withLock { $0 = newValue } }
+        get { stored.withLock { $0.value } }
+        set {
+            stored.withLock { state in
+                // Set to the same, such as when another view asks for the photo too, it keeps its place.
+                guard newValue != state.value else {
+                    return
+                }
+                state.value = newValue
+                state.visibleSince = newValue == .visible ? .now : nil
+                state.wait?.set(isWaiting: newValue == .visible)
+            }
+        }
+    }
+
+    /// Since when the photo has been in view, or nil if it isn't.
+    var visibleSince: ContinuousClock.Instant? { stored.withLock { $0.visibleSince } }
+
+    /// Lets `wait` count for as long as the photo is in view, until the next call. Nil ends it.
+    func count(as wait: UserWaits.Wait?) {
+        stored.withLock { state in
+            state.wait?.set(isWaiting: false)
+            state.wait = wait
+            wait?.set(isWaiting: state.value == .visible)
+        }
     }
 }
 
@@ -77,9 +106,7 @@ public actor ThumbnailDecoding {
             }
         }
         let request = try await makeRequest()
-        // As if in view, because the service wouldn't notice if that changes now. This is rare
-        // enough that nothing in view waits for long.
-        let new = try await service.requestThumbnail(for: request, priority: .visible)
+        let new = try await service.requestThumbnail(for: request, priority: priority)
         do {
             return try await decode(new.data, priority)
         } catch let error as LargePhotoError where error != .noMemory {

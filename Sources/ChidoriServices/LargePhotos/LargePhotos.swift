@@ -79,6 +79,7 @@ public actor LargePhotos {
     private let loader: any LargePhotoLoader
     private let reader: NASReader
     private let decodingThreads: NASReader
+    private let userWaits: UserWaits?
     private let memoryLimit: Int
 
     /// How many calls there were. The number of a call tells whether it is still
@@ -86,6 +87,8 @@ public actor LargePhotos {
     private(set) var callCount = 0
     /// What the newest call asked for.
     private var asked: Wanted?
+    /// Counts while the newest call waits for its photo.
+    private var newestWait: UserWaits.Wait?
     /// The photo in the view and those to load ahead, the most useful first.
     private var shown: Wanted?
     private var neighbors: [Wanted] = []
@@ -101,6 +104,7 @@ public actor LargePhotos {
     ///   - decodingThreads: Gives decoding threads of its own too. Decoding can't
     ///     be stopped, so a photo that isn't needed anymore may still be decoded
     ///     next to the new one, but never more than that.
+    ///   - userWaits: Learns when the user waits for a photo.
     ///   - memoryLimit: How many bytes of decoded photos to keep. Decoding takes
     ///     more for a moment, measured as about three times the photo's own size,
     ///     for up to two photos at once. Three photos that
@@ -112,6 +116,7 @@ public actor LargePhotos {
         loader: any LargePhotoLoader,
         reader: NASReader,
         decodingThreads: NASReader = NASReader(maxReads: 1, maxThreads: 2),
+        userWaits: UserWaits? = nil,
         memoryLimit: Int = 512 << 20,
         randomSeed: UInt64
     ) {
@@ -120,6 +125,7 @@ public actor LargePhotos {
         self.loader = loader
         self.reader = reader
         self.decodingThreads = decodingThreads
+        self.userWaits = userWaits
         self.memoryLimit = memoryLimit
         connectionChecker = ConnectionChecker(store: store, connection: connection, randomSeed: randomSeed)
     }
@@ -195,6 +201,9 @@ public actor LargePhotos {
     private func photo(_ wanted: Wanted) async throws -> LargePhoto {
         callCount += 1
         let call = callCount
+        // The call before goes on if its photo is now loaded ahead, but the user no longer waits
+        // for that one.
+        newestWait?.set(isWaiting: false)
         asked = wanted
         waitingAhead = neighbors
         if let reason = Self.reasonNotToLoad(wanted.item) {
@@ -211,6 +220,11 @@ public actor LargePhotos {
         }
         // Even a neighbor has to make way. It is loaded again afterwards.
         stopRunning(unless: [wanted.key])
+        // One that was loaded ahead counts from now on too.
+        let wait = userWaits?.makeWait()
+        wait?.set(isWaiting: true)
+        newestWait = wait
+        defer { wait?.set(isWaiting: false) }
         let load = running ?? start(wanted)
         let result = await withTaskCancellationHandler {
             await load.task.result

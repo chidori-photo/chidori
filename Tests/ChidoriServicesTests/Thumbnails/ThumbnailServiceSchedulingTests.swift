@@ -20,7 +20,7 @@ private struct Setup {
             cacheIndex: index,
             clock: TestClock(10),
             budget: try budget(high: 1_000_000, low: 500_000),
-            maxConcurrentGenerations: maxConcurrentGenerations
+            reader: NASReader(maxReads: maxConcurrentGenerations)
         )
     }
 

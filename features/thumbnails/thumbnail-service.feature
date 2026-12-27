@@ -21,8 +21,8 @@ Feature: Thumbnail service
   @services
   Scenario: Generation concurrency is bounded and visible cells go first
     Given at most two generations can run at once
-    And a visible job occupies a slot
-    When a prefetch and another visible request wait for a slot
+    And visible jobs occupy both places
+    When a prefetch and another visible request wait for a place
     Then the visible request starts before the prefetch request
     And the number of active generations never exceeds two
 
@@ -32,6 +32,13 @@ Feature: Thumbnail service
     When a photo is requested ahead and comes into view at the same moment
     Then its thumbnail is loaded before the ones loaded ahead
     And it waits its turn behind the photos I already see
+
+  @services
+  Scenario: After a jump, what I see comes first
+    Given I scroll past many photos, and the NAS still reads some of them
+    And others wait to be loaded ahead
+    When I jump far down
+    Then whenever such a read ends, a thumbnail in view is next, in the order I came to see them
 
   @services
   Scenario: Cancelling a waiting or active request cancels unused work

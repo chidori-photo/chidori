@@ -66,7 +66,7 @@ private struct Thumbnails {
         service = ThumbnailService(
             generator: generator, fileStore: files, cacheIndex: index, clock: TestClock(),
             budget: try budget(high: 1_000_000, low: 500_000),
-            maxConcurrentGenerations: gate == nil ? 8 : 1)
+            reader: NASReader(maxReads: gate == nil ? 8 : 1))
         self.decoder = decoder
         decoding = ThumbnailDecoding(decoder: decoder, maxDecodes: maxDecodes)
     }
@@ -231,8 +231,9 @@ struct ThumbnailDecodingTests {
         }
     }
 
-    /// Its photo may scroll into view meanwhile, and the service wouldn't notice.
-    @Test func aDamagedThumbnailIsMadeAgainBeforeThoseLoadedAhead() async throws {
+    /// Its photo can scroll into view while it waits to be made. If it doesn't, nobody waits for it.
+    @Test(arguments: [false, true])
+    func aDamagedThumbnailIsMadeAgainBeforeThoseLoadedAheadOnlyIfInView(isInView: Bool) async throws {
         let gate = TestGate()
         defer { gate.open() }
         let thumbnails = try Thumbnails(oneAtATime: gate)
@@ -241,12 +242,14 @@ struct ThumbnailDecodingTests {
         try await waitUntil { thumbnails.generator.calls().count == 1 }
         let second = Task { try await thumbnails.service.requestThumbnail(for: ahead, priority: .prefetch) }
         try await waitUntil { await thumbnails.service.queuedJobCount == 1 }
-        let damaged = try thumbnails.decode(RecordingDecoder.damaged, CurrentThumbnailPriority(.prefetch))
+        let priority = CurrentThumbnailPriority(.prefetch)
+        let damaged = try thumbnails.decode(RecordingDecoder.damaged, priority)
         try await waitUntil { await thumbnails.service.queuedJobCount == 2 }
+        if isInView { priority.value = .visible }
         gate.open()
         _ = try await (first.value, second.value, damaged.value)
         let names = thumbnails.generator.calls().map { $0.split(separator: "/").last }
-        #expect(names == ["running.jpg", "9.jpg", "ahead.jpg"])
+        #expect(names == (isInView ? ["running.jpg", "9.jpg", "ahead.jpg"] : ["running.jpg", "ahead.jpg", "9.jpg"]))
     }
 
     /// Otherwise each look at the photo would read its file on the NAS again and again.

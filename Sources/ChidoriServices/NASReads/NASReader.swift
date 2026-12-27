@@ -28,6 +28,11 @@ public enum NASReadError: Error, Equatable, Sendable {
 /// Each kind of work can have its own instance, so that one can't take the
 /// other's turns.
 ///
+/// A reader for work in the background can make way for what the user waits for. No new read
+/// starts then, and those in progress just end. But a read makes way for only two seconds
+/// (`UserWaits`). Then it goes ahead, as long as it is the only one of its reader. So the work
+/// always gets on, however long the user scrolls and whatever is stuck.
+///
 /// `@unchecked Sendable` tells the compiler that `lock` protects all mutable
 /// state here and in `PendingRead`.
 public final class NASReader: @unchecked Sendable {
@@ -36,23 +41,30 @@ public final class NASReader: @unchecked Sendable {
     private let maxThreads: Int
     private let qualityOfService: QualityOfService
     private let afterTimeLimit: @Sendable (@escaping @Sendable () -> Void) -> Void
+    private let userWaits: UserWaits?
 
     private let lock = NSLock()
     private var waiting: [PendingRead] = []
     private var running = 0
     private var stuck = 0
+    /// How many reads have started so far.
+    private var startCount = 0
 
-    /// - Parameter qualityOfService: How important the work is to macOS.
-    ///   `.utility` lets everything the user waits for go first.
+    /// - Parameters:
+    ///   - qualityOfService: How important the work is to macOS. `.utility` lets everything
+    ///     the user waits for go first.
+    ///   - userWaits: What to make way for, if this is work in the background.
     public convenience init(
         maxReads: Int = 16,
         maxThreads: Int = 64,
         qualityOfService: QualityOfService = .userInitiated,
-        timeLimit: DispatchTimeInterval = .seconds(60)
+        timeLimit: DispatchTimeInterval = .seconds(60),
+        makesWayFor userWaits: UserWaits? = nil
     ) {
         let timer = DispatchQueue(label: "chidori.nas-reader.time-limit", qos: .userInitiated)
         self.init(
-            maxReads: maxReads, maxThreads: maxThreads, qualityOfService: qualityOfService
+            maxReads: maxReads, maxThreads: maxThreads, qualityOfService: qualityOfService,
+            makesWayFor: userWaits
         ) { action in
             timer.asyncAfter(deadline: .now() + timeLimit, execute: action)
         }
@@ -64,26 +76,36 @@ public final class NASReader: @unchecked Sendable {
         maxReads: Int,
         maxThreads: Int,
         qualityOfService: QualityOfService = .userInitiated,
+        makesWayFor userWaits: UserWaits? = nil,
         afterTimeLimit: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void
     ) {
         self.maxReads = max(1, maxReads)
         self.maxThreads = max(1, maxThreads)
         self.qualityOfService = qualityOfService
         self.afterTimeLimit = afterTimeLimit
+        self.userWaits = userWaits
+        userWaits?.whenOver { [weak self] in self?.startWaitingReads() }
     }
 
     /// Reads in progress that a caller still waits for.
     var runningCount: Int { lock.withLock { running } }
+    /// Reads that nobody waits for anymore, but that still have a thread.
+    var stuckCount: Int { lock.withLock { stuck } }
     var waitingCount: Int { lock.withLock { waiting.count } }
 
     /// Runs blocking `work` on a thread of its own and waits for its result.
     ///
     /// Throws what `work` throws, `NASReadError.timedOut` when the time limit
     /// passes, or `CancellationError` as soon as the calling task is canceled.
+    ///
+    /// - Parameter wantedSince: Asked whenever a place is free: since when the user has been
+    ///   waiting for this, or nil if nobody does yet. The one wanted for longest starts first,
+    ///   and those that nobody waits for start last, in the order they came.
     public func read<Value: Sendable>(
+        wantedSince: @escaping @Sendable () -> ContinuousClock.Instant? = { nil },
         _ work: @escaping @Sendable () throws -> Value
     ) async throws -> Value {
-        let read = TypedRead(work)
+        let read = TypedRead(wantedSince: wantedSince, work)
         return try await withTaskCancellationHandler {
             // A continuation is the suspended caller. It must be resumed
             // exactly once; `PendingRead.state` makes sure of that.
@@ -113,24 +135,42 @@ public final class NASReader: @unchecked Sendable {
             return
         }
         startWaitingReads()
-        if lock.withLock({ read.state == .waiting }) {
-            limitTime(of: read, in: .waiting)
+        lock.withLock {
+            if read.state == .waiting {
+                limitWait(of: read)
+            }
         }
     }
 
     private func startWaitingReads() {
-        let started = lock.withLock {
-            let free = max(0, min(maxReads - running, maxThreads - running - stuck))
-            let next = Array(waiting.prefix(free))
-            waiting.removeFirst(next.count)
-            running += next.count
-            for read in next {
+        let (started, makingWay) = lock.withLock {
+            var started: [PendingRead] = []
+            while let next = indexOfNextRead() {
+                let read = waiting.remove(at: next)
                 read.state = .running
+                running += 1
+                startCount += 1
+                limitTime(of: read)
+                started.append(read)
             }
-            return next
+            var makingWay: [PendingRead] = []
+            if isMakingWay {
+                makingWay = waiting.filter { !$0.hasToMakeWay }
+                for read in makingWay {
+                    read.hasToMakeWay = true
+                }
+            }
+            return (started, makingWay)
+        }
+        for read in makingWay {
+            userWaits?.afterLongestDelay { [weak self, weak read] in
+                if let self, let read {
+                    lock.withLock { read.hasMadeWay = true }
+                    startWaitingReads()
+                }
+            }
         }
         for read in started {
-            limitTime(of: read, in: .running)
             // Starting a thread takes far less time than one trip to the NAS,
             // so there is no need to keep idle threads for the next read.
             let thread = Thread { [self] in
@@ -142,12 +182,59 @@ public final class NASReader: @unchecked Sendable {
         }
     }
 
-    /// Gives up on a read if it is still in `state` when the time limit passes.
+    /// Whether the user waits for something that comes before the reads here.
+    private var isMakingWay: Bool { userWaits?.isWaiting ?? false }
+
+    /// Which of `waiting` may start now, or nil if none may. The caller holds the lock.
+    private func indexOfNextRead() -> Int? {
+        guard !waiting.isEmpty, running < maxReads, running + stuck < maxThreads else {
+            return nil
+        }
+        if isMakingWay {
+            return running == 0 ? waiting.firstIndex { $0.hasMadeWay } : nil
+        }
+        var next = 0
+        var longest: ContinuousClock.Instant?
+        for (index, read) in waiting.enumerated() {
+            if let since = read.wantedSince(), longest.map({ since < $0 }) ?? true {
+                (next, longest) = (index, since)
+            }
+        }
+        return next
+    }
+
+    /// Gives up on a read if no other could start either for as long as the time limit, because
+    /// stuck ones have all threads. In a line that moves, and while it makes way, a read just
+    /// waits. That says nothing about the NAS.
+    ///
+    /// The caller holds the lock, here and in `limitTime`. So the limits pass in the order in
+    /// which they began: a stuck read makes room before those behind it would give up.
+    private func limitWait(of read: PendingRead) {
+        let before = startCount
+        afterTimeLimit { [weak self, weak read] in
+            guard let self, let read else {
+                return
+            }
+            let mayStillStart = lock.withLock {
+                guard read.state == .waiting,
+                      startCount != before || isMakingWay && running + stuck < maxThreads else {
+                    return false
+                }
+                limitWait(of: read)
+                return true
+            }
+            if !mayStillStart {
+                giveUp(on: read, in: .waiting, error: NASReadError.timedOut)
+            }
+        }
+    }
+
+    /// Gives up on a read if it is still running when the time limit passes.
     /// `weak` keeps the timer from holding on to finished reads and results.
-    private func limitTime(of read: PendingRead, in state: PendingRead.State) {
+    private func limitTime(of read: PendingRead) {
         afterTimeLimit { [weak self, weak read] in
             if let self, let read {
-                giveUp(on: read, in: state, error: NASReadError.timedOut)
+                giveUp(on: read, in: .running, error: NASReadError.timedOut)
             }
         }
     }
@@ -209,6 +296,14 @@ private class PendingRead: @unchecked Sendable {
     }
 
     var state = State.waiting
+    /// Whether it had to make way before it could start, and whether it did so for long enough.
+    var hasToMakeWay = false
+    var hasMadeWay = false
+    let wantedSince: @Sendable () -> ContinuousClock.Instant?
+
+    init(wantedSince: @escaping @Sendable () -> ContinuousClock.Instant?) {
+        self.wantedSince = wantedSince
+    }
 
     func run(then done: () -> Void) {}
 
@@ -223,8 +318,12 @@ private final class TypedRead<Value: Sendable>: PendingRead, @unchecked Sendable
     private let work: @Sendable () throws -> Value
     private var result: Result<Value, any Error>?
 
-    init(_ work: @escaping @Sendable () throws -> Value) {
+    init(
+        wantedSince: @escaping @Sendable () -> ContinuousClock.Instant?,
+        _ work: @escaping @Sendable () throws -> Value
+    ) {
         self.work = work
+        super.init(wantedSince: wantedSince)
     }
 
     override func run(then done: () -> Void) {
