@@ -31,10 +31,17 @@ func readFolderLabel(_ reader: inout JSONReader) throws -> Label? {
     return label
 }
 
+/// To LightCraft, both slashes separate names. Scalars instead of characters, because a slash with an accent after
+/// it is another `Character`.
+func withSlashes(_ path: String) -> String {
+    guard path.utf8.contains(UInt8(ascii: "\\")) else { return path }
+    return String(String.UnicodeScalarView(path.unicodeScalars.map { $0 == "\\" ? "/" : $0 }))
+}
+
 /// How LightCraft tells on a Mac whether two paths name the same folder: `folder_key` in its
 /// `query.rs`. The snapshot has them like this already, but the log has them as they were typed.
 func folderKey(_ path: String) -> String {
-    let path = String(String.UnicodeScalarView(path.unicodeScalars.map { $0 == "\\" ? "/" : $0 }))
+    let path = withSlashes(path)
     var names: [Substring.UnicodeScalarView] = []
     for name in path.unicodeScalars.split(separator: "/") {
         switch String(name) {

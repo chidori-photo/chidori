@@ -54,8 +54,9 @@ struct PhotoPlaces {
     private let namesInUse: [String: String]
     /// Those, and all inside them.
     let doubtfulFolderIDs: [Int64]
-    /// Millions of photos are in some ten thousand folders.
-    private var places: [String: Resolved] = [:]
+    /// Millions of photos are in some ten thousand folders. To the last byte, because below a folder with two
+    /// names the answer depends on which of them it is, and they can be the same text to Swift.
+    private var places: [ExactText: Resolved] = [:]
 
     init(mountPoints: [String], root: RelativePath, folders: [ChidoriDomain.Folder]) throws {
         self.mountPoints = try mountPoints.map { mountPoint in
@@ -89,12 +90,13 @@ struct PhotoPlaces {
         guard let slash = path.utf8.lastIndex(of: UInt8(ascii: "/")),
               let name = try? RelativePath(String(path[path.utf8.index(after: slash)...])) else { return nil }
         let folderPath = String(path[..<slash])
+        let key = ExactText(text: folderPath)
         let folder: Resolved
-        if let known = places[folderPath] {
+        if let known = places[key] {
             folder = known
         } else {
             folder = resolve(folderPath)
-            places[folderPath] = folder
+            places[key] = folder
         }
         return Place(
             folder: folder.folder, folderKey: folder.key, name: name.canonicalKey,
@@ -182,23 +184,19 @@ struct PhotoPlaces {
         let folder = folders[key]
         let names = components.dropFirst(mountPoints[mountPoint].count)
         let doubtful = namesInUse.filter { isSameOrInside(key, $0.key) }
-        guard doubtful.isEmpty else {
-            // The same name leads this Mac to the same folder, whichever program asks for it.
-            let isSame = doubtful.allSatisfy { key, name in
-                names.dropFirst(RelativePath.components(of: key).count - 1).first
-                    .map { $0.unicodeScalars.elementsEqual(name.unicodeScalars) } ?? false
-            }
-            guard isSame, let folder else {
-                return Resolved(folder: .secondSpelling, key: key, mountPoint: mountPoint, spelling: .otherOfTwo)
-            }
-            return Resolved(
-                folder: .known(id: folder.id, isComplete: folder.isComplete), key: key, mountPoint: mountPoint, spelling: .sameOfTwo)
+        // The same name leads this Mac to the same folder, whichever program asks for it.
+        let isSame = doubtful.allSatisfy { key, name in
+            names.dropFirst(RelativePath.components(of: key).count - 1).first
+                .map { $0.unicodeScalars.elementsEqual(name.unicodeScalars) } ?? false
         }
+        guard isSame else { return Resolved(folder: .secondSpelling, key: key, mountPoint: mountPoint, spelling: .otherOfTwo) }
         if let folder {
-            // Swift's `==` doesn't tell apart how accents are stored. That is of no interest to anybody.
+            // Swift's `==` doesn't tell apart how accents are stored. That is of no interest to anybody here,
+            // where there is only one name.
+            let isSpelledAlike = names.joined(separator: "/") == folder.path
             return Resolved(
                 folder: .known(id: folder.id, isComplete: folder.isComplete), key: key, mountPoint: mountPoint,
-                spelling: names.joined(separator: "/") == folder.path ? nil : .otherCase)
+                spelling: !doubtful.isEmpty ? .sameOfTwo : isSpelledAlike ? nil : .otherCase)
         }
         var above = Substring(key)
         while let slash = above.utf8.lastIndex(of: UInt8(ascii: "/")) {

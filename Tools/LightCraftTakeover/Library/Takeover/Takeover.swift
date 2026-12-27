@@ -167,9 +167,10 @@ public struct Takeover {
         report.folderLabels = folderLabels
         report.datesAdded = .init(given: datesChanged, alreadyThere: gifts.datesAdded.count - datesChanged)
         report.removed = removed
-        report.respelledFolders = matches.photosInRespelledFolders.sorted { $0.key < $1.key }
+        report.respelledFolders = matches.photosInRespelledFolders
+            .sorted { $0.key.text.utf8.lexicographicallyPrecedes($1.key.text.utf8) }
             .compactMap { path, photos in
-                matches.places.folder(at: path).respelled.map { folder in
+                matches.places.folder(at: path.text).respelled.map { folder in
                     var folder = folder
                     folder.photos = photos
                     return folder

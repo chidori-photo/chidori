@@ -198,18 +198,18 @@ struct RuleTranslator {
     private mutating func keywordCount(_ comparison: String, _ value: JSONValue) -> CollectionRule? {
         let hasNone: Bool?
         if comparison == "between" {
-            guard case .array(let both) = value, both.count == 2, let one = both[0].plainNumber, let other = both[1].plainNumber else {
+            guard case .array(let both) = value, both.count == 2, let one = both[0].wholeNumber, let other = both[1].wholeNumber else {
                 return refuse(.value(field: "keywordCount", value.text))
             }
-            hasNone = min(one, other) <= 0 && (0..<1).contains(max(one, other)) ? true : nil
+            hasNone = max(one, other) == 0 ? true : nil
         } else {
             guard ["is", "isNot", "gte", "lte", "gt", "lt"].contains(comparison) else {
                 return refuse(.comparison(field: "keywordCount", comparison))
             }
-            guard let number = value.plainNumber else { return refuse(.value(field: "keywordCount", value.text)) }
+            guard let number = value.wholeNumber else { return refuse(.value(field: "keywordCount", value.text)) }
             hasNone = switch comparison {
-            case "is" where number == 0, "lte" where (0..<1).contains(number), "lt" where number > 0 && number <= 1: true
-            case "isNot" where number == 0, "gt" where (0..<1).contains(number), "gte" where number > 0 && number <= 1: false
+            case "is" where number == 0, "lte" where number == 0, "lt" where number == 1: true
+            case "isNot" where number == 0, "gt" where number == 0, "gte" where number == 1: false
             default: nil
             }
         }
@@ -249,7 +249,7 @@ struct RuleTranslator {
         }
         guard case .string(let typed) = value else { return refuse(.value(field: "filePath", value.text)) }
         // To LightCraft, both slashes separate names.
-        let wanted = trimmedText(typed).replacing("\\", with: "/")
+        let wanted = withSlashes(trimmedText(typed))
         // `PathText` makes one of two slashes, and in LightCraft no path has two.
         guard !wanted.utf8.contains("//".utf8), wanted == "/" || PathText(wanted) != nil else {
             return refuse(.value(field: "filePath", typed))

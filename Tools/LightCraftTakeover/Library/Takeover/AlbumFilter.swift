@@ -10,6 +10,20 @@ enum JSONValue: Decodable, Equatable {
     case array([JSONValue])
     case object([String: JSONValue])
 
+    /// Swift would write the same, but take two texts for one if only their accents are stored in another way.
+    /// To LightCraft, they are two.
+    static func == (one: Self, other: Self) -> Bool {
+        switch (one, other) {
+        case (.null, .null): true
+        case (.bool(let one), .bool(let other)): one == other
+        case (.number(let one), .number(let other)): one == other
+        case (.string(let one), .string(let other)): one.utf8.elementsEqual(other.utf8)
+        case (.array(let one), .array(let other)): one == other
+        case (.object(let one), .object(let other)): one == other
+        default: false
+        }
+    }
+
     init(from decoder: any Decoder) throws {
         let value = try decoder.singleValueContainer()
         if value.decodeNil() {
@@ -55,6 +69,10 @@ enum JSONValue: Decodable, Equatable {
         case .null, .bool, .array, .object: return nil
         }
     }
+
+    /// LightCraft allows a tiny difference for some comparisons and not for others (`num_op` in its `rules.rs`).
+    /// That only matters for numbers that aren't whole, and no rule about a number of things needs one.
+    var wholeNumber: Double? { plainNumber.flatMap { $0 == $0.rounded() ? $0 : nil } }
 
     /// The ID in a rule about an album, which LightCraft also reads from text.
     var albumID: UInt64? {

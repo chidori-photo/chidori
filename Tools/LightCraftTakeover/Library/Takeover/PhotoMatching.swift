@@ -102,6 +102,8 @@ struct Claim {
     let label: Label?
     let isRejected: Bool
     let isCopy: Bool
+    /// In "Recently Deleted".
+    let isDeleted: Bool
     /// When LightCraft imported it, in seconds. `nil` for one that was only browsed.
     let imported: Int64?
     /// What no earlier run has decided about this photo.
@@ -141,7 +143,7 @@ struct Matches {
     var browsed = 0
     var copies = 0
     /// Of all photos in folders that LightCraft writes in another way, or that have a second name.
-    var photosInRespelledFolders: [String: Int] = [:]
+    var photosInRespelledFolders: [ExactText: Int] = [:]
 }
 
 /// Finds the photos of LightCraft in the catalog, by path, size and pixel size (#470, section 2).
@@ -197,14 +199,14 @@ func matchPhotos(
             let nobody = FoundItem.ID(id: 0, isSupported: false, isMissing: false, label: nil, rating: 0)
             let claim = Claim(
                 item: nobody, photoID: photo.id, fileSize: Int64(clamping: photo.fileSize), pathCheck: pathCheck,
-                keywords: setPosition, label: photo.label, isRejected: photo.flag == .reject, isCopy: photo.copyOf != nil,
+                keywords: setPosition, label: photo.label, isRejected: photo.flag == .reject, isCopy: photo.copyOf != nil, isDeleted: photo.isDeleted,
                 imported: photo.isBrowsed ? nil : photo.imported,
                 aspects: photo.aspects.subtracting(known?.aspects ?? []))
 
             guard let path = photo.path, let place = places.place(of: path) else {
                 return try finish(photo, .noPath, nil, claim)
             }
-            if let folder = place.respelledFolder { matches.photosInRespelledFolders[folder, default: 0] += 1 }
+            if let folder = place.respelledFolder { matches.photosInRespelledFolders[ExactText(text: folder), default: 0] += 1 }
             var items: [FoundItem] = []
             var isComplete = false
             var result: PhotoResult?

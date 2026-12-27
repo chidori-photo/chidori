@@ -319,6 +319,11 @@ extension TakeoverReport {
 extension Label: Encodable {}
 
 extension TakeoverReport {
+    /// In chidori. LightCraft can have one of its folders by several paths.
+    private func folderCount(_ result: FolderLabel.Result) -> Int {
+        Set(folderLabels.lazy.filter { $0.result == result }.map(\.id)).count
+    }
+
     public var text: String {
         var lines: [String] = []
         func section(_ title: String, _ rows: [String]) {
@@ -365,7 +370,7 @@ extension TakeoverReport {
                 + "(\(keywords.reduce(0) { $0 + $1.alreadyThere }) were there already)",
             "\(labels.given) labels (\(labels.alreadyThere) were there already)",
             "\(rejections.given) rejected photos (\(rejections.alreadyThere) were already)",
-            "\(folderLabels.count { $0.result == .given }) labels of folders (\(folderLabels.count { $0.result == .alreadyThere }) were there already)",
+            "\(folderCount(.given)) labels of folders (\(folderCount(.alreadyThere)) were there already)",
             "\(datesAdded.given) dates of import as Date Added (\(datesAdded.alreadyThere) were the same already). Photos that LightCraft doesn't have keep theirs",
             "\(collections.count { $0.state == .new }) smart collections in \(newCollectionFolders) new folders",
         ] + count(collections.count { $0.state == .new && !$0.differences.isEmpty },
@@ -569,7 +574,11 @@ private extension TakeoverReport.Conflict.Kind {
 }
 
 private extension TakeoverReport.RespelledFolder {
-    var text: String { "\(path) → \(chidoriPath ?? "chidori doesn't know it") — \(photos)" }
+    var text: String {
+        // Then nobody would see a difference. Swift's `hasSuffix` doesn't either.
+        let looksAlike = spelling == .otherOfTwo && chidoriPath.map { path.hasSuffix("/" + $0) } ?? false
+        return "\(path) → \(chidoriPath ?? "chidori doesn't know it") — \(photos)" + (looksAlike ? ", with the same letters stored in another way" : "")
+    }
 }
 
 private extension TakeoverReport.FolderLabel.Result {

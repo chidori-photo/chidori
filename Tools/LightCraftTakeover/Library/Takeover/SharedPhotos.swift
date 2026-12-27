@@ -129,10 +129,7 @@ struct MatchedRecords {
 }
 
 /// A path as LightCraft looks for text in it.
-private func comparedPath(_ path: String) -> String {
-    let lowercased = lowercasedAsInLightCraft(path)
-    return lowercased.utf8.contains(UInt8(ascii: "\\")) ? lowercased.replacing("\\", with: "/") : lowercased
-}
+private func comparedPath(_ path: String) -> String { withSlashes(lowercasedAsInLightCraft(path)) }
 
 /// The photos that both programs have, with what each of them knows about them. It tells how a smart
 /// collection in chidori differs from the one in LightCraft, and why.
