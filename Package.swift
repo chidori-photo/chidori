@@ -28,6 +28,7 @@ let package = Package(
         .executable(name: "SmartCollectionBench", targets: ["SmartCollectionBench"]),
         .executable(name: "MoveMatchingBench", targets: ["MoveMatchingBench"]),
         .executable(name: "ReadLightCraft", targets: ["ReadLightCraft"]),
+        .executable(name: "TakeOverFromLightCraft", targets: ["TakeOverFromLightCraft"]),
     ],
     dependencies: [
         // SQLite catalog wrapper; approved for the M1 schema and catalog store.
@@ -176,8 +177,17 @@ let package = Package(
         // the app or a release; both are deleted afterwards.
         .target(
             name: "LightCraftTakeover",
-            dependencies: ["ChidoriDomain"],
+            dependencies: [
+                "ChidoriDomain",
+                "ChidoriPersistence",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
             path: "Tools/LightCraftTakeover/Library"
+        ),
+        .executableTarget(
+            name: "TakeOverFromLightCraft",
+            dependencies: ["LightCraftTakeover"],
+            path: "Tools/LightCraftTakeover/TakeOver"
         ),
         .executableTarget(
             name: "ReadLightCraft",
@@ -215,7 +225,10 @@ let package = Package(
         .testTarget(
             name: "LightCraftTakeoverTests",
             // The program too, so that it is built before a test runs it.
-            dependencies: ["ChidoriDomain", "LightCraftTakeover", "ReadLightCraft"],
+            dependencies: [
+                "ChidoriDomain", "ChidoriPersistence", "LightCraftTakeover", "ReadLightCraft",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
             resources: [.copy("Libraries")]
         ),
         .testTarget(

@@ -1,0 +1,274 @@
+import ChidoriDomain
+import ChidoriPersistence
+import Foundation
+import GRDB
+
+/// The one-time takeover of keywords, labels and rejected photos from LightCraft (#470).
+///
+/// It only writes to its own folder: into a copy of the catalog, which nobody uses until the
+/// maintainer has read the report and wants it. So a trial and the real run are the same.
+public struct Takeover {
+    public enum Step: Equatable, Sendable {
+        case readingLibrary, copyingCatalog, matching, writing, finishing
+    }
+
+    /// The names in a run's folder.
+    public enum File {
+        /// The catalog as it was.
+        public static let before = "before.sqlite"
+        /// The same with everything that was taken over.
+        public static let after = "after.sqlite"
+        public static let photos = "photos.sqlite"
+        public static let reportData = "report.json"
+        public static let reportText = "report.txt"
+        /// What was decided. It goes beside the runs when `after` is put in place, and away again when
+        /// the catalog from before comes back. The next run checks that the two belong together.
+        public static let taken = RunFolder.taken
+        /// LightCraft's files, as they were read.
+        public static let library = "library"
+    }
+
+    public let library: URL
+    public let catalog: URL
+    /// For all runs. It needs to be on the same disk as the library, which is cloned into it.
+    public let folder: URL
+    /// Where the Mac shows the volume of chidori's root folder, such as `/Volumes/photos`. More
+    /// than one if LightCraft knows it by several names.
+    public let mountPoints: [String]
+    /// Whether photos that aren't at their path anymore get what they had, too.
+    public let includesMoved: Bool
+
+    public init(library: URL, catalog: URL, folder: URL, mountPoints: [String], includesMoved: Bool = false) {
+        self.library = library
+        self.catalog = catalog
+        self.folder = folder
+        self.mountPoints = mountPoints
+        self.includesMoved = includesMoved
+    }
+
+    /// Returns the folder of the run and its report, or throws and leaves nothing.
+    ///
+    /// - Parameters:
+    ///   - openPrograms: The names of chidori and LightCraft if they are running.
+    ///   - mark: What this run's catalog and its `taken.sqlite` are recognized by. Not 0.
+    ///   - progress: Called at the start of each step, and after each batch that was written. The run
+    ///     ends if it throws.
+    public func run(
+        openPrograms: () -> [String], mark: Int32 = .random(in: 1...Int32.max), progress: (Step) throws -> Void = { _ in }
+    ) throws -> (folder: URL, report: TakeoverReport) {
+        let open = openPrograms()
+        guard open.isEmpty else { throw TakeoverRefusal.programsOpen(open) }
+        // Before anything is made there.
+        guard !isInside(library, folder.appending(path: RunFolder.taken)) else { throw LibraryRefusal.copyInsideLibrary }
+        return try RunFolder.use(folder) { folder in
+            let work = folder.work
+            func file(_ name: String) -> URL { work.appending(path: name) }
+
+            try progress(.readingLibrary)
+            let library = try LightCraftLibrary(
+                cloning: library, to: work.appending(path: File.library, directoryHint: .isDirectory))
+            let leftOut = try leftOutKeywords(of: library, folder)
+
+            try progress(.copyingCatalog)
+            try copyCatalog(catalog, to: file(File.before))
+            // On the same disk, this takes no time and no space.
+            let working = file("working.sqlite")
+            try FileManager.default.copyItem(at: file(File.before), to: working)
+            let taken = try TakenBefore(folder)
+            let report = try fill(working, before: file(File.before), library, leftOut, taken, file(File.photos), progress)
+
+            try progress(.finishing)
+            try finish(working, as: file(File.after))
+            try taken.mark(file(File.after), mark)
+            try taken.close()
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            try encoder.encode(report).write(to: file(File.reportData))
+            try Data(report.text.utf8).write(to: file(File.reportText))
+            return (try folder.finish(), report)
+        }
+    }
+
+    /// Stops the run if a keyword can't be the same in chidori. The list stays beside the runs.
+    private func leftOutKeywords(of library: LightCraftLibrary, _ folder: RunFolder) throws -> [Bool] {
+        let file = folder.base.appending(path: RunFolder.leaveOut)
+        if !FileManager.default.fileExists(atPath: file.path) { try Data().write(to: file) }
+        let leftOut = try keywordsToLeaveOut(file, among: library.keywords)
+        let problems = keywordProblems(library.keywords, leftOut: leftOut)
+        let list = folder.base.appending(path: RunFolder.keywordProblems)
+        guard problems.isEmpty else {
+            try Data(problems.map { $0.text + "\n" }.joined().utf8).write(to: list)
+            throw TakeoverRefusal.keywordNames(problems)
+        }
+        // From an earlier run, and done by now.
+        try? FileManager.default.removeItem(at: list)
+        return leftOut
+    }
+
+    /// Matches the photos with the catalog as it was, and writes what they get into `working`.
+    private func fill(
+        _ working: URL, before: URL, _ library: LightCraftLibrary, _ leftOut: [Bool], _ taken: TakenBefore, _ photos: URL,
+        _ progress: (Step) throws -> Void
+    ) throws -> TakeoverReport {
+        let catalog = try CatalogDatabase(path: working.path)
+        guard let root = try catalog.rootFolder() else { throw TakeoverRefusal.noRootFolder }
+        let folders = try catalog.folders()
+        let places = try PhotoPlaces(mountPoints: mountPoints, root: root.path, folders: folders)
+
+        try progress(.matching)
+        var configuration = Configuration()
+        configuration.readonly = true
+        let old = try DatabaseQueue(path: before.path, configuration: configuration)
+        let output = try DatabaseQueue(path: photos.path)
+        let matches = try output.write { output in
+            try old.read { db in
+                try taken.requireSameCatalog(db)
+                return try matchPhotos(
+                    of: library, in: db, places: places, before: taken, includesMoved: includesMoved, writingTo: output)
+            }
+        }
+        try output.close()
+        try old.close()
+
+        try progress(.writing)
+        let treeBefore = try catalog.keywordTree()
+        let keywordPlaces = try placeKeywords(library.keywords, leftOut: leftOut, before: taken.keywordIDs(), in: catalog)
+        let gifts = try Gifts(matches, keywordPlaces, before: taken)
+        let given = try gifts.write(keywordPlaces, to: catalog) { try progress(.writing) }
+        let labelNames = try giveLabelNames(library.labelNames, to: catalog, before: taken.labelNames())
+        var keywordIDs: [ExactText: Int64] = [:]
+        for (keyword, place) in zip(library.keywords, keywordPlaces) {
+            if let id = place.id { keywordIDs[comparedPath(keyword.path)] = id }
+        }
+        try taken.add(
+            gifts.taken, keywords: keywordIDs, labelNames: labelNames.compactMap { $0.result.isDecided ? $0.label : nil })
+
+        var report = TakeoverReport()
+        report.add(library)
+        report.add(matches, includesMoved: includesMoved)
+        report.labels = .init(given: gifts.labels.values.reduce(0) { $0 + $1.count }, alreadyThere: gifts.labelsAlreadyThere)
+        report.rejections = .init(given: gifts.rejected.count, alreadyThere: gifts.rejectionsAlreadyThere)
+        report.labelNames = labelNames
+        report.onlyOnCopies = gifts.onlyOnCopies
+        report.unsupportedWithKeywords = gifts.unsupportedWithKeywords
+        report.unsupportedRejected = gifts.unsupportedRejected
+        report.decidedBefore = gifts.decidedBefore
+        let tree = try catalog.keywordTree()
+        let namesBefore = Set(treeBefore.keywords.map(\.name.canonicalText))
+        report.keywords = library.keywords.indices.map { position in
+            let place = keywordPlaces[position]
+            let path = place.id.map { tree.path(of: $0) }
+            return TakeoverReport.Keyword(
+                path: library.keywords[position].path, state: place.state, chidoriPath: path?.map(\.name.text), id: place.id,
+                photos: matches.keywordPhotoCounts[position], given: given[position],
+                alreadyThere: place.id == nil ? 0 : gifts.keywords[position].count - given[position],
+                skipped: gifts.skippedKeywords[position],
+                nameIsElsewhere: place.state == .new && (path?.last.map { namesBefore.contains($0.name.canonicalText) } ?? false))
+        }
+        try report.add(gifts, matches.moved, from: catalog, folders.map(\.id))
+        return report
+    }
+
+    /// Makes one file of the working copy, checks it, and removes the working copy.
+    private func finish(_ working: URL, as file: URL) throws {
+        // In a function of its own, so that nobody has the working copy open when it is removed.
+        func copy() throws { _ = try CatalogDatabase(path: working.path).copyCatalog(toFileAtPath: file.path) }
+        try copy()
+        try FileManager.default.removeItem(at: working)
+        try removeCatalogLogs(working)
+    }
+}
+
+/// Gives LightCraft's names to the labels that have none of their own in chidori.
+func giveLabelNames(
+    _ names: [Label: String], to catalog: CatalogDatabase, before: Set<Label>
+) throws -> [TakeoverReport.LabelName] {
+    // In a fixed order, because two labels can't have the same name.
+    try Label.allCases.compactMap { label in
+        guard let typed = names[label] else { return nil }
+        let result: TakeoverReport.LabelName.Result
+        do {
+            if before.contains(label) {
+                result = .takenBefore
+            } else if let own = try catalog.labelNames()[label] {
+                result = .alreadyThere(own.text)
+            } else if let name = try LabelName(typed), let given = try catalog.setLabelName(name, for: label)[label] {
+                result = .given(given.text)
+            } else {
+                result = .noOwnName
+            }
+        } catch CatalogError.labelNameTooLong {
+            result = .tooLong
+        } catch CatalogError.labelNameTaken(let other) {
+            result = .taken(by: other)
+        } catch CatalogError.labelNameMeansNone {
+            result = .meansNoLabel
+        }
+        return .init(label: label, name: typed, result: result)
+    }
+}
+
+private extension TakeoverReport.LabelName.Result {
+    /// A refused name isn't, because he can still change it in LightCraft.
+    var isDecided: Bool {
+        switch self {
+        case .given, .alreadyThere, .takenBefore: true
+        case .noOwnName, .tooLong, .taken, .meansNoLabel: false
+        }
+    }
+}
+
+private extension KeywordPlace {
+    var state: TakeoverReport.Keyword.State {
+        switch self {
+        case .chidori(_, isNew: true): .new
+        case .chidori: .existing
+        case .leftOut: .leftOut
+        case .removedInChidori: .removedInChidori
+        }
+    }
+}
+
+private extension TakeoverReport {
+    mutating func add(_ library: LightCraftLibrary) {
+        photos = library.photoCount
+        synonyms = library.keywords.reduce(0) { $0 + $1.synonymCount }
+        keywordsWithExportOptions = library.keywords.count(where: \.hasExportOptions)
+        keywordsForPersons = library.keywords.count(where: \.isPerson)
+        damagedLogs = library.damagedLogs
+    }
+
+    mutating func add(_ matches: Matches, includesMoved: Bool) {
+        starred = matches.starred
+        picked = matches.picked
+        deleted = matches.deleted
+        browsed = matches.browsed
+        copies = matches.copies
+        results = Dictionary(uniqueKeysWithValues: matches.results.map { ($0.key.rawValue, $0.value) })
+        movedWereTaken = includesMoved
+    }
+
+    /// Looks up the paths, and what comes after the takeover.
+    mutating func add(_ gifts: Gifts, _ moved: [Moved], from catalog: CatalogDatabase, _ folderIDs: [Int64]) throws {
+        func paths(_ ids: [Int64]) throws -> [Int64: String] {
+            Dictionary(uniqueKeysWithValues: try catalog.mediaItems(ids: ids).map { ($0.id, $0.path.displayPath) })
+        }
+        let newPaths = try paths(moved.map(\.itemID))
+        self.moved = moved
+        for position in moved.indices { self.moved[position].to = newPaths[moved[position].itemID] ?? "" }
+        let conflictPaths = try paths(gifts.conflicts.map(\.itemID))
+        conflicts = gifts.conflicts.map { .init(itemID: $0.itemID, path: conflictPaths[$0.itemID] ?? "", kind: $0.kind) }
+
+        missing = gifts.missing.count
+        let given = gifts.itemIDs.sorted()
+        for start in stride(from: 0, to: given.count, by: 10_000) {
+            withTwin += try catalog.itemIDsWithTwins(
+                among: Array(given[start..<min(start + 10_000, given.count)]), includingCopies: false).count
+        }
+        // As the daily check asks for them.
+        for start in stride(from: 0, to: folderIDs.count, by: 50) {
+            withoutFingerprint += try catalog.annotatedItemIDsWithoutFingerprint(
+                inFolders: Array(folderIDs[start..<min(start + 50, folderIDs.count)])).count
+        }
+    }
+}

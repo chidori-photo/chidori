@@ -130,7 +130,7 @@ The roadmap's five modules plus the app target map to the whiteboard layers as f
 | Adapters: imaging | `ChidoriImaging` | ImageIO, video metadata/poster backend, Core Image |
 | App | `ChidoriApp` library + `Chidori` executable | AppKit/SwiftUI views, `AppModel`, composition root, previews and preview fixtures live in the `ChidoriApp` library target; the `Chidori` executable owns only the `@main` SwiftUI scene entry point so Xcode previews run in a supported library host |
 | Release tool | `CatalogNumber` executable | Prints the catalog number of `ChidoriPersistence` for `just release`, so the script never has to start the app |
-| Takeover from LightCraft | `LightCraftTakeover` library + `ReadLightCraft` executable in `Tools/LightCraftTakeover/` | Reads a LightCraft library from a clone, or refuses it, for the one-time takeover of keywords, labels, rejected photos and smart collections ([#470](https://github.com/chidori-photo/chidori/issues/470)). Not part of the app or a release, and deleted once it was used |
+| Takeover from LightCraft | `LightCraftTakeover` library and its programs `ReadLightCraft` and `TakeOverFromLightCraft` in `Tools/LightCraftTakeover/` | Reads a LightCraft library from a clone, or refuses it, and takes over its keywords, labels and rejected photos once, later its smart collections too ([#470](https://github.com/chidori-photo/chidori/issues/470)). It writes only to a copy of the catalog. Not part of the app or a release, and deleted once it was used |
 
 Ports are protocols in `ChidoriServices`; the whiteboard draws them as a separate conceptual box, not a separate SwiftPM module. The `Chidori*` prefix matches the app name (decision [0006](decisions/0006-swiftpm-module-names.md)).
 
