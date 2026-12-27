@@ -16,6 +16,7 @@ failures=0
 export LC_ALL=C WORK="$work" HOME="$work/home" TMPDIR="$work/tmp"
 export CHIDORI_RELEASE_APPLICATIONS="$work/Applications"
 export CHIDORI_RELEASE_SUPPORT="$work/Support"
+export CHIDORI_MERGE_DIR="$work/merge"
 app="$CHIDORI_RELEASE_APPLICATIONS/Chidori.app"
 catalog="$CHIDORI_RELEASE_SUPPORT/Chidori/catalog.sqlite"
 releases="$CHIDORI_RELEASE_SUPPORT/Chidori Releases"
@@ -26,7 +27,7 @@ identity="chidori test"
 # Each command in bin/ writes its call to $WORK/calls. It fails if the call
 # matches the pattern in $FAIL, and otherwise runs the fake in fakes/ or the
 # real command.
-mkdir -p "$work/bin" "$work/fakes" "$work/products" "$HOME" "$TMPDIR"
+mkdir -p "$work/bin" "$work/fakes" "$work/products" "$work/merge" "$HOME" "$TMPDIR"
 
 fake() { cat > "$work/fakes/$1"; chmod +x "$work/fakes/$1"; }
 
@@ -40,8 +41,18 @@ esac
 SH
 fake swift <<'SH'
 #!/usr/bin/env bash
-echo "$WORK/products"
+if [[ $1 == --version ]]; then echo "Swift ${SWIFT:-6.4}"; else echo "$WORK/products"; fi
 SH
+fake xcodebuild <<'SH'
+#!/usr/bin/env bash
+printf 'Xcode 27.3\nBuild version %s\n' "${XCODE:-27X1}"
+SH
+for name in ffmpeg ffprobe; do
+  fake "$name" <<SH
+#!/usr/bin/env bash
+printf '$name version %s\nbuilt with clang\n' "\${${name}_version:-9.1}"
+SH
+done
 fake codesign <<'SH'
 #!/usr/bin/env bash
 SH
@@ -94,7 +105,7 @@ value=$(sed -n "/<key>$2<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "${@: 
 SH
 fi
 
-for name in just swift codesign security lsappinfo gh plutil git sqlite3 mv id; do
+for name in just swift xcodebuild ffmpeg ffprobe codesign security lsappinfo gh plutil git sqlite3 mv id; do
   if [[ -e "$work/fakes/$name" ]]; then real="$work/fakes/$name"; else real=$(command -v "$name"); fi
   cat > "$work/bin/$name" <<SH
 #!/usr/bin/env bash
@@ -130,7 +141,8 @@ git config commit.gpgsign false
 git config chidori.signingIdentity "$identity"
 git remote add origin "$work/origin.git"
 mkdir -p scripts Sources/ChidoriApp/App
-cp "$root/scripts/release.sh" "$root/scripts/build-app.sh" scripts/
+cp "$root/scripts/release.sh" "$root/scripts/build-app.sh" "$root/scripts/checks.sh" scripts/
+cp "$root/.gitignore" .
 cp "$root/scripts/Info.plist" scripts/ 2>/dev/null || true
 mkdir -p Assets/AppIcon
 cp "$root/Assets/AppIcon/Chidori.icns" Assets/AppIcon/
@@ -489,6 +501,73 @@ catalog_disappeared() {
 }
 check "the catalog disappears during the check" catalog_disappeared
 rm "$work/during-check"
+
+# --- The check that just merge has passed -------------------------------------
+
+# passed COMMIT — the note that `just merge` leaves after testing these files.
+note="$CHIDORI_MERGE_DIR/passed"
+passed() {
+  printf '%s\n' "2026-12-26 14:05" "$(git rev-parse "$1^{tree}")" "Xcode 27.3" "Build version 27X1" "Swift 6.4" \
+    "ffmpeg version 9.1" "ffprobe version 9.1" > "$note"
+}
+# change — merges a commit that changes a file, unlike land.
+change() {
+  echo "$RANDOM $(git rev-parse HEAD)" > Sources/changed
+  git add Sources/changed
+  land
+}
+
+start 0.0.1
+change
+passed HEAD
+# Squashing makes another commit of the same files.
+git commit --quiet --amend -m squashed
+git push --quiet --force origin main
+# Xcode leaves this in a checkout that it opened. It doesn't change what is built.
+mkdir -p .swiftpm/xcode
+touch .swiftpm/xcode/state
+run 0.0.2
+check_left_out() {
+  [[ $status == 0 && "$output" == *"Left out just check"*"2026-12-26 14:05"* ]] && ! called "just check" &&
+    called "just build-release" && called "codesign --verify" && called .backup && is_installed 0.0.2 &&
+    kept 0.0.1 && is_released 0.0.2 && nothing_left
+}
+check "the files that just merge has tested aren't checked again, but all else is done" check_left_out
+
+checked() { [[ $status == 0 && "$output" != *"Left out"* ]] && called "just check" && is_installed "$1"; }
+# checks_after NAME CODE — runs the code after a note that fits, and then the check
+# must run. Settings before the call hold for the release too.
+patch=2
+checks_after() {
+  patch=$((patch + 1))
+  change
+  passed HEAD
+  eval "$2"
+  run "0.0.$patch"
+  check "the check runs: $1" checked "0.0.$patch"
+}
+checks_after "there is no note" 'rm "$note"'
+checks_after "main has other files since" change
+checks_after "only documents changed since" 'mkdir -p docs; echo new > docs/new.md; git add docs; land'
+XCODE=27X2 checks_after "another build of Xcode" :
+SWIFT=6.5 checks_after "another Swift with the same Xcode" :
+ffmpeg_version=9.2 checks_after "another ffmpeg" :
+ffprobe_version=9.2 checks_after "another ffprobe" :
+FAIL="ffprobe*" checks_after "ffprobe was removed" :
+# Even if the note is from a Mac without it.
+FAIL="ffprobe*" checks_after "ffprobe is missing in the note too" 'sed "\$d" "$note" > "$note.new"; mv "$note.new" "$note"'
+checks_after "the note is empty" ': > "$note"'
+checks_after "the note ends too early" 'head -n 3 "$note" > "$note.new"; mv "$note.new" "$note"'
+checks_after "the note can't be read" 'rm "$note"; mkdir "$note"'
+rmdir "$note"
+# `git status` doesn't show these, but they would be in the app.
+checks_after "a package that is edited here" 'mkdir -p Packages/Other; echo edited > Packages/Other/file'
+rm -r Packages
+checks_after "a source file that git ignores" 'mkdir -p Sources/build; echo ignored > Sources/build/file.swift'
+rm -r Sources/build
+checks_after "a package that is replaced by another here" 'mkdir -p .swiftpm/configuration; echo other > .swiftpm/configuration/mirrors.json'
+rm -r .swiftpm
+rm -f "$note"
 
 # --- Finishing a release ----------------------------------------------------
 
