@@ -56,6 +56,7 @@ Decided and built on 2026-12-27 ([#859](https://github.com/chidori-photo/chidori
 - **The rule of five in a row counts it like a failure in both tries,** but each folder only once. If the first try of five pauses the job, resuming it reads the other folders first, so it always gets on.
 - **An interrupted try doesn't count.** After a pause, an outage or quitting, resuming leaves the slow folders for the end and gives each the one more try that it still has to get. A new job begins anew.
 - **Which folders are slow is remembered in the app's settings** (`SlowFolderStore`), with the number of the job, and not in the catalog. That would have taken a migration, for something that matters for minutes and that nothing of the user's depends on. The catalog has what lasts: a folder that took too long twice is a failed one, and resuming skips it. If the settings are lost, an unfinished job tries a slow folder one time more than it had to.
+- **The number of the job doesn't say which catalog it is from.** After restoring a backup from the middle of a job, a few folders could be tried once instead of twice. That is accepted: they show up as failed, and Try Again reads them.
 - **Checks for changes don't do this.** A folder that is too slow becomes `stale` there, and the next check looks at it again anyway.
 
 ### 3. Missing files and folders
