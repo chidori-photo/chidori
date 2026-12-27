@@ -26,6 +26,15 @@ enum FolderCheck {
     var stop: LibraryStatusControl { self == .onlyReadingPhotos ? .stopReading : .stopRescan }
 }
 
+/// Whether the user can start an index job now, and what has to happen before.
+enum IndexChance {
+    case now
+    case afterIndexing
+    /// One of the user's own jobs is paused, or was left when chidori quit.
+    case afterUnfinishedJob
+    case withoutVolume
+}
+
 /// What the window says about the index, and which index actions it offers.
 struct LibraryStatus: Equatable {
     let text: String
@@ -45,8 +54,9 @@ struct LibraryStatus: Equatable {
     let more: [LibraryIndexAction]
     /// Whether the folders that couldn't be read can be tried again now.
     let offersRetry: Bool
+    let indexChance: IndexChance
     /// Whether a job of the user's could be started now.
-    let canStartIndexing: Bool
+    var canStartIndexing: Bool { indexChance == .now }
 
     init(
         coverage: IndexCoverage,
@@ -60,7 +70,13 @@ struct LibraryStatus: Equatable {
         let job = coverage.activeJob
         let stop = check.map { [$0.stop] } ?? []
         // Only one job can be active. An automatic one makes room for the user's.
-        canStartIndexing = !isIndexing && volume != .unavailable && !coverage.hasUserJob
+        indexChance = if volume == .unavailable {
+            .withoutVolume
+        } else if isIndexing {
+            .afterIndexing
+        } else {
+            coverage.hasUserJob ? .afterUnfinishedJob : .now
+        }
         // Only one job can be active, and resuming one leaves failed folders
         // out. An automatic job makes room for the user's own.
         offersRetry = !coverage.failedFolders.isEmpty && !coverage.hasUserJob

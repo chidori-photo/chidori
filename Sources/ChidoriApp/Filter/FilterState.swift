@@ -13,7 +13,13 @@ final class FilterState {
     var showsBar = false
     /// What the user chose. The photos follow once they are found. Only
     /// `AppModel.setFilter` and what ends a filter change it.
-    var chosen = MediaFilter()
+    var chosen = MediaFilter() {
+        didSet {
+            if chosen != oldValue {
+                dismissedWarnings = []
+            }
+        }
+    }
     /// The folders in which the user dismissed that this filter can't find everything yet.
     var dismissedWarnings: Set<Int64> = []
     /// Whether the list for choosing keywords is open.

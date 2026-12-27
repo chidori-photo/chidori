@@ -16,6 +16,22 @@ final class IndexProgressStore: @unchecked Sendable {
     }
 }
 
+/// When index jobs last failed to read each folder. In the same kind of box, for the same reason.
+///
+/// Only since chidori opened, because that is enough to tell a new failure from the one that the
+/// user has read about: the catalog has the reason of the last failure, but not its time.
+final class FolderFailureTimes: @unchecked Sendable {
+    private let lock = NSLock()
+    private var times: [Int64: Int64] = [:]
+
+    /// By folder ID, in milliseconds since the Unix epoch.
+    var all: [Int64: Int64] { lock.withLock { times } }
+
+    func note(folderID: Int64, at time: Int64) {
+        lock.withLock { times[folderID] = time }
+    }
+}
+
 /// How far the running index job has got since it was started or resumed.
 ///
 /// `foundFolderCount` grows while the job runs, because it finds subfolders

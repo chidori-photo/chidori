@@ -72,6 +72,8 @@ struct LibraryMenuItems: View {
             }
         }
         .disabled(!model.canRevealFolder(model.selectedFolderIDs))
+        Button("Dismiss Message about This Folder") { model.dismissFolderMessage() }
+            .disabled(!model.hasFolderMessage)
         Button("Index Details") {
             model.problems.showDetails()
         }

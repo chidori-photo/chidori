@@ -198,9 +198,13 @@ public actor CatalogIndexer {
     }
 
     private let progressStore = IndexProgressStore()
+    private let failureTimeStore = FolderFailureTimes()
 
-    /// When index jobs last failed to read each folder. Nobody notes that yet.
-    public nonisolated var failureTimes: [Int64: Int64] { [:] }
+    /// When index jobs last failed to read each folder, by its ID, in milliseconds since the Unix
+    /// epoch. Only since this indexer was made. Like `progress`, it never waits.
+    public nonisolated var failureTimes: [Int64: Int64] {
+        failureTimeStore.all
+    }
 
     /// How far the running index job is, or nil when none runs. The app asks for
     /// it several times a second, so it never reads the catalog and, being
@@ -553,8 +557,14 @@ public actor CatalogIndexer {
                         finishedShare -= share
                         shares[folderID] = share
                     } else {
+                        let writer = try currentWriter(for: run)
+                        // First, so that whoever reads the failure from the catalog finds its time.
+                        // The other way round, the user could dismiss a failure without its time,
+                        // which would then bring it back. A time without its failure, also if
+                        // saving that fails, says nothing: the folder is still `indexing`.
+                        failureTimeStore.note(folderID: folder.id, at: clock.nowMilliseconds())
                         skippedFolderIDs.formUnion(
-                            try currentWriter(for: run).recordFolderFailure(
+                            try writer.recordFolderFailure(
                                 folderID: folder.id,
                                 failure: failure
                             )

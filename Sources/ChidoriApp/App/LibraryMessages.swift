@@ -119,14 +119,18 @@ struct LibraryMessages: View {
         snapshot.volumeStatus?.availability ?? .available
     }
 
-    /// Escape dismisses a message, because Tab reaches buttons only when Keyboard
-    /// Navigation is on in System Settings. With several messages, SwiftUI presses
+    /// Escape dismisses the result of what the user just did, because Tab reaches buttons only
+    /// when Keyboard Navigation is on in System Settings. With several messages, SwiftUI presses
     /// the first button in the window. So while an order can be canceled, Escape
     /// has to be only for that. In Loupe view it goes back to the grid first.
+    ///
+    /// - Parameter isAboutFolder: Without Escape then. Nearly every folder of a library that is
+    ///   partly indexed has such a message, and it would go for good instead of the selection.
+    ///   The Library menu has an item for it (`AppModel.dismissFolderMessage`).
     private func dismissButton(
-        _ accessibilityLabel: String, action: @escaping @MainActor () -> Void
+        _ accessibilityLabel: String, isAboutFolder: Bool = false, action: @escaping @MainActor () -> Void
     ) -> some View {
-        let hasEscape = model.orderProgress == nil && model.loupe == nil
+        let hasEscape = !isAboutFolder && model.orderProgress == nil && model.loupe == nil
         return Button("Dismiss", action: action)
             .keyboardShortcut(hasEscape ? .cancelAction : nil)
             .help(hasEscape ? "Dismiss this message (Esc)" : "Dismiss this message")
@@ -142,11 +146,22 @@ struct LibraryMessages: View {
             OrderProgressView(model: model, progress: progress)
                 .containerValue(\.messageKind, .waiting)
         }
-        if let contents = model.shownContents, let folder = contents.folder {
-            FolderNotices(model: model, snapshot: snapshot, contents: contents, folder: folder)
+        if let notice = model.shownFolderNotice {
+            LibraryMessage(notice.kind, notice.text) {
+                if notice.offersRetry, let folder = model.shownContents?.folder {
+                    TryFolderAgainButton(model: model, folder: folder)
+                }
+                dismissButton("Dismiss Message about This Folder", isAboutFolder: true) {
+                    model.problems.dismiss(notice.message, of: notice.folderID)
+                }
+            }
         }
-        if model.filterMayLackPhotos {
-            LibraryMessage(.note, FilterText.mayLackPhotos)
+        if let folderID = model.folderWithFilterWarning {
+            LibraryMessage(.note, FilterText.mayLackPhotos) {
+                dismissButton("Dismiss Message about Lacking Photos", isAboutFolder: true) {
+                    model.filtering.dismissedWarnings.insert(folderID)
+                }
+            }
         }
     }
 
@@ -202,6 +217,7 @@ struct LibraryMessages: View {
         if let error = model.backupFolderError {
             LibraryMessage(.problem, error.userMessage) {
                 ChooseBackupFolderButton(model: model)
+                dismissButton("Dismiss Message about Backups") { model.backupFolderError = nil }
             }
         }
         if let notice = model.catalogBackupNotice {
@@ -223,12 +239,10 @@ struct LibraryMessages: View {
         // Without an open folder, its place says so.
         if let error = model.browserError, model.shownContents != nil {
             LibraryMessage(.problem, error.userMessage) {
-                switch error {
-                case .loadFailed:
+                if error == .loadFailed {
                     LoadFolderAgainButton(model: model)
-                case .folderNotFound:
-                    dismissButton("Dismiss Folder Message") { model.browserError = nil }
                 }
+                dismissButton("Dismiss Folder Message") { model.browserError = nil }
             }
         }
         if let error = model.folderLabelError {
@@ -374,89 +388,41 @@ struct LoadFolderAgainButton: View {
     }
 }
 
-/// What the open folder's state means for the photos below.
-private struct FolderNotices: View {
+/// Reads the open folder again that couldn't be read, and what was skipped inside it.
+struct TryFolderAgainButton: View {
     let model: AppModel
-    let snapshot: LibrarySnapshot
-    let contents: OpenFolderContents
-    /// The same as in `contents`.
     let folder: Folder
 
     var body: some View {
-        if folder.isMissing {
-            LibraryMessage(.problem, LibrarySummaryText.missingFolderText)
-        } else {
-            if let failure = folder.failure {
-                LibraryMessage(.problem, LibrarySummaryText.failureNotice(
-                    failure, showsItems: !contents.allItems.isEmpty, canIndex: canIndex
-                )) {
-                    if canIndex {
-                        tryAgainButton(folder)
-                    }
-                }
-            } else if let notice {
-                LibraryMessage(notice.kind, notice.text)
-            }
-            if let waitText {
-                // A paused job doesn't go on by itself.
-                LibraryMessage(model.isIndexing ? .waiting : .note, waitText)
-            }
-        }
-    }
-
-    private func tryAgainButton(_ folder: Folder) -> some View {
         Button("Try Again") {
             Task { await model.retryFolder(folder.id) }
         }
-        // It starts a job, like indexing the folder.
+        // It starts a job, like indexing the folder. Checking a folder keeps it off for a moment.
         .disabled(!model.canPerform(.start(.indexFolders(FoldersToIndex(
             ids: [folder.id], hasUnfinished: true
         )))))
         .accessibilityLabel("Try Again to Read \(folder.displayName)")
         .accessibilityHint("Indexes this folder and what was skipped inside it.")
     }
+}
 
-    /// Indexing needs the volume. Without it, only the message about that says what
-    /// to do.
-    private var canIndex: Bool {
-        snapshot.volumeStatus?.availability != .unavailable
-    }
+/// Stands in place of the photos if there are none and the user dismissed the message that says
+/// why. Otherwise the folder would look empty.
+struct DismissedFolderNotice: View {
+    let model: AppModel
+    let notice: FolderNotice
 
-    /// The job indexes the folder without being asked.
-    private var isToBeFound: Bool {
-        model.folderList.marks.isToBeFound(folder)
-    }
-
-    private var notice: (kind: MessageKind, text: String)? {
-        return switch folder.indexState {
-        case .notIndexed where isToBeFound:
-            (.waiting, LibrarySummaryText.indexingText(isBeingRead: false))
-        case .notIndexed:
-            (.note, LibrarySummaryText.notIndexedText(
-                isRoot: folder.isRoot,
-                showsSubfolders: FolderContentsView.showsOnlySubfolders(contents),
-                canIndex: canIndex
-            ))
-        case .stale:
-            (.note, LibrarySummaryText.staleText(wasFinished: folder.lastCheckedAt != nil, canIndex: canIndex))
-        case .indexing:
-            (.waiting, LibrarySummaryText.indexingText(isBeingRead: model.isReadingOpenFolder))
-        case .indexed:
-            nil
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(notice.text)
+            if notice.offersRetry, let folder = model.shownContents?.folder {
+                TryFolderAgainButton(model: model, folder: folder)
+            }
         }
-    }
-
-    /// Why the folder can't be indexed right now, if it needs to be.
-    private var waitText: String? {
-        guard canIndex, !isToBeFound, let coverage = snapshot.coverage,
-              folder.failure != nil || [.notIndexed, .stale].contains(folder.indexState),
-              coverage.hasUserJob || (coverage.hasActiveJob && model.isIndexing) else {
-            return nil
-        }
-        return LibrarySummaryText.waitForJobText(
-            isIndexing: model.isIndexing,
-            hasFailed: folder.failure != nil
-        )
+        .font(.role(.explanation))
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 420)
+        .padding(16)
     }
 }
 

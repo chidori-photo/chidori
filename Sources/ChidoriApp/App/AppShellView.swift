@@ -407,17 +407,28 @@ enum LibrarySummaryText {
     }
 
     /// Shown above the photos of a `stale` folder, in the words of its mark.
-    /// Without the volume, `canIndex` is false and it doesn't ask for indexing.
-    static func staleText(wasFinished: Bool, canIndex: Bool = true) -> String {
+    static func staleText(wasFinished: Bool, chance: IndexChance = .now) -> String {
         let state = wasFinished
             ? "May have changed. The photos below were indexed earlier."
             : "Partly indexed."
-        guard canIndex else {
-            return state
+        let advice = wasFinished
+            ? "Index the folder again to refresh them."
+            : "Index the folder again to see the rest."
+        return joined(state, chance == .now ? advice : waitText("index the folder again", chance))
+    }
+
+    /// When the user can do something that starts an index job, if not now. Nil without the
+    /// volume, because the message about that says what to do.
+    private static func waitText(_ action: String, _ chance: IndexChance) -> String? {
+        switch chance {
+        case .now, .withoutVolume: nil
+        case .afterIndexing: "You can \(action) once indexing is done."
+        case .afterUnfinishedJob: "To \(action), first finish or abandon the paused index job."
         }
-        return state + (wasFinished
-            ? " Index the folder again to refresh them."
-            : " Index the folder again to see the rest.")
+    }
+
+    private static func joined(_ parts: String?...) -> String {
+        parts.compactMap(\.self).joined(separator: " ")
     }
 
     /// Shown in a folder of the running or queued job.
@@ -428,16 +439,19 @@ enum LibrarySummaryText {
     }
 
     /// Shown instead of the contents of a folder that isn't indexed.
-    static func notIndexedText(isRoot: Bool, showsSubfolders: Bool = false, canIndex: Bool = true) -> String {
-        if showsSubfolders {
-            return "This folder isn't indexed yet. You see the photos of its indexed subfolders."
+    static func notIndexedText(isRoot: Bool, showsSubfolders: Bool = false, chance: IndexChance = .now) -> String {
+        let state = showsSubfolders
+            ? "This folder isn't indexed yet. You see the photos of its indexed subfolders."
+            : "Not indexed yet."
+        guard chance == .now else {
+            return joined(state, waitText(isRoot ? "choose folders to index" : "index this folder", chance))
         }
-        guard canIndex else {
-            return "Not indexed yet."
+        guard !showsSubfolders else {
+            return state
         }
-        return isRoot
-            ? "Not indexed yet. Choose folders to index. The first one opens here, and its photos appear as they are indexed."
-            : "Not indexed yet. Index this folder to see its photos."
+        return joined(state, isRoot
+            ? "Choose folders to index. The first one opens here, and its photos appear as they are indexed."
+            : "Index this folder to see its photos.")
     }
 
     /// One line for the folders and names that need attention, or nil when there
@@ -468,35 +482,28 @@ enum LibrarySummaryText {
         }
     }
 
-    /// Why a folder's button is disabled while a job is active.
-    static func waitForJobText(isIndexing: Bool, hasFailed: Bool) -> String {
-        if isIndexing {
-            let action = hasFailed ? "Try this folder again" : "Index this folder"
-            return "Indexing is in progress. \(action) after the active job finishes."
-        }
-        let action = hasFailed ? "trying this folder again" : "indexing this folder"
-        return "Finish or abandon the active index job before \(action)."
-    }
-
     static let missingFolderText =
         "Missing. This folder is no longer on the NAS. Its items and color labels are kept in case it comes back."
 
-    /// Shown in a folder that couldn't be read.
-    /// Without the volume, `canIndex` is false and it doesn't ask to try again.
-    static func failureNotice(_ failure: FolderFailure, showsItems: Bool, canIndex: Bool = true) -> String {
-        let (reason, advice) = switch failure {
+    /// Shown in a folder that couldn't be read: why, and what can be done now.
+    static func failureNotice(_ failure: FolderFailure, showsItems: Bool, chance: IndexChance = .now) -> String {
+        let (reason, repair) = switch failure {
         case .permissionDenied:
-            ("chidori has no permission to open this folder.",
-             "Change its permissions on the NAS, then try again.")
+            ("chidori has no permission to open this folder.", "Change its permissions on the NAS")
         case .unreadable:
-            ("This folder couldn't be read. It may have been moved, renamed or damaged.",
-             "Check it on the NAS, then try again.")
+            ("This folder couldn't be read. It may have been moved, renamed or damaged.", "Check it on the NAS")
         case .timedOut:
-            ("This folder took too long to answer.",
-             "Wait until the NAS is less busy, then try again.")
+            ("This folder took too long to answer.", "Wait until the NAS is less busy")
         }
-        return [reason, canIndex ? advice : nil, showsItems ? "The photos below were indexed earlier." : nil]
-            .compactMap { $0 }.joined(separator: " ")
+        let advice: String? = switch chance {
+        case .now: "\(repair), then try again."
+        // The NAS is busy with that, so there is nothing else to wait for.
+        case .afterIndexing where failure == .timedOut: waitText("try again", chance)
+        case .afterIndexing: "\(repair), then try again once indexing is done."
+        case .afterUnfinishedJob: "\(repair), then finish or abandon the paused index job and try again."
+        case .withoutVolume: nil
+        }
+        return joined(reason, advice, showsItems ? "The photos below were indexed earlier." : nil)
     }
 
     /// What VoiceOver reads for one folder in the list of failed folders.

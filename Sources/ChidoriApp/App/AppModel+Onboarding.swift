@@ -34,6 +34,7 @@ extension AppModel {
         }
         do {
             let environment = try await openCatalog()
+            problems.open(catalog: environment.catalogFileID)
             await environment.catalogBackups?.rememberLibrary()
             hadBackupPlaceAtLaunch = await environment.catalogBackups?.status().hasPlace ?? false
             await readLabelNames(using: environment)
