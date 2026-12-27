@@ -27,6 +27,7 @@ public struct LibraryCommands: Commands {
 /// What is in the Library menu, as a view so that tests can make a menu of it.
 struct LibraryMenuItems: View {
     let model: AppModel
+    var showWindow: @MainActor () -> Void = {}
 
     var body: some View {
         // The groups and items keep their places, so those identify them.

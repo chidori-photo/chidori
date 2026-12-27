@@ -751,7 +751,7 @@ private func shortcutsInMenu(_ items: some View) -> [KeyboardShortcut] {
     #expect(titles == ["Larger Thumbnails ⌘=", "Smaller Thumbnails ⌘-"])
 }
 
-/// The popover needs the button in the toolbar, which can be hidden in full screen.
+/// The popover needs the button in the toolbar, which can be hidden.
 /// Then nothing says that it didn't open.
 @MainActor
 @Test func theDetailsCanBeAskedForAgainWhenTheyDidNotOpen() throws {

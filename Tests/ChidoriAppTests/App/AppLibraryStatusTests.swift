@@ -406,13 +406,12 @@ private func messageHeight(_ model: AppModel) throws -> CGFloat {
 @MainActor
 @Test func messagesLeaveTheWindowToThePhotos() throws {
     #expect(try messageHeight(PreviewFixtures.makeModel()) == 0)
-    // One line of its own for each problem, wrapped where it is long.
-    #expect(try messageHeight(PreviewFixtures.makeFailedFoldersModel()) <= 40)
-    #expect(try messageHeight(PreviewFixtures.makeIndexingModel()) <= 52)
-    #expect(try messageHeight(PreviewFixtures.makeDisconnectedModel()) <= 72)
+    // They are in the details.
     #expect(try messageHeight(PreviewFixtures.makeFailedFoldersModel(
         nameConflicts: PreviewFixtures.nameConflicts()
-    )) <= 52)
+    )) == 0)
+    #expect(try messageHeight(PreviewFixtures.makeIndexingModel()) <= 52)
+    #expect(try messageHeight(PreviewFixtures.makeDisconnectedModel()) <= 72)
 }
 
 @MainActor
@@ -479,22 +478,9 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
     }
     #expect(try buttons(PreviewFixtures.makeNotIndexedModel(volume: .unavailable)).contains("Check Volume Again"))
 
-    let problems = PreviewFixtures.makeFailedFoldersModel(nameConflicts: PreviewFixtures.nameConflicts())
-    #expect(try buttons(problems).contains("Retry Failed Folders"))
-    #expect(try buttons(problems).contains("Show Details"))
-
     let unloaded = PreviewFixtures.makeModel()
     unloaded.browserError = .loadFailed
     #expect(try buttons(unloaded) == ["Try Again to Load the Folder", "Dismiss Folder Message"])
-}
-
-@MainActor
-@Test func theMessageAboutProblemsOpensTheDetails() throws {
-    let model = PreviewFixtures.makeFailedFoldersModel()
-    let window = try messageWindow(model)
-    defer { window.close() }
-    #expect(window.pressButton("Show Details"))
-    #expect(model.problems.detailsRequest != nil)
 }
 
 @MainActor
@@ -597,18 +583,18 @@ func tryAgainIsThereOnlyWhenItWorks(isIndexing: Bool, chance: IndexChance) throw
     #expect(LibrarySummaryText.staleText(wasFinished: true, chance: .withoutVolume)
         == "May have changed. The photos below were indexed earlier.")
 
-    // A folder that couldn't be read, and the count of all of them.
+    // A folder that couldn't be read. The count of all of them is in the toolbar.
     let failed = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
     let dismiss = "Dismiss Message about This Folder"
     #expect(try messageWindow(failed).spokenNames(.button)
-        == ["Retry Failed Folders", "Show Details", "Try Again to Read Photos", dismiss])
+        == ["Try Again to Read Photos", dismiss])
     let snapshot = try #require(failed.currentSnapshot)
     let status = try #require(snapshot.volumeStatus)
     failed.currentSnapshot = LibrarySnapshot(
         rootFolder: snapshot.rootFolder, coverage: snapshot.coverage,
         volumeStatus: VolumeStatus(volumeID: status.volumeID, identity: status.identity, availability: .unavailable)
     )
-    #expect(try messageWindow(failed).spokenNames(.button) == ["Check Volume Again", "Show Details", dismiss])
+    #expect(try messageWindow(failed).spokenNames(.button) == ["Check Volume Again", dismiss])
     #expect(try !texts(failed).contains { $0.contains("try again") })
 }
 

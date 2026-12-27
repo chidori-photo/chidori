@@ -14,7 +14,7 @@ Feature: Catalog backups
   Scenario: I haven't chosen a backup folder yet
     When I use chidori without choosing a backup folder
     Then no backup is made
-    And a message above the photos says that my keywords, color labels and everything else in the catalog aren't backed up, and lets me choose a folder
+    And the details say that my keywords, color labels and everything else in the catalog aren't backed up, and lets me choose a folder
     And the Settings window says the same
 
   @services @ui
@@ -399,7 +399,7 @@ Feature: Catalog backups
   @domain @ui
   Scenario: There has been no backup for days
     Given the last backup is older than three days, or there is none a day after I chose the folder
-    Then a message above the photos says so
+    Then the details say so
     And I can go on using chidori
 
   @services @filesystem @ui
@@ -440,7 +440,7 @@ Feature: Catalog backups
   Scenario: Copies stay on the Mac without being uploaded
     Given copies to iCloud Drive are on
     When a copy has waited for its upload for three days, or for one day if none was ever uploaded
-    Then a message above the photos says so
+    Then the details say so
     And the last copy that is really in iCloud stays, however many newer ones there are
 
   @services @ui

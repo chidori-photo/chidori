@@ -381,7 +381,8 @@ extension WindowTests {
 
     @Test func aFullRowStaysWithTheBarAndManyMessages() async throws {
         let model = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
-        model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
+        model.labelError = .failed
+        model.sortError = .notChanged(.sorting)
         model.indexingError = .failed
         model.rescanError = .volumeDisconnected
         model.mediaActionError = .fileNotFound

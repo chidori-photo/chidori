@@ -793,12 +793,14 @@ extension WindowTests {
             #expect(notice.hasPrefix("The last backup of your catalog is from "))
             #expect(notice.contains("There isn't enough space on the NAS."))
             #expect(said == ["Problem: \(notice)"])
+            #expect(model.problems.detailsRequest != nil, "I see what my command did")
             return
         }
         #expect(try await backUp() == ["The catalog is backed up."])
         #expect(backups.backupCount() == 1)
+        #expect(model.problems.detailsRequest == nil)
 
-        // The window also says the message above the photos when it comes. The second time
+        // The window also says the problem when it comes. The second time
         // it is there already, and only the result says that nothing changed.
         backups.files.setFailure(.nasFull)
         let failure = "The catalog couldn't be backed up. There isn't enough space on the NAS. Free some space, then try again."
@@ -806,6 +808,112 @@ extension WindowTests {
             #expect(try await backUp() == ["Problem: \(failure)"])
             #expect(model.catalogBackupNotice == failure)
         }
+    }
+}
+
+private let everyFailure: [CatalogBackupError] = [
+    .notConnected, .folderMissing, .folderInsideLibrary, .tookTooLong, .noPermission, .nasFull, .nasFailed,
+    .copyDamaged, .macFull, .catalogNotCopied,
+]
+
+extension WindowTests {
+    /// Also if the last backup is from just now, when a NAS that is away is no problem yet.
+    @Test(.timeLimit(.minutes(5)), arguments: everyFailure)
+    func theDetailsSayWhyMyBackupFailedUntilTheNextOne(failure: CatalogBackupError) async throws {
+        let app = try BackupApp()
+        defer { app.remove() }
+        let model = app.model
+        await model.start()
+        await model.catalogCheck?.value
+        try #require(await model.backUpCatalog())
+        func inDetails() -> String? { model.libraryProblems(in: model.currentSnapshot).backups }
+        #expect(inDetails() == nil)
+
+        app.files.setFailure(failure)
+        await model.backUpCatalogFromMenu()
+        #expect(model.problems.detailsRequest != nil)
+        let status = try #require(model.catalogBackupStatus)
+        try #require(status.failure == failure && !status.isOverdue)
+        let reason = CatalogBackupText.failureText(failure, status)
+        #expect(inDetails() == reason)
+        // The window looks at the backups every few minutes.
+        await model.refreshCatalogBackupStatus()
+        #expect(inDetails() == reason)
+        await model.backUpCatalogFromMenu()
+        #expect(inDetails() == reason, "the next attempt failed too")
+
+        // chidori leaves out a folder that has its daily backup, so that says nothing about it.
+        await model.backUpCatalog(onlyWhereDue: true)
+        #expect(inDetails() == reason, "nothing tried the folder")
+        // This makes the first copy there, and only there.
+        await model.setCopiesBackupsToICloud(true)
+        #expect(model.catalogBackupStatus?.iCloud.lastCopy != nil)
+        #expect(inDetails() == reason, "only iCloud Drive was tried")
+        await model.setCopiesBackupsToICloud(false)
+        // Once the next one is due, chidori's own attempt takes its place.
+        app.settings.saveHistory(CatalogBackupHistory(lastBackup: Date(timeIntervalSince1970: 1_799_900_000)))
+        await model.backUpCatalog(onlyWhereDue: true)
+        #expect(inDetails() == (failure == .notConnected ? nil : reason))
+        await model.backUpCatalogFromMenu()
+        #expect(inDetails() == reason)
+        model.problems.detailsRequest = nil
+        app.files.setFailure(nil)
+        await model.backUpCatalogFromMenu()
+        #expect(inDetails() == nil)
+        #expect(model.problems.detailsRequest == nil)
+    }
+
+    @Test(.timeLimit(.minutes(5))) func theDetailsSayWhyMyCopyToICloudFailed() async throws {
+        let app = try BackupApp()
+        defer { app.remove() }
+        let model = app.model
+        await model.start()
+        await model.catalogCheck?.value
+        await model.setCopiesBackupsToICloud(true)
+        #expect(model.libraryProblems(in: model.currentSnapshot).backups == nil)
+        app.iCloud.isSignedIn = false
+        await model.backUpCatalogFromMenu()
+        #expect(model.problems.detailsRequest != nil)
+        #expect(model.libraryProblems(in: model.currentSnapshot).backups
+            == model.catalogBackupStatus.flatMap(CatalogBackupText.failures))
+        // The other reasons, which this Mac can't have in a test.
+        let errors: [ICloudCopyError] = [.unavailable, .noPermission, .macFull, .catalog(.catalogNotCopied), .failed]
+        for error in errors {
+            let status = CatalogBackupStatus(
+                folder: PreviewFixtures.backupFolder, lastBackup: .now, iCloud: ICloudCopyStatus(isOn: true, lastCopy: .now, failure: error))
+            model.catalogBackupStatus = status
+            #expect(model.libraryProblems(in: model.currentSnapshot).backups == CatalogBackupText.failures(status))
+        }
+    }
+
+    /// VoiceOver says it at once, and the details have it when the window is back.
+    @Test(.timeLimit(.minutes(5))) func myBackupWithoutTheWindowFailsForAReasonThatIsNoProblemYet() async throws {
+        let backups = try BackupApp()
+        defer { backups.remove() }
+        let model = AppModel(
+            openEnvironment: { [open = backups.model.openEnvironment] in try open {} }, scheduledRescansEnabled: false,
+            catalogBackupLaunchDelay: .seconds(86_400)
+        )
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let app = await HostedApp(model)
+        let launched = LaunchedApp(model)
+        defer { launched.quit() }
+        await waitUntil { model.isCatalogOpen && model.hasLibrary }
+        #expect(await model.backUpCatalog())
+        app.closeForGood()
+        await waitUntilMainThreadIsIdle()
+        _ = await announcements.said(in: app)
+
+        backups.files.setFailure(.notConnected)
+        await model.backUpCatalogFromMenu()
+        let status = try #require(model.catalogBackupStatus)
+        let reason = CatalogBackupText.failureText(.notConnected, status)
+        #expect(await announcements.said(in: app) == ["Problem: \(reason)"])
+        let next = await HostedApp(model)
+        defer { next.closeForGood() }
+        #expect(await announcements.said(in: next) == [])
+        #expect(model.libraryProblems(in: model.currentSnapshot).backups == reason)
     }
 }
 
@@ -1015,10 +1123,10 @@ extension WindowTests {
     }
 }
 
-/// Both windows also offer the picker once, by the name that is on the button, so
+/// Each place also offers the picker once, by the name that is on the button, so
 /// that "Click Choose Backup Folder" works with Voice Control.
 @MainActor
-@Test func aRefusalIsShownBesideTheBackupWarning() throws {
+@Test func aRefusalHidesNoWarningAboutBackups() throws {
     let model = PreviewFixtures.makeModel()
     model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
     model.backupFolderError = .notOnNAS
@@ -1028,19 +1136,26 @@ extension WindowTests {
         model: model, snapshot: try #require(model.currentSnapshot)
     ))
     defer { bar.close() }
+    let details = OffscreenWindow(LibraryDetails(
+        model: model, snapshot: try #require(model.currentSnapshot)
+    ) { _ in })
+    defer { details.close() }
     let settings = OffscreenWindow(BackupSettings(model: model))
     defer { settings.close() }
 
     #expect(notice != refusal)
-    #expect(bar.spokenNames(.staticText).filter { ["Problem: \(notice)", "Problem: \(refusal)"].contains($0) }.count == 2)
+    // One is about what I just did, the other about the library.
+    #expect(bar.spokenNames(.staticText) == ["Problem: \(refusal)"])
+    #expect(details.spokenNames(.staticText).contains("Problem: \(notice)"))
     #expect(settings.spokenNames(.staticText).filter { ["Problem: \(notice)", "Problem: \(refusal)"].contains($0) }.count == 2)
-    for window in [bar, settings] {
+    for window in [bar, details, settings] {
         #expect(window.spokenNames(.button).filter { $0.contains("Backup Folder") } == ["Choose Backup Folder…"])
     }
 
     // What the advice names is there without a refusal too.
     model.backupFolderError = nil
-    #expect(bar.spokenNames(.button).contains("Choose Backup Folder…"))
+    #expect(bar.spokenNames(.staticText) == [])
+    #expect(details.spokenNames(.button).contains("Choose Backup Folder…"))
 }
 #endif
 

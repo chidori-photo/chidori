@@ -328,7 +328,8 @@ extension WindowTests {
 
     @Test func messagesStandBetweenTheToolbarAndTheFirstPhoto() async throws {
         let model = PreviewFixtures.makeFailedFoldersModel()
-        model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
+        model.labelError = .failed
+        model.sortError = .notChanged(.sorting)
         model.finishedIndexing = nil
         model.indexingError = .failed
         model.folderListingError = .init(folderName: "Trips", reason: .timedOut)
@@ -340,7 +341,7 @@ extension WindowTests {
         let column = try app.photoColumn()
         #expect(column.end < app.window.frame.width)
         let toolbar = app.window.contentLayoutRect.maxY
-        for name in ["Retry Failed Folders", "Dismiss Indexing Message", "Back Up Now", "Dismiss Folder Message"] {
+        for name in ["Dismiss Label Message", "Dismiss Indexing Message", "Dismiss Sort Message", "Dismiss Folder Message"] {
             let button = app.window.convertFromScreen(try #require(buttons[name], "\(name)"))
             #expect(button.maxY <= toolbar, "\(name)")
             #expect(button.minY >= first.maxY, "\(name)")

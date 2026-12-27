@@ -45,6 +45,8 @@ extension AppModel {
         )
     }
 
+    func showDetails() { problems.showDetails() }
+
     /// Whether something runs that only one of can run at a time. A check of all
     /// folders gives way to an index job or a folder open, so it doesn't block
     /// starting them.

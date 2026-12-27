@@ -230,6 +230,50 @@ func failedFolderSaysWhyAndWhatToDo(failure: FolderFailure, reason: String) {
 }
 
 #if DEBUG
+@MainActor
+@Test func aFolderTriedAgainInTheDetailsGoesOnceItCanBeRead() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let library = try await OpenedLibrary(directory: directory, failing: ["Bad2", "Bad4"], error: .permissionDenied)
+    await library.model.indexEverything()
+    let folder = try #require(library.coverage?.failedFolders.last)
+    try #require(folder.displayName == "Bad4")
+    library.fileSystem.setFailure(nil, at: rootPath + "/Bad4")
+    library.fileSystem.resetCalls()
+    let details = OffscreenRows(
+        LibraryDetails(model: library.model, snapshot: try #require(library.model.currentSnapshot)) { _ in })
+    defer { details.close() }
+    await waitUntilMainThreadIsIdle()
+    try details.window.perform("Try Again", inRow: 1, named: LibrarySummaryText.failedFolderLabel(folder))
+    // It leaves the list as soon as it is asked for, before it was read.
+    await waitUntil { library.coverage?.indexedFolderCount == 6 && !library.model.isIndexing }
+    #expect(library.failedNames == ["Bad2"])
+    #expect(library.fileSystem.listedPaths == [rootPath + "/Bad4"], "only this one")
+}
+
+extension WindowTests {
+    @Test func showFolderClosesTheDetailsAndOpensTheFolder() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = try await OpenedLibrary(directory: directory, failing: ["Bad2", "Bad4"], error: .permissionDenied)
+        let model = library.model
+        await model.indexEverything()
+        let folder = try #require(library.coverage?.failedFolders.last)
+        try #require(model.folderContents?.folder?.id != folder.id)
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        app.window.openForSheets()
+        model.showDetails()
+        await waitUntil { app.window.childWindows?.isEmpty == false }
+        await app.settle()
+        let popover = try #require(app.window.childWindows?.first)
+        try popover.perform("Show Folder", inRow: 1, named: LibrarySummaryText.failedFolderLabel(folder))
+        await waitUntil { model.folderContents?.folder?.id == folder.id }
+        #expect(model.problems.detailsRequest == nil)
+        #expect(model.shownFolderNotice?.message == .permissionDenied)
+    }
+}
+
 /// Finds AppKit's table behind a SwiftUI `List`.
 @MainActor
 private func table(in view: NSView) -> NSTableView? {
@@ -249,7 +293,8 @@ private func table(in view: NSView) -> NSTableView? {
     // Otherwise closing it would release it a second time.
     window.isReleasedWhenClosed = false
     defer { window.close() }
-    let host = NSHostingView(rootView: FailedFoldersView(folders: folders) { shown.append($0) })
+    let host = NSHostingView(rootView: FailedFoldersView(
+        folders: folders, chance: .now, canRetry: true, onShow: { shown.append($0) }, onRetry: { _ in }, onRetryAll: {}))
     window.contentView = host
     window.layoutIfNeeded()
     let list = try #require(table(in: host))

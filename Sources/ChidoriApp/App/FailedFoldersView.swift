@@ -5,7 +5,11 @@ import ChidoriDomain
 /// to try them again.
 struct FailedFoldersView: View {
     let folders: [Folder]
+    var chance = IndexChance.now
+    var canRetry = false
     let onShow: (Int64) -> Void
+    var onRetry: (Int64) -> Void = { _ in }
+    var onRetryAll: () -> Void = {}
 
     // A `List` with a selection can be reached with Tab and read with the arrow
     // keys. Return shows the selected folder.
@@ -66,7 +70,7 @@ struct FailedFoldersView: View {
 
 #if DEBUG
 #Preview("Failed folders") {
-    FailedFoldersView(folders: PreviewFixtures.failedFolders()) { _ in }
+    FailedFoldersView(folders: PreviewFixtures.failedFolders(), onShow: { _ in })
         .padding(24)
 }
 #endif

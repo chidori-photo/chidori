@@ -112,8 +112,10 @@ private struct LibraryDetailsButton: View {
 
 /// The only symbol that moves while chidori indexes or checks for changes. That can take
 /// hours, so with Reduce Motion it stays as it is. The subtitle says in words what runs.
-private struct LibraryDetailsSymbol: View {
+struct LibraryDetailsSymbol: View {
     let isWorking: Bool
+    /// It isn't shown yet.
+    var problemCount: String?
 
     // SwiftUI updates the view when the user changes the setting.
     @Environment(\.accessibilityReduceMotion) private var reducesMotion

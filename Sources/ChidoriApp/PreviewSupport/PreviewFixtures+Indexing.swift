@@ -224,6 +224,7 @@ extension PreviewFixtures {
     /// With a `failure`, the selected folder is one that couldn't be read.
     static func makeFailedFoldersModel(
         nameConflicts: [NameConflict] = [],
+        folderCount: Int = 2,
         selection: FolderChoice = .photos,
         failure: FolderFailure? = nil
     ) -> AppModel {
@@ -256,7 +257,7 @@ extension PreviewFixtures {
                     staleFolderCount: 1,
                     notIndexedFolderCount: 1,
                     activeJob: nil,
-                    failedFolders: failedFolders(),
+                    failedFolders: failedFolders(count: folderCount),
                     nameConflicts: nameConflicts,
                     chosenFolderCounts: [.indexed: 3, .stale: 1]
                 ),
@@ -270,11 +271,14 @@ extension PreviewFixtures {
         }
     }
 
-    static func failedFolders() -> [Folder] {
-        let failures: [(String, IndexState, FolderFailure)] = [
+    static func failedFolders(count: Int = 2) -> [Folder] {
+        let named: [(String, IndexState, FolderFailure)] = [
             ("Library/Archive", .notIndexed, .permissionDenied),
             ("Library/Videos", .stale, .unreadable),
         ]
+        let failures = named.prefix(count) + (0..<max(0, count - named.count)).map {
+            ("Library/Trips/Roll \($0 + 1)", .notIndexed, .timedOut)
+        }
         // `try?` turns an error into nil, and `compactMap` leaves nil out.
         return failures.enumerated().compactMap { index, entry in
             guard let path = try? RelativePath(entry.0) else {

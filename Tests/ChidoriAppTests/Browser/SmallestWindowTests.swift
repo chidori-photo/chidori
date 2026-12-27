@@ -110,8 +110,8 @@ extension WindowTests {
         // They don't shine through the window's title when they scroll.
         #expect(area.convert(area.bounds, to: nil).maxY <= app.window.contentLayoutRect.maxY)
         let names = [
-            "Retry Failed Folders", "Dismiss Indexing Message", "Dismiss Check Message", "Back Up Now", "Dismiss Folder Message",
-            "Dismiss Photo Message", "Try Again to Read Photos",
+            "Dismiss Label Message", "Dismiss Indexing Message", "Dismiss Check Message", "Dismiss Sort Message",
+            "Dismiss Folder Message", "Dismiss Photo Message", "Try Again to Read Photos", "Dismiss Message about This Folder",
         ]
         let buttons = try app.buttons()
         for name in names {
@@ -160,7 +160,8 @@ extension WindowTests {
     private func manyMessages(showsPanel: Bool = false) -> AppModel {
         let model = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
         model.showsRightPanel = showsPanel
-        model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
+        model.labelError = .failed
+        model.sortError = .notChanged(.sorting)
         model.indexingError = .failed
         model.rescanError = .volumeDisconnected
         model.folderListingError = .init(folderName: "Trips", reason: .timedOut)
