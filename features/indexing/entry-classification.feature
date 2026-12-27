@@ -11,9 +11,10 @@ Feature: Entry classification and directory listing
 
   @domain
   Scenario: Unsupported regular files remain visible
-    Given filenames for RAW, TIFF, text and unknown extensions
+    Given filenames for RAW, text and unknown extensions
     When I classify each filename
     Then each is classified as unsupported
+    And that includes RAW files that are built like a TIFF, such as DNG, NEF and CR2
 
   @domain
   Scenario: OS and NAS junk names are never indexed

@@ -121,6 +121,36 @@ Feature: Large photos
       | JPEG   |
       | HEIC   |
       | PNG    |
+      | TIFF   |
+
+  @imaging
+  Scenario Outline: TIFF photos are shown like others
+    Given a TIFF <that>
+    When chidori reads its details, makes its thumbnail and shows it large
+    Then its size is right, and its date if it has one
+    And I see <the photo> with the right colors, both times
+
+    Examples:
+      | that                                     | the photo      |
+      | with 8 bits per color                    | it             |
+      | with 16 bits per color                   | it             |
+      | with the colors of print, CMYK           | it             |
+      | compressed with LZW                      | it             |
+      | that was turned                          | it upright     |
+      | with several pages, whatever their sizes | the first page |
+
+  @imaging
+  Scenario Outline: A TIFF that can't be shown
+    Given a TIFF that <problem>
+    When chidori reads its details, makes its thumbnail or shows it large
+    Then <what happens>, without using much memory
+
+    Examples:
+      | problem                                           | what happens                                     |
+      | was cut off, so that its description is missing   | it is an unsupported file                        |
+      | has no picture in it                              | it is an unsupported file                        |
+      | claims far more pixels than it has data for       | it is an unsupported file                        |
+      | claims more pixels than any photo, in a tiny file | it has no thumbnail and is too large to be shown |
 
   @imaging
   Scenario: HDR photos look right in standard range

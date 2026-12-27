@@ -5,8 +5,9 @@ import Foundation
 /// off, for example while it was being copied: it reports success and leaves the
 /// rest of the photo gray.
 ///
-/// Knows JPEG, HEIC, PNG and WebP. ImageIO itself refuses a cut-off GIF. For PSD and
-/// anything else this returns true, because they are rare in the library.
+/// Knows JPEG, HEIC, PNG and WebP. ImageIO itself refuses a cut-off GIF, and a cut-off TIFF
+/// if what describes the picture comes after it. For PSD, other TIFFs and anything else this
+/// returns true, because they are rare in the library.
 enum ImageFileEnd {
     static func isPresent(in file: Data) -> Bool {
         file.withUnsafeBytes { bytes in

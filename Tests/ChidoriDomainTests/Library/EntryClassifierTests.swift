@@ -3,7 +3,7 @@ import Testing
 @testable import ChidoriDomain
 
 @Test func photoExtensionsMatchCaseInsensitively() {
-    let extensions = ["jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "psd", "heic", "heif"]
+    let extensions = ["jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "psd", "heic", "heif", "tif", "tiff"]
     for ext in extensions {
         #expect(EntryClassifier.mediaKind(forFileName: "photo.\(ext)") == .photo)
         #expect(EntryClassifier.mediaKind(forFileName: "photo.\(ext.uppercased())") == .photo)
@@ -21,7 +21,8 @@ import Testing
 }
 
 @Test func unsupportedExtensionsAndNamesAreUnsupportedKind() {
-    for name in ["raw.CR2", "scan.tiff", "bitmap.bmp", "notes.txt", "README", "archive.jpg.part", "trailing."] {
+    // The first three are built like a TIFF, but the ending decides.
+    for name in ["raw.CR2", "raw.dng", "raw.NEF", "scan.tiff.part", "bitmap.bmp", "notes.txt", "README", "archive.jpg.part", "trailing."] {
         #expect(EntryClassifier.mediaKind(forFileName: name) == .unsupported)
     }
 }
