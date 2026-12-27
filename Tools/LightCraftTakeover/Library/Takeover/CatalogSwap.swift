@@ -51,7 +51,7 @@ public enum SwapRefusal: Error, Equatable, Sendable {
 }
 
 /// The folder of the catalog changes places with another one, so nothing that has to stay may be in it.
-func requireRunsElsewhere(_ runs: URL, than catalog: URL) throws {
+package func requireRunsElsewhere(_ runs: URL, than catalog: URL) throws {
     let folder = catalog.resolvingSymlinksInPath().deletingLastPathComponent()
     guard !isInside(folder, runs.appending(path: RunFolder.move)) else { throw TakeoverRefusal.runsBesideTheCatalog }
 }
@@ -87,6 +87,23 @@ public struct CatalogSwap {
         let other: String
     }
 
+    /// Whose runs these are.
+    package struct Kind: Sendable {
+        /// In the names of the folders that are moved aside.
+        let name: String
+        /// The files that the run's check has to have seen.
+        let checkedFiles: [String]
+
+        package init(name: String, checkedFiles: [String]) {
+            self.name = name
+            self.checkedFiles = checkedFiles
+        }
+
+        package static let takeover = Kind(
+            name: "LightCraft", checkedFiles: [Takeover.File.before, Takeover.File.after, Takeover.File.taken, Takeover.File.leaveOut])
+    }
+
+    private let kind: Kind
     private let catalog: URL
     /// Such as `run-3`.
     private let run: URL
@@ -105,6 +122,14 @@ public struct CatalogSwap {
     public init(
         catalog: URL, run: URL, backups: URL? = nil, say: @escaping (String) -> Void = { _ in }, openPrograms: @escaping () -> [String]
     ) {
+        self.init(.takeover, catalog: catalog, run: run, backups: backups, say: say, openPrograms: openPrograms)
+    }
+
+    /// For another program that fills a copy of the catalog, too.
+    package init(
+        _ kind: Kind, catalog: URL, run: URL, backups: URL?, say: @escaping (String) -> Void, openPrograms: @escaping () -> [String]
+    ) {
+        self.kind = kind
         // SQLite goes to where a link leads.
         self.catalog = catalog.resolvingSymlinksInPath()
         self.run = run.standardizedFileURL
@@ -120,7 +145,7 @@ public struct CatalogSwap {
     /// Where the catalog from before is as long as this run's is in place.
     public var before: URL { before(run.lastPathComponent) }
 
-    private func before(_ run: String) -> URL { sibling("before LightCraft \(run)") }
+    private func before(_ run: String) -> URL { sibling("before \(kind.name) \(run)") }
 
     private func sibling(_ text: String) -> URL {
         folder.deletingLastPathComponent().appending(path: "\(folder.lastPathComponent) \(text)", directoryHint: .isDirectory)
@@ -168,7 +193,7 @@ public struct CatalogSwap {
             guard exists(taken), try mark(of: taken) == mark(of: run.appending(path: RunFolder.taken)) else { throw SwapRefusal.anotherRunInPlace }
             if try isOpenElsewhere(catalog) { throw TakeoverRefusal.catalogOpen }
             // He can put the same run in place and take it back more than once.
-            let names = sequence(first: 1) { $0 + 1 }.lazy.map { sibling("with LightCraft \(run.lastPathComponent)" + ($0 == 1 ? "" : " \($0)")) }
+            let names = sequence(first: 1) { $0 + 1 }.lazy.map { sibling("with \(kind.name) \(run.lastPathComponent)" + ($0 == 1 ? "" : " \($0)")) }
             guard let after = names.first(where: { !exists($0) }) else { throw SwapRefusal.notInPlace }
             try make(.back, other: after) { try requireClosed() }
             return after
@@ -362,8 +387,7 @@ public struct CatalogSwap {
         guard let data = files.contents(atPath: run.appending(path: Takeover.File.check).path),
               let answer = try? JSONDecoder().decode(Answer.self, from: data) else { throw SwapRefusal.notChecked }
         guard answer.passed else { throw SwapRefusal.checkFailed }
-        let needed = [Takeover.File.before, Takeover.File.after, Takeover.File.taken, Takeover.File.leaveOut]
-        for name in needed + (exists(run.appending(path: Takeover.File.takenBefore)) ? [Takeover.File.takenBefore] : []) {
+        for name in kind.checkedFiles + (exists(run.appending(path: Takeover.File.takenBefore)) ? [Takeover.File.takenBefore] : []) {
             guard try answer.files[name] == checksum(run.appending(path: name)) else { throw SwapRefusal.changedSinceTheCheck(name) }
         }
     }
