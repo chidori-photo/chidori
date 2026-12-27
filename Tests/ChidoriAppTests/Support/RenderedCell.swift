@@ -70,7 +70,8 @@ func cellItem(
     kind: MediaKind = .photo,
     isMissing: Bool = false,
     label: ChidoriDomain.Label? = nil,
-    rating: Rating = .unrated
+    rating: Rating = .unrated,
+    hasKeywords: Bool = false
 ) throws -> MediaItem {
     let metadata: TechnicalMetadata = switch kind {
     case .photo: .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up))
@@ -90,7 +91,8 @@ func cellItem(
         contentFingerprint: nil,
         isMissing: isMissing,
         colorLabel: label,
-        rating: rating
+        rating: rating,
+        hasKeywords: hasKeywords
     )
 }
 

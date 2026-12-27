@@ -118,6 +118,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var captionRating = Rating.unrated
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
+    /// Nil if the item has no keywords.
+    var keywordBadge: KeywordBadge? { nil }
+
     /// The item that the cell shows, or nil while AppKit keeps it to use it again.
     private(set) var representedItemID: Int64?
     /// Selects the item for VoiceOver, like a click with these keys held down.

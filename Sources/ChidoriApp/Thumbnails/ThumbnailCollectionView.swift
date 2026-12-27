@@ -18,6 +18,8 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     var takesKeyboard = false
     /// Where the key for context menus opens one: at the active photo. Zero at all other times.
     private var menuAnchor = NSRect.zero
+    /// A click on a badge, which can become a double-click.
+    let badgeClick = WaitingClick()
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

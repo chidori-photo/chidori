@@ -12,9 +12,10 @@ extension WindowTests {
             // The list itself has a name too.
             let read = ExposedElement(photos).children.flatMap(\.all).map(\.text).filter { !$0.isEmpty }
             #expect(read == [
-                "beach.jpg, Photo, Red label", "clip.mkv, Video, Purple label",
-                "forest.jpg, Photo, Blue label", "harbor.jpg, Photo, Green label",
-                "missing.jpg, Missing", "notes.xyz, Unsupported", "sunset.jpg, Photo, Yellow label",
+                "beach.jpg, Photo, Red label, has keywords", "clip.mkv, Video, Purple label",
+                "forest.jpg, Photo, Blue label, has keywords", "harbor.jpg, Photo, Green label",
+                "missing.jpg, Missing", "notes.xyz, Unsupported",
+                "sunset.jpg, Photo, Yellow label, has keywords",
             ])
             #expect(!ExposedElement(photos).all.contains { $0.role == NSAccessibility.Role.image.rawValue })
         }

@@ -15,6 +15,20 @@ final class PretendApplication: LibraryApplication {
     static var isInFront = false
     override var isActive: Bool { Self.isInFront || super.isActive }
 
+    /// What the user did that the app hasn't handled yet.
+    static var waitingEvents: [NSEvent] = []
+
+    /// Only looking is pretended. macOS runs the main thread's loop for this and stops it again,
+    /// which would end the test process. The app has a loop of its own and goes on.
+    override func nextEvent(
+        matching mask: NSEvent.EventTypeMask, until expiration: Date?, inMode mode: RunLoop.Mode, dequeue: Bool
+    ) -> NSEvent? {
+        guard !dequeue else {
+            return super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: true)
+        }
+        return Self.waitingEvents.first { mask.contains(NSEvent.EventTypeMask(type: $0.type)) }
+    }
+
     /// A process has a single app object, and other tests may have made it already. So this
     /// changes the class of that one. It adds no stored property, for which there is no room.
     static func install() throws {
