@@ -228,20 +228,48 @@ extension HostedApp {
         _ = button.perform(Selector(("accessibilityPerformPress")))
     }
 
-    func panelList() throws -> NSOutlineView {
-        // The folder tree is the only other one.
-        try #require(views(NSOutlineView.self).first { $0.accessibilityLabel() != "Folders" })
+    /// The lists of the panel, from top to bottom.
+    func panelLists() throws -> [NSOutlineView] {
+        // The other ones are in the sidebar.
+        let lists = views(NSOutlineView.self).filter { !["Folders", "Collections"].contains($0.accessibilityLabel()) }
+        try #require(!lists.isEmpty)
+        func top(_ list: NSOutlineView) -> CGFloat {
+            list.enclosingScrollView.map { $0.convert($0.bounds, to: nil).maxY } ?? 0
+        }
+        return lists.sorted { top($0) > top($1) }
+    }
+
+    /// The one with all keywords.
+    func panelList() throws -> NSOutlineView { try #require(try panelLists().last) }
+
+    /// Whether all of something in the panel can be seen.
+    ///
+    /// - Parameter list: Only there, because a keyword can be in both.
+    func isInView(_ name: String, in list: NSOutlineView? = nil) throws -> Bool {
+        try (list.map { [$0] } ?? panelLists()).contains { list in
+            // The window's toolbar lies over the upper end of the panel.
+            let visible = list.convert(list.visibleRect, to: nil).intersection(window.contentLayoutRect)
+            return panelElements(in: list).contains { element in
+                guard element.value(forKey: "accessibilityLabel") as? String == name,
+                      let frame = element.value(forKey: "accessibilityFrame") as? NSRect, !frame.isEmpty else {
+                    return false
+                }
+                return visible.insetBy(dx: -1, dy: -1).contains(window.convertFromScreen(frame))
+            }
+        }
     }
 
     /// What VoiceOver finds in the panel. Its rows are views of SwiftUI inside of AppKit's list.
-    func panelElements() throws -> [NSObject] {
+    func panelElements() throws -> [NSObject] { try panelLists().flatMap(panelElements) }
+
+    private func panelElements(in list: NSOutlineView) -> [NSObject] {
         func collect(_ element: NSObject) -> [NSObject] {
             guard element.responds(to: Selector(("accessibilityRole"))) else { return [] }
             return [element]
                 + (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).flatMap(collect)
         }
         func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
-        return try all(panelList()).dropFirst().flatMap(collect)
+        return all(list).dropFirst().flatMap(collect)
     }
 
     /// The headings of the panel's sections as VoiceOver finds them, from top to bottom.
@@ -258,10 +286,11 @@ extension HostedApp {
 
     /// The triangles that open and close the panel's sections, from top to bottom.
     func panelTriangles() throws -> [NSButton] {
-        let list = try panelList()
-        return (0..<list.numberOfRows).compactMap { row in
-            list.rowView(atRow: row, makeIfNecessary: true).flatMap { view in
-                views(NSButton.self, in: view).first { $0.identifier == NSOutlineView.showHideButtonIdentifier }
+        try panelLists().flatMap { list in
+            (0..<list.numberOfRows).compactMap { row in
+                list.rowView(atRow: row, makeIfNecessary: true).flatMap { view in
+                    views(NSButton.self, in: view).first { $0.identifier == NSOutlineView.showHideButtonIdentifier }
+                }
             }
         }
     }

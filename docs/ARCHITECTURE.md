@@ -28,7 +28,7 @@ Milestone tags refer to [docs/ROADMAP.md](ROADMAP.md); components for later rele
 |---|---|
 | Grid and filmstrip | `NSCollectionView` over an ID snapshot; recycled cells, thumbnail size slider. `PlaceAfterChange`, which knows no views, decides which photos stay where they are after a change, and `ScrollLimits` how far the grid may be scrolled |
 | Folder tree, list of collections | AppKit outline presentation kit (`OutlineTreeView`, `OutlineTreeController`, `OutlineRowCellView`, `OutlineNodeSnapshot`) over stable-ID presentation snapshots. Every node says which symbol its row has; what the symbols, marks and labels mean stays with whoever makes the nodes |
-| Keyword List | Rows in the right panel's SwiftUI `List`, so that they scroll with its other sections; `KeywordListState` works them out from `KeywordTree`, and has apart from them the marks for the selection and the photo counts |
+| Keyword List | A SwiftUI `List` of its own in the lower half of the right panel, so that no row above moves its rows (`PanelDivision`); `KeywordListState` works them out from `KeywordTree`, and has apart from them the marks for the selection and the photo counts |
 | Inspector panels | SwiftUI with `@Observable` view models; Lightroom-style single Library workspace |
 
 `AppModel` is the one model of the window. It connects small parts, each of which owns its state and rules and knows neither `AppModel` nor another part (decision [0028](decisions/0028-state-in-small-parts.md)).

@@ -266,7 +266,8 @@ extension WindowTests {
         func check(
             _ model: AppModel, expecting expected: [String], sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
-            let drawn = try await DrawnView(RightPanel(model: model), width: RightPanel.width, height: 900, appearance)
+            // So high that each half of the panel shows everything in it, and cuts off no text.
+            let drawn = try await DrawnView(RightPanel(model: model), width: RightPanel.width, height: 1_800, appearance)
             defer { drawn.close() }
             let texts = drawn.textsInPanel()
             for text in ["Keywording", "Recent Keywords", "Keyword List"] + expected {

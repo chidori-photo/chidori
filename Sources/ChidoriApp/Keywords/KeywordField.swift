@@ -34,6 +34,8 @@ struct KeywordField: View {
                 onLeave: { model.keywordEntry.highlightedKeyword = nil },
                 onTurnedOff: { model.leaveKeywordFieldThatIsOff() }
             )
+            // Return is about the text then.
+            .scrollsIntoView(model.keywordEntry.highlighted == nil && model.keywordQuestions?.highlighted == nil)
             if isOff {
                 // What was typed stays, but nothing is offered for it.
                 Text(KeywordText.cantGetKeywords)
@@ -191,6 +193,7 @@ struct KeywordChoiceButton: View {
             }
         }
         .buttonStyle(KeywordChoiceStyle(isHighlighted: isHighlighted))
+        .scrollsIntoView(isHighlighted)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(isHighlighted ? .isSelected : [])
     }
@@ -334,6 +337,7 @@ private struct KeywordQuestionList: View {
                     }
                 }
                 .buttonStyle(KeywordChoiceStyle(isHighlighted: isHighlighted, hasShape: true))
+                .scrollsIntoView(isHighlighted)
                 .accessibilityLabel(KeywordText.spoken(option))
                 .accessibilityAddTraits(isHighlighted ? .isSelected : [])
             }
