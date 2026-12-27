@@ -367,7 +367,7 @@ public final class AppModel {
     var showsRightPanel: Bool {
         didSet {
             loupeDefaults?.set(showsRightPanel, forKey: Self.showsRightPanelKey)
-            keywordNotice = nil
+            endKeywordNoticeUnlessAboutMany()
             keywordListMayHaveOpenedOrClosed()
         }
     }
@@ -424,10 +424,12 @@ public final class AppModel {
         }
     }
     private static let recentKeywordsKey = "recentKeywords"
-    /// What the last change of keywords did, if the panel that shows it was hidden, or files
-    /// were left out, which the panel doesn't say. It stays
+    /// What the last change of keywords did, if the panel that shows it was hidden, or if it says
+    /// something that the panel doesn't: that files were left out, or that many photos or some that
+    /// weren't in view got a keyword. It stays
     /// until the next change. Selecting a photo doesn't end it, because the photos would
-    /// move while the user clicks on one.
+    /// move while the user clicks on one. Opening a folder does, unless it is about many photos
+    /// (`endKeywordNoticeUnlessAboutMany`).
     var keywordNotice: KeywordNotice?
     /// The keyword that ⇧K adds or removes. A new one is created when it is added first.
     var chosenKeywordSetting: ChosenKeyword? {

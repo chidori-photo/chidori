@@ -267,6 +267,11 @@ struct LibraryMessages: View {
         }
         if let notice = model.keywordNotice {
             LibraryMessage(notice.kind, notice.text) {
+                if notice.undoStep != nil {
+                    Button("Undo") { model.undoKeywords(in: notice) }
+                        .help("Take the keywords away again (Command-Z)")
+                        .accessibilityLabel("Undo Adding Keywords")
+                }
                 // An error about another keyword can stand beside it.
                 dismissButton("Dismiss Keyword Change Message") { model.keywordNotice = nil }
             }

@@ -18,7 +18,7 @@ extension AppModel {
         folderLabelError = nil
         ratingError = nil
         keywordError = nil
-        keywordNotice = nil
+        endKeywordNoticeUnlessAboutMany()
         undoReport = nil
         sortError = nil
         mediaActionRevision += 1
@@ -113,7 +113,7 @@ extension AppModel {
         folderLabelError = nil
         ratingError = nil
         keywordError = nil
-        keywordNotice = nil
+        endKeywordNoticeUnlessAboutMany()
         undoReport = nil
         sortError = nil
         collections.error = nil

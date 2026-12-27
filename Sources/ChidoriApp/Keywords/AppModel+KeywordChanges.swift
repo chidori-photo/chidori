@@ -99,7 +99,11 @@ enum KeywordActionError: Error, Equatable, Sendable {
 struct KeywordNotice: Equatable {
     let kind: MessageKind
     let text: String
+    /// The change that the message offers to undo (`UndoHistory.newestStep`), or nil if it doesn't.
     var undoStep: Int?
+    /// Whether it says something that the panel with the keywords doesn't: that they went to many
+    /// photos, or to some that weren't in view.
+    var isAboutMany = false
 }
 
 /// What the user can do to the keywords of photos.
@@ -109,13 +113,13 @@ enum KeywordEdit: Equatable, Sendable {
     case remove(Int64)
 }
 
-/// A change for many photos, which the user is asked about first.
+/// A change of keywords. Taking one away from many photos is something the user is asked about first.
 struct KeywordsToConfirm {
     let edit: KeywordEdit
     /// Without the keywords they are in.
     let names: [String]
     let photos: PhotosToChange
-    /// How many of them can't get a keyword that is added, as far as the window knows.
+    /// How many of them can't get keywords, as far as the window knows.
     var otherCount = 0
     /// What the user typed for them.
     let text: KeywordEntry.Typed
@@ -129,9 +133,9 @@ struct KeywordsToConfirm {
 
     private var moves: [KeywordQuestions.Option] { questions?.moves ?? [] }
 
-    /// What was moved, for VoiceOver.
-    var moved: String {
-        moves.isEmpty ? "" : "Moved \(moves.map(KeywordText.move).formatted(.list(type: .and))). "
+    /// What was moved, for the message and VoiceOver.
+    var moved: String? {
+        moves.isEmpty ? nil : "Moved \(moves.map(KeywordText.move).formatted(.list(type: .and)))"
     }
 
     /// Whether the edit still does what the user chose. Asked in the actor that then makes the
@@ -146,29 +150,10 @@ struct KeywordsToConfirm {
         edit == other.edit && photos.itemIDs == other.photos.itemIDs
     }
 
-    var title: String {
-        switch edit {
-        case .add: "Add \(KeywordText.list(names)) to \(KeywordText.photos(photos.count - otherCount))?"
-        case .remove: "Remove \(KeywordText.list(names)) from \(KeywordText.photos(photos.count, others: otherCount))?"
-        }
-    }
-
-    var button: String {
-        switch edit {
-        case .add: names.count == 1 ? "Add Keyword" : "Add Keywords"
-        case .remove: "Remove Keyword"
-        }
-    }
-
-    var message: String {
-        switch edit {
-        case .add:
-            moves.map { "This also moves \(KeywordText.move($0)). \(KeywordText.comesAlong($0.size)). " }.joined()
-                + "\(moves.isEmpty ? "They" : "The selected ones") keep the keywords they have now."
-                + (otherCount == 0 ? "" : " \(KeywordText.leftOut(otherCount, isDone: false)).")
-        case .remove: "Their other keywords stay, and so does the keyword itself."
-        }
-    }
+    // The question. Only removing has one.
+    var title: String { "Remove \(KeywordText.list(names)) from \(KeywordText.photos(photos.count, others: otherCount))?" }
+    var button: String { "Remove Keyword" }
+    var message: String { "Their other keywords stay, and so does the keyword itself." }
 }
 
 /// Changing the keywords of photos, all through `changeKeywords`.
@@ -547,7 +532,8 @@ extension AppModel {
 
     // MARK: - Changing
 
-    /// Changes the keywords, but asks first if that reaches many photos, as for a label.
+    /// Changes the keywords, but asks first if that takes one away from many photos, as for a label.
+    /// Adding never asks, because it overwrites nothing: a message has the number of photos, and Undo.
     func confirmOrChange(
         _ edit: KeywordEdit, of photos: PhotosToChange, text: KeywordEntry.Typed = .init(),
         questions: KeywordQuestions? = nil, chosen: ChosenKeyword? = nil, keepsNumbers: Bool = false
@@ -556,16 +542,9 @@ extension AppModel {
         var change = KeywordsToConfirm(
             edit: edit, names: names, photos: photos, text: text, questions: questions, chosen: chosen,
             keepsNumbers: keepsNumbers)
-        if asksBeforeChanging(photos.count, hasUnseen: photos.hasUnseen) {
+        if case .remove = edit, asksBeforeChanging(photos.count, hasUnseen: photos.hasUnseen) {
             // Before the comparison below: other photos can be selected meanwhile.
             change.otherCount = await photos.countOfThoseWithoutKeywords()
-            if case .add = edit, change.otherCount == photos.count
-                || cannotGetKeywords && photos.itemIDs == itemsForKeywords {
-                // As far as the window knows, there is nothing to ask. It can be behind, so the
-                // catalog decides, and after a refusal the window reads the files again.
-                await make(change)
-                return
-            }
             guard photos.itemIDs == selection.itemIDs else {
                 failToMake(change, .selectionChanged)
                 return
@@ -579,8 +558,6 @@ extension AppModel {
                 }
             } else {
                 noteThatNothingChanged()
-                // It stays there if the user cancels.
-                putBack(text, for: photos)
                 keywordsToConfirm = change
             }
         } else {
@@ -600,14 +577,13 @@ extension AppModel {
             failToMake(confirmed, .stillChanging)
             return
         }
-        keywordEntry.remove(confirmed.text)
         afterEarlierChanges { await $0.make(confirmed) }
     }
 
     private func make(_ confirmed: KeywordsToConfirm) async {
-        let change: KeywordChange
+        let made: (change: KeywordChange, step: Int?)
         switch await changeKeywords(confirmed) {
-        case .success(let made): change = made
+        case .success(let result): made = result
         case .failure(.keywordsChanged):
             if let text = confirmed.questions?.text {
                 await findAndAdd(text, isAgain: true)
@@ -619,6 +595,7 @@ extension AppModel {
             failToMake(confirmed, error)
             return
         }
+        let change = made.change
         if let tree = keywordTree, !change.newKeywords.isEmpty || !change.moves.isEmpty {
             // Known at once, also while the panel is hidden.
             keywordTree = tree.changed(by: change)
@@ -633,8 +610,13 @@ extension AppModel {
                 chosenKeywordSetting?.id = id
             }
         }
-        let text = confirmed.moved
-            + KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count)
+        let isAdding = change.kind == .added
+        let unseenCount = isAdding ? change.photos.count { !confirmed.photos.inView.contains($0.itemID) } : 0
+        let done = KeywordText.changed(
+            confirmed.names, change: change, of: confirmed.photos.count, notInView: unseenCount)
+        // The number of photos comes first, because the user may have forgotten how many were selected.
+        let text = (change.photos.isEmpty ? [confirmed.moved, done] : [done, confirmed.moved])
+            .compactMap(\.self).joined(separator: ". ")
         let hasLeftOut = change.leftOutCount > 0
         if change.isEmpty {
             reportEmptyChange(text, problem: hasLeftOut ? .keywords : nil)
@@ -645,9 +627,11 @@ extension AppModel {
             } else {
                 announceKeywords(text)
             }
-            // The panel shows what the photos have, but not that some files were left out.
-            if !showsKeywording || hasLeftOut {
-                keywordNotice = KeywordNotice(kind: kind, text: "\(text).")
+            // The panel shows what the photos have, but neither this nor that files were left out.
+            let isAboutMany = isAdding && asksBeforeChanging(confirmed.photos.count, hasUnseen: unseenCount > 0)
+            if !showsKeywording || hasLeftOut || isAboutMany {
+                keywordNotice = KeywordNotice(
+                    kind: kind, text: "\(text).", undoStep: isAdding ? made.step : nil, isAboutMany: isAboutMany)
             }
         }
         await filterAfterChange(.keywords)
@@ -665,8 +649,11 @@ extension AppModel {
     /// If it would do something else by now than the user chose, nothing is written either
     /// (`KeywordsToConfirm.isStillTrue`).
     ///
-    /// - Returns: What changed, or why nothing did. The caller says that.
-    private func changeKeywords(_ change: KeywordsToConfirm) async -> Result<KeywordChange, KeywordActionError> {
+    /// - Returns: What changed and the number of its step (`UndoHistory.newestStep`), or why nothing
+    ///   did. The caller says that.
+    private func changeKeywords(
+        _ change: KeywordsToConfirm
+    ) async -> Result<(change: KeywordChange, step: Int?), KeywordActionError> {
         let photos = change.photos
         guard let environment else {
             return .failure(.failed)
@@ -674,7 +661,7 @@ extension AppModel {
         let items = await photos.items()
         let keywords = environment.photoKeywords
         do {
-            let changed = try await changePhotos(using: environment) {
+            let (changed, step) = try await changePhotos(using: environment) {
                 // In here, so that it counts as a change that failed.
                 guard items.count == photos.count else {
                     throw CatalogError.mediaItemNotFound(0)
@@ -683,15 +670,16 @@ extension AppModel {
                 guard try change.isStillTrue(in: keywords) else {
                     throw KeywordsChanged()
                 }
-                return switch change.edit {
+                let changed = switch change.edit {
                 case .add(let choices, let moves): try $0.addKeywords(choices, moving: moves, to: items)
                 case .remove(let id): try $0.removeKeyword(id, from: items)
                 }
+                return (changed, $0.newestStep)
             }
             // The panel reads the keywords again.
             keywordRevision += 1
             await showKeywordBadges(of: changed, using: environment)
-            return .success(changed)
+            return .success((change: changed, step: step))
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
             return .failure(photos.count == 1 ? .itemMoved : .itemsMoved)
@@ -760,7 +748,20 @@ extension AppModel {
         setKeywordError(.notChanged(added: allAdded, removed: allRemoved, error))
     }
 
-    func undoKeywords(in notice: KeywordNotice) {}
+    /// What Undo in the message does.
+    func undoKeywords(in notice: KeywordNotice) {
+        if let step = notice.undoStep {
+            undo(only: step)
+        }
+    }
+
+    /// Ends the message about the last change of keywords, unless it is about many photos. That one
+    /// took the place of a question, so it stays until the next change, Undo or Dismiss.
+    func endKeywordNoticeUnlessAboutMany() {
+        if keywordNotice?.isAboutMany == false {
+            keywordNotice = nil
+        }
+    }
 
     // MARK: - What VoiceOver and the window say
 
