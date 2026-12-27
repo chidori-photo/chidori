@@ -319,13 +319,15 @@ extension WindowTests {
     }
 
     /// The panel wasn't there to scroll to it.
-    @Test func renamingFarDownTheListScrollsThere() async throws {
+    @Test(arguments: [1, 2] as [CGFloat])
+    func renamingFarDownTheListScrollsThere(pixelsPerPoint: CGFloat) async throws {
         let (model, _) = try makeKeywordModel()
         try model.createKeywords((1...300).map { "K\($0)" }.joined(separator: ","))
         model.expandsKeywordList = true
         await model.readKeywordTree()
         model.filtering.showsBar = true
-        let app = await HostedApp(model, size: NSSize(width: 1_300, height: 800))
+        let app = await HostedApp(
+            model, size: NSSize(width: 1_300, height: 800), pixelsPerPoint: pixelsPerPoint)
         defer { app.close() }
         await model.filter(keywords: [try model.keywordID("K290")])
         await app.settle()
@@ -334,7 +336,9 @@ extension WindowTests {
         await app.settle()
         let list = try app.panelList()
         let field = try #require(app.keywordNameField)
-        #expect(list.visibleRect.contains(list.convert(field.bounds, from: field)), "\(list.visibleRect) \(list.convert(field.bounds, from: field))")
+        // macOS scrolls to whole pixels, so a part of one can be missing.
+        let visible = list.visibleRect.insetBy(dx: 0, dy: -1 / pixelsPerPoint)
+        #expect(visible.contains(list.convert(field.bounds, from: field)), "\(list.visibleRect) \(list.convert(field.bounds, from: field))")
     }
 
     /// The question is a sheet of the window, and the popover is in front of it.
