@@ -95,7 +95,8 @@ trap cleanup EXIT
 
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse HEAD)
-changes=$(git status --porcelain)
+# Without the option, a setting of git can hide new files.
+changes=$(git status --porcelain --untracked-files=all)
 if [[ -n "$changes" ]]; then
   die "This checkout has uncommitted changes. Commit or remove them first."
 fi
@@ -220,11 +221,14 @@ fi
 # Whether `just merge` noted that these very files passed the check, with the tools
 # this Mac has now. Anything else, also a note that can't be read, means no.
 passed_already() {
-  local used text ignored
+  local used text extra unseen
   # `git status` doesn't show what .gitignore names, such as a package that is edited
-  # here or replaced by another, but it would be in the app, and nobody tested it.
-  ignored=$(git ls-files --others --ignored --exclude-standard -- Sources Packages .swiftpm/configuration) &&
-    [[ -z "$ignored" ]] &&
+  # here or replaced by another, but it would be in the app, and nobody tested it. So
+  # this lists all files that aren't in the commit.
+  extra=$(git ls-files --others -- Sources Packages .swiftpm/configuration) && [[ -z "$extra" ]] &&
+    # Nor does it show changes to files marked assume-unchanged or skip-worktree. All
+    # others have an H here.
+    unseen=$(git ls-files -v | sed '/^H /d') && [[ -z "$unseen" ]] &&
     used=$(tools) && text=$(cat "$note" 2>/dev/null) &&
     [[ "${text#*$'\n'}" == "$(git rev-parse "$commit^{tree}")"$'\n'"$used" ]] &&
     passed=${text%%$'\n'*}
@@ -242,7 +246,7 @@ CHIDORI_RELEASING=yes bash scripts/build-app.sh "$version" "$commit" "$identity"
 identifier=$(plist_value "$tmp/Chidori.app" CFBundleIdentifier)
 
 # The check and the build take minutes and read the files of this checkout.
-changes=$(git status --porcelain)
+changes=$(git status --porcelain --untracked-files=all)
 if [[ -n "$changes" || "$(git rev-parse HEAD)" != "$commit" ]]; then
   die "The checkout changed during the release. Start again."
 fi

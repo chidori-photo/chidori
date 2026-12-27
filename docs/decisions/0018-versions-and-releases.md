@@ -41,7 +41,7 @@ Three numbers as in Semantic Versioning, but measured by the roadmap, because th
 
 Release when something merged is worth using, not after every merge. `just release` does all of it on this Mac:
 
-1. Check that the checkout is clean, that its commit is the latest `origin/main` after a fetch, whatever the branch is called, and that `just check` passes.
+1. Check that the checkout is clean, that its commit is the latest `origin/main` after a fetch, whatever the branch is called, and that `just check` passes, or that `just merge` noted on this Mac that it passed for the same files and tools.
 2. Build `Chidori.app` in the release configuration and sign it with the same local certificate each time, so that macOS keeps its permissions, such as access to the NAS.
 3. Ask the user to quit chidori if it is running, and back up the catalog to a local folder with SQLite's backup function, never by copying the file. The backup is named after the installed version and its catalog number. This happens for every release, because the daily backup to the NAS may be up to a day old.
 4. Install the app in Applications. Keep the three previous versions and their backups.

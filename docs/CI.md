@@ -50,9 +50,9 @@ If `main` moves meanwhile, it starts again once, and then stops. The last lines 
 
 ### The note for `just release`
 
-Once all that was tested together is merged and `main` has exactly the tested files, `just merge` writes `/tmp/chidori-merge-<user id>/passed`, so that `just release` doesn't [repeat the check](RELEASING.md#when-the-check-is-left-out). It does so only if `just check` ran and no test was skipped. The note is plain text: when the check passed, the Git tree of the files, and what Xcode, Swift, ffmpeg and ffprobe say about their versions.
+Once all that was tested together is merged and `main` has exactly the tested files, `just merge` writes `/tmp/chidori-merge-<user id>/passed`, so that `just release` doesn't [repeat the check](RELEASING.md#when-the-check-is-left-out). It does so only if `just check` ran and no test was skipped. The note is plain text: when the check passed, the Git tree of the files, the build of macOS, and what Xcode, Swift, ffmpeg and ffprobe say about their versions.
 
-`just release` compares it with its own commit and tools, and runs the check if anything differs or can't be read. The commit itself isn't compared, because squashing makes a new one, and the `Merge check` status isn't used, because anyone with write access can post one. A merge without a note leaves the one before, which is still true for its own files. The note may be lost at any time, for example at a restart: then the check runs. It needs no date of expiry, because the same files and tools give the same result.
+`just release` compares it with its own commit and tools, and runs the check if anything differs or can't be read. The commit itself isn't compared, because squashing makes a new one, and the `Merge check` status isn't used, because anyone with write access can post one. A merge without a note leaves the one before, which is still true for its own files. The note may be lost at any time, for example at a restart: then the check runs. It has no date of expiry: a note counts, however old it is, as long as the files and these tools are the same. What else could change the result [isn't compared](RELEASING.md#when-the-check-is-left-out).
 
 ## Build slots
 

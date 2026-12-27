@@ -1,10 +1,11 @@
 # shellcheck shell=bash
 # What has to pass before a merge, and how each result is judged.
 # local-check.sh and merge.sh source this file, so that both do the same. release.sh
-# takes only the part about the note from it.
+# sources it too, for `note` and `tools`. Like the others, it then also runs without
+# the variables that git sets (below).
 #
-# The first two set `tmp` (a temporary folder) and define `run_in FOLDER COMMAND...`, which
-# runs a command there and returns its status. A part that doesn't pass sets
+# The first two set `tmp` (a temporary folder) and define `run_in FOLDER COMMAND...`,
+# which runs a command there and returns its status. A part that doesn't pass sets
 # `result`, and returns 1 only if that is the commit's fault: any other status says
 # nothing about the commit.
 # shellcheck disable=SC2034,SC2154  # Those variables cross the files.
@@ -26,8 +27,9 @@ note="$merge_dir/passed"
 
 # tools — what the result of `just check` depends on besides the files. Fails if one
 # is missing. The versions of ffmpeg are in the first line, before how it was built.
+# A beta of macOS can change without another Swift.
 tools() {
-  xcodebuild -version && swift --version 2>/dev/null &&
+  sw_vers -buildVersion && xcodebuild -version && swift --version 2>/dev/null &&
     ffmpeg -version | sed -n 1p && ffprobe -version | sed -n 1p
 }
 

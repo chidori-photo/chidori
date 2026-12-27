@@ -140,6 +140,7 @@ if [[ -e broken || (-e clash-a && -e clash-b) ]]; then echo "✘ Test aFails() f
 SH
 printf '#!/usr/bin/env bash\n[[ ! -e "$WORK/no-xcode" ]] && echo "Build version $(cat "$WORK/xcode")"\n' > "$work/bin/xcodebuild"
 printf '#!/usr/bin/env bash\necho "Swift 6.4"\n' > "$work/bin/swift"
+printf '#!/usr/bin/env bash\n[[ $1 == -buildVersion ]] && echo 26D1\n' > "$work/bin/sw_vers"
 for name in ffmpeg ffprobe; do printf '#!/usr/bin/env bash\nprintf "%s version 9.1\\nbuilt with clang\\n"\n' "$name" > "$work/bin/$name"; done
 printf '#!/usr/bin/env bash\n' > "$work/bin/shellcheck"
 printf '#!/usr/bin/env bash\n. "$(dirname "$0")/event"\nevent sleep\n' > "$work/bin/sleep"
@@ -149,7 +150,7 @@ cat > "$work/bin/caffeinate" <<'SH'
 if { : >&9; } 2>/dev/null; then lock=" with the lock"; fi
 echo "$*${lock:-}" >> "$WORK/caffeinate"
 SH
-chmod +x "$work/bin/"{gh,just,xcodebuild,swift,ffmpeg,ffprobe,shellcheck,sleep,caffeinate}
+chmod +x "$work/bin/"{gh,just,xcodebuild,swift,sw_vers,ffmpeg,ffprobe,shellcheck,sleep,caffeinate}
 export PATH="$work/bin:$PATH"
 
 # --- Setup ------------------------------------------------------------------
@@ -859,7 +860,7 @@ called_by_git() {
 noted() {
   local tree
   tree=$(git -C "$WORK/origin.git" rev-parse 'main^{tree}')
-  diff <(printf '%s\n' "$tree" "Build version 27X1" "Swift 6.4" "ffmpeg version 9.1" "ffprobe version 9.1") \
+  diff <(printf '%s\n' "$tree" "26D1" "Build version 27X1" "Swift 6.4" "ffmpeg version 9.1" "ffprobe version 9.1") \
     <(sed 1d "$CHIDORI_MERGE_DIR/passed") &&
     [[ "$(head -n 1 "$CHIDORI_MERGE_DIR/passed")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]]
 }

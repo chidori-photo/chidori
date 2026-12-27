@@ -43,6 +43,10 @@ fake swift <<'SH'
 #!/usr/bin/env bash
 if [[ $1 == --version ]]; then echo "Swift ${SWIFT:-6.4}"; else echo "$WORK/products"; fi
 SH
+fake sw_vers <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == -buildVersion ]]; then echo "${MACOS:-26D1}"; fi
+SH
 fake xcodebuild <<'SH'
 #!/usr/bin/env bash
 printf 'Xcode 27.3\nBuild version %s\n' "${XCODE:-27X1}"
@@ -56,8 +60,10 @@ done
 fake codesign <<'SH'
 #!/usr/bin/env bash
 SH
+# The last command before the check. It runs $WORK/before-check.
 fake security <<'SH'
 #!/usr/bin/env bash
+if [[ -e "$WORK/before-check" ]]; then . "$WORK/before-check"; fi
 echo '  1) 0123456789ABCDEF "chidori test" (CSSMERR_TP_NOT_TRUSTED)'
 SH
 # Each look at whether chidori is open takes the next line, "open" or "closed",
@@ -105,7 +111,7 @@ value=$(sed -n "/<key>$2<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "${@: 
 SH
 fi
 
-for name in just swift xcodebuild ffmpeg ffprobe codesign security lsappinfo gh plutil git sqlite3 mv id; do
+for name in just swift sw_vers xcodebuild ffmpeg ffprobe codesign security lsappinfo gh plutil git sqlite3 mv id; do
   if [[ -e "$work/fakes/$name" ]]; then real="$work/fakes/$name"; else real=$(command -v "$name"); fi
   cat > "$work/bin/$name" <<SH
 #!/usr/bin/env bash
@@ -321,6 +327,9 @@ start 0.0.2 0.0.9
 land
 touch untracked
 refuses "an untracked file" "uncommitted changes" 0.0.10
+git config status.showUntrackedFiles no
+refuses "an untracked file that git is set not to show" "uncommitted changes" 0.0.10
+git config --unset status.showUntrackedFiles
 rm -f untracked
 echo changed >> scripts/Info.plist
 refuses "a changed file" "uncommitted changes" 0.0.10
@@ -452,6 +461,10 @@ PARTIAL=yes fails "installing the new app fails halfway" "mv $TMPDIR/*" "mv fail
 echo 'touch untracked' > "$work/during-check"
 refuses "a file added during the check" "changed during the release" 0.0.5
 rm -f untracked
+git config status.showUntrackedFiles no
+refuses "a file added during the check that git is set not to show" "changed during the release" 0.0.5
+git config --unset status.showUntrackedFiles
+rm -f untracked
 echo 'git commit --quiet --allow-empty -m new' > "$work/during-check"
 refuses "a commit added during the check" "changed during the release" 0.0.5
 git reset --quiet --hard HEAD~1
@@ -507,7 +520,7 @@ rm "$work/during-check"
 # passed COMMIT — the note that `just merge` leaves after testing these files.
 note="$CHIDORI_MERGE_DIR/passed"
 passed() {
-  printf '%s\n' "2026-12-26 14:05" "$(git rev-parse "$1^{tree}")" "Xcode 27.3" "Build version 27X1" "Swift 6.4" \
+  printf '%s\n' "2026-12-26 14:05" "$(git rev-parse "$1^{tree}")" "26D1" "Xcode 27.3" "Build version 27X1" "Swift 6.4" \
     "ffmpeg version 9.1" "ffprobe version 9.1" > "$note"
 }
 # change — merges a commit that changes a file, unlike land.
@@ -550,6 +563,7 @@ checks_after "there is no note" 'rm "$note"'
 checks_after "main has other files since" change
 checks_after "only documents changed since" 'mkdir -p docs; echo new > docs/new.md; git add docs; land'
 XCODE=27X2 checks_after "another build of Xcode" :
+MACOS=26D2 checks_after "another build of macOS" :
 SWIFT=6.5 checks_after "another Swift with the same Xcode" :
 ffmpeg_version=9.2 checks_after "another ffmpeg" :
 ffprobe_version=9.2 checks_after "another ffprobe" :
@@ -567,6 +581,21 @@ checks_after "a source file that git ignores" 'mkdir -p Sources/build; echo igno
 rm -r Sources/build
 checks_after "a package that is replaced by another here" 'mkdir -p .swiftpm/configuration; echo other > .swiftpm/configuration/mirrors.json'
 rm -r .swiftpm
+for flag in assume-unchanged skip-worktree; do
+  checks_after "a changed file that git doesn't look at ($flag)" "git update-index --$flag Sources/changed; echo edited > Sources/changed"
+  git update-index "--no-$flag" Sources/changed
+  git checkout --quiet -- Sources/changed
+done
+# A new file that the first look at the checkout came too early for.
+change
+passed HEAD
+echo 'touch Sources/new.swift' > "$work/before-check"
+run 0.0.90
+new_file_is_checked() {
+  [[ $status != 0 && "$output" == *"changed during the release"* && "$output" != *"Left out"* ]] && called "just check"
+}
+check "the check runs: a new file right before it" new_file_is_checked
+rm "$work/before-check" Sources/new.swift
 rm -f "$note"
 
 # --- Finishing a release ----------------------------------------------------
