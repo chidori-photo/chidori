@@ -85,7 +85,8 @@ struct LoupeView: View {
     private struct Request: Equatable {
         let shown: ItemFile?
         let box: PixelSize?
-        let isZoomed: Bool
+        /// The same for all levels but the whole photo, so that none reads the file again.
+        let needsEveryPixel: Bool
         let attempt: Int
     }
 
@@ -105,7 +106,7 @@ struct LoupeView: View {
         let neighbors = neighbors(of: item, neighborIDs)
         let request = Request(
             shown: item.map(ItemFile.init), box: box,
-            isZoomed: model.loupe?.isZoomed == true, attempt: attempt
+            needsEveryPixel: needsEveryPixel(item), attempt: attempt
         )
         GeometryReader { space in
             VStack(spacing: 0) {
@@ -176,6 +177,9 @@ struct LoupeView: View {
         let picture = picture(of: item, in: area)
         // Also there without a photo, because it has the keyboard.
         return LoupePhotoArea(model: model, picture: picture) { isResizingWindow = $0 }
+            .onChange(of: LoupeZoom.Room(area: area, scale: displayScale), initial: true) { _, room in
+                model.loupeZoom.room = room
+            }
             .overlay {
                 Group {
                     if model.selectedItemID == nil {
@@ -208,7 +212,7 @@ struct LoupeView: View {
     private func picture(of item: MediaItem?, in area: CGSize) -> LoupePicture {
         guard let item else {
             return LoupePicture(
-                itemID: model.selectedItemID, image: nil, size: .zero, isZoomed: false,
+                itemID: model.selectedItemID, image: nil, size: .zero, level: .fit, chosenLevel: .fit,
                 description: model.selectedItemID == nil ? Self.nothingSelected : "Loading photo"
             )
         }
@@ -217,16 +221,19 @@ struct LoupeView: View {
         if loaded == nil, case .loaded(let decoded)? = model.thumbnails[item.id] {
             thumbnail = decoded.cgImage
         }
-        let isZoomed = model.isLoupeZoomed
+        // Worked out from the room right here. The one that `loupeZoom` has is from before.
+        let chosen = model.loupe?.level ?? .fit
+        let full = model.loupeZoom.size(of: item)
+        let levels = full.map {
+            ZoomLevels(full: $0, area: area, scale: displayScale, enlarges: model.loupeZoom.enlargesSmallPhotos)
+        } ?? ZoomLevels()
+        let level = model.canZoomLoupe ? levels.shown(for: chosen) : .fit
         let size: CGSize
-        var isEnlarged = false
-        if let full = loaded?.photo.fullSize ?? LoupeLayout.fullSize(of: item) {
+        if let full {
             size = LoupeLayout.size(
                 full: full, loaded: loaded?.photo.size, area: area, scale: displayScale,
-                isZoomed: isZoomed, enlarges: model.enlargesSmallPhotos
+                level: level, enlarges: model.loupeZoom.enlargesSmallPhotos
             )
-            // Half a pixel more is only rounding.
-            isEnlarged = size.width * displayScale > CGFloat(full.width) + 0.5
         } else {
             size = thumbnail.map {
                 LoupeLayout.size(ofThumbnail: CGSize(width: $0.width, height: $0.height), area: area)
@@ -236,8 +243,10 @@ struct LoupeView: View {
             itemID: item.id,
             image: loaded?.image ?? thumbnail,
             size: size,
-            isZoomed: isZoomed,
-            isEnlarged: isEnlarged,
+            level: level,
+            chosenLevel: chosen,
+            hasEveryPixel: loaded?.photo.isFullSize == true,
+            clickShrinks: levels.isSmallerThanWhole(levels.other(than: level, last: model.loupeZoom.lastLevel)),
             canZoom: model.canZoomLoupe,
             description: LoupeText.description(of: item, labels: model.labelText)
         )
@@ -284,6 +293,20 @@ struct LoupeView: View {
         return PixelSize(width: Int(area.width * displayScale), height: Int(area.height * displayScale))
     }
 
+    /// Whether the photo is zoomed, in the room that `box` stands for. While the window is
+    /// resized, that stays as it was, so nothing is loaded then.
+    private func needsEveryPixel(_ item: MediaItem?) -> Bool {
+        guard let chosen = model.loupe?.level, chosen != .fit else {
+            return false
+        }
+        guard let box, let full = item.flatMap(model.loupeZoom.size) else {
+            return true
+        }
+        let area = CGSize(width: CGFloat(box.width) / displayScale, height: CGFloat(box.height) / displayScale)
+        let levels = ZoomLevels(full: full, area: area, scale: displayScale, enlarges: model.loupeZoom.enlargesSmallPhotos)
+        return levels.shown(for: chosen) != .fit
+    }
+
     private func neighbors(of item: MediaItem?, _ ids: (next: Int64?, previous: Int64?)) -> Neighbors {
         func file(_ id: Int64?) -> ItemFile? {
             id.flatMap { contents.loadedItems[$0] }.map(ItemFile.init)
@@ -319,15 +342,15 @@ struct LoupeView: View {
             return
         }
         do {
-            // Also at 100%, because this one is there sooner. It loads the neighbors
+            // Also when zoomed, because this one is there sooner. It loads the neighbors
             // ahead too.
             let fitting = try await photos.show(
                 item, fitting: box, next: neighbors.next?.item, previous: neighbors.previous?.item
             )
-            if !request.isZoomed || loadedPhoto(of: item)?.photo.isFullSize != true {
+            if !request.needsEveryPixel || loadedPhoto(of: item)?.photo.isFullSize != true {
                 show(fitting, of: item)
             }
-            if request.isZoomed, !fitting.isFullSize {
+            if request.needsEveryPixel, !fitting.isFullSize {
                 show(try await photos.fullSize(of: item), of: item)
             }
         } catch is CancellationError {
@@ -338,7 +361,7 @@ struct LoupeView: View {
             }
             // Anything else is an error of the catalog.
             problem = Problem(item: item, error: error as? LargePhotoError ?? .unreadable)
-            // If only 100% failed, the user can still go back to the whole photo.
+            // If only the photo with all its pixels failed, the user can still go back to the whole photo.
             if loadedPhoto(of: item) == nil {
                 model.loupe?.failedItem = item
             }
@@ -353,6 +376,7 @@ struct LoupeView: View {
             return
         }
         loaded = LoadedPhoto(item: item, photo: photo, image: photo.makeCGImage())
+        model.loupeZoom.photoWasLoaded(item, size: photo.fullSize)
         problem = nil
         // Every change of `loupe` updates all views that read it.
         if model.loupe?.failedItem != nil {
@@ -364,18 +388,20 @@ struct LoupeView: View {
 #if DEBUG
 /// Loupe view with one of the made-up photos, by its name.
 @MainActor
-private func loupePreview(_ name: String, isZoomed: Bool = false) -> some View {
+private func loupePreview(_ name: String, level: ZoomLevel = .fit) -> some View {
     let model = PreviewFixtures.makeModel()
     let ids = model.folderContents?.snapshot.itemIDs ?? []
     model.selectItem(ids.first { model.folderContents?.loadedItems[$0]?.displayName == name })
-    model.loupe = LoupeState(isZoomed: isZoomed)
+    model.loupe = LoupeState(level: level)
     return FolderContentsView(model: model, snapshot: PreviewFixtures.snapshot())
         .frame(width: 1_000, height: 720)
 }
 
 #Preview("Photo") { loupePreview("beach.jpg") }
 
-#Preview("100%") { loupePreview("beach.jpg", isZoomed: true) }
+#Preview("50%") { loupePreview("beach.jpg", level: .half) }
+
+#Preview("400%") { loupePreview("beach.jpg", level: .quadruple) }
 
 #Preview("Video") { loupePreview("clip.mkv") }
 

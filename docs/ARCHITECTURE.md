@@ -324,7 +324,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Top level | Where something is that isn't inside another one: a keyword in no other keyword, and a smart collection or a collection folder in no collection folder. In menus, it is "Top Level". |
 | Recent keywords | The nine keywords that the user added last, the newest first, in a section of the right panel. Each has a key, and keeps it until other photos are selected. One that all of the photos have is marked. |
 | Chosen keyword | The one keyword that `⇧K` adds to the selected photos, or removes if all of them have it. |
-| Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for 100%. Kept only in memory. A video has none, so its thumbnail is shown. |
+| Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for all other zoom levels. Kept only in memory. A video has none, so its thumbnail is shown. |
+| Zoom level | How large Loupe view shows a photo: Fit, which is the whole photo, or 50%, 100%, 200% or 400%. At 100%, one pixel of the photo is one pixel of the display. |
 | Edit | (v0.4) Non-destructive automatic fixes, crop, rotate or flip stored in the catalog; originals never change. |
 | Automatic fix | (v0.4) One of four switches for a photo: Auto White Balance, Auto Levels, Auto Contrast and Auto Colors. Auto Levels excludes Auto White Balance and Auto Contrast, because it reduces a color cast and stretches the tones itself. |
 | Fix values | (v0.4) The numbers that the automatic fixes of one photo were worked out to. They are saved, so the photo keeps its look when a later version would work out others. |

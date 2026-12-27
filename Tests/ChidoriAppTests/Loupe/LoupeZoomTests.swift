@@ -38,13 +38,13 @@ extension WindowTests {
         defer { app.close() }
         await waitUntil { app.sharpNumber == 1 }
         app.model.toggleLoupeZoom()
-        #expect(app.model.isLoupeZoomed)
+        #expect(app.model.loupeLevel == .full)
         try await app.press(.right)
         await waitUntil { app.isZoomButtonEnabled == false }
-        #expect(!app.model.isLoupeZoomed, "it is shown whole")
+        #expect(app.model.loupeLevel == .fit, "it is shown whole")
         try await app.press(.right)
         await waitUntil { app.sharpNumber == 3 }
-        #expect(app.model.isLoupeZoomed, "the zoom stays for the next photo")
+        #expect(app.model.loupeLevel == .full, "the zoom stays for the next photo")
     }
 
     @Test(arguments: [LargePhotoError.damaged, .tooSlow])
@@ -58,7 +58,7 @@ extension WindowTests {
         // The toolbar is drawn separately, so it can still show the state before.
         await waitUntil { app.isZoomButtonEnabled == false && app.largePhoto?.cursor == .arrow }
         try await app.press(.space)
-        #expect(app.model.loupe?.isZoomed == false, "or the next photo would open at 100%")
+        #expect(app.model.loupe?.level == .fit, "or the next photo would open at 100%")
 
         try await app.press(.right)
         await waitUntil { app.sharpNumber == 3 && app.isZoomButtonEnabled == true }
@@ -96,7 +96,7 @@ extension WindowTests {
         await waitUntil { (try? app.buttons().keys.contains("Try Again")) == true }
         #expect(app.isZoomButtonEnabled == true)
         try await app.press(.space)
-        #expect(app.model.loupe?.isZoomed == false)
+        #expect(app.model.loupe?.level == .fit)
     }
 
     @Test func holdingSpaceZoomsOnce() async throws {
@@ -108,7 +108,7 @@ extension WindowTests {
                 windowNumber: app.window.windowNumber, context: nil, characters: " ",
                 charactersIgnoringModifiers: " ", isARepeat: isRepeat, keyCode: 49))
             app.largePhoto?.keyDown(with: event)
-            #expect(app.model.loupe?.isZoomed == true)
+            #expect(app.model.loupe?.level == .full)
         }
     }
 }

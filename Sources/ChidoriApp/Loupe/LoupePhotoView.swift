@@ -7,9 +7,16 @@ struct LoupePicture {
     let itemID: Int64?
     let image: CGImage?
     let size: CGSize
-    let isZoomed: Bool
-    /// Whether it is drawn larger than its own size, so that 100% makes it smaller.
-    var isEnlarged = false
+    /// How it is shown. `size` follows from that.
+    let level: ZoomLevel
+    /// What the user chose, which this photo may not have in this room. Only another choice
+    /// is animated, and not a window whose size changes what the photo has.
+    let chosenLevel: ZoomLevel
+    /// Whether `image` is the photo with all its pixels, and not a smaller picture of it.
+    var hasEveryPixel = false
+    /// Whether a click makes the photo smaller although it is shown whole, because it is
+    /// enlarged.
+    var clickShrinks = false
     /// Whether a click changes anything.
     var canZoom = false
     /// What VoiceOver reads.
@@ -73,6 +80,7 @@ final class LoupeFocusFrame: KeyboardFrame {
 /// and ending the zoom early means no more than removing the animation.
 final class LoupeScrollView: NSScrollView {
     let photo: LoupePhotoView
+    private let clip = CenteringClipView()
     var onLiveResize: ((Bool) -> Void)?
     /// The place of the last click, until the photo has its new size.
     private var clicked: Place?
@@ -92,7 +100,7 @@ final class LoupeScrollView: NSScrollView {
         photo = LoupePhotoView(model: model)
         super.init(frame: .zero)
         // Replaced first, because the document belongs to the clip view.
-        contentView = CenteringClipView()
+        contentView = clip
         documentView = photo
         drawsBackground = false
         automaticallyAdjustsContentInsets = false
@@ -134,8 +142,9 @@ final class LoupeScrollView: NSScrollView {
     func show(_ picture: LoupePicture) {
         let isSamePhoto = picture.itemID == photo.itemID
         // Not if the photo is shown whole because it couldn't be loaded.
-        let isZooming = isSamePhoto && picture.canZoom && photo.canZoom && picture.isZoomed != photo.isZoomed
-        if !isSamePhoto || picture.isZoomed != photo.isZoomed {
+        let isZooming = isSamePhoto && picture.canZoom && photo.canZoom
+            && picture.level != photo.level && picture.chosenLevel != photo.chosenLevel
+        if !isSamePhoto || picture.level != photo.level {
             endZoom()
         }
         let start = frameInView
@@ -147,10 +156,11 @@ final class LoupeScrollView: NSScrollView {
                 of: CGPoint(x: visible.midX, y: visible.midY), inPhotoOf: oldSize
             )
             photo.setFrameSize(picture.size)
-            scroll(to: CGPoint(
+            clip.go(to: CGPoint(
                 x: kept.inPhoto.x * picture.size.width - kept.inView.x,
                 y: kept.inPhoto.y * picture.size.height - kept.inView.y
             ))
+            reflectScrolledClipView(clip)
             if isZooming {
                 animateZoom(from: start)
             } else {
@@ -282,17 +292,6 @@ final class LoupeScrollView: NSScrollView {
         )
     }
 
-    private func scroll(to origin: CGPoint) {
-        // On whole pixels, or the photo would be blurred.
-        let scale = window?.backingScaleFactor ?? 1
-        let origin = CGPoint(
-            x: (origin.x * scale).rounded() / scale, y: (origin.y * scale).rounded() / scale
-        )
-        let bounds = contentView.constrainBoundsRect(NSRect(origin: origin, size: contentView.bounds.size))
-        contentView.scroll(to: bounds.origin)
-        reflectScrolledClipView(contentView)
-    }
-
     /// Beside the photo too, as anywhere in a cell of the grid.
     override func menu(for event: NSEvent) -> NSMenu? {
         photo.menu(for: event)
@@ -303,7 +302,8 @@ final class LoupeScrollView: NSScrollView {
         super.tile()
         // `documentView` is still nil while the view is being made.
         if documentView != nil {
-            scroll(to: contentView.bounds.origin)
+            clip.go(to: clip.exactOrigin)
+            reflectScrolledClipView(clip)
             changeEndOfZoom()
         }
     }
@@ -320,20 +320,72 @@ final class LoupeScrollView: NSScrollView {
 }
 
 /// Keeps a photo that is smaller than the view in its middle. A plain clip view puts
-/// it into a corner.
+/// it into a corner. Also keeps the photo on whole pixels of the display, wherever it is
+/// scrolled or dragged: between two, it would be blurred, and at 50% it would flicker while it
+/// moves, because four of its pixels are then no longer exactly one of the display.
+///
+/// AppKit scrolls by adding a step to the place that is shown. A slow wheel makes steps of less
+/// than a pixel, which would all be lost, so this remembers what rounding took from the last one.
 private final class CenteringClipView: NSClipView {
-    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
-        var bounds = super.constrainBoundsRect(proposedBounds)
-        guard let size = documentView?.frame.size else {
-            return bounds
+    /// How far the exact place is from the shown one, in points. Always less than a pixel.
+    private var rest = CGPoint.zero
+    /// The place that was worked out last, and the rest that it will have. AppKit also asks for
+    /// places to which it then doesn't scroll.
+    private var next: (origin: CGPoint, rest: CGPoint)?
+
+    /// Where the view would be if the display had no pixels.
+    var exactOrigin: CGPoint {
+        CGPoint(x: bounds.minX + rest.x, y: bounds.minY + rest.y)
+    }
+
+    /// Goes to a place as near as pixels and edges allow, wherever the view was before.
+    func go(to origin: CGPoint) {
+        rest = .zero
+        scroll(to: constrainBoundsRect(NSRect(origin: origin, size: bounds.size)).origin)
+    }
+
+    override func scroll(to newOrigin: NSPoint) {
+        if let next, next.origin == newOrigin {
+            rest = next.rest
+        } else if newOrigin != bounds.origin {
+            rest = .zero
         }
-        // On whole pixels, or the photo would be blurred.
+        next = nil
+        super.scroll(to: newOrigin)
+    }
+
+    /// AppKit asks this before it scrolls, and doesn't scroll if the answer is where the view
+    /// is already.
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var exact = super.constrainBoundsRect(proposedBounds.offsetBy(dx: rest.x, dy: rest.y))
+        guard let size = documentView?.frame.size else {
+            return exact
+        }
         let scale = window?.backingScaleFactor ?? 1
+        /// The nearest pixel, but none beyond the photo's end, which can be in the middle of one.
+        func shown(_ place: CGFloat, end: CGFloat) -> CGFloat {
+            // A thousandth, because a whole number can come out a little smaller.
+            min((place * scale).rounded(), (end * scale + 0.001).rounded(.down)) / scale
+        }
+        var bounds = exact
         if size.width < bounds.width {
-            bounds.origin.x = -((bounds.width - size.width) / 2 * scale).rounded() / scale
+            exact.origin.x = -(bounds.width - size.width) / 2
+            bounds.origin.x = (exact.minX * scale).rounded() / scale
+        } else {
+            bounds.origin.x = shown(exact.minX, end: size.width - bounds.width)
         }
         if size.height < bounds.height {
-            bounds.origin.y = -((bounds.height - size.height) / 2 * scale).rounded() / scale
+            exact.origin.y = -(bounds.height - size.height) / 2
+            bounds.origin.y = (exact.minY * scale).rounded() / scale
+        } else {
+            bounds.origin.y = shown(exact.minY, end: size.height - bounds.height)
+        }
+        let left = CGPoint(x: exact.minX - bounds.minX, y: exact.minY - bounds.minY)
+        if bounds.origin == self.bounds.origin {
+            rest = left
+            next = nil
+        } else {
+            next = (bounds.origin, left)
         }
         return bounds
     }
@@ -351,12 +403,33 @@ final class LoupePhotoView: NSView, PhotoKeyView {
         didSet { onFocusChange?() }
     }
     private(set) var itemID: Int64?
-    private(set) var isZoomed = false
+    private(set) var level = ZoomLevel.fit
+    private(set) var chosenLevel = ZoomLevel.fit
     private(set) var canZoom = false
     private var image: CGImage?
-    private var isEnlarged = false
-    private var dragStart: CGPoint?
-    private var hasDragged = false
+    private var clickShrinks = false
+    /// Whether the pixels of the photo are drawn as squares with sharp edges.
+    private var isCrisp = false
+    /// What the user holds while the mouse button is pressed. The photo follows from the whole
+    /// way since then: with each event's own way, pixels and edges would shorten every step.
+    private struct Grip {
+        /// Where the pointer was in the window, and which place the clip view showed.
+        let pointer: CGPoint
+        let origin: CGPoint
+        /// Where the last event left them.
+        var lastPointer: CGPoint
+        var shownOrigin: CGPoint
+        var hasDragged = false
+
+        @MainActor
+        init(pointer: CGPoint, clip: CenteringClipView) {
+            self.pointer = pointer
+            origin = clip.exactOrigin
+            lastPointer = pointer
+            shownOrigin = clip.bounds.origin
+        }
+    }
+    private var grip: Grip?
 
     init(model: AppModel) {
         self.model = model
@@ -394,6 +467,8 @@ final class LoupePhotoView: NSView, PhotoKeyView {
 
     override func updateLayer() {
         layer?.contents = image
+        // Core Animation's `linear` blends neighboring pixels.
+        layer?.magnificationFilter = isCrisp ? .nearest : .linear
     }
 
     /// What the layer has now, for tests.
@@ -407,16 +482,21 @@ final class LoupePhotoView: NSView, PhotoKeyView {
 
     func show(_ picture: LoupePicture) {
         itemID = picture.itemID
-        if image !== picture.image {
+        // Only above 100%, because there the user looks at pixels. Those of a thumbnail or of the
+        // photo that fits into the view aren't the photo's.
+        let isCrisp = picture.hasEveryPixel && (picture.level.factor ?? 0) > 1
+        if image !== picture.image || isCrisp != self.isCrisp {
             image = picture.image
+            self.isCrisp = isCrisp
             needsDisplay = true
         }
         setAccessibilityLabel(picture.description)
-        setAccessibilityValue(picture.canZoom ? LoupeText.zoom(picture.isZoomed) : nil)
-        if isZoomed != picture.isZoomed || isEnlarged != picture.isEnlarged || canZoom != picture.canZoom {
+        setAccessibilityValue(picture.canZoom ? LoupeText.zoom(picture.level) : nil)
+        chosenLevel = picture.chosenLevel
+        if level != picture.level || clickShrinks != picture.clickShrinks || canZoom != picture.canZoom {
             canZoom = picture.canZoom
-            isZoomed = picture.isZoomed
-            isEnlarged = picture.isEnlarged
+            level = picture.level
+            clickShrinks = picture.clickShrinks
             window?.invalidateCursorRects(for: self)
         }
     }
@@ -435,42 +515,46 @@ final class LoupePhotoView: NSView, PhotoKeyView {
         guard canZoom else {
             return .arrow
         }
-        return isZoomed ? .openHand : isEnlarged ? .zoomOut : .zoomIn
+        return level != .fit ? .openHand : clickShrinks ? .zoomOut : .zoomIn
     }
 
     // MARK: - Mouse
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        dragStart = event.locationInWindow
-        hasDragged = false
+        grip = (superview as? CenteringClipView).map { Grip(pointer: event.locationInWindow, clip: $0) }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = dragStart, let clip = superview as? NSClipView else {
+        guard var grip, let clip = superview as? CenteringClipView else {
             return
         }
         let now = event.locationInWindow
         // A hand that shakes a little still clicks.
-        guard hasDragged || hypot(now.x - start.x, now.y - start.y) > 3 else {
+        guard grip.hasDragged || hypot(now.x - grip.pointer.x, now.y - grip.pointer.y) > 3 else {
             return
         }
-        hasDragged = true
-        dragStart = now
+        if clip.bounds.origin != grip.shownOrigin {
+            // A key or the wheel moved the photo meanwhile, so it goes on from there.
+            grip = Grip(pointer: grip.lastPointer, clip: clip)
+        }
         // The window counts from the bottom and the photo from the top.
-        let origin = CGPoint(
-            x: clip.bounds.minX - (now.x - start.x), y: clip.bounds.minY + (now.y - start.y)
-        )
-        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
+        clip.go(to: CGPoint(
+            x: grip.origin.x - (now.x - grip.pointer.x), y: grip.origin.y + (now.y - grip.pointer.y)
+        ))
         enclosingScrollView?.reflectScrolledClipView(clip)
+        grip.hasDragged = true
+        grip.lastPointer = now
+        grip.shownOrigin = clip.bounds.origin
+        self.grip = grip
     }
 
     override func mouseUp(with event: NSEvent) {
         // After a double-click in the grid, the button is released over this view.
-        if dragStart != nil, !hasDragged {
+        if let grip, !grip.hasDragged {
             onClick?(convert(event.locationInWindow, from: nil))
         }
-        dragStart = nil
+        grip = nil
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {

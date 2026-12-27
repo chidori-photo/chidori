@@ -76,7 +76,8 @@ private struct ConnectedVolume: VolumeConnection {
 /// The made-up library, with large photos from this loader.
 @MainActor
 func makeLoupeModel(
-    _ loader: NumberedPhotoLoader, performer: any MediaItemActionPerforming = FakeMediaItemActionPerformer()
+    _ loader: NumberedPhotoLoader, performer: any MediaItemActionPerforming = FakeMediaItemActionPerformer(),
+    loupeDefaults: UserDefaults? = nil
 ) throws -> AppModel {
     var environment = try PreviewFixtures.makeEnvironment()
     environment.largePhotos = LargePhotos(
@@ -84,7 +85,7 @@ func makeLoupeModel(
         reader: NASReader(maxReads: 1), randomSeed: 1
     )
     environment.mediaItemActionPerformer = performer
-    return try PreviewFixtures.makeModel(using: environment)
+    return try PreviewFixtures.makeModel(using: environment, loupeDefaults: loupeDefaults)
 }
 
 @MainActor
@@ -133,18 +134,44 @@ extension HostedApp {
 
     /// Clicks or drags on the large photo, from one place in the window to another.
     func useMouse(from start: NSPoint, to end: NSPoint? = nil) async throws {
+        try await drag(along: [start] + (end.map { [$0] } ?? []))
+    }
+
+    /// Presses the button at the first of these places, moves the mouse to each of the others,
+    /// and releases it at the last.
+    ///
+    /// - Parameter check: Called after each move with its number, from 1.
+    func drag(along places: [NSPoint], check: (Int) async throws -> Void = { _ in }) async throws {
         let photo = try #require(largePhoto)
         func event(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         }
+        let start = try #require(places.first), end = try #require(places.last)
         photo.mouseDown(with: try event(.leftMouseDown, start))
-        if let end {
-            photo.mouseDragged(with: try event(.leftMouseDragged, end))
+        for (number, place) in places.enumerated().dropFirst() {
+            photo.mouseDragged(with: try event(.leftMouseDragged, place))
+            try await check(number)
         }
-        photo.mouseUp(with: try event(.leftMouseUp, end ?? start))
+        photo.mouseUp(with: try event(.leftMouseUp, end))
         await settle()
+    }
+
+    /// Turns the mouse wheel over the large photo, so that the photo moves by so many points to
+    /// the right and up.
+    ///
+    /// The event counts lines, because macOS ends the test process for one that counts points,
+    /// as a trackpad does.
+    func turnWheel(x: CGFloat, y: CGFloat) throws {
+        let scrollView = try #require(largePhoto?.enclosingScrollView)
+        let event = try #require(CGEvent(
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: 0, wheel2: 0, wheel3: 0))
+        // Not the modifier keys that someone holds down on this Mac right now.
+        event.flags = []
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: -y / scrollView.verticalLineScroll)
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: x / scrollView.horizontalLineScroll)
+        scrollView.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
     }
 
     /// Presses a button as VoiceOver does.

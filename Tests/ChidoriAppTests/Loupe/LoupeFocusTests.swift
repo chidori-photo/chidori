@@ -123,7 +123,7 @@ extension WindowTests {
     func theFrameCoversNothingOfThePhotoAndMovesNothing(isZoomed: Bool) async throws {
         let loupe = try await LoupeWindow(photo: "beach.jpg")
         defer { loupe.window.close() }
-        loupe.model.loupe?.isZoomed = isZoomed
+        loupe.model.loupe?.level = isZoomed ? .full : .fit
         let photo = try loupe.photo()
         let area = try #require(photo.enclosingScrollView)
         if isZoomed {

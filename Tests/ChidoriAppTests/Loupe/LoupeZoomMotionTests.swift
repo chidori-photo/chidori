@@ -222,6 +222,21 @@ extension WindowTests {
         }
     }
 
+    @Test(arguments: [("Zoom In", 3), ("Zoom Out", 3)])
+    func fromEachLevelToTheNextThePhotoMovesTheSameWay(title: String, steps: Int) async throws {
+        let zooming = try await ZoomingApp()
+        defer { zooming.close() }
+        if title == "Zoom Out" {
+            for _ in 1...steps { try await zooming.app.choose("Zoom In") }
+        }
+        for _ in 1...steps {
+            let start = try zooming.app.largePhotoFrame()
+            try await zooming.app.choose(title)
+            try #require(zooming.isMoving)
+            try zooming.expectZoom(from: start, to: try zooming.app.largePhotoFrame())
+        }
+    }
+
     /// The bars take their room from the view while the photo is larger than it.
     @Test(arguments: [landscape, portrait, panorama])
     func permanentScrollBarsDoNotMoveTheZoom(size: PixelSize) async throws {
@@ -349,7 +364,7 @@ extension WindowTests {
         #expect(zooming.app.model.selection.activeID == 10_002)
         await waitUntil { zooming.app.sharpNumber == 2 }
         #expect(!zooming.isMoving, "the zoom stays for the next photo, without motion")
-        #expect(zooming.app.model.isLoupeZoomed)
+        #expect(zooming.app.model.loupeLevel == .full)
     }
 
     @Test func aKeyThatDoesNothingHereEndsItToo() async throws {
@@ -404,7 +419,7 @@ extension WindowTests {
             for isZoomed in [false, true] {
                 view.show(LoupePicture(
                     itemID: 1, image: nil, size: isZoomed ? CGSize(width: 800, height: 600) : CGSize(width: 400, height: 300),
-                    isZoomed: isZoomed, canZoom: true, description: ""))
+                    level: isZoomed ? .full : .fit, chosenLevel: isZoomed ? .full : .fit, canZoom: true, description: ""))
             }
             released = view
             monitor = view.inputMonitor as AnyObject?
@@ -428,7 +443,7 @@ extension WindowTests {
         #expect(try zooming.app.largePhotoFrame() == end)
         zooming.send(try zooming.mouse(.leftMouseUp, pointer))
         await zooming.app.settle()
-        #expect(!zooming.app.model.isLoupeZoomed)
+        #expect(zooming.app.model.loupeLevel == .fit)
         #expect(zooming.isMoving)
         #expect(try zooming.app.largePhotoFrame() == fitting)
         #expect(isClose(try zooming.drawnFrame(after: 0), end))
@@ -448,7 +463,7 @@ extension WindowTests {
         #expect(isClose(try zooming.app.largePhotoFrame(), end.offsetBy(dx: 30, dy: -20)))
         zooming.send(try zooming.mouse(.leftMouseUp, NSPoint(x: pointer.x + 30, y: pointer.y - 20)))
         await zooming.app.settle()
-        #expect(zooming.app.model.isLoupeZoomed)
+        #expect(zooming.app.model.loupeLevel == .full)
     }
 
     /// The scrolling itself is macOS's, and a real scroll in a window that is never shown
@@ -532,7 +547,7 @@ extension WindowTests {
         try await zooming.zoomWithKey()
         try #require(zooming.isMoving)
         zooming.scrollView.show(LoupePicture(
-            itemID: 10_001, image: nil, size: fitting.size, isZoomed: false, description: ""))
+            itemID: 10_001, image: nil, size: fitting.size, level: .fit, chosenLevel: .fit, description: ""))
         #expect(!zooming.isMoving)
         #expect(try zooming.app.largePhotoFrame() == fitting)
     }
@@ -545,7 +560,7 @@ extension WindowTests {
         try await zooming.zoomWithKey()
         try #require(zooming.isMoving)
         zooming.scrollView.show(LoupePicture(
-            itemID: 10_001, image: nil, size: .zero, isZoomed: false, description: ""))
+            itemID: 10_001, image: nil, size: .zero, level: .fit, chosenLevel: .fit, description: ""))
         #expect(!zooming.isMoving)
     }
 
@@ -671,7 +686,7 @@ extension WindowTests {
         defer { zooming.close() }
         for isZoomed in [true, false] {
             try await zooming.zoomWithKey()
-            #expect(zooming.app.model.isLoupeZoomed == isZoomed)
+            #expect(zooming.app.model.loupeLevel == (isZoomed ? .full : .fit))
             #expect(!zooming.isMoving)
             #expect(isClose(try zooming.drawnFrame(after: 0), try zooming.app.largePhotoFrame()))
         }

@@ -14,8 +14,17 @@ enum LoupeText {
     }
 
     /// For VoiceOver, as the value of the photo and when that changes.
-    static func zoom(_ isZoomed: Bool) -> String {
-        isZoomed ? "Zoomed to 100%" : "Zoomed to fit"
+    static func zoom(_ level: ZoomLevel) -> String {
+        level == .fit ? "Zoomed to fit" : "Zoomed to \(short(level))"
+    }
+
+    /// What the menu item and the button for a level say.
+    static func zoomTitle(_ level: ZoomLevel) -> String {
+        "Zoom to \(short(level))"
+    }
+
+    static func short(_ level: ZoomLevel) -> String {
+        level == .fit ? "Fit" : "\(level.rawValue)%"
     }
 
     /// The date is stored as if the camera's clock showed UTC, so it is read that way too.
