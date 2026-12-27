@@ -21,8 +21,7 @@ enum ThumbnailGridMetrics {
     /// The line with the name, and the one below it with label and state.
     static let nameHeight: Double = 16
     static let captionHeight: Double = 14
-    /// The only line in the filmstrip, for label, state and what else tells the
-    /// photos apart. It is filled below the active photo.
+    /// The only line in the filmstrip, for rating, label and state. It is filled below the active photo.
     static let filmstripCaptionHeight: Double = 16
 
     /// Space around the grid's cells.

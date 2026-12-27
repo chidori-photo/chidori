@@ -190,11 +190,13 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
         try show()
         let picture = try shown.picture()
         let area = picture.thumbnail
+        // The badge of a video isn't quiet.
+        let symbolArea = what == "loading video" ? picture.aboveBadges : area
         let square = picture[area.minX + 4, area.minY + 4]
         #expect(square.contrast(to: picture[0, 0]) > 1.05, "\(what): the square can't be seen")
 
         // WCAG asks for 3:1 for symbols.
-        let symbol = try #require(picture.bounds(in: area) { $0.contrast(to: square) >= 3 }, "\(what)")
+        let symbol = try #require(picture.bounds(in: symbolArea) { $0.contrast(to: square) >= 3 }, "\(what)")
         let size = max(symbol.width, symbol.height)
         #expect(size >= 16 && size <= side / 3, "\(what): \(symbol)")
         #expect(abs(symbol.midX - area.midX) <= 2 && abs(symbol.midY - area.midY) <= 2, "\(what): \(symbol)")
@@ -203,7 +205,7 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
         func strongest(in area: CGRect, on background: CellPicture.Pixel) -> Double {
             picture.colors(in: area).map { $0.contrast(to: background) }.max() ?? 1
         }
-        #expect(strongest(in: area, on: square) < strongest(in: picture.captions, on: picture[0, 0]) / 2, "\(what)")
+        #expect(strongest(in: symbolArea, on: square) < strongest(in: picture.captions, on: picture[0, 0]) / 2, "\(what)")
     }
 }
 
@@ -217,22 +219,23 @@ func aFailedThumbnailLooksDifferentFromOneThatIsLoading(place: CellPlace) throws
         shown.show(try cellItem(kind: kind, isMissing: isMissing), state)
         return try shown.picture()
     }
+    // Videos have a badge as well, which would make each picture another one.
     let (loading, loadingVideo) = (try picture(.photo, .loading), try picture(.video, .loading))
-    #expect(!loading.showsSameThumbnail(as: loadingVideo), "photo and video")
+    #expect(!loading.showsSameThumbnail(as: loadingVideo, aboveBadges: true), "photo and video")
     #expect(try picture(.photo, nil).showsSameThumbnail(as: loading))
-    #expect(try picture(.video, nil).showsSameThumbnail(as: loadingVideo))
+    #expect(try picture(.video, nil).showsSameThumbnail(as: loadingVideo, aboveBadges: true))
 
     let failed = try picture(.photo, .unavailable)
     #expect(!failed.showsSameThumbnail(as: loading))
-    #expect(!failed.showsSameThumbnail(as: loadingVideo))
-    #expect(try picture(.video, .unavailable).showsSameThumbnail(as: failed))
+    #expect(!failed.showsSameThumbnail(as: loadingVideo, aboveBadges: true))
+    #expect(try picture(.video, .unavailable).showsSameThumbnail(as: failed, aboveBadges: true))
     shown.cell.configureUnavailable(itemID: 3, layout: place.layout)
     #expect(try shown.picture().showsSameThumbnail(as: failed), "details unavailable")
 
     for kind in [MediaKind.photo, .video] {
         let missing = try picture(kind, .unavailable, isMissing: true)
         for other in [loading, loadingVideo, failed, try picture(.unsupported, nil)] {
-            #expect(!missing.showsSameThumbnail(as: other), "missing")
+            #expect(!missing.showsSameThumbnail(as: other, aboveBadges: true), "missing")
         }
     }
 }

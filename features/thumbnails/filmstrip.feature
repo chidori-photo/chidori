@@ -19,11 +19,12 @@ Feature: Filmstrip
     And VoiceOver still reads name, kind, state and color label
 
   @ui
-  Scenario: Videos have a mark
-    Given a photo and a video with the same picture
-    When I look at them in the filmstrip, in light or dark mode
-    Then only the video has a small camera below it
-    And a color label is next to the camera with its whole name
+  Scenario: The line below a video has room for its rating and its label
+    Given a photo and a video with the same rating, color label and state
+    When I look at them in the filmstrip
+    Then the line below the video is the same as the one below the photo
+    And at the smallest size, it has room for five stars with the whole name of each color
+    And the badge over its thumbnail tells the video from the photo (badges.feature)
 
   @ui
   Scenario: Items without a thumbnail say why

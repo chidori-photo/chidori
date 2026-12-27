@@ -35,7 +35,7 @@ func eachCellShowsItsRatingBeforeItsLabel(place: CellPlace) throws {
     #expect(try text(.stars(.two), isMissing: true) == (isGrid ? "★★ · Missing" : "★2 · Missing"))
     #expect(try text(.rejected) == "\(picture) Rejected")
     #expect(try text(.rejected, label: .blue) == "\(picture) ● Blue")
-    #expect(try text(.stars(.four), kind: .video) == (isGrid ? "★★★★" : "\(picture) ★4"))
+    #expect(try text(.stars(.four), kind: .video) == (isGrid ? "★★★★" : "★4"))
     // The same cell for the next photo.
     #expect(try text(.unrated) == "")
 }
@@ -64,17 +64,17 @@ func aRatingChangesNoSize(place: CellPlace) throws {
 /// Below the smallest photos too, rating and label can be read together.
 @MainActor
 @Test(arguments: [CellPlace.smallestInGrid, .filmstrip])
-func ratingAndLabelFitBelowTheSmallestPhoto(place: CellPlace) throws {
+func ratingAndLabelFitBelowTheSmallestPhotoOrVideo(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
     let field = try caption(of: shown.cell)
-    for rating in ratings {
+    for (kind, rating) in [MediaKind.photo, .video].flatMap({ kind in ratings.map { (kind, $0) } }) {
         for label in ChidoriDomain.Label.allCases.map(Optional.some) + [nil] {
-            shown.show(try cellItem(label: label, rating: rating), try loadedThumbnail(.square))
+            shown.show(try cellItem(kind: kind, label: label, rating: rating), try loadedThumbnail(.square))
             _ = try shown.picture()
             let cell = try #require(field.cell)
             // AppKit offers a larger frame for a text that is cut off.
-            #expect(cell.expansionFrame(withFrame: field.bounds, in: field) == .zero, "\(field.stringValue)")
+            #expect(cell.expansionFrame(withFrame: field.bounds, in: field) == .zero, "\(kind): \(field.stringValue)")
         }
     }
 }

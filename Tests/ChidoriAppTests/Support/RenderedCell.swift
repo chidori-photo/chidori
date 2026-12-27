@@ -144,6 +144,15 @@ final class CellOnScreen {
         cell.configure(item: item, state: state, labels: labels, layout: place.layout)
     }
 
+    /// Where a badge is, in points from the cell's top left corner. Nil without one.
+    func frame(of badge: (ThumbnailCollectionItem) -> NSView?) throws -> CGRect? {
+        _ = try picture()
+        guard let badge = badge(cell) else { return nil }
+        let frame = badge.convert(badge.bounds, to: cell.view)
+        return CGRect(
+            x: frame.minX, y: cell.view.bounds.height - frame.maxY, width: frame.width, height: frame.height)
+    }
+
     /// Draws the cell as it looks in the window, with two pixels per point.
     func picture() throws -> CellPicture {
         window.layoutIfNeeded()
@@ -233,13 +242,17 @@ struct CellPicture {
         return colors
     }
 
-    /// Whether every pixel in the thumbnail's square is the same.
-    func showsSameThumbnail(as other: CellPicture) -> Bool {
+    /// The part of the thumbnail above the row where badges are.
+    var aboveBadges: CGRect { CGRect(x: 4, y: 4, width: side, height: side - 20) }
+
+    /// Whether every pixel in the thumbnail's square is the same, or in all of it above the badges.
+    func showsSameThumbnail(as other: CellPicture, aboveBadges isAboveBadges: Bool = false) -> Bool {
         guard side == other.side, let mine = bitmap.bitmapData, let theirs = other.bitmap.bitmapData else {
             return false
         }
         let start = Int(thumbnail.minX) * 2 * 4
-        return (Int(thumbnail.minY) * 2..<Int(thumbnail.maxY) * 2).allSatisfy { row in
+        let area = isAboveBadges ? aboveBadges : thumbnail
+        return (Int(area.minY) * 2..<Int(area.maxY) * 2).allSatisfy { row in
             memcmp(mine + row * bitmap.bytesPerRow + start,
                    theirs + row * other.bitmap.bytesPerRow + start,
                    Int(side) * 2 * 4) == 0

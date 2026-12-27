@@ -10,15 +10,6 @@ import ChidoriServices
 
 @MainActor
 private extension CellOnScreen {
-    /// Where a badge is in the cell, in points from its top left corner. Nil without one.
-    func frame(of badge: (ThumbnailCollectionItem) -> NSView?) throws -> CGRect? {
-        _ = try picture()
-        guard let badge = badge(cell) else { return nil }
-        let frame = badge.convert(badge.bounds, to: cell.view)
-        return CGRect(
-            x: frame.minX, y: cell.view.bounds.height - frame.maxY, width: frame.width, height: frame.height)
-    }
-
     var caption: String {
         cell.view.subviews.compactMap { $0 as? NSTextField }.last?.stringValue ?? ""
     }
@@ -44,7 +35,8 @@ func aMissingPhotoIsPalerAndSaysSo(place: CellPlace, appearance: NSAppearance.Na
         #expect(pale.saturation > 0.1, "\(kind): its colors can still be told")
         #expect(pale.contrast(to: background) < strong.contrast(to: background) / 1.5, "\(kind): paler")
         #expect(shown.caption.hasSuffix("Missing"))
-        #expect(shown.cell.view.accessibilityLabel() == "beach.jpg, Missing")
+        let name = kind == .video ? "beach.jpg, Video, Missing" : "beach.jpg, Missing"
+        #expect(shown.cell.view.accessibilityLabel() == name)
         #expect(shown.cell.missingBadge != nil)
 
         // The same cell for the next photos.
