@@ -67,11 +67,13 @@ jobs:
       - name: Install ffmpeg
         run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ffmpeg
 
-      # Build and Test together are `just check`, split to time each part.
+      # Build and Test together are `just check`, split to time each part. The tests are
+      # compiled here, so that all of the Test step's time is for running them.
       - name: Build
         id: build
         run: |
           just build
+          just build-tests
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
 
       # Without what is inside `#if DEBUG`, and optimized. Otherwise `just release` would be

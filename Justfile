@@ -18,6 +18,12 @@ default:
 build:
     @{{slot}} 900 swift build --force-resolved-versions
 
+# On hosted CI, where this belongs to the time for building and not to that for the tests.
+# Build the tests as well (debug), without running them.
+[group('Develop')]
+build-tests:
+    @{{slot}} 900 swift build --build-tests --force-resolved-versions
+
 # It also fails when a test process quits before its tests are done.
 # Run the production Swift Testing suite; arguments choose tests, such as --filter.
 [positional-arguments]
