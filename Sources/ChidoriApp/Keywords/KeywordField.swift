@@ -393,6 +393,7 @@ struct KeywordMenuItems: View {
         }
         .keyboardShortcut("k", modifiers: .command)
         .disabled(!model.hasLibrary)
+        KeywordsOfActivePhotoItem(model: model, photos: model.photosInMenuBar)
         ChosenKeywordMenuItems(model: model)
         Divider()
         KeywordListMenuItems(model: model)

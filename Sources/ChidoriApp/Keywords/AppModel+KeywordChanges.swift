@@ -10,6 +10,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case nothingSelected
     /// Only unsupported files are selected.
     case cantGetKeywords
+    /// The keywords of the active photo were to go to the others, but there are none of either.
+    case activeHasNoKeywords, onlyActiveSelected
     /// The Keyword List has no marks yet.
     case marksNotRead
     case itemMoved
@@ -45,7 +47,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
     /// user has to do again.
     var isFailure: Bool {
         switch self {
-        case .nothingSelected, .tooManyItems, .stillChanging, .marksNotRead, .noChosenKeyword, .cantGetKeywords:
+        case .nothingSelected, .tooManyItems, .stillChanging, .marksNotRead, .noChosenKeyword, .cantGetKeywords,
+             .activeHasNoKeywords, .onlyActiveSelected:
             false
         default: true
         }
@@ -57,6 +60,10 @@ enum KeywordActionError: Error, Equatable, Sendable {
             KeywordText.selectFirst
         case .cantGetKeywords:
             KeywordText.cantGetKeywords
+        case .activeHasNoKeywords:
+            KeywordText.activeHasNone
+        case .onlyActiveSelected:
+            KeywordText.onlyActiveSelected
         case .marksNotRead:
             "chidori was still reading the keywords of the selected photos. Try again."
         case .itemMoved:
