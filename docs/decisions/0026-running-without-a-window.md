@@ -22,6 +22,14 @@
 8. **A folder panel belongs to the window that asked for it.** Folders to index are chosen in the main window, so that item is gray without it. The backup folder is chosen in the settings, which work alone.
 9. **macOS is told while chidori works** ([#586](https://github.com/chidori-photo/chidori/issues/586)). From the first of an index job, a check for changes or a backup to the end of the last one, chidori holds one activity (`ProcessInfo.beginActivity`), with or without a window. A check that makes way for something else still counts. Idle, waiting for the NAS to come back or with a paused job, chidori holds none. The Mac still goes to sleep by itself: `userInitiatedAllowingIdleSystemSleep`.
 
+10. **The Dock icon has a bar while an index job runs** ([#753](https://github.com/chidori-photo/chidori/issues/753)), because without the window nothing else shows that chidori is busy. The maintainer asked for it on 2026-12-26.
+    - **Only for index jobs.** Checks run every day and can take hours, so the bar would be there most of the time. Backups are left out too.
+    - **It never moves back.** Nobody knows how many folders there are until the job has read them. So the bar doesn't show how many of the known ones are done: with 20 folders of 100 each, it would stand at about 85% after the first one and wait there. Each known folder has an equal part of the bar, and the subfolders found in it share that part. With only one known folder there is no bar.
+    - **A paused job leaves it,** with a pause sign. That includes the pauses that chidori makes itself, such as when the NAS goes away. After resuming, the rest of the job fills the rest of the bar. chidori doesn't store where it was, so after quitting, a paused job has no bar until it is resumed, and then a new one.
+    - **When the job is done, abandoned or stops unexpectedly,** the usual icon is back. In the last case the job can still be resumed, and then has a new bar. An error of anything else, such as choosing other folders while the job is paused, leaves the bar.
+    - **At most one change a second,** and none if the icon would look the same.
+    - **chidori draws the whole icon meanwhile,** because macOS offers nothing else. macOS gives the app its icon in the style chosen for all icons, so clear and tinted ones stay as they are. Tried on macOS 27.4 with a small app that was started in each style. Not tried: another style chosen while the bar is there.
+
 ## Why macOS is told
 
 macOS slows an app down that nobody can see (App Nap). Measured on 2026-12-26 on an Apple M5 Pro with macOS 27.4, with a small app of its own and made-up files. Two copies ran at the same moment with hidden windows, one with an activity, then with the roles swapped, two half minutes each. Other builds kept the Mac busy (load 17 to 48). In all 12 comparisons, the copy without an activity was slower:
@@ -43,7 +51,8 @@ macOS slows an app down that nobody can see (App Nap). Measured on 2026-12-26 on
 
 - **Hiding the window** instead of closing it. It needs less at first, but means getting between SwiftUI and its window, and the work would still depend on a view.
 - **Keeping the Mac awake** for a job that takes hours. Whether a Mac on battery or at night goes to sleep is up to its settings. If the NAS is disconnected meanwhile, the job pauses and nothing is lost, but I have to resume it. Sleep during a job was never tested ([decision 0016](0016-nas-connection-checks.md)).
-- **An item in the menu bar or progress in the Dock icon.** Nobody asked for either.
+- **An item in the menu bar.** Nobody asked for one.
+- **A badge with a number on the Dock icon.** It looks as if something waited for the user, as in Mail.
 
 ## What doesn't come back
 

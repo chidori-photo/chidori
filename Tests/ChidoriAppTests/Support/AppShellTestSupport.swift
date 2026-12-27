@@ -222,6 +222,14 @@ final class FakeWorkActivity: WorkActivity, @unchecked Sendable {
     var counts: [Int] { lock.withLock { [begun, ended] } }
 }
 
+/// Stands for the icon in the Dock, and notes each change of it.
+@MainActor
+final class FakeDockIcon: DockIcon {
+    private(set) var bars: [DockBar?] = []
+
+    func show(_ bar: DockBar?) { bars.append(bar) }
+}
+
 extension ContentFingerprint {
     /// This fingerprint for a file of its size. For any other, it fails as
     /// `ContentHasher` requires.

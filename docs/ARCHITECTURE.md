@@ -92,6 +92,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `CatalogBackupSettingsStore` | The backup folder, whether iCloud copies are on, when the last backup and iCloud copy were made, and whether there was ever a library | `UserDefaults`, in the app target |
 | `VolumeMonitor` | Reports that macOS mounted or unmounted a volume, as a hint to look at the volume status again (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeMonitor` |
 | `WorkActivity` | Tells macOS that chidori is at work, so that it isn't slowed down while nobody can see it (decision [0026](decisions/0026-running-without-a-window.md)) | `SystemWorkActivity`, in the app target |
+| `DockIcon` | The bar on the app's icon in the Dock while an index job runs (decision [0026](decisions/0026-running-without-a-window.md)). In the app target, because it is only about how something looks | `SystemDockIcon`, in the app target |
 | `Clock` | Current time for date-added, cache access times and tests | System clock; fake clock in tests |
 
 ### Adapters — real implementations
@@ -111,6 +112,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `SystemICloudCopyStore` | `ICloudCopyStore`; the folder is an ordinary one on the Mac, which macOS uploads |
 | `SystemVolumeMonitor` | `VolumeMonitor` using the mount notifications of `NSWorkspace` |
 | `SystemWorkActivity` | `WorkActivity` using `ProcessInfo.beginActivity`; the Mac may still go to sleep |
+| `SystemDockIcon` | `DockIcon` using `NSDockTile`, with a view that draws the icon and the bar |
 | In-memory fakes for tests | Every port, including a fake filesystem with crash injection and a fake clock |
 
 ## SwiftPM module map

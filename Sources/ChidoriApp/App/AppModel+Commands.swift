@@ -84,6 +84,31 @@ extension AppModel {
         }
     }
 
+    /// Tells the Dock icon how the index job is doing. While one runs, that is with each new
+    /// snapshot, right after `indexProgress`.
+    func updateDockProgress() {
+        guard let dockProgress else {
+            return
+        }
+        guard !isIndexing else {
+            dockProgress.show(indexProgress.map { .running($0) } ?? .starting)
+            return
+        }
+        // If the catalog couldn't be read, nobody knows how the job is, and the icon stays as it is.
+        guard let currentSnapshot else {
+            return
+        }
+        switch currentSnapshot.coverage?.activeJob?.status {
+        case .interrupted:
+            dockProgress.show(.paused)
+        // Read before the job ended. The next snapshot says how it did.
+        case .running:
+            break
+        case .queued, .completed, nil:
+            dockProgress.show(.over)
+        }
+    }
+
     /// Whether the action can be started now.
     func canPerform(_ control: LibraryStatusControl) -> Bool {
         guard let status = libraryStatus else {

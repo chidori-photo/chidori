@@ -25,6 +25,12 @@ public struct IndexProgress: Equatable, Sendable {
     public let finishedFolderCount: Int
     /// Folders the run has to read, as far as it knows.
     public let foundFolderCount: Int
+    /// How much of the run is done, from 0 to 1. The subfolders that turn up in a folder share
+    /// its part, so it waits while there are more and more folders. Because floating-point
+    /// numbers are rounded, its last digit can go down then, or end just beside 1.
+    /// `finishedFolderCount` by `foundFolderCount` would be nearly 1 whenever the run is through
+    /// with one large folder, even if many like it follow.
+    public let finishedShare: Double
     /// Photos and videos stored so far. Unsupported files aren't counted.
     public internal(set) var mediaCount: Int
     /// Whether an earlier run did part of the job. The numbers leave that out.
@@ -37,12 +43,14 @@ public struct IndexProgress: Equatable, Sendable {
     public init(
         finishedFolderCount: Int,
         foundFolderCount: Int,
+        finishedShare: Double = 0,
         mediaCount: Int,
         isResumed: Bool = false,
         readingFolderIDs: [Int64] = []
     ) {
         self.finishedFolderCount = finishedFolderCount
         self.foundFolderCount = foundFolderCount
+        self.finishedShare = finishedShare
         self.mediaCount = mediaCount
         self.isResumed = isResumed
         self.readingFolderIDs = readingFolderIDs

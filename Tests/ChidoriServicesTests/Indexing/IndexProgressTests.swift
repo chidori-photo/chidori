@@ -1,4 +1,4 @@
-// Covers the job's progress in features/indexing/indexing-flow.feature.
+// Covers the job's progress in features/indexing/indexing-flow.feature and features/app/dock-icon.feature.
 import Testing
 import ChidoriDomain
 @testable import ChidoriServices
@@ -60,11 +60,36 @@ struct IndexProgressTests {
         try await stall.waitForBlocked(1)
         let good = try #require(try catalog.database.folders().last)
         #expect(indexer.progress == IndexProgress(
-            finishedFolderCount: 2, foundFolderCount: 3, mediaCount: 0,
+            finishedFolderCount: 2, foundFolderCount: 3, finishedShare: 0.5, mediaCount: 0,
             readingFolderIDs: [good.id, catalog.root.id]
         ))
         stall.open()
         #expect(try await run.value?.processedFolderCount == 2)
+    }
+
+    /// Once the first of two folders is done with its many subfolders, half is done, not
+    /// nearly all.
+    @Test func subfoldersShareThePartOfTheirFolder() async throws {
+        fileSystem.set(absolute("Library"), [directory("A"), directory("B")])
+        fileSystem.set(absolute("Library/A"), (1...8).map { directory("\($0)") })
+        for number in 1...8 {
+            fileSystem.set(absolute("Library/A/\(number)"), [file("a.jpg")])
+        }
+        fileSystem.set(absolute("Library/B"), [file("b.jpg")])
+        let stall = StalledReads()
+        defer { stall.open() }
+        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall)
+        _ = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        var shares: [Double] = []
+        for read in 1...9 {
+            try await stall.waitForBlocked(1)
+            shares.append(try #require(indexer.progress?.finishedShare))
+            stall.release(read)
+        }
+        _ = try await run.value
+        #expect(shares == (0...8).map { Double($0) / 16 })
     }
 
     @Test func aPausedJobHasNoProgress() async throws {

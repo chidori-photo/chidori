@@ -252,10 +252,16 @@ extension AppModel {
             indexingError = nil
             finishedIndexing = nil
         }
+        var hasFailedUnexpectedly = false
         defer {
             activeIndexTask = nil
             cancelRequested = false
             indexProgress = nil
+            if hasFailedUnexpectedly {
+                // The job can be resumed, but nobody paused it, and chidori has no reason to
+                // call it paused. So its bar goes, and doesn't come back as a paused one.
+                dockProgress?.show(.over)
+            }
             isIndexing = false
         }
 
@@ -297,6 +303,11 @@ extension AppModel {
             poller.cancel()
             // Also after a pause or an error. Balances a random order and completes a sorted one.
             refreshOrder(.indexingEnded)
+            // Only this is an error of the job itself. Whatever else fails, such as choosing
+            // folders while it is paused, leaves the job as it was.
+            if case .failure(let error) = result, !(error is CancellationError) {
+                hasFailedUnexpectedly = [.failed, .interruptionFailed].contains(mapIndexingError(error))
+            }
             let report = try result.get()
             await loadLibrary(using: environment)
             // An earlier message can outlast an automatic job, and only one of
