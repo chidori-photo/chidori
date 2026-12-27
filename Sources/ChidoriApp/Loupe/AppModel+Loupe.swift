@@ -5,9 +5,9 @@ import ChidoriServices
 /// What Loupe view shows besides the active photo. `AppModel.loupe` is nil while the
 /// grid is shown, so there can't be a zoom without a large photo.
 struct LoupeState: Equatable {
-    /// Whether one pixel of the photo is one pixel of the display. Otherwise the whole
-    /// photo fits into the view. It stays on the way to the next photo, as in Lightroom.
-    var isZoomed = false
+    /// The level that the user went to. It stays on the way to the next photo, as in Lightroom,
+    /// also if a photo in between doesn't have it and is shown whole.
+    var level = ZoomLevel.fit
     /// The photo that couldn't be loaded last, so that only its thumbnail is there.
     var failedItem: MediaItem?
 }
@@ -57,16 +57,51 @@ extension AppModel {
         return loupe.failedItem.map { $0.id == item.id && $0.isSameFile(as: item) } != true
     }
 
-    /// Whether the photo shown is at 100%. The zoom stays on the way through photos that
-    /// have none, such as videos.
-    var isLoupeZoomed: Bool {
-        loupe?.isZoomed == true && canZoomLoupe
+    /// The levels of the active photo.
+    private var loupeLevels: ZoomLevels {
+        selectedItem.map(loupeZoom.levels) ?? ZoomLevels()
     }
 
+    /// How the photo is shown now. The level chosen stays on the way through photos that have
+    /// none, such as videos.
+    var loupeLevel: ZoomLevel {
+        guard let loupe, loupe.level != .fit, canZoomLoupe else {
+            return .fit
+        }
+        return loupeLevels.shown(for: loupe.level)
+    }
+
+    /// Where Space, Z and a click go.
+    var otherLoupeLevel: ZoomLevel {
+        guard canZoomLoupe else {
+            return loupeZoom.lastLevel
+        }
+        return loupeLevels.other(than: loupeLevel, last: loupeZoom.lastLevel)
+    }
+
+    /// Doesn't change the level used last: a photo without that one shows another instead,
+    /// which the user didn't choose.
     func toggleLoupeZoom() {
+        showLoupe(at: otherLoupeLevel)
+    }
+
+    /// Whether there is a larger (1) or a smaller (-1) level.
+    func canStepLoupeZoom(_ step: Int) -> Bool {
+        canZoomLoupe && loupeLevels.next(after: loupeLevel, step: step) != nil
+    }
+
+    /// Goes one level larger (1) or smaller (-1).
+    func stepLoupeZoom(_ step: Int) {
+        if canZoomLoupe, !isLeavingFolder, let level = loupeLevels.next(after: loupeLevel, step: step) {
+            loupeZoom.use(level)
+            showLoupe(at: level)
+        }
+    }
+
+    private func showLoupe(at level: ZoomLevel) {
         if canZoomLoupe, !isLeavingFolder {
-            loupe?.isZoomed.toggle()
-            say(LoupeText.zoom(isLoupeZoomed))
+            loupe?.level = level
+            say(LoupeText.zoom(level))
         }
     }
 
@@ -118,11 +153,10 @@ extension AppModel {
             }
         case (.carriageReturn, _), (.enter, _):
             openLoupe()
-        // The thumbnails of the grid, which can't be seen in Loupe view.
-        case (_, "=") where loupe == nil:
-            stepThumbnailSize(1)
-        case (_, "-") where loupe == nil:
-            stepThumbnailSize(-1)
+        case (_, "="):
+            loupe == nil ? stepThumbnailSize(1) : stepLoupeZoom(1)
+        case (_, "-"):
+            loupe == nil ? stepThumbnailSize(-1) : stepLoupeZoom(-1)
         case (_, "\u{1b}") where loupe != nil:
             closeLoupe()
         case (.leftArrow, _) where loupe != nil:

@@ -358,14 +358,6 @@ public final class AppModel {
         }
     }
     private static let expandsCollectionsKey = "expandsCollections"
-    /// Whether Loupe view enlarges photos that are smaller than the view. It does unless
-    /// the user turns that off, as Fit does in Lightroom Classic and Apple Photos.
-    var enlargesSmallPhotos: Bool {
-        didSet {
-            loupeDefaults?.set(enlargesSmallPhotos, forKey: Self.enlargesSmallPhotosKey)
-        }
-    }
-    private static let enlargesSmallPhotosKey = "enlargesSmallPhotos"
     /// Whether the user wants the filmstrip. In a low window it still has no room.
     var showsFilmstrip: Bool {
         didSet {
@@ -375,6 +367,8 @@ public final class AppModel {
     private static let showsFilmstripKey = "showsFilmstrip"
     /// How tall the user wants it.
     let filmstripSize: FilmstripSize
+    /// The zoom of Loupe view, and what chidori remembers about it.
+    let loupeZoom: LoupeZoom
     /// The panel on the right, and which of its sections are open.
     var showsRightPanel: Bool {
         didSet {
@@ -512,7 +506,7 @@ public final class AppModel {
     /// How long an order may take before its progress is shown. A variable, so that a test
     /// can choose which of its orders are slow.
     @ObservationIgnored var orderProgressDelay: Duration
-    /// Where `enlargesSmallPhotos` and which panels are shown is saved, or nil to keep
+    /// Where the zoom of Loupe view and which panels are shown is saved, or nil to keep
     /// it in memory.
     @ObservationIgnored let loupeDefaults: UserDefaults?
     @ObservationIgnored let browserStateStore: BrowserStateStore
@@ -770,9 +764,9 @@ public final class AppModel {
         self.shufflePresets = shuffleSettingsStore.loadPresets()
         self.loupeDefaults = loupeDefaults
         // Not `bool(forKey:)`, which is false for a setting that was never saved.
-        self.enlargesSmallPhotos = loupeDefaults?.object(forKey: Self.enlargesSmallPhotosKey) as? Bool ?? true
         self.showsFilmstrip = loupeDefaults?.object(forKey: Self.showsFilmstripKey) as? Bool ?? true
         self.filmstripSize = FilmstripSize(defaults: loupeDefaults)
+        self.loupeZoom = LoupeZoom(defaults: loupeDefaults)
         self.showsRightPanel = loupeDefaults?.bool(forKey: Self.showsRightPanelKey) ?? false
         self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
         self.expandsRecentKeywords = loupeDefaults?.object(forKey: Self.expandsRecentKeywordsKey) as? Bool ?? true

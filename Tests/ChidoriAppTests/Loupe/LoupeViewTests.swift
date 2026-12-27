@@ -452,7 +452,7 @@ extension WindowTests {
             switch how {
             case "Space": try await app.press(.space)
             case "click": try await app.useMouse(from: NSPoint(x: fitting.midX, y: fitting.midY))
-            default: try await app.choose(app.model.loupe?.isZoomed == true ? "Zoom to Fit" : "Zoom to 100%")
+            default: try await app.choose(app.model.loupe?.level == .full ? "Zoom to Fit" : "Zoom to 100%")
             }
         }
         for how in ["Space", "click", "menu"] {
@@ -520,7 +520,7 @@ extension WindowTests {
         let dragged = try app.largePhotoFrame()
         #expect(abs(dragged.minX - start.minX - 30) < 1)
         #expect(abs(dragged.minY - start.minY + 20) < 1)
-        #expect(app.model.loupe?.isZoomed == true, "dragging isn't a click")
+        #expect(app.model.loupe?.level == .full, "dragging isn't a click")
         // No further than to the edge of the photo.
         try await app.useMouse(from: point, to: NSPoint(x: point.x + 5_000, y: point.y))
         let area = try #require(app.largePhoto?.enclosingScrollView)
@@ -716,7 +716,7 @@ extension WindowTests {
             app.model.openLoupe()
             await waitUntil { app.drawnImage?.width == 320 }
             try await app.press(.space)
-            #expect(app.model.loupe?.isZoomed == false, "or the next photo would open at 100%")
+            #expect(app.model.loupe?.level == .fit, "or the next photo would open at 100%")
             let button = try #require(try app.buttons()["Open in External Player"], "\(size)")
             #expect(button.maxX <= app.window.frame.maxX)
             let count = performer.performed.count
@@ -802,17 +802,17 @@ extension WindowTests {
     let photo = try #require(PixelSize(width: 100, height: 50))
     let area = CGSize(width: 400, height: 400)
     for (scale, width) in [(1, 100), (2, 50)] as [(CGFloat, CGFloat)] {
-        let size = LoupeLayout.size(full: photo, loaded: nil, area: area, scale: scale, isZoomed: false, enlarges: false)
+        let size = LoupeLayout.size(full: photo, loaded: nil, area: area, scale: scale, level: .fit, enlarges: false)
         #expect(size == CGSize(width: width, height: width / 2))
     }
-    func enlarged(_ width: Int, _ height: Int, isZoomed: Bool = false) throws -> CGSize {
+    func enlarged(_ width: Int, _ height: Int, level: ZoomLevel = .fit) throws -> CGSize {
         let photo = try #require(PixelSize(width: width, height: height))
         return LoupeLayout.size(
-            full: photo, loaded: photo, area: area, scale: 2, isZoomed: isZoomed, enlarges: true)
+            full: photo, loaded: photo, area: area, scale: 2, level: level, enlarges: true)
     }
     #expect(try enlarged(100, 50) == CGSize(width: 400, height: 200))
     #expect(try enlarged(50, 100) == CGSize(width: 200, height: 400))
-    #expect(try enlarged(100, 50, isZoomed: true) == CGSize(width: 50, height: 25))
+    #expect(try enlarged(100, 50, level: .full) == CGSize(width: 50, height: 25))
     #expect(try enlarged(1_600, 800) == CGSize(width: 400, height: 200), "a large photo fits as before")
 }
 
@@ -821,11 +821,11 @@ extension WindowTests {
     let name = "chidori-test-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
-    let model = AppModel(loupeDefaults: defaults)
-    #expect(model.enlargesSmallPhotos)
-    model.enlargesSmallPhotos = false
-    #expect(!AppModel(loupeDefaults: defaults).enlargesSmallPhotos)
-    model.enlargesSmallPhotos = true
-    #expect(AppModel(loupeDefaults: defaults).enlargesSmallPhotos)
+    let zoom = LoupeZoom(defaults: defaults)
+    #expect(zoom.enlargesSmallPhotos)
+    zoom.enlargesSmallPhotos = false
+    #expect(!LoupeZoom(defaults: defaults).enlargesSmallPhotos)
+    zoom.enlargesSmallPhotos = true
+    #expect(LoupeZoom(defaults: defaults).enlargesSmallPhotos)
 }
 #endif

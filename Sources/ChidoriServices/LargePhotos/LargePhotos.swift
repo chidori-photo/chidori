@@ -18,7 +18,7 @@ import ChidoriDomain
 ///   thumbnail and say why.
 /// - Ignore `CancellationError`. Only the newest call returns something: a new one
 ///   ends all earlier ones with that error, also if they already have a photo.
-/// - For 100%, call `fullSize(of:)`. It counts as a new call too. `LargePhoto.fullSize`
+/// - For every other zoom level, call `fullSize(of:)`, once for all of them. It counts as a new call too. `LargePhoto.fullSize`
 ///   already tells how large the photo will be.
 /// - While the window is being resized, scale the photo you have and call `show`
 ///   once at the end, because another size means reading the file again.

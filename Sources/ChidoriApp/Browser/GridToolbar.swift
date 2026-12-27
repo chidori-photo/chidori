@@ -190,14 +190,22 @@ struct GridToolbar: View {
             }
             .disabled(!model.canPerformMediaItemAction(.openVideoExternally))
         } else {
-            let isZoomed = model.isLoupeZoomed
+            let level = model.otherLoupeLevel
             wideOrShort(
-                isZoomed ? "Zoom to Fit" : "Zoom to 100%", short: isZoomed ? "Fit" : "100%",
-                // 100% is smaller for a photo that was enlarged, so no plus or minus.
-                symbol: isZoomed ? "arrow.down.right.and.arrow.up.left" : "1.magnifyingglass",
-                action: model.toggleLoupeZoom
+                LoupeText.zoomTitle(level), short: LoupeText.short(level),
+                symbol: Self.zoomSymbol(level), action: model.toggleLoupeZoom
             )
             .disabled(!model.canZoomLoupe)
+        }
+    }
+
+    private static func zoomSymbol(_ level: ZoomLevel) -> String {
+        switch level {
+        case .fit: "arrow.down.right.and.arrow.up.left"
+        // It is smaller for a photo that was enlarged, so no plus or minus.
+        case .full: "1.magnifyingglass"
+        // These are always larger than the whole photo.
+        case .half, .double, .quadruple: "plus.magnifyingglass"
         }
     }
 

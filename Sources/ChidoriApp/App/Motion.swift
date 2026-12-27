@@ -9,7 +9,7 @@ import SwiftUI
 /// with Reduce Motion can read `accessibilityReduceMotion` from its environment.
 @MainActor
 enum Motion {
-    /// Between the whole photo and 100% in Loupe view, in seconds.
+    /// From one zoom level to another in Loupe view, in seconds.
     static let zoom: TimeInterval = 0.18
     /// What appears by itself, such as the progress of a folder that takes a while to open.
     static let appearance: TimeInterval = 0.15

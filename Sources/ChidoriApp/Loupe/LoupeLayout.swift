@@ -31,6 +31,14 @@ enum LoupeLayout {
         }
     }
 
+    /// How many pixels of the display one pixel of a photo gets when the whole photo is shown.
+    static func fittingFactor(full: PixelSize, area: CGSize, scale: CGFloat, enlarges: Bool) -> CGFloat {
+        min(
+            enlarges ? .infinity : 1,
+            area.width / (CGFloat(full.width) / scale), area.height / (CGFloat(full.height) / scale)
+        )
+    }
+
     /// The size in points to draw a photo with.
     ///
     /// - Parameters:
@@ -41,16 +49,11 @@ enum LoupeLayout {
     ///   - scale: How many pixels the display has per point.
     ///   - enlarges: Whether a photo that is smaller than the view is enlarged to fit it.
     static func size(
-        full: PixelSize, loaded: PixelSize?, area: CGSize, scale: CGFloat, isZoomed: Bool, enlarges: Bool
+        full: PixelSize, loaded: PixelSize?, area: CGSize, scale: CGFloat, level: ZoomLevel, enlarges: Bool
     ) -> CGSize {
-        let width = CGFloat(full.width) / scale
-        let height = CGFloat(full.height) / scale
-        guard !isZoomed else {
-            return CGSize(width: width, height: height)
-        }
-        let factor = min(enlarges ? .infinity : 1, area.width / width, area.height / height)
-        let fitted = CGSize(width: width * factor, height: height * factor)
-        if let loaded {
+        let factor = level.factor ?? fittingFactor(full: full, area: area, scale: scale, enlarges: enlarges)
+        let fitted = CGSize(width: CGFloat(full.width) / scale * factor, height: CGFloat(full.height) / scale * factor)
+        if level == .fit, let loaded {
             let own = CGSize(width: CGFloat(loaded.width) / scale, height: CGFloat(loaded.height) / scale)
             if abs(own.width - fitted.width) * scale <= 1.5, abs(own.height - fitted.height) * scale <= 1.5 {
                 return own

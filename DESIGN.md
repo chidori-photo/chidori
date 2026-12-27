@@ -139,7 +139,8 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 |---|---|---|
 | `G`, `Esc` | Grid | [#207](https://github.com/chidori-photo/chidori/issues/207) |
 | `E`, `Return`, `Space` | Loupe view | [#207](https://github.com/chidori-photo/chidori/issues/207) |
-| `Space`, `Z` in Loupe view | Zoom between fit and 100% | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `Space`, `Z` in Loupe view | Zoom between fit and the level used last | [#207](https://github.com/chidori-photo/chidori/issues/207), [#770](https://github.com/chidori-photo/chidori/issues/770) |
+| `=`, `-` in Loupe view | Zoom in, out by one level | [#770](https://github.com/chidori-photo/chidori/issues/770) |
 | `←` `→` | Previous, next photo, in both views | [#207](https://github.com/chidori-photo/chidori/issues/207) |
 | `Home` `End` | First, last photo | [#247](https://github.com/chidori-photo/chidori/issues/247) |
 | `Page Up` `Page Down` | Scroll the grid by what is in view, less one row. The selection stays | [#629](https://github.com/chidori-photo/chidori/issues/629) |
@@ -160,7 +161,7 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 | `F6`, `F7` | Show or hide the filmstrip, the sidebar | [#276](https://github.com/chidori-photo/chidori/issues/276) |
 | `⌘N` | New smart collection | [#300](https://github.com/chidori-photo/chidori/issues/300) |
 | `⌘R` | Reveal the active photo in Finder | [#207](https://github.com/chidori-photo/chidori/issues/207) |
-| `=`, `-` | Larger, smaller thumbnails: one column fewer, one more | [#276](https://github.com/chidori-photo/chidori/issues/276) |
+| `=`, `-` in the grid | Larger, smaller thumbnails: one column fewer, one more | [#276](https://github.com/chidori-photo/chidori/issues/276) |
 
 - **Keys without ⌘ do nothing while text is typed:** a G in the keyword field is a G.
 - **In the keyword field,** `↓` and `↑` go through the suggestions, `Return` adds the chosen one or else the text as typed and empties the field at once (a refused text comes back unless the user has gone on), and `Esc` gives the keyboard back to the photos. The text stays then, and `⌘K` selects it. If only unsupported files are selected, the field is off, and `⌘K` shows it with the reason but leaves the keyboard with the photos. While the field is empty, the arrow keys go through the keywords of the selection: `Delete` removes the chosen one, and `Return` gives it to all photos if only some have it. While something is asked about the text, the arrow keys go through the answers, `Return` picks one and does nothing before one is highlighted, and `Esc` goes back to the text, without any message about the question.
@@ -178,7 +179,9 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 - **`P` and `U` aren't those of Lightroom Classic,** which has no key for purple. There, both are about flags, which chidori doesn't have, and pressing the key of a label again removes it. The maintainer chose this on 2026-12-26, for now.
 - **The arrow keys stay within several selected photos in Loupe view,** as in Lightroom, and stop at the first and the last. In the grid they select the next photo alone.
 - **A frame around the large photo, the grid or the filmstrip** shows which of them has the keyboard, in the blue of the selection. It lies between the bars, where nothing covers it, and moves no photo. While another window is in front, there is none.
-- **The zoom stays** when going to another photo, as in Lightroom.
+- **The zoom levels** are Fit, 50%, 100%, 200% and 400%. At 100%, one pixel of the photo is one pixel of the display, so a Retina display shows it small. A photo has only the levels that show more than Fit, and 100% also where Fit enlarges it and 100% is therefore smaller. `Space`, `Z` and a click go to the level used last, at first 100%, which chidori remembers. If the photo doesn't have that one, they go to the next larger one, or to 100% if there is none, but chidori still remembers the level that the user chose. Only a step with `⌘=`, `⌘-`, `=` or `-` chooses one. Above 100%, pixels stay squares with sharp edges, because there the user looks at pixels; an enlarged photo at Fit is smooth.
+- **The zoom stays** when going to another photo, as in Lightroom. One that doesn't have the level is shown whole, and the next one that has it is at that level again. The same goes for a window that gets so large that Fit shows more than the level.
+- **`⌘=` and `⌘-` are about what the user sees:** the thumbnails in the grid, the zoom in Loupe view. The View menu always has the items for both, and those for the other view are gray and have no key.
 - **Fit enlarges small photos,** as in Lightroom. 100% shows them at their own size, and turning off View > Enlarge Small Photos never enlarges them. chidori remembers that.
 - **`\` works in Loupe view too,** unlike in Lightroom, where the bar is only above the grid and the filmstrip has a filter of its own.
 

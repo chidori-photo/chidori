@@ -47,12 +47,9 @@ struct GridMenuItems: View {
             set: { _ in SelectionMenuItems.ifForPhotos { model.openLoupe() } }
         ))
         .keyboardShortcut(model.keyInWindow("e"))
-        Button(model.isLoupeZoomed ? "Zoom to Fit" : "Zoom to 100%") {
-            SelectionMenuItems.ifForPhotos { model.toggleLoupeZoom() }
-        }
-        .keyboardShortcut(model.keyInWindow("z"))
+        ZoomMenuItems(model: model)
         Toggle("Enlarge Small Photos", isOn: Binding(
-            get: { model.enlargesSmallPhotos }, set: { model.enlargesSmallPhotos = $0 }
+            get: { model.loupeZoom.enlargesSmallPhotos }, set: { model.loupeZoom.enlargesSmallPhotos = $0 }
         ))
         Divider()
         OtherPhotoMenuItems(model: model)
@@ -129,6 +126,30 @@ struct OtherPhotoMenuItems: View {
     }
 }
 
+/// A view of its own, because these follow the room for the large photo, which changes while
+/// the window is resized.
+private struct ZoomMenuItems: View {
+    let model: AppModel
+
+    var body: some View {
+        Button(LoupeText.zoomTitle(model.otherLoupeLevel)) {
+            SelectionMenuItems.ifForPhotos { model.toggleLoupeZoom() }
+        }
+        .keyboardShortcut(model.keyInWindow("z"))
+        Button("Zoom In") {
+            model.stepLoupeZoom(1)
+        }
+        // Only one item can have a key, so in the grid the thumbnails have these two.
+        .keyboardShortcut(model.loupe == nil ? nil : KeyboardShortcut("="))
+        .disabled(!model.canStepLoupeZoom(1))
+        Button("Zoom Out") {
+            model.stepLoupeZoom(-1)
+        }
+        .keyboardShortcut(model.loupe == nil ? nil : KeyboardShortcut("-"))
+        .disabled(!model.canStepLoupeZoom(-1))
+    }
+}
+
 /// A view of its own, because these two follow the strip's edge while it is dragged.
 /// They have no key, because Lightroom Classic has none for this.
 private struct FilmstripSizeMenuItems: View {
@@ -157,12 +178,12 @@ private struct ThumbnailSizeMenuItems: View {
         }
         // The key with the plus sign, without Shift. With "+", macOS would only
         // react to Shift as well. `performPhotoKey` has the same keys without ⌘.
-        .keyboardShortcut("=", modifiers: .command)
+        .keyboardShortcut(model.loupe == nil ? KeyboardShortcut("=") : nil)
         .disabled(!model.canStepThumbnailSize(1))
         Button("Smaller Thumbnails") {
             model.stepThumbnailSize(-1)
         }
-        .keyboardShortcut("-", modifiers: .command)
+        .keyboardShortcut(model.loupe == nil ? KeyboardShortcut("-") : nil)
         .disabled(!model.canStepThumbnailSize(-1))
     }
 }
