@@ -78,9 +78,9 @@ Feature: Large photos
     And a video next to a photo isn't loaded ahead
 
   @services
-  Scenario: Every pixel only when I zoom to 100%
+  Scenario: Every pixel only when I zoom
     Given a photo is shown as large as the view
-    When I zoom to 100%
+    When I zoom to 50% or more
     Then the photo is loaded with all its pixels
     But photos are never loaded ahead that way
     And a photo smaller than the view isn't loaded again

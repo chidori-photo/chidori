@@ -222,6 +222,21 @@ extension WindowTests {
         }
     }
 
+    @Test(arguments: [("Zoom In", 3), ("Zoom Out", 3)])
+    func fromEachLevelToTheNextThePhotoMovesTheSameWay(title: String, steps: Int) async throws {
+        let zooming = try await ZoomingApp()
+        defer { zooming.close() }
+        if title == "Zoom Out" {
+            for _ in 1...steps { try await zooming.app.choose("Zoom In") }
+        }
+        for _ in 1...steps {
+            let start = try zooming.app.largePhotoFrame()
+            try await zooming.app.choose(title)
+            try #require(zooming.isMoving)
+            try zooming.expectZoom(from: start, to: try zooming.app.largePhotoFrame())
+        }
+    }
+
     /// The bars take their room from the view while the photo is larger than it.
     @Test(arguments: [landscape, portrait, panorama])
     func permanentScrollBarsDoNotMoveTheZoom(size: PixelSize) async throws {

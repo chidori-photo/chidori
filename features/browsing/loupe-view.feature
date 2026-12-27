@@ -116,7 +116,7 @@ Feature: Loupe view
 
     @ui
     Scenario Outline: Zooming
-      Given a photo is shown as large as the view
+      Given a photo is shown as large as the view, and the level used last is 100%
       When I <action>
       Then one pixel of the photo is one pixel of the display
       When I do it again
@@ -129,13 +129,13 @@ Feature: Loupe view
 
     @ui
     Scenario: Holding Space
-      Given a photo is shown as large as the view
+      Given a photo is shown as large as the view, and the level used last is 100%
       When I hold Space down
       Then it goes to 100% and stays there
 
     @domain @ui
     Scenario: Enlarging small photos
-      Given a photo with fewer pixels than the view has room for
+      Given a photo with fewer pixels than the view has room for, and the level used last is 100%
       When I show it in Loupe view
       Then it is as large as the view, with the same proportions and nothing cut off
       And Space, Z or a click shows it at 100%, which is smaller, and the pointer says so
@@ -147,8 +147,10 @@ Feature: Loupe view
     Scenario: The place I click
       Given a photo is shown as large as the view
       When I click something in it
-      Then it is still under the pointer at 100%
+      Then it is still under the pointer, at every level
       And I can drag and scroll to the rest of the photo
+      And it goes exactly as far as my hand, however slowly I move it
+      And nothing beside the photo comes into view where it is larger than the view
 
     @ui
     Scenario Outline: A photo that can't be shown large
@@ -194,7 +196,92 @@ Feature: Loupe view
       Then I see its still image
       And a button opens it in the external player
 
+  Rule: I look as closely as I want
+
+    The levels are the whole photo (Fit), 50%, 100%, 200% and 400%. At 100%, one pixel of
+    the photo is one pixel of the display.
+
+    @ui
+    Scenario Outline: One level after the other
+      Given a photo is shown as large as the view, and has many more pixels
+      When I <action>
+      Then I see it at 50%, then at 100%, at 200% and at 400%
+      And at 200% one pixel of the photo is exactly two by two pixels of the display, on every display
+      And at 400% nothing happens anymore
+      When I go the other way
+      Then I see the same levels again until I see the whole photo
+
+      Examples:
+        | action                                 |
+        | press = or Command-=                   |
+        | choose Zoom In in the View menu        |
+
+    @ui
+    Scenario Outline: Only levels that show more
+      Given a photo that is at <fit> when it is as large as the view
+      Then its levels are <levels>
+
+      Examples:
+        | fit                         | levels                   |
+        | 25%                         | Fit, 50, 100, 200, 400%  |
+        | 67%                         | Fit, 100, 200, 400%      |
+        | 100%                        | Fit, 200, 400%           |
+        | 117%, because it is enlarged | 100%, Fit, 200, 400%    |
+        | 233%, because it is enlarged | 100%, Fit, 400%         |
+
+    @ui
+    Scenario: Back to the level I used last
+      Given I looked at a photo at 200%
+      When I press Space or Z, or click the photo
+      Then I see the whole photo
+      When I do it again
+      Then I see it at 200%
+      And also after I have opened chidori again
+
+    @ui
+    Scenario: A photo without the level I used last
+      Given I zoomed to 50% with =, -, Command-= or Command--
+      When I press Space on a photo that is larger than that as a whole
+      Then I see it at 100%, the next larger level that it has
+      When I go back to a photo that has 50% and press Space until I see it larger than the view
+      Then I see it at 50%, because that is the level I chose
+
+    @ui
+    Scenario: The keys in the grid
+      Given I see the grid
+      When I press =, -, Command-= or Command--
+      Then the thumbnails get larger or smaller, and Zoom In and Zoom Out are gray
+
+    @ui
+    Scenario: A level that the window has outgrown
+      Given a photo is shown at 50%
+      When I make the window so large that the whole photo is larger than that
+      Then I see the whole photo, without any motion
+      When I make the window small again
+      Then I see the photo at 50%
+
+    @ui
+    Scenario: The next photo
+      Given a photo is shown at 50%
+      When I go to a photo that is larger than that as a whole
+      Then I see it whole
+      And the photo after that is at 50% again
+
+    @ui
+    Scenario: Crisp pixels
+      Given a photo is shown at 200% or 400%
+      Then each of its pixels is a square with sharp edges
+      But a thumbnail in its place and an enlarged small photo are smooth
+      And when I move a photo at 50%, it doesn't flicker
+
+    @services @ui
+    Scenario: The levels need nothing more from the NAS
+      When I go through all levels of a photo
+      Then it was loaded with all its pixels only once
+
   Rule: Zooming shows which part of the photo I go to
+
+    In these scenarios, the level used last is 100%.
 
     @ui
     Scenario: The photo grows and shrinks
@@ -289,7 +376,7 @@ Feature: Loupe view
       Given a photo is shown large
       Then it is described by its name, date and color label
       And when I go to another photo, VoiceOver says the same about that one
-      And it says whether I see the whole photo or 100%
+      And it says whether I see the whole photo or at which level, such as 200%
       And the buttons for zooming and for the external player have names
       When I zoom
       Then VoiceOver says how the photo is shown now
