@@ -51,8 +51,9 @@ extension AppModel {
             let context = RuleContext(
                 keywords: named.keywords, folders: named.folders, collections: collections.tree, uses: named.uses,
                 editedID: collection?.id)
+            let current = collection.map { collections.collection($0.id) ?? $0 }
             collections.editor = CollectionEditor(
-                collection, inFolder: collection?.folderID ?? folderID, rules: rules, context: context, today: today)
+                current, inFolder: current.map(\.folderID) ?? folderID, rules: rules, context: context, today: today)
         } catch CatalogError.unreadableSmartCollection(let reference) where reference.name != nil {
             if !collections.isAsking {
                 collections.toReplaceRules = reference
@@ -126,7 +127,7 @@ extension AppModel {
 
     // MARK: - Saving
 
-    /// Saves the name and the rules in one step and closes the sheet. If that fails, the sheet
+    /// Saves the name, the place and the rules in one step and closes the sheet. If that fails, the sheet
     /// stays with everything in it and says why.
     func saveEditedCollection() {
         guard let editor = collections.editor, !editor.isSaving, editor.whyNotSaved(in: collections.tree) == nil,
@@ -139,7 +140,7 @@ extension AppModel {
             return
         }
         let number = editor.beginSaving(hasToWait: runningChangeCount > 0)
-        let (edited, folderID) = (editor.collection, editor.folderID)
+        let (edited, folderID, destination) = (editor.collection, editor.folderID, editor.destination)
         // Quitting waits for it here too.
         afterEarlierChanges { model in
             guard editor.beginWriting(number) else {
@@ -148,7 +149,7 @@ extension AppModel {
             do {
                 let saved = try await Task.detached(priority: .userInitiated) {
                     if let edited {
-                        try service.change(edited.id, to: name, rules: rules)
+                        try service.change(edited.id, to: name, movingTo: destination, rules: rules)
                     } else {
                         try service.save(rules, as: name, inFolder: folderID)
                     }

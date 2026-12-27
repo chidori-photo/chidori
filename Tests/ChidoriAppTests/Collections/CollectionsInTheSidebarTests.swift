@@ -352,7 +352,7 @@ func quittingWaitsForASmartCollection(isRefused: Bool) async throws {
 
     let menu = model.collectionMenu(for: [.collection(id)])
     #expect(menu.map(\.title) == ["New Smart Collection…", "New Collection Folder…", "Edit Rules…", "Rename…", "Duplicate",
-        "Delete…"])
+        "Move to", "Delete…"])
     menu.last?.action()
     #expect(model.collections.toDelete?.id == id)
     #expect(try model.savedNames == ["Italy", "Best"])
@@ -442,8 +442,8 @@ extension WindowTests {
         // AppKit asks for the items right before the menu opens.
         try #require(menu.delegate).menuNeedsUpdate?(menu)
         #expect(menuTitles(menu) == [
-            "New Smart Collection…", "New Collection Folder…", "-", "Edit Rules…", "Rename…", "Duplicate", "-",
-            "Delete…",
+            "New Smart Collection…", "New Collection Folder…", "-", "Edit Rules…", "Rename…", "Duplicate", "Move to",
+            "-", "Delete…",
         ])
         try app.choose("Delete…", in: menu)
         #expect(model.collections.toDelete?.name?.text == "Italy")

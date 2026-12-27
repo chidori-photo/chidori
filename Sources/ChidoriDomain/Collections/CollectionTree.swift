@@ -36,6 +36,15 @@ public enum CollectionEntry: Hashable, Sendable {
     }
 }
 
+/// Where something goes that is put into another place. A type, so that nil can mean that it stays
+/// where it is.
+public struct CollectionDestination: Hashable, Sendable {
+    /// The collection folder that it goes into, or nil for the top level.
+    public let folderID: Int64?
+
+    public init(folderID: Int64?) { self.folderID = folderID }
+}
+
 /// What deleting a collection folder deletes, for asking the user first.
 ///
 /// The IDs and not only how many there are: with one more and one less, the numbers would be the
@@ -162,13 +171,25 @@ public struct CollectionTree: Equatable, Sendable {
     /// - Throws: `CatalogError.collectionFolderInsideItself`, `collectionNameTaken` or
     ///   `collectionFolderNotFound`.
     public func checkMove(of entry: CollectionEntry, toFolder folderID: Int64?) throws {
-        if let folderID {
-            _ = try folder(id: folderID)
-            if case .folder(let moved) = entry, try branch(of: moved.id).contains(folderID) {
-                throw CatalogError.collectionFolderInsideItself(moved.id)
-            }
-        }
+        try checkPlace(of: entry, inFolder: folderID)
         if let name = comparedNames[entry] { try checkFree(name, inFolder: folderID, for: entry) }
+    }
+
+    /// Checks that a folder or collection of this tree can have this name and this place at once. It
+    /// may be the name or the place that it has.
+    ///
+    /// - Throws: What `checkMove(of:toFolder:)` does. Only the new name counts.
+    public func checkChange(of entry: CollectionEntry, to name: CollectionName, inFolder folderID: Int64?) throws {
+        try checkPlace(of: entry, inFolder: folderID)
+        try checkFree(name.canonicalText, inFolder: folderID, for: entry)
+    }
+
+    private func checkPlace(of entry: CollectionEntry, inFolder folderID: Int64?) throws {
+        guard let folderID else { return }
+        _ = try folder(id: folderID)
+        if case .folder(let moved) = entry, try branch(of: moved.id).contains(folderID) {
+            throw CatalogError.collectionFolderInsideItself(moved.id)
+        }
     }
 
     /// The name for a copy of a smart collection, in the same folder: "Italy copy", or the first free

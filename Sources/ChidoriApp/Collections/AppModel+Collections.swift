@@ -19,6 +19,7 @@ extension AppModel {
         collections.couldNotRead = read == nil
         if let read {
             collections.tree = read
+            collections.editor?.show(read)
             // The title has its name.
             if case .collection(let old)? = folderContents?.opened, let new = collections.collection(old.id), new != old {
                 folderContents = folderContents?.with(new)
@@ -253,6 +254,7 @@ extension AppModel {
                 self?.duplicate(collection)
             })
         }
+        items.append(moveMenuItem(for: entry))
         items.append(OutlineMenuItem(title: "Delete…", isEnabled: isFree, startsGroup: true) { [weak self] in
             self?.askToDelete(entry)
         })

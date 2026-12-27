@@ -105,6 +105,7 @@ struct LibraryMenuItems: View {
             }
         }
         .disabled(model.collections.highlightedCollection == nil || model.collections.isAsking)
+        MoveCollectionMenu(model: model)
         let isOff = model.collections.highlightedEntry == nil || model.collections.isAsking
         Button(model.collections.highlightedFolder == nil ? "Delete Smart Collection…" : CollectionText.deleteFolder) {
             deleteHighlightedCollection()

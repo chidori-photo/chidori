@@ -747,9 +747,14 @@ public protocol CatalogWriter: Sendable {
     /// If it would use itself, directly or through others, nothing changes, and this throws
     /// `CatalogError.smartCollectionLoop`. It checks and writes in one transaction.
     func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws
-    /// Gives a smart collection a name and rules in one transaction, with the checks and errors of
-    /// both. If one of them is refused, neither changes.
-    func changeSmartCollection(_ id: Int64, to name: CollectionName, rules: RuleTree) throws -> SmartCollection
+    /// Gives a smart collection a name, a place and rules in one transaction, with the checks and
+    /// errors of all three. If one of them is refused, nothing changes. The name only has to be free in
+    /// the new place.
+    ///
+    /// - Parameter destination: Nil if it stays where it is by then.
+    func changeSmartCollection(
+        _ id: Int64, to name: CollectionName, movingTo destination: CollectionDestination?, rules: RuleTree
+    ) throws -> SmartCollection
     /// Deletes a smart collection, but none of its photos. If others use it, nothing
     /// changes, and this throws `CatalogError.smartCollectionInUse`: "is not in" a deleted
     /// collection would suddenly find everything.
