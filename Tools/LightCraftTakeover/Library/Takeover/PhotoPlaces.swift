@@ -128,6 +128,9 @@ struct PhotoPlaces {
         /// A folder of which LightCraft knows photos by another mount point too. It wouldn't find those,
         /// and chidori can't tell them apart.
         case severalMountPoints
+        /// It begins like the full path of a folder, and could also be the beginning of the name of
+        /// another one.
+        case noSlashAtTheEnd
         /// It fits in the path of the root folder, or reaches from there into a folder below. Or it is
         /// the path of something outside, which would find nothing in chidori.
         case outsideRoot
@@ -149,6 +152,7 @@ struct PhotoPlaces {
             let isElsewhereToo = places.values.contains { $0.mountPoint != named.mountPoint && isSameOrInside($0.key, named.key) }
             return isElsewhereToo ? .severalMountPoints : .folder(id)
         }
+        if rootPaths.contains(where: { key == $0 || key.utf8.starts(with: ($0 + "/").utf8) }) { return .noSlashAtTheEnd }
         let bytes = Array(key.utf8)
         for root in rootPaths.map({ Array($0.utf8) }) {
             // Such as `/volumes/`.

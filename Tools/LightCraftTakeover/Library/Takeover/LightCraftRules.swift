@@ -90,6 +90,7 @@ struct LightCraftRules {
             guard let test = value.albumID.flatMap({ test(for: $0) }) else { return nil }
             return comparison == "is" ? test : { !test($0) }
         case "keywords": return keywords(comparison, value)
+        case "keywordCount": return keywordCount(comparison, value)
         case "filePath": return path(comparison, value)
         case "captureDate": return captured(comparison, value)
         default: return nil
@@ -149,6 +150,32 @@ struct LightCraftRules {
             return comparison == "contains" ? contains : { !contains($0) }
         default: return nil
         }
+    }
+
+    /// `Photo::keyword_count` and `num_op`. One that only chidori has counts too.
+    private func keywordCount(_ comparison: String, _ value: JSONValue) -> Test? {
+        let fits: (Double) -> Bool
+        if comparison == "between" {
+            guard case .array(let both) = value, both.count == 2, let a = both[0].plainNumber, let b = both[1].plainNumber else { return nil }
+            fits = { $0 >= min(a, b) && $0 <= max(a, b) }
+        } else {
+            guard let wanted = value.plainNumber else { return nil }
+            switch comparison {
+            case "is": fits = { abs($0 - wanted) < 1e-6 }
+            case "isNot": fits = { abs($0 - wanted) >= 1e-6 }
+            case "gte": fits = { $0 >= wanted - 1e-9 }
+            case "lte": fits = { $0 <= wanted + 1e-9 }
+            case "gt": fits = { $0 > wanted }
+            case "lt": fits = { $0 < wanted }
+            default: return nil
+            }
+        }
+        // A keyword with all its levels is one.
+        let names = keywords.texts.map { ExactText(text: trimmedText($0)) }
+        let sets = keywords.sets.map { set in
+            fits(Double(Set(set.texts.map { names[Int($0)] }.filter { !$0.text.isEmpty }).count + (set.hasOthers ? 1 : 0)))
+        }
+        return { sets[Int($0.keywords)] }
     }
 
     private func path(_ comparison: String, _ value: JSONValue) -> Test? {

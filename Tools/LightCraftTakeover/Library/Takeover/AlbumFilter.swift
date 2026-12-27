@@ -44,6 +44,18 @@ enum JSONValue: Decodable, Equatable {
         }
     }
 
+    /// A number, or text that has nothing else in it. LightCraft also reads some that no editor writes,
+    /// such as "f/2" and "inf".
+    var plainNumber: Double? {
+        switch self {
+        case .number(let number): return number
+        case .string(let string):
+            let text = trimmedText(string)
+            return text.wholeMatch(of: /-?[0-9]+(\.[0-9]+)?/) == nil ? nil : Double(text)
+        case .null, .bool, .array, .object: return nil
+        }
+    }
+
     /// The ID in a rule about an album, which LightCraft also reads from text.
     var albumID: UInt64? {
         switch self {
