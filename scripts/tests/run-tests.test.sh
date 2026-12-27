@@ -325,28 +325,24 @@ check "it is named" says "own_process in scripts/run-tests.sh names LoupeViewTes
 
 # The recipes take two slots for five processes, and one for one.
 # slots_of NEEDED RECIPE [ARGUMENT...] — whether the recipe holds that many while it runs.
-#
-# In a folder of its own: on Linux, `just` can end before what it started, and that would
-# still write to the files of the next run.
 slots_of() {
-  local want=$1 free=0 slot own
+  local want=$1 free=0 slot slots
   shift
-  own=$(mktemp -d "$work/own.XXXXXX")
+  slots=$(mktemp -d "$work/slots.XXXXXX")
   tests "hangs"
-  cp "$work/tests" "$own/tests"
-  ln -s "$work/bin" "$own/bin"
-  env -u CHIDORI_SLOT -u GITHUB_ACTIONS WORK="$own" CHIDORI_SLOT_DIR="$own" \
-    just --justfile "$root/Justfile" "$@" > "$own/output" 2>&1 &
+  env -u CHIDORI_SLOT -u GITHUB_ACTIONS CHIDORI_SLOT_DIR="$slots" \
+    just --justfile "$root/Justfile" "$@" > "$work/output" 2>&1 &
   run=$!
-  for ((i = 0; i < 100; i++)); do if [[ -s "$own/hanging" ]]; then break; fi; sleep 0.1; done
+  for ((i = 0; i < 100; i++)); do if [[ -s "$work/hanging" ]]; then break; fi; sleep 0.1; done
   for slot in 1 2 3; do
-    if (exec 9>"$own/$slot"; if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 9; else flock -n 9; fi); then
+    if (exec 9>"$slots/$slot"; if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 9; else flock -n 9; fi); then
       free=$((free + 1))
     fi
   done
-  kill "$run"
+  # Ends only the test that hangs, so that the run comes to its end. On Linux, ending `just`
+  # would leave the run behind, with the lock of the build.
+  kill $(cat "$work/hanging")
   wait "$run" || true
-  cp "$own/output" "$work/output"
   ((3 - free == want))
 }
 check "all tests take two slots" slots_of 2 test
