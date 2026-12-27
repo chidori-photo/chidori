@@ -158,11 +158,10 @@ public actor CatalogIndexer {
     /// Shared by index jobs and rescans. Its `maxReads` is also how many files
     /// of a folder an index job reads at once.
     let reader: NASReader
-    /// For `isConnected` alone.
+    /// For `nasAnswers` alone.
     let repeatedCheckReader: NASReader
     let batchSize: Int
-    /// Chooses files for connection checks.
-    var checkFileGenerator: SplitMix64
+    let connectionChecker: ConnectionChecker
     /// The sizes of new and changed files that opening a folder found and no check has compared
     /// yet. One of them may be a moved photo that waits for its label. The next check begins with
     /// them (`matchLeftovers`).
@@ -229,7 +228,7 @@ public actor CatalogIndexer {
         self.reader = reader
         self.repeatedCheckReader = repeatedCheckReader
         self.batchSize = max(1, batchSize)
-        self.checkFileGenerator = SplitMix64(seed: randomSeed)
+        connectionChecker = ConnectionChecker(store: store, connection: connection, randomSeed: randomSeed)
         self.forgetPictures = forgetPictures
         (foundPhotos, sendFoundPhotos) = AsyncStream.makeStream()
     }
