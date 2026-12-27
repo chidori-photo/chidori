@@ -10,6 +10,17 @@ enum CollectionText {
     static let openMark = OutlineMark(symbolName: nil, text: "Smart collection, open")
     static let unopenableMark = OutlineMark(
         symbolName: "exclamationmark.triangle", text: "Smart collection, couldn't be opened", isProblem: true)
+    /// The heading of the hidden list, about the one that is open.
+    static func openInside(_ name: String) -> SectionSummary {
+        SectionSummary(text: name, spokenText: "\(name) is open", tooltip: name)
+    }
+
+    /// The same if none is.
+    static func inside(count: Int) -> SectionSummary {
+        let text = count == 1 ? "1 smart collection" : "\(count.formatted()) smart collections"
+        return SectionSummary(text: count.formatted(), spokenText: text, tooltip: text)
+    }
+
     static let noPhotoFits = "No photo fits the rules of this collection."
     /// In the subtitle, as the glossary asks for everything that spans folders.
     static let missesFolders = "Not everything is indexed"

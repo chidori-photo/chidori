@@ -11,6 +11,8 @@ struct SectionHeading<Accessory: View>: View {
     let title: String
     /// Whether the section is open, or nil for one that always is.
     var isOpen: Binding<Bool>?
+    /// What is in the section, for as long as it is closed.
+    var summary: SectionSummary?
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
@@ -27,9 +29,14 @@ struct SectionHeading<Accessory: View>: View {
     }
 
     private var name: some View {
-        Text(title)
-            .fontWeight(.semibold)
+        let summary = isOpen?.wrappedValue == false ? summary : nil
+        let title = Text(title).fontWeight(.semibold)
+        return (summary.map { Text("\(title) · \($0.text)") } ?? title)
             .font(.role(.small))
+            // A long name is cut off at its end, and never goes to a second line.
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .accessibilityLabel([self.title, summary?.spokenText].compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -48,6 +55,7 @@ struct SectionHeading<Accessory: View>: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .help(isOpen.wrappedValue ? "" : summary?.tooltip ?? "")
         .accessibilityLabel("\(isOpen.wrappedValue ? "Hide" : "Show") \(title)")
     }
 }
@@ -57,6 +65,16 @@ extension SectionHeading where Accessory == EmptyView {
     init(title: String, isOpen: Binding<Bool>? = nil) {
         self.init(title: title, isOpen: isOpen) { EmptyView() }
     }
+}
+
+/// What the heading of a closed section says about it.
+struct SectionSummary: Equatable {
+    /// After the name of the section.
+    let text: String
+    /// The same for VoiceOver.
+    let spokenText: String
+    /// The whole text, which a narrow heading cuts off.
+    let tooltip: String
 }
 
 /// Beside the view, because a generic type can't store static values.
@@ -74,7 +92,9 @@ enum SectionHeadingMetrics {
     VStack(spacing: 0) {
         SectionHeading(title: "Folders")
         SectionHeading(title: "Collections", isOpen: .constant(true)) { Image(systemName: "plus") }
-        SectionHeading(title: "Collections", isOpen: .constant(false)) { Image(systemName: "plus") }
+        SectionHeading(
+            title: "Collections", isOpen: .constant(false), summary: CollectionText.openInside("Italy")
+        ) { Image(systemName: "plus") }
     }
     .frame(width: 260)
 }

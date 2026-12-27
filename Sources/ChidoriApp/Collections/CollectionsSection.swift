@@ -26,7 +26,7 @@ struct CollectionsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Divider()
-            SectionHeading(title: "Collections", isOpen: isOpen) {
+            SectionHeading(title: "Collections", isOpen: isOpen, summary: model.collections.summary) {
                 Menu {
                     CollectionAddItems(model: model)
                 } label: {

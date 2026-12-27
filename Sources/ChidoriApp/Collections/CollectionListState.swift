@@ -115,6 +115,18 @@ final class CollectionListState {
     /// that there are none.
     var isShown: Bool { tree != nil || couldNotRead }
 
+    /// What the heading says while the list is hidden: which one is open, or else how many there are.
+    /// Nothing about the number while they can't be read.
+    var summary: SectionSummary? {
+        if let open = requested.flatMap(collection) {
+            CollectionText.openInside(CollectionText.name(open.name))
+        } else if !couldNotRead, let tree {
+            CollectionText.inside(count: tree.collections.count)
+        } else {
+            nil
+        }
+    }
+
     /// Highlights a row after a change, and opens and scrolls the list so far that it can be seen.
     func show(_ row: CollectionRowID) {
         highlighted = row
