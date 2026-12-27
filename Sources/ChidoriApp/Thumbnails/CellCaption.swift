@@ -6,20 +6,24 @@ import ChidoriDomain
 ///
 /// Stars and dot are characters of the text, so they always stay next to the name and
 /// need no view of their own. Each text is put together once, and all cells share
-/// it (`CaptionCache`): there are only a few ratings, labels and states.
+/// it (`CaptionCache`).
+///
+/// A name of the user's own can be long. At the end of the line, it is cut off there. Before a
+/// state, it is shortened first (`LabelInCaption`), so that a photo that is missing says so.
 @MainActor
 enum CellCaption {
     private struct Key: Hashable {
         let detail: String
-        let label: ChidoriDomain.Label?
+        let label: LabelInCaption?
         let rating: Rating
     }
 
     private static var made = CaptionCache<Key>()
 
-    static func text(detail: String, label: ChidoriDomain.Label?, rating: Rating) -> NSAttributedString {
-        let key = Key(detail: detail, label: label, rating: rating)
-        return made.text(for: key) { make(key) }
+    static func text(detail: String, label: LabelInCaption?, rating: Rating) -> NSAttributedString {
+        made.text(for: Key(detail: detail, label: label, rating: rating)) {
+            LabelInCaption.fitting(label) { make(Key(detail: detail, label: $0, rating: rating)) }
+        }
     }
 
     private static func make(_ key: Key) -> NSAttributedString {
@@ -27,12 +31,13 @@ enum CellCaption {
         line.addRating(key.rating, isAlone: key.label == nil)
         if let label = key.label {
             // Only the dot has the label's color.
-            line.addPart("● ", [.foregroundColor: label.nsColor])
-            line.add([
-                key.detail.isEmpty && key.rating == .unrated
-                    ? ColorLabelText.colors.labelText(for: label) : ColorLabelText.colors.name(for: label),
-                key.detail,
-            ].filter { !$0.isEmpty }.joined(separator: " · "))
+            line.addPart("●", [.foregroundColor: label.label.nsColor])
+            // A color that is alone has room for the word "label".
+            let isAlone = key.detail.isEmpty && key.rating == .unrated && !label.isOwn
+            line.add(isAlone ? " \(label.name) label" : " \(label.name)")
+            if !key.detail.isEmpty {
+                line.add(" · \(key.detail)")
+            }
         } else if !key.detail.isEmpty {
             line.addPart(key.detail, after: " · ")
         }
@@ -41,8 +46,10 @@ enum CellCaption {
 }
 
 /// The texts of one kind of line, each put together once. While the user scrolls, all cells take
-/// them from here.
+/// them from here, and nothing is measured again.
 struct CaptionCache<Key: Hashable> {
+    /// There are fewer combinations of ratings, labels, states and so on at any one width. But a
+    /// long name before a state looks different at each width, and a window can have any.
     static var limit: Int { 1_000 }
 
     private var texts: [Key: NSAttributedString] = [:]
@@ -54,14 +61,68 @@ struct CaptionCache<Key: Hashable> {
             return text
         }
         let text = make()
+        if texts.count >= Self.limit {
+            // Those in view are made again when they are needed.
+            texts.removeAll(keepingCapacity: true)
+        }
         texts[key] = text
         return text
+    }
+}
+
+/// A color label as the line below a photo names it.
+struct LabelInCaption: Hashable {
+    let label: ChidoriDomain.Label
+    var name: String
+    /// Whether the name is one of the user's own, which can be long.
+    let isOwn: Bool
+    /// How wide the line is. Only for an own name before a state, because everything else looks the
+    /// same at every width.
+    let lineWidth: CGFloat?
+
+    init(_ label: ChidoriDomain.Label, _ text: ColorLabelText, before detail: String, lineWidth: CGFloat) {
+        self.label = label
+        name = text.name(for: label)
+        isOwn = text.names[label] != nil
+        self.lineWidth = isOwn && !detail.isEmpty ? lineWidth.rounded(.down) : nil
+    }
+
+    /// The line with as much of the name as leaves room for the state after it.
+    ///
+    /// Where even the word for the label's color takes room from the state, as in the smallest
+    /// filmstrip, the name gets no more room than that word. Its first letter always stays, because
+    /// a label is never shown as color alone. The tooltip and VoiceOver have the whole name.
+    @MainActor
+    static func fitting(
+        _ label: LabelInCaption?, _ make: (LabelInCaption?) -> NSAttributedString
+    ) -> NSAttributedString {
+        guard var label, let lineWidth = label.lineWidth else {
+            return make(label)
+        }
+        let name = Array(label.name)
+        label.name = ColorLabelText.color(of: label.label)
+        let room = width(of: label.name) + max(lineWidth - make(label).size().width, 0)
+        label.name = String(name)
+        // The name has at most 50 characters, and each result is kept.
+        var count = name.count
+        while count > 1, width(of: label.name) > room {
+            count -= 1
+            label.name = String(name.prefix(count)).trimmingCharacters(in: .whitespaces) + "…"
+        }
+        return make(label)
+    }
+
+    @MainActor
+    private static func width(of text: String) -> CGFloat {
+        NSAttributedString(string: text, attributes: [.font: CaptionLine.font]).size().width
     }
 }
 
 /// Puts the line below a photo together, in the grid and in the filmstrip.
 @MainActor
 final class CaptionLine {
+    static var font: NSFont { .preferredFont(forTextStyle: .caption1) }
+
     let text = NSMutableAttributedString()
     private let color: NSColor
     private let attributes: [NSAttributedString.Key: Any]
@@ -76,7 +137,7 @@ final class CaptionLine {
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byTruncatingTail
         attributes = [
-            .font: NSFont.preferredFont(forTextStyle: .caption1),
+            .font: Self.font,
             .foregroundColor: color,
             .paragraphStyle: paragraph,
         ]

@@ -36,6 +36,8 @@ extension AppModel {
     func canQuit(
         showWindow: @escaping @MainActor () -> Void = {}, answer: @escaping @MainActor (_ canQuit: Bool) -> Void
     ) -> Bool {
+        // The field in Settings can still have the keyboard.
+        saveTypedLabelNames()
         guard unsavedChange != nil || changedRules != nil else {
             return true
         }

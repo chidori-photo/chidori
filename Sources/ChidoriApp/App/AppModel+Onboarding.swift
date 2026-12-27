@@ -36,6 +36,7 @@ extension AppModel {
             let environment = try await openCatalog()
             await environment.catalogBackups?.rememberLibrary()
             hadBackupPlaceAtLaunch = await environment.catalogBackups?.status().hasPlace ?? false
+            await readLabelNames(using: environment)
             // The thumbnail service starts with the limit that was saved when it
             // was created. Apply one chosen in Settings since then. Until
             // `self.environment` is set, Settings only changes

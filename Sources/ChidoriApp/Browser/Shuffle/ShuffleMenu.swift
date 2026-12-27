@@ -104,7 +104,7 @@ struct CheckedItem: View {
 
 /// Lets a view be as wide as it likes up to a limit. `frame(maxWidth:)` would take the
 /// whole width even if the view needs less.
-private struct AtMost: Layout {
+struct AtMost: Layout {
     let width: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

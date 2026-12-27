@@ -168,6 +168,10 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var captionDetail = ""
     private var captionLabel: Label?
     private var captionRating = Rating.unrated
+    /// What the labels are called.
+    private var configuredLabels = ColorLabelText.colors
+    /// How wide the line below the photo was when it was put together.
+    private var captionWidth: CGFloat = 0
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
     /// Nil if the item has no keywords.
@@ -405,6 +409,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         layout: ThumbnailGridViewLayout = .grid
     ) {
         if configuredItem == item,
+           configuredLabels == labels,
            configuredState == state,
            configuredPlaceholderID == nil,
            configuredUnavailableID == nil,
@@ -412,6 +417,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             return
         }
         configuredItem = item
+        configuredLabels = labels
         configuredState = state
         configuredPlaceholderID = nil
         configuredUnavailableID = nil
@@ -519,12 +525,27 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         updateCaption()
     }
 
+    /// A line that is wider or narrower has room for more or less of a long name.
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        if captionLabel != nil, stateLabel.bounds.width != captionWidth {
+            updateCaption()
+        }
+    }
+
     private func updateCaption() {
+        captionWidth = stateLabel.bounds.width
+        let label = captionLabel.map {
+            // A text field keeps 4 points free at either end.
+            LabelInCaption($0, configuredLabels, before: captionDetail, lineWidth: captionWidth - 8)
+        }
+        // The line may have no room for a long name.
+        stateLabel.toolTip = configuredLabels.tooltip(for: captionLabel)
         stateLabel.attributedStringValue = showsName
-            ? CellCaption.text(detail: captionDetail, label: captionLabel, rating: captionRating)
+            ? CellCaption.text(detail: captionDetail, label: label, rating: captionRating)
             : FilmstripCaption.text(
                 detail: captionDetail,
-                label: captionLabel,
+                label: label,
                 rating: captionRating,
                 isVideo: configuredItem?.kind == .video,
                 isActive: selectionState == .active

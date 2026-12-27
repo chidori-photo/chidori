@@ -15,6 +15,7 @@ public struct SettingsView: View {
         Form {
             ThumbnailCacheSettingsView(model: model)
             CatalogBackupSettingsView(model: model)
+            LabelNamesSettingsView(model: model)
         }
         .formStyle(.grouped)
         .frame(width: Self.width)

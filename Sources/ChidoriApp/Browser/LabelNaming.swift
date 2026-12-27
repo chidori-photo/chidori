@@ -34,6 +34,9 @@ final class LabelNaming {
     fileprivate(set) var typed: [Label: String] = [:]
     /// The typed names that were refused. Typing something else begins anew.
     fileprivate(set) var refusals: [Label: Refusal] = [:]
+    /// The names that are being saved, or wait for that. Return and leaving the field often come
+    /// right after each other, and mean the same.
+    @ObservationIgnored fileprivate var saving: [Label: String] = [:]
 
     /// Everything that says a label's name follows.
     func show(_ names: LabelNames) {
@@ -82,6 +85,57 @@ extension AppModel {
     /// What everything calls the color labels, with the user's names.
     var labelText: ColorLabelText { ColorLabelText(names: labelNaming.names) }
 
-    /// Saves what the user typed as the name of a label.
-    func saveLabelName(_ label: Label, isAgain: Bool = false) {}
+    /// Before the window shows the first photo, so that no label changes its name there. If they
+    /// can't be read, neither can the library, and the window says that.
+    func readLabelNames(using environment: AppEnvironment) async {
+        guard let service = environment.labelNames,
+              let names = try? await Task.detached(priority: .userInitiated, operation: { try service.all() }).value else {
+            return
+        }
+        labelNaming.show(names)
+    }
+
+    /// Saves what the user typed as the name of a label, once that is finished: with Return, or by
+    /// leaving the field or the window. Then everything uses it.
+    ///
+    /// - Parameter isAgain: Whether to try a name again that was refused, as Return does.
+    func saveLabelName(_ label: Label, isAgain: Bool = false) {
+        guard let service = environment?.labelNames, let typed = labelNaming.typed[label],
+              labelNaming.saving[label] != typed, isAgain || labelNaming.refusals[label] == nil else {
+            return
+        }
+        labelNaming.saving[label] = typed
+        // Quitting waits for it here.
+        afterEarlierChanges(mayChangePhotos: false) { model in
+            let naming = model.labelNaming
+            defer {
+                // Another name can wait by now.
+                if naming.saving[label] == typed { naming.saving[label] = nil }
+            }
+            do {
+                naming.show(try await Task.detached(priority: .userInitiated) {
+                    try service.call(label, typed)
+                }.value)
+                if naming.typed[label] == typed {
+                    naming.forgetRefused(label)
+                }
+            } catch {
+                // The user can have typed something else meanwhile.
+                guard naming.typed[label] == typed else {
+                    return
+                }
+                naming.refusals[label] = LabelNaming.Refusal(error)
+                model.quitting?.hasOtherFailure = true
+                if let problem = naming.problem(with: label) {
+                    model.sayProblem(problem, about: .labelNames)
+                }
+            }
+        }
+    }
+
+    func saveTypedLabelNames() {
+        for label in Label.allCases {
+            saveLabelName(label)
+        }
+    }
 }

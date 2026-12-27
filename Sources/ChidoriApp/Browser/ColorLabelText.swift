@@ -29,12 +29,12 @@ struct ColorLabelText: Equatable, Sendable {
 
     /// The user's own name, or else the color.
     func name(for label: ChidoriDomain.Label) -> String {
-        Self.color(of: label)
+        names[label]?.text ?? Self.color(of: label)
     }
 
     /// The name inside a sentence or title: quoted if it is the user's own.
     func quoted(_ label: ChidoriDomain.Label) -> String {
-        Self.color(of: label)
+        names[label].map { "“\($0.text)”" } ?? Self.color(of: label)
     }
 
     /// Everything a label menu offers, starting with no label.
@@ -50,7 +50,8 @@ struct ColorLabelText: Equatable, Sendable {
         guard let label else {
             return "No label"
         }
-        return "\(Self.color(of: label)) label"
+        let color = "\(Self.color(of: label)) label"
+        return names[label].map { "\($0.text) (\(color.lowercased()))" } ?? color
     }
 
     /// The same after the first words of a sentence. A name of the user's own stays as it is.
@@ -62,7 +63,7 @@ struct ColorLabelText: Equatable, Sendable {
     /// The whole text for a tooltip where only the name is shown, and that may be cut off. Nil
     /// for a color, which always has room.
     func tooltip(for label: ChidoriDomain.Label?) -> String? {
-        nil
+        label.flatMap { names[$0] } == nil ? nil : labelText(for: label)
     }
 
     /// Without the word "label" after a color. "None" alone wouldn't say of what.

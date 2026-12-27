@@ -9,8 +9,13 @@ extension AppModel {
     ///
     /// Read what the change is for before calling this: the user may select other photos
     /// while it waits.
+    ///
+    /// - Parameter mayChangePhotos: Whether an open smart collection may find other photos
+    ///   afterwards. If so, it compares all of its photos.
     @discardableResult
-    func afterEarlierChanges(_ change: @escaping @MainActor (AppModel) async -> Void) -> Task<Void, Never> {
+    func afterEarlierChanges(
+        mayChangePhotos: Bool = true, _ change: @escaping @MainActor (AppModel) async -> Void
+    ) -> Task<Void, Never> {
         let earlier = newestChange
         if runningChangeCount == 0 {
             // Some failures are told at once, without a change that runs.
@@ -24,7 +29,9 @@ extension AppModel {
             await change(self)
             runningChangeCount -= 1
             toldFailureCount = failedChangeCount
-            collectionMayHaveChanged(byUser: true)
+            if mayChangePhotos {
+                collectionMayHaveChanged(byUser: true)
+            }
         }
         newestChange = task
         return task

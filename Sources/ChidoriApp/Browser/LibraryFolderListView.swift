@@ -3,6 +3,8 @@ import ChidoriDomain
 import ChidoriServices
 
 enum LibraryFolderOutline {
+    /// The labels have the names of their colors here. The user's own names replace those only in
+    /// the rows in view, so a new one doesn't build the tree of all folders again.
     static func nodes(
         from rows: [LibraryFolderRow],
         marks: FolderTreeMarks,
@@ -45,6 +47,7 @@ struct LibraryFolderListView: View {
             OutlineTreeView(
                 nodes: model.folderNodes,
                 replacedMarks: model.indexingMarks,
+                replacedDetails: model.labelText.replacedOutlineDetails,
                 counts: model.photoCounts,
                 spokenCount: LibrarySummaryText.mediaText,
                 selection: selection,

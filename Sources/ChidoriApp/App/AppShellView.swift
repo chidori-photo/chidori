@@ -57,6 +57,9 @@ public struct AppShellView: View {
         .onNews(of: model.spokenProblems[.collections], in: model) { _, spoken in
             announce(spoken?.text)
         }
+        .onNews(of: model.spokenProblems[.labelNames], in: model) { _, spoken in
+            announce(spoken?.text)
+        }
         .onNews(of: model.rootFolderError, in: model) { _, error in
             announce(error?.spokenMessage)
         }
@@ -293,7 +296,7 @@ enum LibrarySummaryText {
         return contents.filter.isEmpty ? items : "\(contents.snapshot.count.formatted()) of \(items)"
     }
 
-    /// The open folder's state, label and number of items, and whether those of subfolders are
+    /// The open folder's state, label (`ColorLabelText.labelText`) and number of items, and whether those of subfolders are
     /// shown.
     static func folderDetails(
         mark: FolderMark?, label: String?, items: String?, includesSubfolders: Bool

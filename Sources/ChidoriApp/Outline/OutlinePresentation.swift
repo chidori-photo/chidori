@@ -161,6 +161,8 @@ final class OutlineRowCellView: NSTableCellView {
     // The same for the mark.
     private lazy var markWidth = markView.widthAnchor.constraint(equalToConstant: 0)
     private lazy var markGap = dotView.leadingAnchor.constraint(equalTo: markView.trailingAnchor)
+    // A long detail can shrink down to this.
+    private lazy var detailWidth = detailField.widthAnchor.constraint(greaterThanOrEqualToConstant: 0)
     // Without a number, the empty field takes no room by itself.
     private lazy var countGap = markView.leadingAnchor.constraint(equalTo: countField.trailingAnchor)
 
@@ -184,9 +186,12 @@ final class OutlineRowCellView: NSTableCellView {
         detailField.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         // The secondary color would be too pale for small text on the sidebar's gray.
         detailField.textColor = .labelColor
-        detailField.alignment = .right
+        // The field is only as wide as its text. One that is cut off begins right after the dot.
+        detailField.alignment = .left
         detailField.maximumNumberOfLines = 1
-        detailField.setContentCompressionResistancePriority(.required, for: .horizontal)
+        detailField.lineBreakMode = .byTruncatingTail
+        // Lower than that of the title, so a long detail is cut off first.
+        detailField.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
         detailField.setContentHuggingPriority(.required, for: .horizontal)
         countField.translatesAutoresizingMaskIntoConstraints = false
         countField.font = CountStyle.font
@@ -224,6 +229,7 @@ final class OutlineRowCellView: NSTableCellView {
             titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 4),
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
             detailField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            detailWidth,
             detailField.centerYAnchor.constraint(equalTo: centerYAnchor),
             dotWidth,
             dotView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.dotSize),
@@ -285,8 +291,10 @@ final class OutlineRowCellView: NSTableCellView {
         dotGap.constant = dotColor == nil ? 0 : 3
         detailField.stringValue = shownDetail
         detailField.isHidden = shownDetail.isEmpty
+        let whole = shownDetail.isEmpty ? 0 : detailField.intrinsicContentSize.width
+        detailWidth.constant = isLoading ? whole : min(whole, OutlinePresentationMetrics.detailWidth)
         // The whole name too, because a narrow row cuts it off.
-        toolTip = [title, count?.spokenText, mark?.text].compactMap { $0 }.joined(separator: "\n")
+        toolTip = [title, count?.spokenText, mark?.text, detail?.tooltip].compactMap { $0 }.joined(separator: "\n")
         setAccessibilityLabel(OutlineNodeSnapshot<Int>.accessibilityLabel(of: [
             title, count?.spokenText, mark?.text, detail?.spokenText, isLoading ? "loading subfolders" : nil,
         ]))
@@ -475,6 +483,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private var lastNodes: [OutlineNodeSnapshot<ID>] = []
     /// See `setReplacedMarks`.
     private var replacedMarks: [ID: OutlineMark] = [:]
+    /// See `setReplacedDetails`.
+    private var replacedDetails: [OutlineDetail: OutlineDetail] = [:]
     /// See `setCounts`.
     private var counts: [ID: Int] = [:]
     /// How deep the rows reach that were shown since the last reload, for their
@@ -670,6 +680,16 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         refreshVisibleCells()
     }
 
+    /// Shows other details instead of these, such as the user's names for the color labels. Like
+    /// marks, they only change the rows in view.
+    func setReplacedDetails(_ details: [OutlineDetail: OutlineDetail]) {
+        guard replacedDetails != details else {
+            return
+        }
+        replacedDetails = details
+        refreshVisibleCells()
+    }
+
     /// Replaces all boxes, then expands and selects the same nodes as before.
     private func reload(_ nodes: [OutlineNodeSnapshot<ID>]) {
         let previousSelection = selectedIDs
@@ -843,7 +863,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             title: box.title,
             count: counts[box.id].map { OutlineCount(number: $0, spokenText: spokenCount($0)) },
             mark: replacedMarks[box.id] ?? box.mark,
-            detail: box.detail,
+            detail: box.detail.map { replacedDetails[$0] ?? $0 },
             isLoading: loadingTasks[box.id] != nil
         )
     }
@@ -1212,6 +1232,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     let nodes: [OutlineNodeSnapshot<ID>]
     /// See `OutlineTreeController.setReplacedMarks`.
     var replacedMarks: [ID: OutlineMark] = [:]
+    /// See `OutlineTreeController.setReplacedDetails`.
+    var replacedDetails: [OutlineDetail: OutlineDetail] = [:]
     /// See `OutlineTreeController.setCounts`.
     var counts: [ID: Int] = [:]
     var spokenCount: (Int) -> String = { $0.formatted() }
@@ -1252,6 +1274,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
         controller.setReplacedMarks(replacedMarks)
+        controller.setReplacedDetails(replacedDetails)
         controller.setCounts(counts)
         controller.syncSelectionFromBinding(selection.wrappedValue)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
@@ -1263,6 +1286,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
         controller.setReplacedMarks(replacedMarks)
+        controller.setReplacedDetails(replacedDetails)
         controller.setCounts(counts)
         controller.syncSelectionFromBinding(selection.wrappedValue)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)

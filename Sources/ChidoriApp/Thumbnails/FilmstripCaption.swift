@@ -12,7 +12,7 @@ import ChidoriDomain
 enum FilmstripCaption {
     private struct Key: Hashable {
         let detail: String
-        let label: ChidoriDomain.Label?
+        let label: LabelInCaption?
         let rating: Rating
         let isVideo: Bool
         let isActive: Bool
@@ -22,10 +22,13 @@ enum FilmstripCaption {
 
     /// - Parameter isActive: Whether the line is filled, as below the active photo.
     static func text(
-        detail: String, label: ChidoriDomain.Label?, rating: Rating, isVideo: Bool, isActive: Bool
+        detail: String, label: LabelInCaption?, rating: Rating, isVideo: Bool, isActive: Bool
     ) -> NSAttributedString {
-        let key = Key(detail: detail, label: label, rating: rating, isVideo: isVideo, isActive: isActive)
-        return made.text(for: key) { make(key) }
+        made.text(for: Key(detail: detail, label: label, rating: rating, isVideo: isVideo, isActive: isActive)) {
+            LabelInCaption.fitting(label) {
+                make(Key(detail: detail, label: $0, rating: rating, isVideo: isVideo, isActive: isActive))
+            }
+        }
     }
 
     private static func make(_ key: Key) -> NSAttributedString {
@@ -39,9 +42,9 @@ enum FilmstripCaption {
             // On the fill, a white edge keeps the dot apart, also a blue one. A
             // negative width, in percent of the font size, means edge and filling.
             line.addPart("●", key.isActive
-                ? [.foregroundColor: label.nsColor, .strokeColor: color, .strokeWidth: -12]
-                : [.foregroundColor: label.nsColor])
-            line.add(" \(ColorLabelText.colors.name(for: label))")
+                ? [.foregroundColor: label.label.nsColor, .strokeColor: color, .strokeWidth: -12]
+                : [.foregroundColor: label.label.nsColor])
+            line.add(" \(label.name)")
         }
         if !key.detail.isEmpty {
             line.addPart(key.detail, after: key.label == nil && key.rating == .unrated ? " " : " · ")

@@ -79,7 +79,7 @@ enum Announcement {
 
 /// What a problem is about that `sayProblem` says. Of several about the same, the newest counts.
 enum ProblemTopic {
-    case ratings, keywords, collections
+    case ratings, keywords, collections, labelNames
 }
 
 /// Something that VoiceOver says once. Its number makes the same text news again.
