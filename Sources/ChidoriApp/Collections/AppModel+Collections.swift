@@ -28,7 +28,7 @@ extension AppModel {
     /// the photos from before stay until its own are there, and the newest click counts.
     ///
     /// Its photos then stay as they are, also those that no longer fit its rules, until
-    /// something opens again.
+    /// something opens again, or the user updates, sorts or shuffles them.
     func openCollection(_ id: Int64) async {
         guard let environment else {
             return

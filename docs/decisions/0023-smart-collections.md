@@ -1,6 +1,6 @@
 # 0023: Smart collections
 
-- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open](#8-an-open-collection) and delete one, but not edit one yet. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
+- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection) and delete one, but not edit one yet. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
 - **Date:** 2026-12-24
 - **Decides:** which rules a smart collection can have, how they are stored, what keeps collections that use each other sound, and how folders hold them ([#300](https://github.com/chidori-photo/chidori/issues/300), [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path, and [#469](https://github.com/chidori-photo/chidori/issues/469) for folders; domain invariants D15 and D20).
 
@@ -140,10 +140,12 @@ At first, this decision suggested no folders, and names that are unique among al
 
 ### 8. An open collection
 
-The maintainer decided on 2026-12-25 ([#542](https://github.com/chidori-photo/chidori/issues/542)) that a photo that no longer fits stays until something is opened again or, later, the user chooses Update.
+The maintainer decided on 2026-12-25 ([#542](https://github.com/chidori-photo/chidori/issues/542)) that a photo that no longer fits stays until something is opened again or the user chooses Update. Another sort order or a shuffle reads the photos anew too, so it leaves then as well.
 
 - **One thing is open at a time,** a folder or a collection (`PhotoSource`). Everything that asks "is this still the same view?" compares that and never an ID, because folder 5 and collection 5 can both exist. "Nothing is open" is a value of its own: without a folder, a library load would open the root folder.
-- **Its photos are read once, when it opens or gets another sort order.** Labels, keywords, indexing and checks change what the photos look like, but neither which ones there are nor their order. So nothing moves, and a wrong label can be corrected on the photo in view.
+- **Its photos are read when it opens, gets another sort order, is shuffled or is updated.** Labels, keywords, indexing and checks change what the photos look like, but neither which ones there are nor their order. So nothing moves, and a wrong label can be corrected on the photo in view.
+- **Update is offered when it would change something.** After a change of labels, keywords or rules, and when indexing or a check found something, chidori asks the rules again in the background and compares the answer with the photos in view. That begins once the user has changed nothing for a second, and not before ten times as long has passed as the last comparison took, because one can take two seconds. Indexing doesn't start the second again, or it would never end. A comparison only counts: it neither moves a photo nor says which ones. “All photos fit” is said only if nothing has changed since they were read or compared; otherwise nobody knows yet, or it couldn't be found out. An update that fails changes nothing, so it starts no comparison.
+- **After an update, the photos are where a refresh would leave them.** In random order, new ones follow at the end. If no selected photo is left, the next one in the order from before is selected, or else the last one before it, as with a filter. So Loupe view goes on.
 - **They are found and sorted in one query.** The sorted order is the one of a folder with subfolders: equal names by folder, then by ID. A shuffle that balances folders begins at the root folder.
 - **Random order has a seed of its own kind** (D12). The orders of folders stay as they were.
 - **A photo belongs to it as long as the catalog has it.** In a folder, a photo that moved away is noticed by its place. Here that proves nothing, so a label for photos that nobody scrolled to is compared with what was read when they were selected, as for keywords ([decision 0021](0021-keywords-in-the-catalog.md)). Folders do the same, because with subfolders an item can take over another photo and stay in view.

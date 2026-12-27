@@ -15,6 +15,17 @@ public struct SmartCollections: Sendable {
         try catalog.collectionTree()
     }
 
+    /// How the items of a smart collection differ from those that are shown of it. Interrupts the
+    /// search if the task is canceled.
+    ///
+    /// Throws what `SmartCollectionCatalog.itemIDs(inSmartCollection:)` does.
+    ///
+    /// `@concurrent` keeps comparing millions of IDs off the main thread.
+    @concurrent
+    public func changes(in id: Int64, since shown: [Int64]) async throws -> CollectionChanges {
+        CollectionChanges(from: shown, to: try await catalog.itemIDs(inSmartCollection: id))
+    }
+
     /// Saves a new smart collection at the top level.
     ///
     /// Throws `CatalogError.keywordNotFound` or `folderNotFound` if its rules name something that

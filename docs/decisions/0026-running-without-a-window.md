@@ -16,7 +16,7 @@
 2. **The window really closes,** and chidori stays in the Dock. ⌘Q quits as before, with the same wait for labels and keywords.
 3. **One window.** The Dock, opening chidori again and the Window menu bring it back. It also opens at every launch, whether or not it was closed before.
 4. **What the user sees is in the model,** so it comes back: the folder, the filter, the selection, the place in the grid and the filmstrip, a large photo and Undo. macOS remembers the size and the place of the window.
-5. **Without the window,** no thumbnails are loaded, and the decoded ones are released.
+5. **Without the window,** no thumbnails are loaded, and the decoded ones are released. Nor does chidori look for what fits an open smart collection ([decision 0023](0023-smart-collections.md)): it does so once the window is back, if something changed.
 6. **Messages wait for the window.** VoiceOver says what is new when the window is back, because only then can the user read it and do something about it. Back Up Now is answered at once, because the user has just asked for it, and so is what the user does in the Settings window. While that is open, it also says at once that the catalog is damaged. The window repeats none of this.
 7. **Menu items that need the window are gray.** That is everything about the photos, the selected folders and the panels, and every action that asks a question in the window. Checking for changes, pausing, resuming, stopping, retrying failed folders, looking for the volume and backing up need none.
 8. **A folder panel belongs to the window that asked for it.** Folders to index are chosen in the main window, so that item is gray without it. The backup folder is chosen in the settings, which work alone.

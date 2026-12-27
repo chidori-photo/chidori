@@ -205,3 +205,89 @@ func anOpenSmartCollectionStaysAsItWas(order: StoredSortOrder?, reason: Ordering
     #expect(update.map(\.revision) ?? shown.revision == shown.revision)
     #expect(Set(try await open().itemIDs) == [17, 30, 60, 70, 71])
 }
+
+// MARK: - Update
+
+@Test(arguments: CatalogKind.allCases, StoredSortOrder.allCases)
+func anUpdateSortsWhatTheRulesFindNow(kind: CatalogKind, order: StoredSortOrder) async throws {
+    let library = try Library(kind)
+    let id = try library.save(.label(.red))
+    let before = try await library.sessions.start(.collection(id), sortedBy: order)
+    _ = try library.catalog.setMediaItemColorLabels(ids: [3], label: nil)
+    _ = try library.catalog.setMediaItemColorLabels(ids: [1, 40, 71], label: .red)
+
+    let update = try #require(try await library.sessions.refresh(.update, of: .collection(id)))
+    #expect(Set(update.itemIDs) == [1, 17, 30, 40, 60, 71])
+    #expect(update.itemIDs == FolderSort.sorted(try await library.items(id), by: order).map(\.id))
+    #expect(update.revision > before.revision)
+    // Nothing has changed since.
+    #expect(try await library.sessions.refresh(.update, of: .collection(id))?.revision == update.revision)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func anUpdateOfARandomOrderPutsNewPhotosAtTheEnd(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let id = try library.save(.kind(.video))
+    let before = try await library.sessions.start(.collection(id), configuration: .stratified(by: .folder)).itemIDs
+    try #require(before.count == 18)
+    let red = try library.save(.all([.label(.red), .kind(.photo)]))
+    let (gone, new) = (Set(before.prefix(2)), Set(try await library.items(red).map(\.id)))
+    let rules = try RuleTree(.any([.collection(red), .all([.kind(.video), .not(.label(.purple))])]))
+    try library.catalog.setRules(rules, ofSmartCollection: id)
+    _ = try library.catalog.setMediaItemColorLabels(ids: Array(gone), label: .purple)
+
+    let update = try #require(try await library.sessions.refresh(.update, of: .collection(id)))
+    let stayed = before.filter { !gone.contains($0) }
+    #expect(update.itemIDs.prefix(stayed.count) == stayed[...])
+    #expect(Set(update.itemIDs.dropFirst(stayed.count)) == new)
+    #expect(!update.session.needsBalancing)
+}
+
+/// Whatever asks for it, a folder is never updated for this reason: its refreshes do that.
+@Test func anUpdateIsOnlyForSmartCollections() async throws {
+    let library = try Library(.grdb)
+    let folder = Population(folderID: library.root)
+    _ = try await library.sessions.start(folder, sortedBy: .filename)
+    #expect(try await library.sessions.refresh(.update, of: folder) == nil)
+}
+
+@Test(arguments: [nil, .captureDate] as [StoredSortOrder?])
+func anUpdateEndsInTheMiddleOfTheSearch(order: StoredSortOrder?) async throws {
+    let library = try Library(.grdb)
+    let id = try library.save(.label(.red))
+    let before = if let order {
+        try await library.sessions.start(.collection(id), sortedBy: order)
+    } else {
+        try await library.sessions.start(.collection(id), configuration: .uniform)
+    }
+    _ = try library.catalog.setMediaItemColorLabels(ids: [3], label: nil)
+    let catalog = try #require(library.catalog as? CatalogDatabase)
+    let sessions = library.sessions
+    let hasStopped = LockedList<Bool>()
+    try await catalog.dbQueue.write { db in
+        db.trace { event in
+            guard "\(event)".contains("media_items AS items"), hasStopped.values.isEmpty else { return }
+            hasStopped.append(true)
+            withUnsafeCurrentTask { $0?.cancel() }
+        }
+    }
+    // The canceled read is tried again, as when a newer request has replaced it.
+    let update = try #require(try await sessions.refresh(.update, of: .collection(id)))
+    #expect(hasStopped.values == [true])
+    #expect(update.itemIDs == before.itemIDs.filter { $0 != 3 })
+}
+
+@Test(arguments: CatalogKind.allCases)
+func howManyPhotosNoLongerFitIsCounted(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let id = try library.save(.label(.red))
+    let shown = try await library.sessions.start(.collection(id), sortedBy: .captureDate).itemIDs
+    let service = SmartCollections(catalog: library.catalog, writer: library.catalog)
+    #expect(try await service.changes(in: id, since: shown).isEmpty)
+    _ = try library.catalog.setMediaItemColorLabels(ids: [3], label: nil)
+    _ = try library.catalog.setMediaItemColorLabels(ids: [70, 71], label: .red)
+    #expect(try await service.changes(in: id, since: shown) == CollectionChanges(leavingCount: 1, arrivingCount: 2))
+    await #expect(throws: CatalogError.smartCollectionNotFound(99)) {
+        _ = try await service.changes(in: 99, since: shown)
+    }
+}

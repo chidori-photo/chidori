@@ -385,13 +385,9 @@ extension AppModel {
         var new = old
         var hidesPlace = false
         let shown = shown?.itemIDs ?? []
-        new.selection.follow(from: shown, to: found.itemIDs, replacements: replacements)
-        if let active = old.selection.activeID, new.selection.activeID != active {
-            let nearest = all.nearest(to: active, in: found)
-            hidesPlace = nearest != nil
-            if new.selection.isEmpty {
-                new.selection = MediaSelection(nearest)
-            }
+        if new.selection.goOn(
+            from: shown, to: found.itemIDs, in: all, keeping: { found }, replacements: replacements) != nil {
+            hidesPlace = true
         }
         for (layout, anchor) in old.anchors {
             // Without any photo, it stays for when the filter is cleared.

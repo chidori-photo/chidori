@@ -258,6 +258,10 @@ struct LibraryMessages: View {
                     Button("Try Again") { Task { await model.openCollection(id) } }
                         .accessibilityLabel("Try Again to Open the Smart Collection")
                 }
+                if case .couldNotCompare = error {
+                    Button("Try Again") { model.compareCollectionAgain() }
+                        .accessibilityLabel("Try Again to Compare the Smart Collection")
+                }
                 dismissButton("Dismiss Smart Collection Message") { model.collections.error = nil }
             }
         }

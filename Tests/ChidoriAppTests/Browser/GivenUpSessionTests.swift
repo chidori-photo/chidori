@@ -19,7 +19,7 @@ extension ShuffledBrowser {
     ///
     /// - Parameter others: Reads that were held up before and go on as soon as this one is
     ///   held up. Only for those that this action replaces, so that nobody waits for them.
-    fileprivate func startUntilComplete(
+    func startUntilComplete(
         lettingGo others: [ReadGate] = [], _ action: @escaping @MainActor (AppModel) async -> Void
     ) async throws -> @MainActor () async -> Void {
         let gate = ReadGate()

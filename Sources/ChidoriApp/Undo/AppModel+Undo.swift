@@ -22,6 +22,7 @@ extension AppModel {
             await change(self)
             runningChangeCount -= 1
             toldFailureCount = failedChangeCount
+            collectionMayHaveChanged(byUser: true)
         }
         newestChange = task
         return task
