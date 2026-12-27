@@ -160,7 +160,7 @@ extension AppModel {
     ///
     /// With a filter, one change locks the next until `filterAfterChange` has returned.
     /// Otherwise the user could change a photo that is about to disappear, and mean the
-    /// next one.
+    /// next one. After a refused change, all wait until `readRefusedItems` has returned.
     var canChangePhotos: Bool {
         !isLeavingFolder && !isChangeLocked
     }
@@ -172,7 +172,7 @@ extension AppModel {
     }
 
     private var isChangeLocked: Bool {
-        isUpdatingLabel || runningChangeCount > 0 && isFiltering
+        isUpdatingLabel || refusedReadCount > 0 || runningChangeCount > 0 && isFiltering
     }
 
     /// Every change to labels, ratings or keywords of photos ends with this, inside

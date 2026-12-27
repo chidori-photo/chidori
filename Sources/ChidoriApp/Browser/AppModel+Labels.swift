@@ -160,8 +160,7 @@ extension AppModel {
             }
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             // Matching gave an item another place, or removed it because an older item belongs to
-            // this photo. `isUpdatingLabel` stays set until the photos have been read again, so the
-            // next label is for what the window shows by then.
+            // this photo.
             await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
             setLabelError(photos.count == 1 ? .itemMoved : .itemsMoved)
         } catch {

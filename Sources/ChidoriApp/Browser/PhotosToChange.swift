@@ -198,10 +198,17 @@ extension AppModel {
     /// that stand for another photo now are deselected, and also those of which nobody
     /// knows what they were. From then on, the others count as they are.
     ///
+    /// Meanwhile another photo can be in view under an ID that is still selected, so nothing may
+    /// change photos (`canChangePhotos`). The lock is here and not where the change was refused,
+    /// because that doesn't wait for this while chidori wants to quit (`unlessQuitting`). Then
+    /// several can run at once, so they are counted.
+    ///
     /// - Parameter known: What they were when the user chose them, as far as it is known.
     func readRefusedItems(
         _ refused: PhotosToChange, known: [MediaItem], using environment: AppEnvironment
     ) async {
+        refusedReadCount += 1
+        defer { refusedReadCount -= 1 }
         let before = Dictionary(uniqueKeysWithValues: known.map { ($0.id, $0) })
         // Until they are compared, `unseenSelection` keeps the details from before. So a
         // change that the user makes meanwhile is refused as well.

@@ -839,9 +839,9 @@ func anotherPhotoIsDeselectedWhateverElseHappened(case: String) async throws {
     model.confirmKeywords(question)
     await model.newestChange?.value
     await model.newestChange?.value
-    // The second Return was about more photos than are selected by now.
-    #expect(model.keywordError
-        == .notAdded(["Boats"], `case`.contains("during") ? .selectionChanged : .itemsMoved))
+    // The second Return comes too early. In each case, the text is in the field for the next try.
+    #expect(model.keywordError == .notAdded(["Boats"], .itemsMoved))
+    #expect(model.keywordEntry.text == "Boats")
     #expect(model.selection.itemIDs == [active])
     #expect(model.keywordsToConfirm == nil)
     #expect(try model.savedKeywords(ofItem: old).isEmpty)

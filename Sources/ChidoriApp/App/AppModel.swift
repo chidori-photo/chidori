@@ -251,10 +251,12 @@ public final class AppModel {
     }
     var labelErrorSequence = 0
     var isUpdatingLabel = false
+    /// How many refused changes the window is reading the photos again for (`readRefusedItems`).
+    var refusedReadCount = 0
     /// The label for many photos that the user is asked about.
     var labelToConfirm: LabelToConfirm?
     var ratingError: RatingActionError? {
-        didSet { if let ratingError { quitting?.ratingError = ratingError } }
+        didSet { if let ratingError, ratingError != .stillChanging { quitting?.ratingError = ratingError } }
     }
     /// The rating for many photos that the user is asked about.
     var ratingToConfirm: RatingToConfirm?
@@ -443,7 +445,7 @@ public final class AppModel {
     /// Keywords for many photos that the user is asked about.
     var keywordsToConfirm: KeywordsToConfirm?
     var keywordError: KeywordActionError? {
-        didSet { if let keywordError { quitting?.keywordError = keywordError } }
+        didSet { if let keywordError, keywordError != .stillChanging { quitting?.keywordError = keywordError } }
     }
     /// What `say` was called with last.
     var spokenText: SpokenText?
