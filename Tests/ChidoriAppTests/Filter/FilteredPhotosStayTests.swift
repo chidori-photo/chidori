@@ -947,6 +947,54 @@ func theNextRefreshShowsTheOrderThatFailed(view: NewView) async throws {
     #expect(browser.shown == Array(shown.dropFirst()) + [shown[0]])
 }
 
+/// The search that would have brought it gave way to another filter, which failed.
+@MainActor
+@Test func aNewPhotoComesAlthoughTheFiltersISinceChoseFailed() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = await browser.openUnlabeled()
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    model.setFilter(MediaFilter(labels: [.red]))
+    await waitUntil { probe.searches.count == 1 }
+    try browser.save(1, as: "z.jpg", in: browser.trip)
+    await model.refreshLibrary()
+    probe.failNextSearch()
+    await model.filter(labels: [.blue])
+    #expect(browser.shown.count == shown.count + 1 && browser.shown.starts(with: shown))
+    #expect(browser.comparison.fit == .allFit && model.filterFailureText == FilterText.failed)
+}
+
+/// Otherwise chidori would search without end while the catalog can't be read.
+@MainActor
+@Test func itIsSearchedOnlyOnceMoreIfThatFailsToo() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = await browser.openUnlabeled()
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    model.setFilter(MediaFilter(labels: [.red]))
+    await waitUntil { probe.searches.count == 1 }
+    try browser.save(1, as: "z.jpg", in: browser.trip)
+    await model.refreshLibrary()
+    probe.setFails(true)
+    model.setFilter(MediaFilter(labels: [.blue]))
+    await waitUntil { model.filtering.search == nil || probe.searches.count > 3 }
+    probe.setFails(false)
+    #expect(probe.searches.map(\.labels) == [[.red], [.blue], [nil]])
+    #expect(browser.shown == shown && model.filterFailureText == FilterText.failed)
+
+    await model.refreshLibrary()
+    await model.waitForFilter()
+    #expect(browser.shown.count == shown.count + 1 && browser.shown.starts(with: shown))
+}
+
 /// What I asked for failed, so nobody shows it later without being asked.
 @MainActor
 @Test func aChangeThatEndsAfterAFailedFilterMovesNothing() async throws {

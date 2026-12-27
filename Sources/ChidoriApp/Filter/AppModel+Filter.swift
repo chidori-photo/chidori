@@ -303,6 +303,11 @@ extension AppModel {
                     // A refresh or another order may wait for the answer, and showing all photos
                     // can't fail.
                     filtering.request += 1
+                } else if filtering.showsOnlyWhatFits, !filtering.isNewOrderMissing,
+                          filtering.searched?.itemIDs != folderContents?.allItems.itemIDs {
+                    // A refresh found something, but its search gave way to this one. The user didn't
+                    // ask for the next one, so it isn't repeated if it fails too.
+                    filtering.request += 1
                 }
             }
         }

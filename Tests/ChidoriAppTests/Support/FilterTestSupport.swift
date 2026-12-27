@@ -15,6 +15,7 @@ final class FilterProbe: FilterCatalog, @unchecked Sendable {
     private var ended = 0
     private var gate: AppTestGate?
     private var fails = false
+    private var failsOnce = false
 
     init(_ find: @escaping Search) { self.find = find }
 
@@ -24,12 +25,13 @@ final class FilterProbe: FilterCatalog, @unchecked Sendable {
 
     func holdNextSearch(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
     func setFails(_ fails: Bool) { lock.withLock { self.fails = fails } }
+    func failNextSearch() { lock.withLock { failsOnce = true } }
 
     func itemIDs(matching filter: MediaFilter, in population: Population) async throws -> Set<Int64> {
         let (gate, fails) = lock.withLock {
-            defer { self.gate = nil }
+            defer { (self.gate, failsOnce) = (nil, false) }
             started.append(filter)
-            return (self.gate, self.fails)
+            return (self.gate, self.fails || failsOnce)
         }
         defer { lock.withLock { ended += 1 } }
         let found = try await find(filter, population)

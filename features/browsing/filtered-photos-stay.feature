@@ -155,6 +155,13 @@ Feature: Photos stay in a filtered folder until I update it
         | turn Show Photos in Subfolders on or off  |
 
     @ui
+    Scenario: A new photo while my filters fail
+      Given a filter is on, and chidori is looking for the photos of another one
+      When a new photo that fits the first filter arrives, and I choose a third one, which fails
+      Then I see the photos of the first filter, with the new one
+      But if they can't be found either, chidori doesn't look again until something else is found or chosen
+
+    @ui
     Scenario: Any order of changes, undo, updates and checks
       When I label, undo, redo, update, sort and filter in any order, while photos come and go
       Then only new photos that fit come by themselves, and only those that left the folder go
