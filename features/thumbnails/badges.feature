@@ -1,7 +1,7 @@
 Feature: Badges over thumbnails
   A badge over the lower right corner of a photo says that it has something that I can't see in
-  the thumbnail. So far there are two, for keywords and for
-  missing photos (missing-photos.feature).
+  the thumbnail. So far there are three, for keywords, for
+  videos and for missing photos (missing-photos.feature).
 
   @ui
   Scenario Outline: A photo with keywords has a badge
@@ -36,10 +36,44 @@ Feature: Badges over thumbnails
     Then each has the badge
 
   @ui
+  Scenario Outline: A video has a badge
+    Given a photo and a video with the same picture, in landscape, portrait or square
+    When I look at them in <place>
+    Then the video has a badge with a camera over the lower right corner of its thumbnail
+    And it has it too while its thumbnail loads, if it can't be loaded, and if the video is missing
+    And the photo has none, and neither does a file that chidori can't show
+
+    Examples:
+      | place                                 |
+      | the grid, at the smallest size        |
+      | the grid, at the largest size         |
+      | the filmstrip, at the smallest height |
+      | the filmstrip, at the largest height  |
+
+  @ui
+  Scenario Outline: Several badges stand in a row
+    Given a <item> with a thumbnail
+    When I look at it at the smallest or the largest size, in the grid or in the filmstrip
+    Then it has the badges <badges>, from the corner to the left and without gaps
+
+    Examples:
+      | item                          | badges                   |
+      | video with keywords           | keywords, video          |
+      | missing video                 | video, missing           |
+      | missing photo with keywords   | keywords, missing        |
+      | missing video with keywords   | keywords, video, missing |
+
+  @ui
+  Scenario: All badges of a panorama stay with its thumbnail
+    Given a missing video with keywords that is much higher than wide, or much wider than high
+    When it is drawn too small for the badges and their margins
+    Then they stand in the middle of it, in one row, and inside the thumbnail's square
+
+  @ui
   Scenario: The badge can be seen over any photo
-    Given a white, a black and a busy photo with keywords
+    Given a white, a black and a busy photo or video with keywords
     When I look at them in light or dark mode, with or without increased contrast
-    Then the symbol of the badge has a contrast of at least 3 to 1 to what is around it
+    Then the symbol of each badge has a contrast of at least 3 to 1 to what is around it
     And with increased contrast, nothing of the photo shines through the badge
     And the badge of a rejected photo is as clear as that of others
 
@@ -141,6 +175,24 @@ Feature: Badges over thumbnails
     Then the tooltip no longer has the old names, and has the new ones without moving the mouse
     When its thumbnail arrives or its label changes
     Then the tooltip still names the keywords
+
+  @ui
+  Scenario: The badge of a video says in words what it means
+    Given a video, with or without a thumbnail
+    When I hold the mouse still over its badge with the camera
+    Then the tooltip says "Video"
+    And VoiceOver says "Video" with the video as before, and doesn't stop at the badge
+
+  @ui
+  Scenario Outline: A click on the badge of a video is a click on the video
+    Given a video with keywords, and the right panel is hidden
+    When I <click> on its badge with the camera in the grid or in the filmstrip
+    Then <what happens>, and the right panel stays hidden
+
+    Examples:
+      | click        | what happens             |
+      | click        | the video is selected    |
+      | double-click | the video is shown large |
 
   @ui
   Scenario: VoiceOver says that a photo has keywords

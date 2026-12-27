@@ -10,15 +10,6 @@ import ChidoriServices
 
 @MainActor
 private extension CellOnScreen {
-    /// Where a badge is in the cell, in points from its top left corner. Nil without one.
-    func frame(of badge: (ThumbnailCollectionItem) -> NSView?) throws -> CGRect? {
-        _ = try picture()
-        guard let badge = badge(cell) else { return nil }
-        let frame = badge.convert(badge.bounds, to: cell.view)
-        return CGRect(
-            x: frame.minX, y: cell.view.bounds.height - frame.maxY, width: frame.width, height: frame.height)
-    }
-
     var caption: String {
         cell.view.subviews.compactMap { $0 as? NSTextField }.last?.stringValue ?? ""
     }

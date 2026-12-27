@@ -241,6 +241,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     /// Nil if the item isn't missing, or if its symbol already says so in place of the photo.
     var missingBadge: ThumbnailBadge? { thumbnailView.missingBadge }
 
+    /// Nil if the item isn't a video.
+    var videoBadge: ThumbnailBadge? { nil }
+
     /// Whether this place in the window is on the badge for keywords.
     func isOnKeywordBadge(_ point: NSPoint) -> Bool {
         keywordBadge.map { $0.bounds.contains($0.convert(point, from: nil)) } == true

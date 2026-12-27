@@ -6,10 +6,6 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-private let appearances: [NSAppearance.Name] = [
-    .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
-]
-
 private func video(isMissing: Bool = false, label: ChidoriDomain.Label? = nil) throws -> MediaItem {
     try MediaItem(
         id: 1, volumeID: 1, folderID: 1, kind: .video, path: try RelativePath("Library/clip.mov"),
@@ -75,34 +71,25 @@ func theFilmstripSaysWhatHasNoThumbnail(place: CellPlace) throws {
     }
 }
 
-/// Without a name, its ending can't tell that it is a video.
+/// The badge tells it from a photo, so nothing takes room in the line from the rest.
 @MainActor
-@Test(arguments: appearances, CellPlace.filmstrips)
-func aVideoHasAMarkInTheFilmstrip(appearance: NSAppearance.Name, place: CellPlace) throws {
-    let shown = CellOnScreen(place, appearance: appearance)
+@Test(arguments: CellPlace.filmstrips)
+func theLineBelowAVideoIsTheSameAsBelowAPhoto(place: CellPlace) throws {
+    let shown = CellOnScreen(place)
     defer { shown.close() }
-    let state = try loadedThumbnail(.square)
+    let thumbnail = try loadedThumbnail(.square)
+    let field = try #require(shown.cell.view.subviews.compactMap { $0 as? NSTextField }.last)
     for selection in [ThumbnailCollectionItem.SelectionState.none, .active] {
         shown.cell.selectionState = selection
-        shown.show(try cellItem(), state)
-        let photo = try shown.picture()
-        shown.show(try video(), state)
-        let picture = try shown.picture()
-        #expect(picture.showsSameThumbnail(as: photo), "nothing covers the picture")
-        let line = shown.nameFrame
-        let background = picture[line.minX + 1, line.minY + 1]
-        // Text needs a contrast of 4.5:1, symbols of 3:1.
-        let mark = try #require(picture.bounds(in: line) { $0.contrast(to: background) >= 4.5 }, "\(selection)")
-        #expect(mark.width >= 10 && mark.height >= 6, "\(selection): \(mark)")
-        #expect(abs(mark.midX - line.midX) <= 1, "\(selection): \(mark)")
-    }
-    // Next to it, the whole name of each label still fits.
-    for label in ChidoriDomain.Label.allCases {
-        shown.show(try video(label: label), state)
-        _ = try shown.picture()
-        let text = try #require(shownTexts(shown).first)
-        #expect(text.stringValue.hasSuffix("● \(ColorLabelText.colors.name(for: label))"))
-        #expect(!isCutOff(text), "\(label)")
+        for (isMissing, state) in [(false, thumbnail), (false, .loading), (false, .unavailable), (true, thumbnail)] {
+            for (label, rating) in [(nil, .unrated), (.purple, .stars(.five)), (.blue, .rejected)] as [(ChidoriDomain.Label?, Rating)] {
+                func line(_ kind: MediaKind) throws -> String {
+                    shown.show(try cellItem(kind: kind, isMissing: isMissing, label: label, rating: rating), state)
+                    return field.stringValue
+                }
+                #expect(try line(.video) == line(.photo), "\(selection)")
+            }
+        }
     }
 }
 

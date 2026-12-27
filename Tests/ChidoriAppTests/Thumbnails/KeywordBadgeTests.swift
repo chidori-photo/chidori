@@ -7,7 +7,7 @@ import ChidoriServices
 @testable import ChidoriApp
 
 /// Black and white squares of a few pixels, as in a photo of leaves against the sky.
-private func busyThumbnail(width: Int = 512, height: Int = 512) throws -> ThumbnailState {
+func busyThumbnail(width: Int = 512, height: Int = 512) throws -> ThumbnailState {
     let size = try #require(PixelSize(width: width, height: height))
     var pixels = Data(capacity: width * height * LargePhoto.bytesPerPixel)
     for y in 0..<height {
@@ -78,7 +78,7 @@ func aPhotoWithKeywordsHasABadgeOverItsLowerRightCorner(place: CellPlace, shape:
 }
 
 /// The symbol of the badge against the edges around it, which the symbol leaves free.
-private func badgeContrast(in badge: CGRect, of picture: CellPicture) throws -> (symbol: Double, contrast: Double) {
+func badgeContrast(in badge: CGRect, of picture: CellPicture) throws -> (symbol: Double, contrast: Double) {
     let symbol = try #require(picture.colors(in: badge).max { $0.luminance < $1.luminance })
     let edges = picture.colors(in: CGRect(x: badge.minX, y: badge.minY, width: badge.width, height: 1.5))
         .union(picture.colors(in: CGRect(x: badge.minX, y: badge.maxY - 1.5, width: badge.width, height: 1.5)))
@@ -140,15 +140,17 @@ func theBadgeCanBeSeenOverAnyPhoto(photo: PhotoBelowBadge, increasesContrast: Bo
         let shown = CellOnScreen(place, appearance: appearance)
         defer { shown.close() }
         for rating in [Rating.unrated, .rejected] {
-            shown.show(try cellItem(rating: rating, hasKeywords: true), try photo.thumbnail())
-            let badge = try #require(try shown.badgeFrame())
+            shown.show(try cellItem(kind: .video, rating: rating, hasKeywords: true), try photo.thumbnail())
+            let badges = [try shown.badgeFrame(), try shown.frame { $0.videoBadge }]
             let picture = try shown.picture()
-            let (symbol, contrast) = try badgeContrast(in: badge, of: picture)
-            #expect(symbol > 0.99, "white, whatever the photo is")
-            #expect(contrast >= 3, "\(place), \(rating): \(contrast)")
-            if increasesContrast {
-                let black = CellPicture.Pixel(red: 0, green: 0, blue: 0), white = CellPicture.Pixel(red: 255, green: 255, blue: 255)
-                #expect(contrast == white.contrast(to: black), "nothing shines through")
+            for badge in badges {
+                let (symbol, contrast) = try badgeContrast(in: try #require(badge), of: picture)
+                #expect(symbol > 0.99, "white, whatever the photo is")
+                #expect(contrast >= 3, "\(place), \(rating): \(contrast)")
+                if increasesContrast {
+                    let black = CellPicture.Pixel(red: 0, green: 0, blue: 0), white = CellPicture.Pixel(red: 255, green: 255, blue: 255)
+                    #expect(contrast == white.contrast(to: black), "nothing shines through")
+                }
             }
         }
     }
@@ -328,6 +330,31 @@ extension WindowTests {
             try app.click(at: point, count: count)
         }
         #expect(model.selectedItem?.id == missing && model.selection.count == 1)
+        #expect(photos.badgeClick.waiting == nil, "it isn't about to show the keywords")
+        #expect((model.loupe != nil) == (clicks == 2))
+        #expect(!model.showsRightPanel)
+    }
+
+    /// Beside the badge for keywords, which does something else.
+    @Test(arguments: places, [1, 2])
+    func aClickOnTheCameraIsAClickOnTheVideo(place: PhotoPlace, clicks: Int) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let model = app.model
+        let video = try model.itemID("clip.mkv")
+        try await app.select("clip.mkv")
+        await model.addKeywords("Boats")
+        try await app.select("harbor.jpg")
+        await app.settle()
+        let photos = try app.photos(in: place)
+        let cell = try #require(try app.cells(in: place).first { $0.representedItemID == video })
+        try #require(cell.keywordBadge != nil)
+        let badge = try #require(cell.videoBadge)
+        let point = badge.convert(NSPoint(x: badge.bounds.midX, y: badge.bounds.midY), to: nil)
+        for count in 1...clicks {
+            try app.click(at: point, count: count)
+        }
+        #expect(model.selectedItem?.id == video && model.selection.count == 1)
         #expect(photos.badgeClick.waiting == nil, "it isn't about to show the keywords")
         #expect((model.loupe != nil) == (clicks == 2))
         #expect(!model.showsRightPanel)
