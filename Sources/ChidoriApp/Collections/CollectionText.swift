@@ -97,6 +97,8 @@ enum CollectionText {
     static func renamed(_ name: String, to new: String) -> String { "Renamed “\(name)” to “\(new)”" }
     static let notRenamed = "Couldn't save the name. Try again."
     static let gone = "It was deleted."
+    static let duplicate = "Duplicate"
+    static func duplicated(_ name: String, as copy: String) -> String { "Duplicated “\(name)” as “\(copy)”" }
     static let placeGone = "The collection folder that it should go into was deleted."
 
     static func newFolderNote(inFolder folderID: Int64?, in tree: CollectionTree?) -> String {
@@ -188,6 +190,10 @@ extension CollectionActionError {
             "Couldn't read the rules of “\(name)”. Try again."
         case .notEditable(nil, _):
             "Couldn't read your keywords for a new smart collection. Try again."
+        case .notDuplicated(let name, let problem?):
+            "The smart collection “\(name)” wasn't duplicated, because \(problem.reason)."
+        case .notDuplicated(let name, nil):
+            "Couldn't duplicate the smart collection “\(name)”. Try again."
         case .notDeleted(let name):
             "Couldn't delete the smart collection “\(name)”. Try again."
         case .inUse(let name, let users):

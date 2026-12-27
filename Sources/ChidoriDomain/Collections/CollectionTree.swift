@@ -171,9 +171,24 @@ public struct CollectionTree: Equatable, Sendable {
         if let name = comparedNames[entry] { try checkFree(name, inFolder: folderID, for: entry) }
     }
 
-    /// The name for a copy of a smart collection, in the same folder.
+    /// The name for a copy of a smart collection, in the same folder: "Italy copy", or the first free
+    /// one with a number, such as "Italy copy 2". A copy of a copy is named after the original
+    /// too: "Italy copy 2" beside "Italy copy" gives "Italy copy 3", but alone "Italy copy".
+    ///
+    /// - Throws: `CatalogError.unreadableSmartCollection` if its name can't be read.
     public func nameOfCopy(of collection: CollectionReference) throws -> CollectionName {
-        try CollectionName("Copy")
+        guard let name = collection.name?.text else {
+            throw CatalogError.unreadableSmartCollection(collection)
+        }
+        let original = name.replacing(/\ copy( [0-9]+)?$/, with: "")
+        return try CollectionName("\(original) copy").firstFree { copy in
+            do {
+                try checkNew(copy, inFolder: collection.folderID)
+                return false
+            } catch CatalogError.collectionNameTaken {
+                return true
+            }
+        }
     }
 
     /// The one rule about names: everything directly in one folder has different ones, folders

@@ -2,7 +2,7 @@ import ChidoriDomain
 import ChidoriServices
 
 /// The smart collections in the sidebar (decision 0023): opening one, making one of the filter,
-/// and deleting one.
+/// duplicating and deleting one.
 extension AppModel {
     /// Reads them again. The list from before stays until then, and also if that fails.
     func readCollections() async {
@@ -156,8 +156,30 @@ extension AppModel {
         }
     }
 
-    /// Saves a copy of a smart collection. Not built yet.
-    func duplicate(_ collection: CollectionReference) {}
+    // MARK: - Duplicating
+
+    /// Saves a copy beside it and highlights that. What is open stays open, as after saving a new one.
+    func duplicate(_ collection: CollectionReference) {
+        guard !collections.isAsking, let service = environment?.smartCollections else {
+            return
+        }
+        collections.error = nil
+        let name = CollectionText.name(collection.name)
+        afterEarlierChanges(mayChangePhotos: false) { model in
+            do {
+                let copy = try await Task.detached(priority: .userInitiated) {
+                    try service.duplicate(collection.id)
+                }.value
+                await model.readCollections()
+                model.expandsCollections = true
+                model.collections.show(.collection(copy.id))
+                model.say(CollectionText.duplicated(name, as: copy.name.text))
+            } catch {
+                await model.readCollections()
+                model.fail(.notDuplicated(name: name, CollectionProblem(error, of: collection.id)))
+            }
+        }
+    }
 
     // MARK: - Deleting
 
@@ -226,6 +248,11 @@ extension AppModel {
         ) { [weak self] in
             self?.askToRename(entry)
         })
+        if case .collection(let collection) = entry {
+            items.append(OutlineMenuItem(title: CollectionText.duplicate, isEnabled: isFree) { [weak self] in
+                self?.duplicate(collection)
+            })
+        }
         items.append(OutlineMenuItem(title: "Delete…", isEnabled: isFree, startsGroup: true) { [weak self] in
             self?.askToDelete(entry)
         })
