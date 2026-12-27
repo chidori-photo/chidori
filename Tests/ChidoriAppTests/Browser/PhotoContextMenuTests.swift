@@ -228,7 +228,7 @@ extension WindowTests {
         await app.settle()
         let menu = try await app.menuOfSelected("sunset.jpg", in: .grid)
         // As when a check finds that the photo is gone.
-        model.deselectItem(try app.id("beach.jpg"))
+        model.deselectItems([try app.id("beach.jpg")])
         try app.choose("Green label", in: try #require(menu.items.first?.submenu))
         await waitUntil { model.labelError != nil || model.newestChange != nil }
         await model.newestChange?.value

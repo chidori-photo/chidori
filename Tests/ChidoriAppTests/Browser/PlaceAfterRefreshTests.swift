@@ -273,7 +273,7 @@ extension WindowTests {
         if isGone {
             try await app.refresh { $0.removeAll { $0 == active } }
         } else {
-            app.model.deselectItem(active)
+            app.model.deselectItems([active])
             await app.settle()
         }
         try #require(app.model.selectedItemID == other)

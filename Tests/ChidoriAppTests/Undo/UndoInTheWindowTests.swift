@@ -432,8 +432,9 @@ func theNextChangeEndsTheMessageAboutAnUndo(fails: Bool) async throws {
 
     // Nothing is left that this could take back.
     try browser.save(3, as: browser.item(ids[0]).displayName, in: browser.trip)
-    model.selectItem(ids[0])
+    // Before I select it, because the window shows the photo from before until then.
     await model.refreshLibrary()
+    model.selectItem(ids[0])
     await model.setSelectedItemLabel(.blue)
     await model.setSelectedItemLabel(nil)
     try browser.save(4, as: browser.item(ids[0]).displayName, in: browser.trip)

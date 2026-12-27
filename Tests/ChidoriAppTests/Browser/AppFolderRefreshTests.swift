@@ -64,7 +64,7 @@ private func refreshKeepsSelectionLoadedItemsAndThumbnails(_ refresh: Refresh) a
 
 @MainActor
 @Test(arguments: Refresh.allCases, ["b.jpg", "e.jpg"])
-private func changedSelectedFileStaysSelectedWithNewDetailsAndThumbnail(
+private func aReplacedPhotoIsDeselectedAndShowsItsNewDetailsAndThumbnail(
     _ refresh: Refresh,
     selecting name: String
 ) async throws {
@@ -83,7 +83,8 @@ private func changedSelectedFileStaysSelectedWithNewDetailsAndThumbnail(
     try await folder.refresh(refresh)
     await waitUntil { folder.item(selected.id)?.modifiedAt == 2_000 }
 
-    #expect(folder.model.selectedItemID == selected.id)
+    // Nobody chose the photo that is there now.
+    #expect(folder.model.selection.isEmpty)
     let changed = try #require(folder.item(selected.id))
     #expect(changed.modifiedAt == 2_000)
     // The old thumbnail is gone, so the grid requests a new one.
@@ -91,6 +92,22 @@ private func changedSelectedFileStaysSelectedWithNewDetailsAndThumbnail(
     folder.model.requestThumbnail(for: changed)
     await waitUntil { folder.thumbnail(of: selected.id) != nil }
     #expect(folder.thumbnail(of: selected.id) != oldThumbnail)
+}
+
+/// Then nobody can tell whether it is another photo.
+@MainActor
+@Test(arguments: Refresh.allCases)
+private func aPhotoWhoseSizeOrTimeTheNASDoesNotSayStaysSelected(_ refresh: Refresh) async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let selected = try await folder.scrollAndSelect("e.jpg")
+    folder.fileSystem.setListing(
+        names.map { $0 == "e.jpg" ? FileEntry(name: $0, kind: .regularFile) : file($0) } + [file("new.jpg")],
+        at: photosPath)
+    try await folder.refresh(refresh)
+    folder.model.loadItemsIfNeeded(ids: [selected.id])
+    await waitUntil { folder.model.queuedItemLoadIDs.isEmpty && folder.model.pendingItemLoads.isEmpty }
+    #expect(folder.model.folderContents?.snapshot.itemIDs.count == names.count + 1)
     #expect(folder.model.selectedItemID == selected.id)
 }
 
@@ -421,8 +438,10 @@ extension WindowTests {
     #expect(folder.model.labelError == .itemMoved)
     #expect(try savedLabel() == nil)
     // The label is for what the window shows, so it has to show the new file first.
-    #expect(folder.model.selectedItem?.modifiedAt == 2_000)
+    #expect(folder.item(selected.id)?.modifiedAt == 2_000)
+    #expect(folder.model.selection.isEmpty, "I didn't choose that one")
 
+    folder.model.selectItem(selected.id)
     await folder.model.setSelectedItemLabel(.red)
     #expect(folder.model.labelError == nil)
     #expect(try savedLabel() == .red)
@@ -432,8 +451,10 @@ extension WindowTests {
 @Test func photoISelectWhileALabelIsRefusedStaysSelected() async throws {
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
-    let selected = try await folder.scrollAndSelect("f.jpg")
     // Another place and another file than the refused one.
+    folder.fileSystem.setListing(names.map { file($0, modifiedAt: $0 == "e.jpg" ? 3_000 : 1_000) }, at: photosPath)
+    try await folder.refresh(.folderOpen)
+    let selected = try await folder.scrollAndSelect("f.jpg")
     let other = try #require(folder.item(named: "e.jpg"))
     folder.fileSystem.setListing(
         names.map { file($0, modifiedAt: $0 == "f.jpg" ? 2_000 : $0 == "e.jpg" ? 3_000 : 1_000) },

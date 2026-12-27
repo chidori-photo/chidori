@@ -311,12 +311,14 @@ func aPhotoThatIsNotTheSameAnymoreRefusesTheRatingForAll(changed: Int) async thr
     try await rate()
     #expect(model.ratingError == .itemsMoved)
     #expect(try model.savedRatings(ids).allSatisfy { $0 == .unrated })
-    #expect(model.selection.count == ids.count)
+    let others = ids.filter { $0 != ids[changed] }
+    #expect(model.selection.itemIDs == Set(others))
 
     try await rate()
     #expect(model.ratingError == nil)
-    #expect(try model.savedRatings(ids).allSatisfy { $0 == .rejected })
-    #expect(folder.items.allSatisfy { $0.rating == .rejected })
+    #expect(try model.savedRatings(others).allSatisfy { $0 == .rejected })
+    #expect(try model.savedRatings([ids[changed]]) == [.unrated])
+    #expect(folder.items.allSatisfy { $0.rating == ($0.id == ids[changed] ? .unrated : .rejected) })
 }
 
 @MainActor

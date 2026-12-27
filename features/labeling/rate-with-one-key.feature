@@ -130,7 +130,7 @@ Feature: Rating photos with one key
     Then no photo is rejected
     And I read that some of the photos have moved or changed
     When I press X again
-    Then all of them are rejected
+    Then all but that one are rejected, because it is no longer selected
 
     Examples:
       | a photo                    |

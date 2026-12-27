@@ -237,9 +237,6 @@ extension AppModel {
         // one that has left the folder during the comparison.
         unseenSelection.forget(contents.loadedItems.loadedIDs(among: Set(shown.map(\.id))))
         unseenSelection.add(Set(details.keys).intersection(selection.itemIDs), read)
-        if !gone.isDisjoint(with: selection.itemIDs) {
-            // In one step: each change of the selection goes through all of it.
-            changeSelection(byUser: false) { $0.remove(gone, in: $1) }
-        }
+        deselectItems(gone)
     }
 }

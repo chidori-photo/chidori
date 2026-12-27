@@ -145,7 +145,7 @@ extension WindowTests {
         let photo = browser.selectPhoto()
         let opening = try await browser.startOpening(browser.other)
         defer { opening.release() }
-        browser.model.deselectItem(photo)
+        browser.model.deselectItems([photo])
         #expect(browser.model.selection.isEmpty)
         await opening.finish()
     }

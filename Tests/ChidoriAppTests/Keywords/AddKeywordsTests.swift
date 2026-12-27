@@ -404,6 +404,7 @@ func aRefusedTextGoesBackUnlessIWentOn(case: String) async throws {
     #expect(model.keywordError == .notAdded(["Sea", "Boats"], .itemMoved))
     #expect(model.keywordError?.userMessage.hasPrefix("“Sea” and “Boats” weren't added. ") == true)
     // The next Return is about something else.
+    model.selectItem(folder.ids[0])
     await model.addKeywords("Boats")
     #expect(model.keywordError == nil)
 }
@@ -573,6 +574,8 @@ private func makeFoodModel() async throws -> AppModel {
     await model.newestChange?.value
     #expect(model.keywordError == .notAdded(["Boats, Italy > Rome"], .itemMoved))
     #expect(model.keywordEntry.text == "Boats, Italy > Rome", "I see what Return adds")
+    // Another photo is there now, so I have to choose it first.
+    model.selectItem(folder.ids[0])
     model.takeKeywordText()
     await model.newestChange?.value
     #expect(try folder.counts() == ["Boats": 1, "Italy > Rome": 2])
@@ -608,6 +611,8 @@ private func makeFoodModel() async throws -> AppModel {
     model.addKeywordText(taking: new)
     await model.newestChange?.value
     try #require(model.keywordEntry.text == "Rome")
+    // Another photo is there now, so I have to choose it first.
+    model.selectItem(folder.ids[0])
     model.takeKeywordText()
     await model.newestChange?.value
     #expect(try folder.counts() == ["Rome": 1, "Italy > Rome": 1])
@@ -744,13 +749,14 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     #expect(try folder.counts().isEmpty)
     #expect(try folder.environment.photoKeywords.all().keywords.isEmpty)
     #expect(model.keywordEntry.text == "Boats", "I can try again")
-    #expect(model.selection.count == 12)
+    #expect(model.selection.itemIDs == Set(folder.ids).subtracting([folder.ids[5]]))
 
     model.takeKeywordText()
     await model.newestChange?.value
     try await folder.confirm()
     #expect(model.keywordError == nil)
-    #expect(try folder.counts() == ["Boats": 12])
+    #expect(try folder.counts() == ["Boats": 11])
+    #expect(try model.savedKeywords(ofItem: folder.ids[5]).isEmpty)
 }
 
 @MainActor
@@ -765,6 +771,8 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     #expect(model.keywordEntry.text == "Boats")
     #expect(try folder.counts().isEmpty)
     #expect(folder.item(folder.ids[0])?.modifiedAt == 9_000, "the window shows it as it is")
+    #expect(model.selection.isEmpty)
+    model.selectItem(folder.ids[0])
     await model.addKeywords("Boats")
     #expect(try folder.counts() == ["Boats": 1])
 }
@@ -1108,6 +1116,8 @@ extension WindowTests {
         for letter in "Sea" { try app.pressAnywhere(String(letter)) }
         try #require(model.keywordEntry.text == "Sea")
         #expect(model.keywordError?.userMessage.contains("“Boats” wasn't added") == true)
+        // Another photo is there now, so I have to choose it first.
+        model.selectItem(folder.ids[0])
         try app.pressAnywhere("\r")
         await model.newestChange?.value
         #expect(try folder.counts() == ["Sea": 1])
