@@ -33,7 +33,7 @@ private func assertUnhashedItemsContract(_ catalog: any CatalogStore & CatalogWr
     }
     let small = try save("a.jpg", size: 100)
     let large = try save("b.jpg", size: 200)
-    try save("c.jpg", size: 100, hash: "a", isProvisional: false)
+    let hashed = try save("c.jpg", size: 100, hash: "a", isProvisional: false)
     let gone = try save("d.jpg", size: 100)
     try catalog.markMediaItemsMissing(ids: [gone])
 
@@ -53,6 +53,29 @@ private func assertUnhashedItemsContract(_ catalog: any CatalogStore & CatalogWr
     #expect(try catalog.fileSizes(among: [], ofAtMost: 1, withoutFingerprintInFolders: [folder.id]).isEmpty)
     try catalog.markMediaItemsMissing(ids: [another])
     #expect(try sizes(ofAtMost: 1, in: [folder.id]) == [100, 200, 300])
+
+    // Two empty files are no copies. `gone` and `another` are missing, but they share their size too.
+    _ = try save("i.jpg", size: 0)
+    _ = try save("j.jpg", size: 0)
+    _ = try save("k.jpg", size: 300)
+    var steps: [[Int64]] = []
+    var last: SizePosition?
+    repeat {
+        let step = try catalog.itemsOfSharedSizes(after: last, limit: 2)
+        steps.append(step.items.map(\.id))
+        last = step.last
+        try #require(steps.count < 10)
+    } while last != nil
+    // It looks at two items each time: `small` and `hashed`, then `gone` and `large`, then `another` and `k.jpg`.
+    #expect(steps == [[small, hashed], [large], [], []])
+    let all = try catalog.itemsOfSharedSizes(after: nil, limit: 100)
+    #expect(all.last == nil)
+    let shape = FileShape(fileSize: 100, width: 10, height: 10)
+    #expect(all.items == [
+        ItemOfSharedSize(id: small, shape: shape, hasFingerprint: false),
+        ItemOfSharedSize(id: hashed, shape: shape, hasFingerprint: true),
+        ItemOfSharedSize(id: large, shape: FileShape(fileSize: 200, width: 10, height: 10), hasFingerprint: false),
+    ])
 
     // Only missing photos that a new one can be: with a fingerprint, and compared or labeled.
     #expect(try catalog.missingFileSizesToMatch(inFolders: [folder.id]).isEmpty)

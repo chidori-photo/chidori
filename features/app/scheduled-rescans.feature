@@ -119,6 +119,36 @@ Feature: Scheduled rescans
     And the label follows if it is the same photo
 
   @services
+  Scenario: Photos that can be copies get their fingerprints before the rest
+    Given many photos without fingerprints
+    And some of them have the same size and dimensions as another photo
+    When chidori reads the fingerprints that are left
+    Then it first reads the photos with a label or keywords, and those that a label waits for
+    And then all that have the same size and dimensions as another one
+    And then the rest, with photos that share only their size
+    And it does so as well if that takes several checks
+
+  @services
+  Scenario: A photo that can be a copy of one with a fingerprint is read before the rest
+    Given a photo that has a fingerprint
+    And new photos in another folder, one of them with the same size and dimensions
+    When chidori reads the fingerprints that are left
+    Then it reads that one first
+
+  @services
+  Scenario: Opening folders doesn't keep chidori from reading the photos that are left
+    Given a large library in which chidori looks for photos that can be copies
+    When I open one folder after the other, and each time chidori makes way
+    Then it goes on where it was, and not from the beginning
+    And after the photos that can be copies, it reads the rest
+
+  @services
+  Scenario: The daily check doesn't wait until chidori has looked for copies
+    Given chidori looks for photos that can be copies
+    When the daily check is due
+    Then chidori stops looking for them, and the daily check starts
+
+  @services
   Scenario: A check recognizes a moved photo that I have seen in its new folder
     Given a photo that was moved to another folder, next to other new photos
     And I opened that folder, which reads no fingerprints, and quit chidori

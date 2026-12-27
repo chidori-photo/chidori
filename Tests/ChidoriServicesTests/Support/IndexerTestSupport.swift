@@ -613,6 +613,8 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private var savedTimeFailure: CatalogError?
     private var beforeDueReadLookup: (@Sendable () -> Void)?
     private var leftToReadReads = 0
+    private var beforeSharedSizesStep: (@Sendable () -> Void)?
+    private var sharedSizesSteps: [[Int64]] = []
 
     /// Makes reading the time of the last scheduled rescan fail, or work again.
     func failSavedTime(_ error: CatalogError?) {
@@ -657,6 +659,26 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
 
     func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {
         try base.missingFileSizesToMatch(inFolders: folderIDs)
+    }
+
+    /// Runs `action` before each step of the search for photos that share their size.
+    func setBeforeSharedSizesStep(_ action: (@Sendable () -> Void)?) {
+        lock.withLock { beforeSharedSizesStep = action }
+    }
+
+    func itemsOfSharedSizes(after last: SizePosition?, limit: Int) throws -> SharedSizesStep {
+        lock.withLock { beforeSharedSizesStep }?()
+        let step = try base.itemsOfSharedSizes(after: last, limit: limit)
+        lock.withLock { sharedSizesSteps.append(Set(step.items.map(\.shape.fileSize)).sorted()) }
+        return step
+    }
+
+    /// Returns the sizes that each step of that search found, and forgets them.
+    func takeSharedSizesSteps() -> [[Int64]] {
+        lock.withLock {
+            defer { sharedSizesSteps = [] }
+            return sharedSizesSteps
+        }
     }
 
     /// One read of the catalog for matching moved files.

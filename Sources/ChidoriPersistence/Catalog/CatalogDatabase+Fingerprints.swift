@@ -69,6 +69,12 @@ extension CatalogDatabase {
         )) <= ?
         """
 
+    public func itemsOfSharedSizes(after last: SizePosition?, limit: Int) throws -> SharedSizesStep {
+        SharedSizesStep(items: [], last: nil)
+    }
+
+    static let itemsOfSharedSizesSQL = "SELECT id FROM media_items WHERE id IN (?, ?, ?)"
+
     public func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {
         Set(try numbers(Self.missingSizesToMatchSQL, folderIDs))
     }
