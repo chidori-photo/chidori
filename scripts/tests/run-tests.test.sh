@@ -341,7 +341,7 @@ slots_of() {
   done
   # Ends only the test that hangs, so that the run comes to its end. On Linux, ending `just`
   # would leave the run behind, with the lock of the build.
-  kill $(cat "$work/hanging")
+  xargs kill < "$work/hanging"
   wait "$run" || true
   ((3 - free == want))
 }
