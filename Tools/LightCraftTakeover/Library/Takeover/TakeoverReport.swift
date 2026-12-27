@@ -280,8 +280,12 @@ extension TakeoverReport {
                 + "(\(keywords.reduce(0) { $0 + $1.alreadyThere }) were there already)",
             "\(labels.given) labels (\(labels.alreadyThere) were there already)",
             "\(rejections.given) rejected photos (\(rejections.alreadyThere) were already)",
-        ])
-        section("Not given", count(conflicts.count, "labels and rejections that contradict something, listed below")
+            "\(collections.count { $0.state == .new }) smart collections in \(newCollectionFolders) new folders",
+        ] + count(collections.count { $0.state == .new && !$0.differences.isEmpty },
+                  "OF THEM FIND OTHER PHOTOS than in LightCraft, listed first below")
+            + count(collections.count { $0.state == .new && $0.hasNothingCompared }, "of them have NO PHOTO that could be compared"))
+        section("Not given", count(collections.count { $0.state == .refused }, "SMART COLLECTIONS, each listed below with its reason")
+            + count(conflicts.count, "labels and rejections that contradict something, listed below")
             + count(onlyOnCopies, "labels and rejections that only a virtual copy has")
             + count(unsupportedWithKeywords, "files with keywords that chidori can't show. They can only have a label")
             + count(unsupportedRejected, "rejected files that chidori can't show")
@@ -289,7 +293,9 @@ extension TakeoverReport {
         section("LightCraft has these too, and chidori has no place for them or wasn't asked to take them",
             count(starred, "photos with stars") + count(picked, "picked photos") + count(synonyms, "synonyms of keywords")
             + count(keywordsWithExportOptions, "keywords with export options")
-            + count(keywordsForPersons, "keywords that are marked as persons. Each comes along as a keyword like any other"))
+            + count(keywordsForPersons, "keywords that are marked as persons. Each comes along as a keyword like any other")
+            + count(normalCollections, "collections that photos were put in by hand") + count(covers, "covers of collections")
+            + count(orderedByHand, "collections or folders ordered by hand"))
         section("Taken like all others", count(copies, "virtual copies") + count(deleted, "recently deleted photos")
             + count(browsed, "photos that were only browsed"))
         section("LightCraft set these logs aside once, so changes may be missing", damagedLogs)
@@ -303,9 +309,33 @@ extension TakeoverReport {
         ])
         section("If this is right", Self.nextSteps)
         // The lists come last, because they can be long. He has to see all of each.
+        func differing(_ state: Collection.State) -> [String] {
+            collections.filter { $0.state == state && !$0.differences.isEmpty }.flatMap { [$0.text] + $0.differences.map(\.text) }
+        }
+        section("Smart collections that find OTHER PHOTOS than in LightCraft, of the \(comparedPhotos) that both have", differing(.new))
         section(
             movedWereTaken ? "Moved photos, taken" : "Moved photos, not taken: look at them, and say whether they are right",
             moved.map { "\($0.from) → \($0.to)" })
+        section("Smart collections without any photo that both programs have. NOBODY KNOWS YET whether they find the same",
+            collections.filter { $0.hasNothingCompared && !$0.isChanged }.map(\.text))
+        section("Smart collections that were REFUSED", collections.filter { $0.state == .refused }.map { collection in
+            "\(collection.shownPath): \(collection.reasons.map(\.text).joined(separator: "; "))"
+        })
+        section("Smart collections that find the same photos of those that both programs have, with the number of photos in chidori, also those that LightCraft doesn't have",
+            collections.filter { $0.state == .new && $0.differences.isEmpty && !$0.hasNothingCompared }.map(\.text))
+        section("Smart collections of earlier runs that were changed or deleted since. They stay as they are in chidori",
+            collections.filter { $0.isChanged }.map(\.text))
+        section("Smart collections of earlier runs that find other photos by now", differing(.takenBefore))
+        section("Other smart collections of earlier runs",
+            collections.filter { $0.state == .takenBefore && !$0.isChanged && $0.differences.isEmpty && !$0.hasNothingCompared }.map(\.text))
+        section("Keywords that rules about their text stand for now. Later ones are only found inside those with “and all inside”",
+            collections.flatMap { collection in
+                collection.keywordRules.map { rule in
+                    "\(collection.shownPath): “\(rule.text)” stands for "
+                        + rule.keywords.map { $0.path.joined(separator: "|") + ($0.includesNested ? " and all inside" : "") }
+                        .joined(separator: ", ")
+                }
+            })
         section("Conflicts", conflicts.map { "\($0.path): \($0.kind.text)" })
         section("Names of the labels", labelNames.map { "\($0.label.rawValue), “\($0.name)”: \($0.result.text)" })
         section("Keywords, with the number of photos in LightCraft", keywords
@@ -342,6 +372,84 @@ private extension TakeoverReport.Keyword {
             text += " as \(chidoriPath.joined(separator: " > "))"
         }
         return text
+    }
+}
+
+private extension TakeoverReport.Collection {
+    var shownPath: String { path.joined(separator: " > ") }
+
+    var text: String {
+        guard state != .removedInChidori else { return "\(shownPath) — deleted in chidori since the last run" }
+        var text = shownPath + (photos.map { " — \($0) photos, new" } ?? " — taken by an earlier run")
+        if let chidoriPath, chidoriPath != path { text += ", as \(chidoriPath.joined(separator: " > "))" }
+        if state == .removedInLightCraft { return text + ", DELETED in LightCraft since" }
+        if changes.contains(.rules) { text += ", with OTHER RULES in LightCraft since" }
+        if changes.contains(.place) { text += ", renamed or moved in LightCraft since" }
+        if !isCompared { text += ", not compared, because one of the two programs can't tell what it finds" }
+        if !uncompared.isEmpty {
+            text += ". \(uncompared.reduce(0) { $0 + $1.count }) of its photos in LightCraft couldn't be compared: "
+                + uncompared.map { "\($0.count) \($0.reason.uncomparedText)" }.joined(separator: ", ")
+        }
+        return text
+    }
+
+
+    /// Whether an earlier run took it over and something happened to it since.
+    var isChanged: Bool {
+        switch state {
+        case .new, .refused: false
+        case .removedInChidori, .removedInLightCraft: true
+        case .takenBefore: !changes.isEmpty || !isCompared
+        }
+    }
+}
+
+private extension TakeoverReport.Collection.Difference {
+    var text: String {
+        let count = [(more, "more"), (fewer, "fewer")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " and ")
+        return "  \(count): \(reason.text). Such as \(paths.joined(separator: ", "))"
+    }
+}
+
+private extension TakeoverReport.Collection.Difference.Reason {
+    var text: String {
+        switch self {
+        case .hidden: "recently deleted or only browsed in LightCraft, which shows them in no collection"
+        case .severalRecords: "LightCraft has them more than once, such as with virtual copies, and doesn't find each"
+        case .unsupported: "chidori can't show these files, so they have no keywords and no date there and aren't rejected"
+        case .keywordLeftOut: "a keyword of theirs was left out"
+        case .mergedKeywords: "keywords that are different in LightCraft, or written in different ways, are one keyword in chidori"
+        case .otherKeywords: "they have other keywords in chidori"
+        case .fileDate: "chidori knows no capture date. LightCraft may have taken the date of the file"
+        case .otherDate: "they have another capture date in chidori"
+        case .otherLabel: "they have another label in chidori, or only one of the two programs has one"
+        case .otherRejection: "they are rejected in only one of the two programs"
+        case .moved: "they are in another folder in chidori"
+        case .otherRules: "the rules, or those of a collection that it uses, or the keywords or folders in them, are others by now"
+        case .wrongTranslation: "THE RULES IN CHIDORI ARE WRONG for them, whatever was changed since. Earlier runs couldn't compare these photos"
+        }
+    }
+}
+
+private extension PhotoResult {
+    /// Why a photo couldn't be compared, in short.
+    var uncomparedText: String {
+        switch self {
+        case .found: "found"
+        case .moved: "probably moved, not taken"
+        case .takenBefore: "taken by an earlier run, not found anymore"
+        case .notIndexed: "not indexed yet"
+        case .gone: "gone"
+        case .otherSize: "with another file size"
+        case .otherPixels: "with another size in pixels"
+        case .severalMissing, .ambiguous: "that fit more than one photo"
+        case .secondSpelling: "with a second name"
+        case .unknownSize: "of unknown file size"
+        case .otherVolume: "on another volume"
+        case .outsideRoot: "outside the root folder"
+        case .noPath: "without a usable path"
+        case .otherFileBefore: "that were another file before"
+        }
     }
 }
 

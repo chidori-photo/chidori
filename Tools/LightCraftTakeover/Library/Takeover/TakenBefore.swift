@@ -31,6 +31,21 @@ final class TakenBefore {
         let aspects: Aspects
     }
 
+    /// By the IDs of the albums in LightCraft, also collections and folders that chidori doesn't have
+    /// anymore.
+    struct Collections {
+        struct Collection {
+            /// In chidori.
+            let id: Int64
+            /// In LightCraft, as they were then, to tell what has changed there since.
+            let path: [String]
+            let rules: Data
+        }
+
+        var collections: [UInt64: Collection] = [:]
+        var folders: [UInt64: Int64] = [:]
+    }
+
     private let queue: DatabaseQueue
     /// Nothing was taken yet, so nobody has to be asked about each photo.
     let isEmpty: Bool
@@ -52,6 +67,10 @@ final class TakenBefore {
                 CREATE INDEX IF NOT EXISTS photos_item ON photos (item_id, aspects);
                 CREATE TABLE IF NOT EXISTS keywords (path BLOB PRIMARY KEY, keyword_id INTEGER NOT NULL) STRICT, WITHOUT ROWID;
                 CREATE TABLE IF NOT EXISTS label_names (label TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS collections (
+                    album_id INTEGER PRIMARY KEY, collection_id INTEGER NOT NULL, path BLOB NOT NULL, rules BLOB NOT NULL
+                ) STRICT;
+                CREATE TABLE IF NOT EXISTS collection_folders (album_id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL) STRICT;
                 """)
             return try Bool.fetchOne(db, sql: "SELECT NOT EXISTS (SELECT 1 FROM photos)") ?? true
         }
@@ -115,7 +134,23 @@ final class TakenBefore {
         try queue.read { try Set(String.fetchAll($0, sql: "SELECT label FROM label_names").compactMap(Label.init)) }
     }
 
-    func add(_ photos: some Sequence<Taken>, keywords: [ExactText: Int64], labelNames: [Label]) throws {
+    func collections() throws -> Collections {
+        try queue.read { db in
+            var before = Collections()
+            for row in try Row.fetchAll(db, sql: "SELECT album_id, collection_id, path, rules FROM collections") {
+                before.collections[UInt64(bitPattern: row[0])] = .init(
+                    id: row[1], path: try JSONDecoder().decode([String].self, from: row[2]), rules: row[3])
+            }
+            for row in try Row.fetchAll(db, sql: "SELECT album_id, folder_id FROM collection_folders") {
+                before.folders[UInt64(bitPattern: row[0])] = row[1]
+            }
+            return before
+        }
+    }
+
+    func add(
+        _ photos: some Sequence<Taken>, keywords: [ExactText: Int64], labelNames: [Label], collections: Collections
+    ) throws {
         try queue.write { db in
             let photo = try db.makeStatement(sql: """
                 INSERT INTO photos (photo_id, item_id, file_size, path_check, aspects) VALUES (?, ?, ?, ?, ?)
@@ -132,6 +167,15 @@ final class TakenBefore {
             }
             for label in labelNames {
                 try db.execute(sql: "INSERT OR IGNORE INTO label_names (label) VALUES (?)", arguments: [label.rawValue])
+            }
+            for (album, collection) in collections.collections {
+                try db.execute(
+                    sql: "INSERT INTO collections (album_id, collection_id, path, rules) VALUES (?, ?, ?, ?)",
+                    arguments: [Int64(bitPattern: album), collection.id, JSONEncoder().encode(collection.path), collection.rules])
+            }
+            for (album, id) in collections.folders {
+                try db.execute(
+                    sql: "INSERT INTO collection_folders (album_id, folder_id) VALUES (?, ?)", arguments: [Int64(bitPattern: album), id])
             }
         }
     }
