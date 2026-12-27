@@ -16,10 +16,13 @@ private final class ComparedCatalog: SmartCollectionCatalog, @unchecked Sendable
     private var searches = 0
     private var fails = false
     private var isHeld = false
+    private var canceled: [Bool] = []
 
     init(_ base: any SmartCollectionCatalog) { self.base = base }
 
     var searchCount: Int { lock.withLock { searches } }
+    /// Whether each one that is over by now was canceled.
+    var wereCanceled: [Bool] { lock.withLock { canceled } }
     func setFails(_ fails: Bool) { lock.withLock { self.fails = fails } }
     func hold() { lock.withLock { isHeld = true } }
 
@@ -30,6 +33,7 @@ private final class ComparedCatalog: SmartCollectionCatalog, @unchecked Sendable
         }
         let found = try await base.itemIDs(inSmartCollection: id)
         if isHeld { await gate.wait() }
+        lock.withLock { canceled.append(Task.isCancelled) }
         try Task.checkCancellation()
         if fails { throw CatalogError.storageFailure }
         return found
@@ -415,6 +419,87 @@ func aComparisonForPhotosThatAreGoneIsForgotten(opensFolder: Bool) async throws 
     #expect(browser.shown == shown)
     await browser.finishComparing()
     #expect(model.canUpdateCollection)
+}
+
+// MARK: - Without the window
+
+@MainActor
+@Test func withoutTheWindowNoChangeIsCompared() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    let (catalog, waits) = (try browser.watchComparisons(), browser.holdBackComparisons())
+    waits.open()
+    model.windowDidClose()
+    await browser.setLabel(.blue, of: shown[1])
+    await browser.setLabel(.blue, of: shown[2])
+    await model.leaveTurns()
+    #expect(waits.all.isEmpty && browser.comparison.fit == .notCompared)
+
+    model.windowDidOpen()
+    await browser.finishComparing()
+    #expect(catalog.searchCount == 1 && browser.comparison.changes?.leavingCount == 2)
+
+    // Nothing has changed since.
+    model.windowDidClose()
+    model.windowDidOpen()
+    await model.leaveTurns()
+    #expect(waits.all.count == 1 && browser.comparison.isUpToDate)
+}
+
+@MainActor
+@Test func withoutTheWindowIndexingStartsNoComparison() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    await model.openCollection(try await browser.create("Photos", .kind(.photo)))
+    let (catalog, waits) = (try browser.watchComparisons(), browser.holdBackComparisons())
+    waits.open()
+    model.windowDidClose()
+    browser.addLateFolder(photos: 4)
+    browser.lateGate.open()
+    await model.indexEverything()
+    await waitUntil { !model.isIndexing }
+    await model.leaveTurns()
+    #expect(waits.all.isEmpty)
+
+    model.windowDidOpen()
+    await browser.finishComparing()
+    #expect(catalog.searchCount == 1)
+    #expect(browser.comparison.changes == CollectionChanges(leavingCount: 0, arrivingCount: 4))
+}
+
+/// - Parameter isRunning: Or else it still waits for a pause.
+@MainActor
+@Test(arguments: [false, true])
+func closingTheWindowEndsAComparison(isRunning: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = try await browser.openItaly().shown
+    let (catalog, waits) = (try browser.watchComparisons(), browser.holdBackComparisons())
+    if isRunning {
+        waits.open()
+        catalog.hold()
+    }
+    await browser.setLabel(.blue, of: shown[1])
+    await waitUntil { isRunning ? catalog.searchCount == 1 : waits.all.count == 1 }
+    model.windowDidClose()
+    waits.open()
+    catalog.gate.open()
+    if isRunning {
+        await waitUntil { !catalog.wereCanceled.isEmpty }
+        #expect(catalog.wereCanceled == [true])
+    } else {
+        await model.leaveTurns()
+        #expect(catalog.searchCount == 0)
+    }
+
+    model.windowDidOpen()
+    await browser.finishComparing()
+    #expect(browser.comparison.changes?.leavingCount == 1)
+    #expect(catalog.searchCount == (isRunning ? 2 : 1))
 }
 
 // MARK: - Updating
@@ -815,6 +900,50 @@ extension WindowTests {
             try await app.press(.right)
             #expect(model.selectedItemID.map(browser.shown.contains) == true)
         }
+    }
+
+    /// - Parameter isUpdate: An update was running when I closed the window. Or else there is
+    ///   only a change, which isn't compared before the window is back.
+    @Test(arguments: [false, true])
+    func whatFailsIsSaidOnceTheWindowIsBack(isUpdate: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let shown = try await browser.openItaly().shown
+        let catalog = try browser.watchComparisons()
+        await browser.setLabel(.blue, of: shown[1])
+        await browser.finishComparing()
+        let app = await HostedApp(model)
+        _ = await announcements.said(in: app)
+        let error: CollectionActionError
+        if isUpdate {
+            error = .couldNotUpdate(name: "Italy")
+            let update = try await browser.startHeld { await $0.updateCollection() }
+            app.closeForGood()
+            await app.settle()
+            browser.catalog.setOrderFailure(CatalogError.storageFailure)
+            browser.catalog.release()
+            await update.value
+            try #require(model.collections.error == error)
+        } else {
+            error = .couldNotCompare(name: "Italy")
+            app.closeForGood()
+            await app.settle()
+            catalog.setFails(true)
+            await browser.setLabel(.blue, of: shown[2])
+            await model.leaveTurns()
+            #expect(model.collections.error == nil && catalog.searchCount == 1)
+        }
+        #expect(await announcements.said(in: app) == [], "nobody could read it")
+
+        let next = await HostedApp(model)
+        defer { next.closeForGood() }
+        await browser.finishComparing()
+        let said = await announcements.said(in: next)
+        #expect(model.collections.error == error)
+        #expect(said.count { $0.contains(error.userMessage) } == 1)
     }
 
     @Test func aComparisonThatFailedHasAButtonToTryAgain() async throws {

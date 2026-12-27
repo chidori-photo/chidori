@@ -54,6 +54,14 @@ Feature: chidori works without its window
     Then the thumbnails in view are loaded
 
   @ui
+  Scenario: What fits an open smart collection waits for the window
+    Given a smart collection is open
+    When I close the window, and folders are indexed or labels change
+    Then chidori doesn't look for what fits, and ends a search that is running
+    When I open the window again
+    Then it looks once, but only if something changed since the last time
+
+  @ui
   Scenario: Something fails while the window is closed
     Given I closed the window
     When something fails that the window would tell me
