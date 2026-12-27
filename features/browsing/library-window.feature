@@ -239,6 +239,7 @@ Feature: The library window
       Given messages cover a part of the photos
       When I make the window wider, so that the messages have fewer lines, and then as wide as before
       Then every photo is in its place again, also with permanent scroll bars
+      And also on a display with one pixel per point, after I made the thumbnails smaller meanwhile
 
     @ui
     Scenario: A message at the top of a folder
