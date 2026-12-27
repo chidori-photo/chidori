@@ -244,4 +244,19 @@ struct ThumbnailsAfterOutageTests {
         #expect(folder.model.thumbnails[slow] == .unavailable)
         #expect(folder.nas.askedNames.count { $0 == "000.jpg" } == 2)
     }
+
+    /// Otherwise it would stay unavailable the next time that the NAS is slow for a moment.
+    @Test func aPhotoThatLoadedCanBeTriedOnceMoreAgain() async throws {
+        let folder = try await OutageFolder(failing: ["000.jpg": .timedOut])
+        defer { folder.remove() }
+        await folder.waitUntilShownSettled()
+        await folder.waitUntilRecovered()
+        let slow = try #require(folder.grid.shownItemIDs.first)
+        try #require(folder.model.outage.triedAgain == [slow])
+
+        folder.nas.fail("000.jpg", with: nil)
+        folder.model.clearUnavailableThumbnailStates()
+        await folder.waitUntilShown { folder.isLoaded($0) }
+        #expect(folder.model.outage.triedAgain.isEmpty)
+    }
 }

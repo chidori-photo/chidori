@@ -18,8 +18,9 @@ final class UnsteadyNAS: VolumeMountResolver, VolumeConnection, ThumbnailGenerat
     /// Without an answer, every read fails although the volume is mounted.
     func setAnswers(_ value: Bool) { lock.withLock { answers = value } }
 
-    /// Makes the thumbnail of this photo fail while everything else can be read.
-    func fail(_ name: String, with error: ImageDecodingError) { lock.withLock { errors[name] = error } }
+    /// Makes the thumbnail of this photo fail while everything else can be read, or with nil,
+    /// lets it load.
+    func fail(_ name: String, with error: ImageDecodingError?) { lock.withLock { errors[name] = error } }
 
     /// The names of the photos whose thumbnails were asked for, in that order.
     var askedNames: [String] { lock.withLock { readNames } }
