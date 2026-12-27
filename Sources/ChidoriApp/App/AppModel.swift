@@ -416,7 +416,7 @@ public final class AppModel {
     var selectionKeywordsRevision = 0
     /// The `keywordRevision` from which `keywordTree` was read, or nil before that.
     @ObservationIgnored var keywordTreeRevision: Int?
-    /// The keywords that were added last, the newest first. More than have a number, because
+    /// The keywords that the user typed or ticked last, the newest first. More than have a number, because
     /// some can be gone, such as after undoing what created them.
     var recentKeywordIDs: [Int64] {
         didSet {

@@ -134,7 +134,8 @@ extension AppModel {
             if case .existing(let id) = option.choice, read.counts.onPhotos[id] == total {
                 await model.confirmOrChange(.remove(id), of: photos)
             } else {
-                await model.confirmOrChange(.add([option.choice]), of: photos, chosen: option.isNew ? chosen : nil)
+                await model.confirmOrChange(
+                    .add([option.choice]), of: photos, chosen: option.isNew ? chosen : nil, keepsNumbers: true)
             }
         }
     }

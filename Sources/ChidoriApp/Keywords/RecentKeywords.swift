@@ -24,11 +24,13 @@ extension AppModel {
             .map { KeywordOption(.existing($0), in: keywordTree) }
     }
 
+    /// The numbers stay as they are, so that the same key means the same keyword from photo to
+    /// photo.
     func addRecentKeyword(_ option: KeywordOption) {
-        changeSelectedKeyword(.add([option.choice]))
+        changeSelectedKeyword(.add([option.choice]), keepsNumbers: true)
     }
 
-    /// Notes that these keywords were added. The last one is the newest.
+    /// Notes that the user typed or ticked these keywords. The last one is the newest.
     func noteUse(of choices: [KeywordChoice]) {
         var ids: [Int64] = []
         for id in choices.reversed().compactMap({ keywordTree?.id(of: $0) }) + recentKeywordIDs
@@ -69,7 +71,7 @@ extension AppModel {
     }
 }
 
-/// The section with the keywords used last, each with its key.
+/// The section with the keywords that the user typed or ticked last, each with its key.
 struct RecentKeywordRows: View {
     let model: AppModel
 

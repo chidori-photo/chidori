@@ -220,6 +220,8 @@ Before a move or a new name, the catalog reads the place and the compared name o
 - **The panel** shows how many of the selected photos have each keyword. It shows the parents as part of the name, not as keywords of their own.
 - **Deleting a keyword** also deletes those nested in it, and says first how many keywords and photos that affects, missing photos included. If these numbers have changed by the time the user confirms, nothing is deleted and the question comes again. The photos then no longer have its parents either, because those were only implied. If it was the one for `⇧K`, none is chosen anymore, and `⇧K` doesn't create it again. The recent keywords leave it out. Undo brings both back.
 
+- **The recent keywords keep their numbers while they are used** ([#882](https://github.com/chidori-photo/chidori/issues/882), decided by the maintainer on 2026-12-27). Only a keyword that the user types or ticks becomes number 1, at the next selection. One added by its number doesn't, and neither does the one for `⇧K`, which has a key of its own. Until then, each use put a keyword first, so `⌥5` meant another one on the next photo. The price: a keyword that is only used by its number moves back as others are typed, and is gone after nine of them.
+
 ### 7. Tests
 
 `RandomLabelSafetyTests` stays one test, with labels, ratings and keywords in the same library.
