@@ -775,4 +775,21 @@ final class HostedApp {
         try controls(Self.buttonRoles, onlyFocused: true)
     }
 }
+
+extension HostedApp {
+    /// A mouse wheel that turns in both directions. It counts lines, because macOS ends the
+    /// test process for one that counts points, as a trackpad does, and has no window.
+    func scroll(at point: NSPoint) throws -> NSEvent {
+        let event = try #require(CGEvent(
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: -5, wheel2: -5, wheel3: 0))
+        // It comes with the modifier keys that someone holds down on this Mac right now, and
+        // with Shift, macOS turns the wheel sideways, where the grid has nothing to scroll.
+        event.flags = []
+        // Without a window, AppKit gives the place on the screen, counted from below.
+        event.location = .zero
+        let top = try #require(NSEvent(cgEvent: event)).locationInWindow.y
+        event.location = CGPoint(x: point.x, y: top - point.y)
+        return try #require(NSEvent(cgEvent: event))
+    }
+}
 #endif

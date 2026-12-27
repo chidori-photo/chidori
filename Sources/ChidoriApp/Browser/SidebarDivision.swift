@@ -55,8 +55,10 @@ final class SidebarDivision: PaneHeight {
             }
         }
     }
-    /// The height that the collections keep while the pointer is over them or the line. Otherwise a
-    /// folder that indexing found could move the line, and put something else under the pointer.
+    /// The height that the collections keep from when the pointer comes to them or the line until it
+    /// leaves the sidebar. Otherwise a folder that indexing found could move the line, and put something
+    /// else under the pointer. It holds over the folders too: at the end of their list, all rows would
+    /// move with the line, just when the pointer gets there.
     private(set) var held: Double?
     /// The height of the sidebar below the window's toolbar, or nil while the line isn't shown.
     var available: Double?
@@ -95,13 +97,15 @@ final class SidebarDivision: PaneHeight {
         if showsCollections, laidOut != height { laidOut = height }
     }
 
-    /// Whether the pointer is over the collections or the line. This comes again whenever it moves there.
-    func pointer(isOver: Bool) {
-        if !isOver {
-            held = nil
-        } else if held == nil, available != nil {
+    /// The pointer is over the collections or the line. This comes again whenever it moves there.
+    func pointerCameToCollections() {
+        if held == nil, available != nil {
             held = laidOut
         }
+    }
+
+    func pointerLeftSidebar() {
+        held = nil
     }
 
     // MARK: - The line

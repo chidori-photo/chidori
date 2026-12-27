@@ -22,7 +22,7 @@ struct LibrarySidebar: View {
                         division.collectionsWereLaidOut(height: $0)
                     }
                     .background {
-                        PointerArea(isDragging: division.isDragging) { division.pointer(isOver: $0) }
+                        PointerArea(isDragging: division.isDragging) { if $0 { division.pointerCameToCollections() } }
                             // All of the edge, which begins above the line.
                             .padding(.top, -Self.besideEdge.above)
                     }
@@ -35,6 +35,9 @@ struct LibrarySidebar: View {
         }
         .onGeometryChange(for: Double?.self) { isDivided ? $0.size.height : nil } action: {
             division.available = $0
+        }
+        .background {
+            PointerArea(isDragging: division.isDragging) { if !$0 { division.pointerLeftSidebar() } }
         }
         .task { await model.readCollections() }
     }
@@ -128,6 +131,10 @@ final class PointerAreaView: NSView {
     required init?(coder: NSCoder) {
         nil
     }
+
+    /// It only watches the pointer. A part of it can lie above other views, which get the clicks and the
+    /// mouse wheel there.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func mouseEntered(with event: NSEvent) { onChange?(true) }
     override func mouseMoved(with event: NSEvent) { onChange?(true) }

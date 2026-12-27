@@ -1104,20 +1104,20 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         loadingTasks.removeAll()
     }
 
-    /// Scrolls so that the first row in view is still there after `change`.
-    /// AppKit keeps the distance from the top instead, so rows that appear
+    /// Scrolls so that the row under the pointer is still there after `change`, or else the first one
+    /// in view. AppKit keeps the distance from the top instead, so rows that appear
     /// further up would push everything down.
     private func keepingRowsInPlace(_ change: () -> Void) {
         // Below the toolbar, which covers rows.
         let top = clipView.bounds.minY + clipView.contentInsets.top
-        let firstRow = outlineView.row(at: NSPoint(x: 1, y: top))
-        guard top > 0,
-              let box = outlineView.item(atRow: firstRow) as? OutlineNodeBox<ID> else {
+        // At the start, the heading stays in view.
+        let stayingRow = rowUnderPointer ?? (top > 0 ? outlineView.row(at: NSPoint(x: 1, y: top)) : -1)
+        guard let box = outlineView.item(atRow: stayingRow) as? OutlineNodeBox<ID> else {
             change()
             return
         }
         let id = box.id
-        let oldY = outlineView.rect(ofRow: firstRow).minY
+        let oldY = outlineView.rect(ofRow: stayingRow).minY
         change()
         guard let newRow = row(for: id) else {
             return
@@ -1127,6 +1127,19 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             clipView.scroll(to: NSPoint(x: clipView.bounds.minX, y: clipView.bounds.minY + distance))
             outlineScrollView.reflectScrolledClipView(clipView)
         }
+    }
+
+    /// The row that a click would go to now.
+    private var rowUnderPointer: Int? {
+        guard let window = outlineView.window else {
+            return nil
+        }
+        let point = outlineView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        var inView = clipView.bounds
+        inView.origin.y += clipView.contentInsets.top
+        inView.size.height -= clipView.contentInsets.top
+        let row = inView.contains(point) ? outlineView.row(at: point) : -1
+        return row < 0 ? nil : row
     }
 
     /// Applies the SwiftUI selection binding only when its value changed.

@@ -27,7 +27,7 @@ Feature: Folders and collections share the sidebar
       Given the pointer is over a row
       When I open or close a folder, a count changes, or indexing finds folders
       Then the same row is under the pointer
-      And if it is a row of the collections, the lists only share the height anew once the pointer has left them
+      And if I was at the collections or the line, the lists only share the height anew once the pointer has left the sidebar
 
     @ui
     Scenario: The rows stay on the screen
@@ -42,7 +42,7 @@ Feature: Folders and collections share the sidebar
       Given the pointer is over the collections or the line above them
       When <I am busy> and indexing finds folders
       Then the line stays where it is, also if the pointer goes elsewhere for that
-      And once I am done, it moves only if the pointer is no longer there
+      And once I am done, it moves only if the pointer is no longer in the sidebar
 
       Examples:
         | I am busy                     |

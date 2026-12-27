@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+@testable import ChidoriApp
 
 /// A window that is never shown can't be the one in front, so a test says whether it is.
 final class PretendWindow: NSWindow {
@@ -19,9 +20,10 @@ final class PretendWindow: NSWindow {
         collectionBehavior = []
     }
 
-    /// Where a test says that the pointer is, in the window. Nil for where the user has it.
+    /// Where a test says that the pointer is, in the window. Nil for outside of it: where the user has
+    /// the real one must not change a test.
     var pointer: NSPoint?
-    override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? super.mouseLocationOutsideOfEventStream }
+    override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? NSPoint(x: -100, y: -100) }
 
     /// How many pixels a point has: two on the display of a MacBook, one on GitHub's Mac and many
     /// external displays. macOS scrolls to whole pixels and draws letters with them. Nil for what
@@ -214,5 +216,19 @@ struct WindowPicture {
             }
         }
         return largest
+    }
+}
+
+extension PretendWindow {
+    /// Moves the pointer, and tells these areas whether it is over them, as macOS does.
+    func movePointer(to point: NSPoint, over areas: [PointerAreaView]) throws {
+        pointer = point
+        for area in areas {
+            let isOver = area.convert(area.bounds, to: nil).contains(point)
+            let event = try #require(NSEvent.enterExitEvent(
+                with: isOver ? .mouseEntered : .mouseExited, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+            isOver ? area.mouseEntered(with: event) : area.mouseExited(with: event)
+        }
     }
 }

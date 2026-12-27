@@ -121,29 +121,27 @@ extension WindowTests {
         model.folderList = try folderList(folders, previous: nil)
         let app = await HostedApp(model, size: NSSize(width: 960, height: 650))
         defer { app.close() }
-        app.window.pointer = NSPoint(x: 100, y: 650)
+        app.window.pointer = NSPoint(x: 500, y: 300)
         await waitUntil { model.collections.isShown }
         await app.settle()
 
-        let area = try #require(app.views(PointerAreaView.self).first)
         let edge = try #require(app.views(PaneEdgeView.self).first { $0.accessibilityLabel() == "Collections size" })
         func mouse(_ type: NSEvent.EventType, _ y: CGFloat, clicks: Int = 1) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(
                 with: type, location: NSPoint(x: 100, y: y), modifierFlags: [], timestamp: 0,
                 windowNumber: app.window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
         }
-        func movePointer(to y: CGFloat) throws -> Bool {
-            let isOver = y < area.convert(area.bounds, to: nil).maxY
-            app.window.pointer = NSPoint(x: 100, y: y)
-            let event = try #require(NSEvent.enterExitEvent(
-                with: isOver ? .mouseEntered : .mouseExited, location: NSPoint(x: 100, y: y), modifierFlags: [],
-                timestamp: 0, windowNumber: app.window.windowNumber, context: nil, eventNumber: 0,
-                trackingNumber: 0, userData: nil))
-            isOver ? area.mouseEntered(with: event) : area.mouseExited(with: event)
-            return isOver
+        var held: CGFloat?
+        /// The line stays from when the pointer comes to the collections until it leaves the sidebar.
+        func movePointer(to point: NSPoint, line: CGFloat) throws {
+            try app.window.movePointer(to: point, over: app.views(PointerAreaView.self))
+            if point.x > 250 {
+                held = nil
+            } else if point.y < line + 3 {
+                held = held ?? line
+            }
         }
 
-        var held: CGFloat?
         var chosen: CGFloat?
         var steps: [String] = []
         for _ in 1...60 {
@@ -170,8 +168,11 @@ extension WindowTests {
                 let count = Int.random(in: 1...3, using: &random)
                 steps.append("indexing finds \(count) at \(number)")
                 for new in number..<number + count where folders[new] == nil { folders[new] = new % 3 }
-                // The first row in view, also if the toolbar cuts it off.
-                fixed[0] = before[0].rows.first { $0.place + ShownList.rowHeight > before[0].scrolled }?.name
+                // The row under the pointer, or else the first one in view, also if the toolbar cuts it off.
+                let pointer = try #require(app.window.pointer)
+                let y = pointer.x < 250 && pointer.y > line ? before[0].top - pointer.y + before[0].scrolled : -1
+                fixed[0] = (before[0].rows.first { $0.place <= y && y < $0.place + ShownList.rowHeight }
+                    ?? before[0].rows.first { $0.place + ShownList.rowHeight > before[0].scrolled })?.name
                 model.folderList = try folderList(folders, previous: model.folderList)
             case 5:
                 let height = [500.0, 650, 800, 1_000].randomElement(using: &random)!
@@ -203,9 +204,12 @@ extension WindowTests {
                     if case .collection(let id) = ids.randomElement(using: &random) { model.collections.requested = id }
                 }
             case 9:
-                let y = [line + 2, line - 5, 30, line + 60].randomElement(using: &random)!
-                steps.append("pointer to \(y)")
-                if try movePointer(to: y) { held = held ?? line } else { held = nil }
+                let point = [
+                    NSPoint(x: 100, y: line + 2), NSPoint(x: 100, y: line - 5), NSPoint(x: 100, y: 30),
+                    NSPoint(x: 100, y: line + 60), NSPoint(x: 500, y: 300),
+                ].randomElement(using: &random)!
+                steps.append("pointer to \(point)")
+                try movePointer(to: point, line: line)
             default:
                 if Bool.random(using: &random) {
                     steps.append("double-click on the line")
@@ -224,7 +228,7 @@ extension WindowTests {
                 // The pointer may be somewhere else by now, which macOS reports.
                 await app.settle()
                 let now = try app.shown("Collections").top + 27
-                held = try movePointer(to: try #require(app.window.pointer).y) ? held ?? now : nil
+                try movePointer(to: try #require(app.window.pointer), line: now)
             }
             await app.settle()
 

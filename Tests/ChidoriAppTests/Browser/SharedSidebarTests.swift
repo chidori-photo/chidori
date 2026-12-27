@@ -448,7 +448,7 @@ extension WindowTests {
             await app.settle()
             #expect(try app.line() == (stays ? line : line - 4 * 24), "\(distance)")
             #expect(try app.view(atHeight: line + distance) is PaneEdgeView == stays)
-            try app.movePointer(to: app.sidebarHeight)
+            try app.movePointer(overCollections: false)
             app.model.folderList = try folderList(rows: 5)
             await app.settle()
             try #require(try app.line() == line)
@@ -485,13 +485,13 @@ extension WindowTests {
             edge.mouseDown(with: try app.mouse(.leftMouseDown, y: line))
         }
         await app.settle()
-        try app.movePointer(to: app.sidebarHeight)
+        try app.movePointer(overCollections: false)
         app.model.folderList = try folderList(rows: 9)
         await app.settle()
         #expect(try app.line() == line)
 
         // It ends without a word about the pointer.
-        app.window.pointer = NSPoint(x: 100, y: comesBack ? line - 50 : app.sidebarHeight)
+        app.window.pointer = NSPoint(x: comesBack ? 100 : 500, y: line - 50)
         switch busyWith {
         case "a menu":
             center.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
@@ -505,7 +505,7 @@ extension WindowTests {
         }
         await app.settle()
         #expect(try app.line() == (comesBack ? line : line - 4 * 24))
-        try app.movePointer(to: app.sidebarHeight)
+        try app.movePointer(overCollections: false)
         await app.settle()
         #expect(try app.line() == line - 4 * 24)
     }
@@ -583,6 +583,88 @@ extension WindowTests {
         try app.movePointer(overCollections: false)
         await app.settle()
         #expect(try app.line() == 27 + 5 * 24 + 10)
+    }
+
+    /// At its end, the folders' list moves with the line. That must not happen just when the pointer
+    /// gets there.
+    @Test func theFoldersStayWhenThePointerComesFromTheCollections() async throws {
+        let app = try await openApp(folders: 5_000, collections: 1)
+        defer { app.close() }
+        let folder = try app.model.addCollectionFolder("A")
+        for number in 1...10 { try app.model.addCollection("In A \(number)", in: folder) }
+        await app.model.readCollections()
+        await app.settle()
+        let list = try app.collections()
+        list.expandItem(list.item(atRow: 0))
+        await app.settle()
+        let tree = try app.folderTree()
+        try await app.scroll(tree, to: 1_000_000)
+        let line = try app.line()
+        try app.movePointer(overCollections: true)
+        list.collapseItem(list.item(atRow: 0))
+        await app.settle()
+        let rows = try app.framesInView(of: tree)
+        try app.movePointer(to: line + 30)
+        await app.settle()
+        #expect(try app.framesInView(of: tree) == rows)
+        #expect(try app.line() == line)
+        try app.movePointer(overCollections: false)
+        await app.settle()
+        #expect(try app.line() < line)
+    }
+
+    /// Also at the start of the list, where nothing has to be scrolled otherwise.
+    @Test(arguments: [CGFloat(-1_000), 2_400])
+    func foldersFoundAboveThePointerDoNotMoveTheRowUnderIt(start: CGFloat) async throws {
+        let app = try await openApp(folders: 5_000, collections: 1)
+        defer { app.close() }
+        let tree = try app.folderTree()
+        let all = app.model.folderList
+        // Two rows below the first one in view, and three above the pointer.
+        let first = start < 0 ? 1 : 98
+        app.model.folderList = all.without(first + 5)
+        try await app.scroll(tree, to: start)
+        let y = app.sidebarHeight - 200
+        let row = tree.row(at: tree.convert(NSPoint(x: 100, y: y), from: nil))
+        let item = tree.item(atRow: row)
+        let before = app.frame(ofRow: row, in: tree)
+        try app.movePointer(to: y)
+        app.model.folderList = try folderList(rows: 5_000)
+        await app.settle()
+        try #require(tree.row(forItem: item) == row + 1, "a folder was found above it")
+        #expect(app.frame(ofRow: row + 1, in: tree) == before)
+    }
+
+    /// The row under the pointer can't stay then, because nothing is above the first one.
+    @Test func aFolderGoneAboveThePointerLeavesNoGapAtTheStart() async throws {
+        let app = try await openApp(folders: 5_000, collections: 1)
+        defer { app.close() }
+        let area = try #require(try app.folderTree().enclosingScrollView)
+        let start = area.contentView.bounds.minY
+        try app.movePointer(to: app.sidebarHeight - 200)
+        app.model.folderList = app.model.folderList.without(1)
+        await app.settle()
+        #expect(area.contentView.bounds.minY == start)
+    }
+
+    /// What watches the pointer reaches a little above the line.
+    @Test func whatIsAboveTheLineGetsTheWheelAndTheClicks() async throws {
+        let app = try await openApp(folders: 5_000, collections: 170)
+        defer { app.close() }
+        let tree = try app.folderTree()
+        try await app.scroll(tree, to: 2_000)
+        let area = try #require(tree.enclosingScrollView)
+        let before = area.contentView.bounds.minY
+        let point = NSPoint(x: 100, y: try app.line() + 2)
+        try #require(try app.view(atHeight: point.y) as? PaneEdgeView).scrollWheel(with: try app.scroll(at: point))
+        #expect(area.contentView.bounds.minY > before)
+
+        app.model.sidebar.showsCollections = false
+        await app.settle()
+        let edge = area.convert(area.bounds, to: nil).minY
+        try #require(edge < 40, "only the collections' heading is below it")
+        let view = try #require(try app.view(atHeight: edge + 1.5))
+        #expect(view.isDescendant(of: area), "\(view)")
     }
 
     /// Rows above the first one in view, and also when that one is only just below the heading.
@@ -804,24 +886,14 @@ private extension HostedApp {
         return try #require(NSEvent(cgEvent: event))
     }
 
-    /// Into the middle of the collections, or to the top of the folders.
+    /// Into the middle of the collections, or to the photos.
     func movePointer(overCollections isOver: Bool) throws {
-        try movePointer(to: isOver ? line() / 2 : sidebarHeight)
+        try movePointer(to: isOver ? line() / 2 : sidebarHeight / 2, x: isOver ? 100 : 500)
     }
 
-    /// Tells the collections whether the pointer is over them, as macOS does.
-    func movePointer(to y: CGFloat) throws {
-        let area = try #require(views(PointerAreaView.self).first)
-        let frame = area.convert(area.bounds, to: nil)
-        #expect(frame.minY == 0, "with their heading")
-        let isOver = y < frame.maxY
-        let place = NSPoint(x: 100, y: y)
-        window.pointer = place
-        let event = try #require(NSEvent.enterExitEvent(
-            with: isOver ? .mouseEntered : .mouseExited, location: place,
-            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-            trackingNumber: 0, userData: nil))
-        isOver ? area.mouseEntered(with: event) : area.mouseExited(with: event)
+    /// Tells the sidebar whether the pointer is over it and over its collections, as macOS does.
+    func movePointer(to y: CGFloat, x: CGFloat = 100) throws {
+        try window.movePointer(to: NSPoint(x: x, y: y), over: views(PointerAreaView.self))
     }
 }
 #endif
