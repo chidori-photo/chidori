@@ -22,7 +22,9 @@ struct CollectionEditorView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             nameField
+                .disabled(editor.isSaving)
             RuleList(editor: editor) { model.cancelEditing(editor) }
+                .disabled(editor.isSaving)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 // The reason stands beside the button that is off. It may take two lines, for which
                 // there is always room.
@@ -31,15 +33,17 @@ struct CollectionEditorView: View {
                         Image(systemName: MessageKind.problem.symbol)
                             .accessibilityHidden(true)
                     }
-                    Text(editor.failure ?? why ?? "")
+                    let waits = editor.saving == .waiting ? EditorText.waits : nil
+                    Text(editor.failure ?? waits ?? why ?? "")
                         .lineLimit(2)
-                        .accessibilityLabel(editor.failure.map(MessageKind.problem.spoken) ?? why ?? "")
-                        .accessibilityHidden(editor.failure == nil && why == nil)
+                        .accessibilityLabel(editor.failure.map(MessageKind.problem.spoken) ?? waits ?? why ?? "")
+                        .accessibilityHidden(editor.failure == nil && waits == nil && why == nil)
                 }
                 .font(.callout)
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 Button("Cancel", role: .cancel) { model.cancelEditing(editor) }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(editor.saving == .writing)
                 Button("Save") { model.saveEditedCollection() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -50,8 +54,8 @@ struct CollectionEditorView: View {
         }
         .padding()
         // The smallest window has 960 by 500 points.
-        .frame(minWidth: 620, idealWidth: 680, minHeight: 360, idealHeight: 440)
-        .disabled(editor.isSaving)
+        .frame(minWidth: 720, minHeight: 360, idealHeight: 440)
+        .background { LetsQuit() }
         .confirmationDialog(EditorText.discardQuestion, isPresented: $editor.isAskingToDiscard) {
             Button(EditorText.discard, role: .destructive) { model.closeEditor(editor) }
             Button(EditorText.keepEditing, role: .cancel) {}
@@ -59,6 +63,9 @@ struct CollectionEditorView: View {
         // VoiceOver doesn't notice text that appears elsewhere.
         .onChange(of: editor.failure) { _, failure in
             if let failure { Announcement.post(MessageKind.problem.spoken(failure)) }
+        }
+        .onChange(of: editor.saving) { _, saving in
+            if saving == .waiting { Announcement.post(EditorText.waits) }
         }
         .onChange(of: editor.shownNameProblem(in: tree)) { _, problem in
             if let problem { Announcement.post(problem) }
@@ -90,20 +97,37 @@ struct CollectionEditorView: View {
     }
 }
 
+/// Lets macOS ask chidori to quit while the sheet around this is open. Otherwise it refuses, for
+/// `⌘Q` as well as for shutting down, and neither chidori nor the user learns why.
+private struct LetsQuit: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { SheetView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    /// An empty view, which only knows its window.
+    private final class SheetView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.preventsApplicationTerminationWhenModal = false
+        }
+    }
+}
+
 /// The rules as one list, whose keys are those of the folder tree.
 private struct RuleList: View {
     let editor: CollectionEditor
     let onEscape: () -> Void
 
     @State private var hasKeyboard = false
+    @Environment(\.appearsActive) private var isInFront
 
     var body: some View {
         let lines = editor.lines
+        let indent = Self.indent(deepest: lines.map(\.depth).max() ?? 0)
         ScrollViewReader { scrolling in
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(lines) { line in
-                        RuleRow(editor: editor, line: line)
+                        RuleRow(editor: editor, line: line, indent: CGFloat(line.depth) * indent)
                             .overlay { frame(line) }
                             // A click beside the controls. They handle their own.
                             .contentShape(.rect)
@@ -125,18 +149,24 @@ private struct RuleList: View {
         .background(Color(nsColor: .tertiarySystemFill), in: .rect(cornerRadius: 8))
     }
 
+    /// How much further in each level is. The narrowest sheet has room for this many points beside
+    /// the longest row, so many levels share them instead of pushing the buttons out.
+    private static func indent(deepest: Int) -> CGFloat { min(20, 80 / CGFloat(max(deepest, 1))) }
+
     private var spoken: String {
         editor.selectedLine.map {
             EditorText.spoken($0, isClosed: editor.closed.contains($0.id), in: editor.context)
         } ?? ""
     }
 
-    /// Blue only while the keys go to the list, as everywhere.
+    /// Blue only while the keys go to the list, as everywhere. Otherwise it is as clear as around
+    /// the chosen label in the filter, also while another window is in front.
     @ViewBuilder
     private func frame(_ line: RuleDraft.Line) -> some View {
         if line.id == editor.selectedRow {
+            let isBlue = hasKeyboard && isInFront
             RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(hasKeyboard ? AnyShapeStyle(.selection) : AnyShapeStyle(.primary.opacity(0.35)), lineWidth: hasKeyboard ? 2 : 1)
+                .strokeBorder(isBlue ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary.opacity(0.75)), lineWidth: isBlue ? 2 : 1)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -161,6 +191,7 @@ private struct RuleList: View {
 private struct RuleRow: View {
     let editor: CollectionEditor
     let line: RuleDraft.Line
+    let indent: CGFloat
 
     private var id: Int { line.id }
 
@@ -183,7 +214,7 @@ private struct RuleRow: View {
         }
         .padding(.vertical, 3)
         .padding(.trailing, 6)
-        .padding(.leading, 6 + CGFloat(line.depth) * 20)
+        .padding(.leading, 6 + indent)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(EditorText.spoken(line, isClosed: isClosed, in: editor.context))
     }

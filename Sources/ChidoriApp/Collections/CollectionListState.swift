@@ -58,6 +58,11 @@ final class CollectionListState {
     var toReplaceRules: CollectionReference?
     /// The smart collection that the user is asked about before it is deleted.
     var toDelete: CollectionReference?
+    /// Whether a sheet or a question about smart collections is open. Only one can be at a time,
+    /// whatever it is about.
+    var isAsking: Bool {
+        editor != nil || filterToSave != nil || toReplaceRules != nil || toDelete != nil
+    }
     var error: CollectionActionError?
     /// Whether the photos of the open one still fit.
     let comparison = CollectionComparison()

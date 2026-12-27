@@ -70,7 +70,11 @@ extension CatalogDatabase: SmartCollectionCatalog {
     public func changeSmartCollection(
         _ id: Int64, to name: CollectionName, rules: RuleTree
     ) throws -> SmartCollection {
-        throw CatalogError.storageFailure
+        try writeSmartCollections { db in
+            try Self.rename(db, id, to: name)
+            try Self.setRules(db, rules, of: id)
+            return try Self.fetchSmartCollection(db, id: id)
+        }
     }
 
     public func deleteSmartCollection(_ id: Int64) throws {

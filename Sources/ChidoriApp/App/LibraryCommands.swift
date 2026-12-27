@@ -78,11 +78,22 @@ struct LibraryMenuItems: View {
         .keyboardShortcut(LibraryCommands.detailsShortcut)
         .disabled(!model.hasLibrary)
         Divider()
+        Button(CollectionText.new) {
+            Task { await model.newSmartCollection() }
+        }
+        .keyboardShortcut("n")
+        .disabled(!model.canEditCollections)
+        Button("Edit Rules…") {
+            if let collection = model.collections.highlightedCollection {
+                Task { await model.editRules(of: collection) }
+            }
+        }
+        .disabled(model.collections.highlightedCollection == nil || !model.canEditCollections)
         Button("Delete Smart Collection…") {
             if let collection = model.collections.highlightedCollection {
                 model.askToDelete(collection)
             }
         }
-        .disabled(model.collections.highlightedCollection == nil)
+        .disabled(model.collections.highlightedCollection == nil || model.collections.isAsking)
     }
 }

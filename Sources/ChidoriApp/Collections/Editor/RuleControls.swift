@@ -59,6 +59,14 @@ final class RuleFocus {
         case "\t": step(from: view, forward: !event.modifierFlags.contains(.shift))
         case "\u{19}": step(from: view, forward: false)
         case "\u{1b}": returnToList()
+        case " " where !event.isARepeat:
+            // Both leave this key to their window, where it does nothing without Keyboard Navigation.
+            switch view {
+            case let menu as NSPopUpButton: menu.performClick(nil)
+            // `performClick` would flash the button first and hold up the main thread for that.
+            case let button as NSButton: button.sendAction(button.action, to: button.target)
+            default: return false
+            }
         default: return false
         }
         return true

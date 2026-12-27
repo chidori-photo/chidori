@@ -24,7 +24,11 @@ struct KeywordChoiceList: View {
                     if search.index < suggestions.count { Announcement.post(name(suggestions[search.index])) }
                     return true
                 },
-                onReturn: {},
+                onReturn: {
+                    if search.index < suggestions.count, !NSApplication.shared.isKeyHeldDown {
+                        onChoose(suggestions[search.index])
+                    }
+                },
                 onDelete: { false },
                 onEscape: { onChoose(nil) },
                 onLeave: {}

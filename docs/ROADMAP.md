@@ -83,7 +83,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 
 ## v0.2: Find and organize
 **Goal:** find and group what you've labeled.
-- Collections and smart collections ([decision 0023](decisions/0023-smart-collections.md)). The catalog can save smart collections in folders and find their photos. The window makes them of a filter, lists, opens, updates and deletes them. Filtering an open one and editing are missing.
+- Collections and smart collections ([decision 0023](decisions/0023-smart-collections.md)). The catalog can save smart collections in folders and find their photos. The window makes them of a filter or in an editor, lists, opens, updates, edits and deletes them. Filtering an open one, rules about folders and other smart collections in the editor, the number of photos that fit, moving rules, and working with collection folders are missing.
 - Filter bar (label, rating, keyword, capture date, text) for the whole library, reusing the smart-collection compiler.
 - Text search with FTS5.
 - Move keywords by dragging, and merge two of them.

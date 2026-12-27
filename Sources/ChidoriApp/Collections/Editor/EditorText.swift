@@ -21,6 +21,7 @@ enum EditorText {
     static let addRule = "Add Rule"
     static let addGroup = "Add Group"
     static let lastRule = "A smart collection needs a rule."
+    static let waits = "Waiting for earlier changes to be saved. Cancel stops this."
     static let couldNotSave = "Couldn't save the smart collection. Try again."
     static func notSaved(because reason: String) -> String { "The smart collection wasn't saved, because \(reason)." }
     static let full = "There can be at most \(RuleTree.maxRuleCount) rules, and groups in \(RuleTree.maxDepth) levels."
@@ -147,7 +148,15 @@ enum EditorText {
     /// What VoiceOver says about a row, such as "Keyword has Places, Italy, with nested ones.
     /// Rule 1 of 3 in All of".
     static func spoken(_ line: RuleDraft.Line, isClosed: Bool, in context: RuleContext) -> String {
-        ""
+        let text = switch line.row.content {
+        case .group(let kind, let rows):
+            "\(name(kind)) \(theseFit), \(rows.count == 1 ? "1 rule" : "\(rows.count) rules")\(isClosed ? ", closed" : "")"
+        case .rule(let rule):
+            ([rule.kind.map(name) ?? "", relation(of: rule), value(of: rule, in: context)])
+                .filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        guard let parent = line.parent else { return text }
+        return "\(text). Rule \(line.number) of \(line.siblingCount) in \(name(parent.kind))"
     }
 }
 
@@ -160,13 +169,29 @@ enum FixedRuleText {
             return "\(isIn(isNegated)) \(folder)\(includesSubfolders ? " or its subfolders" : "")"
         case .collection(let id):
             return "\(isIn(isNegated)) the smart collection “\(CollectionText.name(context.collection(id)?.name))”"
-        case .captured:
-            // Whole days are changed with the menus.
-            return isNegated ? "Is not from a time to the minute" : "Is from a time to the minute"
+        case .captured(let range):
+            // Whole days are changed with the menus. A photo from the last moment isn't found, which
+            // "until" says.
+            let moments = switch (range.from, range.before) {
+            case (let from?, let before?): "from \(moment(from)) until \(moment(before))"
+            case (let from?, nil): "from \(moment(from))"
+            case (nil, let before?): "before \(moment(before))"
+            case (nil, nil): ""
+            }
+            return "Date is \(isNegated ? "not " : "")\(moments)"
         // The editor can change these.
         case .all, .any, .not, .label, .rejected, .stars, .keyword, .noKeyword, .kind, .pathContains:
             return ""
         }
+    }
+
+    /// To the second, and to the millisecond if it isn't a full one.
+    private static func moment(_ milliseconds: Int64) -> String {
+        var style = Date.FormatStyle(date: .numeric, time: .standard)
+        // As in `EditorText.day`.
+        style.timeZone = .gmt
+        if milliseconds % 1_000 != 0 { style = style.secondFraction(.fractional(3)) }
+        return Date(timeIntervalSince1970: Double(milliseconds) / 1_000).formatted(style)
     }
 
     private static func isIn(_ isNegated: Bool) -> String { isNegated ? "Is not in" : "Is in" }

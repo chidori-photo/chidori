@@ -60,6 +60,8 @@ final class CollectionComparison {
     private var hasFailed = false
     /// Whether Update is working.
     fileprivate(set) var isUpdating = false
+    /// Whether other rules were saved during an update, which may have read the old ones.
+    @ObservationIgnored fileprivate var hasNewRules = false
 
     /// Whether nothing may have changed since the photos in view were compared or read. Tests wait
     /// for it.
@@ -138,12 +140,22 @@ extension AppModel {
     /// The same without a question whether something is different, after the user saved other rules
     /// for the open one.
     func showNewRules() async {
-        if !comparison.isUpdating {
+        guard !comparison.isUpdating else {
+            comparison.hasNewRules = true
+            return
+        }
+        await showWhatFitsNow()
+    }
+
+    private func showWhatFitsNow() async {
+        await showWhatFitsOnce()
+        if comparison.hasNewRules {
+            comparison.hasNewRules = false
             await showWhatFitsNow()
         }
     }
 
-    private func showWhatFitsNow() async {
+    private func showWhatFitsOnce() async {
         guard let environment, let contents = openContents, case .collection(let id) = contents.source else {
             return
         }

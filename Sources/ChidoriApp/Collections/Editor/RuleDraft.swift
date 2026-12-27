@@ -74,7 +74,12 @@ struct RuleDraft: Equatable {
     ///
     /// - Throws: `RuleProblem` for the first one that can't be saved yet.
     func rules(in context: RuleContext) throws(RuleProblem) -> RuleTree {
-        throw RuleProblem(rowID: root.id, reason: .tooMany)
+        let rule = try Self.rule(of: root, in: context)
+        do {
+            return try RuleTree(rule)
+        } catch {
+            throw RuleProblem(rowID: root.id, reason: .tooMany)
+        }
     }
 
     private static func rule(of row: Row, in context: RuleContext) throws(RuleProblem) -> CollectionRule {
@@ -148,6 +153,19 @@ struct RuleDraft: Equatable {
 
     /// Changes one row in its place, and does nothing if it is gone.
     mutating func change(_ id: Int, _ body: (inout Content) -> Void) {
+        func visit(_ row: inout Row) -> Bool {
+            if row.id == id {
+                body(&row.content)
+                return true
+            }
+            guard case .group(let kind, var rows) = row.content else { return false }
+            for index in rows.indices where visit(&rows[index]) {
+                row.content = .group(kind, rows)
+                return true
+            }
+            return false
+        }
+        _ = visit(&root)
     }
 
     mutating func setKind(_ kind: GroupKind, of id: Int) {
@@ -165,16 +183,25 @@ struct RuleDraft: Equatable {
     /// - Returns: The number of the new row, or nil if there would be too many rules or levels.
     @discardableResult
     mutating func add(group isGroup: Bool, to groupID: Int) -> Int? {
-        nil
+        var new = self
+        let rule = new.newRow(.rule(DraftRule(.label(.red))))
+        let row = isGroup ? new.newRow(.group(.any, [rule])) : rule
+        new.change(groupID) { content in
+            if case .group(let kind, let rows) = content { content = .group(kind, rows + [row]) }
+        }
+        guard new.isWithinLimits, new[row.id] != nil else { return nil }
+        self = new
+        return row.id
     }
 
     func canAdd(group isGroup: Bool, to groupID: Int) -> Bool {
-        false
+        var copy = self
+        return copy.add(group: isGroup, to: groupID) != nil
     }
 
     /// The last rule of all stays, because a collection needs one.
     func canRemove(_ id: Int) -> Bool {
-        false
+        id != root.id && Self.removing(id, from: root) != nil
     }
 
     /// Removes a row, and also the groups that have no rule without it.
@@ -182,7 +209,12 @@ struct RuleDraft: Equatable {
     /// - Returns: The row that comes in its place: the next one, or else the one before.
     @discardableResult
     mutating func remove(_ id: Int) -> Int? {
-        nil
+        guard canRemove(id), let left = Self.removing(id, from: root) else { return nil }
+        let before = lines().map(\.id)
+        root = left
+        let now = Set(lines().map(\.id))
+        guard let index = before.firstIndex(of: id) else { return nil }
+        return before[index...].first(where: now.contains) ?? before[..<index].last(where: now.contains)
     }
 
     /// Nil if nothing is left of it.
@@ -314,11 +346,14 @@ struct CaptureDay: Hashable, Comparable, Sendable {
     /// Its first moment, as in `CaptureDateRange`.
     let start: Int64
 
-    /// The day that this moment is in.
+    /// The day that this moment is in. The very lowest numbers belong to a day whose first moment
+    /// is no `Int64` any more. For them it is the first day that has one.
     init(containing moment: Int64) {
         let days = moment.quotientAndRemainder(dividingBy: Self.length)
-        // Wrong for the very lowest numbers: `&` goes on at the highest ones instead of ending chidori.
-        start = days.quotient * Self.length &- (days.remainder < 0 ? Self.length : 0)
+        // An overflow would end chidori.
+        let (first, isTooLow) = (days.quotient * Self.length)
+            .subtractingReportingOverflow(days.remainder < 0 ? Self.length : 0)
+        start = isTooLow ? days.quotient * Self.length : first
     }
 
     /// The day that a clock in this time zone shows at a moment since 1970.

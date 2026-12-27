@@ -34,10 +34,22 @@ final class CollectionEditor: Identifiable {
     enum Saving {
         case no, waiting, writing
     }
-    var saving = Saving.no
+    private(set) var saving = Saving.no
     var isSaving: Bool { saving != .no }
     /// Whether the user is asked if the changes can go.
-    var isAskingToDiscard = false
+    var isAskingToDiscard = false {
+        didSet {
+            if !isAskingToDiscard {
+                afterAnswer?.resume()
+                afterAnswer = nil
+            }
+        }
+    }
+    /// Quitting waits here until the question is gone.
+    @ObservationIgnored private var afterAnswer: CheckedContinuation<Void, Never>?
+    /// Counts what the user chose to save, because one that was taken back still has its turn
+    /// among the changes.
+    @ObservationIgnored private var saveNumber = 0
     /// Which rows have the keyboard.
     @ObservationIgnored let focus = RuleFocus()
 
@@ -66,8 +78,11 @@ final class CollectionEditor: Identifiable {
 
     /// Below the name. An empty one isn't a mistake yet, so only `whyNotSaved` tells about it.
     func shownNameProblem(in tree: CollectionTree?) -> String? {
-        nameProblem ?? (name.isEmpty ? nil : CollectionText.problem(withName: name, of: collection, in: tree))
+        nameProblem ?? (isNameEmpty ? nil : CollectionText.problem(withName: name, of: collection, in: tree))
     }
+
+    /// Also with nothing but spaces.
+    private var isNameEmpty: Bool { (try? CollectionName(name)) == nil }
 
     var ruleProblem: RuleProblem? {
         do {
@@ -80,26 +95,66 @@ final class CollectionEditor: Identifiable {
 
     /// Why Save is off, or nil if it isn't.
     func whyNotSaved(in tree: CollectionTree?) -> String? {
-        if name.isEmpty { return CollectionText.enterName }
+        if isNameEmpty { return CollectionText.enterName }
         if shownNameProblem(in: tree) != nil { return CollectionText.changeName }
         return ruleProblem.map { EditorText.problem($0.reason) }
     }
 
+    /// The user chose Save.
+    ///
+    /// - Parameter hasToWait: Other changes come first.
+    /// - Returns: What `beginWriting` needs.
+    func beginSaving(hasToWait: Bool) -> Int {
+        failure = nil
+        saving = hasToWait ? .waiting : .writing
+        saveNumber += 1
+        return saveNumber
+    }
+
+    /// - Returns: False if the user has taken it back. Nothing may be saved then.
+    func beginWriting(_ number: Int) -> Bool {
+        guard isSaving, number == saveNumber else { return false }
+        saving = .writing
+        return true
+    }
+
+    /// - Returns: False if it is being written, which can't be stopped and is over in a moment.
+    func takeBackSaving() -> Bool {
+        guard saving != .writing else { return false }
+        saving = .no
+        return true
+    }
+
+    func savingFailed() { saving = .no }
+
+    /// Asks whether the changes can go, and returns once that question is gone.
+    func askToDiscard() async {
+        isAskingToDiscard = true
+        await withCheckedContinuation { afterAnswer = $0 }
+    }
+
     // MARK: - Changing the rules
 
-    func setRule(_ rule: DraftRule, of id: Int) {
+    /// - Returns: False while they are being saved, because the sheet then closes without the change.
+    private func beginChange() -> Bool {
+        guard !isSaving else { return false }
         failure = nil
+        return true
+    }
+
+    func setRule(_ rule: DraftRule, of id: Int) {
+        guard beginChange() else { return }
         draft.setRule(rule, of: id)
     }
 
     func setGroupKind(_ kind: RuleDraft.GroupKind, of id: Int) {
-        failure = nil
+        guard beginChange() else { return }
         draft.setKind(kind, of: id)
     }
 
     /// Selects the new row, so that the keys go on there.
     func add(group: Bool, to groupID: Int) {
-        failure = nil
+        guard beginChange() else { return }
         if let new = draft.add(group: group, to: groupID) {
             closed.remove(groupID)
             selectedRow = new
@@ -107,7 +162,7 @@ final class CollectionEditor: Identifiable {
     }
 
     func remove(_ id: Int) {
-        failure = nil
+        guard beginChange() else { return }
         if let next = draft.remove(id) { selectedRow = next }
     }
 
@@ -133,6 +188,23 @@ final class CollectionEditor: Identifiable {
     /// - Returns: Whether there was something to go to, or to open or close.
     @discardableResult
     func step(_ step: Step) -> Bool {
-        false
+        let lines = lines
+        guard let index = lines.firstIndex(where: { $0.id == selectedRow }) else {
+            selectedRow = lines.first?.id ?? 0
+            return true
+        }
+        let line = lines[index]
+        let isGroup = if case .group = line.row.content { true } else { false }
+        let isClosed = closed.contains(line.id)
+        switch step {
+        case .up where index > 0: selectedRow = lines[index - 1].id
+        case .down where index + 1 < lines.count: selectedRow = lines[index + 1].id
+        case .into where isGroup && isClosed: setClosed(false, line.id)
+        case .into where isGroup: selectedRow = lines[index + 1].id
+        case .out where isGroup && !isClosed && line.parent != nil: setClosed(true, line.id)
+        case .out where line.parent != nil: selectedRow = line.parent?.id ?? selectedRow
+        default: return false
+        }
+        return true
     }
 }
