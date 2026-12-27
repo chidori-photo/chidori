@@ -342,6 +342,69 @@ func ffprobeReadsGeneratedVideoMetadata() throws {
     #expect(duration > 0)
 }
 
+/// Phones store an upright video lying on its side, with a note to turn it.
+@Test(
+    .enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"),
+    arguments: ["mp4", "mkv"], [(90, 48, 64), (-90, 48, 64), (180, 64, 48)])
+func turnedVideoHasItsSizeUpright(container: String, turn: (degrees: Int, width: Int, height: Int)) throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-turned-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let lying = directory.appendingPathComponent("lying.mp4").path
+    let turned = directory.appendingPathComponent("turned.\(container)").path
+    try #require(try runTool(VideoTools.ffmpeg, [
+        "-v", "error", "-y",
+        "-f", "lavfi",
+        "-i", "testsrc=size=64x48:rate=10:duration=0.5",
+        "-c:v", "mpeg4",
+        lying,
+    ]) == 0)
+    try #require(try runTool(VideoTools.ffmpeg, [
+        "-v", "error", "-y",
+        "-display_rotation", "\(turn.degrees)",
+        "-i", lying,
+        "-c", "copy",
+        turned,
+    ]) == 0)
+
+    let decoder = ChidoriImageDecoder(videoExecutablePath: VideoTools.ffprobe, videoTimeoutSeconds: 5)
+    let metadata = try decoder.videoMetadata(atPath: turned, cancellation: ReadCancellation())
+    #expect(metadata.width == turn.width)
+    #expect(metadata.height == turn.height)
+}
+
+/// What ffprobe says beside the size, and whether the video is turned on its side by it.
+@Test(arguments: [
+    (#""side_data_list":[{"rotation":90}]"#, true),
+    (#""side_data_list":[{"rotation":-90}]"#, true),
+    (#""side_data_list":[{"rotation":270}]"#, true),
+    (#""side_data_list":[{"rotation":-270}]"#, true),
+    (#""side_data_list":[{"rotation":89}]"#, true),
+    (#""side_data_list":[{"rotation":-89}]"#, true),
+    (#""side_data_list":[{"rotation":88}]"#, false),
+    // The other side data of the stream are there too, but empty.
+    (#""side_data_list":[{},{"rotation":-90}]"#, true),
+    (#""side_data_list":[{"rotation":0}]"#, false),
+    (#""side_data_list":[{"rotation":180}]"#, false),
+    (#""side_data_list":[{"rotation":-180}]"#, false),
+    (#""side_data_list":[{"rotation":360}]"#, false),
+    (#""side_data_list":[{"rotation":45}]"#, false),
+    (#""side_data_list":[]"#, false),
+    (#""side_data_list":[{}]"#, false),
+    // A note that can't be read doesn't cost the video its other details.
+    (#""side_data_list":[{"rotation":"sideways"}]"#, false),
+    (#""side_data_list":[{"rotation":null}]"#, false),
+    (#""side_data_list":7"#, false),
+    (#""codec_name":"h264""#, false),
+])
+func onlyAQuarterTurnSwapsWidthAndHeight(sideData: String, isOnItsSide: Bool) throws {
+    let json = #"{"streams":[{"width":1920,"height":1080,\#(sideData)}],"format":{}}"#
+    let metadata = try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(json.utf8), timeZone: .gmt)
+    #expect(metadata.width == (isOnItsSide ? 1080 : 1920))
+    #expect(metadata.height == (isOnItsSide ? 1920 : 1080))
+}
+
 @Test(.enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"), arguments: ["mov", "mkv"])
 func photoAndVideoFilesOfTheSameMomentGetTheSameCaptureDate(container: String) async throws {
     let directory = FileManager.default.temporaryDirectory
