@@ -478,8 +478,21 @@ Feature: The Keywording panel
       Then the panel and the Keywords menu list Family as 1 and Rome as 2, up to nine
       When I press Option-2
       Then the selected photo has Rome
-      And the numbers stay in place until I select other photos
+      And the numbers stay the same, also when I select other photos
       And they are still there when I open chidori again
+
+    @ui
+    Scenario: The same keys for one photo after another
+      Given five keywords have a number
+      When I press Option-2 and Option-5 on each of ten photos in a row, or Shift-K
+      Then no number ever changes in the panel, in the menu or for VoiceOver
+
+    @ui
+    Scenario: A keyword that I type or tick
+      Given some keywords have a number
+      When I type a keyword or tick it in the Keyword List
+      Then the numbers stay in place until I select other photos
+      And then it is number 1, also if it had another number before
 
     @ui
     Scenario: They have a section of their own

@@ -1,6 +1,7 @@
 // Scenarios: features/labeling/keywording-panel.feature
 #if DEBUG
 import AppKit
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -28,7 +29,49 @@ private func recent(_ model: AppModel) -> [String] { model.recentKeywords.map(\.
     model.updateSelection(from: model.folderContents?.snapshot.itemIDs ?? [])
     #expect(recent(model) == ["Family", "Boats", "Italy > Rome"])
     try model.select(["harbor.jpg"])
+    #expect(recent(model) == ["Family", "Boats", "Italy > Rome"], "a number adds, it doesn't sort")
+    // One that I type goes to the front, also if it has a number.
+    try model.select(["beach.jpg"])
+    await model.addKeywords("Rome")
+    #expect(recent(model) == ["Family", "Boats", "Italy > Rome"])
+    try model.select(["harbor.jpg"])
     #expect(recent(model) == ["Italy > Rome", "Family", "Boats"])
+    // So does one that I tick.
+    model.toggleKeyword(try model.keywordID("Family"))
+    await model.newestChange?.value
+    model.changeSelectedKeyword(.add([.existing(try model.keywordID("Family"))]))
+    await model.newestChange?.value
+    try model.select(["beach.jpg"])
+    #expect(recent(model) == ["Family", "Italy > Rome", "Boats"])
+}
+
+/// The keys keep their meaning from photo to photo, and `⇧K` has a key of its own.
+@MainActor
+@Test func theNumbersStayTheSameForTenPhotosInARow() async throws {
+    let (model, _) = try makeKeywordModel()
+    await model.readKeywordTree()
+    try model.select(["harbor.jpg"])
+    await model.addKeywords("Trip 5, Trip 4, Trip 3, Trip 2, Trip 1")
+    let trips = (1...5).map { "Trip \($0)" }
+    let names = ["forest.jpg", "sunset.jpg", "beach.jpg", "harbor.jpg"]
+    for number in 0..<10 {
+        try model.select([names[number % names.count]])
+        #expect(recent(model) == trips, "photo \(number + 1)")
+        for index in [1, 4] {
+            model.addRecentKeyword(model.recentKeywords[index])
+            await model.newestChange?.value
+        }
+        #expect(recent(model) == trips, "photo \(number + 1)")
+    }
+    #expect(try model.savedKeywords(of: ["beach.jpg"])[0].filter { $0.hasPrefix("Trip") } == ["Trip 2", "Trip 5"])
+
+    model.chooseKeyword(.existing(try model.keywordID("Trip 4")))
+    try model.select(["beach.jpg"])
+    model.toggleChosenKeyword()
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: ["beach.jpg"])[0].contains("Trip 4"))
+    try model.select(["sunset.jpg"])
+    #expect(recent(model) == trips, "Shift-K doesn't move them either")
 }
 
 @MainActor
@@ -209,6 +252,32 @@ extension WindowTests {
         try app.pressPanelButton("Add Italy > Rome")
         await waitUntil { model.shownKeywords?.entries?.count == 2 }
         #expect(try model.savedKeywords(of: ["sunset.jpg"]) == [["Family", "Italy > Rome"]])
+    }
+
+    @Test func theMenuAndThePanelHaveTheSameNumbers() async throws {
+        let (model, _) = try makeKeywordModel()
+        model.showsRightPanel = true
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        await waitUntil { model.keywordTree != nil }
+        try model.select(["harbor.jpg"])
+        await model.addKeywords("Rome, Boats, Trip")
+        let numbered = ["Trip", "Boats", "Italy > Rome"]
+        for name in ["beach.jpg", "forest.jpg", "beach.jpg"] {
+            try await app.select(name)
+            app.window.makeFirstResponder(try app.grid())
+            await waitUntil { (try? app.panelTexts().isSuperset(of: numbered.map { "Add \($0)" })) == true }
+            let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
+            menu.update()
+            for (index, path) in numbered.enumerated() {
+                // VoiceOver reads the tooltip after the name.
+                #expect(try app.tooltip("Add \(path)")?.hasSuffix("(Option-\(index + 1))") == true, "\(path)")
+                #expect(menu.items.first { $0.title == path }?.keyEquivalent == "\(index + 1)", "\(path)")
+            }
+            try app.pressAnywhere("3", .option)
+            await model.newestChange?.value
+            #expect(try model.savedKeywords(of: [name])[0].contains("Italy > Rome"))
+        }
     }
 
     @Test func recentKeywordsHaveASectionOfTheirOwn() async throws {
