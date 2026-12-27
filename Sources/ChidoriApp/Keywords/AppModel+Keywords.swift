@@ -122,6 +122,19 @@ enum KeywordText {
         return "\(fieldName) to \(photoCount.formatted()) Photos…"
     }
 
+    /// The title of the item that gives the others the keywords of the active photo.
+    ///
+    /// - Parameter count: How many others can get them. Nil if it isn't known.
+    static func ofActivePhotoTitle(others count: Int?) -> String {
+        let title = "Add Keywords of Active Photo"
+        return count.map { "\(title) to \($0 == 1 ? "1 Other" : "\($0.formatted()) Others")" } ?? title
+    }
+
+    // Why it is gray, or did nothing.
+    static let onlyActiveSelected = "Select more photos. They get the keywords that the active one has."
+    static let onlyThePhotoShown = "In Loupe view, keywords only go to the photo shown."
+    static let activeHasNone = "The active photo has no keywords."
+
     static let fieldHelp = "Separate keywords with commas. Italy > Rome puts Rome inside Italy."
     static let listFieldName = "Find Keywords"
     static func listFieldHelp(offersFilter: Bool) -> String {

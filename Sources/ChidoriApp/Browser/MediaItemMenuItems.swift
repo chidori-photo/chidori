@@ -37,6 +37,10 @@ struct MediaItemMenuItems: View {
                 model.addKeywords(to: photos, selecting: select)
             }
                 .off(because: model.isLeavingFolder ? model.whatIsOpening : nil)
+            // The active photo is one of the selected ones, so another one has nothing to do with it.
+            if photos.areSelected {
+                KeywordsOfActivePhotoItem(model: model, photos: photos)
+            }
         }
         let folder = photos.clicked.flatMap(model.folderToGoTo)
         // While the details are loading, only what every photo has.

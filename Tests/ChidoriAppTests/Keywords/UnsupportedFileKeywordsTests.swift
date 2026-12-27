@@ -19,32 +19,6 @@ private extension AppModel {
     func mark(of path: String) throws -> KeywordMark? {
         keywordList.marks?.mark(of: try keywordID(path))
     }
-
-    /// Saves the same file as another kind, as a check of the folder does. The window doesn't
-    /// know it yet.
-    func save(_ name: String, as kind: MediaKind) throws {
-        let store = try #require(environment?.catalogStore)
-        // Also those that the window hasn't loaded.
-        let ids = try #require(folderContents?.snapshot.itemIDs)
-        let item = try #require(try store.mediaItems(ids: ids).first { $0.displayName == name })
-        let writer = try #require(store as? any CatalogWriter)
-        try writer.upsertMediaItems([MediaItemDraft(
-            volumeID: item.volumeID, folderID: item.folderID, kind: kind, path: item.path,
-            metadata: kind == .photo ? .photo(PhotoMetadata(width: 10, height: 20)) : .unsupported,
-            fileSize: item.fileSize, modifiedAt: item.modifiedAt, dateAdded: item.dateAdded
-        )])
-    }
-
-    /// Gives the unsupported file a keyword that it has from when it was a photo.
-    func giveUnsupportedFile(_ typed: String) throws {
-        let item = try #require(folderContents?.items.first { $0.displayName == unsupportedFile })
-        try save(unsupportedFile, as: .photo)
-        let keywords = try #require(environment).photoKeywords
-        let choices = try #require(try keywords.all().read(KeywordPath.list(in: typed)).choices)
-        _ = try keywords.add(choices, to: [item])
-        try save(unsupportedFile, as: .unsupported)
-        #expect(try savedKeywords(of: [unsupportedFile]) == [[typed]])
-    }
 }
 
 // MARK: - Photos and other files

@@ -85,6 +85,10 @@ private func openApp(_ performer: FakeMediaItemActionPerformer = .init()) async 
         try makeLoupeModel(NumberedPhotoLoader(), performer: performer), size: NSSize(width: 1_200, height: 850))
 }
 
+/// This item needs several photos, so it is gray for a single one.
+private let ofActivePhoto = "Add Keywords of Active Photo"
+private let onlyOne = "Select more photos. They get the keywords that the active one has."
+
 extension WindowTests {
     @Test(arguments: [PhotoPlace.grid, .filmstrip])
     func aRightClickIsAboutTheClickedPhoto(place: PhotoPlace) async throws {
@@ -96,7 +100,10 @@ extension WindowTests {
         model.toggleItem(both[1])
         await app.settle()
         let photo = try await app.menu(of: "sunset.jpg", in: place)
-        #expect(menuTitles(photo) == ["Color Label for 2 Photos", "Rating for 2 Photos", "Add Keywords to 2 Photos…", "-", "Reveal in Finder"])
+        #expect(menuTitles(photo) == [
+            "Color Label for 2 Photos", "Rating for 2 Photos", "Add Keywords to 2 Photos…",
+            "Add Keywords of Active Photo to 1 Other", "-", "Reveal in Finder",
+        ])
         #expect(grayItems(photo).isEmpty)
         #expect(Set(model.selection.itemIDs) == Set(both) && model.selectedItemID == both[1])
     }
@@ -143,7 +150,7 @@ extension WindowTests {
         let focused = try #require(app.window.firstResponder)
         #expect(focused === app.largePhoto)
         let menu = try #require(try app.menu { focused.showContextMenuForSelection(nil) })
-        #expect(menuTitles(menu).contains("Reveal in Finder") && grayItems(menu).isEmpty)
+        #expect(menuTitles(menu).contains("Reveal in Finder") && grayItems(menu).keys.sorted() == [ofActivePhoto])
         try app.choose("Open in External Player", in: menu)
         await waitUntil { !performer.performed.isEmpty || app.model.mediaActionError != nil }
         #expect(performer.performed.first?.item.displayName == "clip.mkv")
@@ -171,8 +178,12 @@ extension WindowTests {
             menus.append(try #require(coordinator.makeContextMenu(for: IndexPath(item: 0, section: 0))))
         }
         for menu in menus {
-            #expect(menuTitles(menu) == ["Color Label", "Rating", "Add Keywords…", "-", "Reveal in Finder"])
-            #expect(grayItems(menu) == ["Reveal in Finder": "The details of this photo are still loading."])
+            #expect(menuTitles(menu)
+                == ["Color Label", "Rating", "Add Keywords…", "Add Keywords of Active Photo", "-", "Reveal in Finder"])
+            #expect(grayItems(menu) == [
+                "Add Keywords of Active Photo": "Select more photos. They get the keywords that the active one has.",
+                "Reveal in Finder": "The details of this photo are still loading.",
+            ])
         }
     }
 
@@ -189,8 +200,10 @@ extension WindowTests {
         await app.settle()
         let menu = try await app.menuOfSelected("harbor.jpg", in: place)
         #expect(menuTitles(menu) == (place == .loupe
-            ? ["Color Label", "Rating", "Add Keywords…", "-", "Reveal in Finder"]
-            : ["Color Label for 4 Photos", "Rating for 3 Photos", "Add Keywords to 3 Photos…", "-", "Reveal in Finder"]))
+            ? ["Color Label", "Rating", "Add Keywords…", "Add Keywords of Active Photo", "-", "Reveal in Finder"]
+            : ["Color Label for 4 Photos", "Rating for 3 Photos", "Add Keywords to 3 Photos…",
+               // It has none to give, so there is no number.
+               "Add Keywords of Active Photo", "-", "Reveal in Finder"]))
         #expect(model.selection.count == 4)
     }
 
@@ -254,15 +267,15 @@ extension WindowTests {
         defer { app.close() }
         app.model.isPerformingMediaItemAction = true
         #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid))
-            == ["Reveal in Finder": "chidori is still busy with another file or folder."])
+            == ["Reveal in Finder": "chidori is still busy with another file or folder.", ofActivePhoto: onlyOne])
         app.model.isPerformingMediaItemAction = false
         app.model.refusedReadCount = 1
         #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid))
-            == Dictionary(uniqueKeysWithValues: ["Color Label", "Rating"].map {
+            == Dictionary(uniqueKeysWithValues: ["Color Label", "Rating", ofActivePhoto].map {
                 ($0, "An earlier change to the photos isn't finished yet.")
             }))
         app.model.refusedReadCount = 0
-        #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid)).isEmpty)
+        #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid)) == [ofActivePhoto: onlyOne])
     }
 
     @Test(arguments: [PhotoPlace.grid, .filmstrip])
@@ -302,8 +315,8 @@ extension WindowTests {
         var isDone = false
         let menu = try #require(try app.menu { isDone = element.accessibilityPerformShowMenu() })
         #expect(isDone)
-        let keywords = place == .loupe ? "Add Keywords…" : "Select and Add Keywords…"
-        #expect(menuTitles(menu) == ["Color Label", "Rating", keywords, "-", "Reveal in Finder", "Open in External Player"])
+        let keywords = place == .loupe ? ["Add Keywords…", ofActivePhoto] : ["Select and Add Keywords…"]
+        #expect(menuTitles(menu) == ["Color Label", "Rating"] + keywords + ["-", "Reveal in Finder", "Open in External Player"])
         // Loupe view showed it before.
         #expect(app.model.selectedItemID == (try app.id(place == .loupe ? "clip.mkv" : "beach.jpg")))
     }

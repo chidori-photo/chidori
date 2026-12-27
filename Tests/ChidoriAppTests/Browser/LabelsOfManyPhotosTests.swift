@@ -50,7 +50,7 @@ func aLabelIsCheckedOnlyIfAllSelectedPhotosHaveIt(labels: [ChidoriDomain.Label?]
     let menu = folder.model.makePhotoMenu(for: photo.id, photo)
     // It is there although the catalog hasn't answered.
     await waitUntil { gate.didEnter }
-    #expect(menuTitles(menu) == [title, "Rating", "Add Keywords…", "-", "Reveal in Finder"])
+    #expect(menuTitles(menu) == [title, "Rating", "Add Keywords…", "Add Keywords of Active Photo", "-", "Reveal in Finder"])
     #expect(checkedItems(in: title, of: menu) == [])
     gate.release()
     await (try photos(in: menu)).catalogRead?.value
