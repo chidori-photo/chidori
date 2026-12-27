@@ -176,7 +176,6 @@ final class SwitchableConnection: VolumeConnection, @unchecked Sendable {
 final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendable {
     private let lock = NSLock()
     private var folder: FolderLocation?
-    private var isFolderOff = false
     private var history = CatalogBackupHistory()
     private var iCloudCopies = ICloudCopyHistory()
     private var damagedCatalog: UInt64?
@@ -184,8 +183,6 @@ final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendabl
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
-    func loadIsFolderOff() -> Bool { lock.withLock { isFolderOff } }
-    func saveIsFolderOff(_ isOff: Bool) { lock.withLock { isFolderOff = isOff } }
     func loadHistory() -> CatalogBackupHistory { lock.withLock { history } }
     func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
     func loadICloudCopies() -> ICloudCopyHistory { lock.withLock { iCloudCopies } }

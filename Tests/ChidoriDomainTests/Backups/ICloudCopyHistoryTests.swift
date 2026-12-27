@@ -70,7 +70,7 @@ private func day(_ number: Double) -> Date { start + number * 24 * 60 * 60 }
 @Test func turningCopiesOnAgainGoesOnWithTheHistory() {
     var history = ICloudCopyHistory(turnedOn: start)
     history.add(copyFrom: day(1), took: 2)
-    history.turnedOn = nil
+    history.turnOff(at: day(1.2))
     #expect(!history.isDue(at: day(9)))
 
     history.turnOn(at: day(1.5))
@@ -87,10 +87,107 @@ private func day(_ number: Double) -> Date { start + number * 24 * 60 * 60 }
 @Test func afterTurningCopiesOnAgainThereIsADayForTheNextOne() {
     var history = ICloudCopyHistory(turnedOn: start)
     history.add(copyFrom: start)
-    history.turnedOn = nil
+    history.update(uploaded: [start], waiting: [], at: start)
+    history.turnOff(at: day(1))
     history.turnOn(at: day(30))
     #expect(!history.isOverdue(at: day(30.9)))
     #expect(history.isOverdue(at: day(31.1)))
+}
+
+/// Why copies in iCloud Drive are overdue.
+enum MissingCopy: CaseIterable {
+    case noneWasMade, noneWasUploaded, theNextOneWasNotMade, theNextOneWasNotUploaded
+
+    /// It is overdue from day 5 on.
+    var history: ICloudCopyHistory {
+        switch self {
+        case .noneWasMade: ICloudCopyHistory(turnedOn: day(4))
+        case .noneWasUploaded: ICloudCopyHistory(turnedOn: start, lastCopy: day(4.5), waitingSince: day(4))
+        case .theNextOneWasNotMade: ICloudCopyHistory(turnedOn: start, lastCopy: day(2), lastUploaded: day(2))
+        case .theNextOneWasNotUploaded:
+            ICloudCopyHistory(turnedOn: start, lastCopy: day(4.5), lastUploaded: day(1), waitingSince: day(2))
+        }
+    }
+}
+
+@Test(arguments: MissingCopy.allCases, [0, 0.001, 60])
+func whatWasOverdueWhenCopiesWereTurnedOffIsOverdueWhenTheyAreOnAgain(missing: MissingCopy, daysOff: Double) {
+    var history = missing.history
+    #expect(!history.isOverdue(at: day(4.9)))
+    #expect(history.isOverdue(at: day(5)))
+    history.turnOff(at: day(5))
+    #expect(!history.isOverdue(at: day(5)))
+    history.turnOn(at: day(5 + daysOff))
+    #expect(history.isOverdue(at: day(5 + daysOff)))
+    #expect(history.isOverdue(at: day(5.9 + daysOff)))
+}
+
+/// Half a day before the warning, they are half a day before it afterwards too.
+@Test(arguments: MissingCopy.allCases, [0.001, 60])
+func onlyTheTimeThatCopiesWereOffDoesNotCount(missing: MissingCopy, daysOff: Double) {
+    var history = missing.history
+    history.turnOff(at: day(4.5))
+    history.turnOn(at: day(4.5 + daysOff))
+    #expect(!history.isOverdue(at: day(4.9 + daysOff)))
+    #expect(history.isOverdue(at: day(5.1 + daysOff)))
+}
+
+/// It says nothing about whether uploads work now.
+@Test func anUploadFromBeforeCopiesWereOffGivesTheNextOneNoMoreThanADay() {
+    var history = ICloudCopyHistory(turnedOn: start)
+    history.add(copyFrom: start)
+    history.update(uploaded: [start], waiting: [], at: start)
+    history.turnOff(at: day(0.1))
+    history.turnOn(at: day(90))
+    history.add(copyFrom: day(90))
+    #expect(!history.isOverdue(at: day(90.9)))
+    #expect(history.isOverdue(at: day(91.1)))
+
+    // Once a new one is uploaded, the next has three days again.
+    history.update(uploaded: [start, day(90)], waiting: [], at: day(91.1))
+    #expect(!history.isOverdue(at: day(91.1)))
+    history.add(copyFrom: day(91.5))
+    #expect(!history.isOverdue(at: day(94.4)))
+    #expect(history.isOverdue(at: day(94.6)))
+}
+
+/// Like every other backup, also if the copies were off for a moment since.
+@Test func anUploadedCopyCountsForThreeDays() {
+    var history = ICloudCopyHistory(turnedOn: start, lastCopy: day(9), lastUploaded: day(9))
+    history.turnOff(at: day(9.5))
+    history.turnOn(at: day(9.501))
+    history.add(copyFrom: day(10))
+    #expect(!history.isOverdue(at: day(11.9)))
+    #expect(history.isOverdue(at: day(12.1)))
+}
+
+/// The names of the copies have no fractions of a second, but the time of the switch has.
+@Test func theUploadOfTheFirstCopyIsNotFromBeforeTheSwitch() {
+    var history = ICloudCopyHistory(turnedOn: start + 0.5)
+    history.add(copyFrom: start + 0.6)
+    history.update(uploaded: [start], waiting: [], at: day(0.1))
+    #expect(history.lastUploaded == start)
+    #expect(history.waitingSince == nil)
+    history.add(copyFrom: day(2))
+    #expect(!history.isOverdue(at: day(4.9)))
+    #expect(history.isOverdue(at: day(5.1)))
+}
+
+/// The warning from before it is about a copy that isn't missing any more.
+@Test func aCopyThatEndsAfterCopiesWereTurnedOffIsNotMissingLater() {
+    var history = MissingCopy.theNextOneWasNotMade.history
+    history.turnOff(at: day(6))
+    history.add(copyFrom: day(6))
+    history.turnOn(at: day(60))
+    #expect(!history.isOverdue(at: day(60.9)))
+    #expect(history.isOverdue(at: day(61.1)))
+
+    // But that says nothing about the uploads.
+    history = MissingCopy.theNextOneWasNotUploaded.history
+    history.turnOff(at: day(6))
+    history.add(copyFrom: day(6))
+    history.turnOn(at: day(60))
+    #expect(history.isOverdue(at: day(60)))
 }
 
 @Test func timesFromTheFutureAreForgottenWhenCopiesAreTurnedOn() {

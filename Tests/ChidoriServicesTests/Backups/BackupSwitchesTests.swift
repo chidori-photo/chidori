@@ -82,6 +82,31 @@ struct BackupSwitchesTests {
         #expect(await !backups.status().isOverdue, "there was none to miss")
     }
 
+    /// Also if chidori was opened again while they were off.
+    @Test(arguments: [0, 1, 30 * BackupLab.day])
+    func switchingAPlaceOffAndOnHidesNoOverdueBackup(offFor: TimeInterval) async throws {
+        let lab = try BackupLab()
+        let before = await lab.makeBackups(on: PlacesOn(folder: true, iCloud: true))
+        lab.connection.setMount(nil, of: lab.share)
+        lab.iCloud.setFailure(.noPermission)
+        lab.clock.advance(by: 4 * BackupLab.day)
+        await lab.check(before)
+        #expect(await before.status().isOverdue)
+        #expect(await before.status().iCloud.isOverdue)
+
+        await before.setBacksUpToFolder(false)
+        await before.setCopiesToICloud(false)
+        #expect(await !before.status().isOverdue)
+        #expect(await !before.status().iCloud.isOverdue)
+        lab.clock.advance(by: offFor)
+        let backups = lab.makeBackups()
+        await backups.setBacksUpToFolder(true)
+        await backups.setCopiesToICloud(true)
+        await lab.check(backups)
+        #expect(await backups.status().isOverdue)
+        #expect(await backups.status().iCloud.isOverdue)
+    }
+
     @Test(arguments: [false, true])
     func aBackupThatIsRunningWhenItsFolderIsSwitchedOffEndsCleanly(fails: Bool) async throws {
         let lab = try BackupLab()

@@ -52,7 +52,7 @@ enum CatalogMemory: CaseIterable {
         switch self {
         case .library: settings.saveHadLibrary()
         case .backupFolder, .backupFolderThatIsOff:
-            settings.saveIsFolderOff(self == .backupFolderThatIsOff)
+            settings.saveHistory(CatalogBackupHistory(timeLeftWhileOff: self == .backupFolderThatIsOff ? 0 : nil))
             settings.saveFolder(FolderLocation(
                 volumeIdentity: try #require(VolumeIdentity(networkServer: "server", share: "share")),
                 relativePath: try RelativePath("backups")))

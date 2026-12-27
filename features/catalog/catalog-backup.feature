@@ -452,7 +452,7 @@ Feature: Catalog backups
   @domain @services @ui
   Scenario: Copies stay on the Mac without being uploaded
     Given copies to iCloud Drive are on
-    When a copy has waited for its upload for three days, or for one day if none was ever uploaded
+    When a copy has waited for its upload for three days, or for one day if none was uploaded since I turned them on
     Then the details say so
     And the last copy that is really in iCloud stays, however many newer ones there are
 
@@ -499,6 +499,23 @@ Feature: Catalog backups
     When I switch it on again
     Then the next backup is due once the last one is a day old
     And chidori doesn't call it overdue because of the days while it was off
+
+  @domain @services
+  Scenario Outline: I switch a place on again while backups are missing
+    Given <before> when I switched the place off
+    When I switch it on again, after a moment or after months, and no backup can be made
+    Then <what happens>
+
+    Examples:
+      | before                                    | what happens                  |
+      | its last backup was overdue               | I am still told so            |
+      | half a day was left until I would be told | I am told so after half a day |
+
+  @domain @services
+  Scenario: I turn on iCloud Drive again and the new copy isn't uploaded
+    Given the last copy that was uploaded is from months ago
+    When I turn on copies to iCloud Drive, and the new copy has waited for a day
+    Then I am told so
 
   @services @ui
   Scenario: I switch the folder on without having chosen one

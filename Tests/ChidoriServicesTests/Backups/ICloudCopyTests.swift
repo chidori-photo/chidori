@@ -301,8 +301,9 @@ struct ICloudCopyTests {
         #expect(!lab.settings.loadICloudCopies().isOn)
     }
 
-    /// The first copy after turning it on again has time for its upload.
-    @Test func copiesFromAnEarlierTimeDoNotCount() async throws {
+    /// The upload from before says nothing about whether uploads work now, and doesn't make the
+    /// new copy a backup.
+    @Test func afterTurningItOnAgainANewCopyHasOneDayForItsUpload() async throws {
         let lab = try BackupLab(choosesFolder: false)
         let backups = lab.makeBackups()
         let earlier = lab.clock.date
@@ -318,6 +319,12 @@ struct ICloudCopyTests {
         #expect(await backups.status().iCloud == ICloudCopyStatus(
             isOn: true, lastCopy: lab.clock.date, lastCopyDuration: 0, upload: .waiting, lastUploaded: earlier
         ))
+        lab.clock.advance(by: BackupLab.day - 1)
+        await lab.check(backups)
+        #expect(await !backups.status().iCloud.isOverdue)
+        lab.clock.advance(by: 1)
+        await lab.check(backups)
+        #expect(await backups.status().iCloud.isOverdue)
     }
 
     @Test func aClockSetBackDoesNotHideThatUploadsAreMissing() async throws {

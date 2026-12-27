@@ -72,7 +72,7 @@ Added on 2026-12-23 with [#239](https://github.com/chidori-photo/chidori/issues/
 - **Never the open catalog.** iCloud could upload a database halfway through a change. The copy is the same checked file on the Mac that is sent to the NAS. It appears in iCloud Drive in one step (`clonefile`), so nothing has to be checked or renamed afterwards.
 - **Each place has its own schedule, retries and errors.** With the NAS away, the copy in iCloud Drive is still made, and a problem with iCloud never fails the backup on the NAS. If both are due, the NAS comes first, so that a stalled iCloud Drive can't hold it up.
 - **Same names, and the same ones are kept.** The newest uploaded copy always stays too, or copies that never leave the Mac would push it out. While uploads fail, that can be one more file. Removed ones stay in "Recently Deleted" of iCloud Drive for a while.
-- **What counts is the upload.** macOS says for each file whether it is uploaded. chidori warns if a copy has waited for three days, or for one day if none was ever uploaded, and at once if the iCloud storage is full.
+- **What counts is the upload.** macOS says for each file whether it is uploaded. chidori warns if a copy has waited for three days, or for one day if none was uploaded since iCloud Drive was switched on, and at once if the iCloud storage is full.
 - **No iCloud entitlement.** iCloud Drive is an ordinary folder on the Mac. chidori has no network code for this.
 
 ### A switch for each place
@@ -81,7 +81,8 @@ Added on 2026-12-27 with [#960](https://github.com/chidori-photo/chidori/issues/
 
 - **The folder on the NAS and iCloud Drive each have a switch,** in any combination. Choosing a folder switches it on, and switching it on without one asks for a folder. Whoever chose a folder before there was a switch has it on.
 - **Off forgets nothing:** neither the folder nor its backups nor when the last one was made. The next one after switching a place on again is due once the last is a day old, so switching off and on makes no extra backup that would push out an old one. Another folder still starts a new history.
-- **The time while a place was off doesn't count as missing backups.** After switching it on again, there is a day until chidori warns, as for a first backup.
+- **The time while a place was off doesn't count as missing backups, and nothing else is left out.** chidori remembers how long there still was until the warning when the place was switched off, at most a day, and goes on from there. So after months without backups there is a day for the next one, as for a first backup. But whatever was overdue still is, and switching off and on, even each day, puts no warning off.
+- **An upload from before iCloud Drive was off** doesn't tell whether uploads work now. It counts as the backup it is, for three days, but gives the next copy no more than a day for its own upload.
 - **A backup that is being made when its place is switched off still ends,** and is remembered as the last one. Stopping it would save a few minutes and be one more way to end. A failure is then not reported, and Back Up Now doesn't say that everything worked, because the place is no longer one of them. A copy to iCloud Drive that hasn't begun isn't made.
 - **A place that is off never causes a message** and hides none of the other. Only iCloud Drive is a choice like any other, so chidori doesn't ask for a folder then.
 - **A catalog that can't be read or copied is about no place.** So chidori says it once, for one place that is on, and goes on saying it if that one is switched off. Both then wait an hour before the next copy, unless the user switches one on.

@@ -104,16 +104,15 @@ public protocol BackupFileStore: Sendable {
 }
 
 /// Port for what chidori remembers about backups on the Mac: the folder the user
-/// chose, whether it is switched off, and when the last backup was made. That must be known while the NAS is
-/// away too.
+/// chose, whether it is switched off, and when the last backup was made. That must
+/// be known while the NAS is away too.
 public protocol CatalogBackupSettingsStore: Sendable {
     /// Nil until the user has chosen a folder.
     func loadFolder() -> FolderLocation?
     func saveFolder(_ folder: FolderLocation)
-    /// Whether the user switched the backups to that folder off. False without having been
-    /// asked, so that whoever has a folder from before there was a switch keeps the backups.
-    func loadIsFolderOff() -> Bool
-    func saveIsFolderOff(_ isOff: Bool)
+    /// Whether the backups to that folder are off, and when the last one was made. They are on
+    /// without having been asked, so whoever has a folder from before there was a switch keeps
+    /// them.
     func loadHistory() -> CatalogBackupHistory
     func saveHistory(_ history: CatalogBackupHistory)
     /// Whether copies go to iCloud Drive as well, and when that last happened.

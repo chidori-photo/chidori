@@ -231,7 +231,7 @@ public actor CatalogBackups {
         let ownFailure = failure?.error
         return CatalogBackupStatus(
             folder: settings.loadFolder(),
-            isFolderOff: settings.loadIsFolderOff(),
+            isFolderOff: known.isOff,
             lastBackup: known.lastBackup,
             lastBackupDuration: known.duration,
             isOverdue: isFolderOn && known.isOverdue(at: now),
@@ -252,7 +252,7 @@ public actor CatalogBackups {
 
     /// The backup folder, unless it is switched off.
     private var folderInUse: FolderLocation? {
-        settings.loadIsFolderOff() ? nil : settings.loadFolder()
+        settings.loadHistory().isOff ? nil : settings.loadFolder()
     }
 
     /// Uses another backup folder from now on. A new backup is then due at once,
@@ -274,24 +274,24 @@ public actor CatalogBackups {
         knownBackup = nil
         settings.saveFolder(folder)
         settings.saveHistory(CatalogBackupHistory(folderChosen: now))
-        settings.saveIsFolderOff(false)
     }
 
     /// Switches the backups to the chosen folder on or off. chidori goes on remembering the
     /// folder and its last backup, so after switching it on again the next one is due once
     /// that is a day old. A backup that is being made still ends.
     public func setBacksUpToFolder(_ isOn: Bool) {
-        guard settings.loadFolder() != nil, isOn == settings.loadIsFolderOff() else {
+        var history = settings.loadHistory()
+        guard settings.loadFolder() != nil, isOn == history.isOff else {
             return
         }
         failure = nil
-        settings.saveIsFolderOff(!isOn)
         if isOn {
             mayCopyCatalogAgain()
-            var history = settings.loadHistory()
-            history.folderChosen = now
-            settings.saveHistory(history)
+            history.switchOn(at: now)
+        } else {
+            history.switchOff(at: now)
         }
+        settings.saveHistory(history)
     }
 
     /// Turns the copies in iCloud Drive on or off. The next one is due once the last is a day
@@ -309,7 +309,7 @@ public actor CatalogBackups {
             mayCopyCatalogAgain()
             history.turnOn(at: now)
         } else {
-            history.turnedOn = nil
+            history.turnOff(at: now)
         }
         settings.saveICloudCopies(history)
     }
@@ -376,21 +376,19 @@ public actor CatalogBackups {
             return false
         }
         // If it was only switched off, the folder has this backup all the same.
-        let isOn = !settings.loadIsFolderOff()
+        var history = settings.loadHistory()
         switch result {
         case .success(let time):
-            var history = settings.loadHistory()
-            history.lastBackup = time
-            history.duration = seconds(since: start)
+            history.add(backupFrom: time, took: seconds(since: start))
             settings.saveHistory(history)
             failure = nil
-            return isOn
+            return !history.isOff
         case .failure(let error) where error.isAboutCatalog && isCopyMissing:
             // `catalogFailure` has it.
             failure = nil
             return false
         case .failure(let error):
-            if isOn {
+            if !history.isOff {
                 failure = (error, now, isAskedFor)
             }
             return false

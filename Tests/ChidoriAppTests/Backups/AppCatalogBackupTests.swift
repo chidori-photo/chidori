@@ -1428,12 +1428,13 @@ func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
     #expect(app.backupCount() == 1)
 
     await model.setBacksUpToFolder(false)
-    app.settings.saveHistory(CatalogBackupHistory(lastBackup: Date(timeIntervalSince1970: 1_799_000_000)))
+    app.settings.saveHistory(CatalogBackupHistory(
+        lastBackup: Date(timeIntervalSince1970: 1_799_000_000), timeLeftWhileOff: 0))
     await model.setBacksUpToFolder(true)
     #expect(app.backupCount() == 2)
 
     await model.setBacksUpToFolder(false)
-    app.settings.saveHistory(CatalogBackupHistory())
+    app.settings.saveHistory(CatalogBackupHistory(timeLeftWhileOff: 0))
     app.files.setFailure(.nasFull)
     #expect(await model.setBacksUpToFolder(true)
         == "Problem: The catalog couldn't be backed up. There isn't enough space on the NAS. Free some space, then try again.")
@@ -1483,7 +1484,7 @@ func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
 @Test func theMenuKnowsRightAfterLaunchThatTheFolderIsOff() async throws {
     let app = try BackupApp()
     defer { app.remove() }
-    app.settings.saveIsFolderOff(true)
+    app.settings.saveHistory(CatalogBackupHistory(timeLeftWhileOff: 0))
     await app.model.start()
     #expect(app.model.catalogBackupStatus == nil)
     #expect(try !isBackUpNowInMenuEnabled(app.model))
@@ -1543,7 +1544,7 @@ private func settingsOf0_1_27() throws -> MemoryDefaults {
 @Test func theSettingsOfTheVersionBeforeTheSwitchesAreTakenOver() throws {
     let store = UserDefaultsCatalogBackupSettingsStore(defaults: try settingsOf0_1_27())
     #expect(try store.loadFolder() == backupFolder())
-    #expect(!store.loadIsFolderOff())
+    #expect(!store.loadHistory().isOff)
     // Nobody knows how long those took.
     #expect(store.loadHistory() == CatalogBackupHistory(
         lastBackup: Date(timeIntervalSince1970: 1_800_000_000), folderChosen: Date(timeIntervalSince1970: 1_700_000_000)))
@@ -1557,14 +1558,13 @@ private func settingsOf0_1_27() throws -> MemoryDefaults {
 @Test func anEarlierVersionStillFindsAFolderThatIsOff() throws {
     let defaults = try settingsOf0_1_27()
     let store = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
-    store.saveIsFolderOff(true)
     var history = store.loadHistory()
-    history.lastBackup = Date(timeIntervalSince1970: 1_800_100_000)
-    history.duration = 252
+    history.switchOff(at: Date(timeIntervalSince1970: 1_800_250_000))
+    history.add(backupFrom: Date(timeIntervalSince1970: 1_800_100_000), took: 252)
     store.saveHistory(history)
     var copies = store.loadICloudCopies()
     copies.add(copyFrom: Date(timeIntervalSince1970: 1_800_100_000), took: 2)
-    copies.turnedOn = nil
+    copies.turnOff(at: Date(timeIntervalSince1970: 1_800_100_000))
     store.saveICloudCopies(copies)
 
     #expect(defaults.object(forKey: "catalogBackupFolder") as? [String: String]
@@ -1573,7 +1573,7 @@ private func settingsOf0_1_27() throws -> MemoryDefaults {
     #expect(defaults.object(forKey: "catalogBackupICloudTurnedOn") == nil)
 
     let reopened = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
-    #expect(reopened.loadIsFolderOff())
+    #expect(reopened.loadHistory().isOff)
     #expect(reopened.loadHistory() == history)
     #expect(reopened.loadICloudCopies() == copies)
     #expect(reopened.rememberCatalog)
@@ -1583,6 +1583,7 @@ private func settingsOf0_1_27() throws -> MemoryDefaults {
     defaults.set(Date(timeIntervalSince1970: 1_800_200_000), forKey: "catalogBackupICloudLastTime")
     #expect(reopened.loadHistory().duration == nil)
     #expect(reopened.loadICloudCopies().copyDuration == nil)
-    store.saveIsFolderOff(false)
-    #expect(!reopened.loadIsFolderOff())
+    history.switchOn(at: Date(timeIntervalSince1970: 1_800_300_000))
+    store.saveHistory(history)
+    #expect(!reopened.loadHistory().isOff)
 }
