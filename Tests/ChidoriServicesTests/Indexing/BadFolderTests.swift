@@ -472,6 +472,35 @@ struct BadFolderTests {
         #expect(try catalog.database.mediaItems(inFolder: folder("B").id).count == (failure == .folder ? 1 : 3))
     }
 
+    /// Nothing has changed, so the rescan itself reads no photo. The first check chooses one at
+    /// random, and it is as good for the next one.
+    @Test func theNextCheckReadsTheFileThatTheLastOneRead() async throws {
+        try addFolders(["A", "B", "Good"])
+        fileSystem.set(absolute("Library/Good"), (1...500).map { file("\($0).jpg") })
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+        for name in ["A", "B"] {
+            fileSystem.fail(absolute("Library/" + name), .permissionDenied)
+        }
+
+        var rescan = ScheduledRescan(hashingLimit: 0)
+        try await indexer.rescanScheduledFolders(&rescan)
+
+        #expect(connection.readPaths.count == 2)
+        #expect(Set(connection.readPaths).count == 1)
+    }
+
+    /// Reading an empty file proves nothing, so it doesn't push out the one before.
+    @Test func anEmptyFileIsNotUsedForLaterChecks() async throws {
+        try addFolders(["A", "B", "C"])
+        fileSystem.set(absolute("Library/B"), [file("empty.jpg", size: 0)])
+        _ = try queueEverything(catalog)
+        fileSystem.fail(absolute("Library/C"), .permissionDenied)
+
+        _ = try #require(try await indexer.runNextJob())
+        #expect(connection.readPaths == [absolute("Library/A/photo.jpg")])
+    }
+
     // MARK: - Helpers
 
     /// Puts folders with one photo each below Library on the NAS.

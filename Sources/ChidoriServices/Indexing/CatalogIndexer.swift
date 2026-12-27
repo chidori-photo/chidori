@@ -61,8 +61,6 @@ public actor CatalogIndexer {
         let discoveredFolders: [Folder]
         /// The subfolders that are gone, and all folders inside them.
         let missingFolderIDs: Set<Int64>
-        /// One file whose metadata could be read, for later connection checks.
-        let readFile: RelativePath?
     }
 
     /// So many folders failing in a row interrupt the job.
@@ -134,6 +132,13 @@ public actor CatalogIndexer {
         var needsConnectionCheck = false
         /// Whether `media` is only `.unsupported` because ffprobe is missing.
         var lacksFFprobe = false
+
+        /// Whether a later connection check can use the file: only one that could be read
+        /// and isn't empty shows whether the NAS still answers.
+        func showsThatNASAnswers(_ file: ListedFile) -> Bool {
+            let isMediaRead = media.map { $0.kind != .unsupported } ?? false
+            return file.fileSize > 0 && (isMediaRead || fingerprint != nil)
+        }
     }
 
     struct ResolvedMedia: Sendable {
@@ -402,7 +407,7 @@ public actor CatalogIndexer {
         let run = beginRun(.indexJob)
         // `defer` runs on every way out of the function, including `throw`.
         defer { endRun(run) }
-        var connection = try await connect(to: volume, rootID: root.id)
+        let connection = try await connect(to: volume, rootID: root.id)
         try Task.checkCancellation()
         guard let job = try currentWriter(for: run).startNextIndexJob() else {
             return nil
@@ -509,7 +514,6 @@ public actor CatalogIndexer {
                 )
                 skippedFolderIDs.formUnion(contents.missingFolderIDs)
                 failuresInARow = 0
-                connection.readFile = contents.readFile ?? connection.readFile
                 processedFolders += 1
                 mediaCount += contents.mediaCount
                 var found: [Folder] = []
