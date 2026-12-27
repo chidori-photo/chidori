@@ -100,6 +100,7 @@ struct StoredRule: Codable {
         case .rejected: try values.encode(true, forKey: "rejected")
         case .stars(let stars): try values.encode(stars.rawValue, forKey: "minStars")
         case .noKeyword: try values.encodeNil(forKey: "keyword")
+        case .numberOfKeywords: throw CatalogError.invalidRuleTree
         case .keyword(let id, let includesNested):
             try values.encode(id, forKey: "keyword")
             try values.encode(includesNested, forKey: "nested")

@@ -51,6 +51,12 @@ private func dates(_ from: Int64?, _ before: Int64?) throws -> CollectionRule {
 /// The first whole day that an `Int64` can hold.
 private let lowestDay = Int64.min / day * day
 
+private func number(_ value: Int) throws -> NumberOfKeywords { try #require(NumberOfKeywords(value)) }
+
+private func numbers(_ form: DraftNumbers.Form, _ first: String, _ last: String = "") -> DraftRule.Value {
+    .numberOfKeywords(DraftNumbers(form: form, first: first, last: last))
+}
+
 private let red = CollectionRule.label(.red)
 private let noRating = RatingFilter.unrated.rule
 
@@ -60,7 +66,10 @@ private let noRating = RatingFilter.unrated.rule
     let rules: [CollectionRule] = [
         red, .label(nil), .rejected, .stars(atLeast: .one), .stars(atLeast: .three), .stars(atLeast: .five), noRating,
         .keyword(1, includesNested: true), .keyword(1, includesNested: false),
-        .noKeyword, try dates(0, day), try dates(-3 * day, 400 * day), try dates(day, nil), try dates(nil, -day),
+        .noKeyword, .numberOfKeywords(.exactly(try number(0))), .numberOfKeywords(.lessThan(try number(3))),
+        .numberOfKeywords(.atMost(try number(3))), .numberOfKeywords(.atLeast(try number(3))),
+        .numberOfKeywords(.moreThan(try number(9_999))), .numberOfKeywords(.between(try number(2), and: try number(5))),
+        try dates(0, day), try dates(-3 * day, 400 * day), try dates(day, nil), try dates(nil, -day),
         // To the millisecond.
         try dates(5, 9), try dates(nil, 7),
         // As a damaged catalog could have them.
@@ -187,6 +196,10 @@ func whatIsShownInAnotherFormFindsTheSame(stored: CollectionRule, saved: Collect
         (.collection(5), .makesLoop), (.collection(12), .makesLoop), (.path(""), .noPathText), (.path(" / "), .noPathText), (.path("a\u{200B}b"), .pathTextHasHiddenCharacters),
         (.path(String(repeating: "a", count: 401)), .pathTextTooLong),
         (.captured(DraftDates(form: .between, first: CaptureDay(containing: day), last: CaptureDay(containing: 0))), .daysReversed),
+        (numbers(.exactly, ""), .noSuchNumber), (numbers(.exactly, "-1"), .noSuchNumber),
+        (numbers(.atLeast, "2.5"), .noSuchNumber), (numbers(.lessThan, "many"), .noSuchNumber),
+        (numbers(.atMost, "10000"), .noSuchNumber), (numbers(.between, "1", "x"), .noSuchNumber),
+        (numbers(.between, "", "1"), .noSuchNumber),
     ] as [(DraftRule.Value, RuleProblem.Reason)] {
         draft.setRule(DraftRule(value), of: ids[4])
         #expect(try draft.problem() == RuleProblem(rowID: ids[4], reason: reason))
@@ -205,6 +218,32 @@ func whatIsShownInAnotherFormFindsTheSame(stored: CollectionRule, saved: Collect
     let new = try #require(added4)
     draft.setRule(DraftRule(.noKeyword), of: new)
     #expect(draft == before)
+}
+
+/// "Between 5 and 2" means the same as "between 2 and 5", and spaces come along when pasting.
+@Test func theNumbersOfKeywordsAreReadAsTheyAreMeant() throws {
+    var draft = RuleDraft()
+    draft.setRule(DraftRule(numbers(.between, " 5", "2 ")), of: draft.ids[1])
+    #expect(try draft.saved() == .all([.numberOfKeywords(.between(number(2)...number(5)))]))
+    // Only "is between" has a second one.
+    draft.setRule(DraftRule(numbers(.atMost, "5", "many")), of: draft.ids[1])
+    #expect(try draft.saved() == .all([.numberOfKeywords(.atMost(number(5)))]))
+}
+
+/// Of "is not", the menu has only the one for "is". Another one can only come from a change of the
+/// catalog by hand, and then the menu has that too, so that nobody reads the opposite.
+@Test func theMenuHasEachWayToCompareTheNumberOfKeywords() throws {
+    let names = ["is", "is not", "is less than", "is at most", "is at least", "is more than", "is between"]
+    #expect(EditorText.relations(of: DraftRule(numbers(.atLeast, "3"))).map(\.name) == names)
+    #expect(EditorText.relations(of: DraftRule(numbers(.exactly, "3"), isNegated: true)).map(\.name) == names)
+    for (form, name) in [
+        (.lessThan, "is not less than"), (.atMost, "is not at most"), (.atLeast, "is not at least"),
+        (.moreThan, "is not more than"), (.between, "is not between"),
+    ] as [(DraftNumbers.Form, String)] {
+        let rule = DraftRule(numbers(form, "3", "4"), isNegated: true)
+        #expect(EditorText.relations(of: rule).map(\.name) == names + [name])
+        #expect(EditorText.relation(of: rule) == name)
+    }
 }
 
 // MARK: - Other smart collections and folders
@@ -312,6 +351,14 @@ func whatIsGoneMissingOrALoopIsMarked(value: DraftRule.Value, isMarked: Bool) th
     (DraftRule(.keyword(5, includesNested: true)), "Keyword has Deleted keyword"),
     (DraftRule(.keyword(nil, includesNested: true)), "Keyword has no keyword chosen"),
     (DraftRule(.noKeyword), "Keywords has none"), (DraftRule(.noKeyword, isNegated: true), "Keywords has any"),
+    (DraftRule(numbers(.exactly, "0")), "Number of Keywords is 0"),
+    (DraftRule(numbers(.exactly, "2"), isNegated: true), "Number of Keywords is not 2"),
+    (DraftRule(numbers(.lessThan, "3")), "Number of Keywords is less than 3"),
+    (DraftRule(numbers(.atMost, "3", "4")), "Number of Keywords is at most 3"),
+    (DraftRule(numbers(.atLeast, "3")), "Number of Keywords is at least 3"),
+    (DraftRule(numbers(.moreThan, "3")), "Number of Keywords is more than 3"),
+    (DraftRule(numbers(.between, "2", "5")), "Number of Keywords is between 2 and 5"),
+    (DraftRule(numbers(.between, "2")), "Number of Keywords is between 2 and no number"),
     (DraftRule(.kind(.unsupported)), "Kind is Other file"),
     (DraftRule(.path("/Winter/"), isNegated: true), "Path doesn't contain /Winter/"),
     (DraftRule(.rating(.atLeast(.one))), "Rating is 1 star or more"),

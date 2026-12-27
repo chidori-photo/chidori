@@ -168,6 +168,35 @@ Feature: Smart collections
       Then those with three and five stars are in it
       And one for photos with one star or more has neither the rejected nor the unrated one
 
+    @domain @services
+    Scenario Outline: The number of keywords
+      Given a photo without keywords, one with Rome, which is in Italy, and one with Rome and Family
+      When I open a smart collection for photos whose number of keywords <condition>
+      Then I see the photos with <found>
+      And one with "not" around the same rule has all others
+
+      Examples:
+        | condition          | found                        |
+        | is 0               | no keyword                   |
+        | is 1               | Rome                         |
+        | is less than 2     | no keyword; and Rome         |
+        | is at most 1       | no keyword; and Rome         |
+        | is at least 2      | Rome and Family              |
+        | is more than 1     | Rome and Family              |
+        | is between 1 and 2 | Rome; and Rome and Family    |
+
+    @services
+    Scenario: No keywords in two ways
+      Given photos, videos and other files, some of them without keywords
+      When I open a smart collection for items whose number of keywords is 0
+      Then it has the same as one for items without any keyword
+
+    @domain
+    Scenario: A number that no photo can have
+      When I save a rule with the number of keywords -1 or 10,000
+      Then it is refused
+      But "is between 5 and 2" is the same as "is between 2 and 5"
+
     @services
     Scenario Outline: A filter by rating as a smart collection
       Given I filter by <rating>

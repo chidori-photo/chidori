@@ -22,6 +22,8 @@ private func uses(_ db: Database) throws -> [[Int64]] {
 
 private let red = #"{"label":"red"}"#
 
+private func number(_ value: Int) throws -> NumberOfKeywords { try #require(NumberOfKeywords(value)) }
+
 private func pathText(_ typed: String) throws -> PathText {
     try #require(PathText(typed))
 }
@@ -58,6 +60,12 @@ private func makeChain() throws -> CatalogDatabase {
         // What looks like a rule inside the text is only text.
         (.pathContains(try pathText(#"É 5%_\{"collection":5}"#)), #"{"pathContains":"É 5%_\\{\"collection\":5}"}"#),
         (.collection(5), #"{"collection":5}"#), (.rejected, #"{"rejected":true}"#),
+        (.numberOfKeywords(.exactly(try number(3))), #"{"keywordCount":3}"#),
+        (.numberOfKeywords(.lessThan(try number(3))), #"{"keywordCountBelow":3}"#),
+        (.numberOfKeywords(.atMost(try number(0))), #"{"keywordCountTo":0}"#),
+        (.numberOfKeywords(.atLeast(try number(3))), #"{"keywordCountFrom":3}"#),
+        (.numberOfKeywords(.moreThan(try number(9_999))), #"{"keywordCountAbove":9999}"#),
+        (.numberOfKeywords(.between(try number(2), and: try number(5))), #"{"keywordCountFrom":2,"keywordCountTo":5}"#),
         (.stars(atLeast: .one), #"{"minStars":1}"#), (.stars(atLeast: .five), #"{"minStars":5}"#),
     ]
     for (rule, text) in stored {
@@ -91,6 +99,9 @@ private let unknownRules: [String] = [
     #"{"capturedFrom":null}"#, #"{"kind":"photo","label":"red"}"#, "[]", "null", "7",
     #"{"pathContains":""}"#, #"{"pathContains":"//"}"#, #"{"pathContains":"a\u0000"}"#, #"{"pathContains":null}"#,
     #"{"pathContains":"a","from":1}"#,
+    #"{"keywordCount":-1}"#, #"{"keywordCount":10000}"#, #"{"keywordCount":2.5}"#, #"{"keywordCount":null}"#,
+    #"{"keywordCountBelow":-1}"#, #"{"keywordCountTo":10000}"#, #"{"keywordCountFrom":-1,"keywordCountTo":2}"#,
+    #"{"keywordCount":1,"keywordCountTo":2}"#, #"{"keywordCountBelow":3,"keywordCountAbove":1}"#,
 ]
 
 /// `count` rules around "red".
@@ -524,7 +535,7 @@ private func makeTrip() throws -> CatalogDatabase {
     }
     let inFolder = CollectionRule.folder(1, includesSubfolders: true)
     let dear: [CollectionRule] = [
-        .not(keyword), .noKeyword, .not(.any([keyword, .keyword(2, includesNested: true)])), .not(.collection(1)),
+        .not(keyword), .noKeyword, .numberOfKeywords(.moreThan(try number(0))), .not(.any([keyword, .keyword(2, includesNested: true)])), .not(.collection(1)),
     ]
     func expectCheapFirst(_ group: ([CollectionRule]) -> CollectionRule, _ cheap: CollectionRule, _ dear: CollectionRule) throws {
         let both = try steps(catalog, group([cheap, dear]))

@@ -338,6 +338,7 @@ struct DraftRule: Equatable {
         /// Nil until one is chosen.
         case keyword(Int64?, includesNested: Bool)
         case noKeyword
+        case numberOfKeywords(DraftNumbers)
         case captured(DraftDates)
         case kind(MediaKind)
         case path(String)
@@ -366,6 +367,7 @@ struct DraftRule: Equatable {
         case .rejected: .rating(.rejected)
         case .keyword(let id, let includesNested): .keyword(id, includesNested: includesNested)
         case .noKeyword: .noKeyword
+        case .numberOfKeywords: .numberOfKeywords(DraftNumbers(form: .exactly, first: "", last: ""))
         case .captured(let range): DraftDates(range).map(Value.captured) ?? .fixed(rule)
         case .kind(let kind): .kind(kind)
         case .pathContains(let text): .path(text.text)
@@ -385,7 +387,7 @@ struct DraftRule: Equatable {
             guard let id else { throw .noKeywordChosen }
             guard context.hasKeyword(id) else { throw .keywordDeleted }
             rule = .keyword(id, includesNested: includesNested)
-        case .noKeyword: rule = .noKeyword
+        case .noKeyword, .numberOfKeywords: rule = .noKeyword
         case .captured(let dates):
             guard let range = dates.range else { throw .daysReversed }
             rule = .captured(range)
@@ -424,6 +426,7 @@ extension DraftRule {
         case .rating: .rating
         case .keyword: .keyword
         case .noKeyword: .keywordCount
+        case .numberOfKeywords: nil
         case .captured: .date
         case .kind: .kind
         case .path: .path
@@ -524,10 +527,22 @@ struct DraftDates: Equatable {
     }
 }
 
+/// The numbers of a rule about how many keywords a photo has, as they are typed.
+struct DraftNumbers: Equatable {
+    enum Form: CaseIterable, Sendable {
+        case exactly, lessThan, atMost, atLeast, moreThan, between
+    }
+
+    var form: Form
+    /// The only one, except for "is between".
+    var first: String
+    var last: String
+}
+
 /// Why the rules can't be saved yet, and at which one the user has to do something.
 struct RuleProblem: Error, Equatable {
     enum Reason: Error, Equatable {
-        case noKeywordChosen, keywordDeleted, daysReversed, noPathText, pathTextTooLong
+        case noKeywordChosen, keywordDeleted, noSuchNumber, daysReversed, noPathText, pathTextTooLong
         case pathTextHasHiddenCharacters, noFolderChosen, folderDeleted
         case noCollectionChosen, collectionDeleted, makesLoop, tooMany
     }

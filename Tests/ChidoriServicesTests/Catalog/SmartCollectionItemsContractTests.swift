@@ -91,6 +91,8 @@ private func path(_ typed: String) throws -> CollectionRule {
     .pathContains(try #require(PathText(typed)))
 }
 
+private func number(_ value: Int) throws -> NumberOfKeywords { try #require(NumberOfKeywords(value)) }
+
 private func captured(_ from: Int64?, _ before: Int64?) throws -> CollectionRule {
     .captured(try #require(CaptureDateRange(from: from, before: before)))
 }
@@ -141,6 +143,50 @@ func everyRuleFindsItsItemsAndNotFindsAllOthers(kind: CatalogKind) async throws 
         let others = "abcfgruv".filter { !expected.contains($0) }
         #expect(try await library.items(library.create(.not(rule))) == others, "not \(rule)")
     }
+}
+
+/// Rome is nested in Italy, but `a` was given only Rome.
+@Test(arguments: CatalogKind.allCases)
+func aPhotoHasAsManyKeywordsAsItWasGiven(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let everything = "abcfgruv"
+    let cases: [(NumberOfKeywords.Condition, String)] = [
+        (.exactly(try number(0)), "gruv"), (.exactly(try number(1)), "abf"), (.exactly(try number(2)), "c"),
+        (.exactly(try number(3)), ""),
+        (.lessThan(try number(0)), ""), (.lessThan(try number(1)), "gruv"), (.lessThan(try number(2)), "abfgruv"),
+        (.atMost(try number(0)), "gruv"), (.atMost(try number(1)), "abfgruv"), (.atMost(try number(2)), everything),
+        (.atLeast(try number(0)), everything), (.atLeast(try number(1)), "abcf"), (.atLeast(try number(2)), "c"),
+        (.moreThan(try number(0)), "abcf"), (.moreThan(try number(1)), "c"), (.moreThan(try number(9_999)), ""),
+        (.between(try number(0), and: try number(1)), "abfgruv"), (.between(try number(2), and: try number(1)), "abcf"),
+        (.between(try number(1), and: try number(1)), "abf"),
+    ]
+    for (condition, expected) in cases {
+        let rule = CollectionRule.numberOfKeywords(condition)
+        #expect(try await library.items(library.create(rule)) == expected, "\(condition)")
+        let others = everything.filter { !expected.contains($0) }
+        #expect(try await library.items(library.create(.not(rule))) == others, "not \(condition)")
+        let count = try await library.catalog.matchCount(of: RuleTree(rule), editing: nil)
+        #expect(count == RuleMatchCount(total: expected.count, unsupportedCount: expected.contains("u") ? 1 : 0))
+    }
+}
+
+/// An unsupported file can have keywords from when it was a photo.
+@Test(arguments: CatalogKind.allCases)
+func zeroKeywordsAreNoKeywords(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let none = try library.create(.noKeyword), zero = try library.create(.numberOfKeywords(.exactly(number(0))))
+    let one = try library.create(.numberOfKeywords(.exactly(number(1))))
+    #expect(try await library.items(zero) == "gruv")
+    let photos = library.names.filter { "gr".contains($0.value) }.map(\.key).sorted()
+    _ = try PhotoKeywords(catalog: library.catalog, writer: library.catalog)
+        .add(typed: "Italy > Rome", to: library.catalog.mediaItems(ids: photos))
+    let trip = try #require(try library.catalog.mediaItems(ids: photos).first { $0.displayName == "r" })
+    try library.catalog.upsertMediaItems([MediaItemDraft(
+        volumeID: 1, folderID: trip.folderID, kind: .unsupported, path: trip.path, metadata: .unsupported,
+        fileSize: 1, modifiedAt: 1, dateAdded: 1)])
+    #expect(try await library.items(none) == "uv")
+    #expect(try await library.items(zero) == "uv")
+    #expect(try await library.items(one) == "abfgr")
 }
 
 @Test(arguments: CatalogKind.allCases)
@@ -484,14 +530,26 @@ private struct TwinLibraries {
         case 6, 7: return some(collectionIDs).map { .collection($0) } ?? .noKeyword
         case 8: return pathText().map { .pathContains($0) } ?? .noKeyword
         case 9:
-            return Bool.random(using: &random)
-                ? .rejected : .stars(atLeast: Rating.Stars.allCases.randomElement(using: &random) ?? .one)
+            return switch Int.random(in: 0..<4, using: &random) {
+            case 0: .rejected
+            case 1: .stars(atLeast: Rating.Stars.allCases.randomElement(using: &random) ?? .one)
+            default: .numberOfKeywords(try condition())
+            }
         case 10, 11: return .not(try rule(depth: depth + 1))
         case let choice:
             var rules: [CollectionRule] = []
             for _ in 0..<Int.random(in: 1...4, using: &random) { rules.append(try rule(depth: depth + 1)) }
             return choice == 12 ? .all(rules) : .any(rules)
         }
+    }
+
+    /// A photo here has at most four keywords.
+    private mutating func condition() throws -> NumberOfKeywords.Condition {
+        let one = try number(.random(in: 0...4, using: &random)), other = try number(.random(in: 0...4, using: &random))
+        let all: [NumberOfKeywords.Condition] = [
+            .exactly(one), .lessThan(one), .atMost(one), .atLeast(one), .moreThan(one), .between(one, and: other),
+        ]
+        return all.randomElement(using: &random) ?? all[0]
     }
 
     /// What is in each collection, or why nobody can tell. Both catalogs must agree.

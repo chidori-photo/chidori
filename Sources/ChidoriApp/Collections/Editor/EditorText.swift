@@ -84,7 +84,7 @@ enum EditorText {
                     return (name: relation(form, isNegated), rule: DraftRule(.captured(dates), isNegated: isNegated))
                 }
             }
-        case .fixed: return []
+        case .numberOfKeywords, .fixed: return []
         }
     }
 
@@ -117,6 +117,7 @@ enum EditorText {
         switch reason {
         case .noKeywordChosen: "Choose a keyword."
         case .keywordDeleted: "A keyword was deleted. Choose another."
+        case .noSuchNumber: ""
         case .daysReversed: "The last day is before the first one."
         case .noPathText: "Enter a text for the path."
         case .pathTextTooLong: "The text for the path is too long."
@@ -200,7 +201,7 @@ enum EditorText {
             // A comma reads better than the arrow.
             let path = FilterText.keyword(id, in: context.keywords).replacing(" > ", with: ", ")
             return includesNested && context.hasKeyword(id) ? "\(path), with nested ones" : path
-        case .noKeyword: return ""
+        case .noKeyword, .numberOfKeywords: return ""
         case .captured(let dates):
             return dates.form == .between ? "\(day(dates.first)) and \(day(dates.last))" : day(dates.first)
         case .kind(let kind): return name(kind)
@@ -269,7 +270,8 @@ enum FixedRuleText {
             }
             return "Date is \(isNegated ? "not " : "")\(moments)"
         // The editor can change these.
-        case .all, .any, .not, .label, .rejected, .stars, .keyword, .noKeyword, .kind, .pathContains, .folder, .collection:
+        case .all, .any, .not, .label, .rejected, .stars, .keyword, .noKeyword, .numberOfKeywords, .kind, .pathContains,
+             .folder, .collection:
             return ""
         }
     }

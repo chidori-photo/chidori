@@ -143,7 +143,8 @@ struct SmartCollectionQuery {
         case .all(let rules), .any(let rules): for rule in rules { countUses(rule, in: &counts) }
         case .not(let rule): countUses(rule, in: &counts)
         case .collection(let id): counts[id, default: 0] += 1
-        case .label, .rejected, .stars, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: break
+        case .label, .rejected, .stars, .keyword, .noKeyword, .numberOfKeywords, .captured, .kind, .folder,
+             .pathContains: break
         }
     }
 
@@ -336,6 +337,7 @@ struct SmartCollectionQuery {
             return Condition(sql: """
                 (NOT EXISTS (SELECT 1 FROM media_item_keywords AS links WHERE links.item_id = items.id))
                 """, cost: 4)
+        case .numberOfKeywords: return Condition(sql: "0")
         case .collection(let id):
             // "Not in" a missing one would find everything, so ending the app is better.
             guard let used = collections[id] else {

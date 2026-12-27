@@ -65,7 +65,7 @@ Feature: How many photos fit while I edit rules
 
     @ui
     Scenario: Photos change behind the sheet
-      Given chidori is indexing, or labels from before are still being saved
+      Given chidori is indexing, or labels or keywords from before are still being saved
       Then photos are counted again, with long pauses, and "Counting…" is there until then
 
   Rule: VoiceOver says it

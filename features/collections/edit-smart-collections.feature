@@ -73,6 +73,7 @@ Feature: Editing smart collections
         | Rating   | is, is not                                              | one to five stars or more, no rating or rejected, in the order of the filter |
         | Keyword  | has, doesn't have                                       | a keyword that I find by typing, nested ones included or not |
         | Keywords | has none, has any                                       | none                                     |
+        | Number of Keywords | is, is not, is less than, is at most, is at least, is more than, is between | a whole number, or two |
         | Date     | is between, is from, is before, and "is not" for each   | one day or two                           |
         | Kind     | is, is not                                              | photo, video or other file               |
         | Folder   | is in, is not in                                        | a folder from the folder tree, its subfolders included or not |
@@ -114,6 +115,12 @@ Feature: Editing smart collections
       When I choose photos whose rating is not 3 stars or more
       Then I read that rejected photos and those without a rating are found too
 
+    @ui
+    Scenario: What counts as a keyword
+      When I choose Number of Keywords for a rule
+      Then I read that a keyword counts as one with all those that it is in, such as "Places > Rome"
+      And VoiceOver reads the rule as a sentence, such as "Number of Keywords is between 2 and 5"
+
     @domain @ui
     Scenario: Not whole days
       Given a rule for photos from one time of a day to another
@@ -147,6 +154,20 @@ Feature: Editing smart collections
     Scenario: A value is missing
       Given a rule for a keyword that I haven't chosen, or a path without a text
       Then Save is off, and I read what is missing
+
+    @ui
+    Scenario Outline: A number that can't be used
+      Given a rule for the number of keywords
+      When I type "<typed>"
+      Then Save is off, and I read which numbers I can enter
+
+      Examples:
+        | typed |
+        |       |
+        | -1    |
+        | 2.5   |
+        | many  |
+        | 10000 |
 
     @ui
     Scenario: A name that is taken

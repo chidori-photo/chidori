@@ -456,7 +456,7 @@ private struct RuleParts: View {
                 .frame(width: 130)
         case .keyword(let keywordID, let includesNested):
             keyword(keywordID, includesNested)
-        case .noKeyword:
+        case .noKeyword, .numberOfKeywords:
             EmptyView()
         case .captured(let dates):
             days(dates)

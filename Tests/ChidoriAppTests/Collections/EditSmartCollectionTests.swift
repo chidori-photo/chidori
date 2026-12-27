@@ -1132,7 +1132,8 @@ private extension CollectionRule {
 private func wideRules() throws -> [CollectionRule] {
     let days = CollectionRule.captured(try #require(CaptureDateRange(from: 1_735_603_200_000, before: 1_767_225_600_000)))
     return [
-        days, .not(days), .keyword(99, includesNested: true), .folder(99, includesSubfolders: true), .collection(99),
+        days, .not(days), .not(.numberOfKeywords(.between(try #require(NumberOfKeywords(0)), and: try #require(NumberOfKeywords(9_999))))),
+        .keyword(99, includesNested: true), .folder(99, includesSubfolders: true), .collection(99),
         .captured(try #require(CaptureDateRange(from: 5, before: 9))),
     ]
 }
@@ -1308,7 +1309,7 @@ extension WindowTests {
         #expect(app.focused(in: sheet) == "What the rule is about")
         let menu = try #require(sheet.firstResponder as? NSPopUpButton)
         #expect(menu.itemTitles == [
-            "Label", "Rating", "Keyword", "Keywords", "Date", "Kind", "Folder", "Path", "Collection",
+            "Label", "Rating", "Keyword", "Keywords", "Number of Keywords", "Date", "Kind", "Folder", "Path", "Collection",
         ])
         menu.menu?.performActionForItem(at: menu.indexOfItem(withTitle: "Path"))
         await app.settle()
@@ -1609,6 +1610,54 @@ extension WindowTests {
         click(found["Nested"])
         #expect(editor.draft[id]?.content == .rule(DraftRule(.keyword(rome, includesNested: false))))
         #expect((found["Remove Rule"] as? NSButton)?.isEnabled == false, "the last rule")
+    }
+
+    @Test func theNumberOfKeywordsIsTyped() async throws {
+        let model = PreviewFixtures.makeModel()
+        let editor = try await model.edit(nil)
+        editor.name = "Few"
+        let window = EditorWindow(model, editor)
+        defer { window.close() }
+        let id = editor.lines[1].id
+        func menu(_ label: String) async throws -> NSPopUpButton {
+            let menu = try #require(try await window.controls()[label] as? NSPopUpButton)
+            #expect(menu.sizeThatFits(.zero).width <= menu.frame.width, "\(menu.titleOfSelectedItem ?? "") is cut off")
+            return menu
+        }
+        func choose(_ title: String, in label: String) async throws {
+            let menu = try await menu(label)
+            // Without such an item, macOS would end the tests.
+            let item = try #require(menu.itemTitles.firstIndex(of: title), "\(title) isn't in the menu")
+            menu.menu?.performActionForItem(at: item)
+        }
+        func type(_ text: String, in label: String) async throws {
+            let field = try #require(try await window.controls()[label] as? NSTextField)
+            field.stringValue = text
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
+        }
+        let comparing = "How it is meant", what = "What the rule is about"
+        #expect(try await !window.texts().contains("Places > Rome counts as one keyword."))
+        try await choose("Number of Keywords", in: what)
+        #expect(try await window.texts().contains("Places > Rome counts as one keyword."))
+        #expect(try await menu(what).titleOfSelectedItem == "Number of Keywords")
+        #expect(editor.texts[1] == "Number of Keywords is 1. Rule 1 of 1 in All of")
+        #expect(editor.whyNotSaved(in: nil) == nil, "a new rule can be saved")
+
+        try await type("", in: "Number")
+        #expect(editor.whyNotSaved(in: nil) == "Enter a whole number from 0 to 9,999.")
+        try await type("5", in: "Number")
+        for name in try await menu(comparing).itemTitles {
+            try await choose(name, in: comparing)
+            #expect(try await menu(comparing).titleOfSelectedItem == name)
+        }
+        #expect(editor.texts[1] == "Number of Keywords is between 5 and 1. Rule 1 of 1 in All of")
+        #expect(try await window.controls()["Number"] == nil)
+        try await type("7", in: "First number")
+        try await type("3", in: "Second number")
+        #expect(editor.draft[id]?.content == .rule(DraftRule(.numberOfKeywords(DraftNumbers(form: .between, first: "7", last: "3")))))
+        await model.save()
+        let (three, seven) = (try #require(NumberOfKeywords(3)), try #require(NumberOfKeywords(7)))
+        #expect(try model.rules("Few") == .all([.numberOfKeywords(.between(three...seven))]))
     }
 
     @Test func anotherSmartCollectionIsInTheMenuOfItsFolder() async throws {
