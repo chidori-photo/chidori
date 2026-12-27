@@ -37,4 +37,20 @@ The other tests are even: 0.6 seconds on average, and only one takes more than 1
 - **Closed windows** are let go: 8 of 1,000 were left at the end, and the last ones opened as fast as the first.
 - **The app** does nothing needlessly slow in these tests. None of its own functions was in more than 1.5% of the samples.
 
-So no single cause is left that would bring one process near three minutes. That takes several processes, or far fewer windows.
+So no single cause is left that would bring one process near three minutes.
+
+## Several processes
+
+`just test` runs the tests of the other targets in one process and those of the app in several, all at once ([docs/CI.md](../CI.md#several-processes)). The same 1,770 app tests and 1,779 others, measured in turn on the same day while other sessions used the Mac, without the time that a run waited for a build slot:
+
+| Processes for the app, in the order measured | Longest process | Load of the Mac at the end |
+|---|---:|---:|
+| Four | 163 s | 18 |
+| Three | 167 s | 9 |
+| Four | 133 s | 12 |
+| Three | 213 s | 34 |
+
+- **In the two runs in the middle,** when the Mac was quietest, `just test` took 174 s with three and 139 s with four, building included. So four are worth it: at least 20 s was the condition.
+- **Earlier runs with other lists** took 195 to 269 s with three and 196 to 279 s with four. There, one process with four took about 70 s longer than the others.
+- **More processes make each test slower.** In the same two runs, the app's processes together took 490 s with three and 520 s with four, against 474 s for one process alone.
+- **The lists** in `scripts/run-tests.sh` come from the seconds that each file took. In the last two runs, the four processes for the app ended within 7 s of each other.

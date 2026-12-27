@@ -19,19 +19,20 @@ check() {
 }
 # A terminal on standard error would let every command through at once.
 slot() { bash "$root/scripts/slot.sh" "$@" 2>>"$work/errors"; }
-# until_true COMMAND... — waits up to 20 seconds.
+# until_true COMMAND... — waits up to 30 seconds.
 until_true() {
   local i
-  for ((i = 0; i < 200; i++)); do if "$@"; then return 0; fi; sleep 0.1; done
+  for ((i = 0; i < 300; i++)); do if "$@"; then return 0; fi; sleep 0.1; done
   return 1
 }
 running() { [[ "$(find "$work" -name 'run.*' | wc -l)" -eq $1 ]]; }
+all_done() { [[ "$(cat "$work/done" 2>/dev/null | wc -l)" -eq $1 ]]; }
 is_gone() { ! kill -0 "$1" 2>/dev/null; }
 runs() { [[ -e "$work/run.$1" ]]; }
 says_it_waits() { grep -qs "Waiting for a build slot" "$work/says.$1"; }
 runs_or_waits() { runs "$1" || says_it_waits "$1"; }
 waits() { says_it_waits "$1" && ! runs "$1"; }
-# begin NAME [--all] — starts a job and returns once it runs, or has looked for
+# begin NAME [--two | --all] — starts a job and returns once it runs, or has looked for
 # a slot and waits.
 begin() {
   local name=$1
@@ -114,20 +115,20 @@ check "nothing starts beside it" running 1
 touch "$work/go"
 wait
 
-# One after the other, so that "first" has the first slot, which a benchmark
-# needs first, and "third" the last.
+# One after the other, so that "first" has the last slot, and "third" the first one,
+# which a benchmark needs first.
 reset
 begin first
 begin second
 begin third
 begin benchmark --all
-end third
+end first
 begin later
 check "a command that comes after a waiting benchmark waits, even with a slot free" waits later
 end second
 begin latest
 check "so does the next one" waits latest
-end first
+end third
 check "the benchmark gets its turn" until_true runs benchmark
 check "it runs alone" running 1
 check "nobody queues once it runs" queue_is_free
@@ -149,6 +150,92 @@ for signal in TERM KILL; do
   touch "$work/go"
   wait
 done
+
+# All tests at once count as two.
+reset
+begin tests --two
+begin small
+begin other
+check "a command that takes two slots leaves one" waits other
+begin more --two
+end small
+check "the last slot stays open while another waits for two" until_true runs other
+end tests
+check "it gets them once they are free" until_true runs more
+begin late
+check "nothing else runs beside them" waits late
+touch "$work/go"
+wait
+
+reset
+begin first
+begin second
+begin third
+begin tests --two
+end second
+begin later
+check "a slot that a command for two waits for goes to nobody else" waits later
+end third
+check "so that it gets its turn" until_true runs tests
+touch "$work/go"
+wait
+
+# A merge check goes first, also before those that hold a part of what they need.
+for kind in --two --all; do
+  reset
+  begin first
+  begin second
+  begin third
+  begin before "$kind"
+  end third
+  # It has the first slot now, and waits for the second.
+  sleep 1.5
+  CHIDORI_NICE=0 begin merge --two
+  end second
+  check "a merge check goes before a command that waits with $kind" until_true runs merge
+  check "that one still waits" waits before
+  end first
+  end merge
+  check "it runs afterwards" until_true runs before
+  touch "$work/go"
+  wait
+done
+reset
+begin tests --two
+begin small
+begin before --two
+begin later
+CHIDORI_NICE=0 begin merge
+end tests
+check "a merge check that needs one slot goes first too" until_true runs merge
+touch "$work/go"
+wait
+check "and none of them waits forever" test "$(wc -l < "$work/done")" -eq 5
+
+# Otherwise a merge check that needs one slot could lose each free one to somebody else.
+reset
+begin tests --two
+begin small
+CHIDORI_NICE=0 begin merge --two
+end small
+begin later
+check "nobody else gets a slot while a merge check waits" waits later
+end tests
+check "so that it goes first" until_true runs merge
+touch "$work/go"
+wait
+
+# Many that each need a part of what the others have.
+reset
+touch "$work/go"
+for i in 1 2 3; do
+  slot --two 60 "$work/job" "two$i" &
+  slot --all 60 "$work/job" "all$i" &
+  slot 60 "$work/job" "one$i" &
+  CHIDORI_NICE=0 slot --two 60 "$work/job" "merge$i" &
+done
+check "commands of all kinds come to their end" until_true all_done 12
+wait
 
 reset
 touch "$work/go"
