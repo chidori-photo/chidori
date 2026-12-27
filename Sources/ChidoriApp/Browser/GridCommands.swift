@@ -92,16 +92,16 @@ struct GridMenuItems: View {
 }
 
 /// The items for going to another photo.
-private struct OtherPhotoMenuItems: View {
+struct OtherPhotoMenuItems: View {
     let model: AppModel
 
     var body: some View {
         Button("Previous Photo") {
-            step(forward: false)
+            SelectionMenuItems.ifForPhotos { Self.step(forward: false, in: model) }
         }
         .keyboardShortcut(model.keyInWindow(.leftArrow))
         Button("Next Photo") {
-            step(forward: true)
+            SelectionMenuItems.ifForPhotos { Self.step(forward: true, in: model) }
         }
         .keyboardShortcut(model.keyInWindow(.rightArrow))
         Button("First Photo") {
@@ -114,14 +114,13 @@ private struct OtherPhotoMenuItems: View {
         .keyboardShortcut(model.keyInWindow(.end))
     }
 
-    private func step(forward: Bool) {
-        SelectionMenuItems.ifForPhotos {
-            // The grid scrolls no further than it has to if it moves by itself.
-            if model.loupe == nil, let grid = NSApp.currentEvent?.window?.firstResponder as? ThumbnailCollectionView {
-                forward ? grid.moveRight(nil) : grid.moveLeft(nil)
-            } else {
-                model.stepToPhoto(forward: forward)
-            }
+    /// Goes to the next or the previous photo, as the arrow keys do.
+    static func step(forward: Bool, in model: AppModel) {
+        // The grid scrolls no further than it has to if it moves by itself.
+        if model.loupe == nil, let grid = NSApplication.shared.currentEvent?.window?.firstResponder as? ThumbnailCollectionView {
+            forward ? grid.moveRight(nil) : grid.moveLeft(nil)
+        } else {
+            model.stepToPhoto(forward: forward)
         }
     }
 }

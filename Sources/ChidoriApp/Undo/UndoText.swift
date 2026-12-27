@@ -104,6 +104,17 @@ enum UndoText {
         return "Nothing changed, because \(reason)"
     }
 
+    /// The same for a rating.
+    static func alreadyRated(_ rating: Rating, _ count: Int) -> String {
+        let reason = switch rating {
+        case .unrated: count == 1 ? "it has no rating" : "none of them has a rating"
+        case .rejected: count == 1 ? "it is already rejected" : "all of them are already rejected"
+        case .stars:
+            "\(count == 1 ? "it already has" : "all of them already have") \(RatingText.name(for: rating))"
+        }
+        return "Nothing changed, because \(reason)"
+    }
+
     private static func verb(_ direction: UndoDirection) -> String {
         direction == .undo ? "undo" : "redo"
     }

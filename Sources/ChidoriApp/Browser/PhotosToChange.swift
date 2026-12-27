@@ -4,7 +4,7 @@ import ChidoriServices
 /// The details of selected photos that the window hasn't loaded, as they were when the
 /// photos were selected.
 ///
-/// A label or keyword goes only to photos that are still as the user chose them (decision 0021,
+/// A label, rating or keyword goes only to photos that are still as the user chose them (decision 0021,
 /// section 2). For photos that nobody scrolled to, as after ⌘A, the window knows only
 /// the IDs, and an ID can stand for another photo later. So the details are read as soon
 /// as a photo is selected. Read right before the change, they would always fit.
@@ -63,8 +63,8 @@ struct UnseenSelection: Sendable {
     }
 }
 
-/// The photos that a change of labels or keywords goes to, as the user saw or selected them. Made
-/// the moment the user acts: whatever is selected afterwards isn't changed.
+/// The photos that a change of labels, ratings or keywords goes to, as the user saw or selected
+/// them. Made the moment the user acts: whatever is selected afterwards isn't changed.
 ///
 /// `AppModel.photosToChange` is the one place that decides what a photo was, in folders and smart
 /// collections. The catalog then refuses the change if one is something else by now.

@@ -28,6 +28,10 @@ struct MediaItemMenuItems: View {
     var body: some View {
         PhotoLabelMenu(model: model, count: photos.count, photos: photos)
             .off(because: model.whyLabelingIsOff)
+        if photos.canBeRated {
+            PhotoRatingMenu(model: model, count: photos.keywordCount, photos: photos)
+                .off(because: model.whyLabelingIsOff)
+        }
         if photos.keywordCount != 0 {
             Button(KeywordText.addTitle(for: photos.keywordCount, selectsFirst: !photos.areSelected)) {
                 model.addKeywords(to: photos, selecting: select)
@@ -81,7 +85,7 @@ struct PhotoLabelMenu: View {
     }
 }
 
-private extension View {
+extension View {
     /// Grays a menu item out for the moment and says why in its tooltip, or does nothing
     /// without a reason.
     func off(because reason: String?) -> some View {

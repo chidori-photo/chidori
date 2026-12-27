@@ -1,4 +1,5 @@
-// Scenarios: features/labeling/color-labels.feature, features/collections/open-a-smart-collection.feature
+// Scenarios: features/labeling/color-labels.feature, features/labeling/rate-with-one-key.feature,
+// features/collections/open-a-smart-collection.feature
 import Foundation
 import Testing
 import ChidoriDomain
@@ -7,6 +8,11 @@ import ChidoriServices
 
 private enum View: CaseIterable {
     case folder, folderWithSubfolders, smartCollection
+}
+
+/// What the user gives to the photos.
+private enum Change {
+    case label, rating
 }
 
 /// Does random things to an open folder or smart collection, and keeps track of which photo each
@@ -18,17 +24,19 @@ private enum View: CaseIterable {
 @MainActor
 private struct RandomUser {
     let browser: ShuffledBrowser
+    private let change: Change
     var random: SplitMix64
     /// The photo that the user chose, by its item.
     private var chosen: [Int64: Int64] = [:]
     private var newest: Int64 = 1_000
-    private(set) var labeled = 0
+    private(set) var changed = 0
     private(set) var refused = 0
 
     private var model: AppModel { browser.model }
     private var folders: [Folder] { [browser.trip, browser.day, browser.other] }
 
-    init(_ view: View, seed: UInt64) async throws {
+    init(_ view: View, giving change: Change, seed: UInt64) async throws {
+        self.change = change
         random = SplitMix64(seed: seed)
         browser = try await ShuffledBrowser(order: .filename, showsSubfolders: view == .folderWithSubfolders)
         for id in try allIDs() {
@@ -63,7 +71,7 @@ private struct RandomUser {
         case 5: try move()
         case 6...7: await scroll()
         case 8: await model.refreshLibrary()
-        default: try await label()
+        default: try await give()
         }
         // What the app deselects by itself can only be too much.
         chosen = chosen.filter { model.selection.contains($0.key) }
@@ -120,31 +128,68 @@ private struct RandomUser {
         await waitUntil { model.queuedItemLoadIDs.isEmpty && model.pendingItemLoads.isEmpty }
     }
 
-    private mutating func label() async throws {
+    private mutating func give() async throws {
         guard !model.selection.isEmpty else { return }
         let wanted = Set(chosen.values)
-        await model.setSelectedItemLabel(.green)
-        let items = try allIDs().map { try browser.item($0) }.filter { $0.colorLabel != nil }
+        let isRefused = switch change {
+        case .label: await label()
+        case .rating: await rate()
+        }
+        let items = try allIDs().map { try browser.item($0) }.filter {
+            change == .label ? $0.colorLabel != nil : $0.rating != .unrated
+        }
         let got = Set(items.map(\.fileSize))
-        #expect(got.isSubset(of: wanted), "a photo that nobody chose has the label")
-        if model.labelError == nil {
+        #expect(got.isSubset(of: wanted), "a photo that nobody chose has the \(change)")
+        if !isRefused {
             #expect(got == wanted)
-            labeled += 1
+            changed += 1
         } else {
             #expect(got.isEmpty)
             refused += 1
         }
         let writer = try #require(browser.store.base as? any CatalogWriter)
-        _ = try writer.setMediaItemColorLabels(items, label: nil)
+        switch change {
+        case .label: _ = try writer.setMediaItemColorLabels(items, label: nil)
+        case .rating: _ = try writer.setMediaItemRatings(items, rating: .unrated)
+        }
+    }
+
+    /// Returns whether it was refused.
+    private func label() async -> Bool {
+        await model.setSelectedItemLabel(.green)
+        return model.labelError != nil
+    }
+
+    /// The same for a rating. It is confirmed first if some of the photos were never in view.
+    private func rate() async -> Bool {
+        model.rateSelectedPhotos(.rejected)
+        await model.newestChange?.value
+        if let question = model.ratingToConfirm {
+            model.ratingToConfirm = nil
+            model.confirmRating(question)
+            await model.newestChange?.value
+        }
+        return model.ratingError != nil
     }
 }
 
 @MainActor
 @Test(arguments: View.allCases, [1, 2, 3, 12] as [UInt64])
 private func noPhotoEverGetsALabelThatIDidNotGiveIt(view: View, seed: UInt64) async throws {
-    var user = try await RandomUser(view, seed: seed)
+    try await actAtRandom(in: view, giving: .label, seed: seed)
+}
+
+@MainActor
+@Test(arguments: View.allCases, [1, 2, 3, 12] as [UInt64])
+private func noPhotoEverGetsARatingThatIDidNotGiveIt(view: View, seed: UInt64) async throws {
+    try await actAtRandom(in: view, giving: .rating, seed: seed)
+}
+
+@MainActor
+private func actAtRandom(in view: View, giving change: Change, seed: UInt64) async throws {
+    var user = try await RandomUser(view, giving: change, seed: seed)
     defer { user.browser.remove() }
     for _ in 0..<300 { try await user.act() }
     // Otherwise it would prove nothing.
-    #expect(user.labeled >= 5 && user.refused >= 5, "\(user.labeled), \(user.refused)")
+    #expect(user.changed >= 5 && user.refused >= 5, "\(user.changed), \(user.refused)")
 }

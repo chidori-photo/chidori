@@ -237,15 +237,15 @@ extension AppModel {
         await setLabel(confirmed.label, for: confirmed.selection)
     }
 
-    /// Returns contents that a library load read, with the color labels that
+    /// Returns contents that a library load read, with the color labels and ratings that
     /// were set since it started.
     ///
     /// Reading again instead, as `selectFolder` does, could go on for as long as
-    /// the user keeps labeling photos. Only labels need this: everything else
+    /// the user keeps labeling photos. Only these two need this: everything else
     /// that changes in the catalog comes from a rescan or an index job, and
     /// those load the library again when they are done.
     func withLabelsSetDuringLoad(_ contents: ReadPhotos) -> ReadPhotos {
-        guard !labelsSetDuringLoad.isEmpty || !foldersLabeledDuringLoad.isEmpty else {
+        guard !labelsSetDuringLoad.isEmpty || !ratingsSetDuringLoad.isEmpty || !foldersLabeledDuringLoad.isEmpty else {
             return contents
         }
         let opened = switch contents.opened {
@@ -256,6 +256,7 @@ extension AppModel {
             opened: opened,
             snapshot: contents.snapshot,
             items: contents.items.map { item in
+                let item = ratingsSetDuringLoad[item.id].map(item.withRating) ?? item
                 guard let label = labelsSetDuringLoad[item.id] else {
                     return item
                 }

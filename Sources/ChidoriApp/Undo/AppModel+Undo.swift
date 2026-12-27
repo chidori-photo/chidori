@@ -139,25 +139,33 @@ extension AppModel {
             // The panel reads them again.
             keywordRevision += 1
             await filterAfterChange(.keywords)
-        case .ratings:
-            // Nothing in the window shows a rating or gives one yet (#541).
-            break
+        case .ratings(let ratings):
+            for photo in ratings.photos {
+                ratingsSetDuringLoad[photo.itemID] = photo.after
+            }
+            await showAgain(itemIDs, using: environment)
         case .colorLabels(let labels):
             for photo in labels.photos {
                 labelsSetDuringLoad.updateValue(photo.after, forKey: photo.itemID)
             }
-            let shown = itemIDs.filter(isLoadedOrLoading)
-            if !shown.isEmpty {
-                let service = environment.getMediaItems
-                let read = try? await Task.detached(priority: .userInitiated) {
-                    try service.execute(ids: shown)
-                }.value
-                // Another folder can be open by now.
-                showReadItems((read ?? []).filter { isLoadedOrLoading($0.id) })
-            }
+            await showAgain(itemIDs, using: environment)
             // Also without any of them: the filter may have hidden them all until now.
             await filterAfterChange(.labels)
         }
+    }
+
+    /// Reads those of these photos again that the open folder has details of.
+    private func showAgain(_ itemIDs: [Int64], using environment: AppEnvironment) async {
+        let shown = itemIDs.filter(isLoadedOrLoading)
+        guard !shown.isEmpty else {
+            return
+        }
+        let service = environment.getMediaItems
+        let read = try? await Task.detached(priority: .userInitiated) {
+            try service.execute(ids: shown)
+        }.value
+        // Another folder can be open by now.
+        showReadItems((read ?? []).filter { isLoadedOrLoading($0.id) })
     }
 
     /// Whether the window has details of an item, or a read is running that may have

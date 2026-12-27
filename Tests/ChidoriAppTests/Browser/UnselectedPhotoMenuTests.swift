@@ -89,7 +89,7 @@ extension WindowTests {
         defer { app.close() }
         let selection = app.model.selection
         let menu = try app.menu(of: "clip.mkv", in: place)
-        #expect(menuTitles(menu) == ["Color Label", "Select and Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
+        #expect(menuTitles(menu) == ["Color Label", "Rating", "Select and Add Keywords…", "-", "Reveal in Finder", "Open in External Player"])
         #expect(checkedItems(in: "Color Label", of: menu) == ["Purple label"])
         #expect(app.model.selection == selection)
         await app.settle()
@@ -325,6 +325,15 @@ extension WindowTests {
     await model.newestChange?.value
     #expect(model.labelError == .itemMoved)
     #expect(try folder.environment.catalogStore.mediaItems(ids: [selected.id, clicked.id]).allSatisfy { $0.colorLabel == nil })
+
+    // The refused label locks the next change until its photos are read again.
+    await waitUntil { model.canChangePhotos }
+    let ratings = try #require(menu.items.first { $0.title == "Rating" }?.submenu)
+    ratings.update()
+    ratings.performActionForItem(at: ratings.indexOfItem(withTitle: "Rejected"))
+    await model.newestChange?.value
+    #expect(model.ratingError == .itemMoved)
+    #expect(try model.savedRatings([selected.id, clicked.id]) == [.unrated, .unrated])
 
     menu.performActionForItem(at: menu.indexOfItem(withTitle: "Select and Add Keywords…"))
     #expect(model.keywordError == .itemMoved)
