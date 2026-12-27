@@ -202,6 +202,7 @@ extension AppModel {
             return []
         }
         // `Task.immediate` starts at once, so that a second click finds the sheet.
+        let isFree = !collections.isAsking
         var items = [
             OutlineMenuItem(title: CollectionText.new, isEnabled: canEditCollections) { [weak self] in
                 Task.immediate { await self?.newSmartCollection(at: row) }
@@ -217,7 +218,12 @@ extension AppModel {
                 Task.immediate { await self?.editRules(of: collection) }
             })
         }
-        items.append(OutlineMenuItem(title: "Delete…", isEnabled: !collections.isAsking, startsGroup: true) { [weak self] in
+        items.append(OutlineMenuItem(
+            title: CollectionText.rename, isEnabled: isFree, startsGroup: entry.isFolder
+        ) { [weak self] in
+            self?.askToRename(entry)
+        })
+        items.append(OutlineMenuItem(title: "Delete…", isEnabled: isFree, startsGroup: true) { [weak self] in
             self?.askToDelete(entry)
         })
         return items

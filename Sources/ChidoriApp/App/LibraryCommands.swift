@@ -93,6 +93,12 @@ struct LibraryMenuItems: View {
             }
         }
         .disabled(model.collections.highlightedCollection == nil || !model.canEditCollections)
+        Button("\(CollectionText.renameTitle(isFolder: model.collections.highlightedFolder != nil))…") {
+            if let entry = model.collections.highlightedEntry {
+                model.askToRename(entry)
+            }
+        }
+        .disabled(model.collections.highlightedEntry == nil || model.collections.isAsking)
         let isOff = model.collections.highlightedEntry == nil || model.collections.isAsking
         Button(model.collections.highlightedFolder == nil ? "Delete Smart Collection…" : CollectionText.deleteFolder) {
             deleteHighlightedCollection()

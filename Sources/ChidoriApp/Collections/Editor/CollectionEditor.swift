@@ -98,7 +98,7 @@ final class CollectionEditor: Identifiable {
     /// Below the name. An empty one isn't a mistake yet, so only `whyNotSaved` tells about it.
     func shownNameProblem(in tree: CollectionTree?) -> String? {
         nameProblem ?? (isNameEmpty ? nil : CollectionText.problem(
-            withName: name, of: collection, inFolder: folderID, in: tree))
+            withName: name, of: collection.map(CollectionEntry.collection), inFolder: folderID, in: tree))
     }
 
     /// Also with nothing but spaces.

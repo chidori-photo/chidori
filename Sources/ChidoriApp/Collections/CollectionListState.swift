@@ -9,6 +9,17 @@ enum CollectionRowID: Hashable, Sendable {
     case collection(Int64)
 }
 
+extension CollectionEntry {
+    var isFolder: Bool { if case .folder = self { true } else { false } }
+
+    var row: CollectionRowID {
+        switch self {
+        case .folder(let folder): .folder(folder.id)
+        case .collection(let collection): .collection(collection.id)
+        }
+    }
+}
+
 /// What the sidebar shows of the smart collections and their folders, and what the user is
 /// asked about them.
 ///
@@ -57,7 +68,7 @@ final class CollectionListState {
     @ObservationIgnored var folderBefore: Int64?
     /// The filter whose name is being asked for.
     var filterToSave: FilterToSave?
-    /// The sheet that asks for the name of a collection folder.
+    /// The sheet that asks for a name.
     var naming: CollectionNaming?
     /// The sheet for a new smart collection or the rules of an old one.
     var editor: CollectionEditor?

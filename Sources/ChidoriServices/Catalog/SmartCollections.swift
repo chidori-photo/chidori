@@ -53,6 +53,16 @@ public struct SmartCollections: Sendable {
         try writer.createCollectionFolder(named: name, inFolder: parentID)
     }
 
+    /// Gives a smart collection or a collection folder another name. Another spelling of its own is
+    /// fine. Throws `CatalogError.collectionNameTaken`, and `smartCollectionNotFound` or
+    /// `collectionFolderNotFound` if it is gone.
+    public func rename(_ entry: CollectionEntry, to name: CollectionName) throws {
+        switch entry {
+        case .folder(let folder): try writer.renameCollectionFolder(folder.id, to: name)
+        case .collection(let collection): try writer.renameSmartCollection(collection.id, to: name)
+        }
+    }
+
     /// Deletes a collection folder and everything in it, but no photo. Throws what
     /// `CatalogWriter.deleteCollectionFolder(_:expecting:)` does.
     ///
