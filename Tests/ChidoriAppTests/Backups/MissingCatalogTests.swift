@@ -105,7 +105,7 @@ private struct ReleaseApp {
                     iCloud: SystemICloudCopyStore(
                         drive: directory.appendingPathComponent("icloud"), isSignedIn: { false }),
                     connection: nas, settings: settings, clock: FakeClock(value: 1_800_000_100_000),
-                    isCatalogDamaged: isDamaged)
+                    isCatalogDamaged: isDamaged, randomSeed: 1)
             },
             makeNewCatalog: { try AppEnvironment.startAnew(at: catalog) },
             // Without the daily backup.

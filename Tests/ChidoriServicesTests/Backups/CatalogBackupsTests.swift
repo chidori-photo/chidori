@@ -349,7 +349,7 @@ struct CatalogBackupsTests {
         func makeBackups(_ count: Int, of catalog: CatalogDatabase) async {
             let backups = CatalogBackups(
                 store: catalog, copier: catalog, files: lab.files, iCloud: lab.iCloud, connection: lab.connection,
-                settings: lab.settings, clock: lab.clock)
+                settings: lab.settings, clock: lab.clock, randomSeed: 1)
             await backups.setCopiesToICloud(true)
             for _ in 0..<count {
                 await backups.backUp()
@@ -497,7 +497,7 @@ struct CatalogBackupsTests {
         let empty = try CatalogDatabase(path: ":memory:")
         let backups = CatalogBackups(
             store: empty, copier: empty, files: lab.files, iCloud: lab.iCloud, connection: lab.connection,
-            settings: lab.settings, clock: lab.clock
+            settings: lab.settings, clock: lab.clock, randomSeed: 1
         )
 
         #expect(await !backups.isBackupDue())
@@ -672,6 +672,26 @@ struct CatalogBackupsTests {
         #expect(await backups.status().failure == .notConnected)
         #expect(lab.connection.readPaths.allSatisfy { $0.contains("/nas/Library/") })
         #expect(!lab.connection.readPaths.isEmpty)
+    }
+
+    /// The same seed reads the same photos, so a test can repeat what happened.
+    @Test func theSeedDecidesWhichPhotosAreRead() async throws {
+        func photosRead(seed: UInt64) async throws -> [Substring] {
+            let lab = try BackupLab()
+            lab.settings.saveFolder(FolderLocation(
+                volumeIdentity: lab.libraryShare, relativePath: lab.location.relativePath
+            ))
+            lab.connection.setMount(lab.mount, of: lab.libraryShare)
+            lab.connection.setReadResult(.gone)
+            lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.noPermission } }
+            await lab.makeBackups(randomSeed: seed).backUp()
+            return lab.connection.readPaths.compactMap { $0.split(separator: "/").last }
+        }
+
+        let photos = try await photosRead(seed: 1)
+        #expect(photos.count == 3)
+        #expect(try await photosRead(seed: 1) == photos)
+        #expect(try await photosRead(seed: 2) != photos)
     }
 
     /// After a folder of the library was renamed, its photos are gone. That isn't an outage,

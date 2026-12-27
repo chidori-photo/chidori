@@ -381,18 +381,19 @@ final class BackupLab: Sendable {
     func makeBackupsWithoutCatalog(isDamaged: Bool) -> CatalogBackups {
         CatalogBackups(
             store: nil, copier: nil, files: files, iCloud: iCloud, connection: connection,
-            settings: settings, clock: clock, isCatalogDamaged: isDamaged
+            settings: settings, clock: clock, isCatalogDamaged: isDamaged, randomSeed: 1
         )
     }
 
     /// A new one stands for chidori after it was opened again.
     func makeBackups(
         store: (any CatalogStore)? = nil,
-        reader: NASReader = NASReader(maxReads: 1, maxThreads: 4), partSize: Int = 16 * 1_024
+        reader: NASReader = NASReader(maxReads: 1, maxThreads: 4), partSize: Int = 16 * 1_024,
+        randomSeed: UInt64 = 1
     ) -> CatalogBackups {
         CatalogBackups(
             store: store ?? catalog, copier: copier, files: files, iCloud: iCloud, connection: connection,
-            settings: settings, clock: clock, reader: reader, partSize: partSize
+            settings: settings, clock: clock, reader: reader, partSize: partSize, randomSeed: randomSeed
         )
     }
 

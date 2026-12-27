@@ -160,6 +160,7 @@ public actor CatalogBackups {
     ///   - isCatalogDamaged: Whether that is why it couldn't be opened.
     ///   - reader: One of its own, so that a blocked backup can't take the
     ///     turns of indexing. Its low priority lets browsing and indexing go first.
+    ///   - randomSeed: Chooses the files that the connection check reads.
     public init(
         store: (any CatalogStore)?,
         copier: (any CatalogCopier)?,
@@ -170,16 +171,15 @@ public actor CatalogBackups {
         clock: any CatalogClock,
         isCatalogDamaged: Bool = false,
         reader: NASReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility),
-        partSize: Int = 8 * 1_048_576
+        partSize: Int = 8 * 1_048_576,
+        randomSeed: UInt64
     ) {
         self.store = store
         self.copier = copier
         self.files = files
         iCloudStore = iCloud
         self.connection = connection
-        connectionChecker = ConnectionChecker(
-            store: store, connection: connection, randomSeed: UInt64.random(in: .min ... .max)
-        )
+        connectionChecker = ConnectionChecker(store: store, connection: connection, randomSeed: randomSeed)
         self.settings = settings
         self.clock = clock
         self.reader = reader
