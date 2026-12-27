@@ -35,9 +35,6 @@ private extension ShuffledBrowser {
         await model.waitForFilter()
         await finishComparing()
     }
-
-    /// How many photos no longer fit, and how many others do.
-    var changes: [Int] { [comparison.changes?.leavingCount ?? 0, comparison.changes?.arrivingCount ?? 0] }
 }
 
 // MARK: - My changes
@@ -202,25 +199,6 @@ func afterUpdateTheNextPhotoIsActive(isLoupe: Bool) async throws {
     #expect(model.spokenText?.text == "1 new photo fits")
     await model.updatePhotos()
     #expect(browser.shown == shown)
-}
-
-/// What a refused change needs stays (features/labeling/label-with-one-key.feature).
-@MainActor
-@Test func onlyARefusedChangeLocksTheNextOne() async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let shown = await browser.openUnlabeled()
-    let gate = AppTestGate()
-    defer { gate.open() }
-    let running = model.afterEarlierChanges { _ in await gate.wait() }
-    #expect(model.canChangePhotos)
-    model.selectItem(shown[0])
-    model.refusedReadCount += 1
-    #expect(!model.canChangePhotos && !model.enablesPhotoChanges && !model.canLabelSelectedItem)
-    model.refusedReadCount -= 1
-    gate.open()
-    await running.value
 }
 
 // MARK: - What I see of photos that no longer fit
@@ -536,6 +514,56 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     await model.waitForFilter()
     #expect(browser.shown == shown.filter { ![shown[0], shown[6]].contains($0) })
     #expect(browser.changes == [1, 0] && model.selection == MediaSelection(shown[8]))
+}
+
+/// Each key is for the photo that was active when I pressed it, however long the first one waits.
+@MainActor
+@Test(arguments: ChangeOfAPhoto.allCases, [false, true])
+func twoKeysWithTheAnswerToAnUpdateBetweenThemGoToTwoPhotos(change: ChangeOfAPhoto, isFirstSaved: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let rome = try browser.add("Rome", to: [try browser.ids(in: browser.other)[0]])
+    let shown = await browser.openUnlabeled()
+    await browser.setLabel(.red, of: shown[3])
+    await browser.finishComparing()
+    func press() {
+        switch change {
+        case .label: Task.immediate { await model.setSelectedItemLabel(.blue) }
+        case .rating: model.rateSelectedPhotos(.rejected)
+        case .keyword: model.changeSelectedKeyword(.add([.existing(rome)]))
+        }
+    }
+    func changed() throws -> [Int64] {
+        try shown.filter {
+            let item = try browser.item($0)
+            return try item.colorLabel == .blue || item.rating == .rejected || !model.savedKeywords(ofItem: $0).isEmpty
+        }
+    }
+    let probe = try #require(model.probeFilter())
+    let (answer, line) = (AppTestGate(), AppTestGate())
+    defer { answer.open(); line.open() }
+    probe.holdNextSearch(with: answer)
+    let update = Task.immediate { await model.updatePhotos() }
+    await waitUntil { probe.searches.count == 1 }
+    if !isFirstSaved { model.afterEarlierChanges { _ in await line.wait() } }
+    press()
+    if isFirstSaved {
+        try await model.requireChangesToEnd()
+        #expect(try changed() == [shown[3]])
+    }
+    answer.open()
+    await update.value
+    #expect(model.selection == MediaSelection(shown[4]), "the next one")
+    press()
+    line.open()
+    try await model.requireChangesToEnd()
+    await browser.finishComparing()
+    #expect(try changed() == [shown[3], shown[4]])
+    #expect([model.labelError?.userMessage, model.ratingError?.userMessage, model.keywordError?.userMessage] == [nil, nil, nil])
+    // The second one stays, because I haven't asked for another update since.
+    #expect(browser.shown == shown.filter { $0 != shown[3] } && model.selection == MediaSelection(shown[4]))
+    #expect(browser.changes == (change == .label ? [1, 0] : [0, 0]))
 }
 
 /// A search after a refresh finds out the same.
@@ -1043,136 +1071,6 @@ func theNextRefreshShowsTheOrderThatFailed(view: NewView) async throws {
     gate.open()
     await model.waitForFilter()
     #expect(browser.shown.count == 20)
-}
-
-// MARK: - A simple model
-
-/// What a filtered folder shows, in a few lines: photos come and go only when I ask for it, or
-/// because they are new or gone.
-private struct SimpleView {
-    typealias Step = (photo: Int64, before: ChidoriDomain.Label?, after: ChidoriDomain.Label?)
-
-    var inFolder: Set<Int64>
-    var labels: [Int64: ChidoriDomain.Label] = [:]
-    var filter: Set<ChidoriDomain.Label?> = []
-    var shown: Set<Int64>
-    var undo: [Step] = []
-    var redo: [Step] = []
-
-    func fits(_ photo: Int64) -> Bool { filter.isEmpty || filter.contains(labels[photo]) }
-    var fitting: Set<Int64> { inFolder.filter(fits) }
-    var changes: [Int] {
-        filter.isEmpty ? [0, 0] : [shown.subtracting(fitting).count, fitting.subtracting(shown).count]
-    }
-}
-
-private struct FixedRandom: RandomNumberGenerator {
-    var state: UInt64
-
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var value = state
-        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
-        return value ^ (value >> 31)
-    }
-}
-
-@MainActor
-@Test(arguments: 1...10 as ClosedRange<UInt64>)
-func inAnyOrderOfChangesTheViewIsThatOfASimpleModel(seed: UInt64) async throws {
-    let browser = try await ShuffledBrowser(order: seed.isMultiple(of: 2) ? .random : .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    browser.comparison.wait = { _ in }
-    var random = FixedRandom(state: seed)
-    let labels: [ChidoriDomain.Label?] = [nil, .red, .blue]
-    var simple = SimpleView(inFolder: Set(browser.shown), shown: Set(browser.shown))
-    var annotated: Set<Int64> = []
-    var log: [String] = []
-    var expectedOffers = 0
-
-    for number in 1...50 {
-        let photo = browser.shown.randomElement(using: &random)
-        let action = Int.random(in: 0..<20, using: &random)
-        switch action {
-        case 0..<7:
-            guard let photo else { continue }
-            let label = labels.randomElement(using: &random)!
-            await browser.setLabel(label, of: photo)
-            #expect(model.selectedItemID == photo)
-            if simple.labels[photo] != label {
-                simple.undo.append((photo, simple.labels[photo], label))
-                simple.redo = []
-                simple.labels[photo] = label
-            }
-            annotated.insert(photo)
-            log.append("label \(photo)")
-        case 7..<9:
-            await model.takeBack(.undo).value
-            if let step = simple.undo.popLast() {
-                simple.labels[step.photo] = step.before
-                simple.redo.append(step)
-            }
-            log.append("undo")
-        case 9:
-            await model.takeBack(.redo).value
-            if let step = simple.redo.popLast() {
-                simple.labels[step.photo] = step.after
-                simple.undo.append(step)
-            }
-            log.append("redo")
-        case 10..<13:
-            #expect(model.canUpdatePhotos == (simple.changes != [0, 0]), "\(log)")
-            await model.updatePhotos()
-            simple.shown = simple.fitting
-            log.append("update")
-        case 13:
-            // A check finds that something else changed a photo that I didn't label.
-            guard let other = simple.inFolder.subtracting(annotated).sorted().randomElement(using: &random) else { continue }
-            let label = labels.randomElement(using: &random)!
-            try browser.label(label, [other])
-            simple.labels[other] = label
-            await browser.refresh()
-            log.append("check \(other)")
-        case 14..<16:
-            try browser.save(Int64(number), as: "m\(number).jpg", in: browser.trip)
-            let new = try #require(Set(try browser.ids(in: browser.trip)).subtracting(simple.inFolder).first)
-            let label = labels.randomElement(using: &random)!
-            if label != nil { try browser.label(label, [new]) }
-            simple.labels[new] = label
-            simple.inFolder.insert(new)
-            if simple.fits(new) { simple.shown.insert(new) }
-            await browser.refresh()
-            log.append("new \(new)")
-        case 16:
-            guard let photo, simple.inFolder.count > 4 else { continue }
-            try browser.move(photo, to: browser.day)
-            simple.inFolder.remove(photo)
-            simple.shown.remove(photo)
-            await browser.refresh()
-            log.append("gone \(photo)")
-        case 17:
-            await model.setFolderSortOrder(model.folderSortOrder == .random ? .dateAdded : .random)
-            simple.shown = simple.fitting
-            log.append("sort")
-        default:
-            simple.filter = Set(labels.filter { _ in Bool.random(using: &random) })
-            if simple.filter != model.filtering.chosen.labels { simple.shown = simple.fitting }
-            await model.filter(labels: simple.filter)
-            log.append("filter")
-        }
-        await model.waitForFilter()
-        await browser.finishComparing()
-        let all = try #require(model.openContents).allItems.itemIDs
-        try #require(Set(all) == simple.inFolder, "\(log)")
-        try #require(browser.shown == all.filter(simple.shown.contains), "\(log)")
-        try #require(simple.filter.isEmpty || browser.changes == simple.changes, "\(log)")
-        try #require(model.canUpdatePhotos == (simple.changes != [0, 0]), "\(log)")
-        try #require(model.selection.itemIDs.isSubset(of: simple.shown), "\(log)")
-        if model.canUpdatePhotos { expectedOffers += 1 }
-    }
-    #expect(expectedOffers > 0, "something was offered")
 }
 
 // MARK: - In the window

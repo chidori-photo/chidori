@@ -31,6 +31,13 @@ Feature: Photos stay in a filtered folder until I update it
         | take a keyword from    |
 
     @ui
+    Scenario: A change that is refused
+      Given a selected photo of a filtered folder has moved or changed, and I don't see that yet
+      When I press two keys right after each other
+      Then neither changes a photo, and I read why
+      And I can change photos again once the window shows them as they are now
+
+    @ui
     Scenario: What counts as in view
       Given a photo in view no longer fits the filter
       Then the arrow keys, Select All, the filmstrip and Loupe view have it like the others
@@ -81,6 +88,12 @@ Feature: Photos stay in a filtered folder until I update it
       And if none of the selected photos is left, the next one is selected, or else the last one before it
       And Loupe view shows that one, or I am back in the grid if no photo is left
       And VoiceOver says "Showing what fits now, 12 photos"
+
+    @ui
+    Scenario: Two keys during an update
+      Given I chose Update Photos, and chidori is still working on it
+      When I press a key for a photo, and another one once the next photo has taken its place
+      Then the first key is for the photo that was active then, and the second one for the next photo
 
     @ui
     Scenario Outline: What I ask for shows what is true now
@@ -163,6 +176,7 @@ Feature: Photos stay in a filtered folder until I update it
 
     @ui
     Scenario: Any order of changes, undo, updates and checks
-      When I label, undo, redo, update, sort and filter in any order, while photos come and go
+      When I label, rate, add keywords, undo, redo, update, sort, filter and select in any order
+      And photos come and go meanwhile, also while chidori is still searching or saving, or when a search fails
       Then only new photos that fit come by themselves, and only those that left the folder go
       And Update Photos can be chosen exactly when it would change something
