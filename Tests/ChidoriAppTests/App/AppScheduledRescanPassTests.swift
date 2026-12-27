@@ -455,6 +455,8 @@ func whatACheckFoundInTheOpenFolderIsShownWhileAnIndexJobRuns() async throws {
     }
     let model = library.model
     func shownNames() -> [String]? { model.folderContents?.items.map(\.displayName) }
+    // Nothing has changed there yet, or the check would begin with its photo.
+    library.fileSystem.setListing([rescanEntry("a.jpg", modified: 1_000)], at: library.absolute("Library/A"))
     await model.selectFolder(try library.folder("Library/A").id)
     library.setFiles(["a.jpg", "a2.jpg"], in: "Library/A")
     let new = try library.addUnindexedFolder("Library/New")

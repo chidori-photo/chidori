@@ -299,6 +299,8 @@ func theWindowShowsWhatACheckThatFailedChanged() async throws {
     let session = try await library.launch()
     let model = session.model
     try await library.index("B", ["b.jpg"], in: session.environment)
+    // Nothing has changed there, or the check would begin with its photo and lose the volume.
+    library.setFiles(["a.jpg"], in: "A", modified: 1_000)
     await model.selectFolder(try library.folder("A", in: session.environment).id)
     #expect(model.folderContents?.folder?.indexState == .indexed)
     // A changed photo, so that the check reads it and loses the volume.

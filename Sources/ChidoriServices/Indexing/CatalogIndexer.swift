@@ -163,6 +163,13 @@ public actor CatalogIndexer {
     let batchSize: Int
     /// Chooses files for connection checks.
     var checkFileGenerator: SplitMix64
+    /// The sizes of new and changed files that opening a folder found and no check has compared
+    /// yet. One of them may be a moved photo that waits for its label. The next check begins with
+    /// them (`matchLeftovers`).
+    ///
+    /// Kept here and not in the report of the rescan, because that can fail after it has saved
+    /// some files. After quitting, they are photos without a fingerprint like any other.
+    var openedFileSizes: Set<Int64> = []
     /// IDs of items whose fingerprints wait to be read, and those being read.
     var itemsToFingerprint: Set<Int64> = []
     /// Reads them one after another. Nil if none wait.

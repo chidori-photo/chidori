@@ -159,8 +159,9 @@ func aPhotoThatMayBeAMissingOneGetsItsFingerprintBeforeOthers() async throws {
     #expect(moved.displayName == "moved.jpg" && !moved.isMissing && moved.colorLabel == .green)
 }
 
-/// Opening a folder reads no fingerprints, so its new photos aren't new to the next check anymore.
-/// It still recognizes the one that is missing elsewhere, and leaves the others to later.
+/// Opening a folder reads no fingerprints, so its new photos aren't new to the next check anymore,
+/// and after quitting, nobody knows which ones they were. The check still recognizes the one that
+/// is missing elsewhere, and leaves the others to later.
 @Test(.timeLimit(.minutes(1)))
 func aCheckRecognizesAMovedPhotoThatIHaveSeenBefore() async throws {
     let library = try await CheckedLibrary()
@@ -172,7 +173,11 @@ func aCheckRecognizesAMovedPhotoThatIHaveSeenBefore() async throws {
     library.nas.remove("Library/A/a.jpg")
     library.nas.addFile("Library/B/moved.jpg", modified: 9_000)
     library.nas.addFile("Library/B/other.jpg", size: 500)
-    _ = try await library.indexer.rescanFolder(library.folder("B").id, policy: .folderOpen)
+    let indexerBeforeQuitting = makeIndexer(
+        catalog: library.catalog, fileSystem: library.nas, decoder: library.nas, connection: library.nas,
+        contentHasher: library.nas, clock: library.clock
+    )
+    _ = try await indexerBeforeQuitting.rescanFolder(library.folder("B").id, policy: .folderOpen)
 
     _ = library.files.takeNames()
     _ = await checks.runForUser()

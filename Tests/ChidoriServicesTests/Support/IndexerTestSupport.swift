@@ -649,6 +649,12 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         try base.itemIDsWithoutFingerprint(fileSizes: fileSizes)
     }
 
+    func fileSizes(
+        among sizes: [Int64], ofAtMost limit: Int, withoutFingerprintInFolders folderIDs: [Int64]
+    ) throws -> Set<Int64> {
+        try base.fileSizes(among: sizes, ofAtMost: limit, withoutFingerprintInFolders: folderIDs)
+    }
+
     func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {
         try base.missingFileSizesToMatch(inFolders: folderIDs)
     }

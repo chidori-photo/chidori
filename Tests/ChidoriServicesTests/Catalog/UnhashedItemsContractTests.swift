@@ -41,6 +41,19 @@ private func assertUnhashedItemsContract(_ catalog: any CatalogStore & CatalogWr
     #expect(try catalog.itemIDsWithoutFingerprint(inFolders: [root.id]).isEmpty)
     #expect(try catalog.itemIDsWithoutFingerprint(fileSizes: [100, 300]) == [small])
 
+    // Of size 100, only `small` counts: the others have a fingerprint or are missing.
+    let another = try save("h.jpg", size: 200)
+    func sizes(ofAtMost limit: Int, in folderIDs: [Int64]) throws -> Set<Int64> {
+        try catalog.fileSizes(among: [100, 200, 300], ofAtMost: limit, withoutFingerprintInFolders: folderIDs)
+    }
+    #expect(try sizes(ofAtMost: 0, in: [root.id, folder.id]) == [300])
+    #expect(try sizes(ofAtMost: 1, in: [root.id, folder.id]) == [100, 300])
+    #expect(try sizes(ofAtMost: 2, in: [root.id, folder.id]) == [100, 200, 300])
+    #expect(try sizes(ofAtMost: 0, in: [root.id]) == [100, 200, 300])
+    #expect(try catalog.fileSizes(among: [], ofAtMost: 1, withoutFingerprintInFolders: [folder.id]).isEmpty)
+    try catalog.markMediaItemsMissing(ids: [another])
+    #expect(try sizes(ofAtMost: 1, in: [folder.id]) == [100, 200, 300])
+
     // Only missing photos that a new one can be: with a fingerprint, and compared or labeled.
     #expect(try catalog.missingFileSizesToMatch(inFolders: [folder.id]).isEmpty)
     let compared = try save("e.jpg", size: 500, hash: "b", isProvisional: false)
