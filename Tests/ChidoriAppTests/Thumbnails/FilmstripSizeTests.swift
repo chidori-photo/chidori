@@ -60,10 +60,10 @@ private extension HostedApp {
         return content.hitTest(content.superview?.convert(point, from: nil) ?? point)
     }
 
-    func mouse(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+    func mouse(_ type: NSEvent.EventType, _ point: NSPoint, clicks: Int = 1) throws -> NSEvent {
         try #require(NSEvent.mouseEvent(
             with: type, location: point, modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
     }
 
     /// A mouse wheel that turns in both directions. It counts lines, because macOS ends the
@@ -174,6 +174,21 @@ extension WindowTests {
             let cell = try app.cellFrame(ofItem: 2, in: app.strip())
             #expect(after.maxY - cell.maxY == 4 && cell.minY - after.minY >= 4, "\(cell) in \(after)")
         }
+    }
+
+    /// macOS counts the second one as a double-click, which does nothing here.
+    @Test func aQuickSecondPressDragsTheEdgeToo() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let edge = try app.edge()
+        let view = try app.pressEdge()
+        view.mouseUp(with: try app.mouse(.leftMouseUp, edge))
+        view.mouseDown(with: try app.mouse(.leftMouseDown, edge, clicks: 2))
+        view.mouseDragged(with: try app.mouse(.leftMouseDragged, NSPoint(x: edge.x, y: edge.y + 20)))
+        await app.settle()
+        #expect(try app.stripSide() == 92)
+        view.mouseUp(with: try app.mouse(.leftMouseUp, NSPoint(x: edge.x, y: edge.y + 20)))
+        #expect(!app.model.filmstripSize.isDragging)
     }
 
     @Test func theFilmstripStopsAtItsLimits() async throws {

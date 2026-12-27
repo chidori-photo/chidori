@@ -17,11 +17,17 @@ protocol PaneHeight: AnyObject {
     /// - Parameter distance: How far above the place where the drag began the pointer is.
     func drag(by distance: Double)
     func endDrag()
+    /// Whether a double-click on the edge does something. Otherwise the second press begins a drag
+    /// like any other.
+    var canReset: Bool { get }
     /// What a double-click on the edge does.
     func reset()
 }
 
 extension PaneHeight {
+    var canReset: Bool { false }
+    func reset() {}
+
     /// Whether it can get taller (1) or shorter (-1).
     func canStep(_ step: Int) -> Bool {
         guard let limits else {
@@ -88,7 +94,7 @@ final class PaneEdgeView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard event.clickCount < 2 else {
+        guard event.clickCount < 2 || !height.canReset else {
             height.reset()
             window?.invalidateCursorRects(for: self)
             return

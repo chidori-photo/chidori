@@ -49,6 +49,7 @@ Feature: Filmstrip
       Then the edge follows the pointer, and the thumbnails grow and shrink with it
       And they stop at the smallest and the largest size
       And the large photo gets sharp again once I let go
+      And a quick second press on it drags it too
 
     @ui
     Scenario: The edge is easy to hit and takes no other clicks

@@ -187,7 +187,7 @@ private struct SidebarDivisionMenuItems: View {
         Button("Share Sidebar Automatically") {
             division.reset()
         }
-        .disabled(!isShown || division.available == nil || division.chosen == nil)
+        .disabled(!isShown || division.available == nil || !division.canReset)
     }
 }
 

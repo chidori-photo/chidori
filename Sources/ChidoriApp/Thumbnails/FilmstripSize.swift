@@ -82,9 +82,6 @@ final class FilmstripSize: PaneHeight {
         drag = nil
     }
 
-    /// A double-click on its edge does nothing.
-    func reset() {}
-
     /// Only what the user can see can be chosen.
     private func limited(_ side: Double) -> Double {
         min(ThumbnailGridMetrics.clampedFilmstripSide(side), largest ?? .infinity)

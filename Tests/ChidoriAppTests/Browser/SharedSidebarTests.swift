@@ -395,6 +395,20 @@ extension WindowTests {
         #expect(try !app.isEnabled(automatic))
     }
 
+    /// There is nothing to go back from, so it is no double-click.
+    @Test func aQuickSecondPressDragsALineThatNobodyMoved() async throws {
+        let app = try await openApp(folders: 5, collections: 170)
+        defer { app.close() }
+        let (edge, start) = (try #require(app.edge), try app.line())
+        edge.mouseDown(with: try app.mouse(.leftMouseDown, y: start))
+        edge.mouseUp(with: try app.mouse(.leftMouseUp, y: start))
+        edge.mouseDown(with: try app.mouse(.leftMouseDown, y: start, clicks: 2))
+        edge.mouseDragged(with: try app.mouse(.leftMouseDragged, y: start - 40))
+        edge.mouseUp(with: try app.mouse(.leftMouseUp, y: start - 40))
+        await app.settle()
+        #expect(try app.line() == start - 40)
+    }
+
     @Test func goingBackToWhereTheDragBeganChoosesNothing() async throws {
         let app = try await openApp(folders: 5, collections: 170)
         defer { app.close() }

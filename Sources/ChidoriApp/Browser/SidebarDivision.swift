@@ -136,6 +136,8 @@ final class SidebarDivision: PaneHeight {
         drag = nil
     }
 
+    var canReset: Bool { chosen != nil }
+
     /// Lets the lists share the sidebar by themselves again.
     func reset() {
         chosen = nil
