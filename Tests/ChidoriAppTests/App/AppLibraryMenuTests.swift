@@ -756,10 +756,10 @@ private func shortcutsInMenu(_ items: some View) -> [KeyboardShortcut] {
 @MainActor
 @Test func theDetailsCanBeAskedForAgainWhenTheyDidNotOpen() throws {
     let model = PreviewFixtures.makeModel()
-    model.showDetails()
-    let first = try #require(model.detailsRequest)
-    model.showDetails()
-    let second = try #require(model.detailsRequest)
+    model.problems.showDetails()
+    let first = try #require(model.problems.detailsRequest)
+    model.problems.showDetails()
+    let second = try #require(model.problems.detailsRequest)
     // SwiftUI only acts on a change.
     #expect(second != first)
 }

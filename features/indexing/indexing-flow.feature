@@ -198,6 +198,19 @@ Feature: Start and control indexing
       | the NAS took too long to answer   |
 
   @ui
+  Scenario Outline: One line says what I can do about a folder now
+    Given a folder that couldn't be read is open
+    When <moment>
+    Then I read the reason and <advice> in one message
+    And there is no gray Try Again beside it
+
+    Examples:
+      | moment                 | advice                                    |
+      | indexing runs          | that I can try again once it is done      |
+      | indexing is paused     | that I have to finish or abandon it first |
+      | the volume isn't there | nothing about trying again                |
+
+  @ui
   Scenario: I can try one folder again
     Given two folders couldn't be read, and I solved the problem of one
     When I open that one and choose Try Again

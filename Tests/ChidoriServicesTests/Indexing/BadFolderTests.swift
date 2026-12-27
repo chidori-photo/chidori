@@ -1,5 +1,6 @@
 // Covers indexing past bad folders in features/indexing/index-jobs.feature and
 // the connection check in features/indexing/nas-outages.feature.
+import Synchronization
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -50,6 +51,37 @@ struct BadFolderTests {
         }
         #expect(try folder("Good").lastCheckedAt == 5_000)
         #expect(try folder("Locked").lastCheckedAt == nil)
+    }
+
+    /// So that the window can tell a new failure from the one that the user has read about.
+    @Test func eachFailureHasItsTime() async throws {
+        try addFolders(["Bad", "Good"])
+        let clock = AdjustableClock()
+        let indexer = makeIndexer(
+            catalog: catalog, fileSystem: fileSystem, decoder: decoder, mountResolver: mountResolver,
+            connection: connection, clock: clock)
+        fileSystem.fail(absolute("Library/Bad"), .permissionDenied)
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+        let bad = try folder("Bad").id
+        #expect(indexer.failureTimes == [bad: 5_000])
+
+        clock.advance(by: 100)
+        _ = try ChooseIndexScope(store: catalog.database, writer: catalog.database).executeFailed()
+        _ = try await indexer.runNextJob()
+        #expect(indexer.failureTimes == [bad: 5_100])
+    }
+
+    /// The window can read the catalog at any moment, and a failure without its time would look
+    /// like the one before.
+    @Test func aFailureInTheCatalogAlreadyHasItsTime() async throws {
+        try addFolders(["Bad"])
+        fileSystem.fail(absolute("Library/Bad"), .permissionDenied)
+        let times = Mutex<[[Int64: Int64]]>([])
+        catalog.writer.setAfterFolderFailure { [indexer] in times.withLock { $0.append(indexer.failureTimes) } }
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+        #expect(times.withLock(\.self) == [[try folder("Bad").id: 5_000]])
     }
 
     @Test func retryingIndexesTheFoldersThatFailed() async throws {

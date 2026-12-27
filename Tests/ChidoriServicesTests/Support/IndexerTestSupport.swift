@@ -332,6 +332,12 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var writesLeft: Int?
     private var refusals = 0
     private var beforeMatch: (@Sendable () -> Void)?
+    private var afterFolderFailure: (@Sendable () -> Void)?
+
+    /// Runs `action` as soon as the catalog has the failure of a folder.
+    func setAfterFolderFailure(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { afterFolderFailure = action }
+    }
 
     /// Runs `action` right before an item takes over the place of a new
     /// one. By then the indexer has decided, so this is what the user does at
@@ -443,7 +449,9 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     }
 
     func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64> {
-        try base.recordFolderFailure(folderID: folderID, failure: failure)
+        let stopped = try base.recordFolderFailure(folderID: folderID, failure: failure)
+        lock.withLock { afterFolderFailure }?()
+        return stopped
     }
 
     func markFolderMissing(folderID: Int64) throws -> Set<Int64> {

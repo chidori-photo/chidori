@@ -199,6 +199,9 @@ public actor CatalogIndexer {
 
     private let progressStore = IndexProgressStore()
 
+    /// When index jobs last failed to read each folder. Nobody notes that yet.
+    public nonisolated var failureTimes: [Int64: Int64] { [:] }
+
     /// How far the running index job is, or nil when none runs. The app asks for
     /// it several times a second, so it never reads the catalog and, being
     /// `nonisolated`, never waits for this actor.

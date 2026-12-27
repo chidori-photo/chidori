@@ -101,9 +101,8 @@ public final class AppModel {
     /// whole library.
     var actionToConfirm: LibraryIndexAction?
     var isConfirmingAbandon = false
-    /// The popover with the details, or nil when it is closed. The toolbar and the
-    /// Library menu open it with `showDetails`.
-    var detailsRequest: DetailsRequest?
+    /// Whether the details are open, and which messages about folders the user dismissed.
+    let problems: ProblemState
     /// All known folders. Kept as built, because SwiftUI can update the sidebar
     /// at any time, for example on every folder click.
     var folderList = FolderList() {
@@ -506,8 +505,8 @@ public final class AppModel {
     /// How long an order may take before its progress is shown. A variable, so that a test
     /// can choose which of its orders are slow.
     @ObservationIgnored var orderProgressDelay: Duration
-    /// Where the zoom of Loupe view and which panels are shown is saved, or nil to keep
-    /// it in memory.
+    /// Where the zoom of Loupe view, which panels are shown and what `problems` remembers is
+    /// saved, or nil to keep it in memory.
     @ObservationIgnored let loupeDefaults: UserDefaults?
     @ObservationIgnored let browserStateStore: BrowserStateStore
     @ObservationIgnored let browserStateWriter: BrowserStateWriter
@@ -766,6 +765,7 @@ public final class AppModel {
         self.shuffleSettings = shuffleSettingsStore.loadSettings()
         self.shufflePresets = shuffleSettingsStore.loadPresets()
         self.loupeDefaults = loupeDefaults
+        self.problems = ProblemState(defaults: loupeDefaults)
         // Not `bool(forKey:)`, which is false for a setting that was never saved.
         self.showsFilmstrip = loupeDefaults?.object(forKey: Self.showsFilmstripKey) as? Bool ?? true
         self.filmstripSize = FilmstripSize(defaults: loupeDefaults)

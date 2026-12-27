@@ -73,7 +73,7 @@ struct LibraryMenuItems: View {
         }
         .disabled(!model.canRevealFolder(model.selectedFolderIDs))
         Button("Index Details") {
-            model.showDetails()
+            model.problems.showDetails()
         }
         .keyboardShortcut(LibraryCommands.detailsShortcut)
         .disabled(!model.hasLibrary)

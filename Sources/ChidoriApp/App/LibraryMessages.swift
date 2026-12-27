@@ -159,7 +159,7 @@ struct LibraryMessages: View {
                     LibraryStatusButton(model: model, control: .retryFailed, shortTitle: "Retry")
                 }
                 // They list what the message only counts.
-                Button("Show Details") { model.showDetails() }
+                Button("Show Details") { model.problems.showDetails() }
                     .accessibilityHint("Lists the folders and names, and what to do about them.")
             }
         }

@@ -58,10 +58,11 @@ private let damaged = CatalogBackupStatus(folder: nil, isCatalogDamaged: true)
     indexing.isIndexing = true
     indexing.labelError = .failed
     let texts = try spokenMessages(indexing)
-    #expect(texts.count == 3)
-    #expect(texts.first == "Problem: \(AppModel.LabelActionError.failed.userMessage)")
-    #expect(texts.dropFirst().first == LibrarySummaryText.waitForJobText(isIndexing: true, hasFailed: false))
-    #expect(texts.last?.hasPrefix("Note: Not indexed yet.") == true)
+    // One line for the folder, also while it has to wait.
+    #expect(texts == [
+        "Problem: \(AppModel.LabelActionError.failed.userMessage)",
+        "Note: \(LibrarySummaryText.notIndexedText(isRoot: true, chance: .afterIndexing))",
+    ])
 }
 
 /// It goes on by itself too, but has a spinner in place of the symbol.

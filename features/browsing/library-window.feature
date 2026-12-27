@@ -355,7 +355,8 @@ Feature: The library window
       Examples:
         | problem                                                  | action             |
         | the volume isn't mounted                                 | Check Volume Again |
-        | a folder couldn't be loaded                              | Try Again          |
+        | a folder couldn't be loaded                              | Try Again, Dismiss |
+        | a folder can't be the backup folder                      | Dismiss            |
         | the folder I chose is no longer there                    | Dismiss            |
         | a label or a sort order couldn't be set                  | Dismiss            |
         | folders couldn't be read or names exist in two spellings | Show Details       |
@@ -396,6 +397,71 @@ Feature: The library window
       And no photo moves
       When I press Escape
       Then the message is gone
+
+  Rule: I can dismiss every message
+
+    @ui
+    Scenario Outline: A dismissed message about a folder stays away
+      Given a message says that the open folder <state>
+      When I dismiss it
+      Then it is gone, also after I looked at other folders or opened chidori again
+      But if <this happens>, I read it once more
+
+      Examples:
+        | state                                       | this happens                                      |
+        | couldn't be read                            | indexing tries the folder again and can't read it |
+        | is missing                                  | it comes back and goes missing again              |
+        | isn't indexed yet or may have changed       | it is indexed and that is so again                |
+        | is being indexed                            | it is indexed another time                        |
+
+    @ui
+    Scenario Outline: Escape isn't for a message about a folder
+      Given a message about the open folder is shown
+      And <something> uses Escape
+      When I press Escape
+      Then <it does what it does without a message>
+      And the message stays
+
+      Examples:
+        | something                   | it does what it does without a message |
+        | a selection of photos       | nothing is selected                    |
+        | the field for keywords      | the photos have the keyboard           |
+        | the field above the list    | its text is gone                       |
+        | the filter bar's keywords   | their list is closed                   |
+        | Loupe view                  | I see the grid                         |
+
+    @ui
+    Scenario: Dismissing a message about a folder without the mouse
+      When I choose Dismiss Message about This Folder in the Library menu
+      Then the message about the open folder is gone
+
+    @ui
+    Scenario Outline: Another catalog
+      Given I dismissed messages about folders
+      When I <do this> and open chidori
+      Then I read the messages about its folders
+
+      Examples:
+        | do this                         |
+        | start with an empty catalog     |
+        | restore a backup of the catalog |
+
+    @ui
+    Scenario: A folder without photos never looks empty
+      Given the open folder couldn't be read, and there are no photos of it
+      When I dismiss the message
+      Then I read the same in the place of the photos, with Try Again
+
+    @ui
+    Scenario: A filter that may lack photos
+      Given a message says that the filter can't find everything yet
+      When I dismiss it
+      Then it stays away in this folder until I choose another filter
+
+    @ui
+    Scenario: Two messages stay as long as they are true
+      Given the volume isn't mounted, or the catalog is damaged
+      Then the message about it has no Dismiss
 
   Rule: Each message says what kind it is
 
