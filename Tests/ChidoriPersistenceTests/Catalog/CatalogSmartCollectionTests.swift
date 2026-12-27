@@ -654,7 +654,9 @@ func moreRulesThanSQLiteCanDoAreAnErrorOfTheirOwn(rule: CollectionRule, found: [
     #expect(try await catalog.itemIDs(inSmartCollection: 3) == [2])
 }
 
-@Test func aCanceledSmartCollectionStopsInTheMiddleOfTheSearch() async throws {
+/// The last change of the rules cancels the count of those before.
+@Test(arguments: ["items", "count"])
+func aCanceledSmartCollectionStopsInTheMiddleOfTheSearch(search: String) async throws {
     let catalog = try makeLibrary([.label(.red)])
     try await catalog.dbQueue.write { db in
         // As in `aCanceledFilterStopsInTheMiddleOfTheSearch`.
@@ -663,6 +665,12 @@ func moreRulesThanSQLiteCanDoAreAnErrorOfTheirOwn(rule: CollectionRule, found: [
             withUnsafeCurrentTask { $0?.cancel() }
         }
     }
-    let read = Task { try await catalog.itemIDs(inSmartCollection: 1) }
-    await #expect(throws: CancellationError.self) { _ = try await read.value }
+    let read = Task {
+        if search == "items" {
+            _ = try await catalog.itemIDs(inSmartCollection: 1)
+        } else {
+            _ = try await catalog.matchCount(of: RuleTree(.label(.red)), editing: 1)
+        }
+    }
+    await #expect(throws: CancellationError.self) { try await read.value }
 }

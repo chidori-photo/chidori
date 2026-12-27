@@ -52,8 +52,17 @@ extension AppModel {
                 keywords: named.keywords, folders: named.folders, collections: collections.tree, uses: named.uses,
                 editedID: collection?.id)
             let current = collection.map { collections.collection($0.id) ?? $0 }
-            collections.editor = CollectionEditor(
+            let editor = CollectionEditor(
                 current, inFolder: current.map(\.folderID) ?? folderID, rules: rules, context: context, today: today)
+            let id = editor.collection?.id
+            editor.startCounting { [weak self] rules in
+                do {
+                    return .count(try await service.matchCount(of: rules, editing: id))
+                } catch {
+                    return .failed(EditorText.notCounted(error, editing: id, in: self?.collections.tree))
+                }
+            }
+            collections.editor = editor
         } catch CatalogError.unreadableSmartCollection(let reference) where reference.name != nil {
             if !collections.isAsking {
                 collections.toReplaceRules = reference
@@ -87,6 +96,26 @@ extension AppModel {
         // Those that the user chose during the `await`.
         for (id, folder) in editor.context.folders where !folderIDs.contains(id) { context.add(folder) }
         editor.show(context)
+    }
+
+    /// Below the rules: how many photos fit, or why that isn't known.
+    ///
+    /// - Parameter below: What stands beside Save, so that the same isn't there twice.
+    func matchText(for editor: CollectionEditor, above below: String?) -> String {
+        if let problem = editor.ruleProblem.map({ EditorText.problem($0.reason) }) {
+            return problem == below ? EditorText.notCountedYet : "\(EditorText.notCountedYet) \(problem)"
+        }
+        return EditorText.matches(
+            editor.matches.answer, isCounting: editor.matches.isCounting, missesFolders: hasPartialCoverage)
+    }
+
+    /// What VoiceOver says once a new number is there.
+    func spokenMatches(of editor: CollectionEditor) -> String {
+        EditorText.matches(editor.matches.answer, isCounting: false, missesFolders: hasPartialCoverage)
+    }
+
+    private var hasPartialCoverage: Bool {
+        if case .ready(let snapshot) = libraryState { snapshot.coverage?.isPartial == true } else { false }
     }
 
     /// The day that the user's calendar shows, in the form of capture dates.

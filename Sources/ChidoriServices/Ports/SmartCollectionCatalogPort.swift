@@ -35,4 +35,13 @@ public protocol SmartCollectionCatalog: Sendable {
     ///   is gone, because no answer would be right: "not Rome" would find everything.
     ///   `smartCollectionTooLarge` for more than SQLite can do in one query, or in a short time.
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64]
+    /// How many items a smart collection would have with these rules, which needn't be saved.
+    ///
+    /// Canceling the task stops the search, which then throws any error.
+    ///
+    /// - Parameter id: The smart collection whose rules are edited, or nil for a new one.
+    /// - Throws: What saving them would: `CatalogError.keywordNotFound`, `folderNotFound`,
+    ///   `smartCollectionNotFound` or `smartCollectionLoop`. And what `itemIDs(inSmartCollection:)`
+    ///   does about the collections that they use. `smartCollectionTooLarge` then names none.
+    func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount
 }

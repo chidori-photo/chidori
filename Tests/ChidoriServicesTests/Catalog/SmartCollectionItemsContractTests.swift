@@ -246,11 +246,62 @@ func aSmartCollectionThatIsGoneHasNoItems(kind: CatalogKind) async throws {
     }
 }
 
+// MARK: - Counting before saving, features/collections/count-while-editing.feature
+
+@Test(arguments: CatalogKind.allCases)
+func rulesThatArentSavedAreCounted(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let red = try library.create(.label(.red))
+    let notRed = try library.create(.not(.collection(red.id)))
+    let cases: [(CollectionRule, total: Int, unsupported: Int)] = [
+        (.label(.red), 2, 0), (.label(.green), 0, 0),
+        // `f` and `g` are missing, and `u` is neither a photo nor a video.
+        (.kind(.photo), 6, 0), (.noKeyword, 4, 1), (.kind(.unsupported), 1, 1),
+        (.collection(notRed.id), 6, 1), (.all([.collection(red.id), try library.keyword("Rome")]), 1, 0),
+        // Used twice, so that a layer works it out.
+        (.any([.all([.collection(notRed.id), .noKeyword]), .all([.collection(notRed.id), .label(nil)])]), 6, 1),
+    ]
+    for (rule, total, unsupported) in cases {
+        let count = try await library.catalog.matchCount(of: RuleTree(rule), editing: nil)
+        #expect(count == RuleMatchCount(total: total, unsupportedCount: unsupported), "\(rule)")
+    }
+    // The one that is edited has other rules in the catalog.
+    #expect(try await library.catalog.matchCount(of: RuleTree(.kind(.video)), editing: red.id).total == 1)
+    #expect(try library.catalog.smartCollections().count == 2, "nothing is saved")
+}
+
+/// A number would be wrong: "not Rome" would count everything.
+@Test(arguments: CatalogKind.allCases)
+func whatCantBeSavedOrOpenedIsntCounted(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let rome = try #require(library.keywords["Rome"])
+    let notRome = try library.create(.not(try library.keyword("Rome")), "Not Rome")
+    let photos = try library.create(.all([.kind(.photo), .collection(notRome.id)]), "Photos")
+    func expect(_ rule: CollectionRule, editing id: Int64? = nil, throws error: CatalogError) async {
+        await #expect(throws: error) { _ = try await library.catalog.matchCount(of: RuleTree(rule), editing: id) }
+    }
+    await expect(.not(.collection(99)), throws: .smartCollectionNotFound(99))
+    await expect(.not(.folder(99, includesSubfolders: true)), throws: .folderNotFound(99))
+    // It would use the rules that it has now.
+    await expect(
+        .not(.collection(photos.id)), editing: notRome.id,
+        throws: .smartCollectionLoop([notRome.reference, photos.reference]))
+    #expect(try await library.catalog.matchCount(of: RuleTree(.collection(photos.id)), editing: nil).total == 3)
+
+    _ = try library.catalog.deleteKeyword(rome)
+    await expect(.not(.keyword(rome, includesNested: true)), throws: .keywordNotFound(rome))
+    await expect(.collection(photos.id), throws: .deletedTargets([.keyword(rome)], of: notRome.reference))
+}
+
 // MARK: - Limits
 
-/// The most that is allowed finds its photos, and one more is refused.
+/// The most that is allowed finds its photos, and one more is refused, also before it is saved.
 private func expectLimit(_ library: Library, _ most: SmartCollection, _ tooMany: SmartCollection) async throws {
     #expect(try await library.items(most) == "cr")
+    #expect(try await library.catalog.matchCount(of: most.rules, editing: most.id).total == 2)
+    await #expect(throws: CatalogError.smartCollectionTooLarge(nil)) {
+        _ = try await library.catalog.matchCount(of: tooMany.rules, editing: tooMany.id)
+    }
     await #expect(throws: CatalogError.smartCollectionTooLarge(tooMany.reference)) {
         _ = try await library.items(tooMany)
     }
@@ -452,6 +503,8 @@ private struct TwinLibraries {
                 do {
                     let ids = try await catalog.itemIDs(inSmartCollection: id)
                     #expect(Set(ids).count == ids.count)
+                    let rules = try fake.smartCollection(id: id).rules
+                    #expect(try await catalog.matchCount(of: rules, editing: id).total == ids.count)
                     pair.append(.success(Set(ids)))
                 } catch let error as CatalogError {
                     pair.append(.failure(error))

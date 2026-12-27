@@ -130,6 +130,32 @@ enum EditorText {
         }
     }
 
+    // MARK: - How many photos fit
+
+    static let notCountedYet = "Not counted yet."
+
+    static func matches(_ answer: MatchCounter.Answer?, isCounting: Bool, missesFolders: Bool) -> String {
+        let counting = isCounting ? ["Counting…"] : []
+        return switch answer {
+        case .count(let count):
+            ([fit(count)] + (missesFolders ? [CollectionText.missesFolders] : []) + counting).joined(separator: " · ")
+        case .failed(let reason): ([reason] + counting).joined(separator: " ")
+        case nil: counting.joined()
+        }
+    }
+
+    /// Worded as for the number of a keyword in the details of the selected photos.
+    static func fit(_ count: RuleMatchCount) -> String {
+        guard count.total > 0 else { return "No photos or videos fit" }
+        return KeywordText.photos(count.total, others: count.unsupportedCount) + (count.total == 1 ? " fits" : " fit")
+    }
+
+    static func notCounted(_ error: any Error, editing id: Int64?, in tree: CollectionTree?) -> String {
+        if case CatalogError.smartCollectionLoop(let collections) = error { return loop(collections, in: tree) }
+        guard let problem = CollectionProblem(error, of: id) else { return "Couldn't count the photos." }
+        return "Couldn't count the photos, because \(problem.reason)."
+    }
+
     // MARK: - A rule in words
 
     /// Capture dates are in local clock time without a zone, which is stored as if it were GMT.

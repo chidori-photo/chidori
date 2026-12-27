@@ -238,6 +238,7 @@ extension AppModel {
     /// - Parameter byUser: Waits until the user has changed nothing for a moment. Indexing goes on
     ///   for hours and would never leave such a moment.
     func collectionMayHaveChanged(byUser: Bool) {
+        collections.editor?.matches.catalogChanged()
         guard openSource?.collectionID != nil else {
             return
         }

@@ -243,8 +243,8 @@ extension CollectionActionError {
 }
 
 extension CollectionProblem {
-    /// The rest of a sentence that names the smart collection.
-    fileprivate var reason: String {
+    /// The rest of a sentence that names the smart collection, after "because".
+    var reason: String {
         switch self {
         case .targetsDeleted(let targets, let other):
             (other.map { "the rules of “\($0)”, which it uses," } ?? "its rules")

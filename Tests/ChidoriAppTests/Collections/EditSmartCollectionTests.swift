@@ -406,6 +406,9 @@ private final class WatchedUses: SmartCollectionCatalog, @unchecked Sendable {
     func collectionTree() throws -> CollectionTree { try base.collectionTree() }
     func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
+    func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        try await base.matchCount(of: rules, editing: id)
+    }
 }
 
 @MainActor
@@ -644,6 +647,9 @@ private struct NewerRules: SmartCollectionCatalog {
     func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
     func collectionUses() throws -> CollectionUses { try base.collectionUses() }
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
+    func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        try await base.matchCount(of: rules, editing: id)
+    }
 }
 
 @MainActor
@@ -729,6 +735,9 @@ private struct HeldCatalog: SmartCollectionCatalog {
     func collectionUses() throws -> CollectionUses { try base.collectionUses() }
     func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
+    func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        try await base.matchCount(of: rules, editing: id)
+    }
 }
 
 @MainActor
@@ -1281,6 +1290,8 @@ extension WindowTests {
         await model.newSmartCollection()
         let sheet = try await app.editorSheet()
         let editor = try #require(model.collections.editor)
+        // What VoiceOver says about the number of photos would come at any time.
+        editor.matches.wait = { _ in try await Task.sleep(for: .seconds(86_400)) }
         try #require(sheet.firstResponder is NSText, "the name")
         for letter in "Rome" { try app.pressAnywhere(String(letter), in: sheet) }
         await app.settle()

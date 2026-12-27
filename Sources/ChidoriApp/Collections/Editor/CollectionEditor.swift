@@ -35,8 +35,14 @@ final class CollectionEditor: Identifiable {
     private(set) var destination: CollectionDestination?
     /// Where it is, or where a new one goes without a choice.
     private var placeBefore: Int64?
-    private(set) var draft: RuleDraft
-    private(set) var context: RuleContext
+    private(set) var draft: RuleDraft {
+        didSet { countMatches() }
+    }
+    private(set) var context: RuleContext {
+        didSet { countMatches() }
+    }
+    /// How many photos fit the rules.
+    let matches = MatchCounter()
     /// The groups whose rules aren't shown.
     private(set) var closed: Set<Int> = []
     /// The row that the keys are about.
@@ -117,6 +123,13 @@ final class CollectionEditor: Identifiable {
             return error
         }
     }
+
+    /// Counts the photos that fit from now on.
+    func startCounting(_ search: @escaping (RuleTree) async -> MatchCounter.Answer) {
+        matches.start(with: try? draft.rules(in: context), search)
+    }
+
+    private func countMatches() { matches.rulesChanged(to: try? draft.rules(in: context)) }
 
     /// Why Save is off, or nil if it isn't.
     func whyNotSaved(in tree: CollectionTree?) -> String? {

@@ -95,5 +95,8 @@ private struct UnreadableRules: SmartCollectionCatalog {
         throw CatalogError.unreadableSmartCollection(try base.collectionTree().collection(id: id))
     }
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
+    func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        try await base.matchCount(of: rules, editing: id)
+    }
 }
 #endif

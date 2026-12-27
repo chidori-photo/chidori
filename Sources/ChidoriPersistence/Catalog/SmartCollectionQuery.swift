@@ -42,12 +42,21 @@ struct SmartCollectionQuery {
     ///   after those that it uses. It is a programming error if one of them is missing.
     init(_ ordered: [SmartCollection]) {
         guard let opened = ordered.last else { preconditionFailure("There is always one to open") }
+        self.init(opened.rules, using: ordered.dropLast())
+    }
+
+    /// - Parameters:
+    ///   - rules: Those whose items are wanted.
+    ///   - used: The collections that they need, each one after those that it uses. It is a
+    ///     programming error if one of them is missing.
+    init(_ rules: RuleTree, using used: some Collection<SmartCollection>) {
         // An initializer can't call methods before all properties have values, so the work
         // happens on a second one.
         var builder = SmartCollectionQuery()
         var useCounts: [Int64: Int] = [:]
-        for collection in ordered { Self.countUses(collection.rules.root, in: &useCounts) }
-        for collection in ordered.dropLast() {
+        for collection in used { Self.countUses(collection.rules.root, in: &useCounts) }
+        Self.countUses(rules.root, in: &useCounts)
+        for collection in used {
             let condition = builder.condition(collection.rules.root)
             // One that is used once is simply put in its place, so that SQLite can skip it
             // like any other rule. Copying one that is used more often would double the
@@ -56,8 +65,8 @@ struct SmartCollectionQuery {
             builder.collections[collection.id] = isShared || condition.depth > Self.maxInlinedDepth
                 ? builder.column(condition) : condition
         }
-        // Nothing else uses the opened one, so it needs no column.
-        let result = builder.condition(opened.rules.root)
+        // Nothing else uses these rules, so they need no column.
+        let result = builder.condition(rules.root)
         self = SmartCollectionQuery(
             arguments: builder.arguments, lists: builder.lists, layers: builder.layers, result: result)
     }

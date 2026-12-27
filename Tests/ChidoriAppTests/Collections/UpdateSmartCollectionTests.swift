@@ -40,6 +40,9 @@ private final class ComparedCatalog: SmartCollectionCatalog, @unchecked Sendable
         return found
     }
 
+    func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        try await base.matchCount(of: rules, editing: id)
+    }
     func collectionTree() throws -> CollectionTree { try base.collectionTree() }
     func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
     func collectionUses() throws -> CollectionUses { try base.collectionUses() }

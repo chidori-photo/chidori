@@ -27,27 +27,61 @@ extension CatalogDatabase {
     /// The query for a smart collection as it is now. Throws what `itemIDs(inSmartCollection:)`
     /// does, before it looks at any item.
     static func query(_ db: Database, forSmartCollection id: Int64) throws -> SmartCollectionQuery {
-        let query = SmartCollectionQuery(try fetchNeededCollections(db, for: id))
-        guard query.layerCount <= maxLayers else {
-            throw CatalogError.smartCollectionTooLarge(try fetchReference(db, id: id))
-        }
+        let reference = try fetchReference(db, id: id)
+        let uses = try fetchUses(db)
+        let query = SmartCollectionQuery(try fetchCollections(db, uses.needed(for: id), uses, for: reference))
+        guard query.layerCount <= maxLayers else { throw CatalogError.smartCollectionTooLarge(reference) }
         return query
     }
 
-    /// The collection and all that it uses, each after those that it uses itself.
+    public func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
+        do {
+            // As in `itemIDs(inSmartCollection:)`.
+            return try await dbQueue.read { db in
+                let (sql, arguments) = try Self.query(db, for: rules, editing: id)
+                    .statement(selecting: "COUNT(*), COUNT(*) FILTER (WHERE items.kind = 'unsupported')", columns: ["kind"])
+                guard let row = try Row.fetchOne(db, sql: sql, arguments: arguments) else {
+                    throw CatalogError.storageFailure
+                }
+                return RuleMatchCount(total: row[0], unsupportedCount: row[1])
+            }
+        } catch is DatabaseError {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// The query for rules that needn't be saved. Throws what `matchCount(of:editing:)` does,
+    /// before it looks at any item.
+    private static func query(_ db: Database, for rules: RuleTree, editing id: Int64?) throws -> SmartCollectionQuery {
+        try requireTargets(db, of: rules)
+        let uses = try fetchUses(db)
+        // Otherwise the rules from before would count wherever the collection uses itself.
+        if let id { try requireNoLoop(db, of: rules, for: id, in: uses) }
+        let needed = rules.usedCollectionIDs.reduce(into: Set()) { $0.formUnion(uses.needed(for: $1)) }
+        let query = SmartCollectionQuery(
+            rules, using: try fetchCollections(db, needed, uses, for: nil, besides: rules))
+        guard query.layerCount <= maxLayers else { throw CatalogError.smartCollectionTooLarge(nil) }
+        return query
+    }
+
+    /// Smart collections that are needed for one query, each after those that it uses itself.
     ///
     /// Nothing in a damaged catalog keeps this busy: it reads each collection once and stops
     /// at the limits.
-    private static func fetchNeededCollections(_ db: Database, for id: Int64) throws -> [SmartCollection] {
-        let reference = try fetchReference(db, id: id)
-        let uses = try fetchUses(db)
-        let needed = uses.needed(for: id)
-        guard needed.count <= maxNeededCollections else {
+    ///
+    /// - Parameters:
+    ///   - reference: The one whose items are wanted, or nil if its rules aren't saved.
+    ///   - unsaved: These rules then, which count for the limits too.
+    private static func fetchCollections(
+        _ db: Database, _ needed: Set<Int64>, _ uses: CollectionUses, for reference: CollectionReference?,
+        besides unsaved: RuleTree? = nil
+    ) throws -> [SmartCollection] {
+        guard needed.count + (unsaved == nil ? 0 : 1) <= maxNeededCollections else {
             throw CatalogError.smartCollectionTooLarge(reference)
         }
         guard let order = uses.order(of: needed) else { throw CatalogError.invalidStoredData }
         let collections = try order.map { try fetchSmartCollection(db, id: $0) }
-        guard collections.reduce(0, { $0 + $1.rules.ruleCount }) <= maxNeededRules else {
+        guard collections.reduce(unsaved?.ruleCount ?? 0, { $0 + $1.rules.ruleCount }) <= maxNeededRules else {
             throw CatalogError.smartCollectionTooLarge(reference)
         }
         for collection in collections {
