@@ -11,7 +11,7 @@ enum RatingActionError: Error, Equatable, Sendable {
     case tooManyItems(Int)
     /// chidori asks before rating so many photos, but others are selected by now.
     case selectionChanged
-    /// With a filter, one change locks the next (`canChangePhotos`).
+    /// After a refused change, the photos are read again first (`canChangePhotos`).
     case stillChanging
     case failed
 
@@ -204,7 +204,6 @@ extension AppModel {
             // A read that is still running has the old rating. It doesn't replace what is shown here.
             showReadItems(rated.filter { isLoadedOrLoading($0.id) })
             await filterAfterChange(.ratings)
-            // Only now, so that it is said together with what the filter selects.
             report(RatingText.changed(rating, change, of: photos.count), change)
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }

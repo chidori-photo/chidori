@@ -68,15 +68,15 @@ enum CollectionText {
     static let replaceDetails =
         "This version of chidori can't read them. They stay until you save new ones, which you can't undo."
 
-    static let update = "Update Collection"
+    static let update = "Update Photos"
 
     /// Beside the button.
     static func state(_ fit: CollectionFit) -> String {
         switch fit {
-        case .allFit: "All photos fit the rules, and no others do."
+        case .allFit: "All photos fit, and no others do."
         case .differs(let changes): self.changes(changes)
-        case .notCompared: "Finding out which photos fit the rules."
-        case .unknown: "Couldn't find out which photos fit the rules."
+        case .notCompared: "Finding out which photos fit."
+        case .unknown: "Couldn't find out which photos fit."
         }
     }
 
@@ -95,7 +95,7 @@ enum CollectionText {
 
     /// What VoiceOver says once they are there.
     static func updated(count: Int) -> String {
-        "Updated the collection, \(FilterText.photos(count))"
+        "Updated, \(FilterText.photos(count))"
     }
 
     static let deleteFolder = "Delete Collection Folder…"

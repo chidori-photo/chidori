@@ -24,7 +24,7 @@ extension AppModel {
         case itemsMoved
         /// So many are selected.
         case tooManyItems(Int)
-        /// With a filter, one change locks the next (`canChangePhotos`).
+        /// After a refused change, the photos are read again first (`canChangePhotos`).
         case stillChanging
         case failed
 
@@ -196,7 +196,6 @@ extension AppModel {
             // what is shown here.
             showReadItems(updated.filter { isLoadedOrLoading($0.id) })
             await filterAfterChange(.labels)
-            // Only now, so that it is said together with what the filter selects.
             if undoState.isAfterEmptyChange {
                 reportEmptyChange(UndoText.alreadyLabeled(label, photos.count, labels: labelText))
             } else {

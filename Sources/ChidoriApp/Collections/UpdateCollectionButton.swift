@@ -2,7 +2,7 @@ import SwiftUI
 import ChidoriDomain
 
 /// Update for the open smart collection, in the place that Show Photos in Subfolders has for a
-/// folder. It can only be pressed if the photos are no longer those that fit, and says how many.
+/// folder, and for a filtered folder in the filter bar, beside the number of photos. It can only be pressed if the photos are no longer those that fit, and says how many.
 struct UpdateCollectionButton: View {
     let model: AppModel
 

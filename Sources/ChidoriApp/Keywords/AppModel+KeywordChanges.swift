@@ -29,7 +29,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case selectionChanged
     /// What the user was asked about is different by now, and there is nothing left to ask.
     case keywordsChanged
-    /// With a filter, one change locks the next (`canChangePhotos`).
+    /// After a refused change, the photos are read again first (`canChangePhotos`).
     case stillChanging
     /// ⇧K was pressed, but no keyword is chosen for it.
     case noChosenKeyword
@@ -351,8 +351,8 @@ extension AppModel {
             return
         }
         guard keywordEntry.isChoosing || canChangePhotos else {
-            // The selected photo may be about to disappear, and the user may mean the next
-            // one. The text stays, but what is typed next replaces it.
+            // After a refused change, another photo may be selected in a moment. The text stays,
+            // but what is typed next replaces it.
             sayNotChanged(added: keywordEntry.text, .stillChanging)
             keywordField.selectText()
             return
@@ -378,7 +378,7 @@ extension AppModel {
     }
 
     /// The photos that the user means now, or nil after saying why there are none, or that
-    /// one change still locks the next. A key has no other sign that it did nothing.
+    /// the photos of a refused change are still being read. A key has no other sign that it did nothing.
     /// Whether they can get a keyword isn't asked here, because the window can be behind. The
     /// catalog decides that when it saves the change.
     func takePhotosToKeyword() -> PhotosToChange? {

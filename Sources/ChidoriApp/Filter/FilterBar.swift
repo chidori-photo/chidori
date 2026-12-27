@@ -63,6 +63,8 @@ struct FilterBar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             count(room)
                 .fixedSize()
+            // Also without a filter, when it is gray, so that nothing moves with the first one.
+            UpdateCollectionButton(model: model)
             clearButton(room)
                 .fixedSize()
         }
@@ -129,15 +131,23 @@ struct FilterBar: View {
                         FilterKeywordButton(model: model, id: keyword.id, name: keyword.name)
                     }
                 }
-                Button(chosen.count == 1 ? "1 keyword" : "\(chosen.count) keywords") {
-                    model.filtering.isChoosingKeywords = true
-                }
-                .fixedSize()
-                .help(chosen.map(\.name).joined(separator: ", "))
-                .accessibilityHint("Opens the list, where each can be removed.")
+                keywordCount(chosen, isShort: false)
+                // In the narrowest row, after the button with the tag.
+                keywordCount(chosen, isShort: true)
             }
             .modifier(KeywordReading(model: model, isForPanel: false))
         }
+    }
+
+    private func keywordCount(_ chosen: [(id: Int64, name: String)], isShort: Bool) -> some View {
+        let text = chosen.count == 1 ? "1 keyword" : "\(chosen.count) keywords"
+        return Button(isShort ? "\(chosen.count)" : text) {
+            model.filtering.isChoosingKeywords = true
+        }
+        .fixedSize()
+        .help(chosen.map(\.name).joined(separator: ", "))
+        .accessibilityLabel(text)
+        .accessibilityHint("Opens the list, where each can be removed.")
     }
 
     /// How wide the name of a label may be. It follows from the width alone, as everything here. In

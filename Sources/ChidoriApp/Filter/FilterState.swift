@@ -37,6 +37,19 @@ final class FilterState {
     @ObservationIgnored var request = 0
     /// The newest request that the view shows the answer to.
     @ObservationIgnored var answer = 0
+    /// Whether the next answer leaves out photos in view that no longer fit, and brings those that
+    /// fit by now. Only the user asks for that. Otherwise it only brings photos that are new here.
+    @ObservationIgnored var showsOnlyWhatFits = false
+    /// Whether the search that failed would have done that.
+    @ObservationIgnored var failedShowsOnlyWhatFits = false
+    /// How many changes to photos weren't done yet when the user asked for that. The search may
+    /// have been too early to know them.
+    @ObservationIgnored var earlierChangeCount = 0
+    /// How many changes were known then (`CollectionComparison.changeCount`).
+    @ObservationIgnored var knownChangeCount = 0
+    /// All photos that the ones in view were chosen from, or nil without a filter. What isn't among
+    /// them is new when a refresh finds it.
+    @ObservationIgnored var searched: MediaIDSnapshot?
     /// The sort change that the photos to look through include. Once a refresh has brought
     /// another one, the next refreshes don't restart the search for it.
     @ObservationIgnored var sortRevision = 0

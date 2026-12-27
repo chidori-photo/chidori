@@ -108,8 +108,8 @@ extension AppModel {
     /// Only for use inside `afterEarlierChanges`, so there is never more than one that
     /// something waits for.
     func unlessQuitting(_ update: @escaping @MainActor (AppModel) async -> Void) async {
-        // `immediate` runs the update at once until it first has to wait. Until a search has
-        // started, the next click could change a photo that is about to disappear.
+        // `immediate` runs the update at once until it first has to wait. Until
+        // `readRefusedItems` has begun, the next click could change a photo that nobody chose.
         guard quitting == nil else {
             Task.immediate { await update(self) }
             return

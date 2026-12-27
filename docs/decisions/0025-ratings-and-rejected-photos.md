@@ -53,7 +53,7 @@ Everything that protects labels and keywords protects ratings too ([decision 001
 - **A rating goes only to photos that are still as the user saw or selected them,** by the same rule as a label or keyword ([decision 0021, section 2](0021-keywords-in-the-catalog.md)), also in smart collections. One that has another file or place by then refuses the rating for all. The window then shows the photos as they are now.
 - **From 100 photos on, or with some that nobody scrolled to, chidori asks first,** as for labels and keywords: after ⌘A, one key would otherwise reject a whole folder without a word.
 - **What is changed can be undone in one step,** also if a rating replaced different ones.
-- **A photo that no longer fits an open smart collection stays,** as after a label ([decision 0023](0023-smart-collections.md)).
+- **A photo that no longer fits an open smart collection or the filter stays,** as after a label ([decision 0023](0023-smart-collections.md)).
 
 ### 6. The filter and smart collections
 

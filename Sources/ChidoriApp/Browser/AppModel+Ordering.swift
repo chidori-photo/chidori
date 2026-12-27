@@ -359,8 +359,11 @@ extension AppModel {
         let hasNewSeed = pendingOrder?.hasNewSeed == true
         var choice = choice(of: order.session)
         if let pendingOrder {
-            // Before the request ends, or the photos would be compared for older changes too.
-            collections.comparison.photosWereRead(after: pendingOrder.changeCount)
+            // Before the request ends, or the photos would be compared for older changes too. With
+            // a filter, others are in view until it has answered.
+            if folderContents?.source != page.opened.source || !isFiltering {
+                collections.comparison.photosWereRead(after: pendingOrder.changeCount)
+            }
             if case .collection = page.opened {
                 // The user can have changed it in a folder right before.
                 choice.showsSubfolders = pendingOrder.choice.showsSubfolders
@@ -721,7 +724,9 @@ extension AppModel {
             say(FolderSortText.changed(
                 from: before, to: new, isReshuffled: newestOrder.session.seed != shownOrder?.session.seed))
         }
-        collections.comparison.forgetChanges()
+        if !isFiltering {
+            collections.comparison.forgetChanges()
+        }
         shownSeed = newestOrder.session.seed
         shownOrder = newestOrder
         shownOrderRevision = newestOrder.revision

@@ -7,6 +7,11 @@ import ChidoriServices
 /// One search runs at a time. A new order or new photos wait for it and are searched
 /// afterward, because they can come several times a second while photos are indexed. Only
 /// what makes its answer wrong cancels it: another filter, folder or sort order.
+///
+/// Photos in view that no longer fit stay until the user chooses Update, as in a smart
+/// collection (decision 0023, section 8). So only what the user asks for leaves photos out:
+/// another filter, another order, or Update (`searchForWhatFits`). `CollectionComparison` tells
+/// whether Update would change something. A search after a refresh finds that out too.
 extension AppModel {
     /// Whether the photos in view can be filtered. In a smart collection that is still missing.
     var canFilter: Bool { openContents?.folder != nil }
@@ -41,7 +46,7 @@ extension AppModel {
         }
         filtering.chosen = filter
         filtering.failed = nil
-        restartSearch()
+        searchForWhatFits()
     }
 
     func clearFilter() {
@@ -78,8 +83,14 @@ extension AppModel {
             return
         }
         filtering.failed = nil
-        filtering.chosen = failed
-        restartSearch()
+        // The same filter can have failed after a refresh or in a comparison. Then nobody asked
+        // for the photos that no longer fit to go.
+        if failed != folderContents?.filter || filtering.failedShowsOnlyWhatFits {
+            filtering.chosen = failed
+            searchForWhatFits()
+        } else {
+            filterAgain()
+        }
     }
 
     // MARK: - What the window shows
@@ -128,6 +139,8 @@ extension AppModel {
     func endFilter() {
         filtering.search?.cancel()
         filtering.search = nil
+        // Can hold millions of IDs.
+        filtering.searched = nil
         filtering.failed = nil
         filtering.isChoosingKeywords = false
         if !filtering.chosen.isEmpty {
@@ -135,7 +148,8 @@ extension AppModel {
         }
     }
 
-    /// Looks for the photos again, after the search that may be running.
+    /// Looks for the photos again, after the search that may be running. What is in view stays, and
+    /// photos that are new in the folder come if they fit.
     func filterAgain() {
         guard isFiltering else {
             return
@@ -143,6 +157,30 @@ extension AppModel {
         filtering.request += 1
         if filtering.search == nil {
             startSearch()
+        }
+    }
+
+    /// Shows what fits the chosen filter now, because the user asked for it: photos in view that
+    /// no longer fit go, and others that fit by now come.
+    func searchForWhatFits() {
+        filtering.showsOnlyWhatFits = true
+        filtering.earlierChangeCount = runningChangeCount
+        filtering.knownChangeCount = collections.comparison.changeCount
+        restartSearch()
+    }
+
+    /// Call it when a change to photos has ended. If the user asked for what fits while it was
+    /// still waiting or running, such as with a key and the filter right after it, the answer may
+    /// lack it. Then the photos are looked for once more. But not if the user has changed others
+    /// since: those stay in view.
+    func searchAgainAfterEarlierChanges() {
+        guard filtering.earlierChangeCount > 0 else {
+            return
+        }
+        filtering.earlierChangeCount -= 1
+        if filtering.earlierChangeCount == 0, runningChangeCount == 0, isFiltering,
+           collections.comparison.changeCount > filtering.knownChangeCount {
+            searchForWhatFits()
         }
     }
 
@@ -155,9 +193,8 @@ extension AppModel {
     /// Whether the labels, ratings and keywords of photos can be changed now. Whatever changes them
     /// for the selection asks this first. While another folder opens they can't.
     ///
-    /// With a filter, one change locks the next until `filterAfterChange` has returned.
-    /// Otherwise the user could change a photo that is about to disappear, and mean the
-    /// next one. After a refused change, all wait until `readRefusedItems` has returned.
+    /// After a refused change, all wait until `readRefusedItems` has returned. Otherwise the next
+    /// one could go to a photo that took the place of the one that the user selected.
     var canChangePhotos: Bool {
         !isLeavingFolder && !isChangeLocked
     }
@@ -168,26 +205,20 @@ extension AppModel {
         !hasLeftFolder && !isChangeLocked
     }
 
-    private var isChangeLocked: Bool {
-        refusedReadCount > 0 || runningChangeCount > 0 && isFiltering
-    }
+    private var isChangeLocked: Bool { refusedReadCount > 0 }
 
     /// Every change to labels, ratings or keywords of photos ends with this, inside
-    /// `afterEarlierChanges`. Returns once the view shows what fits now, or a message says
-    /// that it couldn't be found out, or at once if the user has chosen to quit.
+    /// `afterEarlierChanges`. No photo comes or goes, but others may fit the filter now, so they
+    /// are compared in the background. A change that the filter doesn't ask about needs no search.
     func filterAfterChange(_ change: FilteredChange) async {
         // The window goes back to the filter in view if the search for the chosen one fails.
         guard change.matters(to: filtering.chosen)
                 || folderContents.map({ change.matters(to: $0.filter) }) == true else {
             return
         }
-        await unlessQuitting {
-            $0.filterAgain()
-            let request = $0.filtering.request
-            if change == .keywords {
-                await $0.loadFilterKeywords()
-            }
-            await $0.waitForAnswer(to: request)
+        fitMayHaveChanged(byUser: true)
+        if change == .keywords {
+            await unlessQuitting { await $0.loadFilterKeywords() }
         }
     }
 
@@ -213,10 +244,8 @@ extension AppModel {
         // Each new order and each replacement cancels only what was started before it. If
         // later refreshes did so too, no search would end while photos are being indexed.
         var isOutdated = false
-        if filtering.sortRevision != sortRevision {
-            filtering.sortRevision = sortRevision
-            isOutdated = true
-        }
+        let isOtherOrder = filtering.sortRevision != sortRevision
+        filtering.sortRevision = sortRevision
         if !selectionReplacements.isEmpty {
             // A selected item gives way to its replacement only in an answer that has both.
             filtering.replacements.merge(selectionReplacements) { $1 }
@@ -228,10 +257,19 @@ extension AppModel {
             // when they get it.
             folderSnapshotRevision += 1
         }
-        isOutdated ? restartSearch() : filterAgain()
+        if isOtherOrder {
+            // The user asked for it, or for the photos of subfolders, and reads all of them anew.
+            searchForWhatFits()
+        } else if isOutdated {
+            restartSearch()
+        } else {
+            filterAgain()
+        }
     }
 
     private func startSearch() {
+        // The answer tells what a comparison would.
+        collections.comparison.stop()
         // A `Task` made on the main actor runs there too, except while it awaits. So nothing
         // else can come between a check for cancellation and the lines after it.
         filtering.search = Task {
@@ -242,17 +280,19 @@ extension AppModel {
     private func search() async {
         let request = filtering.request
         let filter = filtering.chosen
+        // From before the catalog is read, so that a change meanwhile isn't lost.
+        let changeCount = collections.comparison.changeCount
         guard !Task.isCancelled, let environment, let contents = folderContents else {
             return
         }
         do {
             let found = try await environment.filterMediaItems.execute(filter, in: contents.allItems)
-            await show(found, of: filter, in: contents.allItems)
+            await show(found, of: filter, in: contents.allItems, after: changeCount)
         } catch {
             // Without a new answer, the photos and the filter stay as they were.
             if !Task.isCancelled {
                 filtering.chosen = folderContents?.filter ?? MediaFilter()
-                filtering.failed = filter
+                noteFailure(of: filter, after: changeCount)
             }
         }
         // Whoever canceled it has taken care of the rest.
@@ -260,10 +300,29 @@ extension AppModel {
             return
         }
         filtering.answer = request
+        filtering.showsOnlyWhatFits = false
         if filtering.request == request {
             filtering.search = nil
+            compareCollectionIfNeeded()
         } else {
             startSearch()
+        }
+    }
+
+    /// The photos stay, and a message says so. If the user didn't ask for others, it is said only
+    /// once, and not after each further label.
+    ///
+    /// - Parameter count: `CollectionComparison.changeCount` from before the search.
+    func noteFailure(of filter: MediaFilter, after count: Int) {
+        let isInView = filter == folderContents?.filter
+        let isAsked = filtering.showsOnlyWhatFits || !isInView
+        // The message about what the user asked for counts more, too.
+        if isAsked || !collections.comparison.hasFailed && filtering.failed == nil {
+            filtering.failed = filter
+            filtering.failedShowsOnlyWhatFits = isAsked
+        }
+        if isInView {
+            collections.comparison.photosWereCompared(after: count, nil)
         }
     }
 
@@ -283,13 +342,24 @@ extension AppModel {
         /// Among all photos that were searched.
         let highestID: Int64
         /// Set if the active photo, or one that tells where a view is, is still in the folder
-        /// but doesn't fit the filter. Only the user does that, with another label or
-        /// keyword. A refresh finds new photos, or doesn't find some anymore.
+        /// but not in view anymore. Only the user does that, with Update or another filter. A
+        /// refresh finds new photos, or doesn't find some anymore.
         let returnCause: ReturnCause?
     }
 
-    /// - Parameter all: What was searched. It can be older than `folderContents` by now.
-    private func show(_ found: MediaIDSnapshot, of filter: MediaFilter, in all: MediaIDSnapshot) async {
+    /// - Parameters:
+    ///   - all: What was searched. It can be older than `folderContents` by now.
+    ///   - changeCount: `CollectionComparison.changeCount` from before the search.
+    private func show(
+        _ fitting: MediaIDSnapshot, of filter: MediaFilter, in all: MediaIDSnapshot, after changeCount: Int
+    ) async {
+        var found = fitting
+        var changes = CollectionChanges(leavingCount: 0, arrivingCount: 0)
+        if !filtering.showsOnlyWhatFits, let shown = folderContents, shown.filter == filter,
+           let searched = filtering.searched {
+            (found, changes) = await Self.keeping(
+                shown.snapshot, of: searched, addingNew: fitting, in: all, replacements: filtering.replacements)
+        }
         var before: Place
         var new: NewPlace
         repeat {
@@ -314,6 +384,8 @@ extension AppModel {
         )
         endMediaItemActionIfPhotoIsGone()
         filtering.highestID = new.highestID
+        // Without a filter, all photos are in view, and this would only keep millions of old IDs.
+        filtering.searched = filter.isEmpty ? nil : all
         if contents.filter != filter {
             forgetNewPhotos()
         }
@@ -334,6 +406,7 @@ extension AppModel {
         if filtering.failed == filter {
             filtering.failed = nil
         }
+        showComparison(changes, after: changeCount)
         if selection != new.place.selection {
             selection = new.place.selection
             if isAnotherPhoto {
@@ -348,6 +421,17 @@ extension AppModel {
             // Nothing is left that handles G and Esc.
             loupe = nil
         }
+    }
+
+    /// What is in view after a refresh, and how that differs from what fits. Off the main actor,
+    /// because it goes through all photos of the view.
+    @concurrent
+    private nonisolated static func keeping(
+        _ shown: MediaIDSnapshot, of searched: MediaIDSnapshot, addingNew found: MediaIDSnapshot,
+        in all: MediaIDSnapshot, replacements: [Int64: Int64]
+    ) async -> (MediaIDSnapshot, CollectionChanges) {
+        let kept = all.keepingInView(shown, of: searched, addingNew: found, replacements: replacements)
+        return (kept, CollectionChanges(from: kept.itemIDs, to: found.itemIDs))
     }
 
     /// Lets the grid and the filmstrip go to these places at their next update.
@@ -371,9 +455,8 @@ extension AppModel {
     /// - Photos that are hidden now aren't selected anymore: nobody would see what a
     ///   change does to them.
     /// - If none is left, the next photo becomes the active one, or else the last one
-    ///   before it. So photos can be labeled one after another although each disappears,
-    ///   as in Lightroom Classic. If the photo has left the folder, nothing is selected, as
-    ///   without a filter.
+    ///   before it, so the user stays where they were. If the photo has left the folder,
+    ///   nothing is selected, as without a filter.
     @concurrent
     private nonisolated static func place(
         _ old: Place, from shown: MediaIDSnapshot?, to found: MediaIDSnapshot, in all: MediaIDSnapshot,

@@ -4,8 +4,8 @@ import ChidoriDomain
 ///
 /// Keep the snapshot with all items, and always pass that one. Clearing the filter
 /// then brings the same order back. Ask again whenever the filter or that snapshot
-/// changes, and after keywords or labels were changed or undone. Nothing else depends
-/// on the filter: neither the order nor the details and thumbnails already loaded.
+/// changes. After keywords or labels were changed or undone, `changes(_:in:since:)` tells
+/// whether the answer is another one by now. Nothing else depends on the filter: neither the order nor the details and thumbnails already loaded.
 public struct FilterMediaItems: Sendable {
     private let catalog: any FilterCatalog
 
@@ -35,11 +35,13 @@ public struct FilterMediaItems: Sendable {
         }
     }
 
-    /// How the items in view differ from those of `all` that match the filter now. Not written yet.
+    /// How the items in view differ from those of `all` that match the filter now.
+    ///
+    /// - Throws: As `execute(_:in:)`.
     @concurrent
     public func changes(
         _ filter: MediaFilter, in all: MediaIDSnapshot, since shown: MediaIDSnapshot
     ) async throws -> CollectionChanges {
-        CollectionChanges(leavingCount: 0, arrivingCount: 0)
+        CollectionChanges(from: shown.itemIDs, to: try await execute(filter, in: all).itemIDs)
     }
 }
