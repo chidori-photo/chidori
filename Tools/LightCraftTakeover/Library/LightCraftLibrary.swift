@@ -20,6 +20,7 @@ public struct LightCraftLibrary: Sendable {
     public let damagedLogs: [String]
 
     private let snapshot: Snapshot
+    private let keywordPositions: [[ExactText]: Int]
 
     /// Clones the library's files into a new folder, and reads the clone completely. If anything
     /// in it isn't as this program knows it, that throws a `LibraryRefusal`, and the clone is
@@ -58,7 +59,11 @@ public struct LightCraftLibrary: Sendable {
         try requireNextID(snapshot, "next_photo", .photo, after: lastID)
         photoCount = count
         keywords = tree.keywords
+        keywordPositions = tree.positionsBySpelling
     }
+
+    /// The place in `keywords` of one that a photo has. A photo can spell it in another case.
+    func position(ofKeyword levels: [String]) -> Int? { keywordPositions[levels.map(ExactText.init)] }
 
     /// Reads all photos from the clone, by ascending ID.
     public func forEachPhoto(_ body: (LightCraftPhoto) throws -> Void) throws {

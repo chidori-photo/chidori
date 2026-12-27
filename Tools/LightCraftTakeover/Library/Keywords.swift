@@ -12,7 +12,7 @@ func keywordLevels(_ keyword: String) -> [String] {
 /// In lower case as Rust does it, which LightCraft compares keywords with: a capital sigma at the
 /// end of a word becomes "ς". Swift's `lowercased()` always makes it "σ", and then "ΟΔΟΣ" and
 /// "Οδος" would be two keywords.
-private func lowercasedAsInLightCraft(_ name: String) -> String {
+func lowercasedAsInLightCraft(_ name: String) -> String {
     let scalars = name.unicodeScalars
     guard scalars.contains("Σ") else { return name.lowercased() }
     /// Whether the nearest scalar that isn't an accent, an apostrophe or the like is a letter with a case.
@@ -32,7 +32,7 @@ private func lowercasedAsInLightCraft(_ name: String) -> String {
 /// To Swift's `==`, an "é" is the same whether it is one scalar or an "e" with an accent after
 /// it. LightCraft has two keywords then, and the report has to say so before chidori makes one
 /// of them.
-private struct ExactText: Hashable {
+struct ExactText: Hashable, Sendable {
     let text: String
 
     static func == (one: Self, other: Self) -> Bool { one.text.utf8.elementsEqual(other.text.utf8) }
@@ -63,17 +63,20 @@ struct KeywordTreeBuilder {
         var isHidden: Bool
         var synonymCount = 0
         var hasExportOptions = false
+        var isPerson = false
     }
 
     private var entries: [Entry] = []
     private var positions: [Place: Int] = [:]
-    /// Which levels were added already, and whether by a photo that the tree leaves out.
-    private var added: [[ExactText]: Bool] = [:]
+    /// Where the last of the levels is that were added already, and whether by a photo that the
+    /// tree leaves out.
+    private var added: [[ExactText]: (position: Int, isHidden: Bool)] = [:]
 
-    mutating func add(listed levels: [String], synonymCount: Int, hasExportOptions: Bool) {
+    mutating func add(listed levels: [String], synonymCount: Int, hasExportOptions: Bool, isPerson: Bool = false) {
         guard let position = add(levels, isHidden: false) else { return }
         entries[position].synonymCount = synonymCount
         entries[position].hasExportOptions = hasExportOptions
+        entries[position].isPerson = isPerson
     }
 
     mutating func add(_ photo: LightCraftPhoto) {
@@ -85,8 +88,7 @@ struct KeywordTreeBuilder {
     private mutating func add(_ levels: [String], isHidden: Bool) -> Int? {
         // Millions of photos share a few thousand keywords.
         let key = levels.map(ExactText.init)
-        if let before = added[key], !before || isHidden { return nil }
-        added[key] = isHidden
+        if let before = added[key], !before.isHidden || isHidden { return before.position }
         var parent = -1
         for name in levels {
             let place = Place(parent: parent, lowercased: ExactText(text: lowercasedAsInLightCraft(name)))
@@ -102,18 +104,24 @@ struct KeywordTreeBuilder {
                 positions[place] = parent
             }
         }
-        return parent < 0 ? nil : parent
+        guard parent >= 0 else { return nil }
+        added[key] = (parent, isHidden)
+        return parent
     }
+
+    /// Where each spelling that was added is in `keywords`.
+    var positionsBySpelling: [[ExactText]: Int] { added.mapValues(\.position) }
 
     /// Each one after its parent.
     var keywords: [LightCraftKeyword] {
-        var paths: [[String]] = []
-        return entries.map { entry in
-            let path = (entry.parent < 0 ? [] : paths[entry.parent]) + [entry.name]
-            paths.append(path)
-            return LightCraftKeyword(
-                path: path, synonymCount: entry.synonymCount, hasExportOptions: entry.hasExportOptions)
+        var keywords: [LightCraftKeyword] = []
+        for entry in entries {
+            let parent = entry.parent < 0 ? nil : entry.parent
+            keywords.append(LightCraftKeyword(
+                path: (parent.map { keywords[$0].path } ?? []) + [entry.name], parent: parent,
+                synonymCount: entry.synonymCount, hasExportOptions: entry.hasExportOptions, isPerson: entry.isPerson))
         }
+        return keywords
     }
 }
 
@@ -123,6 +131,7 @@ func readKeywordList(_ snapshot: Snapshot, into tree: inout KeywordTreeBuilder) 
             var path = ""
             var synonymCount = 0
             var hasExportOptions = false
+            var isPerson = false
             try reader.members(.listedKeyword) { reader, key in
                 switch key {
                 case "path": path = try reader.string()
@@ -137,12 +146,14 @@ func readKeywordList(_ snapshot: Snapshot, into tree: inout KeywordTreeBuilder) 
                         case "includeOnExport", "exportContaining", "exportSynonyms":
                             // On, unless he turned it off.
                             if try !reader.bool() { hasExportOptions = true }
+                        case "person": isPerson = try reader.bool()
                         default: try reader.skipValue()
                         }
                     }
                 }
             }
-            tree.add(listed: keywordLevels(path), synonymCount: synonymCount, hasExportOptions: hasExportOptions)
+            tree.add(
+                listed: keywordLevels(path), synonymCount: synonymCount, hasExportOptions: hasExportOptions, isPerson: isPerson)
         }
     }
 }

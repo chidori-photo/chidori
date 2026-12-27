@@ -28,6 +28,7 @@ let package = Package(
         .executable(name: "SmartCollectionBench", targets: ["SmartCollectionBench"]),
         .executable(name: "MoveMatchingBench", targets: ["MoveMatchingBench"]),
         .executable(name: "ReadLightCraft", targets: ["ReadLightCraft"]),
+        .executable(name: "TakeOverFromLightCraft", targets: ["TakeOverFromLightCraft"]),
     ],
     dependencies: [
         // SQLite catalog wrapper; approved for the M1 schema and catalog store.
@@ -182,6 +183,11 @@ let package = Package(
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "Tools/LightCraftTakeover/Library"
+        ),
+        .executableTarget(
+            name: "TakeOverFromLightCraft",
+            dependencies: ["LightCraftTakeover"],
+            path: "Tools/LightCraftTakeover/TakeOver"
         ),
         .executableTarget(
             name: "ReadLightCraft",

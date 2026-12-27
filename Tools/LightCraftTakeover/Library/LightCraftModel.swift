@@ -34,9 +34,13 @@ public struct LightCraftPhoto: Equatable, Sendable {
 public struct LightCraftKeyword: Equatable, Sendable {
     /// The names from the top down to this one, as LightCraft shows them.
     public let path: [String]
+    /// The position of the one that it is in, among all keywords of the library.
+    public let parent: Int?
     public let synonymCount: Int
     /// It isn't exported like other keywords. chidori has no place for that.
     public let hasExportOptions: Bool
+    /// It is the name of a person. chidori has no place for that either.
+    public let isPerson: Bool
 }
 
 /// LightCraft calls collections albums.

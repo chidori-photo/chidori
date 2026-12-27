@@ -67,7 +67,7 @@ struct LibraryClone {
 
 /// Whether a new `path` would be in `folder` or deeper inside it. It asks for the folders themselves,
 /// because one folder can have several paths: through links, or in other case.
-private func isInside(_ folder: URL, _ path: URL) -> Bool {
+func isInside(_ folder: URL, _ path: URL) -> Bool {
     var outer = stat()
     guard stat(folder.path, &outer) == 0 else { return false }
     var place = path.absoluteURL.deletingLastPathComponent().resolvingSymlinksInPath()

@@ -134,8 +134,161 @@ public struct TakeoverReport: Encodable, Equatable, Sendable {
     public subscript(result: PhotoResult) -> PhotoCount { results[result.rawValue] ?? PhotoCount() }
 }
 
+extension TakeoverReport {
+    /// What to do with the run's files. Neither of the two is any good without the other.
+    public static let nextSteps = [
+        "To use this catalog, put \(Takeover.File.after) in the place of chidori's catalog, and \(Takeover.File.taken) "
+            + "beside the folders of the runs",
+        "To go back to the catalog from before, delete that \(Takeover.File.taken) too, or put back the one from before "
+            + "if there was one",
+    ]
+}
+
 extension Label: Encodable {}
 
 extension TakeoverReport {
-    public var text: String { "" }
+    public var text: String {
+        var lines: [String] = []
+        func section(_ title: String, _ rows: [String]) {
+            guard !rows.isEmpty else { return }
+            lines += ["", title] + rows.map { "  " + visible($0) }
+        }
+        func count(_ number: Int, _ text: String) -> [String] { number == 0 ? [] : ["\(number) \(text)"] }
+        func counts(_ results: [(PhotoResult, String)]) -> [String] {
+            results.compactMap { result, text in
+                let count = self[result]
+                return count.all == 0 ? nil : "\(count.all) \(text) (\(count.withSomething) of them with something to take)"
+            }
+        }
+
+        lines.append("LightCraft has \(photos) photos, virtual copies among them.")
+        section("Found", counts([
+            (.found, "at the same path"),
+            (.moved, movedWereTaken ? "moved, and taken" : "probably moved, not taken"),
+            (.takenBefore, "taken by an earlier run"),
+        ]))
+        section("Not found, so nothing was taken", counts([
+            (.notIndexed, "in folders that chidori hasn't indexed completely. A later run finds them"),
+            (.gone, "gone: chidori knows the folder, and they aren't in it"),
+            (.otherSize, "with another file size at the same path"),
+            (.otherPixels, "with another size in pixels at the same path"),
+            (.ambiguous, "maybe moved, but more than one photo fits"),
+            (.severalMissing, "that fit several missing photos in chidori"),
+            (.secondSpelling, "that have, or whose folder has, a second name that differs only by case or accents"),
+            (.unknownSize, "whose file size LightCraft doesn't know"),
+            (.otherVolume, "that aren't on this volume"),
+            (.outsideRoot, "outside chidori's root folder"),
+            (.noPath, "without a usable path"),
+            (.otherFileBefore, "that were another file in an earlier run"),
+        ]))
+        section("Given", [
+            "\(keywords.count { $0.state == .new }) new keywords, \(keywords.reduce(0) { $0 + $1.given }) times on photos "
+                + "(\(keywords.reduce(0) { $0 + $1.alreadyThere }) were there already)",
+            "\(labels.given) labels (\(labels.alreadyThere) were there already)",
+            "\(rejections.given) rejected photos (\(rejections.alreadyThere) were already)",
+        ])
+        section("Not given", count(conflicts.count, "labels and rejections that contradict something, listed below")
+            + count(onlyOnCopies, "labels and rejections that only a virtual copy has")
+            + count(unsupportedWithKeywords, "files with keywords that chidori can't show. They can only have a label")
+            + count(unsupportedRejected, "rejected files that chidori can't show")
+            + count(decidedBefore, "photos that an earlier run has taken, and that have a new record in LightCraft since"))
+        section("LightCraft has these too, and chidori has no place for them or wasn't asked to take them",
+            count(starred, "photos with stars") + count(picked, "picked photos") + count(synonyms, "synonyms of keywords")
+            + count(keywordsWithExportOptions, "keywords with export options")
+            + count(keywordsForPersons, "keywords that are marked as persons. Each comes along as a keyword like any other"))
+        section("Taken like all others", count(copies, "virtual copies") + count(deleted, "recently deleted photos")
+            + count(browsed, "photos that were only browsed"))
+        section("LightCraft set these logs aside once, so changes may be missing", damagedLogs)
+        section("Afterwards", [
+            "\(missing) of these photos aren't in their place now",
+            "\(withTwin) of these photos have the size and time of another one, so nobody can tell if the two changed places",
+            "\(withoutFingerprint) photos with a label, a rating or keywords have no fingerprint yet. Reading them takes at least "
+                + String(format: "%.1f hours", locale: Locale(identifier: "en_US_POSIX"), hoursOfReading)
+                + ". Don't move or rename files on the NAS before",
+        ])
+        section("If this is right", Self.nextSteps)
+        // The lists come last, because they can be long. He has to see all of each.
+        section(
+            movedWereTaken ? "Moved photos, taken" : "Moved photos, not taken: look at them, and say whether they are right",
+            moved.map { "\($0.from) → \($0.to)" })
+        section("Conflicts", conflicts.map { "\($0.path): \($0.kind.text)" })
+        section("Names of the labels", labelNames.map { "\($0.label.rawValue), “\($0.name)”: \($0.result.text)" })
+        section("Keywords, with the number of photos in LightCraft", keywords
+            .map { (key: $0.path.map { $0.lowercased() }, text: $0.text) }
+            // Each one before those inside it.
+            .sorted { $0.key.lexicographicallyPrecedes($1.key) }.map(\.text))
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
+/// Names from outside can have line breaks and characters that change the direction of the text.
+func visible(_ text: String) -> String {
+    String(text.unicodeScalars.reduce(into: String.UnicodeScalarView()) { result, scalar in
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator:
+            result.append(contentsOf: "\\u{\(String(scalar.value, radix: 16, uppercase: true))}".unicodeScalars)
+        default: result.append(scalar)
+        }
+    })
+}
+
+private extension TakeoverReport.Keyword {
+    var text: String {
+        // First as in the file with the keywords to leave out.
+        var text = "\(path.joined(separator: "|")) — \(photos)"
+        switch state {
+        case .new: text += nameIsElsewhere ? ", new, but chidori has this name in another place too" : ", new"
+        case .existing: text += ", was there"
+        case .leftOut: text += ", LEFT OUT on \(skipped) photos"
+        case .removedInChidori: text += ", removed in chidori since the last run, not given to \(skipped) photos"
+        }
+        if let chidoriPath, !zip(chidoriPath, path).allSatisfy({ $0.unicodeScalars.elementsEqual($1.unicodeScalars) })
+            || chidoriPath.count != path.count {
+            text += " as \(chidoriPath.joined(separator: " > "))"
+        }
+        return text
+    }
+}
+
+private extension TakeoverReport.Conflict.Kind {
+    var text: String {
+        switch self {
+        case .otherLabel(let lightCraft, let chidori): "\(lightCraft.rawValue) in LightCraft, stays \(chidori.rawValue)"
+        case .labelsOfSeveralRecords(let labels, let isMissingOnOne):
+            "LightCraft has it more than once, as "
+                + (labels.map(\.rawValue) + (isMissingOnOne ? ["without a label"] : [])).joined(separator: " and ")
+                + ", so it gets none"
+        case .stars(let stars): "rejected in LightCraft, keeps its stars (\(stars))"
+        case .notRejectedInAllRecords: "LightCraft has it more than once, and not each is rejected, so it isn't"
+        }
+    }
+}
+
+private extension TakeoverReport.LabelName.Result {
+    var text: String {
+        switch self {
+        case .given(let name): "given, as “\(name)”"
+        case .alreadyThere(let name): "not given, because it is called “\(name)” in chidori"
+        case .takenBefore: "taken by an earlier run"
+        case .noOwnName: "not given, because it is no name of its own"
+        case .tooLong: "REFUSED, because it is longer than \(ChidoriDomain.LabelName.maxLength) characters"
+        case .taken(let label): "REFUSED, because the \(label.rawValue) label is called that"
+        case .meansNoLabel: "REFUSED, because photos without a label are called that"
+        }
+    }
+}
+
+extension KeywordProblem {
+    /// What the maintainer has to know to rename it.
+    public var text: String {
+        let name = visible(path.joined(separator: "|"))
+        return switch reason {
+        case .refused(.forbiddenCharacter(let character)): "\(name): a keyword can't have “\(character)” in chidori"
+        case .refused: "\(name): has no character that can be seen"
+        case .changed(let new) where new.utf8.elementsEqual((path.last ?? "").precomposedStringWithCanonicalMapping.utf8):
+            "\(name): its accents are stored as characters of their own. Type the name again"
+        case .changed(let new): "\(name): chidori would make “\(visible(new))” of it"
+        case .sameAs(let other): "\(name): the same as \(visible(other.joined(separator: "|"))) in chidori"
+        }
+    }
 }
