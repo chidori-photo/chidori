@@ -100,7 +100,7 @@ private let allNumbers = ["Library": 4, "Photos": 3, "Other": 1, "Empty": 0]
     library.probe.holdNextCount(with: count)
     library.pauses.holdNext(with: pause)
     try await library.start()
-    await waitUntil { library.probe.startedCount == 1 }
+    await waitUntil { library.probe.readCount == 1 }
 
     library.fileSystem.setListing([CountedLibrary.file("a.jpg")], at: CountedLibrary.root + "/Photos")
     await library.model.selectFolder(try library.id("Photos"))
