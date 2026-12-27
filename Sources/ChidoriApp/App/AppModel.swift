@@ -247,7 +247,7 @@ public final class AppModel {
     /// Why the folder that was just chosen can't be the backup folder.
     var backupFolderError: BackupFolderActionError?
     var labelError: LabelActionError? {
-        didSet { if let labelError, labelError != .stillChanging { quitting?.labelError = labelError } }
+        didSet { if let labelError, labelError.isFailure { quitting?.labelError = labelError } }
     }
     var labelErrorSequence = 0
     /// Apart from `labelError`, so that neither takes the other away.
@@ -260,7 +260,7 @@ public final class AppModel {
     /// The label for many photos that the user is asked about.
     var labelToConfirm: LabelToConfirm?
     var ratingError: RatingActionError? {
-        didSet { if let ratingError, ratingError != .stillChanging { quitting?.ratingError = ratingError } }
+        didSet { if let ratingError, ratingError.isFailure { quitting?.ratingError = ratingError } }
     }
     /// The rating for many photos that the user is asked about.
     var ratingToConfirm: RatingToConfirm?
@@ -454,10 +454,12 @@ public final class AppModel {
     /// Keywords for many photos that the user is asked about.
     var keywordsToConfirm: KeywordsToConfirm?
     var keywordError: KeywordActionError? {
-        didSet { if let keywordError, keywordError != .stillChanging { quitting?.keywordError = keywordError } }
+        didSet { if let keywordError, keywordError.isFailure { quitting?.keywordError = keywordError } }
     }
-    /// What `say` was called with last.
+    /// What `say` was called with last, also by `sayProblem`.
     var spokenText: SpokenText?
+    /// What `sayProblem` was called with last about each topic.
+    var spokenProblems: [ProblemTopic: SpokenText] = [:]
     /// What the photos were that the user selected without seeing them.
     @ObservationIgnored var unseenSelection = UnseenSelection()
     /// What the filmstrip showed when it was hidden.

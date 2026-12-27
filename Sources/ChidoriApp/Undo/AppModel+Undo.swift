@@ -194,11 +194,14 @@ extension AppModel {
     ///
     /// - Parameters:
     ///   - reason: Without the period at the end.
-    ///   - hasLeftOut: Whether it says that some files were left out.
-    func reportEmptyChange(_ reason: String, hasLeftOut: Bool = false) {
-        let kind = hasLeftOut ? MessageKind.problem : .note
-        undoReport = UndoReport(text: "\(reason).", isShown: true, kind: kind)
-        say(kind.spoken(reason))
+    ///   - problem: What it is about if it also says that some files were left out.
+    func reportEmptyChange(_ reason: String, problem: ProblemTopic? = nil) {
+        undoReport = UndoReport(text: "\(reason).", isShown: true, kind: problem == nil ? .note : .problem)
+        if let problem {
+            sayProblem(reason, about: problem)
+        } else {
+            say(MessageKind.note.spoken(reason))
+        }
     }
 
     private func report(_ report: UndoReport) {
