@@ -151,6 +151,7 @@ Feature: Opening a smart collection
       Then those that no longer fit are gone, and the new ones are there in my sort order
       And in random order, the others keep their order and the new ones follow at the end
       And the photo in view stays where it is, and my selection stays without what is gone
+      And if none of the selected photos is left, the next one is selected, or else the last one before it
       And Update Collection is gray, and the photos have the keyboard
 
     @ui
@@ -204,7 +205,8 @@ Feature: Opening a smart collection
     Scenario: The large photo no longer fits
       Given the active photo is shown in Loupe view and no longer fits
       When I choose Update Collection
-      Then Loupe view stays, and I can go on to the other photos with the arrow keys
+      Then Loupe view shows the next photo that is left, or else the last one before it
+      And if none of the photos from before is left, I am back in the grid and nothing is selected
 
     @services @ui
     Scenario: Something else opens during an update

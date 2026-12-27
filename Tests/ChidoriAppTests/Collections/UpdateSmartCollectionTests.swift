@@ -872,34 +872,95 @@ extension WindowTests {
         #expect(browser.comparison.fit == .allFit)
     }
 
-    /// - Parameter others: Whether I selected another photo too, which then takes its place.
-    @Test(arguments: [false, true])
-    func anUpdateWithoutTheLargePhoto(others: Bool) async throws {
+    /// As with a filter that hides it.
+    ///
+    /// - Parameters:
+    ///   - gone: The places of the photos that leave.
+    ///   - active: One of them, which is active.
+    ///   - other: Another photo that is selected too.
+    ///   - next: The one that is active then.
+    @Test(arguments: [
+        ([1], 1, nil, 2), ([1, 2], 1, nil, 3), ([3], 3, nil, 2), ([2, 3], 3, nil, 1), ([1], 1, 3, 3), ([2], 2, 0, 0),
+    ] as [([Int], Int, Int?, Int)], [false, true])
+    func anUpdateWithoutTheActivePhoto(photos: ([Int], Int, Int?, Int), inLoupeView: Bool) async throws {
+        let (gone, active, other, next) = photos
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
         let model = browser.model
         let shown = try await browser.openItaly().shown
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
         defer { app.close() }
-        model.selectItem(shown[1])
-        if others { model.toggleItem(shown[3]) }
-        try #require(model.selectedItemID == shown[1])
-        model.openLoupe()
-        await waitUntil { app.largePhoto != nil }
-        try browser.label(nil, [shown[1]])
+        model.selectItem(shown[active])
+        if let other { model.toggleItem(shown[other]) }
+        try #require(model.selectedItemID == shown[active])
+        if inLoupeView {
+            model.openLoupe()
+            await waitUntil { app.largePhoto != nil }
+        }
+        try browser.label(nil, gone.map { shown[$0] })
         await model.afterEarlierChanges { _ in }.value
         await browser.finishComparing()
         try #require(model.canUpdateCollection)
         await model.updateCollection()
         await app.settle()
-        #expect(browser.shown == [shown[0], shown[2], shown[3]])
-        #expect(model.loupe != nil && model.selectedItemID == (others ? shown[3] : nil))
-        if !others {
-            #expect(app.largePhoto?.accessibilityLabel() == "No photo selected")
-            app.window.makeFirstResponder(app.largePhoto)
-            try await app.press(.right)
-            #expect(model.selectedItemID.map(browser.shown.contains) == true)
+        #expect(browser.shown == shown.indices.filter { !gone.contains($0) }.map { shown[$0] })
+        #expect(model.selection == MediaSelection(shown[next]))
+        #expect((model.loupe != nil) == inLoupeView)
+        if inLoupeView {
+            let name = try browser.item(shown[next]).displayName
+            #expect(app.largePhoto?.accessibilityLabel()?.contains(name) == true)
         }
+    }
+
+    /// There is no next one, only new ones.
+    @Test func anUpdateThatLeavesOnlyNewPhotosGoesBackToTheGrid() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let shown = try await browser.openItaly().shown
+        model.selectItem(shown[1])
+        model.openLoupe()
+        try browser.label(nil, shown)
+        let new = try browser.ids(in: browser.other)[0]
+        try browser.label(.red, [new])
+        await model.afterEarlierChanges { _ in }.value
+        await browser.finishComparing()
+        await model.updateCollection()
+        #expect(browser.shown == [new])
+        #expect(model.selection.isEmpty && model.loupe == nil)
+    }
+
+    @Test func anUpdateWithoutASelectionSelectsNothing() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let shown = try await browser.openItaly().shown
+        await browser.setLabel(.blue, of: shown[1])
+        await browser.finishComparing()
+        model.openLoupe()
+        model.selectItem(nil)
+        await model.updateCollection()
+        #expect(browser.shown.count == 3 && model.selection.isEmpty && model.loupe != nil)
+    }
+
+    /// The next photo is looked for in the background.
+    @Test func whatISelectDuringAnUpdateCounts() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let shown = try await browser.openItaly().shown
+        await browser.setLabel(.blue, of: shown[3])
+        await browser.setLabel(.blue, of: shown[0])
+        await browser.finishComparing()
+        try #require(model.canUpdateCollection)
+        // Another one that leaves.
+        model.filtering.whilePlacing = {
+            model.filtering.whilePlacing = nil
+            model.selectItem(shown[3])
+        }
+        await model.updateCollection()
+        #expect(browser.shown == [shown[1], shown[2]])
+        #expect(model.selection == MediaSelection(shown[2]))
     }
 
     /// - Parameter isUpdate: An update was running when I closed the window. Or else there is
