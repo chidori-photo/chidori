@@ -3,29 +3,40 @@ import Observation
 import ChidoriDomain
 import ChidoriServices
 
-/// The sheet that asks for the name of a collection folder. It stays until that is saved, so that
-/// no text is lost if the catalog refuses it.
+/// The sheet that asks for the name of a new collection folder, or for another name of something in
+/// the list. It stays until that is saved, so that no text is lost if the catalog refuses it.
 ///
 /// `Identifiable` lets a sheet show it.
 @MainActor
 @Observable
 final class CollectionNaming: Identifiable {
-    /// Where the new one goes, or nil for the top level. That is also where it goes once a save was
-    /// refused because the collection folder is gone. Otherwise the text could never be saved.
+    /// What gets another name, or nil for a new collection folder.
+    let renamed: CollectionEntry?
+    /// Where it is or will be, or nil for the top level. That is also where a new one goes once a save
+    /// was refused because the collection folder is gone. Otherwise the text could never be saved.
     private(set) var folderID: Int64?
     /// Whether the user has chosen Save, and that isn't over yet.
     fileprivate(set) var isSaving = false
     /// Why this text couldn't be saved.
     private var refusal: (text: String, reason: String)?
 
-    init(folderID: Int64?) { self.folderID = folderID }
+    /// For a new collection folder.
+    init(folderID: Int64?) {
+        renamed = nil
+        self.folderID = folderID
+    }
 
-    /// What is in the field at first.
-    var nameBefore: String { "" }
+    init(renaming entry: CollectionEntry) {
+        renamed = entry
+        folderID = entry.folderID
+    }
+
+    /// What is in the field at first. Nothing if the name can't be read.
+    var nameBefore: String { renamed?.name?.text ?? "" }
 
     /// Why Save is off for this text, or nil if it isn't.
     func problem(with text: String, in tree: CollectionTree?) -> String? {
-        CollectionText.problem(withName: text, inFolder: folderID, in: tree)
+        CollectionText.problem(withName: text, of: renamed, inFolder: folderID, in: tree)
     }
 
     /// Why this text couldn't be saved the last time. It can be tried again.
@@ -34,13 +45,14 @@ final class CollectionNaming: Identifiable {
     }
 
     fileprivate func refuse(_ text: String, because error: any Error) {
-        if case CatalogError.collectionFolderNotFound = error { folderID = nil }
-        refusal = (text, CollectionText.whyNotNamed(error))
+        if renamed == nil, case CatalogError.collectionFolderNotFound = error { folderID = nil }
+        refusal = (text, CollectionText.whyNotNamed(error, isNew: renamed == nil))
         isSaving = false
     }
 }
 
-/// Making and deleting folders for smart collections (decision 0023, section 7).
+/// Making and deleting folders for smart collections, and names in the list (decision 0023,
+/// section 7).
 extension AppModel {
     /// Asks for the name of a new collection folder.
     ///
@@ -54,12 +66,22 @@ extension AppModel {
     }
 
     /// Asks for another name of a smart collection or a collection folder.
-    func askToRename(_ entry: CollectionEntry) {}
+    func askToRename(_ entry: CollectionEntry) {
+        guard !collections.isAsking else {
+            return
+        }
+        collections.error = nil
+        collections.naming = CollectionNaming(renaming: entry)
+    }
 
     /// Saves the name for which the sheet asked, and closes it. If that is refused, the sheet stays.
     func saveName(_ typed: String, for naming: CollectionNaming) {
         // Pressing Return twice saves once.
         guard !naming.isSaving, let service = environment?.smartCollections, let name = try? CollectionName(typed) else {
+            return
+        }
+        guard name.text != naming.nameBefore else {
+            collections.naming = nil
             return
         }
         naming.isSaving = true
@@ -69,18 +91,27 @@ extension AppModel {
             guard model.collections.naming === naming else {
                 return
             }
-            let parentID = naming.folderID
+            let (renamed, parentID) = (naming.renamed, naming.folderID)
             do {
-                let folder = try await Task.detached(priority: .userInitiated) {
-                    try service.createFolder(named: name, inFolder: parentID)
+                let row = try await Task.detached(priority: .userInitiated) {
+                    guard let renamed else {
+                        return CollectionRowID.folder(try service.createFolder(named: name, inFolder: parentID).id)
+                    }
+                    try service.rename(renamed, to: name)
+                    return renamed.row
                 }.value
                 await model.readCollections()
                 if model.collections.naming === naming {
                     model.collections.naming = nil
                 }
                 model.expandsCollections = true
-                model.collections.show(.folder(folder.id))
-                model.say(CollectionText.folderCreated(name.text))
+                model.collections.show(row)
+                if case .collection(let id) = row {
+                    // It couldn't be opened while its name couldn't be read.
+                    model.collections.unopenable.remove(id)
+                }
+                model.say(renamed.map { CollectionText.renamed(CollectionText.name($0.name), to: name.text) }
+                    ?? CollectionText.folderCreated(name.text))
             } catch {
                 model.quitting?.hasOtherFailure = true
                 await model.readCollections()
@@ -147,13 +178,14 @@ extension AppModel {
 }
 
 extension CollectionText {
-    /// Why the catalog refused the name of a collection folder.
-    fileprivate static func whyNotNamed(_ error: any Error) -> String {
+    /// Why the catalog refused the name.
+    fileprivate static func whyNotNamed(_ error: any Error, isNew: Bool) -> String {
         switch error {
         case CatalogError.collectionNameTaken(let other): nameTaken(by: other)
-        // The sheet stays, and then says that too.
-        case CatalogError.collectionFolderNotFound: "\(placeGone) Now it will be at the top level."
-        default: folderNotCreated
+        case CatalogError.collectionFolderNotFound, CatalogError.smartCollectionNotFound:
+            // The sheet stays, and a new one then goes there.
+            isNew ? "\(placeGone) Now it will be at the top level." : gone
+        default: isNew ? folderNotCreated : notRenamed
         }
     }
 }

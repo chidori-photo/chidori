@@ -91,6 +91,12 @@ enum CollectionText {
     static func folderCreated(_ name: String) -> String { "Made the collection folder “\(name)”" }
     static func folderDeleted(_ name: String) -> String { "Deleted the collection folder “\(name)”" }
     static let folderNotCreated = "Couldn't make the collection folder. Try again."
+    static let rename = "Rename…"
+    /// - Parameter isFolder: Whether it is about a collection folder.
+    static func renameTitle(isFolder: Bool) -> String { isFolder ? "Rename Collection Folder" : "Rename Smart Collection" }
+    static func renamed(_ name: String, to new: String) -> String { "Renamed “\(name)” to “\(new)”" }
+    static let notRenamed = "Couldn't save the name. Try again."
+    static let gone = "It was deleted."
     static let placeGone = "The collection folder that it should go into was deleted."
 
     static func newFolderNote(inFolder folderID: Int64?, in tree: CollectionTree?) -> String {
@@ -134,20 +140,20 @@ enum CollectionText {
         }
     }
 
-    /// Why a smart collection can't have this name, or nil if it can.
+    /// Why a smart collection or a collection folder can't have this name, or nil if it can.
     ///
     /// - Parameters:
-    ///   - collection: Nil for a new one, or a new collection folder.
+    ///   - entry: What has another name so far, or nil for something new.
     ///   - folderID: Where the new one goes, or nil for the top level.
     ///   - tree: Nil if it couldn't be read. Then the catalog decides when saving.
     static func problem(
-        withName typed: String, of collection: CollectionReference? = nil, inFolder folderID: Int64? = nil,
+        withName typed: String, of entry: CollectionEntry? = nil, inFolder folderID: Int64? = nil,
         in tree: CollectionTree?
     ) -> String? {
         do {
             let name = try CollectionName(typed)
-            if let collection {
-                try tree?.checkRename(of: .collection(collection), to: name)
+            if let entry {
+                try tree?.checkRename(of: entry, to: name)
             } else {
                 try tree?.checkNew(name, inFolder: folderID)
             }
