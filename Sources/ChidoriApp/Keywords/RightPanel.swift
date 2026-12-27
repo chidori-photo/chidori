@@ -2,6 +2,8 @@ import SwiftUI
 
 /// The panel on the right, with collapsible sections as in Lightroom Classic. It is the
 /// same next to the grid and next to Loupe view.
+///
+/// The Keyword List scrolls by itself, and the sections above it together (`PanelDivision`).
 struct RightPanel: View {
     static let width: CGFloat = 240
 
@@ -13,42 +15,55 @@ struct RightPanel: View {
         // `@Bindable` makes bindings to the properties of an observable object.
         @Bindable var model = model
         // This reads nothing that changes with each selected photo or typed letter. SwiftUI
-        // would go through all rows of the list again, and there can be thousands.
-        return ScrollViewReader { scrolling in
-            List {
-                Section(isExpanded: $model.expandsKeywording) {
-                    Group {
-                        KeywordField(model: model)
-                            .id(Self.fieldID)
-                        KeywordingRows(model: model)
-                        ChosenKeywordRow(model: model)
-                            .lineLimit(nil)
+        // would go through all rows of the lists again, and there can be thousands.
+        return PanelDivision(
+            isAboveOpen: model.expandsKeywording || model.expandsRecentKeywords, isListOpen: model.expandsKeywordList
+        ) {
+            ScrollViewReader { scrolling in
+                List {
+                    Section(isExpanded: $model.expandsKeywording) {
+                        Group {
+                            KeywordField(model: model)
+                                .id(Self.fieldID)
+                            KeywordingRows(model: model)
+                            ChosenKeywordRow(model: model)
+                                .lineLimit(nil)
+                        }
+                        .panelText()
+                    } header: {
+                        heading("Keywording")
                     }
-                    .panelText()
-                } header: {
-                    heading("Keywording")
+                    Section(isExpanded: $model.expandsRecentKeywords) {
+                        RecentKeywordRows(model: model)
+                            .lineLimit(nil)
+                            .panelText()
+                    } header: {
+                        heading("Recent Keywords")
+                    }
                 }
-                Section(isExpanded: $model.expandsRecentKeywords) {
-                    RecentKeywordRows(model: model)
-                        .lineLimit(nil)
-                        .panelText()
-                } header: {
-                    heading("Recent Keywords")
-                }
-                Section(isExpanded: $model.expandsKeywordList) {
-                    KeywordListSection(model: model)
-                        .panelText()
-                } header: {
-                    heading("Keyword List")
-                }
+                .modifier(KeywordingScrolling(model: model, scrolling: scrolling))
             }
-            .modifier(PanelScrolling(model: model, scrolling: scrolling))
+            .accessibilityLabel("Keywords")
+            // A list of its own, so that no row above it moves one that the user is about to click.
+            ScrollViewReader { scrolling in
+                List {
+                    Section(isExpanded: $model.expandsKeywordList) {
+                        KeywordListSection(model: model)
+                            .panelText()
+                    } header: {
+                        heading("Keyword List")
+                    }
+                }
+                .modifier(KeywordListScrolling(model: model, scrolling: scrolling))
+            }
+            .accessibilityLabel("Keyword List")
+            // The sections above it scroll under this line.
+            .overlay(alignment: .top) { Divider() }
         }
         // Gives the sections a triangle to collapse them.
         .listStyle(.sidebar)
         // Rows as high as those of the folder tree, with the usual size of text.
         .environment(\.sidebarRowSize, .small)
-        .accessibilityLabel("Keywords")
         .modifier(KeywordReading(model: model))
     }
 
@@ -106,17 +121,33 @@ struct KeywordReading: ViewModifier {
     }
 }
 
-/// Scrolls to what the keyboard is about.
-private struct PanelScrolling: ViewModifier {
+/// Scrolls to what the keyboard is about in Keywording. `ScrollsIntoView` does it for what the
+/// field offers and asks, which isn't a row of the list.
+private struct KeywordingScrolling: ViewModifier {
+    let model: AppModel
+    let scrolling: ScrollViewProxy
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: model.keywordFieldRequest) {
+                scrolling.scrollTo(RightPanel.fieldID)
+            }
+            .onChange(of: model.highlightedKeyword?.id) { _, id in
+                if let id {
+                    scrolling.scrollTo(id)
+                }
+            }
+    }
+}
+
+/// The same in the Keyword List.
+private struct KeywordListScrolling: ViewModifier {
     let model: AppModel
     let scrolling: ScrollViewProxy
 
     func body(content: Content) -> some View {
         let list = model.keywordList
         content
-            .onChange(of: model.keywordFieldRequest) {
-                scrolling.scrollTo(RightPanel.fieldID)
-            }
             .onChange(of: list.fieldRequest) {
                 scrolling.scrollTo(KeywordListSection.fieldID)
             }

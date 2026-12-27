@@ -35,15 +35,15 @@ final class KeywordFieldFocus {
         action()
     }
 
-    /// Gives the keyboard to the field above the last rows of the panel's list. Far down, the
+    /// Gives the keyboard to the field above the last rows of the list. Far down, the
     /// field has no view. The list makes one, and keeps it while the field has the keyboard.
     ///
     /// The list doesn't scroll there, not even for a moment. The row that the user clicked on
     /// could get a new view then, and SwiftUI ignores the second click of a double-click on a
     /// view that didn't get the first. The list would take the keyboard from the field instead.
     ///
-    /// - Parameter other: Another field of the panel. It knows the list if this one never had a
-    ///   view, because it was too far down when the panel appeared.
+    /// - Parameter other: Another field of the list. It knows the list if this one never had a
+    ///   view, because the list went straight to a row far down.
     /// - Returns: Whether the field has the keyboard now.
     func takeKeyboard(rowsBelow: Int, inListOf other: KeywordFieldFocus) -> Bool {
         if field?.window == nil {
