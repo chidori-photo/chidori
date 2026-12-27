@@ -42,7 +42,7 @@ struct FilterBar: View {
         }
         .frame(height: Self.height)
         .controlSize(.small)
-        .font(.callout)
+        .font(.role(.explanation))
         .task {
             await model.loadFilterKeywords()
         }
@@ -179,7 +179,7 @@ struct FilterBar: View {
                         Text(found.formatted())
                         Text("of \(total.formatted())")
                     }
-                    .font(.caption)
+                    .font(.role(.smallest))
                 } else {
                     Text(FilterText.found(found, of: total))
                 }
@@ -299,7 +299,7 @@ struct NothingFoundView: View {
             }
             .accessibilityHint("Shows all photos of the folder again.")
         }
-        .font(.callout)
+        .font(.role(.explanation))
         .multilineTextAlignment(.center)
         .frame(maxWidth: 420)
         .padding(16)

@@ -14,9 +14,9 @@ struct NameConflictsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(LibrarySummaryText.nameConflictsText(count: conflicts.count))
-                .font(.headline)
+                .font(.role(.heading))
             Text("chidori uses the first name of each pair. Some files may not be reachable from this Mac. To fix a pair, rename or merge it on the NAS.")
-                .font(.callout)
+                .font(.role(.explanation))
                 // Wraps onto more lines instead of being cut off.
                 .fixedSize(horizontal: false, vertical: true)
             // `\.self` identifies a row by the whole pair, because a folder and
@@ -31,7 +31,7 @@ struct NameConflictsView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                .font(.callout)
+                .font(.role(.explanation))
                 .help(LibrarySummaryText.nameConflictLabel(conflict))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(LibrarySummaryText.nameConflictLabel(conflict))

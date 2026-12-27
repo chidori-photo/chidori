@@ -169,7 +169,7 @@ extension WindowTests {
         let besideNumber = try place()
         #expect(besideNumber.minX == alone.minX)
         #expect(besideNumber.width < alone.width, "otherwise this shows nothing")
-        let name = NSAttributedString(string: "Day", attributes: [.font: NSFont.preferredFont(forTextStyle: .callout)])
+        let name = NSAttributedString(string: "Day", attributes: [.font: NSFont.role(.explanation)])
         #expect(besideNumber.width > name.size().width + 2, "\(besideNumber.width)")
     }
 

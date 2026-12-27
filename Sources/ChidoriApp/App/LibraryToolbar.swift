@@ -206,13 +206,13 @@ struct LibraryDetails: View {
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.headline)
+                .font(.role(.heading))
             content()
                 .monospacedDigit()
                 // Wraps onto more lines instead of being cut off.
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.callout)
+        .font(.role(.explanation))
         .accessibilityElement(children: .contain)
     }
 }

@@ -171,7 +171,7 @@ private struct KeywordingRows: View {
         return Group {
             if shown.itemIDs.count > 1 {
                 Text(KeywordText.keywords(of: shown))
-                    .font(.callout)
+                    .font(.role(.explanation))
                     .monospacedDigit()
             }
             if entries.isEmpty {
@@ -195,7 +195,7 @@ private struct KeywordingRows: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let share = KeywordText.share(entry.count, of: total) {
                     Text(share)
-                        .font(.callout)
+                        .font(.role(.explanation))
                         .monospacedDigit()
                         // The path makes room, never the number.
                         .fixedSize()

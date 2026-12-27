@@ -14,7 +14,7 @@ struct KeywordField: View {
             if isChoosing {
                 // The field looks the same, but Return does something else.
                 Text(KeywordText.chooseHelp)
-                    .font(.callout)
+                    .font(.role(.explanation))
             }
             KeywordTextField(
                 text: model.keywordEntry.text,
@@ -37,7 +37,7 @@ struct KeywordField: View {
             if isOff {
                 // What was typed stays, but nothing is offered for it.
                 Text(KeywordText.cantGetKeywords)
-                    .font(.callout)
+                    .font(.role(.explanation))
             } else {
                 answers
             }
@@ -74,11 +74,11 @@ struct KeywordField: View {
                 // Otherwise the user would wonder why it isn't offered.
                 if let text = model.goneSuggestionText {
                     KeywordPlaceText(text)
-                        .font(.callout)
+                        .font(.role(.explanation))
                 } else if !suggestions.present.isEmpty {
                     KeywordPlaceText(KeywordText.alreadyThere(
                         suggestions.present.map(\.path), on: model.keywordPhotoCount) + ".")
-                        .font(.callout)
+                        .font(.role(.explanation))
                 }
                 if !suggestions.options.isEmpty {
                     KeywordOptionList(options: suggestions.options, highlighted: model.keywordEntry.highlighted) {
@@ -91,7 +91,7 @@ struct KeywordField: View {
                 }
                 if suggestions.hiddenCount > 0 {
                     Text(KeywordText.hidden(suggestions.hiddenCount))
-                        .font(.callout)
+                        .font(.role(.explanation))
                         .monospacedDigit()
                 }
             }
@@ -123,7 +123,7 @@ struct KeywordProblem: View {
             Text(text)
                 .lineLimit(nil)
         }
-        .font(.callout)
+        .font(.role(.explanation))
     }
 }
 
@@ -298,7 +298,7 @@ private struct KeywordQuestionList: View {
             ForEach(questions.questions) { question in
                 VStack(alignment: .leading, spacing: 6) {
                     KeywordPlaceText(question.text)
-                        .font(.callout)
+                        .font(.role(.explanation))
                     if let picked = question.picked {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Image(systemName: "checkmark")
@@ -339,7 +339,7 @@ private struct KeywordQuestionList: View {
             }
             if question.hiddenCount > 0 {
                 Text(KeywordText.notOffered(question.hiddenCount))
-                    .font(.callout)
+                    .font(.role(.explanation))
                     .monospacedDigit()
             }
         }
@@ -355,7 +355,7 @@ private struct KeywordAnswerView: View {
             VStack(alignment: .leading, spacing: 1) {
                 KeywordPlaceText("Move \(option.keyword.path) into \(KeywordText.newKeyword(target))\(target.path)")
                 Text(KeywordText.comesAlong(option.size))
-                    .font(.callout)
+                    .font(.role(.explanation))
                     .monospacedDigit()
             }
             // Wraps, so that long names can be read.

@@ -67,7 +67,7 @@ private struct CollectionsSection: View {
                         Text("Collections")
                             .fontWeight(.semibold)
                     }
-                    .font(.subheadline)
+                    .font(.role(.small))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -126,7 +126,7 @@ private struct CollectionsSection: View {
             }
             .disabled(!model.canEditCollections)
         }
-        .font(.callout)
+        .font(.role(.explanation))
         .controlSize(.small)
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
@@ -141,7 +141,7 @@ private struct CollectionsSection: View {
             }
             .accessibilityLabel("Try Again to Read the Smart Collections")
         }
-        .font(.callout)
+        .font(.role(.explanation))
         .controlSize(.small)
         .padding(.horizontal, 16)
         .padding(.bottom, 10)

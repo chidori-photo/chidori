@@ -46,11 +46,11 @@ struct TextEntryView: View {
         let shown = problem ?? failure(text)
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
-                .font(.headline)
+                .font(.role(.heading))
                 .accessibilityAddTraits(.isHeader)
             if let note {
                 Text(note)
-                    .font(.callout)
+                    .font(.role(.explanation))
                     .fixedSize(horizontal: false, vertical: true)
             }
             TextField(label, text: $text)
@@ -67,7 +67,7 @@ struct TextEntryView: View {
                 Text(shown ?? " ")
                     .accessibilityHidden(shown == nil)
             }
-            .font(.callout)
+            .font(.role(.explanation))
             .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

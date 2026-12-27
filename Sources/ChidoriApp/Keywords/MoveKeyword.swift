@@ -275,10 +275,10 @@ struct MoveKeywordView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Move “\(KeywordText.titleName(of: moving.keywordID, in: moving.tree) ?? "")”")
-                .font(.headline)
+                .font(.role(.heading))
                 .accessibilityAddTraits(.isHeader)
             KeywordPlaceText(KeywordText.moveNote(moving.keywordID, in: moving.tree))
-                .font(.callout)
+                .font(.role(.explanation))
                 .fixedSize(horizontal: false, vertical: true)
             KeywordTextField(
                 text: moving.text,
@@ -338,7 +338,7 @@ private struct KeywordTargetList: View {
                     }
                     if let hint {
                         Text(hint)
-                            .font(.callout)
+                            .font(.role(.explanation))
                             .monospacedDigit()
                             .padding(.vertical, 3)
                     }

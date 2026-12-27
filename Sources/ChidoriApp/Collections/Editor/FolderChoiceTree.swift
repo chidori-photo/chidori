@@ -34,7 +34,7 @@ struct FolderChoiceTree: View {
             if list.mayMissFolders {
                 Divider()
                 Text(EditorText.foldersNotRead)
-                    .font(.callout)
+                    .font(.role(.explanation))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(10)
             }

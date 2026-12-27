@@ -4,7 +4,7 @@ import AppKit
 @MainActor
 enum CountStyle {
     /// Digits of the same width, so that a new number doesn't shake.
-    static var font: NSFont { .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular) }
+    static var font: NSFont { .monospacedDigitSystemFont(ofSize: NSFont.role(.small).pointSize, weight: .regular) }
 
     /// Whether the user turned on Increase Contrast. A function, so that a test can turn it on
     /// or off.

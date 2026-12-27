@@ -14,11 +14,11 @@ struct CollectionEditorView: View {
         let why = editor.whyNotSaved(in: tree)
         VStack(alignment: .leading, spacing: 10) {
             Text(EditorText.title(isNew: editor.collection == nil))
-                .font(.headline)
+                .font(.role(.heading))
                 .accessibilityAddTraits(.isHeader)
             if editor.replacesRules {
                 Label(EditorText.replaces, systemImage: MessageKind.note.symbol)
-                    .font(.callout)
+                    .font(.role(.explanation))
                     .fixedSize(horizontal: false, vertical: true)
             }
             nameField
@@ -39,7 +39,7 @@ struct CollectionEditorView: View {
                         .accessibilityLabel(editor.failure.map(MessageKind.problem.spoken) ?? waits ?? why ?? "")
                         .accessibilityHidden(editor.failure == nil && waits == nil && why == nil)
                 }
-                .font(.callout)
+                .font(.role(.explanation))
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 Button("Cancel", role: .cancel) { model.cancelEditing(editor) }
                     .keyboardShortcut(.cancelAction)
@@ -102,7 +102,7 @@ struct CollectionEditorView: View {
                 Text(problem ?? " ")
                     .accessibilityHidden(problem == nil)
             }
-            .font(.callout)
+            .font(.role(.explanation))
         }
     }
 }
@@ -231,7 +231,7 @@ private struct RuleRow: View {
             .frame(height: 24)
             if case .rule(let rule) = line.row.content, let hint = EditorText.hint(rule, in: editor.context) {
                 Text(hint)
-                    .font(.subheadline)
+                    .font(.role(.small))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 20)
             }

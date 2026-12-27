@@ -25,7 +25,7 @@ struct PreviewFixtureErrorView: View {
 
     var body: some View {
         Text(message)
-            .font(.callout)
+            .font(.role(.explanation))
             .foregroundStyle(.red)
             .multilineTextAlignment(.leading)
             .padding(16)

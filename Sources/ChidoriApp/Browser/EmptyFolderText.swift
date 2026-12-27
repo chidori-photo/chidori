@@ -96,7 +96,7 @@ struct EmptyFolderText: View {
                 LibraryStatusButton(model: model, control: .start(action))
             }
         }
-        .font(.callout)
+        .font(.role(.explanation))
         .multilineTextAlignment(.center)
         .frame(maxWidth: 420)
         .padding(16)

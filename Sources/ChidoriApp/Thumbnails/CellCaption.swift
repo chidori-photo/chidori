@@ -121,7 +121,7 @@ struct LabelInCaption: Hashable {
 /// Puts the line below a photo together, in the grid and in the filmstrip.
 @MainActor
 final class CaptionLine {
-    static var font: NSFont { .preferredFont(forTextStyle: .caption1) }
+    static var font: NSFont { .role(.smallest) }
 
     let text = NSMutableAttributedString()
     private let color: NSColor

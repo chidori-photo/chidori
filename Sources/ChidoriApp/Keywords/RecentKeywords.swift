@@ -83,7 +83,7 @@ struct RecentKeywordRows: View {
             }
         } else if model.keywordTree != nil {
             Text(KeywordText.noRecentKeywords)
-                .font(.callout)
+                .font(.role(.explanation))
         }
     }
 }
@@ -110,7 +110,7 @@ private struct RecentKeywordRow: View {
                 // It keeps its room, so that no name gets another line for other photos. Without
                 // the box of the Keyword List, because a click here never takes a keyword away.
                 Image(systemName: "checkmark")
-                    .font(.caption)
+                    .font(.role(.smallest))
                     .padding(.trailing, 2)
                     .opacity(isOnAll ? 1 : 0)
                 Text("⌥\(number)")

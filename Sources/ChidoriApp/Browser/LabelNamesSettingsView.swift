@@ -15,7 +15,7 @@ struct LabelNamesSettingsView: View {
                 row(label)
             }
             Text("On the right, type names of your own, such as “To print”. The line below a photo, menus and the filter then use them. Without one, a label is called by its color.")
-                .font(.caption)
+                .font(.role(.smallest))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .disabled(!model.isCatalogOpen)

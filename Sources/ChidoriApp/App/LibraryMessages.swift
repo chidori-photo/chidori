@@ -500,7 +500,7 @@ struct LibraryMessage<Actions: View>: View {
             }
             .controlSize(.small)
         }
-        .font(.callout)
+        .font(.role(.explanation))
         .accessibilityElement(children: .contain)
         .containerValue(\.messageKind, kind)
     }

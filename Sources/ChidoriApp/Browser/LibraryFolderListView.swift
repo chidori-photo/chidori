@@ -41,7 +41,7 @@ struct LibraryFolderListView: View {
     var body: some View {
         if model.folderNodes.isEmpty {
             Text("No folders yet")
-                .font(.callout)
+                .font(.role(.explanation))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             OutlineTreeView(

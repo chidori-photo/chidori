@@ -462,8 +462,8 @@ extension WindowTests {
         let row = try #require(try app.panelElements().first { $0.value(forKey: "accessibilityLabel") as? String == text })
         let frame = try #require(row.value(forKey: "accessibilityFrame") as? NSRect)
         let shown = try #require(KeywordText.share(0, of: 1)) as NSString
-        let size = shown.size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: .callout)])
-        let name = ("Family" as NSString).size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: .body)])
+        let size = shown.size(withAttributes: [.font: NSFont.role(.explanation)])
+        let name = ("Family" as NSString).size(withAttributes: [.font: NSFont.role(.text)])
         #expect(size.width <= frame.width && frame.width < RightPanel.width, "\(size) in \(frame)")
         #expect(frame.height >= (size.height + name.height).rounded(.down), "\(size) in \(frame)")
         try app.pressPanelButton("Remove Family")

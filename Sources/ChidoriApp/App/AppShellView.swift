@@ -597,7 +597,7 @@ private struct StartupErrorView: View {
 
     private var heading: some View {
         Text(title)
-            .font(.title2.weight(.semibold))
+            .font(.role(.title))
     }
 }
 
@@ -607,7 +607,7 @@ private struct AddRootFolderView: View {
     var body: some View {
         VStack(spacing: 12) {
             Text("Add Root Folder")
-                .font(.title2.weight(.semibold))
+                .font(.role(.title))
             Text("Choose the folder that holds your photo library. chidori indexes it in place and never changes your originals.")
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
@@ -626,7 +626,7 @@ private struct AddRootFolderView: View {
             }
             if let error = model.rootFolderError {
                 Text(error.userMessage)
-                    .font(.callout)
+                    .font(.role(.explanation))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
                     .accessibilityLabel(error.userMessage)

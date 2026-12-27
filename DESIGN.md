@@ -53,15 +53,27 @@ Neutral graphite chrome with a single system-blue live state; photographs and th
 **The Single Live Blue Rule.** System blue belongs to selection and the primary action only. In the library window, that action is the one that starts or resumes indexing, while it is the suggested next step; Check for Changes, Pause and everything else are plain. With no folders left to choose, no button is blue. It is never decorative and never confusable with the blue color label.
 
 ## Typography
-**[Font family and scale: to be resolved during implementation.]** Directionally: native macOS system type (San Francisco or a successor system UI face) at compact interface sizes, with tabular numerals wherever numbers appear; no display face and no decorative lettering.
+macOS's own system type (San Francisco) at the sizes of its text styles, with tabular numerals wherever numbers appear. No display face and no decorative lettering. A text has its size from what it is for, and there are no other sizes:
 
 ### Hierarchy
-- **Folder / view title**: compact semibold system title at the top of the grid, one clear step above body. **[exact size and weight to be resolved during implementation]**
-- **Panel headings and controls**: compact system labels and native control text, quiet and consistent. **[to be resolved during implementation]**
-- **Body and metadata**: compact regular system text for filenames, dates, keywords and counts. **[to be resolved during implementation]**
-- **Counts and index numbers**: tabular numerals for counts, dates, dimensions, ratings and frame numbers so columns align and live updates never jitter. **[to be resolved during implementation]**
+| Role | Size | For |
+|---|---|---|
+| Title | 17 points, semibold (`title2`) | Screens in place of the library, at the start or after a problem |
+| Heading | 13 points, semibold | Sections of the sidebar and the right panel, sheets |
+| Text | 13 points (`body`) | Names, lists, menus |
+| Explanation | 12 points (`callout`) | Notes, messages, toolbars |
+| Small | 11 points (`subheadline`) | Below photos in the grid; counts and details in lists |
+| Smallest | 10 points (`caption`) | Below photos in the filmstrip, and nowhere else |
+
+- **In the code,** each role has one name for SwiftUI and AppKit, `TextRole`, and views use it instead of a size.
+- **macOS draws** the window's title and subtitle, buttons and menus itself, in sizes of its own.
+- **Symbols and marks aren't text.** The letter in the colored circle of a filter button has the size that fits the circle.
+- **The text size set in macOS** (Accessibility > Display) changes nothing here: macOS 27 applies it only to Apple's own apps ([how we know](docs/swift-guide/app.md#text-sizes)). So the fixed heights below photos cut nothing off because of it.
+- **Not there yet:** the line below photos in the grid ([#799](https://github.com/chidori-photo/chidori/issues/799)), headings, which are bold or small ([#800](https://github.com/chidori-photo/chidori/issues/800)), explanations in Settings ([#801](https://github.com/chidori-photo/chidori/issues/801)), and texts that shrink in a narrow window ([#802](https://github.com/chidori-photo/chidori/issues/802)).
 
 ### Named Rules
+**The Ten Point Rule.** No text is smaller than 10 points, and only the filmstrip's is that small.
+
 **The Tabular Count Rule.** Every count, date, dimension, rating value and frame number is set in tabular numerals; a live-updating number never changes width. The window's subtitle is the one exception: macOS draws it in its own font, whatever digits the app asks for. Nothing beside it moves, and the details have the same numbers in tabular numerals.
 
 ## Layout
@@ -238,7 +250,7 @@ Standard macOS control geometry: toolbar buttons and groups take the system's ca
 - **Do** hold density for 3.5M items: fixed cells, recycled views, visible thumbnails first, optimistic instant labeling feedback.
 - **Do** meet the Lightroom Classic and Apple Photos craft bar for alignment, spacing rhythm, native controls, focus rings, empty and error states, and accessibility.
 - **Do** give explanations the color of all text and set them back by size and weight. The system's secondary gray has a contrast of only 3.9:1 in light mode, and its headings in a sidebar's list, as in the right panel, only 1.9:1. Headings are set off by their weight and place.
-- **Do** wrap text, keep readable contrast in light and dark appearance, and respect Reduce Motion, Increase Contrast and text size settings.
+- **Do** wrap text, keep readable contrast in light and dark appearance, and respect Reduce Motion and Increase Contrast. macOS has no text size for apps like this one (Typography).
 - **Do** show NAS status and partial index coverage honestly in plain words without freezing the interface.
 - **Do** label Not indexed, stale, missing and unindexed folders in plain language rather than showing them as empty.
 

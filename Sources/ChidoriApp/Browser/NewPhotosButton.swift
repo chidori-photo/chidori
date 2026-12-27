@@ -13,7 +13,7 @@ struct NewPhotosButton: View {
             if count > 0 {
                 Button { model.showStart() } label: {
                     Label(Self.text(count), systemImage: "arrow.up")
-                        .font(.callout)
+                        .font(.role(.explanation))
                         .monospacedDigit()
                         .padding(.horizontal, 12)
                         .frame(height: 28)
