@@ -778,12 +778,7 @@ extension ThumbnailGridView {
                 insets: scrollView.contentInsets,
                 gridLimits: gridLimits
             )
-            // To a whole pixel. macOS would do that itself, but only in its next layout, and then
-            // it looks as if the user had scrolled. Down, so that a photo that is exactly half in
-            // view stays that.
-            if let scale = scrollView.window?.backingScaleFactor {
-                origin.y = (origin.y * scale).rounded(.down) / scale
-            }
+            origin.y = Self.wholePixel(origin.y, in: scrollView)
             isApplyingScrollRestore = true
             Self.growToContent(collectionView, in: clip)
             clip.scroll(to: origin)
@@ -795,6 +790,13 @@ extension ThumbnailGridView {
             // the frame or bounds change again.
             return abs(clip.bounds.origin.x - origin.x) < 0.5
                 && abs(clip.bounds.origin.y - origin.y) < 0.5
+        }
+
+        /// macOS would scroll to a whole pixel itself, but only in its next layout, and then it looks
+        /// as if the user had scrolled. Down, so that a photo that is exactly half in view stays that.
+        private static func wholePixel(_ position: CGFloat, in scrollView: NSScrollView) -> CGFloat {
+            guard let scale = scrollView.window?.backingScaleFactor else { return position }
+            return (position * scale).rounded(.down) / scale
         }
 
         private static func contentSize(of collectionView: NSCollectionView) -> CGSize {
@@ -930,12 +932,14 @@ extension ThumbnailGridView {
                 // until the filmstrip has given way to a new message.
                 origin.y += min(cell.midY - uncovered.midY, cell.minY - uncovered.minY)
             }
-            clip.scroll(to: Self.clampedScrollOrigin(
+            origin = Self.clampedScrollOrigin(
                 origin,
                 clipSize: size,
                 documentSize: collectionView.frame.size,
                 insets: scrollView.contentInsets
-            ))
+            )
+            clip.scroll(to: NSPoint(
+                x: Self.wholePixel(origin.x, in: scrollView), y: Self.wholePixel(origin.y, in: scrollView)))
             scrollView.reflectScrolledClipView(clip)
         }
 

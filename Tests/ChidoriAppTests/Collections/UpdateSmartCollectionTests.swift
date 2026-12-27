@@ -793,7 +793,8 @@ extension WindowTests {
     }
 
     /// The photos in view stay, although others come before them.
-    @Test func anUpdateMovesNoPhotoInView() async throws {
+    @Test(arguments: PreferredScrollBars.all, [1, 2] as [CGFloat])
+    func anUpdateMovesNoPhotoInView(scrollBars: NSScroller.Style, pixelsPerPoint: CGFloat) async throws {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
         let model = browser.model
@@ -804,7 +805,8 @@ extension WindowTests {
         let all = try browser.ids(in: browser.trip)
         try browser.label(.red, Array(all.dropFirst(6)))
         await model.openCollection(try await browser.create("Red", .label(.red)))
-        let app = await HostedApp(model, size: NSSize(width: 900, height: 600))
+        let app = await HostedApp(
+            model, size: NSSize(width: 900, height: 600), scrollBars: scrollBars, pixelsPerPoint: pixelsPerPoint)
         defer { app.close() }
         try await app.scrollGrid(by: 500)
         let first = try app.photosInView().range.lowerBound
