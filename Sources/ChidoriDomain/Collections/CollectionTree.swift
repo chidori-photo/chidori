@@ -171,6 +171,11 @@ public struct CollectionTree: Equatable, Sendable {
         if let name = comparedNames[entry] { try checkFree(name, inFolder: folderID, for: entry) }
     }
 
+    /// The name for a copy of a smart collection, in the same folder.
+    public func nameOfCopy(of collection: CollectionReference) throws -> CollectionName {
+        try CollectionName("Copy")
+    }
+
     /// The one rule about names: everything directly in one folder has different ones, folders
     /// and collections together. The same goes for the top level.
     private func checkFree(_ comparedName: String, inFolder folderID: Int64?, for changed: CollectionEntry?) throws {

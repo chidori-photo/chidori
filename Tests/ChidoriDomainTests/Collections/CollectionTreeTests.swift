@@ -74,6 +74,33 @@ func foldersThatDoNotFitTogetherAreNoTree(places: [(Int64, Int64?)]) throws {
     #expect(throws: CatalogError.collectionFolderNotFound(9)) { try tree.checkNew(CollectionName("Best"), inFolder: 9) }
 }
 
+// features/collections/duplicate-smart-collections.feature
+@Test(arguments: [
+    (["Italy"], "Italy", "Italy copy"), (["Italy", "ITALY COPY"], "Italy", "Italy copy 2"),
+    (["Italy", "Italy copy"], "Italy copy", "Italy copy 2"),
+    (["Italy copy", "Italy copy 2"], "Italy copy 2", "Italy copy 3"),
+    // The first free name, not the next number.
+    (["Italy", "Italy copy 2"], "Italy copy 2", "Italy copy"),
+    // Only at the end, and only as chidori writes it.
+    (["A copy of Italy"], "A copy of Italy", "A copy of Italy copy"), (["Photocopy 2"], "Photocopy 2", "Photocopy 2 copy"),
+])
+func aCopyGetsAFreeName(taken: [String], name: String, copy: String) throws {
+    let collections = try taken.enumerated().map { try collection(Int64($0 + 1), $1, in: 1) }
+    let tree = try CollectionTree(
+        // In another folder, a name takes nothing.
+        folders: [folder(1, "Trips"), folder(2, "\(name) copy")], collections: collections)
+    let original = try #require(collections.first { $0.name?.text == name })
+    #expect(try tree.nameOfCopy(of: original).text == copy)
+}
+
+@Test func whatIsBesideItTakesTheNameOfACopyToo() throws {
+    let tree = try CollectionTree(
+        folders: [folder(1, "Trips"), folder(2, "Italy copy", in: 1)], collections: [collection(1, "Italy", in: 1)])
+    #expect(try tree.nameOfCopy(of: tree.collection(id: 1)).text == "Italy copy 2")
+    let unreadable = CollectionReference(id: 9, name: nil)
+    #expect(throws: CatalogError.unreadableSmartCollection(unreadable)) { try tree.nameOfCopy(of: unreadable) }
+}
+
 /// The stored form for comparing decides, as in SQLite, also if the name is another one.
 @Test func aNameIsTakenAsItIsStoredForComparing() throws {
     let unreadable = try folder(1, nil), work = try folder(2, "Work"), rome = try collection(1, "Rome", in: 2)

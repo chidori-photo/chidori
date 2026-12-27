@@ -156,6 +156,9 @@ extension AppModel {
         }
     }
 
+    /// Saves a copy of a smart collection. Not built yet.
+    func duplicate(_ collection: CollectionReference) {}
+
     // MARK: - Deleting
 
     func askToDelete(_ collection: CollectionReference) {
