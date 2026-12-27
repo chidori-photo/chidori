@@ -14,35 +14,61 @@ enum FilmstripCaption {
         let label: LabelInCaption?
         let rating: Rating
         let isActive: Bool
+        /// How much room the line has. Only for an own name before a state, because everything
+        /// else looks the same at every width.
+        let lineWidth: CGFloat?
     }
 
+    private static let role = TextRole.smallest
     private static var made = CaptionCache<Key>()
 
-    /// - Parameter isActive: Whether the line is filled, as below the active photo.
+    /// - Parameters:
+    ///   - isActive: Whether the line is filled, as below the active photo.
+    ///   - lineWidth: How much room the text has.
     static func text(
-        detail: String, label: LabelInCaption?, rating: Rating, isActive: Bool
+        detail: String, label: LabelInCaption?, rating: Rating, isActive: Bool, lineWidth: CGFloat
     ) -> NSAttributedString {
-        made.text(for: Key(detail: detail, label: label, rating: rating, isActive: isActive)) {
-            LabelInCaption.fitting(label) {
-                make(Key(detail: detail, label: $0, rating: rating, isActive: isActive))
-            }
-        }
+        let key = Key(
+            detail: detail, label: label, rating: rating, isActive: isActive,
+            lineWidth: label?.isOwn == true && !detail.isEmpty ? lineWidth : nil)
+        return made.text(for: key) { fitting(key) }
     }
 
-    private static func make(_ key: Key) -> NSAttributedString {
+    /// The line with as much of the name as leaves room for the state after it.
+    ///
+    /// Where even the word for the label's color takes room from the state, as in the smallest
+    /// filmstrip, the name gets no more room than that word. Its first letter always stays, because
+    /// a label is never shown as color alone. The tooltip and VoiceOver have the whole name.
+    private static func fitting(_ key: Key) -> NSAttributedString {
+        guard var label = key.label, let lineWidth = key.lineWidth else {
+            return make(key, key.label)
+        }
+        label.name = ColorLabelText.color(of: label.label)
+        let room = max(lineWidth, make(key, label).size().width)
+        var line = make(key, key.label)
+        // The name has at most 50 characters, and each result is kept.
+        for count in (1..<max(key.label?.name.count ?? 1, 1)).reversed() where line.size().width > room {
+            line = make(key, key.label?.shortened(to: count))
+        }
+        return line
+    }
+
+    /// - Parameter label: The one of the key, or with another name.
+    private static func make(_ key: Key, _ label: LabelInCaption?) -> NSAttributedString {
         let color = key.isActive ? NSColor.alternateSelectedControlTextColor : .labelColor
-        let line = CaptionLine(color: color)
-        line.addRating(key.rating, isShort: true, isAlone: key.label == nil)
-        if let label = key.label {
+        let line = CaptionLine(color: color, role)
+        line.addRating(key.rating, isShort: true, isAlone: label == nil)
+        if let label {
             // On the fill, a white edge keeps the dot apart, also a blue one. A
             // negative width, in percent of the font size, means edge and filling.
             line.addPart("●", key.isActive
                 ? [.foregroundColor: label.label.nsColor, .strokeColor: color, .strokeWidth: -12]
                 : [.foregroundColor: label.label.nsColor])
-            line.add(" \(label.name)")
+            line.addSpace()
+            line.add(label.name)
         }
         if !key.detail.isEmpty {
-            line.addPart(key.detail, after: key.label == nil && key.rating == .unrated ? " " : " · ")
+            line.addState(key.detail)
         }
         if line.text.length == 0, key.isActive {
             // An empty line that is filled could pass for a part of the photo.

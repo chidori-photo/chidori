@@ -55,6 +55,8 @@ Feature: Tooltips of thumbnails
     Then the tooltip names the keywords
     When I hold it over the line with the label
     Then the tooltip has the whole name of the label and its color
+    When I hold it beside that line, where the photo has ended
+    Then the tooltip is that of the photo
     When I hold it over the triangle
     Then the tooltip is that of the photo
 

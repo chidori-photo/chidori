@@ -16,8 +16,9 @@ enum PlaceholderSymbol {
     case failed
     case missing
     case unsupported
-    /// The one below a rejected photo, in a line of text.
-    case rejectedInText
+    /// The one below a rejected photo, in the line of text in the grid and in the filmstrip's
+    /// smaller one.
+    case rejectedInText, rejectedInSmallestText
     /// The one on the badge of a photo with keywords.
     case keywordsOnBadge
     /// The one on the badge of a video.
@@ -44,7 +45,7 @@ enum PlaceholderSymbol {
         case .failed: "photo.badge.exclamationmark"
         case .missing: "exclamationmark.triangle"
         case .unsupported: "doc"
-        case .rejectedInText: RatingText.rejectedSymbol
+        case .rejectedInText, .rejectedInSmallestText: RatingText.rejectedSymbol
         case .keywordsOnBadge: "tag.fill"
         case .videoOnBadge: "video.fill"
         case .missingOnBadge: "exclamationmark.triangle.fill"
@@ -55,7 +56,8 @@ enum PlaceholderSymbol {
     /// show the same picture without scaling it.
     private var pointSize: CGFloat {
         switch self {
-        case .rejectedInText, .keywordsOnBadge, .videoOnBadge, .missingOnBadge: 9
+        case .rejectedInText: 10
+        case .rejectedInSmallestText, .keywordsOnBadge, .videoOnBadge, .missingOnBadge: 9
         // The mark at its corner makes it wider than the others.
         case .failed: 17
         case .photo, .video, .missing, .unsupported: 20

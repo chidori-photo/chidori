@@ -61,7 +61,7 @@ struct ColorLabelText: Equatable, Sendable {
     }
 
     /// The whole text for a tooltip where only the name is shown, and that may be cut off. Nil
-    /// for a color, which always has room.
+    /// for a color, which has room everywhere but below small photos (`ThumbnailCollectionItem`).
     func tooltip(for label: ChidoriDomain.Label?) -> String? {
         label.flatMap { names[$0] } == nil ? nil : labelText(for: label)
     }

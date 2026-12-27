@@ -43,7 +43,7 @@ CREATE TABLE label_names (label …, name …, canonical_name … UNIQUE …)
 - **The color stays there as a word** where there is room, because the keys and the settings are about colors, and because VoiceOver has no dot.
 - **The letters in a narrow filter bar are always those of the colors.** Names can begin with the same letter, or with none.
 - **A name never needs more room than there is.** Cells, bars and folder rows keep their sizes and cut it off, and the tooltip has all of it.
-- **Before a state such as Missing, the name is shortened and not the state.** Where even the word for the label's color leaves too little room, as in the smallest filmstrip, a name gets no more room than that word. Its first letter always stays, even if "Missing" is cut off a little more then, because a label is never shown as color alone (PRODUCT.md).
+- **Before a state such as Missing, the name is shortened and not the state.** Below small photos in the grid, that goes for the word for the color too ([#799](https://github.com/chidori-photo/chidori/issues/799)), and the tooltip has it then. In the filmstrip, where even the word for the label's color leaves too little room at its smallest size, a name gets no more room than that word. Its first letter always stays, even if "Missing" is cut off a little more then, because a label is never shown as color alone (PRODUCT.md).
 
 ### 4. Typing a name
 
