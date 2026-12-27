@@ -18,6 +18,9 @@ import ChidoriPersistence
 // And it times how photos without a fingerprint are found after a check (#633). The catalog has
 // one connection, so each step also holds up whoever wants to write.
 //
+// So does each step of the search for photos that can be copies (#547). It is timed once with every
+// seventh photo of the same size, and once with all of them.
+//
 // It makes catalogs of its own in a temporary folder and removes them again. It never
 // opens the real one and never reads the NAS.
 
@@ -232,6 +235,29 @@ private func findWhatIsLeft(_ catalog: CatalogDatabase) throws -> (first: [Doubl
     return (first, steps, count)
 }
 
+/// Does what `CatalogIndexer.fingerprintPossibleCopies` does to find photos, with steps of the same
+/// size, and reads none. Returns the time of each step in ms.
+private func findSharedSizes(_ catalog: CatalogDatabase) throws -> (steps: [Double], found: Int) {
+    let clock = ContinuousClock()
+    var steps: [Double] = []
+    var found = 0
+    var last: SizePosition?
+    repeat {
+        let start = clock.now
+        let step = try catalog.itemsOfSharedSizes(after: last, limit: 5_000)
+        steps.append((clock.now - start) / .milliseconds(1))
+        found += step.items.count
+        last = step.last
+    } while last != nil
+    return (steps, found)
+}
+
+private func giveAllTheSameSize(_ path: String) throws {
+    let queue = try DatabaseQueue(path: path)
+    try queue.write { try $0.execute(sql: "UPDATE media_items SET file_size = ?", arguments: [sharedSize]) }
+    try queue.close()
+}
+
 /// Gives every photo a fingerprint, as after months.
 private func hashEverything(_ path: String) throws {
     let queue = try DatabaseQueue(path: path)
@@ -301,6 +327,12 @@ struct MoveMatchingBench {
             let (first, others, count) = try findWhatIsLeft(catalog)
             print("| \(name) | \(count) | \(text(first.reduce(0, +) / 1_000)) s | \(text(first.max() ?? 0)) ms |",
                   "\(text(others.reduce(0, +) / 1_000)) s | \(text(others.max() ?? 0)) ms |")
+        }
+        print("\n| Photos that can be copies | Share their size | Time | Longest step |\n|---|---:|---:|---:|")
+        for name in ["Many of one size", "All of one size"] {
+            if name == "All of one size" { try giveAllTheSameSize(path) }
+            let (steps, found) = try findSharedSizes(catalog)
+            print("| \(name) | \(found) | \(text(steps.reduce(0, +) / 1_000)) s | \(text(steps.max() ?? 0)) ms |")
         }
     }
 }

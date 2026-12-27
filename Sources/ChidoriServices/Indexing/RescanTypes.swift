@@ -77,6 +77,16 @@ public struct ScheduledRescan: Sendable {
     var hasLeftOutTwins = false
     /// Whether it has matched what earlier rescans left over.
     var hasMatchedLeftovers = false
+    /// How far looking for photos that can be copies has got.
+    enum CopySearch {
+        /// After this place in the list of all items, or with the first one if it is nil.
+        case goesOn(after: SizePosition?)
+        case isDone
+    }
+
+    /// Kept while the check gives way. Otherwise the search would never end if the user opened a
+    /// folder every few seconds. Each check begins anew, because there can be new photos.
+    var copySearch = CopySearch.goesOn(after: nil)
     /// Whether a video couldn't be read because ffprobe is missing. The check then tries
     /// no other one, and says so at its end.
     var lacksFFprobe = false

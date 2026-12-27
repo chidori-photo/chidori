@@ -32,6 +32,11 @@ public struct SizePosition: Equatable, Sendable {
     /// After the empty files, which have no content that could be copied.
     public static let beforeAll = SizePosition(fileSize: 0, itemID: .max)
 
+    /// Before the first item of this size.
+    static func beforeAll(ofSize fileSize: Int64) -> SizePosition {
+        SizePosition(fileSize: fileSize - 1, itemID: .max)
+    }
+
     public init(fileSize: Int64, itemID: Int64) {
         self.fileSize = fileSize
         self.itemID = itemID

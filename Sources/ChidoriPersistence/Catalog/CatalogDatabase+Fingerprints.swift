@@ -70,10 +70,59 @@ extension CatalogDatabase {
         """
 
     public func itemsOfSharedSizes(after last: SizePosition?, limit: Int) throws -> SharedSizesStep {
-        SharedSizesStep(items: [], last: nil)
+        let start = last ?? .beforeAll
+        let arguments: StatementArguments = [start.fileSize, start.itemID, limit]
+        do {
+            return try dbQueue.read { db in
+                let end = try Row.fetchOne(
+                    db.cachedStatement(sql: "SELECT file_size, id FROM (\(Self.nextSizesSQL)) LIMIT 1 OFFSET ?3 - 1"),
+                    arguments: arguments
+                )
+                let rows = try Row.fetchAll(
+                    db.cachedStatement(sql: Self.itemsOfSharedSizesSQL), arguments: arguments
+                )
+                return SharedSizesStep(
+                    items: rows.map { row in
+                        ItemOfSharedSize(
+                            id: row[0], shape: FileShape(fileSize: row[1], width: row[2], height: row[3]),
+                            hasFingerprint: row[4]
+                        )
+                    },
+                    last: end.map { SizePosition(fileSize: $0[0], itemID: $0[1]) }
+                )
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
-    static let itemsOfSharedSizesSQL = "SELECT id FROM media_items WHERE id IN (?, ?, ?)"
+    /// The next `?3` items after the size `?1` and the ID `?2`, from the index alone.
+    ///
+    /// The rest of that size and the larger ones are two queries, which SQLite merges in order until
+    /// it reaches the limit. `(file_size, id) > (?1, ?2)` is shorter, but whether that finds the
+    /// start in the index depends on the version. The 3.54 of macOS does, but a 3.55 used only
+    /// the size, and went through all earlier items of that size in each step.
+    private static let nextSizesSQL = """
+        SELECT file_size, id FROM media_items INDEXED BY idx_media_items_file_size
+        WHERE file_size = ?1 AND id > ?2
+        UNION ALL
+        SELECT file_size, id FROM media_items INDEXED BY idx_media_items_file_size
+        WHERE file_size > ?1
+        ORDER BY file_size, id LIMIT ?3
+        """
+
+    /// `CROSS JOIN` keeps the order, so that SQLite reads the row of an item only if another one
+    /// has its size.
+    static let itemsOfSharedSizesSQL = """
+        WITH step AS MATERIALIZED (\(nextSizesSQL))
+        SELECT step.id, step.file_size, item.width, item.height, item.quick_hash IS NOT NULL
+        FROM step CROSS JOIN media_items AS item ON item.id = step.id
+        WHERE item.is_missing = 0 AND EXISTS (
+            SELECT 1 FROM media_items AS other INDEXED BY idx_media_items_file_size
+            WHERE other.file_size = step.file_size AND other.id <> step.id
+        )
+        ORDER BY step.file_size, step.id
+        """
 
     public func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {
         Set(try numbers(Self.missingSizesToMatchSQL, folderIDs))

@@ -48,3 +48,20 @@ Measured on 2026-12-26 on the same Mac, by the same command. Between checks, chi
 - **The longest step** goes through the 500,000 photos that share one size.
 - **Matching, opening a folder and the search for twins** took as long as before.
 - **Not measured:** reading the photos, which depends on the NAS.
+
+## Finding photos that can be copies
+
+Measured on 2026-12-26 on the same Mac, but with a temporary test in a debug build while other builds ran, so a release build should be faster. `just bench-move-matching` times the same search since then, and hasn't been run for this table yet. Before all others, chidori reads the photos that share their size and dimensions with another one ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#copies-first), [#547](https://github.com/chidori-photo/chidori/issues/547)). The goal is 100 ms for the longest step, as above.
+
+3,500,000 photos of two dimensions, 50,000 of them with a fingerprint, in steps of 5,000:
+
+| | One in seven has the same size | All have the same size |
+|---|---:|---:|
+| Share their size with another one | 750,001 | 3,500,000 |
+| To read | 450,001 | 3,450,000 |
+| Search | 3.5 s | 7.8 s |
+| Longest step | 45 ms | 13 ms |
+
+- **Steps of 2,000 or 10,000 photos** took 4.0 s and 3.1 s for the first library, and at most 41 ms and 35 ms each.
+- **The search begins anew** in each check. After giving way, it goes on with the size it was in.
+- **Not measured:** reading the photos, which depends on the NAS.
