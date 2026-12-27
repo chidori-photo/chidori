@@ -20,6 +20,9 @@ final class CollectionNaming: Identifiable {
 
     init(folderID: Int64?) { self.folderID = folderID }
 
+    /// What is in the field at first.
+    var nameBefore: String { "" }
+
     /// Why Save is off for this text, or nil if it isn't.
     func problem(with text: String, in tree: CollectionTree?) -> String? {
         CollectionText.problem(withName: text, inFolder: folderID, in: tree)
@@ -49,6 +52,9 @@ extension AppModel {
         collections.error = nil
         collections.naming = CollectionNaming(folderID: collections.folderForNew(at: row ?? collections.highlighted))
     }
+
+    /// Asks for another name of a smart collection or a collection folder.
+    func askToRename(_ entry: CollectionEntry) {}
 
     /// Saves the name for which the sheet asked, and closes it. If that is refused, the sheet stays.
     func saveName(_ typed: String, for naming: CollectionNaming) {
