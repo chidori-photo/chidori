@@ -507,6 +507,22 @@ import Testing
         }
     }
 
+    /// More of them than a number in SQLite has bits.
+    @Test func anyNumberOfTextsInRulesAboutPathsIsWorkedOut() throws {
+        let (test, _) = try makeTest()
+        test.addSmartAlbum("Many", match: "any", (0..<70).map { rule("filePath", "contains", "nowhere \($0)") })
+        let last = test.addSmartAlbum("Last", [rule("filePath", "contains", "Rome")])
+        let run = try test.run()
+        let answer = try test.check(run)
+        expectPassed(answer)
+        #expect(answer.checks.flatMap(\.notChecked) == ["Many (number 2): no photo that both programs have is in it"])
+
+        let id = try #require(try run.collection(last).id)
+        try change(run, #"UPDATE smart_collections SET rules = '{"not":' || rules || '}' WHERE id = \#(id)"#)
+        let failed = try test.check(run)
+        #expect(!failed.passed && failed.text.contains("(number \(id)): its rules in chidori are wrong for "), "\(failed.text)")
+    }
+
     /// He decides by these numbers whether a collection is right.
     @Test func theCheckCountsTheDifferencesOfSmartCollectionsItself() throws {
         let (test, _) = try makeTest()
