@@ -37,11 +37,11 @@ Feature: Media item browser actions
 
     Examples:
       | item                                      | items                                                                                                       |
-      | a photo                                   | Color Label, Add Keywords…, a line, Reveal in Finder                                                        |
-      | a video                                   | Color Label, Add Keywords…, a line, Reveal in Finder, Open in External Player                               |
-      | a video of a subfolder of the open folder | Color Label, Add Keywords…, a line, Go to Folder, Reveal in Finder, Open in External Player                 |
+      | a photo                                   | Color Label, Add Keywords…, Add Keywords of Active Photo (gray), a line, Reveal in Finder                                                        |
+      | a video                                   | Color Label, Add Keywords…, Add Keywords of Active Photo (gray), a line, Reveal in Finder, Open in External Player                               |
+      | a video of a subfolder of the open folder | Color Label, Add Keywords…, Add Keywords of Active Photo (gray), a line, Go to Folder, Reveal in Finder, Open in External Player                 |
       | an unsupported file                       | Color Label, a line, Reveal in Finder                                                                       |
-      | a missing photo                           | Color Label, Add Keywords…                                                                                  |
+      | a missing photo                           | Color Label, Add Keywords…, Add Keywords of Active Photo (gray)                                                                                  |
 
   @ui
   Scenario: A right-click on a selected photo
@@ -110,7 +110,7 @@ Feature: Media item browser actions
   Scenario: The context menu of several photos
     Given 3 selected photos and an unsupported file that is selected too
     When I right-click one of them in the grid or the filmstrip
-    Then the menu starts with Color Label for 4 Photos and Add Keywords to 3 Photos…
+    Then the menu starts with Color Label for 4 Photos and Add Keywords to 3 Photos…, and has Add Keywords of Active Photo to 2 Others
     And everything else in it is about the photo that I clicked
     But in Loupe view, the menu is only about the photo shown, and no number is there
 
@@ -118,7 +118,7 @@ Feature: Media item browser actions
   Scenario: The context menu of photos that chidori doesn't know enough about
     Given I selected all photos of a view, and some of them aren't loaded
     When I right-click one of them, and the right panel hasn't counted those that can get keywords
-    Then the menu has Add Keywords… without a number
+    Then the menu has Add Keywords… and Add Keywords of Active Photo without a number
     But once the panel has counted them, that number is there
 
   @ui

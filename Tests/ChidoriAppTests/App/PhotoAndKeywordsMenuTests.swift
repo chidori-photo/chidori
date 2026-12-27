@@ -40,7 +40,7 @@ extension WindowTests {
     @Test func theKeywordsMenuHasThreeGroups() async throws {
         let model = try await makeModel()
         let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
-        let first = ["Add Keywords…", "Add or Remove the Chosen Keyword", "Choose Keyword for Shift-K…"]
+        let first = ["Add Keywords…", "Add Keywords of Active Photo", "Add or Remove the Chosen Keyword", "Choose Keyword for Shift-K…"]
         let second = ["-", "Go to Keyword List", "Rename Keyword…", "Move Keyword…", "Delete Keyword…"]
         #expect(menuTitles(menu) == first + second)
 
@@ -49,7 +49,7 @@ extension WindowTests {
         model.recentKeywordIDs = [rome]
         // SwiftUI looks for changes only after this function has paused.
         await waitUntil { menuTitles(menu).contains("Italy > Rome") }
-        #expect(menuTitles(menu) == [first[0], "Add or Remove “Rome”", first[2]] + second
+        #expect(menuTitles(menu) == [first[0], first[1], "Add or Remove “Rome”", first[3]] + second
             // SwiftUI ends a section with a separator, also the last one.
             + ["-", "Recent Keywords", "Italy > Rome", "-"])
     }
