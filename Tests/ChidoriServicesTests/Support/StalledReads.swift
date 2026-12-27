@@ -8,7 +8,9 @@ import Testing
 ///
 /// Reads are numbered from 1 in the order they start. `block()` can also stand
 /// for any other call, such as a listing. A forgotten read ends by itself after
-/// 10 seconds, so that it can't block the other tests forever, and fails the test.
+/// 3 minutes, so that it can't block the other tests forever, and fails the test. That is
+/// long, because a test may hold a read while it does other work, and on a busy Mac this
+/// can take most of a minute.
 final class StalledReads: ImageDecoder, ContentHasher, @unchecked Sendable {
     // A lock that can also wait: `wait` gives the lock up until another thread
     // calls `broadcast`.
@@ -92,7 +94,7 @@ final class StalledReads: ImageDecoder, ContentHasher, @unchecked Sendable {
         let number = started
         blocked.insert(number)
         mostBlocked = max(mostBlocked, blocked.count)
-        let end = Date(timeIntervalSinceNow: 10)
+        let end = Date(timeIntervalSinceNow: 180)
         while blocked.contains(number), condition.wait(until: end) {}
         if blocked.remove(number) != nil {
             Issue.record("Read \(number) was never released", sourceLocation: sourceLocation)
