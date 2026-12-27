@@ -116,7 +116,7 @@ let package = Package(
         // not imported by production modules.
         .executableTarget(
             name: "LoadedItemsBench",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriApp"],
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriApp", "CatalogDefaults"],
             path: "Benchmarks/LoadedItemsBench"
         ),
         // Standalone benchmark of ordering sessions on a synthetic catalog, which it
@@ -196,12 +196,18 @@ let package = Package(
         ),
         // Keeps the tests away from the real home folder (docs/CI.md).
         .target(name: "TestHome", path: "Tests/TestHome"),
+        // What small catalog stores in tests and benchmarks answer. Never for the app.
+        .target(
+            name: "CatalogDefaults",
+            dependencies: ["ChidoriDomain", "ChidoriServices"],
+            path: "Tests/CatalogDefaults"
+        ),
         .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
         .testTarget(
             name: "ChidoriServicesTests",
             dependencies: [
                 "ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriFileSystem",
-                "ChidoriImaging",
+                "ChidoriImaging", "CatalogDefaults",
             ]
         ),
         .testTarget(
@@ -234,7 +240,7 @@ let package = Package(
         .testTarget(
             name: "ChidoriAppTests",
             dependencies: [
-                "ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriApp",
+                "ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriApp", "CatalogDefaults",
             ]
         ),
     ],

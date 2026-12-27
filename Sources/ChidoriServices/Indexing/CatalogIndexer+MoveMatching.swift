@@ -175,8 +175,7 @@ extension CatalogIndexer {
                 if try waitsForFingerprint(item, rescan) {
                     return nil
                 }
-                if item.isMissing, !item.isProvisional || item.isAnnotated,
-                   let fingerprint = item.contentFingerprint {
+                if item.isMissing, item.canBeMatched, let fingerprint = item.contentFingerprint {
                     missing[fingerprint, default: []].append(item)
                 }
             }
@@ -458,9 +457,7 @@ extension CatalogIndexer {
     /// Returns those of `items` that count as present and have the same fingerprint as a
     /// new one.
     private func itemsLikeNewOnes(in items: [MediaItem]) throws -> [MediaItem] {
-        let known = items.filter {
-            !$0.isMissing && $0.contentFingerprint != nil && (!$0.isProvisional || $0.isAnnotated)
-        }
+        let known = items.filter { !$0.isMissing && $0.canBeMatched }
         guard !known.isEmpty else {
             return []
         }

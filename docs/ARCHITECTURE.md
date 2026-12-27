@@ -151,7 +151,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 | `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `Onboarding/`, `Browser/`, `Collections/`, `Filter/`, `Keywords/`, `LargePhotos/`, `Loupe/`, `Ratings/`, `Thumbnails/`, `Outline/`, `Undo/`, `PreviewSupport/` |
 | `Sources/Chidori/` | Thin `@main` executable scene entry point that wires the `ChidoriApp` library views and model |
 | `Sources/CatalogNumber/` | Executable for `just release` that prints the catalog number |
-| `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`; test names carry the BDD scenario tags |
+| `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`. `CatalogDefaults/` is a module for tests and benchmarks: simple answers for small catalog stores; test names carry the BDD scenario tags |
 
 `features/` stays organized by user-facing area in Given/When/Then form. New code goes in the folder of the bounded context or adapter capability that owns the rule; create a new subfolder only when it represents a real context or capability boundary.
 
@@ -161,6 +161,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 - Services depend on `ChidoriDomain` and port protocols. They never import GRDB, ImageIO, Core Image, AppKit or SwiftUI.
 - `ChidoriDomain` imports only the Swift standard library, Foundation where it is pure value logic, and CryptoKit for deterministic hashing. No I/O, no SQL, no async, no ambient clock or randomness.
 - Adapters depend on port protocols and domain value types. Adapters never depend on each other.
+- What a port requires has no default in the app, so an adapter without one of its functions doesn't compile. Defaults for fakes belong to the tests.
 - Foreign models (GRDB rows, `CGImage`, `NSImage`, Core Image types, AppKit/SwiftUI views) stay behind the adapter that owns them. Parse NAS paths, filenames, EXIF, video metadata and file sizes into domain types once, where they enter.
 - The core returns typed errors and codes, never user-facing sentences. Copy is produced at the presentation layer.
 - `CatalogWriter` is the only write path into SQLite. Writes are serialized; reads use named queries through `CatalogStore` and never reach around the port.
