@@ -1,10 +1,92 @@
-// Scenario: VoiceOver says what got a label in features/labeling/color-labels.feature.
+// Scenarios: VoiceOver says what got a label in features/labeling/color-labels.feature, A problem and
+// something that worked in features/app/voiceover.feature.
 #if DEBUG
 import Testing
 import ChidoriDomain
 @testable import ChidoriApp
 
+/// What VoiceOver reads a problem about.
+private enum Problem: CaseIterable {
+    case rating, ratingLeavesOut, ratingChangesNothing, keyword, keywordLeavesOut, collection
+
+    /// Returns what the user reads.
+    @MainActor
+    func happen(in model: AppModel) async throws -> String {
+        switch self {
+        case .rating:
+            model.selectItem(nil)
+            model.rateSelectedPhotos(.stars(.five))
+            return try #require(model.ratingError).userMessage
+        case .ratingLeavesOut, .ratingChangesNothing:
+            try model.select(["harbor.jpg", "notes.xyz"])
+            model.rateSelectedPhotos(.stars(.five))
+            await model.newestChange?.value
+            if self == .ratingChangesNothing {
+                model.rateSelectedPhotos(.stars(.five))
+                await model.newestChange?.value
+            }
+            return try #require(model.undoReport).text
+        case .keyword:
+            model.setKeywordError(.failed)
+            return KeywordActionError.failed.userMessage
+        case .keywordLeavesOut:
+            try model.select(["harbor.jpg", "notes.xyz"])
+            await model.addKeywords("Boats")
+            return try #require(model.keywordNotice).text
+        case .collection:
+            model.showCollectionError(.tooManyRules)
+            return CollectionActionError.tooManyRules.userMessage
+        }
+    }
+}
+
+/// When the window hears of a problem and of something that worked.
+private enum Order: CaseIterable {
+    case problemFirst, atOnce, problemLast
+}
+
 extension WindowTests {
+    @Test(arguments: Problem.allCases, Order.allCases)
+    fileprivate func voiceOverSaysAProblemAndWhatWorked(problem: Problem, order: Order) async throws {
+        let app = await HostedApp(try makeKeywordModel().0)
+        defer { app.close() }
+        let model = app.model
+        let folder = try #require(model.folderRows.first).folder
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+
+        func label() async { await model.setFolderLabel(.yellow, for: FolderLabelMenu(folders: [folder])) }
+        if order == .problemLast {
+            await label()
+            await app.settle()
+        }
+        let text = try await problem.happen(in: model)
+        switch order {
+        case .problemFirst:
+            await app.settle()
+            await label()
+        case .atOnce: model.say("Yellow label set for 1 folder")
+        case .problemLast: break
+        }
+        let said = await announcements.said(in: app)
+        #expect(said.count == 1)
+        #expect(said.first?.contains("Problem: \(text)") == true, "\(said)")
+        #expect(said.first?.contains("Yellow label set for 1 folder.") == true, "\(said)")
+    }
+
+    @Test func voiceOverSaysAProblemWithARatingAndOneWithAKeyword() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.close() }
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let rating = try await Problem.rating.happen(in: app.model)
+        let keyword = try await Problem.keyword.happen(in: app.model)
+        let said = await announcements.said(in: app)
+        #expect(said.count == 1)
+        #expect(said.first?.contains("Problem: \(rating)") == true, "\(said)")
+        #expect(said.first?.contains("Problem: \(keyword)") == true, "\(said)")
+    }
+
     @Test func voiceOverSaysHowManyPhotosGotALabel() async throws {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }

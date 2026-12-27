@@ -394,6 +394,24 @@ func theKeyNeverCreatesASecondKeywordSilently(chosen: String, other: String, ans
 }
 
 extension WindowTests {
+    /// The question comes right after the problem and would break it off.
+    @Test func voiceOverSaysTheProblemAndTheQuestionOnce() async throws {
+        let model = try await makeModel(choosing: "Travel > Boats")
+        try model.createKeywords("Boats")
+        try model.select(["harbor.jpg"])
+        let app = await HostedApp(model)
+        defer { app.close() }
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        _ = await announcements.said(in: app)
+        await model.toggle()
+        let question = try #require(model.keywordQuestions?.current)
+        let said = await announcements.said(in: app)
+        #expect(said.count == 1)
+        #expect(said.first?.components(separatedBy: boatsExist()).count == 2, "\(said)")
+        #expect(said.first?.contains("Problem: \(boatsExist()) \(question.text)") == true, "\(said)")
+    }
+
     @Test func thePanelShowsTheKeyOnlyOnceAKeywordIsChosen() async throws {
         let (model, _) = try makeKeywordModel()
         model.showsRightPanel = true

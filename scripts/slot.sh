@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
-# Run a build, test or benchmark in one of three slots that all sessions and
+# Run a build, test or benchmark in the three slots that all sessions and
 # worktrees on this Mac share. More at once made a build that takes 32 seconds
 # take 226, and tests fail that wait for something.
 #
-# Usage: scripts/slot.sh [--all] SECONDS COMMAND [ARGUMENT...]
+# Usage: scripts/slot.sh [--two | --all] SECONDS COMMAND [ARGUMENT...]
 #
-# It waits up to 15 minutes for a slot, or with --all for all three, so that
-# nothing disturbs a benchmark. Meanwhile no other command gets a slot, or they
-# would keep taking the ones it needs. After SECONDS it stops the command, with
-# every process it started: ending `swift test` alone leaves its tests running. It
-# ends with 124 then, or with 1 if a test had failed before.
-# Commands run with a low priority, except benchmarks and what checks.sh starts with
-# CHIDORI_NICE=0: everybody waits for a merge, and on a busy Mac it ran out of time.
+# It waits up to 15 minutes for a slot; with --two for two, because all tests run in
+# five processes at once, and with --all for all three, so that nothing disturbs a
+# benchmark. After SECONDS it stops the command, with every process it started:
+# ending `swift test` alone leaves its tests running. It ends with 124 then, or with
+# 1 if a test had failed before.
+# What checks.sh starts has CHIDORI_NICE=0: everybody waits for a merge, and on a busy
+# Mac it ran out of time. So it gets the next slots, and a normal priority, which
+# benchmarks have too. All others run with a low one.
 # The Justfile calls this. In a terminal nothing waits, because that is the
 # maintainer; neither does a command that already runs in a slot, or hosted CI.
 set -uo pipefail
 
-all=no
-if [[ "${1:-}" == --all ]]; then all=yes; shift; fi
+need=1
+case "${1:-}" in
+  --two) need=2; shift ;;
+  --all) need=3; shift ;;
+esac
 if (($# < 2)) || ! [[ "$1" =~ ^[0-9]+$ ]]; then
-  echo "usage: $0 [--all] SECONDS COMMAND [ARGUMENT...]" >&2
+  echo "usage: $0 [--two | --all] SECONDS COMMAND [ARGUMENT...]" >&2
   exit 2
 fi
 limit=$1
@@ -31,35 +35,60 @@ if [[ -n "${CHIDORI_SLOT:-}" || -n "${GITHUB_ACTIONS:-}" || -t 2 ]]; then exec "
 # open file, which this process and its children share, so it ends with them.
 slots=${CHIDORI_SLOT_DIR:-/tmp/chidori-slots-$UID}
 mkdir -p "$slots"
-exec 11>"$slots/1" 12>"$slots/2" 13>"$slots/3" 14>"$slots/queue"
+# Opening them again gives back those that this process holds.
+hold_none() {
+  exec 11>"$slots/1" 12>"$slots/2" 13>"$slots/3"
+  held=" "
+  have=0
+}
+hold_none
 lock() {
   if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 "$1"; else flock -n "$1"; fi
 }
-# A command that needs all slots keeps the queue locked while it waits, and may
-# lock it again. The others only look whether it is free: the file they open
-# here is closed again at once, and their lock ends with it.
-may_take_slots() {
-  if [[ $all == yes ]]; then lock 14; else lock 14 14>"$slots/queue"; fi
+
+# Who goes first: a merge check, then a benchmark, then a command that needs two
+# slots, then the others. Each of the first three kinds has a file, which one of its
+# commands keeps locked while it waits, and may lock again. Only that one collects slots.
+turns=(first queue two)
+rank=$((4 - need))
+if [[ "${CHIDORI_NICE:-}" == 0 ]]; then rank=0; fi
+if ((rank < 3)); then exec 14>"$slots/${turns[rank]}"; fi
+# somebody_waits FILE — the file it opens is closed again at once, and its lock ends with it.
+somebody_waits() { ! lock 15 15>"$slots/$1"; }
+
+# take_slots — takes what is free, and succeeds once this command has all it needs.
+#
+# A command that needs several keeps what it has and waits for the rest. No two wait for
+# each other, because all take them in the same order, and one gives its slots back as
+# soon as another goes first. A command that needs one begins at the other end: the last
+# slot stays open to it while a run of all tests waits for the first two.
+take_slots() {
+  local i slot order="11 12 13"
+  if ((need == 1)); then order="13 12 11"; fi
+  for ((i = 0; i < rank; i++)); do
+    if ! somebody_waits "${turns[i]}"; then continue; fi
+    if ((rank < 3)) || [[ ${turns[i]} != two ]]; then
+      hold_none
+      return 1
+    fi
+    order=13
+  done
+  if ((rank < 3)) && ! lock 14; then return 1; fi
+  for slot in $order; do
+    if [[ "$held" == *" $slot "* ]]; then continue; fi
+    if lock "$slot"; then
+      held="$held$slot "
+      have=$((have + 1))
+      if ((have == need)); then return 0; fi
+    elif ((need > 1)); then
+      return 1
+    fi
+  done
+  return 1
 }
 
-need=1
-if [[ $all == yes ]]; then need=3; fi
-held=" "
-have=0
 waited=0
-while true; do
-  if may_take_slots; then
-    for slot in 11 12 13; do
-      if ((have < need)) && [[ "$held" != *" $slot "* ]] && lock "$slot"; then
-        held="$held$slot "
-        have=$((have + 1))
-      elif ((need == 3 && have < need)) && [[ "$held" != *" $slot "* ]]; then
-        # In order, so that two commands that need all never hold one each.
-        break
-      fi
-    done
-  fi
-  if ((have == need)); then break; fi
+until take_slots; do
   if ((waited == 0)); then echo "Waiting for a build slot..." >&2; fi
   if ((waited >= 900)); then
     echo "No build slot was free for 15 minutes." >&2
@@ -107,7 +136,7 @@ failed_tests() {
 }
 
 export CHIDORI_SLOT=held
-if [[ $all == yes ]]; then "$@" & else nice -n "${CHIDORI_NICE:-10}" "$@" & fi
+if ((need == 3)); then "$@" & else nice -n "${CHIDORI_NICE:-10}" "$@" & fi
 command=$!
 # Listed before anything ends: a process whose parent is gone can't be found.
 stop() {

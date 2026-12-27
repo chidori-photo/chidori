@@ -58,7 +58,24 @@ Once all that was tested together is merged and `main` has exactly the tested fi
 
 ## Build slots
 
-The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. While a benchmark waits, no other command gets a slot, also one that has waited longer; those already running finish. A command waits up to 15 minutes for a slot and then ends with status 75. Everything but benchmarks runs with a low priority, so that the Mac stays usable, except what `just merge` and `just local-check` start: on a busy Mac they came to their time limit, and everybody waited for them. After its time limit it is stopped with every process it started, and ends with status 124. If it ran the tests, the output first names those that had failed and those still running; if any had failed, or a test process had crashed, the status is 1 instead. `just red-first` stays at 124, because its tests are meant to fail. In a terminal and on hosted CI nothing waits and there is no limit; `just merge` always waits and has the limits, because its output goes to a file.
+The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots:
+
+| Command | Slots |
+|---|---:|
+| All tests in [five processes](#several-processes): `just test` without arguments, `just check` and with it the merge check | 2 |
+| Benchmarks, so that nothing disturbs the times | 3 |
+| Everything else, such as `just build`, `just quick`, `just test --filter …` and `just red-first` | 1 |
+
+So at most six processes run tests at once: one run of all tests and one of chosen tests. Who waits gets free slots in this order, however long the others have waited; what already runs finishes:
+
+1. what `just merge` and `just local-check` start,
+2. a benchmark; until these two have their slots, nobody after them gets one,
+3. a run of all tests,
+4. everything else. While a run of all tests waits, only the third slot is open to it.
+
+A command that needs several slots keeps those it has while it waits for the rest, and gives them back when one before it in this list comes. A merge check therefore waits only for what runs already: at most one run of all tests, or a benchmark.
+
+A command waits up to 15 minutes for a slot and then ends with status 75. Everything but benchmarks runs with a low priority, so that the Mac stays usable, except what `just merge` and `just local-check` start: on a busy Mac they came to their time limit, and everybody waited for them. After its time limit it is stopped with every process it started, and ends with status 124. If it ran the tests, the output first names those that had failed and those still running; if any had failed, or a test process had crashed, the status is 1 instead. `just red-first` stays at 124, because its tests are meant to fail. In a terminal and on hosted CI nothing waits and there is no limit; `just merge` always waits and has the limits, because its output goes to a file.
 
 ## Additional checks
 
@@ -79,7 +96,20 @@ That Mac differs from the maintainer's: it has three cores, macOS 27.0.1, one pi
 
 ## Few tests at once
 
-`just test` and `just red-first` run at most four tests at once. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the test with a message before it takes a third one, on every Mac, or the last free one. A test lets its threads go also when it fails (`defer`), or the tests after it have fewer. Hosted CI runs one test at a time (`--no-parallel`).
+`just test` and `just red-first` run at most four tests at once in each process. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core in each process: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the test with a message before it takes a third one, on every Mac, or the last free one. A test lets its threads go also when it fails (`defer`), or the tests after it have fewer. Hosted CI runs one test at a time (`--no-parallel`).
+
+## Several processes
+
+The tests that open windows need the main thread of their process, one after another. So on a Mac with at least eight cores, `just test` without arguments runs five `swift test` at once: one for all targets but the app's, three for the files named in `own_process` in `scripts/run-tests.sh`, and one for all other app tests ([#763](https://github.com/chidori-photo/chidori/issues/763), [times](benchmarks/window-tests.md)).
+
+- **A new test or file needs no entry.** It runs with the other app tests. The last lines of a run say how long each process took. Move files between the lists only when one takes much longer than the others, and compare the times of a few runs.
+- **Each test runs in exactly one process,** or the run fails. It compares the tests that ended or were skipped, by their whole IDs, with SwiftPM's list of all tests, so a wrong pattern in a list can't leave out a test. Neither can a process that quits early.
+- **One failure fails the run,** but the other processes go on to their end. When the run is stopped or its time is up, all of them end.
+- **The log is shared.** Each line begins with the number of its process, as in `[2]✔ Test …`. `grep '^\[2\]'` shows one alone.
+- **Nothing replaces what they run.** SwiftPM lets one command at a time use a build, and the script holds SwiftPM's lock until the last process has ended. So a build in the same worktree waits for the whole run. If SwiftPM doesn't notice that lock, for example because a new version names it differently, the run fails and says so.
+- **A name in `own_process` without a file** fails the run before it builds anything, so correct the list when you rename or remove such a file.
+- **What they share:** each has its own home folder and sandbox, and with it its own `UserDefaults`. The folder for temporary files is the same for all, as for the worktrees, so tests give theirs a unique name. No test uses the pasteboard or a network port.
+- **One process,** as before, runs tests that arguments choose, all tests on GitHub's Mac with its three cores, and `just red-first`.
 
 ## Random tests
 

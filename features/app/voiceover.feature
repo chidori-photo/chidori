@@ -26,6 +26,18 @@ Feature: What VoiceOver says by itself
       When chidori has to tell me about a danger and about other things
       Then VoiceOver says the danger first, in one go with the rest
 
+    @ui
+    Scenario Outline: A problem and something that worked
+      Given <problem>
+      When something else works right after it, such as the label of a folder
+      Then VoiceOver says both, in one go
+
+      Examples:
+        | problem                                                       |
+        | a rating or a keyword was refused or failed                   |
+        | a rating or a keyword left out files that chidori can't show  |
+        | a smart collection couldn't be opened or saved                |
+
   Rule: VoiceOver says why something failed each time I try it
 
     @ui

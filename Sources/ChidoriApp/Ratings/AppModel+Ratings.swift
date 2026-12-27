@@ -15,6 +15,14 @@ enum RatingActionError: Error, Equatable, Sendable {
     case stillChanging
     case failed
 
+    /// As for a label (`LabelActionError`).
+    var isFailure: Bool {
+        switch self {
+        case .nothingSelected, .tooManyItems, .stillChanging: false
+        case .itemMoved, .itemsMoved, .selectionChanged, .failed: true
+        }
+    }
+
     var userMessage: String {
         switch self {
         case .nothingSelected:
@@ -210,19 +218,21 @@ extension AppModel {
     private func report(_ text: String, _ change: RatingChange) {
         let hasLeftOut = change.leftOutCount > 0
         guard !change.photos.isEmpty else {
-            reportEmptyChange(text, hasLeftOut: hasLeftOut)
+            reportEmptyChange(text, problem: hasLeftOut ? .ratings : nil)
             return
         }
         if hasLeftOut {
             undoReport = UndoReport(text: "\(text).", isShown: true, kind: .problem)
+            sayProblem(text, about: .ratings)
+        } else {
+            say(text)
         }
-        say(hasLeftOut ? MessageKind.problem.spoken(text) : text)
     }
 
     private func setRatingError(_ error: RatingActionError) {
         ratingError = error
         undoReport = nil
         keywordNotice = nil
-        say(MessageKind.problem.spoken(error.userMessage))
+        sayProblem(error.userMessage, about: .ratings)
     }
 }

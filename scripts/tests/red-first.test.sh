@@ -76,7 +76,7 @@ while (($# > 0)); do
   if [[ $1 == --filter ]]; then filters+=(-e "$2"); shift; fi
   shift
 done
-grep -rl '@Test' Tests | sort | sed -E 's#^Tests/([^/]+)/(.*/)?([^/]+)$#\1.Suite/works()/\3:3:6#' |
+grep -rl '@Test' Tests | LC_ALL=C sort | sed -E 's#^Tests/([^/]+)/(.*/)?([^/]+)$#\1.Suite/works()/\3:3:6#' |
   grep -E "${filters[@]:-.}" > "$WORK/ran"
 # As a test may do, in a repository of its own.
 git init --quiet "$WORK/own"

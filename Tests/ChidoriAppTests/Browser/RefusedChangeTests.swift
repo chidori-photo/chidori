@@ -204,12 +204,43 @@ private func aKeyPressedWhileQuittingDoesNotHideTheRefusal(place: Place, change:
     try photo.expectNoChange()
 }
 
+/// By then the window has read the photo again and deselected it, so the next key does nothing, or I
+/// selected too many. chidori still stays open because of the refused change.
 @MainActor
-@Test func aKeyBetweenTwoRefusedKeywordsLeavesBothInTheMessage() throws {
+@Test(arguments: PhotoChange.allCases, [false, true])
+private func aKeyThatDoesNothingWhileQuittingDoesNotHideTheRefusal(
+    change: PhotoChange, tooManyAreSelected: Bool
+) async throws {
+    let photo = try await ReplacedPhoto(refusing: change, .sameName)
+    defer { photo.remove() }
+    let model = photo.model
+    let gate = AppTestGate()
+    defer { gate.open() }
+    model.afterEarlierChanges { _ in await gate.wait() }
+    var answer: Bool?
+    #expect(!model.canQuit { answer = $0 })
+    await photo.refuse()
+    await waitUntil { change.isRefused(in: model) }
+    photo.browser.catalog.release()
+    await waitUntil { model.canChangePhotos }
+    model.selection = tooManyAreSelected ? MediaSelection(Set(1...100_001), activeID: 1) : MediaSelection()
+    try change.make(in: model)
+    #expect(!change.isRefused(in: model), "it says something else for the moment")
+    gate.open()
+    await waitUntil { answer != nil }
+    #expect(answer == false)
+    #expect(change.isRefused(in: model))
+}
+
+@MainActor
+@Test(arguments: [
+    .stillChanging, .marksNotRead, .nothingSelected, .tooManyItems(100_001), .noChosenKeyword, .cantGetKeywords,
+] as [KeywordActionError])
+func aKeyBetweenTwoRefusedKeywordsLeavesBothInTheMessage(key: KeywordActionError) throws {
     let (model, _) = try makeKeywordModel()
     model.quitting = .init(failuresBefore: 0)
     model.sayNotChanged(added: "Rome", .itemMoved)
-    model.setKeywordError(.stillChanging)
+    model.setKeywordError(key)
     model.sayNotChanged(added: "Paris", .itemMoved)
     #expect(model.keywordError == .notChanged(added: ["Rome", "Paris"], removed: [], .itemMoved))
 }

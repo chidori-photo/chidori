@@ -43,6 +43,18 @@ public struct AppShellView: View {
         }
         // Before the errors, so that what was done is said before what wasn't.
         .onNews(of: model.spokenText, in: model) { _, spoken in
+            if let spoken, !model.spokenProblems.values.contains(spoken) {
+                announce(spoken.text)
+            }
+        }
+        // Each has a place of its own, because a newer message from the same one replaces it.
+        .onNews(of: model.spokenProblems[.ratings], in: model) { _, spoken in
+            announce(spoken?.text)
+        }
+        .onNews(of: model.spokenProblems[.keywords], in: model) { _, spoken in
+            announce(spoken?.text)
+        }
+        .onNews(of: model.spokenProblems[.collections], in: model) { _, spoken in
             announce(spoken?.text)
         }
         .onNews(of: model.rootFolderError, in: model) { _, error in

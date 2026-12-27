@@ -2,8 +2,8 @@
 # Run `just --list` (or just `just`) to see everything.
 #
 # Recipes that build or test run in one of three slots for the whole Mac, with a
-# time limit in seconds; benchmarks take all three (scripts/slot.sh). In a
-# terminal and on hosted CI nothing waits.
+# time limit in seconds; all tests together take two, and benchmarks all three
+# (scripts/slot.sh). In a terminal and on hosted CI nothing waits.
 
 slot := "bash scripts/slot.sh"
 
@@ -29,7 +29,7 @@ build-tests:
 [positional-arguments]
 [group('Develop')]
 test *args:
-    @{{slot}} 600 bash scripts/run-tests.sh "$@"
+    @{{slot}} {{if args == "" { "--two" } else { "" }}} 600 bash scripts/run-tests.sh "$@"
 
 # `just merge` runs the other app tests.
 # Build, and run all tests but the app's, plus the app tests in files that the branch changed; the check while working.
@@ -40,7 +40,7 @@ quick base="origin/main":
 # Build and test the production package.
 [group('Develop')]
 check:
-    @{{slot}} 900 just build-and-test
+    @{{slot}} --two 900 just build-and-test
 
 [private]
 build-and-test: build test

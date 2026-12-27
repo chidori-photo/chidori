@@ -80,7 +80,7 @@ extension AppModel {
 
     func showCollectionError(_ error: CollectionActionError) {
         collections.error = error
-        say(MessageKind.problem.spoken(error.userMessage))
+        sayProblem(error.userMessage, about: .collections)
     }
 
     // MARK: - Saving the filter
