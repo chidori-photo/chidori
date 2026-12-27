@@ -19,16 +19,15 @@ struct LibraryProblems {
 
     var count: Int { failedFolders.count + nameConflicts.count + (backups == nil ? 0 : 1) }
 
-    /// The number for the toolbar, or nil without problems. It has room for four characters.
+    /// The number for the toolbar, or nil without problems. More than four characters would cover
+    /// the symbol.
     var badge: String? {
         switch count {
         case 0: nil
         case ...999: "\(count)"
-        default: Self.widestBadge
+        default: "999+"
         }
     }
-
-    static let widestBadge = "999+"
 
     /// All of them in words, or nil if there are none.
     var summary: String? {

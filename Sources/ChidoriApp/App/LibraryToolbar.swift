@@ -75,8 +75,8 @@ struct LibraryStatusButton: View {
     }
 }
 
-/// Opens the details. Its symbol moves while something runs, and a triangle with a number says
-/// that there are problems.
+/// Opens the details. Its symbol moves while something runs, and a badge says how many problems
+/// there are.
 private struct LibraryDetailsButton: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
@@ -93,12 +93,15 @@ private struct LibraryDetailsButton: View {
                 problems.detailsRequest = nil
             }
         } label: {
-            LibraryDetailsSymbol(isWorking: model.isWorking, problemCount: found.badge)
+            LibraryDetailsSymbol(isWorking: model.isWorking)
         }
+        // macOS draws it over the corner of the button, which keeps its size. So nothing in the
+        // toolbar moves when the first problem comes, the number changes or the last one goes.
+        .badge(found.badge.map { Text($0) })
         .help(text.isEmpty ? "Index details" : text)
         .accessibilityLabel("Index Details")
-        // The subtitle is short, so VoiceOver reads the whole status here. The triangle and its
-        // number have words.
+        // The subtitle is short, so VoiceOver reads the whole status here. The badge is
+        // only a number, and this says what it counts.
         .accessibilityValue(text)
         .accessibilityHint("Shows the index status, the open folder, the selected photo and problems.")
         .popover(item: $problems.detailsRequest, arrowEdge: .bottom) { _ in
@@ -117,39 +120,11 @@ private struct LibraryDetailsButton: View {
 /// hours, so with Reduce Motion it stays as it is. The subtitle says in words what runs.
 struct LibraryDetailsSymbol: View {
     let isWorking: Bool
-    /// Nil without problems.
-    var problemCount: String?
 
     // SwiftUI updates the view when the user changes the setting.
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        // The widest number is always there, unseen. So nothing in the toolbar moves when the first
-        // problem comes, the number changes or the last one goes.
-        content(LibraryProblems.widestBadge)
-            .hidden()
-            .overlay(alignment: .leading) { content(problemCount) }
-    }
-
-    private func content(_ problemCount: String?) -> some View {
-        HStack(spacing: 8) {
-            status
-            if let problemCount {
-                HStack(spacing: 3) {
-                    Image(systemName: MessageKind.problem.symbol)
-                    // As wide as the widest one, so that the triangle stays in place too.
-                    Text(LibraryProblems.widestBadge)
-                        .hidden()
-                        .overlay(alignment: .leading) { Text(problemCount) }
-                        .monospacedDigit()
-                }
-            }
-        }
-        .fixedSize()
-    }
-
-    @ViewBuilder
-    private var status: some View {
         let showsSpinner = isWorking && !reducesMotion
         // The symbol stays there without a color, so the button and the
         // toolbar keep their width when work starts or ends.
@@ -259,8 +234,6 @@ struct LibraryDetails: View {
     HStack(spacing: 16) {
         LibraryDetailsSymbol(isWorking: false)
         LibraryDetailsSymbol(isWorking: true)
-        LibraryDetailsSymbol(isWorking: false, problemCount: "1")
-        LibraryDetailsSymbol(isWorking: true, problemCount: "300")
         LibraryDetailsSymbol(isWorking: true)
             .environment(\._accessibilityReduceMotion, true)
     }
