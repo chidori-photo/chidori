@@ -767,7 +767,7 @@ extension ThumbnailGridView {
                 return false
             }
             let clip = scrollView.contentView
-            let origin = Self.clampedScrollOrigin(
+            var origin = Self.clampedScrollOrigin(
                 anchor: anchor,
                 itemFrame: attributes.frame,
                 clipSize: clip.bounds.size,
@@ -775,6 +775,12 @@ extension ThumbnailGridView {
                 insets: scrollView.contentInsets,
                 gridLimits: gridLimits
             )
+            // To a whole pixel. macOS would do that itself, but only in its next layout, and then
+            // it looks as if the user had scrolled. Down, so that a photo that is exactly half in
+            // view stays that.
+            if let scale = scrollView.window?.backingScaleFactor {
+                origin.y = (origin.y * scale).rounded(.down) / scale
+            }
             isApplyingScrollRestore = true
             Self.growToContent(collectionView, in: clip)
             clip.scroll(to: origin)
