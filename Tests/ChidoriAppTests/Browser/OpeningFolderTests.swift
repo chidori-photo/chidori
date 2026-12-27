@@ -840,6 +840,46 @@ extension WindowTests {
         #expect(model.openContents?.folder?.id == browser.trip.id)
     }
 
+    /// SwiftUI leaves what it replaces in the window while that is animated, and on GitHub's Mac
+    /// also without an animation. Menu commands and keys then still found the old photos.
+    @Test(arguments: ["the progress", "a problem", "nothing", "another folder", "the grid alone"])
+    func photosAreGoneAtOnceWhateverTakesTheirPlace(what: String) async throws {
+        let model = PreviewFixtures.makeModel()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        try await app.showPhotos(20)
+        func photoViews() -> [String?] {
+            app.views(ThumbnailCollectionView.self).map { $0.accessibilityLabel() }.sorted { $0 ?? "" < $1 ?? "" }
+        }
+        let grid = try #require(app.grid().accessibilityLabel())
+        try #require(photoViews() == ["Filmstrip", grid])
+        let contents = try #require(model.folderContents)
+        let folders = try #require(model.environment).catalogStore.folders()
+        let other = try #require(folders.first { $0.id != contents.folder?.id && $0.indexState == .indexed })
+        let next = OpenFolderContents(
+            folder: other, snapshot: try MediaIDSnapshot(folderID: other.id, itemIDs: contents.snapshot.itemIDs),
+            loadedItems: contents.loadedItems)
+        // It would take hours.
+        withAnimation(.linear(duration: 10_000)) {
+            switch what {
+            case "another folder":
+                model.folderContents = next
+            case "the grid alone":
+                model.showsFilmstrip = false
+            default:
+                model.folderContents = nil
+                if what == "the progress" { model.orderProgress = .opening }
+                if what == "a problem" { model.browserError = .loadFailed }
+            }
+        }
+        await app.settle()
+        switch what {
+        case "another folder": #expect(photoViews() == ["Filmstrip", "Items in \(other.displayName)"])
+        case "the grid alone": #expect(photoViews() == [grid])
+        default: #expect(photoViews() == [])
+        }
+    }
+
     /// While the photos from before are still in view, the buttons don't turn gray: that would
     /// only flicker if the folder is ready at once. What they do is refused all the same.
     @Test(arguments: [false, true])
