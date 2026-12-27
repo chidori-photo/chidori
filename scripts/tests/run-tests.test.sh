@@ -323,26 +323,30 @@ status=0
 check "a name in own_process without a file fails the run" test "$status" -eq 1
 check "it is named" says "own_process in scripts/run-tests.sh names LoupeViewTests"
 
-# is_free FILE — whether nobody has this lock.
-is_free() { (exec 9>"$1"; if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 9; else flock -n 9; fi); }
 # The recipes take two slots for five processes, and one for one.
 # slots_of NEEDED RECIPE [ARGUMENT...] — whether the recipe holds that many while it runs.
+#
+# In a folder of its own: on Linux, `just` can end before what it started, and that would
+# still write to the files of the next run.
 slots_of() {
-  local want=$1 free=0 slot slots
+  local want=$1 free=0 slot own
   shift
-  slots=$(mktemp -d "$work/slots.XXXXXX")
+  own=$(mktemp -d "$work/own.XXXXXX")
   tests "hangs"
-  env -u CHIDORI_SLOT -u GITHUB_ACTIONS CHIDORI_SLOT_DIR="$slots" \
-    just --justfile "$root/Justfile" "$@" > "$work/output" 2>&1 &
+  cp "$work/tests" "$own/tests"
+  ln -s "$work/bin" "$own/bin"
+  env -u CHIDORI_SLOT -u GITHUB_ACTIONS WORK="$own" CHIDORI_SLOT_DIR="$own" \
+    just --justfile "$root/Justfile" "$@" > "$own/output" 2>&1 &
   run=$!
-  for ((i = 0; i < 100; i++)); do if [[ -s "$work/hanging" ]]; then break; fi; sleep 0.1; done
-  for slot in 1 2 3; do if is_free "$slots/$slot"; then free=$((free + 1)); fi; done
+  for ((i = 0; i < 100; i++)); do if [[ -s "$own/hanging" ]]; then break; fi; sleep 0.1; done
+  for slot in 1 2 3; do
+    if (exec 9>"$own/$slot"; if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 9; else flock -n 9; fi); then
+      free=$((free + 1))
+    fi
+  done
   kill "$run"
   wait "$run" || true
-  # On Linux, `just` can end before what it started, which would still write to the output.
-  for slot in 1 2 3; do
-    for ((i = 0; i < 100; i++)); do if is_free "$slots/$slot"; then break; fi; sleep 0.1; done
-  done
+  cp "$own/output" "$work/output"
   ((3 - free == want))
 }
 check "all tests take two slots" slots_of 2 test
@@ -357,8 +361,8 @@ check "chosen tests run in one process" test "$(grep -c . "$work/arguments")" -e
 export CORES=3
 tests "skipsHere"
 CHIDORI_TEST_LOG="$work/kept" run test
-check "on a Mac with few cores, all tests pass in three processes" \
-  test "$status" -eq 0 -a "$(grep -c . "$work/arguments")" -eq 3
+check "on a Mac with few cores, all tests pass" test "$status" -eq 0
+check "they run in three processes" test "$(grep -c . "$work/arguments")" -eq 3
 check "each test runs once there too" test "$(grep -Ec '^[^ ]+ Test [^ ]+ passed after' "$work/kept")" -eq 8
 check "two processes have the app's tests, and only those" \
   test "$(grep -E ' Test [^ ]+ passed after' "$work/kept" | grep -Ec '^\[[23]\]')" -eq 6
