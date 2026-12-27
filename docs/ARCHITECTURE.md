@@ -64,6 +64,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `CollectionTree` | Which collection folders and smart collections are inside which folder, which names are taken there, and what deleting a folder deletes (decision [0023](decisions/0023-smart-collections.md#7-folders)) | v0.2 |
 | Move/rename planner | Pure plan for same-volume moves, renames, collisions, case-only and Unicode cases | v0.3 |
 | Journal state machine | Legal states and transitions for crash-safe execution and undo | v0.3 |
+| `ConnectionCheck` | Which file a connection check reads next, and what the answers mean (decision [0016](decisions/0016-nas-connection-checks.md)). `ConnectionChecker` in the services runs it | M1 |
 | SplitMix64 | Random numbers from a seed, so that an order can be made again | M3 |
 | Cache eviction policy | High/low threshold LRU decisions for the thumbnail disk cache | M2 |
 | Automatic fixes | Works out the values of Auto White Balance, Auto Levels, Auto Contrast and Auto Colors from a sample of a photo's pixels, within the limits in `AutomaticFixLimits` | v0.4 |
@@ -140,7 +141,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 | Target | Subfolders |
 |---|---|
 | `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Collections/`, `Backups/`, `Editing/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
-| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer`, rescans and `ChangeChecks`), `Backups/`, `LargePhotos/`, `Shuffle/` and `Thumbnails/` |
+| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader` and `ConnectionChecker`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer`, rescans and `ChangeChecks`), `Backups/`, `LargePhotos/`, `Shuffle/` and `Thumbnails/` |
 | `Sources/ChidoriPersistence/` | `Catalog/` for `CatalogDatabase.swift` and its `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
 | `Sources/ChidoriFileSystem/` | `Backups/`, `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
 | `Sources/ChidoriImaging/` | `Decoding/`, `Editing/`, `LargePhotos/`, `Metadata/`, `Thumbnails/`, `Process/` |

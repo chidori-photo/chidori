@@ -40,7 +40,7 @@ struct StalledReadTests {
             repeatedCheckReader: NASReader(maxReads: 1, maxThreads: 1) { limit.schedule($0) })
 
         for number in 1...3 {
-            let check = Task { await indexer.isConnected() }
+            let check = Task { await indexer.nasAnswers() }
             try await waitUntil { limit.waitingCount > 0 }
             limit.pass()
             #expect(await !check.value, "\(number)")
@@ -49,7 +49,7 @@ struct StalledReadTests {
 
         stall.open()
         try await waitUntil { stall.allEnded }
-        #expect(await indexer.isConnected())
+        #expect(await indexer.nasAnswers())
     }
 
     // MARK: - Pause
