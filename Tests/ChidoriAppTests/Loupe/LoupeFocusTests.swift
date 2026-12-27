@@ -75,6 +75,28 @@ extension WindowTests {
         #expect(app.window.firstResponder === new)
     }
 
+    /// SwiftUI leaves what it replaces in the window while that is animated, and shows the same
+    /// view again if it comes back meanwhile. The old grid was in the way then, and once it was
+    /// back, nothing gave it the keyboard. On GitHub's Mac this happened without an animation.
+    @Test func thePhotosThatOthersReplaceAreGoneAtOnce() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        try await app.showPhotos(20)
+        app.model.selectItem(10_002)
+        await app.settle()
+        // It would take hours.
+        let animation = Animation.linear(duration: 10_000)
+        withAnimation(animation) { app.model.openLoupe() }
+        await app.settle()
+        let collections = app.views(ThumbnailCollectionView.self).map { $0.accessibilityLabel() }
+        #expect(collections == ["Filmstrip"])
+        app.expectKeyboard(in: try #require(app.largePhoto))
+        withAnimation(animation) { app.model.closeLoupe() }
+        await app.settle()
+        #expect(app.largePhoto == nil)
+        app.expectKeyboard(in: try app.grid(), "after Loupe view")
+    }
+
     @Test(arguments: ["beach.jpg", "clip.mkv", nil])
     func iSeeWhetherTheLargePhotoHasTheKeyboard(name: String?) async throws {
         let loupe = try await LoupeWindow(photo: name)
