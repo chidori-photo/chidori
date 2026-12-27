@@ -86,6 +86,13 @@ public struct MediaItem: Hashable, Sendable {
         colorLabel != nil || rating != .unrated || hasKeywords
     }
 
+    /// Whether a new item with the same fingerprint can turn out to be this one's photo. One that
+    /// is new itself, and has nothing from the user, waits to be compared first. The rule is in
+    /// SQL too (`CatalogDatabase.missingSizesToMatchSQL`).
+    public var canBeMatched: Bool {
+        contentFingerprint != nil && (!isProvisional || isAnnotated)
+    }
+
     /// Whether the user can give the item keywords. It can still have some if not: a photo
     /// that can't be decoded for a while is stored as unsupported and keeps its own.
     public var canGetKeywords: Bool { kind.canGetKeywords }

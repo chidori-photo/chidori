@@ -83,7 +83,7 @@ public extension CatalogStore {
     func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64> {
         Set(try folderIDs
             .flatMap { try mediaItems(inFolder: $0) }
-            .filter { $0.isMissing && $0.contentFingerprint != nil && (!$0.isProvisional || $0.isAnnotated) }
+            .filter { $0.isMissing && $0.canBeMatched }
             .map(\.fileSize))
     }
 
