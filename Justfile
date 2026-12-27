@@ -122,6 +122,11 @@ bench-index-read:
 bench-large-photos:
     @{{slot}} --all 3600 bash scripts/run-bench.sh LargePhotoBench
 
+# Time thumbnails in view on a made-up slow NAS, with and without indexing (release; synthetic).
+[group('Benchmarks')]
+bench-waiting-thumbnails:
+    @{{slot}} --all 3600 bash scripts/run-bench.sh WaitingThumbnailsBench
+
 # Time the shuffle strategies with up to 1,000,000 photos (release; synthetic).
 [group('Benchmarks')]
 bench-shuffle:
