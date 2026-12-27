@@ -40,6 +40,7 @@ Feature: Quit chidori
     When I quit chidori
     Then the changes after it are saved
     And chidori stays open and says what failed, also if a later change was saved
+    And also if a key did nothing meanwhile, because I selected no photo or too many
     And it quits at once when I quit it again
 
   @ui

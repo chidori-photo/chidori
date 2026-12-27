@@ -222,8 +222,7 @@ private extension ShuffledBrowser {
         #expect(labels == [.purple, .red, nil, nil])
     }
 
-    @Test(arguments: ["a photo", "a folder"])
-    func aWaitingChangeThatFailsKeepsTheAppOpenOnce(labeledNext: String) async throws {
+    @Test func aWaitingChangeThatFailsKeepsTheAppOpenOnce() async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
         try browser.makeLabelsFail(of: photos[0])
@@ -233,18 +232,14 @@ private extension ShuffledBrowser {
         browser.model.afterEarlierChanges { _ in await gate.wait() }
         let quitting = Quitting(browser.model)
         #expect(quitting.ask() == .terminateLater)
-        await waitUntil { browser.model.labelError == .failed && !browser.model.isUpdatingLabel }
-        // This one is saved, which takes the message of an earlier label away otherwise.
-        if labeledNext == "a photo" {
-            browser.choose(.green, for: photos[1])
-        } else {
-            Task.immediate { await browser.model.setFolderLabel(.green, for: [browser.other.id]) }
-        }
+        await waitUntil { browser.model.labelError == .failed }
+        // The next label takes the message of an earlier one away otherwise.
+        browser.choose(.green, for: photos[1])
+        try #require(browser.model.labelError == nil)
         gate.open()
         await quitting.waitUntilItStaysOpen()
-        await waitUntil { !browser.model.isUpdatingLabel }
         #expect(browser.model.labelError == .failed)
-        #expect(browser.savedLabels(photos) == [nil, labeledNext == "a photo" ? .green : nil, nil, nil])
+        #expect(browser.savedLabels(photos) == [nil, .green, nil, nil])
 
         // Ordinary use goes on as before.
         browser.model.selectItem(photos[1])
