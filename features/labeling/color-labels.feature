@@ -90,7 +90,7 @@ Feature: Folder and media item color labels
 
   @ui
   Scenario Outline: A key right after a refused change never goes to another photo
-    Given a selected photo whose place another photo took
+    Given a selected photo whose place another photo took, which is still there or was moved since
     And <a change> to it that was refused, also while chidori wanted to quit
     When I rate, label or add a keyword before chidori has found out which photo this is
     Then the other photo doesn't change
@@ -106,7 +106,7 @@ Feature: Folder and media item color labels
   @ui
   Scenario: Labels never go to a photo that I didn't choose
     Given I selected photos in a folder or a smart collection, some of which I never scrolled to
-    When other photos take the places of some of them and are then moved
+    When other photos take the places of some of them, and stay there or are then moved
     And I scroll, refresh or select more, in any order, and choose a label
     Then either all photos that I chose have the label, or none has it and I read why
     And no other photo ever gets it

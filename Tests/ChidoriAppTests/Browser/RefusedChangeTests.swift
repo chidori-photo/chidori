@@ -32,9 +32,13 @@ private enum PhotoChange: CaseIterable {
     }
 }
 
-/// A photo that another one replaced, which has moved to a subfolder since. The window shows
-/// that one already, under the ID that is still selected. A change that I made before waits in
-/// line, and is refused once `line` opens.
+/// Whether the photo that took the place of another one is still there.
+private enum Place: CaseIterable {
+    case sameName, movedToSubfolder
+}
+
+/// A selected photo that another one replaced, which has its ID now. The window doesn't show that
+/// yet. A change that I made before waits in line, and is refused once `line` opens.
 @MainActor
 private struct ReplacedPhoto {
     let browser: ShuffledBrowser
@@ -42,7 +46,7 @@ private struct ReplacedPhoto {
     let line = AppTestGate()
     var model: AppModel { browser.model }
 
-    init(refusing change: PhotoChange) async throws {
+    init(refusing change: PhotoChange, _ place: Place) async throws {
         browser = try await ShuffledBrowser(showsSubfolders: true)
         id = try #require(browser.ids(in: browser.trip).first)
         let (model, id, line) = (browser.model, id, line)
@@ -53,17 +57,28 @@ private struct ReplacedPhoto {
         model.afterEarlierChanges { _ in await line.wait() }
         try change.make(in: model)
         try browser.save(2, as: name, in: browser.trip)
-        try await show { $0.fileSize == 2 }
-        let day = browser.day.id
-        try browser.prepareMatch(of: id, showing: 2).match()
-        try await show { $0.folderID == day }
+        if place == .movedToSubfolder {
+            try browser.prepareMatch(of: id, showing: 2).match()
+        }
         try #require(model.selection.itemIDs == [id])
+        try #require(try browser.item(id).fileSize == 2)
     }
 
-    private func show(_ isShown: @escaping (MediaItem) -> Bool) async throws {
+    func show(_ isShown: @escaping (MediaItem) -> Bool) async throws {
         await model.refreshLibrary()
         model.loadItemsIfNeeded(ids: [id])
-        await waitUntil { model.folderContents?.loadedItems[id].map(isShown) == true }
+        // Also until nothing is left to read: a late answer would already know the next file.
+        await waitUntil {
+            model.folderContents?.loadedItems[id].map(isShown) == true
+                && reads == nil
+        }
+    }
+
+    /// What the window is still reading, for the message of a failure.
+    var reads: String? {
+        let isLoading = model.endedLoadGeneration != model.loadGeneration
+        let items = model.queuedItemLoadIDs.union(model.pendingItemLoads)
+        return isLoading || !items.isEmpty ? "library: \(isLoading), photos: \(items)" : nil
     }
 
     /// Lets the change be refused. The window can't find out what became of the photo before the
@@ -74,6 +89,8 @@ private struct ReplacedPhoto {
         line.open()
         await waitUntil { model.failedChangeCount > failures && browser.catalog.isHolding }
     }
+
+    var shownSize: String { model.folderContents?.loadedItems[id].map { "of size \($0.fileSize)" } ?? "not loaded" }
 
     func expectNoChange() throws {
         let item = try browser.item(id)
@@ -87,18 +104,23 @@ private struct ReplacedPhoto {
     }
 }
 
+/// All pairs of changes, for each place.
+private let pairs = Place.allCases.flatMap { place in
+    PhotoChange.allCases.flatMap { refused in PhotoChange.allCases.map { (place, refused, $0) } }
+}
+
 /// After a refused change, the window reads the photo again. Until it has found out that this is
-/// another photo, that one is in view and still selected.
+/// another photo, its ID is still selected.
 @MainActor
-@Test(arguments: PhotoChange.allCases, PhotoChange.allCases)
+@Test(arguments: pairs)
 private func nothingChangesThePhotoThatTookThePlaceOfARefusedOne(
-    refused: PhotoChange, next: PhotoChange
+    place: Place, refused: PhotoChange, next: PhotoChange
 ) async throws {
-    let photo = try await ReplacedPhoto(refusing: refused)
+    let photo = try await ReplacedPhoto(refusing: refused, place)
     defer { photo.remove() }
     let model = photo.model
     await photo.refuse()
-    try #require(model.selection.itemIDs == [photo.id])
+    try #require(model.selection.itemIDs == [photo.id], "reading \(photo.reads ?? "nothing"), item \(photo.shownSize)")
     try next.make(in: model)
     photo.browser.catalog.release()
     await model.newestChange?.value
@@ -117,9 +139,11 @@ private func nothingChangesThePhotoThatTookThePlaceOfARefusedOne(
 
 /// chidori stays open because of the refused change, and doesn't wait until the photo is read.
 @MainActor
-@Test(arguments: PhotoChange.allCases, PhotoChange.allCases)
-private func norAfterChidoriStayedOpenBecauseOfIt(refused: PhotoChange, next: PhotoChange) async throws {
-    let photo = try await ReplacedPhoto(refusing: refused)
+@Test(arguments: pairs)
+private func norAfterChidoriStayedOpenBecauseOfIt(
+    place: Place, refused: PhotoChange, next: PhotoChange
+) async throws {
+    let photo = try await ReplacedPhoto(refusing: refused, place)
     defer { photo.remove() }
     let model = photo.model
     var answer: Bool?
@@ -131,17 +155,34 @@ private func norAfterChidoriStayedOpenBecauseOfIt(refused: PhotoChange, next: Ph
     try #require(model.selection.itemIDs == [photo.id])
     try next.make(in: model)
     photo.browser.catalog.release()
-    await waitUntil { !model.selection.contains(photo.id) }
+    await waitUntil { model.canChangePhotos }
+    #expect(!model.selection.contains(photo.id))
     await model.newestChange?.value
     try photo.expectNoChange()
-    await waitUntil { model.canChangePhotos }
+}
+
+/// The window finds the new file without a refused change, as after a check of the folder.
+@MainActor
+@Test(arguments: PhotoChange.allCases)
+private func aKeyReachesNoPhotoOnceTheWindowShowsTheOneThatReplacedMine(change: PhotoChange) async throws {
+    let photo = try await ReplacedPhoto(refusing: change, .sameName)
+    defer { photo.remove() }
+    let model = photo.model
+    try await photo.show { $0.fileSize == 2 }
+    #expect(model.selection.isEmpty)
+    photo.line.open()
+    await model.newestChange?.value
+    #expect(change.isRefused(in: model))
+    try change.make(in: model)
+    await model.newestChange?.value
+    try photo.expectNoChange()
 }
 
 /// Another change is still being saved, so chidori hasn't said yet that it stays open.
 @MainActor
-@Test(arguments: PhotoChange.allCases)
-private func aKeyPressedWhileQuittingDoesNotHideTheRefusal(change: PhotoChange) async throws {
-    let photo = try await ReplacedPhoto(refusing: change)
+@Test(arguments: Place.allCases, PhotoChange.allCases)
+private func aKeyPressedWhileQuittingDoesNotHideTheRefusal(place: Place, change: PhotoChange) async throws {
+    let photo = try await ReplacedPhoto(refusing: change, place)
     defer { photo.remove() }
     let model = photo.model
     let gate = AppTestGate()
@@ -158,7 +199,8 @@ private func aKeyPressedWhileQuittingDoesNotHideTheRefusal(change: PhotoChange) 
     #expect(answer == false)
     #expect(change.isRefused(in: model))
     photo.browser.catalog.release()
-    await waitUntil { !model.selection.contains(photo.id) }
+    await waitUntil { model.canChangePhotos }
+    #expect(!model.selection.contains(photo.id))
     try photo.expectNoChange()
 }
 

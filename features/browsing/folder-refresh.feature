@@ -25,11 +25,12 @@ Feature: Refresh a folder without losing my place
     Then my photo stays selected and the photos I scrolled to stay visible
 
   @ui
-  Scenario Outline: The selected photo changed on disk
+  Scenario Outline: Another file took the name of the selected photo
     Given I scrolled far into a large folder and selected a photo
-    And that photo was changed outside chidori
+    And its file was replaced by another one outside chidori, or edited there and saved under its name
     When <refresh>
-    Then it stays selected and shows its new details and a new thumbnail
+    Then its place shows the new details and a new thumbnail
+    And it is no longer selected, because I didn't choose the photo that is there now
     And the thumbnails of the other photos stay as they are
 
     Examples:
@@ -38,6 +39,27 @@ Feature: Refresh a folder without losing my place
       | I refresh the library after the change     |
       | a scheduled rescan checks indexed folders  |
       | I index the folder again                   |
+
+  @ui
+  Scenario Outline: The selected photo is still the same one
+    Given I selected a photo
+    When a refresh finds that <change>
+    Then it stays selected
+
+    Examples:
+      | change                                                         |
+      | it was moved or renamed                                        |
+      | its file is gone                                               |
+      | only the date of its file changed, and its content is known    |
+      | the NAS doesn't say how large its file is or when it was saved |
+
+  @ui
+  Scenario: Some of the selected photos were replaced
+    Given I selected several photos, in the grid or in Loupe view
+    When a refresh finds other files under the names of some of them
+    Then only the others stay selected
+    And if the active one was replaced, the next selected photo is active, and the next range starts there
+    But if no other was selected, Loupe view stays open and says that no photo is selected
 
   @ui
   Scenario Outline: New photos don't move the ones I look at

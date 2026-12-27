@@ -224,13 +224,13 @@ private func hold(_ gate: ReadGate, afterReading ids: [Int64], in store: Browser
     await model.setSelectedItemLabel(.red)
     #expect(model.labelError == .itemsMoved)
     #expect(try folder.environment.catalogStore.mediaItems(ids: ids).allSatisfy { $0.colorLabel == nil })
-    #expect(model.selection.count == ids.count)
-    #expect(folder.item(ids[5])?.modifiedAt == 2_000)
+    #expect(model.selection.itemIDs == Set(ids).subtracting([ids[5]]))
 
     await model.setSelectedItemLabel(.red)
     #expect(model.labelError == nil)
-    #expect(try folder.environment.catalogStore.mediaItems(ids: ids).allSatisfy { $0.colorLabel == .red })
-    #expect(folder.items.allSatisfy { $0.colorLabel == .red })
+    for item in try folder.environment.catalogStore.mediaItems(ids: ids) + folder.items {
+        #expect(item.colorLabel == (item.id == ids[5] ? nil : .red))
+    }
 }
 
 @MainActor

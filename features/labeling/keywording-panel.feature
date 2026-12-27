@@ -613,6 +613,7 @@ Feature: The Keywording panel
       When I add a keyword
       Then no photo gets it, and no new keyword is left over
       And I read that some have moved or changed, and the window shows them as they are
+      And the replaced one is no longer selected
       And the text is still in the field, so that I can press Return again
 
       Examples:

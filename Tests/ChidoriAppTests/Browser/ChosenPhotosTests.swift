@@ -19,8 +19,7 @@ private enum Change {
 /// selected item stood for when it was selected.
 ///
 /// The size of a file is the number of its photo, and each has another one. A photo that takes the
-/// place of another one is always moved too, under a new name. A file that only changes in its
-/// place counts as the same photo, edited, once the window shows it.
+/// place of another one stays there under its name, or is moved too, under a new name.
 @MainActor
 private struct RandomUser {
     let browser: ShuffledBrowser
@@ -65,7 +64,8 @@ private struct RandomUser {
     private mutating func any(_ ids: [Int64]) throws -> Int64 { try #require(ids.randomElement(using: &random)) }
 
     mutating func act() async throws {
-        switch Int.random(in: 0..<12, using: &random) {
+        switch Int.random(in: 0..<13, using: &random) {
+        case 12: try replace()
         case 0...2: try await select()
         case 3...4: try match()
         case 5: try move()
@@ -96,13 +96,21 @@ private struct RandomUser {
         _ = await model.photosToChange.items()
     }
 
-    /// Another photo takes the place of an item and is then found in another folder.
-    private mutating func match() throws {
+    /// Another photo takes the place of an item. Returns the item and its folder.
+    @discardableResult
+    private mutating func replace() throws -> (id: Int64, place: Folder) {
         let id = try any(allIDs())
         let item = try browser.item(id)
         newest += 1
         let place = try #require(folders.first { $0.id == item.folderID })
         try browser.save(newest, as: item.displayName, in: place)
+        try #require(try photo(id) == newest)
+        return (id, place)
+    }
+
+    /// The same, and it is then found in another folder.
+    private mutating func match() throws {
+        let (id, place) = try replace()
         let other = try #require(folders.filter { $0.id != place.id }.randomElement(using: &random))
         try browser.prepareMatch(of: id, showing: newest, as: "\(newest).jpg", in: other).match()
         try #require(try photo(id) == newest)
