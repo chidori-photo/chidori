@@ -11,6 +11,9 @@ public struct CatalogBackupStatus: Equatable, Sendable {
     public var isOverdue: Bool
     /// Why the newest attempt failed, or nil if it worked or there was none.
     public var failure: CatalogBackupError?
+    /// Whether the user asked for that attempt. An automatic one that leaves the folder out
+    /// changes neither.
+    public var wasFailureAskedFor: Bool
     public var iCloud: ICloudCopyStatus
     /// Whether the catalog itself didn't pass its last check. Then no place gets a backup.
     public var isCatalogDamaged: Bool
@@ -20,6 +23,7 @@ public struct CatalogBackupStatus: Equatable, Sendable {
         lastBackup: Date? = nil,
         isOverdue: Bool = false,
         failure: CatalogBackupError? = nil,
+        wasFailureAskedFor: Bool = false,
         iCloud: ICloudCopyStatus = ICloudCopyStatus(),
         isCatalogDamaged: Bool = false
     ) {
@@ -27,6 +31,7 @@ public struct CatalogBackupStatus: Equatable, Sendable {
         self.lastBackup = lastBackup
         self.isOverdue = isOverdue
         self.failure = failure
+        self.wasFailureAskedFor = wasFailureAskedFor
         self.iCloud = iCloud
         self.isCatalogDamaged = isCatalogDamaged
     }
@@ -140,7 +145,7 @@ public actor CatalogBackups {
     private var isCatalogDamaged: Bool
     /// Read once, because the file can be replaced only while chidori isn't open.
     private let catalogFileID: UInt64?
-    private var failure: (error: CatalogBackupError, at: Date)?
+    private var failure: (error: CatalogBackupError, at: Date, wasAskedFor: Bool)?
     private var iCloudFailure: (error: ICloudCopyError, at: Date)?
     /// Why the folder in iCloud Drive couldn't be looked at last time.
     private var iCloudAccessError: ICloudCopyError?
@@ -204,6 +209,7 @@ public actor CatalogBackups {
             lastBackup: known.lastBackup,
             isOverdue: known.isOverdue(at: now),
             failure: failure?.error,
+            wasFailureAskedFor: failure?.wasAskedFor ?? false,
             iCloud: iCloudStatus(),
             isCatalogDamaged: isCatalogDamaged
         )
@@ -283,13 +289,13 @@ public actor CatalogBackups {
         isRunning = true
         defer { isRunning = false }
         // The NAS first, so that nothing about iCloud can hold it up.
-        let isInFolder = if let folder { await backUp(library, to: folder) } else { true }
+        let isInFolder = if let folder { await backUp(library, to: folder, isAskedFor: !onlyWhereDue) } else { true }
         let isInICloud = toICloud ? await copyToICloud() : true
         await removePreparedCopy()
         return isInICloud && isInFolder
     }
 
-    private func backUp(_ library: Library, to folder: FolderLocation) async -> Bool {
+    private func backUp(_ library: Library, to folder: FolderLocation, isAskedFor: Bool) async -> Bool {
         let result: Result<Date, CatalogBackupError>
         do {
             result = .success(try await makeBackup(of: library, in: folder))
@@ -309,7 +315,7 @@ public actor CatalogBackups {
             failure = nil
             return true
         case .failure(let error):
-            failure = (error, now)
+            failure = (error, now, isAskedFor)
             return false
         }
     }
@@ -392,7 +398,8 @@ public actor CatalogBackups {
             if isDamaged {
                 noteCheck(isDamaged: true)
             }
-            failure = (isDamaged ? .catalogDamaged : .catalogNotCopied, now)
+            // Whether the user asked makes no difference: the window says both reasons anyway.
+            failure = (isDamaged ? .catalogDamaged : .catalogNotCopied, now, false)
             return nil
         }
     }

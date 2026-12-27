@@ -65,17 +65,19 @@ enum CatalogBackupText {
         return (.done, "Backed up \(now.flatMap { relativeDate(date, now: $0) } ?? "on \(dateText(date))")")
     }
 
-    /// The message above the photos about both places, or nil if nothing needs
-    /// attention.
+    /// The message about both places, or nil if nothing needs attention. It is in the details,
+    /// and above the photos if the catalog is damaged.
+    /// If the user asked for the backup that failed, every reason counts.
     static func notice(_ status: CatalogBackupStatus) -> String? {
-        status.isCatalogDamaged ? damaged(status) : joined(problems(status))
+        status.isCatalogDamaged ? damaged(status) : joined(problems(status, wasAskedFor: status.wasFailureAskedFor))
     }
 
     /// What needs attention in either place while the catalog is fine.
     /// - Parameter now: Nil for full dates. The window has those, because VoiceOver would say a
     ///   message again whenever "4 days ago" became "5 days ago".
-    static func problems(_ status: CatalogBackupStatus, now: Date? = nil) -> [String] {
-        [folderNotice(status, now: now), iCloudNotice(status.iCloud, now: now)].compactMap(\.self)
+    /// - Parameter wasAskedFor: Whether every reason counts, also a NAS that is only away.
+    static func problems(_ status: CatalogBackupStatus, now: Date? = nil, wasAskedFor: Bool = false) -> [String] {
+        [folderNotice(status, now: now, wasAskedFor: wasAskedFor), iCloudNotice(status.iCloud, now: now)].compactMap(\.self)
     }
 
     /// The part of `problems` that this text gives the reason for. If a backup is overdue, the
@@ -101,7 +103,7 @@ enum CatalogBackupText {
 
     /// A NAS that is only away for a while is normal, so that alone says nothing
     /// until a backup is overdue.
-    private static func folderNotice(_ status: CatalogBackupStatus, now: Date?) -> String? {
+    private static func folderNotice(_ status: CatalogBackupStatus, now: Date?, wasAskedFor: Bool = false) -> String? {
         guard status.folder != nil else {
             return status.iCloud.isOn ? noFolderButICloud : noFolder
         }
@@ -110,7 +112,7 @@ enum CatalogBackupText {
                 ?? "Your catalog has not been backed up to the chosen folder yet."
             return status.failure.map { "\(age) \(advice(for: $0, status))" } ?? age
         }
-        guard let failure = status.failure, failure != .notConnected else {
+        guard let failure = status.failure, wasAskedFor || failure != .notConnected else {
             return nil
         }
         return failureText(failure, status)

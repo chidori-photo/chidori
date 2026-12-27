@@ -64,22 +64,19 @@ private struct LibraryIndexButtons: View {
 struct LibraryStatusButton: View {
     let model: AppModel
     let control: LibraryStatusControl
-    /// A shorter title, where the text beside the button says the rest.
-    var shortTitle: String?
 
     var body: some View {
-        Button(shortTitle ?? control.title) {
+        Button(control.title) {
             model.perform(control)
         }
         .disabled(!model.canPerform(control))
         .help(control.help ?? "")
-        // Contains the short title, so Voice Control finds the button by either.
-        .accessibilityLabel(control.title)
         .accessibilityHint(control.accessibilityHint)
     }
 }
 
-/// Opens the details. Its symbol moves while something runs.
+/// Opens the details. Its symbol moves while something runs, and a triangle with a number says
+/// that there are problems.
 private struct LibraryDetailsButton: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
@@ -87,6 +84,8 @@ private struct LibraryDetailsButton: View {
     var body: some View {
         // `@Bindable` makes bindings to the properties of an observable object.
         @Bindable var problems = model.problems
+        let found = model.libraryProblems(in: snapshot)
+        let text = [found.summary, model.libraryStatus?.text].compactMap(\.self).joined(separator: ". ")
         Button {
             if problems.detailsRequest == nil {
                 problems.showDetails()
@@ -94,18 +93,22 @@ private struct LibraryDetailsButton: View {
                 problems.detailsRequest = nil
             }
         } label: {
-            LibraryDetailsSymbol(isWorking: model.isWorking)
+            LibraryDetailsSymbol(isWorking: model.isWorking, problemCount: found.badge)
         }
-        .help(model.libraryStatus?.text ?? "Index details")
+        .help(text.isEmpty ? "Index details" : text)
         .accessibilityLabel("Index Details")
-        // The subtitle is short, so VoiceOver reads the whole status here.
-        .accessibilityValue(model.libraryStatus?.text ?? "")
+        // The subtitle is short, so VoiceOver reads the whole status here. The triangle and its
+        // number have words.
+        .accessibilityValue(text)
         .accessibilityHint("Shows the index status, the open folder, the selected photo and problems.")
         .popover(item: $problems.detailsRequest, arrowEdge: .bottom) { _ in
             LibraryDetails(model: model, snapshot: snapshot) { folderID in
                 problems.detailsRequest = nil
                 Task { await model.selectFolder(folderID) }
             }
+            // Escape. While a list in here has the keyboard, macOS would give it to a message in the
+            // window below.
+            .onExitCommand { problems.detailsRequest = nil }
         }
     }
 }
@@ -114,13 +117,39 @@ private struct LibraryDetailsButton: View {
 /// hours, so with Reduce Motion it stays as it is. The subtitle says in words what runs.
 struct LibraryDetailsSymbol: View {
     let isWorking: Bool
-    /// It isn't shown yet.
+    /// Nil without problems.
     var problemCount: String?
 
     // SwiftUI updates the view when the user changes the setting.
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
+        // The widest number is always there, unseen. So nothing in the toolbar moves when the first
+        // problem comes, the number changes or the last one goes.
+        content(LibraryProblems.widestBadge)
+            .hidden()
+            .overlay(alignment: .leading) { content(problemCount) }
+    }
+
+    private func content(_ problemCount: String?) -> some View {
+        HStack(spacing: 8) {
+            status
+            if let problemCount {
+                HStack(spacing: 3) {
+                    Image(systemName: MessageKind.problem.symbol)
+                    // As wide as the widest one, so that the triangle stays in place too.
+                    Text(LibraryProblems.widestBadge)
+                        .hidden()
+                        .overlay(alignment: .leading) { Text(problemCount) }
+                        .monospacedDigit()
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var status: some View {
         let showsSpinner = isWorking && !reducesMotion
         // The symbol stays there without a color, so the button and the
         // toolbar keep their width when work starts or ends.
@@ -138,16 +167,20 @@ struct LibraryDetailsSymbol: View {
     }
 }
 
-/// The popover with everything that the toolbar has no room for: the whole
-/// status, where the open folder and the selected photo are, the folder counts
-/// and the lists of problems.
+/// The popover with everything that the toolbar has no room for: the problems of the library, the
+/// whole status, the folder counts, and where the open folder and the selected photo are.
 struct LibraryDetails: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
     let onShowFolder: (Int64) -> Void
 
     var body: some View {
+        let problems = model.libraryProblems(in: snapshot)
         VStack(alignment: .leading, spacing: 16) {
+            if problems.count > 0 {
+                LibraryProblemsView(model: model, problems: problems, onShowFolder: onShowFolder)
+                Divider()
+            }
             section(snapshot.rootFolder?.path.displayPath ?? "Library") {
                 if let status = model.libraryStatus {
                     Text(status.text)
@@ -192,14 +225,6 @@ struct LibraryDetails: View {
                     .textSelection(.enabled)
                 }
             }
-            if let coverage = snapshot.coverage {
-                if !coverage.failedFolders.isEmpty {
-                    FailedFoldersView(folders: coverage.failedFolders, onShow: onShowFolder)
-                }
-                if !coverage.nameConflicts.isEmpty {
-                    NameConflictsView(conflicts: coverage.nameConflicts)
-                }
-            }
         }
         .padding(16)
         .frame(width: 560, alignment: .leading)
@@ -234,6 +259,8 @@ struct LibraryDetails: View {
     HStack(spacing: 16) {
         LibraryDetailsSymbol(isWorking: false)
         LibraryDetailsSymbol(isWorking: true)
+        LibraryDetailsSymbol(isWorking: false, problemCount: "1")
+        LibraryDetailsSymbol(isWorking: true, problemCount: "300")
         LibraryDetailsSymbol(isWorking: true)
             .environment(\._accessibilityReduceMotion, true)
     }

@@ -50,7 +50,7 @@ struct Chidori: App {
             AboutCommands()
             SelectionCommands(model: model)
             GridCommands(model: model)
-            LibraryCommands(model: model)
+            LibraryCommands(model: model, showWindow: { delegate.showWindow() })
             MediaItemCommands(model: model)
             HelpCommands()
         }

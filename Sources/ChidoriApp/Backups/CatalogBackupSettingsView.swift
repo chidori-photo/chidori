@@ -164,7 +164,8 @@ struct CatalogBackupSettingsView: View {
     }
 }
 
-/// What helps with the message about backups above the photos.
+/// What helps with the message about backups, in the details or, about a damaged catalog, above the
+/// photos.
 struct CatalogBackupNoticeButtons: View {
     let model: AppModel
 
@@ -182,10 +183,9 @@ struct CatalogBackupNoticeButtons: View {
         }
     }
 
-    /// Whether the message advises to choose a folder. After a refusal, the button
-    /// is next to that one.
+    /// Whether the message advises to choose a folder.
     private var needsFolder: Bool {
-        guard model.backupFolderError == nil, let status = model.catalogBackupStatus else {
+        guard let status = model.catalogBackupStatus else {
             return false
         }
         return status.folder == nil

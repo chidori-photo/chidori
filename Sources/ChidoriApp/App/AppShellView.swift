@@ -82,9 +82,10 @@ public struct AppShellView: View {
                 job: model.currentSnapshot?.coverage?.activeJob?.status
             ))
         }
-        .onNews(of: failedFolderCount, in: model) { old, new in
-            if new > old {
-                announceProblem(LibrarySummaryText.failedFoldersText(count: new))
+        .onNews(of: failures, in: model) { old, new in
+            // Also if another folder was solved at the same time, or the same one failed again.
+            if !new.isSubset(of: old) {
+                announceProblem(LibrarySummaryText.failedFoldersText(count: new.count))
             }
         }
         .onNews(of: nameConflictCount, in: model) { old, new in
@@ -154,11 +155,11 @@ public struct AppShellView: View {
         }
     }
 
-    private var failedFolderCount: Int {
+    private var failures: Set<ProblemState.Failure> {
         guard case .ready(let snapshot) = model.libraryState else {
-            return 0
+            return []
         }
-        return snapshot.coverage?.failedFolders.count ?? 0
+        return model.problems.failures(of: snapshot.coverage?.failedFolders ?? [])
     }
 
     private var nameConflictCount: Int {
@@ -419,7 +420,7 @@ enum LibrarySummaryText {
 
     /// When the user can do something that starts an index job, if not now. Nil without the
     /// volume, because the message about that says what to do.
-    private static func waitText(_ action: String, _ chance: IndexChance) -> String? {
+    static func waitText(_ action: String, _ chance: IndexChance) -> String? {
         switch chance {
         case .now, .withoutVolume: nil
         case .afterIndexing: "You can \(action) once indexing is done."
@@ -454,21 +455,8 @@ enum LibrarySummaryText {
             : "Index this folder to see its photos.")
     }
 
-    /// One line for the folders and names that need attention, or nil when there
-    /// are none. The details list them.
-    static func problemsText(_ coverage: IndexCoverage) -> String? {
-        var problems: [String] = []
-        if !coverage.failedFolders.isEmpty {
-            problems.append(failedFoldersText(count: coverage.failedFolders.count))
-        }
-        if !coverage.nameConflicts.isEmpty {
-            problems.append(nameConflictsText(count: coverage.nameConflicts.count))
-        }
-        return problems.isEmpty ? nil : problems.joined(separator: " · ")
-    }
-
     static func failedFoldersText(count: Int) -> String {
-        count == 1 ? "1 folder couldn't be read" : "\(count) folders couldn't be read"
+        count == 1 ? "1 folder couldn't be read" : "\(count.formatted()) folders couldn't be read"
     }
 
     static func failureText(_ failure: FolderFailure) -> String {
@@ -515,7 +503,7 @@ enum LibrarySummaryText {
     }
 
     static func nameConflictsText(count: Int) -> String {
-        count == 1 ? "1 name exists in two spellings" : "\(count) names exist in two spellings"
+        count == 1 ? "1 name exists in two spellings" : "\(count.formatted()) names exist in two spellings"
     }
 
     /// Names the second spelling of a pair.

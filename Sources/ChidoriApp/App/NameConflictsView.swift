@@ -12,9 +12,10 @@ struct NameConflictsView: View {
     @ScaledMetric private var rowHeight: CGFloat = 28
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(LibrarySummaryText.nameConflictsText(count: conflicts.count))
-                .font(.role(.heading))
+                .font(.role(.explanation).weight(.semibold))
+                .monospacedDigit()
             Text("chidori uses the first name of each pair. Some files may not be reachable from this Mac. To fix a pair, rename or merge it on the NAS.")
                 .font(.role(.explanation))
                 // Wraps onto more lines instead of being cut off.
