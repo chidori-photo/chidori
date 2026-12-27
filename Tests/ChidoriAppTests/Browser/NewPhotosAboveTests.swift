@@ -886,7 +886,7 @@ extension WindowTests {
         let before = (Motion.timeScale, Motion.isReduced)
         defer { (Motion.timeScale, Motion.isReduced) = before }
         // It would take half an hour, so it stops where it begins.
-        (Motion.timeScale, Motion.isReduced) = ((10_000, 0), { isReduced })
+        (Motion.timeScale, Motion.isReduced) = ((Motion.stopped, 0), { isReduced })
         try await app.show(4_800...5_300, settles: false)
         await waitUntil { (try? app.newPhotosButton()) != nil }
         await waitUntilMainThreadIsIdle()
@@ -910,7 +910,7 @@ extension WindowTests {
         let before = try await app.window.picture(showing: [title])
         let scale = Motion.timeScale
         defer { Motion.timeScale = scale }
-        Motion.timeScale = (10_000, 0)
+        Motion.timeScale = (Motion.stopped, 0)
         try await app.show(4_800...5_300, settles: false)
         await waitUntil { (try? app.newPhotosButton()) != nil }
         let now = try await app.window.picture(showing: [title])

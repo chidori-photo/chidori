@@ -793,3 +793,10 @@ extension HostedApp {
     }
 }
 #endif
+
+extension Motion {
+    /// A `timeScale` with which something stops right after it began: 200 ms take weeks. With
+    /// 10,000 instead, a message comes into view by a pixel within two seconds, which is no
+    /// longer than one picture of the window takes on a busy Mac.
+    static let stopped = 10_000_000.0
+}

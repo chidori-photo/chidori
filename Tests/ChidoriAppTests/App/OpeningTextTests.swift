@@ -180,7 +180,7 @@ extension WindowTests {
             defer { start.close() }
             let before = (Motion.timeScale, Motion.isReduced)
             defer { (Motion.timeScale, Motion.isReduced) = before }
-            (Motion.timeScale, Motion.isReduced) = ((10_000, 10_000), { isReduced })
+            (Motion.timeScale, Motion.isReduced) = ((Motion.stopped, Motion.stopped), { isReduced })
             await start.letASecondPass()
             let spinner = try start.spinner()
             let window = start.app.window

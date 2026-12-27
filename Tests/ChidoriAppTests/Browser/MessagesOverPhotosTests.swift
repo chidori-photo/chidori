@@ -218,7 +218,7 @@ private struct PhotosBefore {
     }
 }
 
-/// What stops right after it began. It would take half an hour.
+/// What stops right after it began (`Motion.stopped`).
 private enum Stopped {
     case coming, going, both
 }
@@ -231,7 +231,7 @@ private func withStoppedMotion(
     let before = (Motion.timeScale, Motion.isReduced)
     defer { (Motion.timeScale, Motion.isReduced) = before }
     (Motion.timeScale, Motion.isReduced) = (
-        (stopped == .going ? 0 : 10_000, stopped == .coming ? 0 : 10_000), { isReduced })
+        (stopped == .going ? 0 : Motion.stopped, stopped == .coming ? 0 : Motion.stopped), { isReduced })
     try await body()
 }
 
