@@ -204,7 +204,8 @@ private final class MenuOutlineView: NSView {
 private final class ThumbnailCellView: NSView, NSViewToolTipOwner {
     var onPress: (() -> Void)?
     var makeMenu: (() -> NSMenu?)?
-    /// Says what the tooltip has at a place in this view. Asked only when macOS is about to show it.
+    /// Says what the tooltip has at a place in this view, also for the parts of the cell that make
+    /// this view the owner of theirs. Asked only when macOS is about to show it.
     var makeToolTip: ((NSPoint) -> String)?
     /// Says what is wrong with the photo, and what helps.
     var makeHelp: (() -> String?)?
@@ -225,7 +226,7 @@ private final class ThumbnailCellView: NSView, NSViewToolTipOwner {
     func view(
         _ view: NSView, stringForToolTip tag: ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?
     ) -> String {
-        makeToolTip?(point) ?? ""
+        makeToolTip?(convert(point, from: view)) ?? ""
     }
 
     // macOS does the same for a plain `toolTip`.
@@ -255,6 +256,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var configuredLayout = ThumbnailGridViewLayout.grid
     private var nameHeightConstraint: NSLayoutConstraint?
     private var captionHeightConstraint: NSLayoutConstraint?
+    private var captionLeading: NSLayoutConstraint?
+    private var captionTrailing: NSLayoutConstraint?
     /// What the line below the photo says.
     private var captionDetail = ""
     private var captionLabel: Label?
@@ -263,6 +266,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var configuredLabels = ColorLabelText.colors
     /// How wide the line below the photo was when it was put together.
     private var captionWidth: CGFloat = 0
+    /// Where the line below the photo has a tooltip of its own.
+    private var captionToolTip: (tag: NSView.ToolTipTag, area: NSRect)?
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
     /// Nil if the item has no keywords.
@@ -412,6 +417,14 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             equalToConstant: ThumbnailGridMetrics.captionHeight)
         nameHeightConstraint = nameHeight
         captionHeightConstraint = captionHeight
+        // As wide as the cell and not only as the photo: below the smallest photo, "Purple" and
+        // "Missing" have no room beside each other otherwise.
+        let captionLeading = stateLabel.leadingAnchor.constraint(
+            equalTo: thumbnailView.leadingAnchor, constant: -captionBeyondPhoto)
+        let captionTrailing = stateLabel.trailingAnchor.constraint(
+            equalTo: thumbnailView.trailingAnchor, constant: captionBeyondPhoto)
+        self.captionLeading = captionLeading
+        self.captionTrailing = captionTrailing
         NSLayoutConstraint.activate([
             thumbnailView.topAnchor.constraint(
                 equalTo: root.topAnchor, constant: ThumbnailGridMetrics.margin),
@@ -424,8 +437,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             nameLabel.trailingAnchor.constraint(equalTo: thumbnailView.trailingAnchor),
             nameHeight,
             stateLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor),
-            stateLabel.leadingAnchor.constraint(equalTo: thumbnailView.leadingAnchor),
-            stateLabel.trailingAnchor.constraint(equalTo: thumbnailView.trailingAnchor),
+            captionLeading,
+            captionTrailing,
             captionHeight,
         ])
         self.view = root
@@ -451,7 +464,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         if let videoBadge, contains(videoBadge) {
             return ThumbnailSquareView.videoBadgeText
         }
-        if let labelTooltip = stateLabel.toolTip, contains(stateLabel) {
+        if let labelTooltip, captionToolTipArea.contains(stateLabel.convert(point, from: view)) {
             return labelTooltip
         }
         guard let configuredItem else {
@@ -461,6 +474,19 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         return ThumbnailTooltip.text(
             name: configuredItem.displayName, isNameShown: showsName && !isNameCutOff, problem: problem)
     }
+
+    /// The whole name of the label, if it is one of the user's own or if the line has no room for it.
+    private var labelTooltip: String? {
+        guard let captionLabel else {
+            return nil
+        }
+        let isShown = stateLabel.stringValue.contains(configuredLabels.name(for: captionLabel))
+        return isShown ? configuredLabels.tooltip(for: captionLabel) : configuredLabels.labelText(for: captionLabel)
+    }
+
+    /// The part of the line that is below the photo, in the grid as in the filmstrip. Beside it, the
+    /// tooltip is that of the photo.
+    private var captionToolTipArea: NSRect { stateLabel.bounds.insetBy(dx: captionBeyondPhoto, dy: 0) }
 
     /// AppKit offers a larger frame for a text that it cuts off. This measures the name, so it is
     /// only for when the mouse rests on the photo.
@@ -482,6 +508,15 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         captionHeightConstraint?.constant = showsName
             ? ThumbnailGridMetrics.captionHeight
             : ThumbnailGridMetrics.filmstripCaptionHeight
+        captionLeading?.constant = -captionBeyondPhoto
+        captionTrailing?.constant = captionBeyondPhoto
+    }
+
+    /// How far the line below the photo goes beyond the photo on both sides: to the edges of the
+    /// cell. A text field is a little wider than its constraints say. In the filmstrip, the line
+    /// is filled below the active photo, and stays as wide as the photo.
+    private var captionBeyondPhoto: CGFloat {
+        showsName ? ThumbnailGridMetrics.margin - stateLabel.alignmentRectInsets.left : 0
     }
 
     /// Shows a lightweight placeholder until the visible snapshot item's
@@ -674,29 +709,37 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         updateCaption()
     }
 
-    /// A line that is wider or narrower has room for more or less of a long name.
+    /// A line that is wider or narrower has room for more or fewer stars, or more or less of a
+    /// name.
     override func viewDidLayout() {
         super.viewDidLayout()
-        if captionLabel != nil, stateLabel.bounds.width != captionWidth {
+        if captionLabel != nil || captionRating != .unrated, stateLabel.bounds.width != captionWidth {
             updateCaption()
+        }
+        // A tooltip changes on the way from the photo to the line only if the line has one of its
+        // own. AppKit keeps its area when the line gets another size.
+        let area = captionToolTipArea
+        if captionToolTip?.area != area {
+            (captionToolTip?.tag).map(stateLabel.removeToolTip)
+            captionToolTip = (stateLabel.addToolTip(area, owner: view, userData: nil), area)
         }
     }
 
     private func updateCaption() {
         captionWidth = stateLabel.bounds.width
-        let label = captionLabel.map {
-            // A text field keeps 4 points free at either end.
-            LabelInCaption($0, configuredLabels, before: captionDetail, lineWidth: captionWidth - 8)
-        }
-        // The line may have no room for a long name.
-        stateLabel.toolTip = configuredLabels.tooltip(for: captionLabel)
+        // A text field keeps 4 points free at either end. That of a new cell is as wide as an empty
+        // text, and gets its line again as soon as it is laid out.
+        let room = captionWidth - 8
+        let lineWidth = room > 0 ? room : .infinity
+        let label = captionLabel.map { LabelInCaption($0, configuredLabels) }
         stateLabel.attributedStringValue = showsName
-            ? CellCaption.text(detail: captionDetail, label: label, rating: captionRating)
+            ? CellCaption.text(detail: captionDetail, label: label, rating: captionRating, lineWidth: lineWidth)
             : FilmstripCaption.text(
                 detail: captionDetail,
                 label: label,
                 rating: captionRating,
-                isActive: selectionState == .active
+                isActive: selectionState == .active,
+                lineWidth: lineWidth
             )
     }
 }
