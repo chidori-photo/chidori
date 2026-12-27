@@ -4,6 +4,8 @@ import SwiftUI
 /// A view in a window that is never shown. Keyboard shortcuts work there too, so a
 /// test can check which button a key belongs to.
 ///
+/// macOS opens a question over it all the same, and only a `PretendWindow` keeps that invisible.
+///
 /// A test in which the view lets VoiceOver say something belongs in `WindowTests`. All tests
 /// share `Announcement`, so another one that runs at the same time would record it.
 @MainActor
@@ -15,10 +17,10 @@ final class OffscreenWindow {
         var characters: String { self == .escape ? "\u{1b}" : "\r" }
     }
 
-    private let window: NSWindow
+    private let window: PretendWindow
 
     init(_ view: some View, width: CGFloat = 1_000, height: CGFloat = 800) {
-        window = NSWindow(
+        window = PretendWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
@@ -28,6 +30,9 @@ final class OffscreenWindow {
         window.contentView = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
         window.layoutIfNeeded()
     }
+
+    /// The question that is open over it.
+    var question: NSWindow? { window.question }
 
     /// Presses a key as the window handles it, and returns whether a button took it.
     func press(_ key: Key) -> Bool {
