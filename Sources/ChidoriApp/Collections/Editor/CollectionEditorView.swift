@@ -286,6 +286,7 @@ private struct RuleRow: View {
                     .font(.role(.small))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 40)
+                    .accessibilityLabel(hint == EditorText.countsAsOne ? EditorText.countsAsOneSpoken : hint)
             }
         }
         .padding(.vertical, 3)

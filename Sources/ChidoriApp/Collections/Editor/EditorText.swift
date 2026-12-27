@@ -12,6 +12,8 @@ enum EditorText {
     static let datesLeaveOut = "Also finds photos without a capture date."
     static let starsLeaveOut = "Also finds rejected photos and those without a rating."
     static let countsAsOne = "Places > Rome counts as one keyword."
+    /// VoiceOver would read the arrow as "greater than".
+    static let countsAsOneSpoken = "Rome inside Places counts as one keyword."
     static let pathHint = "/Winter/ finds folders with exactly this name."
     static let replaces = "The rules from before can't be read. Saving replaces them with these."
     static let subfolders = "Subfolders"
@@ -78,9 +80,7 @@ enum EditorText {
         case .noKeyword: return pair("has none", "has any")
         case .numberOfKeywords(let numbers):
             func relation(_ form: DraftNumbers.Form, isNegated: Bool) -> (name: String, rule: DraftRule) {
-                var numbers = numbers
-                numbers.form = form
-                return (name: name(form, isNegated), rule: DraftRule(.numberOfKeywords(numbers), isNegated: isNegated))
+                (name: name(form, isNegated), rule: DraftRule(.numberOfKeywords(numbers.compared(form)), isNegated: isNegated))
             }
             var relations = DraftNumbers.Form.allCases.map { relation($0, isNegated: false) }
             relations.insert(relation(.exactly, isNegated: true), at: 1)

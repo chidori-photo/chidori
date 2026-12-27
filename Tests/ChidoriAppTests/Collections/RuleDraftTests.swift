@@ -198,7 +198,9 @@ func whatIsShownInAnotherFormFindsTheSame(stored: CollectionRule, saved: Collect
         (.captured(DraftDates(form: .between, first: CaptureDay(containing: day), last: CaptureDay(containing: 0))), .daysReversed),
         (numbers(.exactly, ""), .noSuchNumber), (numbers(.exactly, "-1"), .noSuchNumber),
         (numbers(.atLeast, "2.5"), .noSuchNumber), (numbers(.lessThan, "many"), .noSuchNumber),
-        (numbers(.atMost, "10000"), .noSuchNumber), (numbers(.between, "1", "x"), .noSuchNumber),
+        (numbers(.atMost, "10000"), .noSuchNumber), (numbers(.atMost, "10,000"), .noSuchNumber),
+        (numbers(.atMost, "2,5"), .noSuchNumber), (numbers(.atMost, "99,99"), .noSuchNumber),
+        (numbers(.between, "1", "x"), .noSuchNumber),
         (numbers(.between, "", "1"), .noSuchNumber),
     ] as [(DraftRule.Value, RuleProblem.Reason)] {
         draft.setRule(DraftRule(value), of: ids[4])
@@ -228,6 +230,19 @@ func whatIsShownInAnotherFormFindsTheSame(stored: CollectionRule, saved: Collect
     // Only "is between" has a second one.
     draft.setRule(DraftRule(numbers(.atMost, "5", "many")), of: draft.ids[1])
     #expect(try draft.saved() == .all([.numberOfKeywords(.atMost(number(5)))]))
+    // As chidori itself writes it.
+    draft.setRule(DraftRule(numbers(.atMost, "9,999")), of: draft.ids[1])
+    #expect(try draft.saved() == .all([.numberOfKeywords(.atMost(number(9999)))]))
+}
+
+/// The second number can be left from earlier.
+@Test func isBetweenDoesNotStartBackwards() {
+    let numbers = DraftNumbers(form: .exactly, first: "5", last: "1")
+    #expect(numbers.compared(.between) == DraftNumbers(form: .between, first: "5", last: "5"))
+    let range = DraftNumbers(form: .between, first: "2", last: "7")
+    #expect(range.compared(.atLeast).compared(.between) == range, "a number that still fits stays")
+    let typed = DraftNumbers(form: .between, first: "7", last: "3")
+    #expect(typed.compared(.between) == typed, "nothing changes while typing")
 }
 
 /// Of "is not", the menu has only the one for "is". Another one can only come from a change of the

@@ -168,6 +168,17 @@ Feature: Editing smart collections
         | 2.5   |
         | many  |
         | 10000 |
+        | 2,5   |
+
+    Scenario: A large number as chidori writes it
+      Given a rule for the number of keywords
+      When I type "9,999"
+      Then I can save
+
+    Scenario: From one number to two
+      Given a rule for photos with exactly 5 keywords
+      When I choose "is between"
+      Then it says between 5 and 5
 
     @ui
     Scenario: A name that is taken

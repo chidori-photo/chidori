@@ -60,7 +60,6 @@ Measured on 2026-12-27, after the rule for the number of keywords ([#968](https:
 | Number of keywords is not 5 | 2,333,334 | 0.83 s | 0.83 s |
 | Number of keywords is at least 2 | 1,166,666 | 0.78 s | 0.79 s |
 | Number of keywords is less than 2 | 2,333,334 | 0.83 s | 0.84 s |
-| Number of keywords is less than 2, one year and red | 0 | 0.18 s | 0.19 s |
 | Any of four rules: the number of keywords is 2, 3, 4 or 5 | 1,166,666 | 2.02 s | 2.02 s |
 
 - **It takes about as long as other rules about keywords,** so there is no new index.

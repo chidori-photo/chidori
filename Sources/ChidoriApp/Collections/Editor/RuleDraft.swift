@@ -560,19 +560,39 @@ struct DraftNumbers: Equatable {
         self.init(form: form, first: String(first.value), last: String(last.value))
     }
 
+    /// The same numbers, compared in another way.
+    ///
+    /// "Is between" shows the second number again, which may be older than the first one. If it is
+    /// smaller by now, it starts as the same: "is 5" becomes "is between 5 and 5", not "5 and 1".
+    func compared(_ form: Form) -> DraftNumbers {
+        var numbers = self
+        numbers.form = form
+        if self.form != .between, form == .between, let low = Self.number(first), let high = Self.number(last), high < low {
+            numbers.last = first
+        }
+        return numbers
+    }
+
+    /// Also as chidori writes large numbers, such as "9,999". But "2,5" is no number, because
+    /// it means two and a half in many countries.
+    private static func number(_ typed: String) -> NumberOfKeywords? {
+        let text = typed.trimmingCharacters(in: .whitespaces)
+        if let value = Int(text) { return NumberOfKeywords(value) }
+        guard let separator = Locale.autoupdatingCurrent.groupingSeparator,
+              let value = Int(text.replacing(separator, with: "")), value.formatted() == text else { return nil }
+        return NumberOfKeywords(value)
+    }
+
     /// Nil if a text is no number that a rule can have.
     fileprivate var condition: NumberOfKeywords.Condition? {
-        func number(_ typed: String) -> NumberOfKeywords? {
-            Int(typed.trimmingCharacters(in: .whitespaces)).flatMap { NumberOfKeywords($0) }
-        }
-        guard let first = number(first) else { return nil }
+        guard let first = Self.number(first) else { return nil }
         return switch form {
         case .exactly: .exactly(first)
         case .lessThan: .lessThan(first)
         case .atMost: .atMost(first)
         case .atLeast: .atLeast(first)
         case .moreThan: .moreThan(first)
-        case .between: number(last).map { .between(first, and: $0) }
+        case .between: Self.number(last).map { .between(first, and: $0) }
         }
     }
 }

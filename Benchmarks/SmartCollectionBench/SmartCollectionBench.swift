@@ -163,7 +163,6 @@ private struct Bench {
         try await measure("Number of keywords is at least 2", .numberOfKeywords(.atLeast(two)))
         try await measure("Number of keywords is less than 2", .numberOfKeywords(.lessThan(two)))
         try await measure("Number of keywords is any of 2, 3, 4 and 5", .any((2...5).map { .numberOfKeywords(.exactly(try number($0))) }))
-        try await measure("Number of keywords is less than 2, one year and red", .all([.numberOfKeywords(.lessThan(two)), .captured(year), red]))
         try await measure("That keyword, one year and red, the keyword first", .all([many, .captured(year), red]))
         try await measure("The same, the keyword last", .all([red, .captured(year), many]))
         for count in [10, 100] as [Int64] {

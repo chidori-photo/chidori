@@ -1636,9 +1636,9 @@ extension WindowTests {
             NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
         }
         let comparing = "How it is meant", what = "What the rule is about"
-        #expect(try await !window.texts().contains("Places > Rome counts as one keyword."))
+        #expect(try await !window.texts().contains(EditorText.countsAsOneSpoken))
         try await choose("Number of Keywords", in: what)
-        #expect(try await window.texts().contains("Places > Rome counts as one keyword."))
+        #expect(try await window.texts().contains(EditorText.countsAsOneSpoken))
         #expect(try await menu(what).titleOfSelectedItem == "Number of Keywords")
         #expect(editor.texts[1] == "Number of Keywords is 1. Rule 1 of 1 in All of")
         #expect(editor.whyNotSaved(in: nil) == nil, "a new rule can be saved")
@@ -1650,7 +1650,7 @@ extension WindowTests {
             try await choose(name, in: comparing)
             #expect(try await menu(comparing).titleOfSelectedItem == name)
         }
-        #expect(editor.texts[1] == "Number of Keywords is between 5 and 1. Rule 1 of 1 in All of")
+        #expect(editor.texts[1] == "Number of Keywords is between 5 and 5. Rule 1 of 1 in All of")
         #expect(try await window.controls()["Number"] == nil)
         try await type("7", in: "First number")
         try await type("3", in: "Second number")
