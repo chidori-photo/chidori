@@ -542,8 +542,10 @@ final class HostedApp {
             return "\(type(of: view)) \"\(view.accessibilityLabel() ?? "")\"\(photos)"
         }
         let photoViews = (views(ThumbnailCollectionView.self) + views(LoupePhotoView.self)).map(name)
+        // Asked before, because a failure prints all that the views hold: thousands of lines.
+        let hasKeyboard = window.firstResponder === view
         #expect(
-            window.firstResponder === view,
+            hasKeyboard,
             "\(comment) \(name(window.firstResponder)) has the keyboard. In the window: \(photoViews)",
             sourceLocation: sourceLocation)
     }
