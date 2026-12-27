@@ -282,6 +282,7 @@ extension WindowTests {
         defer { app.close() }
         try await app.select("clip.mkv")
         let narrow = try app.buttons()
+        let narrowSidebarEnd = app.window.frame.minX + (try app.folderPaneWidth())
         // Also with the widest sidebar.
         try app.splitView().setPosition(1_000, ofDividerAt: 0)
         await app.settle()
@@ -293,9 +294,14 @@ extension WindowTests {
         await app.resize(to: NSSize(width: 1_440, height: 500))
         let wide = try app.buttons()
 
-        #expect(narrow.count >= 5)
         #expect(narrowest.count == narrow.count)
-        for (label, frame) in narrow {
+        // Those of the smart collections in the sidebar. The heading is as wide as the sidebar.
+        let inSidebar = narrow.filter { $0.value.maxX <= narrowSidebarEnd && $0.key != "Hide Sidebar" }
+        #expect(Set(inSidebar.keys) == ["Hide Collections", "New Smart Collection", "New Smart Collection…"])
+        #expect(narrow["New Smart Collection…"]?.size == wide["New Smart Collection…"]?.size)
+        let besidePhotos = narrow.filter { inSidebar[$0.key] == nil }
+        #expect(besidePhotos.count >= 5)
+        for (label, frame) in besidePhotos {
             var full = try #require(wide[label], "\(label) is missing in a wide window")
             // Only these words go. The order and the name of the color label stay whole.
             let word = label == "Sort order" ? "Sort: " : label.hasPrefix("Color label") ? " label" : ""
