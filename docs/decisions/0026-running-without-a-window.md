@@ -20,16 +20,31 @@
 6. **Messages wait for the window.** VoiceOver says what is new when the window is back, because only then can the user read it and do something about it. Back Up Now is answered at once, because the user has just asked for it, and so is what the user does in the Settings window. While that is open, it also says at once that the catalog is damaged. The window repeats none of this.
 7. **Menu items that need the window are gray.** That is everything about the photos, the selected folders and the panels, and every action that asks a question in the window. Checking for changes, pausing, resuming, stopping, retrying failed folders, looking for the volume and backing up need none.
 8. **A folder panel belongs to the window that asked for it.** Folders to index are chosen in the main window, so that item is gray without it. The backup folder is chosen in the settings, which work alone.
+9. **macOS is told while chidori works** ([#586](https://github.com/chidori-photo/chidori/issues/586)). From the first of an index job, a check for changes or a backup to the end of the last one, chidori holds one activity (`ProcessInfo.beginActivity`), with or without a window. A check that makes way for something else still counts. Idle, waiting for the NAS to come back or with a paused job, chidori holds none. The Mac still goes to sleep by itself: `userInitiatedAllowingIdleSystemSleep`.
+
+## Why macOS is told
+
+macOS slows an app down that nobody can see (App Nap). Measured on 2026-12-26 on an Apple M5 Pro with macOS 27.4, with a small app of its own and made-up files. Two copies ran at the same moment with hidden windows, one with an activity, then with the roles swapped, two half minutes each. Other builds kept the Mac busy (load 17 to 48). In all 12 comparisons, the copy without an activity was slower:
+
+| Work | Without | With | Slower by |
+|---|---:|---:|---:|
+| Like indexing: 16 reads at once from a server that takes 20 ms, one writer to SQLite | 448 files/s | 492 files/s | 9% |
+| Like a backup: copying and hashing 1 GB on the SSD | 222 MB/s | 255 MB/s | 13% |
+| Hashing files of 128 KB from the SSD, 4 at once | 10,600 files/s | 13,200 files/s | 20% |
+
+- **It varies.** The first run of the last kind took two to four times as long without an activity. On a quieter Mac it was 12%, and the kinds like indexing and a backup showed no clear difference.
+- **A real index job gains less,** because the NAS takes about ten times as long for a read as this server.
+- **Timers** aren't the problem: without an activity and a window, the two of 5 minutes fired at most 0.6 seconds late. So the loops that look for due checks and backups need none.
+- **What this shows:** two copies competed on a busy Mac, so it is more about which one macOS prefers than about how slow chidori is alone. The small app for it isn't kept.
+- **Not covered,** because it is short or needs the window anyway: sorting, thumbnails, and what happens at launch.
+- **Not measured:** the window in front, because the screen was locked. App Nap then also slowed the app down while its window was open.
 
 ## Not chosen
 
 - **Hiding the window** instead of closing it. It needs less at first, but means getting between SwiftUI and its window, and the work would still depend on a view.
+- **Keeping the Mac awake** for a job that takes hours. Whether a Mac on battery or at night goes to sleep is up to its settings. If the NAS is disconnected meanwhile, the job pauses and nothing is lost, but I have to resume it. Sleep during a job was never tested ([decision 0016](0016-nas-connection-checks.md)).
 - **An item in the menu bar or progress in the Dock icon.** Nobody asked for either.
 
 ## What doesn't come back
 
 Views keep these for themselves, and a new window starts with new views, as after opening chidori: which folders are expanded in the tree, whether the sidebar is hidden and how wide it is, and which part of a photo is in view at 100%.
-
-## Open
-
-Without a visible window, macOS may slow chidori down ([#586](https://github.com/chidori-photo/chidori/issues/586)).

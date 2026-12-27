@@ -71,6 +71,19 @@ extension AppModel {
     /// not while a check only waits.
     var isWorking: Bool { isIndexing || isRescanning || isScheduledRescanning }
 
+    /// Tells macOS whether chidori is at work, so that it isn't slowed down while nobody can see
+    /// it (decision 0026). There is one activity for everything that goes on at the same time,
+    /// also while a check only waits to go on.
+    func updateWorkActivity() {
+        guard isIndexing || isRescanning || isCheckingFolders || isBackingUpCatalog else {
+            workActivity = nil
+            return
+        }
+        if workActivity == nil {
+            workActivity = environment?.workActivity?.begin()
+        }
+    }
+
     /// Whether the action can be started now.
     func canPerform(_ control: LibraryStatusControl) -> Bool {
         guard let status = libraryStatus else {
