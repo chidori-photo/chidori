@@ -28,7 +28,7 @@ enum CollectionText {
             names.insert(name(folder.name), at: 0)
             parentID = folder.parentID
         }
-        return names.joined(separator: " / ")
+        return names.joined(separator: "/")
     }
 
     /// - Parameter filter: From `FilterText.summary`.

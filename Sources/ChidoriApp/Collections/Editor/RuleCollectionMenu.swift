@@ -12,7 +12,14 @@ enum CollectionChoice: Equatable {
     static func choices(
         in nodes: [OutlineNodeSnapshot<CollectionRowID>], context: RuleContext
     ) -> [CollectionChoice] {
-        []
+        nodes.compactMap { node in
+            switch node.id {
+            case .collection(let id): return context.canOffer(id) ? .collection(id, node.title) : nil
+            case .folder:
+                let inside = choices(in: node.children, context: context)
+                return inside.isEmpty ? nil : .folder(node.title, inside)
+            }
+        }
     }
 }
 

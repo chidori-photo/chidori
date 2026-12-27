@@ -17,7 +17,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
     }
 
     public func collectionUses() throws -> CollectionUses {
-        CollectionUses([:])
+        try readSmartCollections(Self.fetchUses)
     }
 
     public func createSmartCollection(

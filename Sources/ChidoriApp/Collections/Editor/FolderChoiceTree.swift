@@ -20,7 +20,25 @@ struct FolderChoiceTree: View {
     }
 
     var body: some View {
-        Text(EditorText.foldersNotRead)
+        VStack(alignment: .leading, spacing: 0) {
+            OutlineTreeView(
+                nodes: list.nodes,
+                selection: $highlighted,
+                accessibilityLabel: "Folder for the rule",
+                expandsOnlyKnown: true,
+                onChoose: { onChoose(list.known([$0]).first) },
+                allowsSeveral: false,
+                onEscape: { onChoose(nil) },
+                takesKeyboard: true
+            )
+            if list.mayMissFolders {
+                Divider()
+                Text(EditorText.foldersNotRead)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(10)
+            }
+        }
         .frame(width: 320, height: 320)
     }
 }

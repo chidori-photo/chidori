@@ -105,6 +105,7 @@ enum EditorText {
     /// Below the rule, if something about it surprises.
     static func hint(_ rule: DraftRule, in context: RuleContext) -> String? {
         switch rule.value {
+        case .folder(let id?, _) where context.folder(id)?.isMissing == true: folderMissing
         case .captured where rule.isNegated: datesLeaveOut
         case .rating(.atLeast) where rule.isNegated: starsLeaveOut
         case .path: pathHint
@@ -153,7 +154,10 @@ enum EditorText {
             return dates.form == .between ? "\(day(dates.first)) and \(day(dates.last))" : day(dates.first)
         case .kind(let kind): return name(kind)
         case .path(let text): return text.isEmpty ? "no text" : text
-        case .folder(let id, _): return folder(id, in: context)
+        case .folder(let id, let includesSubfolders):
+            let name = folder(id, in: context)
+            guard let folder = id.flatMap(context.folder) else { return name }
+            return name + (includesSubfolders ? " and its subfolders" : "") + (folder.isMissing ? ", missing" : "")
         case .collection(let id): return collection(id, in: context)
         case .fixed(let fixed): return FixedRuleText.text(fixed, isNegated: rule.isNegated)
         }
@@ -161,17 +165,26 @@ enum EditorText {
 
     /// The whole path, because folders in different places often have the same name.
     static func folder(_ id: Int64?, in context: RuleContext) -> String {
-        id.flatMap(context.folder)?.displayName ?? ""
+        guard let id else { return "no folder chosen" }
+        return context.folder(id)?.path.displayPath ?? "Deleted folder"
     }
 
     /// With the collection folders that it is in, because a name is only unique in its folder.
     static func collection(_ id: Int64?, in context: RuleContext) -> String {
-        CollectionText.name(id.flatMap(context.collection)?.name)
+        guard let id else { return "no smart collection chosen" }
+        guard let collection = context.collection(id) else {
+            return context.isCollectionGone(id) ? "Deleted smart collection" : CollectionText.name(nil)
+        }
+        return CollectionText.path(of: collection, in: context.collections)
     }
 
     /// Why the catalog refused the rules: each one uses the next, and the last one the first.
     static func loop(_ collections: [CollectionReference], in tree: CollectionTree?) -> String {
-        couldNotSave
+        let names = collections.map { "“\(CollectionText.path(of: $0, in: tree))”" }
+        guard let first = names.first else { return couldNotSave }
+        guard names.count > 1 else { return "\(first) would use itself." }
+        return "\(first) would use itself: it uses "
+            + (names.dropFirst() + [first]).joined(separator: ", which uses ") + "."
     }
 
     /// What VoiceOver says about a row, such as "Keyword has Places, Italy, with nested ones.

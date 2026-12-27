@@ -388,14 +388,25 @@ final class OutlineScrollView: NSScrollView {
     }
 }
 
-/// Tells about the Return key, which a list doesn't use by itself.
+/// Tells about the Return and Escape keys, which a list doesn't use by itself.
 @MainActor
 private final class OutlineListView: NSOutlineView {
     /// Returns false if nobody wants it.
     var onReturn: (() -> Bool)?
+    var onEscape: (() -> Void)?
+    var takesKeyboard = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if takesKeyboard { window?.makeFirstResponder(self) }
+    }
 
     override func keyDown(with event: NSEvent) {
         if event.charactersIgnoringModifiers == "\r", onReturn?() == true {
+            return
+        }
+        if event.charactersIgnoringModifiers == "\u{1b}", let onEscape {
+            onEscape()
             return
         }
         super.keyDown(with: event)
@@ -424,6 +435,14 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     var onReturn: ((ID) -> Void)?
     /// Gets a node that the user double-clicked, after `onChoose`.
     var onDoubleClick: ((ID) -> Void)?
+    /// What the Escape key does, if anything.
+    var onEscape: (() -> Void)? {
+        didSet { (outlineView as? OutlineListView)?.onEscape = onEscape }
+    }
+    /// Whether the list gets the keyboard as soon as it is in a window.
+    var takesKeyboard = false {
+        didSet { (outlineView as? OutlineListView)?.takesKeyboard = takesKeyboard }
+    }
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
     /// What VoiceOver and the tooltip say for a number, such as "12 photos and videos".
@@ -431,6 +450,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// Finds the children of a node that the user expanded. Returns false if that
     /// failed, so that the user can expand the node again.
     var onExpand: ((ID) async -> Bool)?
+    /// Whether only nodes with children have a triangle, because nobody looks for more in this list.
+    var expandsOnlyKnown = false
 
     private let outlineColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("outline"))
     private var rootBoxes: [OutlineNodeBox<ID>] = []
@@ -1088,7 +1109,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         guard let box = item as? OutlineNodeBox<ID> else {
             return false
         }
-        return box.isExpandable
+        return expandsOnlyKnown ? !box.children.isEmpty : box.isExpandable
     }
 
     /// An Option-click doesn't open nodes that nobody has looked into. They would
@@ -1201,6 +1222,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     /// Finds the children of a node that the user expanded, and returns false if
     /// that failed. See `OutlineTreeController.onExpand`.
     var onExpand: ((ID) async -> Bool)?
+    /// See `OutlineTreeController.expandsOnlyKnown`. It stays as it is at first.
+    var expandsOnlyKnown = false
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
     /// See `OutlineTreeController.onChoose`.
@@ -1211,6 +1234,10 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var onDoubleClick: ((ID) -> Void)?
     /// Whether the user can select more than one node.
     var allowsSeveral = true
+    /// What Escape does, if anything.
+    var onEscape: (() -> Void)?
+    /// Whether it gets the keyboard as soon as it is in a window.
+    var takesKeyboard = false
     /// Whether the view is only as high as its rows, if it is offered more.
     var fitsRows = false
 
@@ -1220,6 +1247,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let controller = context.coordinator.controller
+        controller.takesKeyboard = takesKeyboard
+        controller.expandsOnlyKnown = expandsOnlyKnown
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
         controller.setReplacedMarks(replacedMarks)
@@ -1258,6 +1287,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.onChoose = onChoose
         controller.onReturn = onReturn
         controller.onDoubleClick = onDoubleClick
+        controller.onEscape = onEscape
         controller.outlineView.allowsMultipleSelection = allowsSeveral
         controller.spokenCount = spokenCount
         let binding = selection

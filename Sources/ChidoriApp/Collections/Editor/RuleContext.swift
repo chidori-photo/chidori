@@ -32,7 +32,9 @@ struct RuleContext {
     }
 
     private static func looping(_ collections: CollectionTree?, _ uses: CollectionUses?, _ editedID: Int64?) -> Set<Int64> {
-        []
+        guard let editedID, let collections else { return [] }
+        let uses = uses ?? CollectionUses([:])
+        return Set(collections.collections.map(\.id).filter { uses.loop(from: editedID, using: [$0]) != nil })
     }
 
     func hasKeyword(_ id: Int64) -> Bool { keywords.keyword(id: id) != nil }
@@ -47,16 +49,19 @@ struct RuleContext {
     }
 
     /// Whether it was deleted. If they couldn't be read, nobody knows, and saving finds out.
-    func isCollectionGone(_ id: Int64) -> Bool { false }
+    func isCollectionGone(_ id: Int64) -> Bool { collections != nil && collection(id) == nil }
 
     /// Whether a rule can name it. Without a name that can be read, its rules can't be read either.
-    func canOffer(_ id: Int64) -> Bool { true }
+    func canOffer(_ id: Int64) -> Bool { !looping.contains(id) && collection(id)?.name != nil }
 
     /// Whether the rule has a triangle, because it names something that is gone, missing or can't be
     /// used. A value that isn't chosen yet has none: the line beside Save tells about it.
     func marks(_ rule: DraftRule) -> Bool {
         switch rule.value {
         case .keyword(let id?, _): !hasKeyword(id)
+        // A missing one can be saved, but it may have another name on the NAS now.
+        case .folder(let id?, _): folder(id)?.isMissing != false
+        case .collection(let id?): isCollectionGone(id) || looping.contains(id)
         default: false
         }
     }

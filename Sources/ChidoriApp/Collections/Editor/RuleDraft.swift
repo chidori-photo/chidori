@@ -294,7 +294,9 @@ struct DraftRule: Equatable {
         case .captured(let range): DraftDates(range).map(Value.captured) ?? .fixed(rule)
         case .kind(let kind): .kind(kind)
         case .pathContains(let text): .path(text.text)
-        case .all, .any, .not, .folder, .collection: .fixed(rule)
+        case .folder(let id, let includesSubfolders): .folder(id, includesSubfolders: includesSubfolders)
+        case .collection(let id): .collection(id)
+        case .all, .any, .not: .fixed(rule)
         }
         self.init(value, isNegated: isNegated)
     }
@@ -320,10 +322,13 @@ struct DraftRule: Equatable {
             }
             rule = .pathContains(text)
         case .folder(let id, let includesSubfolders):
-            guard let id else { throw .tooMany }
+            guard let id else { throw .noFolderChosen }
+            guard context.folder(id) != nil else { throw .folderDeleted }
             rule = .folder(id, includesSubfolders: includesSubfolders)
         case .collection(let id):
-            guard let id else { throw .tooMany }
+            guard let id else { throw .noCollectionChosen }
+            guard !context.isCollectionGone(id) else { throw .collectionDeleted }
+            guard !context.looping.contains(id) else { throw .makesLoop }
             rule = .collection(id)
         case .fixed(let fixed): rule = fixed
         }

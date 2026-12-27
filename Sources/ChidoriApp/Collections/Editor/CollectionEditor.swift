@@ -151,6 +151,8 @@ final class CollectionEditor: Identifiable {
     }
 
     func choose(_ folder: Folder, includesSubfolders: Bool, isNegated: Bool, for id: Int) {
+        context.add(folder)
+        setRule(DraftRule(.folder(folder.id, includesSubfolders: includesSubfolders), isNegated: isNegated), of: id)
     }
 
     func setGroupKind(_ kind: RuleDraft.GroupKind, of id: Int) {
@@ -185,7 +187,7 @@ final class CollectionEditor: Identifiable {
     func show(_ context: RuleContext) { self.context = context }
 
     /// The smart collections in the sidebar changed. This doesn't look into the catalog.
-    func show(_ collections: CollectionTree?) {}
+    func show(_ collections: CollectionTree?) { context.collections = collections }
 
     // MARK: - Keys
 

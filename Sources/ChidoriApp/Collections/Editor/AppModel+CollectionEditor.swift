@@ -73,9 +73,16 @@ extension AppModel {
         let read = try? await Task.detached(priority: .userInitiated) {
             try NamedNow(folderIDs: folderIDs, keywords, store, service)
         }.value
-        guard read != nil, number == editor.lastLookUp else {
+        // A look-up that began later knows more, such as why the rules were just refused.
+        guard let read, number == editor.lastLookUp else {
             return
         }
+        var context = RuleContext(
+            keywords: read.keywords, folders: read.folders, collections: collections.tree,
+            uses: read.uses ?? editor.context.uses, editedID: editor.collection?.id)
+        // Those that the user chose during the `await`.
+        for (id, folder) in editor.context.folders where !folderIDs.contains(id) { context.add(folder) }
+        editor.show(context)
     }
 
     /// The day that the user's calendar shows, in the form of capture dates.
@@ -174,6 +181,10 @@ extension AppModel {
             editor.failure = EditorText.notSaved(because: "a folder is no longer in the catalog")
         case CatalogError.smartCollectionNotFound(let id) where id == editor.collection?.id:
             editor.failure = EditorText.notSaved(because: "it was deleted")
+        case CatalogError.smartCollectionLoop(let loop):
+            await readCollections()
+            await updateRuleContext(of: editor)
+            editor.failure = EditorText.loop(loop, in: collections.tree)
         case CatalogError.smartCollectionNotFound:
             await readCollections()
             await updateRuleContext(of: editor)
@@ -199,6 +210,6 @@ private struct NamedNow: Sendable {
     ) throws {
         self.keywords = try keywords.all()
         folders = try folderIDs.compactMap { try store.folder(id: $0) }
-        uses = try service.uses()
+        uses = try? service.uses()
     }
 }

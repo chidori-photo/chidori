@@ -57,7 +57,8 @@ struct CollectionEditorView: View {
         .frame(minWidth: 720, minHeight: 360, idealHeight: 440)
         .background { LetsQuit() }
         // Indexing and other changes go on behind the sheet.
-        .task { await model.updateRuleContext(of: editor) }
+        .onChange(of: tree) { _, tree in editor.show(tree) }
+        .task(id: NamedByRules(editor.draft.targets, in: model)) { await model.updateRuleContext(of: editor) }
         .confirmationDialog(EditorText.discardQuestion, isPresented: $editor.isAskingToDiscard) {
             Button(EditorText.discard, role: .destructive) { model.closeEditor(editor) }
             Button(EditorText.keepEditing, role: .cancel) {}
@@ -110,6 +111,32 @@ private struct LetsQuit: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             window?.preventsApplicationTerminationWhenModal = false
+        }
+    }
+}
+
+/// What the rules name, as the window knows it now. Indexing changes the list of folders several
+/// times a second for hours, but this only if one of these is moved, goes missing or comes back.
+private struct NamedByRules: Equatable {
+    private struct Named: Equatable {
+        let path: String
+        var isMissing = false
+    }
+
+    /// Without those that the window doesn't know.
+    private var named: [RuleTarget: Named] = [:]
+
+    /// Reads only the lists that the rules need, so that SwiftUI doesn't ask again when another changes.
+    @MainActor
+    init(_ targets: Set<RuleTarget>, in model: AppModel) {
+        for target in targets {
+            named[target] = switch target {
+            case .keyword(let id): Named(path: FilterText.keyword(id, in: model.keywordTree))
+            case .folder(let id):
+                model.folderList.known([id]).first.map { Named(path: $0.path.displayPath, isMissing: $0.isMissing) }
+            case .collection(let id):
+                model.collections.collection(id).map { Named(path: model.collections.path(of: $0)) }
+            }
         }
     }
 }
