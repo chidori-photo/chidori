@@ -14,7 +14,8 @@ struct PhotoPlaces {
         /// that this one can't be there anymore.
         case unknown(isGone: Bool)
         /// It, or one above it, has a second name that differs only by case or by how accents are
-        /// stored. Nobody knows which of the two each program has read.
+        /// stored, and LightCraft doesn't call it exactly as chidori does. So the two programs can have
+        /// read different ones.
         case secondSpelling
         case outsideRoot
         case otherVolume
@@ -26,6 +27,9 @@ struct PhotoPlaces {
         let folder: Folder
         let folderKey: String
         let name: String
+        /// The folder as LightCraft writes it, if chidori doesn't write it like that, or if it has a
+        /// second name.
+        let respelledFolder: String?
     }
 
     private struct Resolved {
@@ -33,10 +37,12 @@ struct PhotoPlaces {
         let key: String
         /// The position of the mount point that the path begins with.
         var mountPoint: Int?
+        var spelling: TakeoverReport.RespelledFolder.Spelling?
     }
 
     private struct KnownFolder {
         let id: Int64
+        let path: String
         let isComplete: Bool
         let knowsSubfolders: Bool
     }
@@ -44,11 +50,13 @@ struct PhotoPlaces {
     private let mountPoints: [[String]]
     private let rootKey: String
     private let folders: [String: KnownFolder]
-    private let secondSpellings: [String]
-    /// Every folder that is `secondSpelling`.
+    /// The folders with a second name, by their keys: the name that chidori uses.
+    private let namesInUse: [String: String]
+    /// Those, and all inside them.
     let doubtfulFolderIDs: [Int64]
-    /// Millions of photos are in some ten thousand folders.
-    private var places: [String: Resolved] = [:]
+    /// Millions of photos are in some ten thousand folders. To the last byte, because below a folder with two
+    /// names the answer depends on which of them it is, and they can be the same text to Swift.
+    private var places: [ExactText: Resolved] = [:]
 
     init(mountPoints: [String], root: RelativePath, folders: [ChidoriDomain.Folder]) throws {
         self.mountPoints = try mountPoints.map { mountPoint in
@@ -62,15 +70,16 @@ struct PhotoPlaces {
             return RelativePath.components(of: path.canonicalKey)
         }
         rootKey = root.canonicalKey
-        let secondSpellings = folders.filter { $0.otherName != nil }.map(\.path.canonicalKey)
-        self.secondSpellings = secondSpellings
-        doubtfulFolderIDs = secondSpellings.isEmpty ? [] : folders
-            .filter { folder in secondSpellings.contains { isSameOrInside(folder.path.canonicalKey, $0) } }.map(\.id)
+        let namesInUse = Dictionary(uniqueKeysWithValues: folders.filter { $0.otherName != nil }
+            .map { ($0.path.canonicalKey, $0.path.lastComponent) })
+        self.namesInUse = namesInUse
+        doubtfulFolderIDs = namesInUse.isEmpty ? [] : folders
+            .filter { folder in namesInUse.keys.contains { isSameOrInside(folder.path.canonicalKey, $0) } }.map(\.id)
         self.folders = Dictionary(uniqueKeysWithValues: folders.map { folder in
             // A missing folder has nothing anymore, which is just as sure.
             let isComplete = folder.isMissing || folder.indexState == .indexed && folder.failure == nil
             return (folder.path.canonicalKey, KnownFolder(
-                id: folder.id, isComplete: isComplete, knowsSubfolders: folder.isMissing || folder.subfoldersKnown))
+                id: folder.id, path: folder.path.displayPath, isComplete: isComplete, knowsSubfolders: folder.isMissing || folder.subfoldersKnown))
         })
     }
 
@@ -81,14 +90,25 @@ struct PhotoPlaces {
         guard let slash = path.utf8.lastIndex(of: UInt8(ascii: "/")),
               let name = try? RelativePath(String(path[path.utf8.index(after: slash)...])) else { return nil }
         let folderPath = String(path[..<slash])
+        let key = ExactText(text: folderPath)
         let folder: Resolved
-        if let known = places[folderPath] {
+        if let known = places[key] {
             folder = known
         } else {
             folder = resolve(folderPath)
-            places[folderPath] = folder
+            places[key] = folder
         }
-        return Place(folder: folder.folder, folderKey: folder.key, name: name.canonicalKey)
+        return Place(
+            folder: folder.folder, folderKey: folder.key, name: name.canonicalKey,
+            respelledFolder: folder.spelling == nil ? nil : folderPath)
+    }
+
+    /// Where a folder of LightCraft would be, and what is to say about its name.
+    func folder(at path: String) -> (folder: Folder, respelled: TakeoverReport.RespelledFolder?) {
+        let resolved = resolve(path)
+        return (resolved.folder, resolved.spelling.map {
+            .init(path: path, chidoriPath: folders[resolved.key]?.path, spelling: $0, photos: 0)
+        })
     }
 
     /// How a path begins, up to the volume. `nil` if it isn't on this one.
@@ -110,6 +130,9 @@ struct PhotoPlaces {
         /// A folder of which LightCraft knows photos by another mount point too. It wouldn't find those,
         /// and chidori can't tell them apart.
         case severalMountPoints
+        /// It begins like the full path of a folder, and could also be the beginning of the name of
+        /// another one.
+        case noSlashAtTheEnd
         /// It fits in the path of the root folder, or reaches from there into a folder below. Or it is
         /// the path of something outside, which would find nothing in chidori.
         case outsideRoot
@@ -126,10 +149,12 @@ struct PhotoPlaces {
         // Without a slash at its end, it would also be the beginning of the name of another folder.
         if key.utf8.last == slash, rootPaths.contains(where: { key.utf8.starts(with: ($0 + "/").utf8) }) {
             let named = resolve(text)
-            guard case .known(let id, _) = named.folder else { return .unknownFolder }
+            // LightCraft looks for the text in any case, so it can mean both folders if there are two names.
+            guard case .known(let id, _) = named.folder, named.spelling != .sameOfTwo else { return .unknownFolder }
             let isElsewhereToo = places.values.contains { $0.mountPoint != named.mountPoint && isSameOrInside($0.key, named.key) }
             return isElsewhereToo ? .severalMountPoints : .folder(id)
         }
+        if rootPaths.contains(where: { key == $0 || key.utf8.starts(with: ($0 + "/").utf8) }) { return .noSlashAtTheEnd }
         let bytes = Array(key.utf8)
         for root in rootPaths.map({ Array($0.utf8) }) {
             // Such as `/volumes/`.
@@ -156,8 +181,23 @@ struct PhotoPlaces {
         let key = keys.dropFirst(mountPoints[mountPoint].count).joined(separator: "/")
         func inVolume(_ folder: Folder) -> Resolved { Resolved(folder: folder, key: key, mountPoint: mountPoint) }
         guard isSameOrInside(key, rootKey) else { return inVolume(.outsideRoot) }
-        guard !secondSpellings.contains(where: { isSameOrInside(key, $0) }) else { return inVolume(.secondSpelling) }
-        if let folder = folders[key] { return inVolume(.known(id: folder.id, isComplete: folder.isComplete)) }
+        let folder = folders[key]
+        let names = components.dropFirst(mountPoints[mountPoint].count)
+        let doubtful = namesInUse.filter { isSameOrInside(key, $0.key) }
+        // The same name leads this Mac to the same folder, whichever program asks for it.
+        let isSame = doubtful.allSatisfy { key, name in
+            names.dropFirst(RelativePath.components(of: key).count - 1).first
+                .map { $0.unicodeScalars.elementsEqual(name.unicodeScalars) } ?? false
+        }
+        guard isSame else { return Resolved(folder: .secondSpelling, key: key, mountPoint: mountPoint, spelling: .otherOfTwo) }
+        if let folder {
+            // Swift's `==` doesn't tell apart how accents are stored. That is of no interest to anybody here,
+            // where there is only one name.
+            let isSpelledAlike = names.joined(separator: "/") == folder.path
+            return Resolved(
+                folder: .known(id: folder.id, isComplete: folder.isComplete), key: key, mountPoint: mountPoint,
+                spelling: !doubtful.isEmpty ? .sameOfTwo : isSpelledAlike ? nil : .otherCase)
+        }
         var above = Substring(key)
         while let slash = above.utf8.lastIndex(of: UInt8(ascii: "/")) {
             above = above[..<slash]
@@ -174,8 +214,11 @@ private func isSameOrInside(_ key: String, _ folder: String) -> Bool {
 
 /// The seconds since 1970 of a time as LightCraft writes it, as if the camera's clock had shown
 /// UTC. chidori has them like that too. `nil` for anything that isn't such a time.
+///
+/// Also `nil` for one that ends in `Z`: LightCraft has it from a video that only says when it was
+/// made in UTC, and chidori has the time that a clock beside the camera showed (`model.rs`).
 func secondsOfCapture(_ text: String?) -> Int64? {
-    guard let bytes = text.map({ Array($0.utf8.prefix(19)) }), bytes.count == 19 else { return nil }
+    guard text?.utf8.last != UInt8(ascii: "Z"), text?.utf8.last != UInt8(ascii: "z"), let bytes = text.map({ Array($0.utf8.prefix(19)) }), bytes.count == 19 else { return nil }
     func number(_ range: Range<Int>) -> Int? {
         bytes[range].reduce(0 as Int?) { number, byte in
             guard let number, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) else { return nil }

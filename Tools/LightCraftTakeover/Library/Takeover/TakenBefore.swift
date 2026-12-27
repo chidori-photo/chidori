@@ -51,9 +51,11 @@ final class TakenBefore {
     let isEmpty: Bool
 
     /// Starts with a copy of what the last run has left, if there was one.
-    init(_ folder: RunFolder) throws {
+    ///
+    /// - Parameter startsClean: Nothing of the last run counts, because nothing that it gave is there anymore.
+    init(_ folder: RunFolder, startsClean: Bool) throws {
         let before = folder.base.appending(path: RunFolder.taken), file = folder.work.appending(path: RunFolder.taken)
-        if FileManager.default.fileExists(atPath: before.path) {
+        if !startsClean, FileManager.default.fileExists(atPath: before.path) {
             try FileManager.default.copyItem(at: before, to: file)
         }
         queue = try DatabaseQueue(path: file.path)
@@ -71,6 +73,7 @@ final class TakenBefore {
                     album_id INTEGER PRIMARY KEY, collection_id INTEGER NOT NULL, path BLOB NOT NULL, rules BLOB NOT NULL
                 ) STRICT;
                 CREATE TABLE IF NOT EXISTS collection_folders (album_id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL) STRICT;
+                CREATE TABLE IF NOT EXISTS labeled_folders (folder_id INTEGER PRIMARY KEY) STRICT;
                 """)
             return try Bool.fetchOne(db, sql: "SELECT NOT EXISTS (SELECT 1 FROM photos)") ?? true
         }
@@ -134,6 +137,11 @@ final class TakenBefore {
         try queue.read { try Set(String.fetchAll($0, sql: "SELECT label FROM label_names").compactMap(Label.init)) }
     }
 
+    /// The folders in chidori whose label was decided.
+    func labeledFolderIDs() throws -> Set<Int64> {
+        try queue.read { try Set(Int64.fetchAll($0, sql: "SELECT folder_id FROM labeled_folders")) }
+    }
+
     func collections() throws -> Collections {
         try queue.read { db in
             var before = Collections()
@@ -149,7 +157,8 @@ final class TakenBefore {
     }
 
     func add(
-        _ photos: some Sequence<Taken>, keywords: [ExactText: Int64], labelNames: [Label], collections: Collections
+        _ photos: some Sequence<Taken>, keywords: [ExactText: Int64], labelNames: [Label], folderIDs: [Int64],
+        collections: Collections
     ) throws {
         try queue.write { db in
             let photo = try db.makeStatement(sql: """
@@ -167,6 +176,9 @@ final class TakenBefore {
             }
             for label in labelNames {
                 try db.execute(sql: "INSERT OR IGNORE INTO label_names (label) VALUES (?)", arguments: [label.rawValue])
+            }
+            for id in folderIDs {
+                try db.execute(sql: "INSERT OR IGNORE INTO labeled_folders (folder_id) VALUES (?)", arguments: [id])
             }
             for (album, collection) in collections.collections {
                 try db.execute(

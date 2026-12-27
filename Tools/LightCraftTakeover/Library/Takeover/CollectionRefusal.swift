@@ -13,6 +13,8 @@ public enum CollectionRefusal: Error, Encodable, Equatable, Sendable {
     case comparison(field: String, String)
     /// chidori has nothing for this value, or it means nothing in LightCraft either.
     case value(field: String, String)
+    /// chidori only knows whether a photo has any keyword.
+    case keywordCount(String, String)
     /// A group without rules finds everything or nothing.
     case emptyGroup
     /// More than `RuleTree` takes, in number or in depth.
@@ -38,6 +40,9 @@ public enum CollectionRefusal: Error, Encodable, Equatable, Sendable {
     /// LightCraft finds it in the path of the root folder too, which chidori doesn't look at. Or it
     /// is a folder outside of that.
     case outsideRoot(String)
+    /// It ends in the middle of a full path below the root folder, so it can be the beginning of the names
+    /// of several folders.
+    case noSlashAtTheEnd(String)
     /// The full path of a folder that chidori doesn't have, at least not yet.
     case unknownFolder(String)
     /// The full path of a folder with photos that LightCraft knows by another mount point.
@@ -70,6 +75,8 @@ extension CollectionRefusal {
         case .filter(let name): "it has a filter “\(name)” outside of its rules, which chidori doesn't have"
         case .comparison(let field, let comparison): "chidori can't compare “\(field)” with “\(comparison)”"
         case .value(let field, let value): "chidori has nothing for “\(value)” in “\(field)”"
+        case .keywordCount(let comparison, let number):
+            "chidori doesn't count keywords, so it has nothing for “keywordCount \(comparison) \(number)”. It only knows whether a photo has any"
         case .emptyGroup: "it has no rules, or a group without any"
         case .tooManyRules: "it has too many rules, or too many levels of them"
         case .tooLarge: "it uses too many other collections"
@@ -80,6 +87,7 @@ extension CollectionRefusal {
         case .noKeyword(let text): "no keyword fits “\(text)”"
         case .missingKeyword(let path): "it names the keyword “\(path.joined(separator: "|"))”, which was left out or deleted in chidori"
         case .outsideRoot(let text): "“\(text)” can be part of the path of chidori's root folder, or is outside of it"
+        case .noSlashAtTheEnd(let text): "“\(text)” ends in the middle of the path of a folder. With a “/” at its end, it means that folder"
         case .unknownFolder(let text): "chidori doesn't know the folder “\(text)” for sure"
         case .severalMountPoints(let text): "LightCraft knows photos in “\(text)” by another mount point too, and doesn't find them"
         case .usesRefused(let path): "it uses \(shown(path)), which is refused"

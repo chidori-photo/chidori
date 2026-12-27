@@ -13,9 +13,10 @@ enum Change {
     case editAlbum(UInt64, AlbumEdit)
     case nameLabel(Label, String?)
     case listKeyword(String, KeywordInfo?)
+    case labelFolder(String, Label?)
     /// Several that belong together, in order.
     case batch([Change])
-    /// Of stacks, folders, or when a folder was browsed.
+    /// Of stacks, or when a folder was browsed.
     case unneeded
 }
 
@@ -109,6 +110,8 @@ func readChange(_ reader: inout JSONReader) throws -> Change {
         case ("setLabelName", "label"): label = try knownValue(reader.string(), of: "label")
         case ("setLabelName", _), ("setKeyword", "path"): text = try reader.null() ? nil : reader.string()
         case ("setKeyword", _): keywordInfo = try reader.null() ? nil : readKeywordInfo(&reader)
+        case ("setFolderRecord", "folder"): text = try reader.string()
+        case ("setFolderRecord", _): label = try reader.null() ? nil : readFolderLabel(&reader)
         case ("batch", _):
             var changes: [Change] = []
             try reader.elements { reader in changes.append(try readChange(&reader)) }
@@ -122,13 +125,16 @@ func readChange(_ reader: inout JSONReader) throws -> Change {
     case "removePhoto": return .removePhoto(id)
     case "setContent": return .editPhoto(id, .content(width: width, height: height, fileSize: fileSize))
     case "removeAlbum": return .removeAlbum(id)
-    case "addStack", "removeStack", "setStack", "setBrowsed", "setFolderRecord": return .unneeded
+    case "addStack", "removeStack", "setStack", "setBrowsed": return .unneeded
     case "setLabelName":
         guard let label else { throw reader.unreadable }
         return .nameLabel(label, text)
     case "setKeyword":
         guard let text else { throw reader.unreadable }
         return .listKeyword(text, keywordInfo)
+    case "setFolderRecord":
+        guard let text else { throw reader.unreadable }
+        return .labelFolder(text, label)
     // All others are for a photo.
     default: return .editPhoto(id, photoEdit)
     }

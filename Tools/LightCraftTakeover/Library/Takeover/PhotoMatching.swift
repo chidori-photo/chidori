@@ -40,8 +40,8 @@ public enum PhotoResult: String, Encodable, CaseIterable, Sendable {
 struct FoundItem {
     static func columns(_ places: PhotoPlaces) -> String {
         """
-        id, kind <> 'unsupported', file_size, width, height, capture_date, is_missing,
-        other_name IS NOT NULL OR folder_id IN (\(places.doubtfulFolderIDs.map(String.init).joined(separator: ", "))),
+        id, kind <> 'unsupported', file_size, width, height, capture_date, is_missing, other_name IS NOT NULL,
+        folder_id IN (\(places.doubtfulFolderIDs.map(String.init).joined(separator: ", "))),
         color_label, rating
         """
     }
@@ -54,8 +54,10 @@ struct FoundItem {
     let height: Int64?
     let captured: Int64?
     let isMissing: Bool
-    /// The file itself, or a folder above it.
+    /// The file itself.
     let hasSecondSpelling: Bool
+    /// A folder above it has a second name.
+    let isInDoubtfulFolder: Bool
     let label: Label?
     /// As in the catalog: -1 is rejected, 0 is none.
     let rating: Int8
@@ -69,8 +71,9 @@ struct FoundItem {
         captured = (row[5] as Int64?).map(KnownFile.second)
         isMissing = row[6]
         hasSecondSpelling = row[7]
-        label = (row[8] as String?).flatMap(Label.init)
-        rating = row[9]
+        isInDoubtfulFolder = row[8]
+        label = (row[9] as String?).flatMap(Label.init)
+        rating = row[10]
     }
 
     /// False only if both programs know the size in pixels and it differs. Either of them can have
@@ -99,6 +102,10 @@ struct Claim {
     let label: Label?
     let isRejected: Bool
     let isCopy: Bool
+    /// In "Recently Deleted".
+    let isDeleted: Bool
+    /// When LightCraft imported it, in seconds. `nil` for one that was only browsed.
+    let imported: Int64?
     /// What no earlier run has decided about this photo.
     let aspects: Aspects
 }
@@ -135,6 +142,8 @@ struct Matches {
     var deleted = 0
     var browsed = 0
     var copies = 0
+    /// Of all photos in folders that LightCraft writes in another way, or that have a second name.
+    var photosInRespelledFolders: [ExactText: Int] = [:]
 }
 
 /// Finds the photos of LightCraft in the catalog, by path, size and pixel size (#470, section 2).
@@ -190,12 +199,14 @@ func matchPhotos(
             let nobody = FoundItem.ID(id: 0, isSupported: false, isMissing: false, label: nil, rating: 0)
             let claim = Claim(
                 item: nobody, photoID: photo.id, fileSize: Int64(clamping: photo.fileSize), pathCheck: pathCheck,
-                keywords: setPosition, label: photo.label, isRejected: photo.flag == .reject, isCopy: photo.copyOf != nil,
+                keywords: setPosition, label: photo.label, isRejected: photo.flag == .reject, isCopy: photo.copyOf != nil, isDeleted: photo.isDeleted,
+                imported: photo.isBrowsed ? nil : photo.imported,
                 aspects: photo.aspects.subtracting(known?.aspects ?? []))
 
             guard let path = photo.path, let place = places.place(of: path) else {
                 return try finish(photo, .noPath, nil, claim)
             }
+            if let folder = place.respelledFolder { matches.photosInRespelledFolders[ExactText(text: folder), default: 0] += 1 }
             var items: [FoundItem] = []
             var isComplete = false
             var result: PhotoResult?
@@ -298,7 +309,7 @@ private struct MoveCandidates {
         let rows = try Row.fetchCursor(catalog, sql: "SELECT \(FoundItem.columns(places)), canonical_name FROM media_items")
         while let row = try rows.next() {
             guard sizes.contains(row[2]) else { continue }
-            let key = NameAndSize(name: row[10], size: row[2])
+            let key = NameAndSize(name: row[11], size: row[2])
             if wanted.contains(key) { items[key, default: []].append(FoundItem(row)) }
         }
         guard !items.isEmpty else { return }
@@ -327,7 +338,7 @@ private struct MoveCandidates {
         let isAnother = others.contains {
             $0.folderKey != lost.place.folderKey && item.canHavePixels($0.width, $0.height) && item.canBeCaptured(at: $0.captured)
         }
-        guard fitting.count == 1, !occupied.contains(item.id), !item.hasSecondSpelling, !isAnother else {
+        guard fitting.count == 1, !occupied.contains(item.id), !item.hasSecondSpelling, !item.isInDoubtfulFolder, !isAnother else {
             return (.ambiguous, nil)
         }
         return (.moved, item)

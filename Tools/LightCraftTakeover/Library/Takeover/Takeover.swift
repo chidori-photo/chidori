@@ -3,8 +3,8 @@ import ChidoriPersistence
 import Foundation
 import GRDB
 
-/// The one-time takeover of keywords, labels, rejected photos and smart collections from LightCraft
-/// (#470).
+/// The one-time takeover of keywords, labels, rejected photos, dates of import and smart collections
+/// from LightCraft (#470).
 ///
 /// It only writes to its own folder: into a copy of the catalog, which nobody uses until the
 /// maintainer has read the report and wants it. So a trial and the real run are the same.
@@ -38,13 +38,16 @@ public struct Takeover {
     public let mountPoints: [String]
     /// Whether photos that aren't at their path anymore get what they had, too.
     public let includesMoved: Bool
+    /// Whether what the maintainer has added in chidori is removed first. Also what earlier runs gave.
+    public let startsClean: Bool
 
-    public init(library: URL, catalog: URL, folder: URL, mountPoints: [String], includesMoved: Bool = false) {
+    public init(library: URL, catalog: URL, folder: URL, mountPoints: [String], includesMoved: Bool = false, startsClean: Bool = false) {
         self.library = library
         self.catalog = catalog
         self.folder = folder
         self.mountPoints = mountPoints
         self.includesMoved = includesMoved
+        self.startsClean = startsClean
     }
 
     /// Returns the folder of the run and its report, or throws and leaves nothing.
@@ -75,8 +78,8 @@ public struct Takeover {
             // On the same disk, this takes no time and no space.
             let working = file("working.sqlite")
             try FileManager.default.copyItem(at: file(File.before), to: working)
-            let taken = try TakenBefore(folder)
-            let report = try fill(working, before: file(File.before), library, leftOut, taken, file(File.photos), progress)
+            let taken = try TakenBefore(folder, startsClean: startsClean)
+            let report = try fill(working, library, leftOut, taken, file(File.photos), progress)
 
             try progress(.finishing)
             try finish(working, as: file(File.after))
@@ -106,36 +109,39 @@ public struct Takeover {
         return leftOut
     }
 
-    /// Matches the photos with the catalog as it was, and writes what they get into `working`.
+    /// Matches the photos with the copy of the catalog, and writes what they get into it.
     private func fill(
-        _ working: URL, before: URL, _ library: LightCraftLibrary, _ leftOut: [Bool], _ taken: TakenBefore, _ photos: URL,
+        _ working: URL, _ library: LightCraftLibrary, _ leftOut: [Bool], _ taken: TakenBefore, _ photos: URL,
         _ progress: (Step) throws -> Void
     ) throws -> TakeoverReport {
         let catalog = try CatalogDatabase(path: working.path)
         guard let root = try catalog.rootFolder() else { throw TakeoverRefusal.noRootFolder }
+        // For what chidori itself never does.
+        let direct = try DatabaseQueue(path: working.path)
+        if !startsClean { try direct.read(taken.requireSameCatalog) }
+        let removed = startsClean ? try startClean(catalog, direct) : nil
         let folders = try catalog.folders()
         let places = try PhotoPlaces(mountPoints: mountPoints, root: root.path, folders: folders)
 
         try progress(.matching)
-        var configuration = Configuration()
-        configuration.readonly = true
-        let old = try DatabaseQueue(path: before.path, configuration: configuration)
         let output = try DatabaseQueue(path: photos.path)
         var matches = try output.write { output in
-            try old.read { db in
-                try taken.requireSameCatalog(db)
-                return try matchPhotos(
+            try direct.read { db in
+                try matchPhotos(
                     of: library, in: db, places: places, before: taken, includesMoved: includesMoved, writingTo: output)
             }
         }
         try output.close()
-        try old.close()
 
         try progress(.writing)
         let treeBefore = try catalog.keywordTree()
         let keywordPlaces = try placeKeywords(library.keywords, leftOut: leftOut, before: taken.keywordIDs(), in: catalog)
         let gifts = try Gifts(matches, keywordPlaces, before: taken)
         let given = try gifts.write(keywordPlaces, to: catalog) { try progress(.writing) }
+        let datesChanged = try setDatesAdded(gifts.datesAdded, direct) { try progress(.writing) }
+        try direct.close()
+        let folderLabels = try giveFolderLabels(
+            library.labeledFolders, matches.places, to: catalog, before: taken.labeledFolderIDs())
         let labelNames = try giveLabelNames(library.labelNames, to: catalog, before: taken.labelNames())
         let tree = try catalog.keywordTree()
         let shared = try matches.records.map { try SharedPhotos($0, library, keywordPlaces, in: catalog, file: working) }
@@ -150,7 +156,7 @@ public struct Takeover {
         }
         try taken.add(
             gifts.taken, keywords: keywordIDs, labelNames: labelNames.compactMap { $0.result.isDecided ? $0.label : nil },
-            collections: collections.taken)
+            folderIDs: folderLabels.compactMap { $0.result.isDecided ? $0.id : nil }, collections: collections.taken)
 
         var report = TakeoverReport()
         report.add(library)
@@ -158,6 +164,18 @@ public struct Takeover {
         report.labels = .init(given: gifts.labels.values.reduce(0) { $0 + $1.count }, alreadyThere: gifts.labelsAlreadyThere)
         report.rejections = .init(given: gifts.rejected.count, alreadyThere: gifts.rejectionsAlreadyThere)
         report.labelNames = labelNames
+        report.folderLabels = folderLabels
+        report.datesAdded = .init(given: datesChanged, alreadyThere: gifts.datesAdded.count - datesChanged)
+        report.removed = removed
+        report.respelledFolders = matches.photosInRespelledFolders
+            .sorted { $0.key.text.utf8.lexicographicallyPrecedes($1.key.text.utf8) }
+            .compactMap { path, photos in
+                matches.places.folder(at: path.text).respelled.map { folder in
+                    var folder = folder
+                    folder.photos = photos
+                    return folder
+                }
+            }
         report.onlyOnCopies = gifts.onlyOnCopies
         report.unsupportedWithKeywords = gifts.unsupportedWithKeywords
         report.unsupportedRejected = gifts.unsupportedRejected

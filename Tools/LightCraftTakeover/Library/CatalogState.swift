@@ -8,12 +8,15 @@ struct CatalogState {
     private(set) var labelNames: [Label: String]
     /// By the path as LightCraft compares it.
     private(set) var listedKeywords: [ExactText: ListedKeyword]
+    /// By the path as LightCraft compares it.
+    private(set) var folderLabels: [ExactText: Label]
     private(set) var photos = LoggedPhotos()
 
     init(_ snapshot: Snapshot) throws {
         albums = try readAlbums(snapshot)
         labelNames = try readLabelNames(snapshot)
         listedKeywords = try readKeywordList(snapshot)
+        folderLabels = try readFolderLabels(snapshot)
         try checkStacks(snapshot)
     }
 
@@ -54,6 +57,7 @@ struct CatalogState {
             let levels = keywordLevels(path)
             guard !levels.isEmpty else { throw impossible }
             listedKeywords[comparedPath(levels)] = info.map { ListedKeyword(levels: levels, info: $0) }
+        case .labelFolder(let path, let label): folderLabels[ExactText(text: folderKey(path))] = label
         case .batch(let changes): for change in changes { try apply(change, line: line) }
         case .unneeded: break
         }

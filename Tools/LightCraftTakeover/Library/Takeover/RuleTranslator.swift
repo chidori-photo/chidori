@@ -113,6 +113,7 @@ struct RuleTranslator {
         case "flag": flag(comparison, value)
         case "album": album(comparison, value)
         case "keywords": keywords(comparison, value)
+        case "keywordCount": keywordCount(comparison, value)
         case "filePath": path(comparison, value)
         case "captureDate": captured(comparison, value)
         // Stars are among these. In LightCraft, a rejected photo keeps them, and in chidori it never
@@ -193,6 +194,28 @@ struct RuleTranslator {
         }
     }
 
+    /// chidori can say "none" and "at least one", and LightCraft has many ways to say either.
+    private mutating func keywordCount(_ comparison: String, _ value: JSONValue) -> CollectionRule? {
+        let hasNone: Bool?
+        if comparison == "between" {
+            guard case .array(let both) = value, both.count == 2, let one = both[0].wholeNumber, let other = both[1].wholeNumber else {
+                return refuse(.value(field: "keywordCount", value.text))
+            }
+            hasNone = max(one, other) == 0 ? true : nil
+        } else {
+            guard ["is", "isNot", "gte", "lte", "gt", "lt"].contains(comparison) else {
+                return refuse(.comparison(field: "keywordCount", comparison))
+            }
+            guard let number = value.wholeNumber else { return refuse(.value(field: "keywordCount", value.text)) }
+            hasNone = switch comparison {
+            case "is" where number == 0, "lte" where number == 0, "lt" where number == 1: true
+            case "isNot" where number == 0, "gt" where number == 0, "gte" where number == 1: false
+            default: nil
+            }
+        }
+        return hasNone.map { $0 ? .noKeyword : .not(.noKeyword) } ?? refuse(.keywordCount(comparison, value.text))
+    }
+
     /// The keywords that fit now, by their IDs. If all those inside one fit too, only that one is
     /// named, and chidori finds the others with it. If chidori has something else inside it, such as a
     /// keyword that he added or moved there, those that fit are named one by one.
@@ -226,7 +249,7 @@ struct RuleTranslator {
         }
         guard case .string(let typed) = value else { return refuse(.value(field: "filePath", value.text)) }
         // To LightCraft, both slashes separate names.
-        let wanted = trimmedText(typed).replacing("\\", with: "/")
+        let wanted = withSlashes(trimmedText(typed))
         // `PathText` makes one of two slashes, and in LightCraft no path has two.
         guard !wanted.utf8.contains("//".utf8), wanted == "/" || PathText(wanted) != nil else {
             return refuse(.value(field: "filePath", typed))
@@ -236,6 +259,7 @@ struct RuleTranslator {
         case .belowRoot: PathText(wanted).map { .pathContains($0) }
         case .unknownFolder: refuse(.unknownFolder(trimmedText(typed)))
         case .severalMountPoints: refuse(.severalMountPoints(trimmedText(typed)))
+        case .noSlashAtTheEnd: refuse(.noSlashAtTheEnd(trimmedText(typed)))
         case .outsideRoot: refuse(.outsideRoot(trimmedText(typed)))
         }
         return comparison == "contains" ? rule : rule.map { .not($0) }

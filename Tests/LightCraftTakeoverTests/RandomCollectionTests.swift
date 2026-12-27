@@ -240,7 +240,7 @@ private struct RuleMaker {
 
     private mutating func any() -> [String: Any] {
         if isRare() { return pick([rule("rating", "gte", 3), rule("text", "contains", "rome"), rule("fileName", "contains", "img"), rule("edited", "is", true)]) }
-        switch Int.random(in: 0..<(albums.isEmpty ? 6 : 8), using: &random) {
+        switch Int.random(in: 0..<(albums.isEmpty ? 7 : 9), using: &random) {
         case 0:
             return rule("label", pick(isRare() ? ["contains"] : ["is", "isNot"]), pick(["red", " Yellow", "green", "BLUE", "purple", "none", "to print", "pink"]))
         case 1: return rule("flag", pick(["is", "isNot"]), pick(["reject", "Rejected", "reject", "pick"]))
@@ -265,6 +265,9 @@ private struct RuleMaker {
             }
             let op = pick(["is", "after", "before", "between", "between"])
             return rule("captureDate", op, op == "between" ? [date(&self), date(&self)] : date(&self))
+        case 6:
+            let op = pick(["is", "isNot", "gte", "lte", "gt", "lt", "between"]), numbers: [Any] = [0, 0, 1, 1, 2, 0.5, "0", " 1"]
+            return rule("keywordCount", op, op == "between" ? [pick(numbers), pick(numbers)] : pick(numbers))
         default:
             // The number can be one that it was given as text.
             let id = Int(pick(albums).id)
@@ -365,6 +368,9 @@ private struct SimpleRules {
         case "label": return hasLabel(photo.label, want) == (op == "is")
         case "flag": return (photo.flag.rawValue == want || photo.flag == .reject && want == "rejected") == (op == "is")
         case "keywords": return hasKeyword(photo.keywords.map(Self.lower), op, want)
+        case "keywordCount":
+            let names = Set(photo.keywords.map { Self.lower($0.trimmingCharacters(in: .whitespaces)) }).subtracting([""])
+            return isCount(names.count, op, rule["value"])
         case "filePath":
             return Self.has(Self.lower(photo.path), want.replacingOccurrences(of: "\\", with: "/")) == (op == "contains")
         case "captureDate": return date(photo.captured, op, rule["value"])
@@ -387,6 +393,22 @@ private struct SimpleRules {
         case "notContains": !keywords.contains { keyword in words.allSatisfy { Self.has(keyword, String($0)) } }
         case "is": keywords.contains { $0 == want || $0.components(separatedBy: "|").contains { $0.trimmingCharacters(in: .whitespaces) == want } }
         default: keywords.contains { $0.hasPrefix(want) }
+        }
+    }
+
+    private func isCount(_ count: Int, _ op: String, _ value: Any?) -> Bool {
+        func number(_ value: Any?) -> Double {
+            (value as? String).flatMap { Double($0.trimmingCharacters(in: .whitespaces)) } ?? (value as? Double) ?? (value as? Int).map(Double.init) ?? .nan
+        }
+        let count = Double(count), want = number(value), both = (value as? [Any] ?? []).map(number)
+        return switch op {
+        case "is": count == want
+        case "isNot": count != want
+        case "gte": count >= want
+        case "lte": count <= want
+        case "gt": count > want
+        case "lt": count < want
+        default: (both.min()!...both.max()!).contains(count)
         }
     }
 
@@ -451,6 +473,12 @@ private struct SimpleRules {
         case "label": return op != "contains" && ([nil] + Label.allCases).contains { hasLabel($0, want) }
         case "flag": return want != "pick"
         case "keywords": return op.hasSuffix("mpty") || isNamed { hasKeyword([$0], op == "notContains" ? "contains" : op, want) }
+        case "keywordCount":
+            // LightCraft compares other numbers in a way of its own.
+            guard !((rule["value"] as? [Any]) ?? [rule["value"] as Any]).contains(where: { $0 as? Double == 0.5 }) else { return false }
+            // chidori has to be able to say it with "has no keyword".
+            let answers = Set((1...9).map { isCount($0, op, rule["value"]) })
+            return answers == [!isCount(0, op, rule["value"])]
         case "filePath":
             if ["library", "/", "photos/library/winter/", "/volumes/photos/library/winter", "/volumes/photos/library/summer/"].contains(want) { return false }
             guard want.hasPrefix("/volumes/") else { return true }

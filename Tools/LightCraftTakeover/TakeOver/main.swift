@@ -1,20 +1,24 @@
 import AppKit
 import LightCraftTakeover
 
-// Takes over keywords, labels, rejected photos and smart collections from LightCraft into a copy of
-// chidori's catalog (#470). Neither the library nor the catalog is changed.
+// Takes over keywords, labels, rejected photos, dates of import and smart collections from LightCraft
+// into a copy of chidori's catalog (#470). Neither the library nor the catalog is changed.
 //
 // It prints numbers and file names, but no keywords or paths of photos, because those are the
 // maintainer's own. They are in the folder of the run, which must stay outside of the repository.
 var arguments = Array(CommandLine.arguments.dropFirst())
 let includesMoved = arguments.contains("--include-moved")
-arguments.removeAll { $0 == "--include-moved" }
+let startsClean = arguments.contains("--start-clean")
+arguments.removeAll { ["--include-moved", "--start-clean"].contains($0) }
 guard arguments.count >= 4, !arguments.contains(where: { $0.hasPrefix("-") }) else {
     print("""
-        usage: TakeOverFromLightCraft LIBRARY CATALOG FOLDER MOUNT_POINT... [--include-moved]
+        usage: TakeOverFromLightCraft LIBRARY CATALOG FOLDER MOUNT_POINT... [--include-moved] [--start-clean]
 
         FOLDER       for all runs, outside of the repository and on the same disk as the library
         MOUNT_POINT  where LightCraft's paths have the volume of chidori's root folder, such as /Volumes/photos
+
+        --include-moved  also take what photos have that are probably in another folder now. The report lists them first
+        --start-clean    first remove all keywords, smart collections, their folders, labels and ratings from the copy
         """)
     exit(2)
 }
@@ -27,7 +31,7 @@ func openPrograms() -> [String] {
 let folder = URL(filePath: arguments[2], directoryHint: .isDirectory)
 let takeover = Takeover(
     library: URL(filePath: arguments[0], directoryHint: .isDirectory), catalog: URL(filePath: arguments[1]),
-    folder: folder, mountPoints: Array(arguments[3...]), includesMoved: includesMoved)
+    folder: folder, mountPoints: Array(arguments[3...]), includesMoved: includesMoved, startsClean: startsClean)
 do {
     let start = ContinuousClock.now
     var last: Takeover.Step?

@@ -99,22 +99,84 @@ import Testing
         #expect(refusal { try test.run() } == .invalidMountPoint("Volumes/photos"))
     }
 
-    /// chidori has only one of the two folders, and nobody knows which one LightCraft has read.
-    @Test func nothingIsTakenBelowAFolderWithASecondName() throws {
+    /// chidori has only one of the two folders. The other one can have other photos.
+    @Test func belowAFolderWithTwoNamesOnlyTheSameOneIsTaken() throws {
         let test = try TestTakeover()
         try test.addFolder("library/rome")
         try test.addFolder("library/rome/forum")
         try test.addFolder("library/romeo")
         try test.change { try $0.execute(sql: "UPDATE folders SET other_name = 'ROME' WHERE canonical_key = 'library/rome'") }
-        try test.addItem("library/rome/1.jpg")
-        try test.addItem("library/rome/forum/2.jpg")
+        let same = try test.addItem("library/rome/1.jpg"), deeper = try test.addItem("library/rome/forum/2.jpg")
+        try test.addItem("library/rome/3.jpg")
+        try test.addItem("library/rome/4.jpg", otherName: "4.JPG")
         try test.addItem("library/rome/moved.jpg")
         let other = try test.addItem("library/romeo/1.jpg")
-        for path in ["rome/1.jpg", "Rome/forum/2.jpg", "rome/gone.jpg", "romeo/1.jpg", "moved.jpg"] { addRejected(test, "library/" + path) }
+        for path in ["rome/1.jpg", "rome/FORUM/2.jpg", "Rome/3.jpg", "ROME/new/5.jpg", "rome/4.jpg", "romeo/1.jpg", "moved.jpg"] { addRejected(test, "library/" + path) }
         test.includesMoved = true
         let run = try test.run()
-        #expect(try run.annotations().filter { $0.value != nothing } == [other: everything])
+        #expect(try run.annotations().filter { $0.value != nothing } == [same: everything, deeper: everything, other: everything])
         #expect(run.report[.secondSpelling].all == 3 && run.report[.ambiguous].all == 1)
+        let volume = TestTakeover.volume + "library/"
+        #expect(run.report.respelledFolders == [
+            .init(path: volume + "ROME/new", chidoriPath: nil, spelling: .otherOfTwo, photos: 1),
+            .init(path: volume + "Rome", chidoriPath: "library/rome", spelling: .otherOfTwo, photos: 1),
+            .init(path: volume + "rome", chidoriPath: "library/rome", spelling: .sameOfTwo, photos: 2),
+            .init(path: volume + "rome/FORUM", chidoriPath: "library/rome/forum", spelling: .sameOfTwo, photos: 1),
+        ])
+        #expect(run.report.text.contains("library/Rome → library/rome — 1\n"))
+    }
+
+    /// To Swift's `==`, the two names are the same text. Whichever photo comes first, each has to get the
+    /// answer for its own.
+    @Test(arguments: ["caf\u{E9}", " \u{304C}\u{5C71}", "\u{AC01}\u{F07C}", "\u{439}", "\u{FF21}\u{3071}\u{1F469}\u{200D}\u{1F4BB}"], [false, true])
+    func aSecondNameThatLooksTheSameIsAnotherOne(_ name: String, _ otherFirst: Bool) throws {
+        let test = try TestTakeover(), other = name.decomposedStringWithCanonicalMapping
+        try #require(!name.unicodeScalars.elementsEqual(other.unicodeScalars))
+        try test.addFolder("library/" + name)
+        try test.change { try $0.execute(sql: "UPDATE folders SET other_name = ? WHERE id = 2", arguments: [other]) }
+        let own = try test.addItem("library/\(name)/own.jpg")
+        try test.addItem("library/\(name)/other.jpg")
+        let photos = [(name, "own"), (other, "other")]
+        for (folder, file) in otherFirst ? photos.reversed() : photos { addRejected(test, "library/\(folder)/\(file).jpg") }
+        let run = try test.run()
+        #expect(try run.annotations().filter { $0.value != nothing } == [own: everything])
+        #expect(run.report[.found].all == 1 && run.report[.secondSpelling].all == 1)
+        #expect(run.report.respelledFolders.map(\.spelling.rawValue).sorted() == ["otherOfTwo", "sameOfTwo"])
+        #expect(run.report.respelledFolders.allSatisfy { $0.photos == 1 })
+        #expect(run.report.text.contains("with the same letters stored in another way"))
+    }
+
+    /// Both programs use the same name for the folder with two, so chidori would have the one inside it if it had
+    /// looked there.
+    @Test func aFolderInsideOneWithTwoNamesCanBeOneThatIsNotIndexedYet() throws {
+        let test = try TestTakeover()
+        try test.addFolder("library/rome", .stale)
+        try test.change { try $0.execute(sql: "UPDATE folders SET other_name = 'ROME' WHERE id = 2") }
+        for path in ["rome/new/1.jpg", "ROME/new/2.jpg"] { addRejected(test, "library/" + path) }
+        test.folderLabels = ["/Volumes/photos/library/rome/new": .red, "/Volumes/photos/library/ROME/new": .red]
+        var report = try test.run().report
+        #expect(report[.notIndexed].all == 1 && report[.secondSpelling].all == 1)
+        #expect(report.respelledFolders.map(\.path) == ["/Volumes/photos/library/ROME/new"])
+        #expect(report.folderLabels.map(\.result) == [.secondName, .unknownFolder])
+        // Now chidori knows everything that is in it, and this folder isn't.
+        try test.change { try $0.execute(sql: "UPDATE folders SET index_state = 'indexed'") }
+        report = try test.run().report
+        #expect(report[.gone].all == 1 && report[.secondSpelling].all == 1)
+    }
+
+    @Test func foldersInAnotherCaseAreTakenAndListedApart() throws {
+        let test = try TestTakeover()
+        for folder in ["Rome", "Rome/Caf\u{E9}", "Paris"] { try test.addFolder("library/" + folder) }
+        let paths = ["Rome/1.jpg", "Rome/2.jpg", "Rome/Caf\u{E9}/3.jpg", "Paris/4.jpg"]
+        let items = try paths.map { try test.addItem("library/" + $0) }
+        // Accents that are only stored in another way are nothing to look at.
+        for path in ["library/ROME/1.jpg", "library/ROME/2.jpg", "library/Rome/Cafe\u{301}/3.jpg", "Library/Paris/4.jpg"] { addRejected(test, path) }
+        let run = try test.run()
+        #expect(try run.annotations() == Dictionary(uniqueKeysWithValues: items.map { ($0, everything) }))
+        #expect(run.report.respelledFolders == [
+            .init(path: "/Volumes/photos/Library/Paris", chidoriPath: "library/Paris", spelling: .otherCase, photos: 1),
+            .init(path: "/Volumes/photos/library/ROME", chidoriPath: "library/Rome", spelling: .otherCase, photos: 2),
+        ])
     }
 
     // MARK: - Moved photos
@@ -228,6 +290,20 @@ import Testing
         try test.addItem("library/new/date.jpg", captured: "2019-07-14T12:00:01")
         let item = try test.addItem("library/new/no date.jpg")
         try expectMoved(test, to: [item])
+    }
+
+    /// Such a video only says when it was made in UTC. chidori has the time that a clock beside the camera showed.
+    @Test(arguments: ["2019-07-14T10:00:00Z", "2019-07-14T10:00:00.250z"])
+    func aDateInUTCCountsAsUnknown(_ captured: String) throws {
+        let test = try TestTakeover()
+        try test.addFolder("library/new")
+        let item = try test.addItem("library/new/a.mov", captured: noon, kind: .video)
+        addRejected(test, "library/a.mov", captured: captured)
+        try expectMoved(test, to: [item])
+        // A second one can then be the same video too.
+        try test.addFolder("library/newer")
+        try test.addItem("library/newer/a.mov", captured: "2020-01-01T00:00:00", kind: .video)
+        try expectMoved(test, to: [])
     }
 
     /// It can still be there. If a copy elsewhere got its keywords, a later run would leave it out.

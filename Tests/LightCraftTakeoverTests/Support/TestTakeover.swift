@@ -13,6 +13,7 @@ struct MadeUpPhoto {
     var width: UInt32 = 40
     var height: UInt32 = 30
     var captured: String?
+    var imported = "2026-12-27T02:28:36"
     var keywords: [String] = []
     var label: Label?
     var flag = LightCraftPhoto.Flag.none
@@ -26,7 +27,7 @@ struct MadeUpPhoto {
         get throws {
             var photo: [String: Any] = [
                 "id": id, "source": ["type": "file", "path": path], "file_name": "", "format": "JPEG", "width": width,
-                "height": height, "imported": "2026-12-27T02:28:36", "develop": [:] as [String: Any],
+                "height": height, "imported": imported, "develop": [:] as [String: Any],
             ]
             if size > 0 { photo["file_size"] = size }
             if let captured { photo["captured"] = captured }
@@ -108,8 +109,11 @@ final class TestTakeover {
     /// Those of them that are marked as persons.
     var persons: Set<String> = []
     var labelNames: [Label: String] = [:]
+    /// Of folders, by their full path. Every second one is only in the log.
+    var folderLabels: KeyValuePairs<String, Label> = [:]
     var mountPoints = ["/Volumes/photos"]
     var includesMoved = false
+    var startsClean = false
 
     /// With the root folder `library`, completely indexed.
     init() throws {
@@ -199,7 +203,10 @@ final class TestTakeover {
         let storedAlbums = albums.filter { !inLog($0) }.sorted { $0.id < $1.id }
         // By ID, as LightCraft writes them. `sortedKeys` would put 10 before 9.
         let albumText = try storedAlbums.map { try "\"\($0.id)\":" + text($0.json) }.joined(separator: ",")
+        let labeled = folderLabels.enumerated()
+        let records = labeled.filter { $0.offset % 2 == 0 }.map { ($0.element.key, ["label": $0.element.value.rawValue]) }
         let catalog = try text([
+            "folder_records": Dictionary(uniqueKeysWithValues: records),
             "photos": [:] as [String: Any], "next_photo": (stored.last?.id ?? 0) + 1, "next_album": (storedAlbums.last?.id ?? 0) + 1,
             "next_stack": 1, "keyword_list": list, "label_names": Dictionary(uniqueKeysWithValues: labelNames.map { ($0.rawValue, $1) }),
         ])
@@ -211,6 +218,9 @@ final class TestTakeover {
             .write(to: library.appending(path: "catalog.snap"))
         let changes = try logged.map { #"{"op":"addPhoto","photo":\#(try $0.json)}"# }
             + albums.filter(inLog).map { #"{"op":"addAlbum","album":\#(try text($0.json))}"# }
+            + labeled.filter { $0.offset % 2 != 0 }.map {
+                try text(["op": "setFolderRecord", "folder": $0.element.key, "record": ["label": $0.element.value.rawValue]])
+            }
         let lines = zip(2..., changes).map { logLine($0, $1) + "\n" }
         try Data(lines.joined().utf8).write(to: library.appending(path: "catalog.log"))
         try Data().write(to: library.appending(path: "catalog.lock"))
@@ -238,11 +248,16 @@ final class TestTakeover {
                     last_checked_at, is_missing, subfolders_known)
                 VALUES (1, (SELECT id FROM folders WHERE canonical_key = ?), ?, ?, ?, ?, ?, ?, ?)
                 """, arguments: [
-                    path.canonicalKey.split(separator: "/").dropLast().joined(separator: "/"), path.lastComponent,
+                    folderKey(of: path), path.lastComponent,
                     path.displayPath, path.canonicalKey, state.rawValue, state == .notIndexed ? nil : 1, isMissing, knowsSubfolders,
                 ])
             return db.lastInsertedRowID
         }
+    }
+
+    /// Not with `split`, to which a slash with an accent after it is another character.
+    private func folderKey(of path: RelativePath) -> String {
+        RelativePath.components(of: path.canonicalKey).dropLast().joined(separator: "/")
     }
 
     /// Adds an item to a folder that is there.
@@ -253,7 +268,7 @@ final class TestTakeover {
         keywords: [[String]] = []
     ) throws -> Int64 {
         let path = try RelativePath(path)
-        let folder = path.canonicalKey.split(separator: "/").dropLast().joined(separator: "/")
+        let folder = folderKey(of: path)
         let isSupported = kind != .unsupported
         let id = try change { db in
             let folderID = try #require(try Int64.fetchOne(db, sql: "SELECT id FROM folders WHERE canonical_key = ?", arguments: [folder]))
@@ -299,6 +314,21 @@ final class TestTakeover {
         }
     }
 
+    /// Date Added of each item.
+    static func datesAdded(_ catalog: URL) throws -> [Int64: Int64] {
+        let queue = try DatabaseQueue(path: catalog.path)
+        defer { try? queue.close() }
+        return try queue.read { db in
+            Dictionary(uniqueKeysWithValues: try Row.fetchAll(db, sql: "SELECT id, date_added FROM media_items").map { ($0[0], $0[1]) })
+        }
+    }
+
+    /// The folders that have a label, by their paths.
+    static func folderLabels(_ catalog: URL) throws -> [String: Label] {
+        let folders = try CatalogDatabase(path: catalog.path).folders()
+        return Dictionary(uniqueKeysWithValues: folders.compactMap { folder in folder.colorLabel.map { (folder.path.displayPath, $0) } })
+    }
+
     static func keywordPaths(_ db: Database) throws -> [Int64: String] {
         let rows = try Row.fetchAll(db, sql: """
             WITH RECURSIVE tree(id, path) AS (
@@ -324,6 +354,8 @@ final class TestTakeover {
 
         func annotations() throws -> [Int64: Annotations] { try TestTakeover.annotations(after) }
         func keywords() throws -> Set<String> { try TestTakeover.keywordPaths(after) }
+        func datesAdded() throws -> [Int64: Int64] { try TestTakeover.datesAdded(after) }
+        func folderLabels() throws -> [String: Label] { try TestTakeover.folderLabels(after) }
 
         /// The paths of the smart collections in the copy, and those of the folders for them.
         func collections() throws -> [String: Int64] {
@@ -355,7 +387,8 @@ final class TestTakeover {
     ) throws -> Run {
         try writeLibrary()
         let takeover = Takeover(
-            library: library, catalog: catalog, folder: folder, mountPoints: mountPoints, includesMoved: includesMoved)
+            library: library, catalog: catalog, folder: folder, mountPoints: mountPoints, includesMoved: includesMoved,
+            startsClean: startsClean)
         let (folder, report) = try takeover.run(openPrograms: { openPrograms }, progress: progress)
         return Run(folder: folder, report: report)
     }

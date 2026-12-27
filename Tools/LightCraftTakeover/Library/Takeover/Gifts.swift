@@ -23,6 +23,8 @@ struct Gifts {
     /// What this run has decided, for the next ones.
     var taken: [TakenBefore.Taken] = []
     var missing: Set<Int64> = []
+    /// For every photo that both programs have, also for those that get nothing else.
+    var datesAdded: [(itemID: Int64, imported: Int64)] = []
 
     init(_ matches: Matches, _ places: [KeywordPlace], before: TakenBefore) throws {
         keywords = Array(repeating: [], count: places.count)
@@ -32,7 +34,13 @@ struct Gifts {
             let item = matches.claims[start].item
             var end = start + 1
             while end < matches.claims.count, matches.claims[end].item.id == item.id { end += 1 }
-            try decide(item, matches.claims[start..<end], matches.keywordSets, places, before.aspects(ofItem: item.id))
+            let claims = matches.claims[start..<end]
+            // The first import counts if LightCraft has the file more than once. One that he deleted there only
+            // counts if there is no other.
+            if let imported = claims.lazy.filter({ !$0.isDeleted }).compactMap(\.imported).min() ?? claims.lazy.compactMap(\.imported).min() {
+                datesAdded.append((item.id, imported))
+            }
+            try decide(item, claims, matches.keywordSets, places, before.aspects(ofItem: item.id))
             start = end
         }
     }

@@ -295,6 +295,17 @@ import Testing
         #expect(try run.collections() == first.collections())
     }
 
+    /// To LightCraft, these are two texts.
+    @Test func aRuleWhoseAccentsAreStoredInAnotherWayHasChanged() throws {
+        let test = try TestTakeover()
+        try add("tea.jpg", to: test, keywords: ["Caf\u{E9}"])
+        let album = test.addSmartAlbum([rule("keywords", "is", "Caf\u{E9}")])
+        try test.putInPlace(test.run())
+        #expect(try test.run().collection(album).changes == [])
+        test.albums[0].filter = MadeUpAlbum.filter(["ruleSet": ["match": "all", "rules": [rule("keywords", "is", "Cafe\u{301}")]]])
+        #expect(try test.run().collection(album).changes == [.rules])
+    }
+
     @Test func aSecondRunSaysWhatHasChangedInLightCraft() throws {
         let test = try TestTakeover()
         try add("red.jpg", to: test, label: .red)

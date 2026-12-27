@@ -75,6 +75,9 @@ extension MemberNames {
     /// Rules inside of others.
     static let ruleGroup = MemberNames(always: ["group"])
 
+    /// `FolderRecord` in `folders.rs`.
+    static let folderRecord = MemberNames(always: [], sometimes: ["label", "made"])
+
     static let listedKeyword = MemberNames(always: ["path", "info"])
     static let keywordInfo = MemberNames(
         always: ["includeOnExport", "exportContaining", "exportSynonyms", "person"],
