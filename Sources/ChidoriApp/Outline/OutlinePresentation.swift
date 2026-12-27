@@ -1143,7 +1143,16 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         expandAncestors(of: box)
         isApplyingState = previousState
         restoreBindingSelectionIfNeeded()
-        row(for: request.id).map(outlineView.scrollRowToVisible)
+        show(request.id)
+    }
+
+    /// Scrolls to a node, or keeps that for the first layout, which would scroll back to the start.
+    private func show(_ id: ID) {
+        if laidOutStart == nil {
+            awaitingScrollID = id
+        } else {
+            row(for: id).map(outlineView.scrollRowToVisible)
+        }
     }
 
     /// Updates selection in the outline without invoking the user callback.
@@ -1159,13 +1168,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             return
         }
         outlineView.selectRowIndexes(rows, byExtendingSelection: false)
-        guard let first = rows.first else {
-            return
-        }
-        if laidOutStart != nil {
-            outlineView.scrollRowToVisible(first)
-        } else {
-            awaitingScrollID = (outlineView.item(atRow: first) as? OutlineNodeBox<ID>)?.id
+        if let first = rows.first, let box = outlineView.item(atRow: first) as? OutlineNodeBox<ID> {
+            show(box.id)
         }
     }
 
