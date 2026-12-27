@@ -380,6 +380,9 @@ func turnedVideoHasItsSizeUpright(container: String, turn: (degrees: Int, width:
     (#""side_data_list":[{"rotation":-90}]"#, true),
     (#""side_data_list":[{"rotation":270}]"#, true),
     (#""side_data_list":[{"rotation":-270}]"#, true),
+    (#""side_data_list":[{"rotation":89}]"#, true),
+    (#""side_data_list":[{"rotation":-89}]"#, true),
+    (#""side_data_list":[{"rotation":88}]"#, false),
     // The other side data of the stream are there too, but empty.
     (#""side_data_list":[{},{"rotation":-90}]"#, true),
     (#""side_data_list":[{"rotation":0}]"#, false),

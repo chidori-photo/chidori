@@ -14,7 +14,8 @@ enum LoupeLayout {
         CGSize(width: max(0, space.width - 2 * KeyboardFrame.width), height: max(0, space.height - 2 * KeyboardFrame.width))
     }
 
-    /// The size of the whole photo when upright. The catalog has it as stored in the file.
+    /// The size of the whole photo when upright. For a photo, the catalog has
+    /// the size as stored in the file, for a video the upright one already.
     static func fullSize(of item: MediaItem) -> PixelSize? {
         switch item.metadata {
         case .photo(let photo):

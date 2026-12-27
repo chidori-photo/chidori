@@ -177,7 +177,8 @@ struct FFprobeVideoMetadataReader: Sendable {
     private static func isOnItsSide(_ stream: [String: Any]) -> Bool {
         let sideData = stream["side_data_list"] as? [[String: Any]] ?? []
         let turn = sideData.lazy.compactMap { $0["rotation"] as? Double }.first ?? 0
-        return abs(turn.truncatingRemainder(dividingBy: 180)) == 90
+        // ffprobe cuts 89.6 degrees down to 89, while ffmpeg turns the still picture upright.
+        return abs(abs(turn.truncatingRemainder(dividingBy: 180)) - 90) <= 1
     }
 
     private static func parseDimension(_ value: Any?) throws -> Int? {
