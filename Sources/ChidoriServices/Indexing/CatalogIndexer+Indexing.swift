@@ -48,7 +48,6 @@ extension CatalogIndexer {
         var drafts: [MediaItemDraft] = []
         drafts.reserveCapacity(min(batchSize, 1024))
         var mediaCount = 0
-        var readFile: RelativePath?
         let decoder = self.decoder
         let contentHasher = self.contentHasher
         let reader = self.reader
@@ -119,10 +118,8 @@ extension CatalogIndexer {
                     let work = mediaWork[nextToStore]
                     nextToStore += 1
                     let reading = try result.get()
-                    // Only a file that was read and isn't empty can later show
-                    // whether the NAS still answers.
-                    if reading.media?.kind != .unsupported, work.listed.fileSize > 0 {
-                        readFile = work.listed.path
+                    if reading.showsThatNASAnswers(work.listed) {
+                        connection.readFiles.add(work.listed.path)
                     }
                     if reading.fingerprint == nil,
                        comparison.isInDoubt(work.listed, as: comparison.item(for: work.listed)) {
@@ -154,7 +151,7 @@ extension CatalogIndexer {
         let gone = try await confirm(
             comparison.absence,
             in: folder,
-            connection: connection.withReadFile(readFile ?? connection.readFile),
+            connection: connection,
             run: run
         )
         try currentWriter(for: run).markMediaItemsMissing(ids: gone.items.map(\.id))
@@ -167,8 +164,7 @@ extension CatalogIndexer {
         return FolderIndexResult(
             mediaCount: mediaCount,
             discoveredFolders: discoveredFolders,
-            missingFolderIDs: missingFolderIDs,
-            readFile: readFile
+            missingFolderIDs: missingFolderIDs
         )
     }
 }

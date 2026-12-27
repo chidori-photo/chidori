@@ -36,6 +36,18 @@ Feature: NAS outages during indexing
     Then only that folder is shown as failed
     And neither a deleted file nor the bad folder's own files decide this
 
+  @services
+  Scenario Outline: Many moved photos don't look like an outage
+    Given I moved most of my photos on the NAS, and chidori hasn't noticed yet
+    And a check for changes has read a photo that is still there
+    When it comes to a <bad> that can't be read
+    Then the check goes on, because that photo can still be read
+
+    Examples:
+      | bad    |
+      | folder |
+      | photo  |
+
   @filesystem
   Scenario Outline: Some errors always mean a disconnect
     Given listing a folder or reading a file fails with <error>

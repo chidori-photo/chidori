@@ -1,4 +1,5 @@
 import ChidoriDomain
+import Foundation
 
 /// When index jobs and rescans run the connection check of decision 0016
 /// (`ConnectionCheck`), and with which files.
@@ -7,11 +8,23 @@ extension CatalogIndexer {
     struct RunConnection: Sendable {
         let volume: Volume
         let mount: VolumeMount
-        /// A file this run has already read.
-        var readFile: RelativePath?
+        /// The files this run has read. All copies of this value share them, so that a check
+        /// anywhere in the run knows them.
+        let readFiles = ReadFilesStore()
+    }
 
-        func withReadFile(_ file: RelativePath?) -> RunConnection {
-            RunConnection(volume: volume, mount: mount, readFile: file)
+    /// `ReadFiles` that many can use at once. `@unchecked Sendable` tells the compiler that
+    /// the lock protects them.
+    final class ReadFilesStore: @unchecked Sendable {
+        private let lock = NSLock()
+        private var files = ReadFiles()
+
+        func add(_ file: RelativePath) {
+            lock.withLock { files.add(file) }
+        }
+
+        func file(unless isInDoubt: (RelativePath) -> Bool) -> RelativePath? {
+            lock.withLock { files }.file(unless: isInDoubt)
         }
     }
 
@@ -79,16 +92,16 @@ extension CatalogIndexer {
     /// Throws `IndexingError.volumeDisconnected` unless the volume is still
     /// connected, which means that an error belongs to `folder` or a file in it.
     ///
-    /// Returns the file whose reading proved it. Nil means that there was no
-    /// file to read, because nothing suitable has been indexed yet. Then only
-    /// the mount was checked, which isn't enough to mark anything missing.
+    /// Returns whether reading a file proved it. If not, there was no file to
+    /// read, because nothing suitable has been indexed yet. Then only the mount
+    /// was checked, which isn't enough to mark anything missing.
     /// - Parameter absence: What may be gone. Without it, that is all of `folder`.
     @discardableResult
     func requireConnection(
         _ run: RunConnection,
         after folder: Folder,
         absence: Absence? = nil
-    ) async throws -> RelativePath? {
+    ) async throws -> Bool {
         // A file inside the root folder does as well: if it can be read, the NAS answers.
         let absence = absence ?? Absence(folders: folder.isRoot ? [] : [folder])
         let check = ConnectionCheck(
@@ -100,12 +113,15 @@ extension CatalogIndexer {
                 // `readableFiles`, or absent.
                 notDirectlyIn: absence.items.isEmpty ? nil : folder.id
             ),
-            knownFile: run.readFile.flatMap { absence.includes($0) ? nil : $0 },
+            knownFile: run.readFiles.file(unless: absence.includes),
             listedFiles: absence.readableFiles
         )
         switch try await connectionChecker.run(check, on: run.volume, using: reader) {
-        case .answers(let file): return file
-        case .onlyMounted: return nil
+        case .answers(let file):
+            // Of all files, this one is the best for the next check.
+            run.readFiles.add(file)
+            return true
+        case .onlyMounted: return false
         case .disconnected: throw IndexingError.volumeDisconnected(folderID: folder.id)
         }
     }

@@ -62,7 +62,7 @@ public struct ConnectionCheck: Sendable {
     ///   - search: Where to look for a file. It leaves out what may be gone.
     ///   - knownFile: A file that was read before, if it isn't in doubt.
     ///   - listedFiles: Files that were just listed. One of them is read if there is no
-    ///     `knownFile`.
+    ///     `knownFile`, or if that is gone and isn't one of them.
     public init(
         mount: VolumeMount,
         folderInDoubt: Folder? = nil,
@@ -126,7 +126,15 @@ public struct ConnectionCheck: Sendable {
             step = .ended(.onlyMounted)
         case .gone:
             goneFiles += 1
-            step = goneFiles < Self.maxFiles ? .chooseFromCatalog(gone: file) : .ended(.disconnected)
+            step = if goneFiles == Self.maxFiles {
+                .ended(.disconnected)
+            } else if goneFiles == 1, file == knownFile, !listedFiles.isEmpty, !listedFiles.contains(file) {
+                // It was there a moment ago, so it says more than a random one. Unless the gone
+                // file was listed too: then the folder was renamed since, with all of them.
+                .chooseFile(listedFiles)
+            } else {
+                .chooseFromCatalog(gone: file)
+            }
         }
     }
 

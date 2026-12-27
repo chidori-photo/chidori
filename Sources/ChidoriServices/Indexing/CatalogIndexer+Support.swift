@@ -112,6 +112,9 @@ extension CatalogIndexer {
         if reading.needsConnectionCheck {
             try await requireConnection(connection, after: folder)
         }
+        if reading.showsThatNASAnswers(listed) {
+            connection.readFiles.add(listed.path)
+        }
         return reading
     }
 

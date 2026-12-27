@@ -42,11 +42,9 @@ extension CatalogIndexer {
         guard !absence.isEmpty else {
             return ConfirmedAbsence()
         }
-        guard let readFile = try await requireConnection(connection, after: folder, absence: absence) else {
+        guard try await requireConnection(connection, after: folder, absence: absence) else {
             return ConfirmedAbsence(isUndecided: true)
         }
-        // The same file is the best one for the check afterwards.
-        let connection = connection.withReadFile(readFile)
 
         /// Returns whether the path is gone; nil means that nobody knows.
         func isGone(_ path: RelativePath, _ kind: FileEntryKind) async throws -> Bool? {
@@ -79,7 +77,7 @@ extension CatalogIndexer {
             case nil: confirmed.isUndecided = true
             }
         }
-        guard try await requireConnection(connection, after: folder, absence: absence) != nil else {
+        guard try await requireConnection(connection, after: folder, absence: absence) else {
             return ConfirmedAbsence(isUndecided: true)
         }
         try checkCanContinue(run)

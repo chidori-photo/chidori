@@ -35,10 +35,12 @@ Not known: whether a listing can come back empty or cut short without an error, 
 | | Index jobs and rescans | Large photos | Backups |
 |---|---|---|---|
 | Left out | what failed or isn't listed anymore | the photo's own folder | nothing, because no photo is in doubt |
-| First file | one that the job has read, or else one that the folder's listing still shows, or else a random one | a random one | on the library's volume a random one, on another one the newest backup, the only file known there |
+| First file | the last one that the job or rescan has read, or else one that the folder's listing still shows, or else a random one | a random one | on the library's volume a random one, on another one the newest backup, the only file known there |
 | After one that is gone | outside the deepest folder that the gone file and the failed folder share | outside the outermost folder of the gone file; if there is none, outside the next one inside | the same for photos; if the newest backup is gone, only the mount counts |
 | No file at all | only the mount counts, and nothing is marked missing | only the mount counts | only the mount counts |
 | Disconnected | the job or rescan ends, and the job can be resumed | Loupe view says so | the next attempt comes within minutes, not after an hour |
+
+A job or rescan remembers two files: the last one it read, and the last one from another folder, because nothing in the folder that failed can be used. A rescan reads only new and changed photos and those without a fingerprint, so its first check may have to choose at random; from then on it uses the file that this check read. If the remembered file is gone, one from the listing comes next.
 
 If there is no file outside, any file does. The check that waits for the end of an outage has nothing in doubt and leaves out nothing, so it looks for the next file as backups do.
 
