@@ -47,12 +47,9 @@ extension AppModel {
         selectionReplacements.removeAll()
         mediaActionRevision += 1
         mediaActionError = nil
-        itemLoadFlushTask?.cancel()
-        itemLoadFlushTask = nil
-        queuedItemLoadIDs.removeAll()
-        pendingItemLoads.removeAll()
+        dropItemReads()
+        // Not in `dropItemReads`, which also runs while the folder stays open.
         unavailableItemIDs.removeAll()
-        itemLoadGeneration += 1
         loupe = nil
         gridScrollRestore = nil
         filmstripScrollRestore = nil
