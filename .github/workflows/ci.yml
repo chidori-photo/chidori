@@ -100,7 +100,10 @@ jobs:
           status=0
           # Some tests block a thread on purpose. This Mac has few cores, so a few
           # of them side by side would hold every thread that Swift tasks run on.
-          just test --no-parallel --xunit-output "$report/tests.xml" 2>&1 | tee "$report/test.log" || status=$?
+          # The tests can write only to .build in the home folder, and $RUNNER_TEMP is there too.
+          just test --no-parallel --xunit-output "$PWD/.build/tests.xml" 2>&1 | tee "$report/test.log" || status=$?
+          # SwiftPM names it tests-swift-testing.xml.
+          find .build -maxdepth 1 -name 'tests*.xml' -exec mv {} "$report/" \;
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
           exit "$status"
 

@@ -11,4 +11,8 @@ bool realLibraryIsWritable(void);
 /// of `UserDefaults`. It uses the real home, whatever `CFFIXED_USER_HOME` says.
 bool preferencesServiceIsReachable(void);
 
+/// Whether this process may read `/Volumes`, where the NAS and all other disks are.
+/// It only asks for the permission and opens nothing.
+bool volumesAreReadable(void);
+
 #endif

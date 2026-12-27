@@ -59,4 +59,10 @@ struct TestHomeTests {
         let isWritable = realLibraryIsWritable()
         #expect(!isWritable, "Run the tests with `just test`, not `swift test`.")
     }
+
+    /// The NAS and every other disk. It only asks for the permission.
+    @Test func theVolumesCannotBeRead() {
+        let areReadable = volumesAreReadable()
+        #expect(!areReadable, "Run the tests with `just test`, not `swift test`.")
+    }
 }
