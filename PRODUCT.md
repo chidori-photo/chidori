@@ -99,38 +99,26 @@ Grouped by release. Everything not in the MVP builds on it.
 - Daily, versioned catalog backups on the NAS, and optionally in iCloud Drive
 - Lightroom Classic–style Library layout in a single workspace
 
-### v0.2: Find and organize
-- Ratings, with one key for ratings and color labels
-- Collections and smart collections
-- Filter bar for the whole library (label, rating, keyword, capture date, text)
-- Text search over filenames, folder paths and keywords
-- Move keywords by dragging, and merge them
-- Photo counts in the folder tree and keyword list
+### After it, one promise for each version
+[docs/ROADMAP.md](docs/ROADMAP.md) has the contents and when each is done.
 
-### v0.3: File operations
-- Move folders and photos, with the matching move on disk
-- Rename files and folders, with the matching rename on disk
-- Undo through an operation journal; same-volume only; collision, case-only and Unicode handling
-- Crash recovery for interrupted moves and renames
-- Missing-file handling: list, relink, remove from catalog
-- Catalog check that compares the database to the disk
-
-### v0.4: Quick Develop
-- Four one-click fixes: Auto Levels, Auto Contrast, Auto Colors and Auto White Balance
-- Non-destructive crop, rotate and flip (crop as a mode in Loupe view)
-- Reset of edits
-- Thumbnails rendered with edits
+- **0.2, chidori is my only photo app:** ratings with one key, as for color labels; smart collections in folders; a one-time takeover from LightCraft
+- **0.3, what I add stays:** labels, ratings and keywords survive renamed folders, replaced files and outages; changes outside chidori are noticed within minutes
+- **0.4, I find anything:** search in the whole library by label, rating, keyword, capture date and text; exact copies; Back and Forward
+- **0.5, I can rename safely:** photos and folders, with the matching rename on disk; undo through an operation journal; collision, case-only and Unicode handling; recovery after a crash; a check that compares the catalog to the disk
+- **0.6, I can move safely:** photos and folders on the same volume, with the matching move on disk; missing files can be listed, relinked and removed from the catalog
+- **0.7, photos look right:** four one-click fixes (Auto Levels, Auto Contrast, Auto Colors and Auto White Balance), rotate and flip, without changing a file; reset
+- **0.8, I can crop:** crop as a mode in Loupe view
 
 ### Later
 - Keyword suggestions, search for text in photos, and groups of similar photos, all analyzed on the Mac
 - Subfolders as tiles in the grid
 - Live Photos as one item instead of two
-- Finding exact duplicates
 
 ## Deviations from Lightroom Classic
 - One Library workspace instead of separate modules; crop is a mode in Loupe view.
 - The grid shows subfolders as tiles before photos, like Finder.
-- Quick Develop has automatic fixes, rotating, flipping and cropping, but no sliders (v0.4).
+- Quick Develop has automatic fixes, rotating, flipping and cropping, but no sliders (0.7 and 0.8).
 - "Add root folder" plus an explicit index scope replaces the Import dialog. No files are copied, moved, renamed or converted.
 - Stable random order is a built-in sort option.
 - No XMP read or write.

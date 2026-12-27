@@ -341,7 +341,7 @@ Decided and built on 2026-12-25 ([#513](https://github.com/chidori-photo/chidori
 - **Missing items count as twins.** If the photo in b takes the place of a deleted one in a, and the user opens the folder of b first, b is missing by the time a is checked.
 - **Copies don't.** If all photos with a size and time have the same fingerprint, it doesn't matter which one is where, so none is read. That saves most reads in a library with many copies.
 - **A labeled photo that left may be in the place of an unlabeled twin,** where nothing seems to have changed. So its present twins are read again in the same check, before anything is matched, also in folders that were checked already or weren't reached. If there are more than 1,000, the next check reads the others with their folders.
-- **That ends once a scheduled check has finished after the photo went missing** (`last_full_rescan_at`, `missing_since`). By then all its twins were read, or can't be. A check that reached its limit doesn't count, and neither does one that left out twins, or that still has to read one, for example because its folder couldn't be listed. Otherwise the twins of every photo that was ever deleted would be read each day, because missing items stay in the catalog until v0.3. Items that were missing before the update have no time, and aren't followed.
+- **That ends once a scheduled check has finished after the photo went missing** (`last_full_rescan_at`, `missing_since`). By then all its twins were read, or can't be. A check that reached its limit doesn't count, and neither does one that left out twins, or that still has to read one, for example because its folder couldn't be listed. Otherwise the twins of every photo that was ever deleted would be read each day, because missing items stay in the catalog until 0.6. Items that were missing before the update have no time, and aren't followed.
   - If a twin can't be read in that check, it isn't read again for this reason, and the label stays with the missing item. It doesn't get onto another photo that way.
   - The acceptance criterion of #513, that unlabeled photos cause no extra reads, holds with this exception: **the unlabeled twins of a labeled or keyworded photo that went missing are read until one check has finished.**
 - **A missing item doesn't come back for its twin.** In every kind of check, a labeled one with a twin comes back only if the fingerprint is its own.
@@ -369,7 +369,7 @@ The first version divided what an item had between the two photos, and saved wha
 
 **Reading what is left reads no other twins again** before it matches. It comes after each index job and each opened folder with new files, and the daily check is soon enough.
 
-**Not noticed:** unlabeled photos that change places, because nothing the user added depends on them, and a labeled photo that was replaced by one that was never in the catalog. The catalog check of v0.3 will find the latter.
+**Not noticed:** unlabeled photos that change places, because nothing the user added depends on them, and a labeled photo that was replaced by one that was never in the catalog. The catalog check of 0.6 will find the latter.
 
 **The migration.** `v11_twins` adds two empty columns and changes no row. `missing_since` is when an item went missing, and `last_full_rescan_at` belongs to the volume. The catalog sets the time wherever an item goes missing (`markMissingSQL`), and a check on the table refuses an item that is there and still has one. Both times come from the catalog's own clock, and an item that goes missing always gets a later time than the last finished check, also if the clock was set back.
 
@@ -400,7 +400,7 @@ Decided and built on 2026-12-23 ([#262](https://github.com/chidori-photo/chidori
 ## What this gives up
 
 - **A label or keyword is only safe from moves once its photo has a fingerprint.** The photo is read right after it got one (section 8), or by the next scheduled rescan if that fails. A photo moved before that becomes missing, with its label, and a new item appears.
-- **A labeled photo that other software rewrites** loses its label to a missing item until v0.3 can relink it.
+- **A labeled photo that other software rewrites** loses its label to a missing item until 0.6 can relink it.
 - **A photo labeled while it was still being copied** can lose its label in the same way.
 - **An original that was replaced and is then put back next to a new copy:** if the copy's folder is checked first, the label goes to the copy. Both files have the same content.
 - **A renamed folder's photos show as missing** until chidori has indexed the new name and has read and compared them.
@@ -414,7 +414,7 @@ Decided and built on 2026-12-23 ([#262](https://github.com/chidori-photo/chidori
   4. **A twin that chidori has never seen** is in the place of a photo it knows, and gets its first label. The catalog knows no twin, so nothing is read. If a check finds a twin later, the label goes to the photo that the catalog knew there.
 - **If twins change places between the first label and the read,** which is a moment, the label goes to the photo that is read.
 - **A folder's own color label doesn't follow a rename**, except a change of case. The missing folder stays visible with its label, so the user can set it on the new one.
-- **Missing items stay in the catalog** until v0.3 adds relinking and removal.
+- **Missing items stay in the catalog** until 0.6 adds relinking and removal.
 - **Folders that were never completely indexed aren't retried automatically** after a failure. The others are tried again by every scheduled rescan.
 
 ## Alternatives not chosen
