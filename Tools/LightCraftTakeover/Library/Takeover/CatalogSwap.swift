@@ -124,7 +124,8 @@ public struct CatalogSwap {
         guard let data = files.contents(atPath: run.appending(path: Takeover.File.check).path) else { throw SwapRefusal.notChecked }
         let answer = try JSONDecoder().decode(Answer.self, from: data)
         guard answer.passed else { throw SwapRefusal.checkFailed }
-        for name in [Takeover.File.before, Takeover.File.after, Takeover.File.taken] {
+        let needed = [Takeover.File.before, Takeover.File.after, Takeover.File.taken, Takeover.File.leaveOut]
+        for name in needed + (exists(run.appending(path: Takeover.File.takenBefore)) ? [Takeover.File.takenBefore] : []) {
             guard try answer.files[name] == checksum(run.appending(path: name)) else { throw SwapRefusal.changedSinceTheCheck(name) }
         }
     }

@@ -56,7 +56,7 @@ final class TakenBefore {
     init(_ folder: RunFolder, startsClean: Bool) throws {
         let before = folder.base.appending(path: RunFolder.taken), file = folder.work.appending(path: RunFolder.taken)
         if !startsClean, FileManager.default.fileExists(atPath: before.path) {
-            try FileManager.default.copyItem(at: before, to: file)
+            for copy in [file, folder.work.appending(path: RunFolder.takenBefore)] { try FileManager.default.copyItem(at: before, to: copy) }
         }
         queue = try DatabaseQueue(path: file.path)
         isEmpty = try queue.write { db in

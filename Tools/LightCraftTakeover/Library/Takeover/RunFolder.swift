@@ -7,6 +7,9 @@ import Foundation
 struct RunFolder {
     static let leaveOut = "leave-out.txt"
     static let taken = "taken.sqlite"
+    /// In the folder of a run: the second one as it was when the run began. It isn't there if nothing
+    /// was taken before.
+    static let takenBefore = "taken-before.sqlite"
     static let keywordProblems = "keywords-to-rename.txt"
     private static let unfinished = "-unfinished"
 

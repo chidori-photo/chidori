@@ -29,6 +29,10 @@ public struct Takeover {
         /// What was decided. It goes beside the runs when `after` is put in place, and away again when
         /// the catalog from before comes back. The next run checks that the two belong together.
         public static let taken = RunFolder.taken
+        /// The same as the run before has left it. So the check still has it after this run is in place.
+        public static let takenBefore = RunFolder.takenBefore
+        /// The list of keywords to leave out, as the run has read it.
+        public static let leaveOut = RunFolder.leaveOut
         /// LightCraft's files, as they were read.
         public static let library = "library"
     }
@@ -83,7 +87,7 @@ public struct Takeover {
             let working = file("working.sqlite")
             try FileManager.default.copyItem(at: file(File.before), to: working)
             let taken = try TakenBefore(folder, startsClean: startsClean)
-            let report = try fill(working, library, leftOut, taken, file(File.photos), progress)
+            let report = try fill(working, library, leftOut, taken, file(File.photos), mark, progress)
 
             try progress(.finishing)
             try finish(working, as: file(File.after))
@@ -102,7 +106,10 @@ public struct Takeover {
     private func leftOutKeywords(of library: LightCraftLibrary, _ folder: RunFolder) throws -> [Bool] {
         let file = folder.base.appending(path: RunFolder.leaveOut)
         if !FileManager.default.fileExists(atPath: file.path) { try Data().write(to: file) }
-        let leftOut = try keywordsToLeaveOut(file, among: library.keywords)
+        // The check reads what the run has read, whatever he writes into the list for the next one.
+        let copy = folder.work.appending(path: File.leaveOut)
+        try FileManager.default.copyItem(at: file, to: copy)
+        let leftOut = try keywordsToLeaveOut(copy, among: library.keywords)
         let problems = keywordProblems(library.keywords, leftOut: leftOut)
         let list = folder.base.appending(path: RunFolder.keywordProblems)
         guard problems.isEmpty else {
@@ -117,7 +124,7 @@ public struct Takeover {
     /// Matches the photos with the copy of the catalog, and writes what they get into it.
     private func fill(
         _ working: URL, _ library: LightCraftLibrary, _ leftOut: [Bool], _ taken: TakenBefore, _ photos: URL,
-        _ progress: (Step) throws -> Void
+        _ mark: Int32, _ progress: (Step) throws -> Void
     ) throws -> TakeoverReport {
         let catalog = try CatalogDatabase(path: working.path)
         guard let root = try catalog.rootFolder() else { throw TakeoverRefusal.noRootFolder }
@@ -125,6 +132,7 @@ public struct Takeover {
         let direct = try DatabaseQueue(path: working.path)
         if !startsClean { try direct.read(taken.requireSameCatalog) }
         let removed = startsClean ? try startClean(catalog, direct) : nil
+        try skipKeywordIDs(direct, by: mark)
         let folders = try catalog.folders()
         let places = try PhotoPlaces(mountPoints: mountPoints, root: root.path, folders: folders)
 
@@ -211,6 +219,20 @@ public struct Takeover {
         try copy()
         try FileManager.default.removeItem(at: working)
         try removeCatalogLogs(working)
+    }
+}
+
+/// Keywords made from now on get numbers that no other catalog gives: `mark` is another one for each run.
+///
+/// chidori's settings remember the keywords used last, and the one for ⇧K, by their numbers. After going back to the
+/// catalog from before, which has to stay as it was, its next keyword would otherwise get the number of one that was
+/// made in this copy, and ⇧K would add that to photos.
+func skipKeywordIDs(_ copy: DatabaseQueue, by mark: Int32) throws {
+    try copy.write { db in
+        // SQLite's own table for `AUTOINCREMENT`, with the last number of each table that ever had one.
+        try db.execute(sql: "UPDATE sqlite_sequence SET seq = seq + ? WHERE name = 'keywords'", arguments: [mark])
+        guard db.changesCount == 0 else { return }
+        try db.execute(sql: "INSERT INTO sqlite_sequence (name, seq) VALUES ('keywords', ?)", arguments: [mark])
     }
 }
 

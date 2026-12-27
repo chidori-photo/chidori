@@ -322,7 +322,6 @@ extension TakeoverReport {
         Set(folderLabels.lazy.filter { $0.result == result }.map(\.id)).count
     }
 
-
     /// First what was taken, then what wasn't and why, then what he has to decide. The lists that he only
     /// has to look at come last.
     private func text(rowsInList limit: Int) -> String {
