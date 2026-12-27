@@ -19,17 +19,49 @@ public struct LightCraftLibrary: Sendable {
     /// Logs that LightCraft couldn't read once and set aside. Changes may be lost there.
     public let damagedLogs: [String]
 
+    private let snapshot: Snapshot
+
     /// Clones the library's files into a new folder, and reads the clone completely. If anything
     /// in it isn't as this program knows it, that throws a `LibraryRefusal`, and the clone is
     /// removed again.
     public init(cloning library: URL, to copy: URL) throws {
-        keywords = []
-        labelNames = [:]
-        albums = []
-        photoCount = 0
-        damagedLogs = []
+        let clone = try LibraryClone(of: library, to: copy)
+        do {
+            try self.init(clone)
+        } catch {
+            try? FileManager.default.removeItem(at: copy)
+            throw error
+        }
+    }
+
+    private init(_ clone: LibraryClone) throws {
+        let snapshot = try Snapshot(clone)
+        if clone.hasLog {
+            try checkLog(MappedFile(clone.folder, LibraryFile.log), lastInSnapshot: snapshot.sequence)
+        }
+        self.snapshot = snapshot
+        damagedLogs = clone.damagedLogs
+        labelNames = try readLabelNames(snapshot)
+        albums = try readAlbums(snapshot)
+        try checkStacks(snapshot)
+
+        var tree = KeywordTreeBuilder()
+        try readKeywordList(snapshot, into: &tree)
+        var count = 0
+        var lastID: UInt64 = 0
+        try snapshot.forEachPhoto { reader, id in
+            let photo = try readPhoto(&reader, id: id, snapshot.format)
+            tree.add(photo)
+            count += 1
+            lastID = id
+        }
+        try requireNextID(snapshot, "next_photo", .photo, after: lastID)
+        photoCount = count
+        keywords = tree.keywords
     }
 
     /// Reads all photos from the clone, by ascending ID.
-    public func forEachPhoto(_ body: (LightCraftPhoto) throws -> Void) throws {}
+    public func forEachPhoto(_ body: (LightCraftPhoto) throws -> Void) throws {
+        try snapshot.forEachPhoto { reader, id in try body(readPhoto(&reader, id: id, snapshot.format)) }
+    }
 }

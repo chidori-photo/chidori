@@ -18,3 +18,4 @@
 | `Benchmarks/SmartCollectionBench/` | Finding the photos of smart collections among 3,500,000 made-up ones (`just bench-smart-collections`) |
 | `Benchmarks/MoveMatchingBench/` | Matching moved files among 3,500,000 new photos, and opening a folder meanwhile (`just bench-move-matching`) |
 | `Benchmarks/ShuffleSessionBench/` | A shuffled or sorted order from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`), the numbers in the folder tree and the Keyword List (`just bench-photo-counts`), and the check for damage (`just bench-catalog-check`) |
+| `Tools/LightCraftTakeover/Library/JSONReader.swift` | Reading JSON of several gigabytes from a memory-mapped file, value by value, with `UnsafeRawBufferPointer` and bounds checks of its own |
