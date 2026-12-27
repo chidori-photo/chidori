@@ -216,8 +216,8 @@ extension WindowTests {
             metadata: .photo(try PhotoMetadata()), fileSize: 100, modifiedAt: 1_000, dateAdded: 1_000,
             contentFingerprint: nil, isMissing: false)
         app.model.requestThumbnail(for: item)
-        await waitUntil { if case .loaded = app.model.thumbnailStates[1] { true } else { false } }
-        let shown = app.model.thumbnailStates[1]
+        await waitUntil { if case .loaded = app.model.thumbnails[1] { true } else { false } }
+        let shown = app.model.thumbnails[1]
         let settings = await HostedSettings(app.model)
         defer { settings.close() }
         let announcements = RecordedAnnouncements()
@@ -229,7 +229,7 @@ extension WindowTests {
         await settings.settle()
 
         #expect(app.files().isEmpty)
-        #expect(app.model.thumbnailStates[1] == shown)
+        #expect(app.model.thumbnails[1] == shown)
         #expect(announcements.said() == ["Removed all thumbnails"])
         #expect(settings.texts.contains(ThumbnailCacheSettingsView.spaceText(used: 0, limit: 2 * gigabyte)))
     }

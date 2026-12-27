@@ -166,9 +166,7 @@ extension AppModel {
     /// released later than others.
     func noteItemShown(_ id: Int64) {
         folderContents?.loadedItems.noteUse(of: id)
-        if case .loaded = thumbnailStates[id] {
-            thumbnailRecency.use(id)
-        }
+        thumbnails.noteShown(id)
     }
 
     /// Requests item metadata for snapshot IDs that are not yet loaded, or

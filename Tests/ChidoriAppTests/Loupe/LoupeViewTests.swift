@@ -271,7 +271,7 @@ extension WindowTests {
         let app = try await openApp(loader, size: NSSize(width: 760, height: 700))
         defer { app.close() }
         for number in 1...3 {
-            app.model.thumbnailStates[Int64(10_000 + number)] = PreviewFixtures.loadedThumbnail(seed: 1)
+            app.model.thumbnails[Int64(10_000 + number)] = PreviewFixtures.loadedThumbnail(seed: 1)
         }
         try await app.openLoupe(at: 1)
         #expect(app.drawnImage?.width == 320, "the thumbnail")
@@ -364,7 +364,7 @@ extension WindowTests {
         let contents = try #require(model.folderContents)
         let photo = try #require(contents.items.first { $0.displayName == "beach.jpg" })
         model.selectItem(photo.id)
-        model.thumbnailStates = [:]
+        model.thumbnails.removeAll()
         model.loupe = LoupeState()
         let search = LoupeNeighborSearch()
         let window = PretendWindow(
@@ -392,7 +392,7 @@ extension WindowTests {
                 Issue.record("not loaded")
                 return
             }
-            model.thumbnailStates[photo.id] = thumbnail
+            model.thumbnails[photo.id] = thumbnail
             await waitUntil { shown()?.drawnImage === decoded.cgImage }
         }
         await model.chooseSelectedItemLabel(.purple)
@@ -618,7 +618,7 @@ extension WindowTests {
         loader.fail("photo-2.jpg", with: error)
         let app = try await openApp(loader)
         defer { app.close() }
-        app.model.thumbnailStates[10_002] = PreviewFixtures.loadedThumbnail(seed: 2)
+        app.model.thumbnails[10_002] = PreviewFixtures.loadedThumbnail(seed: 2)
         try await app.openLoupe(at: 2)
         let message = try #require(LoupeText.message(for: error))
         func isBelowThePhoto() throws -> Bool {
@@ -645,8 +645,8 @@ extension WindowTests {
             try #require(contents.snapshot.itemIDs.first { contents.loadedItems[$0]?.displayName == name })
         }
         let (photo, video) = (try id("beach.jpg"), try id("clip.mkv"))
-        model.thumbnailStates[photo] = .loading
-        model.thumbnailStates[video] = .loading
+        model.thumbnails[photo] = .loading
+        model.thumbnails[video] = .loading
         model.selectItem(photo)
         model.loupe = LoupeState()
         // Loupe view alone, because only the window server can draw a window with glass.
@@ -663,7 +663,7 @@ extension WindowTests {
         /// The middle of Loupe view while the thumbnail of the item has this state.
         func symbol(of id: Int64, _ state: ThumbnailState) async throws -> Data {
             model.selectItem(id)
-            model.thumbnailStates[id] = state
+            model.thumbnails[id] = state
             for _ in 0..<5 {
                 window.layoutIfNeeded()
                 await waitUntilMainThreadIsIdle()
@@ -671,7 +671,7 @@ extension WindowTests {
             let middle = NSRect(x: 160, y: 100, width: 80, height: 100)
             let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: middle))
             host.cacheDisplay(in: middle, to: bitmap)
-            #expect(model.thumbnailStates[id] == state)
+            #expect(model.thumbnails[id] == state)
             return try #require(bitmap.representation(using: .png, properties: [:]))
         }
         let loadingPhoto = try await symbol(of: photo, .loading)

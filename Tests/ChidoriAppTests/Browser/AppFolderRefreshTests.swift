@@ -23,7 +23,7 @@ private func refreshKeepsSelectionLoadedItemsAndThumbnails(_ refresh: Refresh) a
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     let selected = try await folder.scrollAndSelect("e.jpg")
-    let thumbnails = folder.model.thumbnailStates
+    let thumbnails = folder.model.thumbnails.states
     #expect(thumbnails.count == names.count)
 
     // The new files move every other file to another position.
@@ -36,7 +36,7 @@ private func refreshKeepsSelectionLoadedItemsAndThumbnails(_ refresh: Refresh) a
     #expect(folder.model.folderContents?.snapshot.itemIDs.count == names.count + 2)
     #expect(folder.model.selectedItemID == selected.id)
     #expect(folder.shownNames == ["a.jpg", "a2.jpg"] + names)
-    #expect(folder.model.thumbnailStates == thumbnails)
+    #expect(folder.model.thumbnails.states == thumbnails)
 }
 
 @MainActor
@@ -53,14 +53,14 @@ private func refreshKeepsSelectionLoadedItemsAndThumbnails(_ refresh: Refresh) a
         folder.model.isRescanning && folder.model.folderContents?.folder?.id == folder.photos.id
     }
     let selected = try await folder.scrollAndSelect("e.jpg")
-    let thumbnails = folder.model.thumbnailStates
+    let thumbnails = folder.model.thumbnails.states
     gate.open()
     await opening.value
 
     #expect(folder.model.folderContents?.snapshot.itemIDs.count == names.count + 1)
     #expect(folder.model.selectedItemID == selected.id)
     #expect(folder.shownNames == names)
-    #expect(folder.model.thumbnailStates == thumbnails)
+    #expect(folder.model.thumbnails.states == thumbnails)
 }
 
 @MainActor
@@ -74,7 +74,7 @@ private func aReplacedPhotoIsDeselectedAndShowsItsNewDetailsAndThumbnail(
     defer { folder.remove() }
     let selected = try await folder.scrollAndSelect(name)
     let oldThumbnail = try #require(folder.thumbnail(of: selected.id))
-    var others = folder.model.thumbnailStates
+    var others = folder.model.thumbnails.states
     others.removeValue(forKey: selected.id)
 
     folder.fileSystem.setListing(
@@ -89,7 +89,7 @@ private func aReplacedPhotoIsDeselectedAndShowsItsNewDetailsAndThumbnail(
     let changed = try #require(folder.item(selected.id))
     #expect(changed.modifiedAt == 2_000)
     // The old thumbnail is gone, so the grid requests a new one.
-    #expect(folder.model.thumbnailStates == others)
+    #expect(folder.model.thumbnails.states == others)
     folder.model.requestThumbnail(for: changed)
     await waitUntil { folder.thumbnail(of: selected.id) != nil }
     #expect(folder.thumbnail(of: selected.id) != oldThumbnail)
@@ -137,7 +137,7 @@ private func aPhotoWhoseSizeOrTimeTheNASDoesNotSayStaysSelected(_ refresh: Refre
     #expect(folder.model.folderContents?.snapshot.itemIDs.contains(selected.id) == false)
     #expect(folder.model.selectedItemID == renamed.id)
     #expect(folder.item(selected.id) == nil)
-    #expect(folder.model.thumbnailStates[selected.id] == nil)
+    #expect(folder.model.thumbnails[selected.id] == nil)
     #expect(remaining.allSatisfy { name in
         folder.item(named: name).map { folder.thumbnail(of: $0.id) != nil } == true
     })
@@ -308,7 +308,7 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
 
     #expect(folder.model.unavailableItemIDs == [gone.id])
     #expect(folder.item(gone.id) == nil)
-    #expect(folder.model.thumbnailStates[gone.id] == nil)
+    #expect(folder.model.thumbnails[gone.id] == nil)
 }
 
 @MainActor
@@ -402,7 +402,7 @@ extension WindowTests {
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     let selected = try await folder.scrollAndSelect("e.jpg")
-    let thumbnails = folder.model.thumbnailStates
+    let thumbnails = folder.model.thumbnails.states
     folder.fileSystem.setListing((names + ["g.jpg"]).map { file($0) }, at: photosPath)
     let gate = ReadGate()
     defer { gate.release() }
@@ -417,7 +417,7 @@ extension WindowTests {
 
     #expect(folder.model.selectedItemID == selected.id)
     #expect(folder.item(selected.id)?.colorLabel == .red)
-    #expect(folder.model.thumbnailStates == thumbnails)
+    #expect(folder.model.thumbnails.states == thumbnails)
 }
 
 /// The refresh after the refused label only reads the first page, where the photo
@@ -518,7 +518,7 @@ private func colorLabelSetWhileARefreshReadsThePhotoStays(_ refresh: Refresh) as
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     let selected = try await folder.scrollAndSelect("b.jpg")
-    let thumbnails = folder.model.thumbnailStates
+    let thumbnails = folder.model.thumbnails.states
     folder.fileSystem.setListing((names + ["g.jpg"]).map { file($0) }, at: photosPath)
 
     let running = await startRefresh(refresh, of: folder)
@@ -528,7 +528,7 @@ private func colorLabelSetWhileARefreshReadsThePhotoStays(_ refresh: Refresh) as
 
     #expect(folder.item(selected.id)?.colorLabel == .red)
     #expect(folder.model.selectedItemID == selected.id)
-    #expect(folder.model.thumbnailStates == thumbnails)
+    #expect(folder.model.thumbnails.states == thumbnails)
     // The refresh still shows what it found.
     #expect(folder.model.folderContents?.snapshot.itemIDs.count == names.count + 1)
 }
@@ -603,7 +603,7 @@ private func colorLabelSetWhileARefreshReadsThePhotoStays(_ refresh: Refresh) as
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     let selected = try await folder.scrollAndSelect("b.jpg")
-    let thumbnails = folder.model.thumbnailStates
+    let thumbnails = folder.model.thumbnails.states
     _ = try await folder.environment.undoableChanges.setColorLabels(
         try folder.environment.catalogStore.mediaItems(ids: [selected.id]), label: .green)
 
@@ -611,5 +611,5 @@ private func colorLabelSetWhileARefreshReadsThePhotoStays(_ refresh: Refresh) as
 
     #expect(folder.item(selected.id)?.colorLabel == .green)
     #expect(folder.model.selectedItemID == selected.id)
-    #expect(folder.model.thumbnailStates == thumbnails)
+    #expect(folder.model.thumbnails.states == thumbnails)
 }

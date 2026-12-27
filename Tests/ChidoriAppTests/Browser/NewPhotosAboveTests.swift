@@ -924,7 +924,7 @@ extension WindowTests {
         app.window.appearance = NSAppearance(named: appearance)
         for photo in [NSColor.white, .black] {
             for number in 4_800...5_300 {
-                app.model.thumbnailStates[itemID(number)] = try loadedThumbnail(.square, color: photo)
+                app.model.thumbnails[itemID(number)] = try loadedThumbnail(.square, color: photo)
             }
             try app.scrollGrid(to: 2_000)
             await app.settle()

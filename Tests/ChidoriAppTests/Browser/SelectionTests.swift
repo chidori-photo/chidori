@@ -648,7 +648,7 @@ func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
     #expect(model.selection.itemIDs == Set(staying))
     #expect(contents.loadedItems.count == staying.count)
     #expect(folder.showsDetailsAndThumbnails(of: staying))
-    #expect(Set(model.thumbnailStates.keys) == Set(staying))
+    #expect(Set(model.thumbnails.states.keys) == Set(staying))
     #expect(model.thumbnailGenerations.count == unloaded.count)
 }
 #endif

@@ -350,14 +350,14 @@ private struct OpenedLibrary {
     _ = await library.open(library.photos)
     let item = try #require(library.model.folderContents?.items.first)
     library.model.requestThumbnail(for: item)
-    await waitUntil { library.model.thumbnailStates[item.id] == .unavailable }
+    await waitUntil { library.model.thumbnails[item.id] == .unavailable }
 
     library.generator.setFailure(nil)
     #expect(await library.open(library.photos) == 1)
     library.model.requestThumbnail(for: item)
 
-    await waitUntil { ![nil, .loading].contains(library.model.thumbnailStates[item.id]) }
-    guard case .loaded(let thumbnail)? = library.model.thumbnailStates[item.id] else {
+    await waitUntil { ![nil, .loading].contains(library.model.thumbnails[item.id]) }
+    guard case .loaded(let thumbnail)? = library.model.thumbnails[item.id] else {
         Issue.record("expected a loaded thumbnail")
         return
     }
@@ -502,12 +502,12 @@ private struct OpenedLibrary {
     _ = await library.open(library.photos)
     let item = try #require(library.model.folderContents?.items.first)
     library.model.requestThumbnail(for: item)
-    await waitUntil { library.model.thumbnailStates[item.id] == .unavailable }
-    #expect(library.model.thumbnailStates[item.id] == .unavailable)
+    await waitUntil { library.model.thumbnails[item.id] == .unavailable }
+    #expect(library.model.thumbnails[item.id] == .unavailable)
     let revision = library.model.folderSnapshotRevision
 
     #expect(await library.model.rescanIndexedFolders())
 
-    #expect(library.model.thumbnailStates[item.id] == nil)
+    #expect(library.model.thumbnails[item.id] == nil)
     #expect(library.model.folderSnapshotRevision == revision)
 }

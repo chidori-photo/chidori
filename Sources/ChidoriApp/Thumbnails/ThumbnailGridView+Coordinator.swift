@@ -178,7 +178,7 @@ extension ThumbnailGridView {
                 }
                 let itemID = itemIDs[indexPath.item]
                 if let item = loadedItems[itemID] {
-                    let state = model.thumbnailStates[itemID]
+                    let state = model.thumbnails[itemID]
                     cell.configure(
                         item: item,
                         state: state,
@@ -1145,7 +1145,7 @@ extension ThumbnailGridView {
             cell.model = model
             if let item = loadedItems[itemID] {
                 model.noteItemShown(itemID)
-                let state = model.thumbnailStates[itemID]
+                let state = model.thumbnails[itemID]
                 cell.configure(
                     item: item,
                     state: state,

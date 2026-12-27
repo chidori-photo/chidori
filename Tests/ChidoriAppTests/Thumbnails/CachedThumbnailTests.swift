@@ -70,7 +70,7 @@ func aCachedThumbnailAppearsWithoutAskingForTheMountPath(problem: MountProblem) 
     folder.model.requestThumbnail(for: item)
     // A lookup is already the mistake, so there is no need to wait for what comes of it.
     await waitUntil {
-        folder.model.thumbnailStates[item.id] != .loading || resolver.lookupCount > lookupsBefore
+        folder.model.thumbnails[item.id] != .loading || resolver.lookupCount > lookupsBefore
     }
     #expect(resolver.lookupCount == lookupsBefore)
     #expect(folder.thumbnail(of: item.id) == FakeThumbnailDecoder.pixels(of: generator.thumbnailJPEGTestData))
@@ -93,13 +93,13 @@ func aCachedThumbnailAppearsWithoutAskingForTheMountPath(problem: MountProblem) 
     await waitUntil { resolver.lookupCount == 1 }
     folder.model.requestThumbnail(for: inView)
     folder.model.cancelThumbnailRequest(for: gone.id)
-    #expect(folder.model.thumbnailStates[gone.id] == nil)
-    #expect(folder.model.thumbnailStates[inView.id] == .loading)
+    #expect(folder.model.thumbnails[gone.id] == nil)
+    #expect(folder.model.thumbnails[inView.id] == .loading)
     #expect(generator.callCount == 0)
 
     resolver.answer()
     await waitUntil { folder.thumbnail(of: inView.id) != nil }
     await waitUntilMainThreadIsIdle()
     #expect(generator.requestedPaths == ["/Volumes/Test/Library/Photos/b.jpg"])
-    #expect(folder.model.thumbnailStates[gone.id] == nil)
+    #expect(folder.model.thumbnails[gone.id] == nil)
 }

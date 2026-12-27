@@ -383,7 +383,7 @@ extension WindowTests {
         defer { app.close() }
         try await app.showPhotos(10_000)
         let picture = try loadedThumbnail(.landscape)
-        app.model.thumbnailStates = Dictionary(uniqueKeysWithValues: (10_001...20_000).map { (Int64($0), picture) })
+        for id in 10_001...20_000 { app.model.thumbnails[Int64(id)] = picture }
         try await app.scrollGridAndWait(to: 200_000)
         // Selecting it here scrolls the grid to it.
         let index = try app.photosInView().range.lowerBound

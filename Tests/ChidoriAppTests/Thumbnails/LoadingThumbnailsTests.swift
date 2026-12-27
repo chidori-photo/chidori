@@ -81,7 +81,7 @@ func aRefreshDoesNotStartThumbnailsInViewAgain(layout: ThumbnailGridViewLayout, 
     #expect(stillShown.count > shown.count / 2)
     for id in stillShown {
         #expect(slow.requests[id] == before[id], "\(id)")
-        #expect(slow.model.thumbnailStates[id] == .loading)
+        #expect(slow.model.thumbnails[id] == .loading)
     }
     await slow.waitUntilLoading(in: view)
     #expect(Set(slow.requests.keys) == Set(view.shownItemIDs), "nothing out of view is loading")

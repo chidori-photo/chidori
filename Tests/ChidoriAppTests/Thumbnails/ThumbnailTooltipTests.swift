@@ -116,7 +116,7 @@ func theTooltipSaysWhyAThumbnailFailed(failure: Int, layout: ThumbnailGridViewLa
     // One that failed because of the NAS is tried again once, when its cell asks for it.
     await waitUntil {
         grid.update()
-        return folder.model.recovery == nil && folder.model.thumbnailStates[id] == .unavailable
+        return folder.model.recovery == nil && folder.model.thumbnails[id] == .unavailable
     }
     grid.update()
     let cell = try #require(grid.collectionView.item(at: IndexPath(item: 0, section: 0)) as? ThumbnailCollectionItem)
@@ -146,29 +146,29 @@ func theTooltipSaysWhyAThumbnailFailed(failure: Int, layout: ThumbnailGridViewLa
         // Nothing tries again by itself after this one.
         generator.setFailure(ImageDecodingError.unsupported)
         for item in [a, b] { model.requestThumbnail(for: item) }
-        await waitUntil { [a, b].allSatisfy { model.thumbnailStates[$0.id] == .unavailable } }
+        await waitUntil { [a, b].allSatisfy { model.thumbnails[$0.id] == .unavailable } }
         generator.setFailure(nil)
     }
     model.releaseThumbnails()
     await fail()
-    #expect(Set(model.thumbnailFailures.keys) == [a.id, b.id])
+    #expect(Set(model.thumbnails.failures.keys) == [a.id, b.id])
 
     // As when a check finds another file there.
     model.invalidateThumbnail(for: a.id)
-    #expect(Set(model.thumbnailFailures.keys) == [b.id])
+    #expect(Set(model.thumbnails.failures.keys) == [b.id])
     model.clearUnavailableThumbnailStates()
-    #expect(model.thumbnailFailures.isEmpty)
+    #expect(model.thumbnails.failures.isEmpty)
 
     await fail()
-    #expect(model.thumbnailFailures.count == 2)
+    #expect(model.thumbnails.failures.count == 2)
     model.releaseThumbnails()
-    #expect(model.thumbnailFailures.isEmpty, "as when another folder opens")
+    #expect(model.thumbnails.failures.isEmpty, "as when another folder opens")
 
     await fail()
     model.clearUnavailableThumbnailStates()
     model.requestThumbnail(for: a)
     await waitUntil { folder.thumbnail(of: a.id) != nil }
-    #expect(model.thumbnailFailures.isEmpty, "loaded")
+    #expect(model.thumbnails.failures.isEmpty, "loaded")
 }
 
 /// Each size has another cell. AppKit keeps the area of a tooltip when its view grows.
