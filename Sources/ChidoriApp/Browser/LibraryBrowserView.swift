@@ -100,6 +100,10 @@ struct FolderContentsView: View {
                 gridOrEmptyText(
                     contents, coveredAtTop: height - space.size.height,
                     gainedAtBottom: filmstripHeight(in: height) - filmstripHeight(in: space.size.height))
+                    // What is replaced goes at once. Without this, SwiftUI may leave the grid in the
+                    // window behind Loupe view, where it gets the keyboard, and show the same one
+                    // again later, which doesn't take it.
+                    .transition(.identity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // Like a toolbar, it floats above what scrolls under it.
                     .safeAreaBar(edge: .bottom, spacing: 0) {
