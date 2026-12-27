@@ -3,7 +3,8 @@ import ChidoriPersistence
 import Foundation
 import GRDB
 
-/// The one-time takeover of keywords, labels and rejected photos from LightCraft (#470).
+/// The one-time takeover of keywords, labels, rejected photos and smart collections from LightCraft
+/// (#470).
 ///
 /// It only writes to its own folder: into a copy of the catalog, which nobody uses until the
 /// maintainer has read the report and wants it. So a trial and the real run are the same.
@@ -120,7 +121,7 @@ public struct Takeover {
         configuration.readonly = true
         let old = try DatabaseQueue(path: before.path, configuration: configuration)
         let output = try DatabaseQueue(path: photos.path)
-        let matches = try output.write { output in
+        var matches = try output.write { output in
             try old.read { db in
                 try taken.requireSameCatalog(db)
                 return try matchPhotos(
@@ -136,12 +137,20 @@ public struct Takeover {
         let gifts = try Gifts(matches, keywordPlaces, before: taken)
         let given = try gifts.write(keywordPlaces, to: catalog) { try progress(.writing) }
         let labelNames = try giveLabelNames(library.labelNames, to: catalog, before: taken.labelNames())
+        let tree = try catalog.keywordTree()
+        let shared = try matches.records.map { try SharedPhotos($0, library, keywordPlaces, in: catalog, file: working) }
+        // It would stay in memory twice.
+        matches.records = nil
+        var collections = try CollectionPlacer(
+            library, RuleTranslator(library, keywordPlaces, tree, matches.places), shared, before: taken.collections(), in: catalog)
+        try collections.placeAll { try progress(.writing) }
         var keywordIDs: [ExactText: Int64] = [:]
         for (keyword, place) in zip(library.keywords, keywordPlaces) {
             if let id = place.id { keywordIDs[comparedPath(keyword.path)] = id }
         }
         try taken.add(
-            gifts.taken, keywords: keywordIDs, labelNames: labelNames.compactMap { $0.result.isDecided ? $0.label : nil })
+            gifts.taken, keywords: keywordIDs, labelNames: labelNames.compactMap { $0.result.isDecided ? $0.label : nil },
+            collections: collections.taken)
 
         var report = TakeoverReport()
         report.add(library)
@@ -153,7 +162,9 @@ public struct Takeover {
         report.unsupportedWithKeywords = gifts.unsupportedWithKeywords
         report.unsupportedRejected = gifts.unsupportedRejected
         report.decidedBefore = gifts.decidedBefore
-        let tree = try catalog.keywordTree()
+        report.collections = try collections.report()
+        report.comparedPhotos = shared?.count ?? 0
+        report.newCollectionFolders = collections.taken.folders.count
         let namesBefore = Set(treeBefore.keywords.map(\.name.canonicalText))
         report.keywords = library.keywords.indices.map { position in
             let place = keywordPlaces[position]
@@ -237,6 +248,9 @@ private extension TakeoverReport {
         keywordsForPersons = library.keywords.count(where: \.isPerson)
         damagedLogs = library.damagedLogs
         keptCopies = library.keptCopies
+        normalCollections = library.albums.count { $0.photoCount > 0 }
+        covers = library.albums.count(where: \.hasCover)
+        orderedByHand = library.albums.count(where: \.isOrderedByHand)
     }
 
     mutating func add(_ matches: Matches, includesMoved: Bool) {

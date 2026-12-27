@@ -24,6 +24,15 @@ extension CatalogDatabase {
         }
     }
 
+    /// The same without `async`, for the one-time takeover from LightCraft: a program without a
+    /// window, which compares each collection with LightCraft (#470). Nothing can cancel it.
+    public func allItemIDs(inSmartCollection id: Int64) throws -> [Int64] {
+        try readSmartCollections { db in
+            let (sql, arguments) = try Self.query(db, forSmartCollection: id).statement
+            return try Int64.fetchAll(db, sql: sql, arguments: arguments)
+        }
+    }
+
     /// The query for a smart collection as it is now. Throws what `itemIDs(inSmartCollection:)`
     /// does, before it looks at any item.
     static func query(_ db: Database, forSmartCollection id: Int64) throws -> SmartCollectionQuery {

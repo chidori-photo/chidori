@@ -28,6 +28,13 @@ struct PhotoPlaces {
         let name: String
     }
 
+    private struct Resolved {
+        let folder: Folder
+        let key: String
+        /// The position of the mount point that the path begins with.
+        var mountPoint: Int?
+    }
+
     private struct KnownFolder {
         let id: Int64
         let isComplete: Bool
@@ -41,7 +48,7 @@ struct PhotoPlaces {
     /// Every folder that is `secondSpelling`.
     let doubtfulFolderIDs: [Int64]
     /// Millions of photos are in some ten thousand folders.
-    private var places: [String: (folder: Folder, key: String)] = [:]
+    private var places: [String: Resolved] = [:]
 
     init(mountPoints: [String], root: RelativePath, folders: [ChidoriDomain.Folder]) throws {
         self.mountPoints = try mountPoints.map { mountPoint in
@@ -74,7 +81,7 @@ struct PhotoPlaces {
         guard let slash = path.utf8.lastIndex(of: UInt8(ascii: "/")),
               let name = try? RelativePath(String(path[path.utf8.index(after: slash)...])) else { return nil }
         let folderPath = String(path[..<slash])
-        let folder: (folder: Folder, key: String)
+        let folder: Resolved
         if let known = places[folderPath] {
             folder = known
         } else {
@@ -84,27 +91,80 @@ struct PhotoPlaces {
         return Place(folder: folder.folder, folderKey: folder.key, name: name.canonicalKey)
     }
 
-    private func resolve(_ path: String) -> (Folder, String) {
+    /// How a path begins, up to the volume. `nil` if it isn't on this one.
+    func volume(of path: String) -> String? {
+        resolve(path).mountPoint.map { position in
+            path.unicodeScalars.split(separator: "/").prefix(mountPoints[position].count).map { "/" + String($0) }.joined()
+        }
+    }
+
+    /// What a text means that LightCraft looks for in the full path of a photo. chidori only looks
+    /// below its root folder, because the names of that and of those above it are in every path.
+    enum TextMeaning: Equatable {
+        /// Both find the same.
+        case belowRoot
+        /// Everything in this folder of chidori.
+        case folder(Int64)
+        /// The full path of a folder that chidori doesn't have, or that has a second name.
+        case unknownFolder
+        /// A folder of which LightCraft knows photos by another mount point too. It wouldn't find those,
+        /// and chidori can't tell them apart.
+        case severalMountPoints
+        /// It fits in the path of the root folder, or reaches from there into a folder below. Or it is
+        /// the path of something outside, which would find nothing in chidori.
+        case outsideRoot
+    }
+
+    /// Only right after `place(of:)` was asked about every photo of LightCraft.
+    ///
+    /// - Parameter text: Without spaces around it, and without two slashes in a row.
+    func meaning(of text: String) -> TextMeaning {
+        let slash = UInt8(ascii: "/")
+        // Each name by itself, as in `RelativePath`.
+        let key = text.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false)
+            .map { CanonicalText.folded(String($0)) }.joined(separator: "/")
+        // Without a slash at its end, it would also be the beginning of the name of another folder.
+        if key.utf8.last == slash, rootPaths.contains(where: { key.utf8.starts(with: ($0 + "/").utf8) }) {
+            let named = resolve(text)
+            guard case .known(let id, _) = named.folder else { return .unknownFolder }
+            let isElsewhereToo = places.values.contains { $0.mountPoint != named.mountPoint && isSameOrInside($0.key, named.key) }
+            return isElsewhereToo ? .severalMountPoints : .folder(id)
+        }
+        let bytes = Array(key.utf8)
+        for root in rootPaths.map({ Array($0.utf8) }) {
+            // Such as `/volumes/`.
+            let start = root.prefix((root.dropFirst().firstIndex(of: slash) ?? root.count - 1) + 1)
+            let reachesIntoRoot = bytes.indices.dropFirst().contains { bytes[$0] == slash && root.reversed().starts(with: bytes[..<$0].reversed()) }
+            guard !root.contains(bytes), !reachesIntoRoot, !bytes.starts(with: start) else { return .outsideRoot }
+        }
+        return .belowRoot
+    }
+
+    /// The root folder as it is in LightCraft's paths, for each mount point.
+    private var rootPaths: [String] { mountPoints.map { ([""] + $0 + [rootKey]).joined(separator: "/") } }
+
+    private func resolve(_ path: String) -> Resolved {
         // Such a path could lead anywhere, so nothing is compared with it.
-        guard path.isEmpty || path.utf8.first == UInt8(ascii: "/") else { return (.unusable, path) }
+        guard path.isEmpty || path.utf8.first == UInt8(ascii: "/") else { return Resolved(folder: .unusable, key: path) }
         let components = RelativePath.components(of: path)
-        guard !components.contains("."), !components.contains(".."), !path.utf8.contains(0) else { return (.unusable, path) }
+        guard !components.contains("."), !components.contains(".."), !path.utf8.contains(0) else { return Resolved(folder: .unusable, key: path) }
         let keys = components.map(CanonicalText.folded)
-        guard let mountPoint = mountPoints.first(where: keys.starts) else {
-            return (.otherVolume, "/" + keys.joined(separator: "/"))
+        guard let mountPoint = mountPoints.firstIndex(where: keys.starts) else {
+            return Resolved(folder: .otherVolume, key: "/" + keys.joined(separator: "/"))
         }
         // Without the mount point, because one volume can have had several.
-        let key = keys.dropFirst(mountPoint.count).joined(separator: "/")
-        guard isSameOrInside(key, rootKey) else { return (.outsideRoot, key) }
-        guard !secondSpellings.contains(where: { isSameOrInside(key, $0) }) else { return (.secondSpelling, key) }
-        if let folder = folders[key] { return (.known(id: folder.id, isComplete: folder.isComplete), key) }
+        let key = keys.dropFirst(mountPoints[mountPoint].count).joined(separator: "/")
+        func inVolume(_ folder: Folder) -> Resolved { Resolved(folder: folder, key: key, mountPoint: mountPoint) }
+        guard isSameOrInside(key, rootKey) else { return inVolume(.outsideRoot) }
+        guard !secondSpellings.contains(where: { isSameOrInside(key, $0) }) else { return inVolume(.secondSpelling) }
+        if let folder = folders[key] { return inVolume(.known(id: folder.id, isComplete: folder.isComplete)) }
         var above = Substring(key)
         while let slash = above.utf8.lastIndex(of: UInt8(ascii: "/")) {
             above = above[..<slash]
             guard let folder = folders[String(above)] else { continue }
-            return (.unknown(isGone: folder.isComplete && folder.knowsSubfolders), key)
+            return inVolume(.unknown(isGone: folder.isComplete && folder.knowsSubfolders))
         }
-        return (.unknown(isGone: false), key)
+        return inVolume(.unknown(isGone: false))
     }
 }
 
@@ -127,10 +187,32 @@ func secondsOfCapture(_ text: String?) -> Int64? {
           let year = number(0..<4), let month = number(5..<7), let day = number(8..<10),
           let hour = number(11..<13), let minute = number(14..<16), let second = number(17..<19),
           (1...12).contains(month), (1...31).contains(day), hour < 24, minute < 60, second < 61 else { return nil }
+    return secondsSince1970(year: year, month: month, day: day) + Int64((hour * 60 + minute) * 60 + second)
+}
+
+/// The start of a day in the year 1 or later.
+func secondsSince1970(year: Int, month: Int, day: Int) -> Int64 {
     // Days in the calendar that starts in March, so that a leap day is the last of its year. No
     // `Calendar`, because this runs for millions of photos.
     let marchYear = month > 2 ? year : year - 1
     let yearDay = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
     let days = marchYear * 365 + marchYear / 4 - marchYear / 100 + marchYear / 400 + yearDay - 719_468
-    return Int64(((days * 24 + hour) * 60 + minute) * 60 + second)
+    return Int64(days) * 86_400
+}
+
+/// A capture time of chidori as LightCraft writes it, the opposite of `secondsOfCapture`.
+func captureText(_ milliseconds: Int64) -> String {
+    let seconds = KnownFile.second(of: milliseconds), rest = milliseconds - seconds * 1_000
+    let day = (Double(seconds) / 86_400).rounded(.down), time = Int(seconds - Int64(day) * 86_400)
+    // As in `secondsSince1970`: years that begin in March, in groups of 400 with the same number of days.
+    let days = Int(day) + 719_468, era = (days >= 0 ? days : days - 146_096) / 146_097, dayOfEra = days - era * 146_097
+    let yearOfEra = (dayOfEra - dayOfEra / 1_460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
+    let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100), march = (5 * dayOfYear + 2) / 153
+    let month = march < 10 ? march + 3 : march - 9
+    func digits(_ number: Int, _ count: Int = 2) -> String {
+        let text = String(number)
+        return String(repeating: "0", count: max(0, count - text.utf8.count)) + text
+    }
+    let date = "\(digits(yearOfEra + era * 400 + (month < 3 ? 1 : 0), 4))-\(digits(month))-\(digits(dayOfYear - (153 * march + 2) / 5 + 1))"
+    return date + "T\(digits(time / 3_600)):\(digits(time / 60 % 60)):\(digits(time % 60))" + (rest == 0 ? "" : ".\(digits(Int(rest), 3))")
 }

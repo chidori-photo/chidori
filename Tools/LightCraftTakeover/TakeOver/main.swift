@@ -1,8 +1,8 @@
 import AppKit
 import LightCraftTakeover
 
-// Takes over keywords, labels and rejected photos from LightCraft into a copy of chidori's catalog
-// (#470). Neither the library nor the catalog is changed.
+// Takes over keywords, labels, rejected photos and smart collections from LightCraft into a copy of
+// chidori's catalog (#470). Neither the library nor the catalog is changed.
 //
 // It prints numbers and file names, but no keywords or paths of photos, because those are the
 // maintainer's own. They are in the folder of the run, which must stay outside of the repository.
@@ -39,6 +39,9 @@ do {
     print("""
         \(ContinuousClock.now - start): done
         found: \(report[.found].all), moved: \(report[.moved].all), taken before: \(report[.takenBefore].all) of \(report.photos)
+        smart collections: \(report.collections.count { $0.state == .new }) taken, \(report.collections.count { $0.state == .refused }) refused, \
+        \(report.collections.count { $0.state == .new && !$0.differences.isEmpty }) find other photos than in LightCraft, \
+        \(report.collections.count { $0.state == .new && $0.hasNothingCompared }) have no photo that could be compared
         Read \(run.lastPathComponent)/\(Takeover.File.reportText) in the folder. The catalog itself is unchanged.
         \(TakeoverReport.nextSteps.map { $0 + "." }.joined(separator: "\n"))
         """)

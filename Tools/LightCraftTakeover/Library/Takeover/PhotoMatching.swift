@@ -126,6 +126,10 @@ struct Matches {
     var results: [PhotoResult: TakeoverReport.PhotoCount] = [:]
     /// Without the paths in chidori, which are looked up for all at once.
     var moved: [TakeoverReport.Moved] = []
+    /// What the comparison of the smart collections needs, if there are any.
+    var records: MatchedRecords?
+    /// Knows the folders of all photos by now.
+    var places: PhotoPlaces
     var starred = 0
     var picked = 0
     var deleted = 0
@@ -142,7 +146,8 @@ func matchPhotos(
     includesMoved: Bool, writingTo output: Database
 ) throws -> Matches {
     var places = places
-    var matches = Matches(keywordPhotoCounts: Array(repeating: 0, count: library.keywords.count))
+    var matches = Matches(keywordPhotoCounts: Array(repeating: 0, count: library.keywords.count), places: places)
+    if library.albums.contains(where: { $0.rules != nil }) { matches.records = try MatchedRecords(library) }
     var setPositions: [[Int]: Int32] = [:]
     var lost: [LostPhoto] = []
     /// Items that have a photo of LightCraft at their own path, whether it fits or not.
@@ -159,10 +164,14 @@ func matchPhotos(
         if hasSomething || photo.rating > 0 || (result != .found && result != .takenBefore) {
             try records.write(photo, result, itemID: item?.id)
         }
-        guard let item, result == .found || result == .takenBefore || (result == .moved && includesMoved) else { return }
+        guard let item, result == .found || result == .takenBefore || (result == .moved && includesMoved) else {
+            matches.records?.uncompared.add(photo, result)
+            return
+        }
         var claim = claim
         claim.item = item.short
         matches.claims.append(claim)
+        matches.records?.add(photo, itemID: item.id, movedOn: result == .moved ? photo.path.flatMap(places.volume) : nil)
     }
 
     try library.forEachPhoto { photo in
@@ -224,6 +233,7 @@ func matchPhotos(
         }
         try finish(lost.photo, result, item, lost.claim)
     }
+    matches.places = places
     matches.claims.sort { ($0.item.id, $0.photoID) < ($1.item.id, $1.photoID) }
     return matches
 }
