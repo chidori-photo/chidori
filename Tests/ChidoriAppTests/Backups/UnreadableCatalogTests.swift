@@ -53,7 +53,8 @@ private struct DamagedApp {
                     iCloud: SystemICloudCopyStore(
                         drive: directory.appendingPathComponent("icloud"), isSignedIn: { false }),
                     connection: TemporaryVolume(url: directory), settings: settings,
-                    clock: FakeClock(value: 1_800_000_100_000), isCatalogDamaged: isDamaged)
+                    clock: FakeClock(value: 1_800_000_100_000), isCatalogDamaged: isDamaged,
+                    randomSeed: 1)
             },
             // Without the daily backup.
             catalogBackupLaunchDelay: .seconds(86_400)

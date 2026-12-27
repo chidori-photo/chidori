@@ -353,7 +353,8 @@ struct AppEnvironment: Sendable {
             workActivity: workActivity,
             catalogBackups: backsUpCatalog
                 ? makeCatalogBackups(
-                    of: database, connection: connection, settings: catalogBackupSettings, clock: clock)
+                    of: database, connection: connection, settings: catalogBackupSettings, clock: clock,
+                    randomSeed: randomSeed)
                 : nil
         )
     }
@@ -400,7 +401,8 @@ struct AppEnvironment: Sendable {
         isDamaged: Bool = false,
         connection: any VolumeConnection = SystemVolumeConnection(mountResolver: SystemVolumeMountResolver()),
         settings: any CatalogBackupSettingsStore,
-        clock: any CatalogClock = SystemCatalogClock()
+        clock: any CatalogClock = SystemCatalogClock(),
+        randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max)
     ) -> CatalogBackups {
         CatalogBackups(
             store: catalog,
@@ -410,7 +412,8 @@ struct AppEnvironment: Sendable {
             connection: connection,
             settings: settings,
             clock: clock,
-            isCatalogDamaged: isDamaged
+            isCatalogDamaged: isDamaged,
+            randomSeed: randomSeed
         )
     }
 

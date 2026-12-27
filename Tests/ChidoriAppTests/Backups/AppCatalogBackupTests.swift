@@ -177,7 +177,8 @@ private struct BackupApp {
             settings: settings,
             clock: clock,
             // A backup that a test holds must not fail after a minute.
-            reader: NASReader(maxReads: 1, maxThreads: 4, timeLimit: .never)
+            reader: NASReader(maxReads: 1, maxThreads: 4, timeLimit: .never),
+            randomSeed: 1
         )
         let opened = environment
         model = AppModel(

@@ -299,7 +299,7 @@ func originalsStayUnchangedWhateverChidoriDoesWithThem() async throws {
         files: SystemBackupFileStore(temporaryDirectory: nas.mac),
         iCloud: SystemICloudCopyStore(drive: nas.mac, isSignedIn: { false }),
         connection: TemporaryVolume(url: nas.share), settings: EphemeralCatalogBackupSettingsStore(),
-        clock: environment.clock)
+        clock: environment.clock, randomSeed: 1)
     let share = try #require(VolumeIdentity(networkServer: "server", share: "share"))
     try await backups.setFolder(FolderLocation(volumeIdentity: share, relativePath: RelativePath("Backups")))
     #expect(await backups.backUp())

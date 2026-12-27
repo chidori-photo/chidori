@@ -110,7 +110,8 @@ private struct WorkLibrary {
             connection: TemporaryVolume(url: directory),
             settings: settings,
             clock: FakeClock(value: 1_800_000_000_000),
-            reader: NASReader(maxReads: 1, maxThreads: 4, timeLimit: .never))
+            reader: NASReader(maxReads: 1, maxThreads: 4, timeLimit: .never),
+            randomSeed: 1)
         let opened = environment
         // Unlike a gate, this can be canceled.
         @Sendable func wait(for counter: OpenCounter) async throws {
