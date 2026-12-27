@@ -191,6 +191,8 @@ func theThumbnailOfAnotherPhotoIsShownButNotKept(fileSize: Int64, modifiedAt: In
         at: store.position(date: start),
         matching: NSPredicate(format: "subsystem == 'photo.chidori' AND category == 'thumbnails'")
     ).map(\.composedMessage).filter { $0.contains(hex) }
-    #expect(messages.count == 1)
+    // Not how many: on a busy Mac, the log had the one message of the one attempt twice.
+    #expect(cache.generator.calls().count == 1)
+    #expect(!messages.isEmpty)
     #expect(messages.allSatisfy { $0.contains("notDirectory") && !$0.contains("secret-name") }, "\(messages)")
 }
