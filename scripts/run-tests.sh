@@ -8,9 +8,9 @@
 # through, for example because the code under test calls exit(0). `just test`
 # calls this, and with it `just check`, the local check, a release and CI.
 #
-# Without arguments, and on a Mac with enough cores, the tests run in several
-# processes at once, because those that open windows wait for the main thread of
-# their process. Then this also fails unless each test ran in exactly one of them.
+# Without arguments, the tests run in several processes at once, because those that
+# open windows wait for the main thread of their process: five on a Mac with enough
+# cores, and else three. Then this also fails unless each test ran in exactly one of them.
 set -euo pipefail
 
 # The tests are built before, without the arguments, so these would do nothing.
@@ -27,6 +27,9 @@ done
 # they took (docs/benchmarks/window-tests.md). All other app tests run in one more, and
 # those of the other targets in another. So a new file needs no entry here: move some
 # only once one process takes much longer than the others.
+#
+# On a Mac with few cores, one process has the first two lists, and the other app tests
+# take those of the third.
 own_process=(
   "MessagesOverPhotosTests|WindowTitleTests|FilterBarTests|SelectionTests|ThumbnailRowTests|ClickOnKeywordsTests|UnselectedPhotoMenuTests|DeleteKeywordsTests"
   "PlaceAfterRefreshTests|SelectAllTests|NewPhotosAboveTests|RightPanelTests|ClosedWindowTests|MoveKeywordSheetTests|LibraryWindowTests|SmallestWindowTests|HidePanelsTests"
@@ -42,8 +45,10 @@ log=${CHIDORI_TEST_LOG:-$work/log}
 
 # The arguments choose tests or name files for the results, which is for one process.
 several=no
-if (($# == 0 && $(getconf _NPROCESSORS_ONLN) >= 8)); then
-  several=yes
+if (($# == 0)); then several=yes; fi
+has_few_cores=no
+if (($(getconf _NPROCESSORS_ONLN) < 8)); then has_few_cores=yes; fi
+if [[ $several == yes ]]; then
   # Renaming or removing a file must not leave its name here: its tests would move to
   # another process, and nobody would know why that takes longer.
   for file in $(printf '%s\n' "${own_process[@]}" | tr '|' '\n'); do
@@ -72,6 +77,8 @@ swift_test() {
 # shared pool, which has one per CPU core and process. Once all are held up, no
 # test goes on (docs/CI.md). `red-first.sh` has the same limit.
 width=(--experimental-maximum-parallelization-width 4)
+# On GitHub's Mac with its three cores, a few of them side by side could hold up every one.
+if [[ $several == yes && $has_few_cores == yes ]]; then width=(--no-parallel); fi
 
 # judge LOG STATUS — returns the status of the run with this log. It isn't 0 if a test
 # process quit too early, and then this says so.
@@ -158,6 +165,7 @@ start() {
 }
 touch "$work/ignored"
 start "the tests of the other targets" --skip "$app"
+if [[ $has_few_cores == yes ]]; then own_process=("${own_process[0]}|${own_process[1]}"); fi
 for files in "${own_process[@]}"; do
   start "$(tr '|' ' ' <<< "$files")" --filter "$app.*/($files)\.swift:"
 done

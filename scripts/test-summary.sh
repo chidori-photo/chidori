@@ -4,8 +4,8 @@
 #
 # Usage: scripts/test-summary.sh LOG [BUILD_SECONDS] [TEST_SECONDS]
 #
-# It reads the log rather than SwiftPM's xunit file, because SwiftPM writes no
-# xunit file when a test process crashes. It reports and never judges: the exit
+# It reads the log and not an xunit file, because SwiftPM writes none when a test
+# process crashes. It reports and never judges: the exit
 # status of `just test` decides whether CI passes.
 set -euo pipefail
 
@@ -27,9 +27,12 @@ else
     /^[^ ]+ Test .* skipped(: ".*"|\.)$/ { sub(/^[^ ]+ Test /, ""); skips[++skipped] = $0; next }
     /^[^ ]+ Test .* failed after [0-9.]+ seconds/ { sub(/^[^ ]+ Test /, ""); fails[++failed] = $0; next }
     /exited with unexpected signal code/ { crashed++ }
+    # What `run-tests.sh` found, such as tests that ran in no process. `just` only repeats that it failed.
+    /^error: / && !/^error: [Rr]ecipe / { sub(/^error: /, ""); errors[++wrong] = $0 }
     END {
       printf "%d tests: %d failed, %d skipped\n", total, failed, skipped
       if (crashed) printf "\n**%d test process(es) crashed.** Their tests are missing from the counts.\n", crashed
+      if (wrong) { print "\n**Errors**\n"; for (i = 1; i <= wrong; i++) print "- " errors[i] }
       if (failed) { print "\n**Failed**\n"; for (i = 1; i <= failed; i++) print "- `" fails[i] "`" }
       if (skipped) { print "\n**Skipped**\n"; for (i = 1; i <= skipped; i++) print "- `" skips[i] "`" }
     }
