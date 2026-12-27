@@ -21,24 +21,23 @@ struct MadeUpPhoto {
     var isBrowsed = false
     var copyOf: UInt64?
 
-    /// With every field that version 33 always has.
+    /// As LightCraft writes it: what the photo doesn't have is left out.
     var json: String {
         get throws {
-            let member: [String: Any] = [
-                "id": id, "source": ["type": "file", "path": path], "file_name": "", "kind": "image", "format": "JPEG",
-                "width": width, "height": height, "file_size": size, "captured": captured as Any? ?? NSNull(),
-                "imported": "2026-12-27T02:28:36",
-                "meta": [
-                    "camera": "", "lens": "", "focal_mm": NSNull(), "aperture": NSNull(), "shutter": "", "iso": NSNull(),
-                    "location": "", "city": "", "state": "", "country": "", "gps": NSNull(), "title": "", "caption": "",
-                    "alt_text": "", "extended_description": "", "copyright": "", "creator": "", "keywords": keywords,
-                ],
-                "rating": rating, "flag": flag.rawValue, "label": label?.rawValue as Any? ?? NSNull(), "develop": [:] as [String: Any],
-                "edited": NSNull(), "versions": [] as [Any], "history": [] as [Any], "deleted": isDeleted, "duration": NSNull(),
-                "as_shot_wb": NSNull(), "local": isBrowsed, "copy_of": copyOf as Any? ?? NSNull(),
+            var photo: [String: Any] = [
+                "id": id, "source": ["type": "file", "path": path], "file_name": "", "format": "JPEG", "width": width,
+                "height": height, "imported": "2026-12-27T02:28:36", "develop": [:] as [String: Any],
             ]
-            let data = try JSONSerialization.data(withJSONObject: member, options: .withoutEscapingSlashes)
-            return "\"\(id)\":" + String(decoding: data, as: UTF8.self)
+            if size > 0 { photo["file_size"] = size }
+            if let captured { photo["captured"] = captured }
+            if !keywords.isEmpty { photo["meta"] = ["keywords": keywords] }
+            if rating > 0 { photo["rating"] = rating }
+            if flag != .none { photo["flag"] = flag.rawValue }
+            if let label { photo["label"] = label.rawValue }
+            if isDeleted { photo["deleted"] = true }
+            if isBrowsed { photo["local"] = true }
+            if let copyOf { photo["copy_of"] = copyOf }
+            return String(decoding: try JSONSerialization.data(withJSONObject: photo, options: .withoutEscapingSlashes), as: UTF8.self)
         }
     }
 }
@@ -101,19 +100,40 @@ final class TestTakeover {
         return id
     }
 
+    /// Every third photo is only in the log.
     func writeLibrary() throws {
-        let list = Dictionary(uniqueKeysWithValues: listed.enumerated().map { position, path in
+        let list = Dictionary(uniqueKeysWithValues: listed.map { path in
             let info = ["includeOnExport": true, "exportContaining": true, "exportSynonyms": true, "person": persons.contains(path)]
-            return ("\(position)", ["path": path, "info": info] as [String: Any])
+            return (comparedPath(keywordLevels(path)).text, ["path": path, "info": info] as [String: Any])
         })
-        let rest: [String: Any] = [
-            "albums": [:] as [String: Any], "next_photo": (photos.map(\.id).max() ?? 0) + 1, "next_album": 1, "next_stack": 1,
-            "keyword_list": list, "label_names": Dictionary(uniqueKeysWithValues: labelNames.map { ($0.rawValue, $1) }),
+        try? FileManager.default.removeItem(at: library.appending(path: "segments"))
+        try FileManager.default.createDirectory(at: library.appending(path: "segments"), withIntermediateDirectories: true)
+        let all = photos.sorted { $0.id < $1.id }
+        let stored = all.filter { $0.id % 3 != 0 }, logged = all.filter { $0.id % 3 == 0 }
+        var segments: [[String: Any]] = []
+        for start in stride(from: 0, to: stored.count, by: 1_000) {
+            let part = stored[start..<min(start + 1_000, stored.count)]
+            let photos = try part.map { "\"\($0.id)\":\(try $0.json)" }.joined(separator: ",")
+            let data = Data((#"{"format":"lightcraft-catalog-segment","version":15,"photos":{"# + photos + "}}\n").utf8)
+            let name = "segments/\(part.first?.id ?? 0)-1.json"
+            try data.write(to: library.appending(path: name))
+            segments.append([
+                "name": name, "first": part.first?.id ?? 0, "photos": part.count, "bytes": data.count,
+                "crc": data.withUnsafeBytes(crc32),
+            ])
+        }
+        let snapshot: [String: Any] = [
+            "format": "lightcraft-catalog", "version": 15, "seq": 1, "defaults": [:] as [String: Any],
+            "catalog": [
+                "photos": [:] as [String: Any], "albums": [:] as [String: Any], "next_photo": (stored.last?.id ?? 0) + 1,
+                "next_album": 1, "next_stack": 1, "keyword_list": list,
+                "label_names": Dictionary(uniqueKeysWithValues: labelNames.map { ($0.rawValue, $1) }),
+            ] as [String: Any],
+            "segments": segments, "photos": stored.count,
         ]
-        let members = String(decoding: try JSONSerialization.data(withJSONObject: rest, options: .sortedKeys), as: UTF8.self)
-        let all = try photos.sorted { $0.id < $1.id }.map { try $0.json }.joined(separator: ",")
-        let text = #"{"format":"lightcraft-catalog","version":33,"seq":1,"catalog":{"photos":{"# + all + "}," + members.dropFirst() + "}\n"
-        try Data(text.utf8).write(to: library.appending(path: "catalog.snap"))
+        try JSONSerialization.data(withJSONObject: snapshot, options: .sortedKeys).write(to: library.appending(path: "catalog.snap"))
+        let lines = try zip(2..., logged).map { logLine($0, #"{"op":"addPhoto","photo":\#(try $1.json)}"#) + "\n" }
+        try Data(lines.joined().utf8).write(to: library.appending(path: "catalog.log"))
         try Data().write(to: library.appending(path: "catalog.lock"))
     }
 

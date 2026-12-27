@@ -35,7 +35,9 @@ do {
         own label names: \(library.labelNames.count)
         collections: \(library.albums.count { !$0.isFolder }), smart ones among them: \(library.albums.count { $0.rules != nil }), \
         folders: \(library.albums.count(where: \.isFolder))
+        changes that were only in the log: \(library.changesInLog)
         damaged logs beside the library: \(library.damagedLogs.count)
+        copies from before an upgrade, which weren't read: \(library.keptCopies)
         read twice in \(ContinuousClock.now - start)
         """)
 } catch {

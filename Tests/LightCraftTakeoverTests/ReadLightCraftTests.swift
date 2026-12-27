@@ -12,14 +12,13 @@ private func photo(
     copyOf: UInt64? = nil
 ) -> LightCraftPhoto {
     LightCraftPhoto(
-        id: id, path: path, fileSize: size, width: width, height: height, captured: "2019-07-14T15:21:0\(second)",
+        id: id, path: path, fileSize: size, width: width, height: height, captured: "2019-07-14T19:21:0\(second)",
         keywords: keywords, rating: rating, label: label, flag: flag, isDeleted: isDeleted, isBrowsed: isBrowsed, copyOf: copyOf)
 }
 
-@Test(arguments: ExampleLibrary.allCases)
-func allPhotosAreReadFromBothLayouts(_ example: ExampleLibrary) throws {
+@Test func allPhotosAreRead() throws {
     // In a constant of its own, because its folder is removed as soon as nobody has it anymore.
-    let test = try TestLibrary(example)
+    let test = try TestLibrary(.snapshot)
     let library = try test.read()
     let forum = [["Places", "Italy", "Rome", "Forum"], ["Family"]]
     let expected = [
@@ -40,9 +39,8 @@ func allPhotosAreReadFromBothLayouts(_ example: ExampleLibrary) throws {
     #expect(library.photoCount == 7)
 }
 
-@Test(arguments: ExampleLibrary.allCases)
-func theKeywordTreeHasParentsAndKeywordsWithoutPhotos(_ example: ExampleLibrary) throws {
-    let keywords = try TestLibrary(example).read().keywords
+@Test func theKeywordTreeHasParentsAndKeywordsWithoutPhotos() throws {
+    let keywords = try TestLibrary(.snapshot).read().keywords
     // First the list, by name, then what the photos add. "places|italy|ROME" is in the tree
     // already, and the two ways of storing "Café" are two keywords in LightCraft.
     #expect(keywords.map { scalars($0.path) } == [
@@ -56,9 +54,8 @@ func theKeywordTreeHasParentsAndKeywordsWithoutPhotos(_ example: ExampleLibrary)
     #expect(keywords.filter(\.hasExportOptions).map(\.path) == [["Archive"]])
 }
 
-@Test(arguments: ExampleLibrary.allCases)
-func labelNamesAndAlbumsAreReadFromBothLayouts(_ example: ExampleLibrary) throws {
-    let library = try TestLibrary(example).read()
+@Test func labelNamesAndAlbumsAreRead() throws {
+    let library = try TestLibrary(.snapshot).read()
     #expect(library.labelNames == [.red: "To print", .blue: "Send to Anna"])
 
     let albums = library.albums
@@ -90,28 +87,24 @@ func labelNamesAndAlbumsAreReadFromBothLayouts(_ example: ExampleLibrary) throws
 func readingChangesNothingInTheLibrary(_ example: ExampleLibrary) throws {
     let test = try TestLibrary(example)
     let before = try test.state()
-    try #require(before.count >= 4)
+    try #require(before.count >= 6)
     _ = try test.read().photos
     #expect(try test.state() == before)
 
     // Nor does a refusal, which also leaves no copy.
     let refused = try TestLibrary(example)
-    try refused.replace("\"label_names\":{\"red\"", with: "\"label_names\":{\"pink\"")
+    try refused.replace("\"next_album\"", with: "\"last_album\"")
     let damaged = try refused.state()
-    #expect(throws: LibraryRefusal.unknownValue(field: "label_names", "pink")) { try refused.read() }
+    #expect(throws: LibraryRefusal.unknownKey(file: "catalog.snap", "last_album")) { try refused.read() }
     #expect(try refused.state() == damaged)
     #expect(!FileManager.default.fileExists(atPath: refused.copy.path))
 }
 
 /// Nothing takes stars over, so the report has to say how many photos have some.
 @Test func starsAreRead() throws {
-    let test = try TestLibrary(.oneFile)
-    try test.change("catalog.snap") { try member(["catalog", "photos", "2"], of: $0)["rating"] = 5 }
-    #expect(try test.read().photos.map(\.rating) == [0, 5, 0, 0, 0, 0, 0])
-
-    let segments = try TestLibrary(.segments)
-    try segments.changeSegment { try member(["photos", "4"], of: $0)["rating"] = 3 }
-    #expect(try segments.read().photos.map(\.rating) == [0, 0, 0, 3, 0, 0, 0])
+    let test = try TestLibrary(.snapshot)
+    try test.changeSegment { try member(["photos", "4"], of: $0)["rating"] = 3 }
+    #expect(try test.read().photos.map(\.rating) == [0, 0, 0, 3, 0, 0, 0])
 }
 
 /// LightCraft can go on with its work as soon as the files are cloned.
@@ -120,15 +113,75 @@ func thePhotosAreReadFromTheClone(_ example: ExampleLibrary) throws {
     let test = try TestLibrary(example)
     let library = try test.read()
     try FileManager.default.removeItem(at: test.library)
-    #expect(try withExtendedLifetime(test) { try library.photos.count } == 7)
+    #expect(try withExtendedLifetime(test) { try library.photos.count } == example.expected.photos.count)
 }
 
 @Test func damagedLogsBesideTheLibraryAreNamed() throws {
-    let test = try TestLibrary(.oneFile)
+    let test = try TestLibrary(.snapshot)
     #expect(try test.read().damagedLogs == [])
     try FileManager.default.removeItem(at: test.copy)
     for name in ["catalog.log.damaged-7", "catalog.log.damaged-12-2", "catalog.log.v32-7"] { try test.write("x", to: name) }
     #expect(try test.read().damagedLogs == ["catalog.log.damaged-12-2", "catalog.log.damaged-7"])
+}
+
+/// The program reads what LightCraft had in memory: also after hundreds of changes in the log, from
+/// segments of the build before, and next to the files from before an upgrade.
+@Test(arguments: ExampleLibrary.allCases)
+func aLibraryIsReadAsLightCraftReadsIt(_ example: ExampleLibrary) throws {
+    let test = try TestLibrary(example), expected = try example.expected
+    let library = try test.read()
+    let photos = try withExtendedLifetime(test) { try library.photos }
+    let expectedPhotos = try expected.photos.map { photo in
+        LightCraftPhoto(
+            id: photo.id, path: photo.path, fileSize: photo.fileSize, width: photo.width, height: photo.height,
+            captured: photo.captured, keywords: photo.keywords.map(keywordLevels), rating: photo.rating,
+            label: photo.label.flatMap(Label.init), flag: try #require(LightCraftPhoto.Flag(rawValue: photo.flag)),
+            isDeleted: photo.deleted, isBrowsed: photo.browsed, copyOf: photo.copyOf)
+    }
+    #expect(photos == expectedPhotos)
+    #expect(photos.map { $0.keywords.map(scalars) } == expected.photos.map { $0.keywords.map { scalars(keywordLevels($0)) } })
+    #expect(library.photoCount == expected.photos.count)
+    #expect(library.changesInLog == expected.replayed)
+    #expect(Dictionary(uniqueKeysWithValues: library.labelNames.map { ($0.rawValue, $1) }) == expected.labelNames)
+
+    #expect(library.albums.map { "\($0.id) \($0.name) in \($0.parentID ?? 0), \($0.photoCount)" }
+        == expected.albums.map { "\($0.id) \($0.name) in \($0.parent ?? 0), \($0.photos.count)" })
+    #expect(library.albums.map(\.isFolder) == expected.albums.map(\.folder))
+    #expect(library.albums.map(\.hasCover) == expected.albums.map { $0.cover != nil })
+    #expect(library.albums.map(\.isOrderedByHand) == expected.albums.map { $0.order != nil })
+    let json = try #require(try JSONSerialization.jsonObject(
+        with: Data(contentsOf: example.base.appending(path: "expected.json"))) as? [String: Any])
+    let rules = try #require(json["albums"] as? [[String: Any]]).map { $0["smart"] as? NSDictionary }
+    #expect(try library.albums.map { try $0.rules.map { try JSONSerialization.jsonObject(with: $0) as? NSDictionary } ?? nil } == rules)
+
+    // LightCraft's tree leaves out what only browsed and deleted photos have, and this one doesn't.
+    let hidden = photos.filter { $0.isBrowsed || $0.isDeleted }.flatMap(\.keywords).flatMap { levels in
+        levels.indices.map { comparedPath(Array(levels[...$0])) }
+    }
+    let shown = Set(expected.keywords.map(scalars))
+    #expect(Set(library.keywords.map { scalars($0.path) }).isSuperset(of: shown))
+    #expect(library.keywords.filter { !shown.contains(scalars($0.path)) }.allSatisfy { hidden.contains(comparedPath($0.path)) })
+    #expect(library.keywords.reduce(0) { $0 + $1.synonymCount } == expected.synonyms)
+}
+
+/// So that the test above can't compare too little.
+@Test func theExamplesHaveWhatTheyAreFor() throws {
+    let log = try TestLibrary(.log)
+    let changes = try log.text("catalog.log")
+    for kind in MemberNames.changes.keys { #expect(changes.contains("\"op\":\"\(kind)\""), "\(kind)") }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: log.library.appending(path: "segments").path).count == 4)
+    #expect(try ExampleLibrary.random1.expected.replayed == 100)
+    let earlier = try TestLibrary(.earlierBuild)
+    #expect(try earlier.text(earlier.segmentName()).hasPrefix(#"{"format":"lightcraft-catalog-segment","version":11,"#))
+}
+
+/// LightCraft keeps the files of a library that it upgrades. They are named once, and never read.
+@Test func copiesFromBeforeAnUpgradeAreCounted() throws {
+    let test = try TestLibrary(.upgraded)
+    for name in ["catalog.snap.v14-10-2", "catalog.snap.v14", "catalog.snap.tmp"] { try test.write("x", to: name) }
+    #expect(try test.read().keptCopies == 3)
+    #expect(try TestLibrary(.snapshot).read().keptCopies == 0)
+    #expect(!FileManager.default.fileExists(atPath: test.copy.appending(path: "catalog.snap.v14-10").path))
 }
 
 /// Of keywords that differ only by case, LightCraft shows the spelling of the first photo that is
@@ -156,7 +209,7 @@ func thePhotosAreReadFromTheClone(_ example: ExampleLibrary) throws {
 @Test func keywordsWithASigmaAreOneAsInLightCraft() {
     func paths(_ keywords: [String]) -> [[String]] {
         var tree = KeywordTreeBuilder()
-        for keyword in keywords { tree.add(listed: keywordLevels(keyword), synonymCount: 0, hasExportOptions: false) }
+        for keyword in keywords { tree.add(ListedKeyword(levels: keywordLevels(keyword), info: .init())) }
         return tree.keywords.map(\.path)
     }
     #expect(paths(["ΟΔΟΣ", "Οδος", "οδος"]) == [["ΟΔΟΣ"]])

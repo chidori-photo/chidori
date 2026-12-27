@@ -34,11 +34,12 @@ struct MappedFile {
         return try read(place, body)
     }
 
-    /// The members of an object by their names, each with the place of its value.
+    /// The members of an object by their names, as they are in the file, each with the place of its
+    /// value. An escaped name stays escaped, and so isn't known to `MemberNames`.
     func places(in reader: inout JSONReader) throws -> [String: Range<Int>] {
         var places: [String: Range<Int>] = [:]
         try reader.members { reader, key in
-            let name = try key.text()
+            let name = key.source
             guard places.updateValue(try reader.range(), forKey: name) == nil else {
                 throw LibraryRefusal.repeatedKey(file: self.name, name)
             }

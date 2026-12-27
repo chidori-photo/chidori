@@ -2,11 +2,15 @@
 /// the spaces around each.
 func keywordLevels(_ keyword: String) -> [String] {
     // Scalars instead of characters: `|` followed by a combining accent is another `Character`.
-    keyword.unicodeScalars.split(separator: "|").compactMap { level in
-        guard let first = level.firstIndex(where: { !$0.properties.isWhitespace }),
-              let last = level.lastIndex(where: { !$0.properties.isWhitespace }) else { return nil }
-        return String(level[first...last])
-    }
+    keyword.unicodeScalars.split(separator: "|").compactMap { trimmedAsInLightCraft(String($0)) }
+}
+
+/// Without the spaces around it, or `nil` if there is nothing else.
+func trimmedAsInLightCraft(_ name: String) -> String? {
+    let scalars = name.unicodeScalars
+    guard let first = scalars.firstIndex(where: { !$0.properties.isWhitespace }),
+          let last = scalars.lastIndex(where: { !$0.properties.isWhitespace }) else { return nil }
+    return String(scalars[first...last])
 }
 
 /// In lower case as Rust does it, which LightCraft compares keywords with: a capital sigma at the
@@ -61,9 +65,7 @@ struct KeywordTreeBuilder {
         var name: String
         /// Only seen on photos that LightCraft's tree leaves out: browsed and deleted ones.
         var isHidden: Bool
-        var synonymCount = 0
-        var hasExportOptions = false
-        var isPerson = false
+        var info = KeywordInfo()
     }
 
     private var entries: [Entry] = []
@@ -72,11 +74,9 @@ struct KeywordTreeBuilder {
     /// tree leaves out.
     private var added: [[ExactText]: (position: Int, isHidden: Bool)] = [:]
 
-    mutating func add(listed levels: [String], synonymCount: Int, hasExportOptions: Bool, isPerson: Bool = false) {
-        guard let position = add(levels, isHidden: false) else { return }
-        entries[position].synonymCount = synonymCount
-        entries[position].hasExportOptions = hasExportOptions
-        entries[position].isPerson = isPerson
+    mutating func add(_ keyword: ListedKeyword) {
+        guard let position = add(keyword.levels, isHidden: false) else { return }
+        entries[position].info = keyword.info
     }
 
     mutating func add(_ photo: LightCraftPhoto) {
@@ -119,41 +119,62 @@ struct KeywordTreeBuilder {
             let parent = entry.parent < 0 ? nil : entry.parent
             keywords.append(LightCraftKeyword(
                 path: (parent.map { keywords[$0].path } ?? []) + [entry.name], parent: parent,
-                synonymCount: entry.synonymCount, hasExportOptions: entry.hasExportOptions, isPerson: entry.isPerson))
+                synonymCount: entry.info.synonymCount, hasExportOptions: entry.info.hasExportOptions, isPerson: entry.info.isPerson))
         }
         return keywords
     }
 }
 
-func readKeywordList(_ snapshot: Snapshot, into tree: inout KeywordTreeBuilder) throws {
+/// What LightCraft's keyword list says about a keyword.
+struct KeywordInfo {
+    var synonymCount = 0
+    var hasExportOptions = false
+    var isPerson = false
+}
+
+struct ListedKeyword {
+    let levels: [String]
+    let info: KeywordInfo
+}
+
+/// The keywords that were created on their own, or have options, by their path as LightCraft
+/// compares it.
+func readKeywordList(_ snapshot: Snapshot) throws -> [ExactText: ListedKeyword] {
+    var list: [ExactText: ListedKeyword] = [:]
     try snapshot.readPart("keyword_list") { reader in
-        try reader.members { reader, _ in
+        try reader.members { reader, key in
             var path = ""
-            var synonymCount = 0
-            var hasExportOptions = false
-            var isPerson = false
+            var info = KeywordInfo()
             try reader.members(.listedKeyword) { reader, key in
                 switch key {
                 case "path": path = try reader.string()
-                default:
-                    try reader.members(.keywordInfo) { reader, key in
-                        switch key {
-                        case "synonyms":
-                            try reader.elements { reader in
-                                _ = try reader.string()
-                                synonymCount += 1
-                            }
-                        case "includeOnExport", "exportContaining", "exportSynonyms":
-                            // On, unless he turned it off.
-                            if try !reader.bool() { hasExportOptions = true }
-                        case "person": isPerson = try reader.bool()
-                        default: try reader.skipValue()
-                        }
-                    }
+                default: info = try readKeywordInfo(&reader)
                 }
             }
-            tree.add(
-                listed: keywordLevels(path), synonymCount: synonymCount, hasExportOptions: hasExportOptions, isPerson: isPerson)
+            let keyword = ListedKeyword(levels: keywordLevels(path), info: info)
+            guard list.updateValue(keyword, forKey: ExactText(text: try key.text())) == nil else {
+                throw LibraryRefusal.repeatedKey(file: reader.file, key.source)
+            }
         }
     }
+    return list
+}
+
+func readKeywordInfo(_ reader: inout JSONReader) throws -> KeywordInfo {
+    var info = KeywordInfo()
+    try reader.members(.keywordInfo) { reader, key in
+        switch key {
+        case "synonyms":
+            try reader.elements { reader in
+                _ = try reader.string()
+                info.synonymCount += 1
+            }
+        case "includeOnExport", "exportContaining", "exportSynonyms":
+            // On, unless he turned it off.
+            if try !reader.bool() { info.hasExportOptions = true }
+        case "person": info.isPerson = try reader.bool()
+        default: try reader.skipValue()
+        }
+    }
+    return info
 }

@@ -10,25 +10,25 @@ public struct LightCraftPhoto: Equatable, Sendable {
     public let id: UInt64
     /// From the start of the Mac's disk, with the mount point of the volume. LightCraft's own
     /// demo pictures have none.
-    public let path: String?
+    public internal(set) var path: String?
     /// 0 if LightCraft doesn't know it.
-    public let fileSize: UInt64
-    public let width: UInt32
-    public let height: UInt32
+    public internal(set) var fileSize: UInt64
+    public internal(set) var width: UInt32
+    public internal(set) var height: UInt32
     /// As LightCraft wrote it down, such as `2019-07-14T15:21:07`.
-    public let captured: String?
+    public internal(set) var captured: String?
     /// Each with those that it is in, from the top.
-    public let keywords: [[String]]
+    public internal(set) var keywords: [[String]]
     /// Stars, from 0 for none to 5. They aren't taken over, only counted.
-    public let rating: UInt8
-    public let label: Label?
-    public let flag: Flag
+    public internal(set) var rating: UInt8
+    public internal(set) var label: Label?
+    public internal(set) var flag: Flag
     /// In "Recently Deleted".
-    public let isDeleted: Bool
+    public internal(set) var isDeleted: Bool
     /// LightCraft only showed it while browsing a folder. It was never added to the library.
-    public let isBrowsed: Bool
+    public internal(set) var isBrowsed: Bool
     /// The photo that this one is a virtual copy of.
-    public let copyOf: UInt64?
+    public internal(set) var copyOf: UInt64?
 }
 
 public struct LightCraftKeyword: Equatable, Sendable {
@@ -46,16 +46,16 @@ public struct LightCraftKeyword: Equatable, Sendable {
 /// LightCraft calls collections albums.
 public struct LightCraftAlbum: Equatable, Sendable {
     public let id: UInt64
-    public let name: String
+    public internal(set) var name: String
     /// The folder that it is in.
-    public let parentID: UInt64?
-    public let isFolder: Bool
+    public internal(set) var parentID: UInt64?
+    public internal(set) var isFolder: Bool
     /// Photos that were put in by hand.
-    public let photoCount: Int
+    public internal(set) var photoCount: Int
     /// The rules of a smart album, as the JSON that LightCraft stores. Their fields and labels
     /// are known, but nobody has looked yet whether chidori has something like them.
-    public let rules: Data?
-    public let hasCover: Bool
-    /// Its place in the list, or that of its photos, was chosen by hand.
-    public let isOrderedByHand: Bool
+    public internal(set) var rules: Data?
+    public internal(set) var hasCover: Bool
+    /// Its place in the list was chosen by hand.
+    public internal(set) var isOrderedByHand: Bool
 }

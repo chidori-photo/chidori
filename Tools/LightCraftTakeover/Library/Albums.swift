@@ -15,39 +15,40 @@ func readLabelNames(_ snapshot: Snapshot) throws -> [Label: String] {
 }
 
 /// Reads albums, smart albums and their folders, and refuses what LightCraft would repair.
-func readAlbums(_ snapshot: Snapshot) throws -> [LightCraftAlbum] {
-    var albums: [LightCraftAlbum] = []
+func readAlbums(_ snapshot: Snapshot) throws -> [UInt64: LightCraftAlbum] {
+    var albums: [UInt64: LightCraftAlbum] = [:]
+    var last: UInt64?
     try snapshot.readPart("albums") { reader in
         try reader.members { reader, key in
             let id = try key.id()
-            if let last = albums.last, id <= last.id { throw LibraryRefusal.unorderedID(.album, id) }
-            albums.append(try readAlbum(&reader, id: id, snapshot.format))
+            if let last, id <= last { throw LibraryRefusal.unorderedID(.album, id) }
+            last = id
+            let album = try readAlbum(&reader)
+            guard album.id == id else { throw LibraryRefusal.wrongID(.album, id) }
+            albums[id] = album
         }
     }
-    try requireNextID(snapshot, "next_album", .album, after: albums.last?.id ?? 0)
-
-    let byID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
-    for album in albums {
-        if let parentID = album.parentID, byID[parentID]?.isFolder != true {
-            throw LibraryRefusal.invalidParent(album: album.id)
-        }
-    }
-    /// Those from which following the parents ends at the top.
-    var reachTheTop: Set<UInt64> = []
-    for album in albums {
-        var way: Set<UInt64> = []
-        var next: LightCraftAlbum? = album
-        while let current = next, !reachTheTop.contains(current.id) {
-            guard way.insert(current.id).inserted else { throw LibraryRefusal.albumInsideItself(current.id) }
-            next = current.parentID.flatMap { byID[$0] }
-        }
-        reachTheTop.formUnion(way)
-    }
+    try requireNextID(snapshot, "next_album", .album, after: last ?? 0)
+    for id in albums.keys.sorted() { try requireWayToTheTop(from: id, in: albums) }
     return albums
 }
 
-private func readAlbum(_ reader: inout JSONReader, id: UInt64, _ format: CatalogFormat) throws -> LightCraftAlbum {
-    var ownID: UInt64 = 0
+/// Refuses an album if following its parents doesn't end at the top, or leads through something
+/// that isn't a folder.
+func requireWayToTheTop(from id: UInt64, in albums: [UInt64: LightCraftAlbum]) throws {
+    var way: Set<UInt64> = []
+    var next = albums[id]
+    while let current = next {
+        guard way.insert(current.id).inserted else { throw LibraryRefusal.albumInsideItself(current.id) }
+        next = current.parentID.flatMap { albums[$0] }
+        guard current.parentID == nil || next?.isFolder == true else {
+            throw LibraryRefusal.invalidParent(album: current.id)
+        }
+    }
+}
+
+func readAlbum(_ reader: inout JSONReader) throws -> LightCraftAlbum {
+    var id: UInt64 = 0
     var name = ""
     var parentID: UInt64?
     var isFolder = false
@@ -55,42 +56,38 @@ private func readAlbum(_ reader: inout JSONReader, id: UInt64, _ format: Catalog
     var rules: Data?
     var hasCover = false
     var isOrderedByHand = false
-    try reader.members(format.album) { reader, key in
+    try reader.members(.album) { reader, key in
         switch key {
-        case "id": ownID = try reader.integer()
+        case "id": id = try reader.integer()
         case "name": name = try reader.string()
         case "parent": parentID = try reader.null() ? nil : reader.integer()
         case "folder": isFolder = try reader.bool()
-        case "photos":
-            try reader.elements { reader in
-                _ = try reader.integer() as UInt64
-                photoCount += 1
-            }
-        case "smart":
-            guard try !reader.null() else { return }
-            var again = reader
-            try checkFilter(&again, format)
-            rules = try reader.data()
-        case "cover":
-            guard try !reader.null() else { return }
-            _ = try reader.integer() as UInt64
-            hasCover = true
-        case "order":
-            guard try !reader.null() else { return }
-            _ = try reader.integer() as UInt32
-            isOrderedByHand = true
-        case "photo_order":
-            try reader.elements { reader in
-                _ = try reader.integer() as UInt64
-                isOrderedByHand = true
-            }
-        default: try reader.skipValue()
+        case "photos": photoCount = try countIDs(&reader)
+        case "smart": rules = try reader.null() ? nil : readRules(&reader)
+        case "cover": hasCover = try (reader.null() ? nil : reader.integer() as UInt64) != nil
+        case "order": isOrderedByHand = try (reader.null() ? nil : reader.integer() as UInt32) != nil
+        default: _ = try reader.bool()
         }
     }
-    guard ownID == id else { throw LibraryRefusal.wrongID(.album, id) }
     return LightCraftAlbum(
         id: id, name: name, parentID: parentID, isFolder: isFolder, photoCount: photoCount, rules: rules,
         hasCover: hasCover, isOrderedByHand: isOrderedByHand)
+}
+
+func countIDs(_ reader: inout JSONReader) throws -> Int {
+    var count = 0
+    try reader.elements { reader in
+        _ = try reader.integer() as UInt64
+        count += 1
+    }
+    return count
+}
+
+/// The filter of a smart album as it is in the file, after a look at everything in it.
+func readRules(_ reader: inout JSONReader) throws -> Data {
+    var again = reader
+    try checkFilter(&again)
+    return try reader.data()
 }
 
 /// chidori has no stacks. A wrong ID still means that something damaged the library.
@@ -98,14 +95,18 @@ func checkStacks(_ snapshot: Snapshot) throws {
     try snapshot.readPart("stacks") { reader in
         try reader.members { reader, key in
             let id = try key.id()
-            var ownID: UInt64?
-            try reader.members { reader, key in
-                guard case "id" = key else { return try reader.skipValue() }
-                ownID = try reader.integer()
-            }
-            guard ownID == id else { throw LibraryRefusal.wrongID(.stack, id) }
+            guard try readStackID(&reader) == id else { throw LibraryRefusal.wrongID(.stack, id) }
         }
     }
+}
+
+func readStackID(_ reader: inout JSONReader) throws -> UInt64 {
+    var id: UInt64 = 0
+    try reader.members(.stack) { reader, key in
+        guard case "id" = key else { return try reader.skipValue() }
+        id = try reader.integer()
+    }
+    return id
 }
 
 func requireNextID(_ snapshot: Snapshot, _ part: String, _ record: LibraryRecord, after last: UInt64) throws {

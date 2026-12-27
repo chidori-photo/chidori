@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
 # How the libraries in this folder were made. Nothing runs this by itself.
 #
-# Usage: make.sh LIGHTCRAFT_CLI LIBRARY    (both as full paths; LIBRARY must not exist yet)
+# Usage: make.sh LIGHTCRAFT_CLI TAKEOVER OUTPUT    (all as full paths; OUTPUT must not exist yet)
 #
-# `one-file` is by LightCraft's `main` at bb7317f9, and `segments` by its pull request 2983 at
-# 02715017, each built once with `cargo build -p lightcraft-cli`. All pictures, names and paths
-# are made up. Afterwards everything but `catalog.snap`, `catalog.log`, `catalog.lock` and
-# `segments/` was removed.
+# Both programs are from commit c425fc976a of LightCraft, the maintainer's own build. In a copy of it
+# (`git archive`), with `takeover.rs` from this folder in `crates/catalog/examples`:
 #
-# `catalog.log` is from the moment before `library.compact`. LightCraft empties it then, and if
-# it is stopped just before that, the log has changes that the snapshot has too, as here.
+#     cargo build --locked -p lightcraft-cli
+#     cargo build --locked -p lightcraft-catalog --example takeover
+#
+# All pictures, names and paths are made up. `snapshot` is made with LightCraft's own commands, as
+# below. Its `catalog.log` is from the moment before `library.compact`. LightCraft empties it then,
+# and if it is stopped just before that, the log has changes that the snapshot has too, as here.
+# `takeover.rs` makes the others with LightCraft's catalog alone. `upgraded` and `earlier-build` start
+# with the test data for old formats in LightCraft's repository, which has made-up photos too.
+# `expected.json` is what LightCraft itself has in memory after it opened a copy of the library.
+#
+# `takeover OUTPUT 1000000` makes one with a million photos instead, to measure with.
 set -euo pipefail
 
 cli=$1
-library=$2
+takeover=$2
+output=$3
+library=$output/snapshot/library
 base=/tmp/lightcraft-example
 rm -rf "$base"
 mkdir -p "$base/Photos/2019/Rome" "$base/Photos/2020" "$base/Browsed" "$base/home" "$base/config"
@@ -91,5 +100,6 @@ COMMANDS
 
 mkdir -p "$library"
 cp "$base/library/catalog.snap" "$base/library/catalog.lock" "$base/catalog.log" "$library"
-if [[ -d "$base/library/segments" ]]; then cp -R "$base/library/segments" "$library/"; fi
+cp -R "$base/library/segments" "$library/"
 rm -rf "$base"
+"$takeover" "$output"

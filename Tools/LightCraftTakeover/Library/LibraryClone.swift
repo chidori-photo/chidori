@@ -7,15 +7,17 @@ enum LibraryFile {
     static let lock = "catalog.lock"
     static let segments = "segments"
     static let damagedLogPrefix = "catalog.log.damaged-"
+    static let moves = "moves"
 }
 
 /// A copy of a library's files, which takes no time and no space on the same APFS volume.
 struct LibraryClone {
     let folder: URL
     let hasLog: Bool
-    let hasSegmentsFolder: Bool
     /// Only their names, sorted.
     let damagedLogs: [String]
+    /// Of the files that LightCraft kept when it upgraded the library.
+    let keptCopies: Int
 
     /// Clones what the takeover reads while no other program can open the library. `copy` must
     /// not exist yet, and is removed again if anything fails.
@@ -39,11 +41,13 @@ struct LibraryClone {
         let names = try FileManager.default.contentsOfDirectory(atPath: library.path)
         guard names.contains(LibraryFile.snapshot) else { throw LibraryRefusal.notALibrary }
         hasLog = names.contains(LibraryFile.log)
-        hasSegmentsFolder = names.contains(LibraryFile.segments)
         damagedLogs = names.filter { $0.hasPrefix(LibraryFile.damagedLogPrefix) }.sorted()
+        // Such as `catalog.snap.v14-7`, and `catalog.snap.v14-7-2` if there was one already.
+        keptCopies = names.count { $0.wholeMatch(of: /catalog\.(snap|log)\.v[0-9]+-[0-9]+(-[0-9]+)?/) != nil }
+        if names.contains(LibraryFile.moves) { try requireNoMoves(library) }
         try Self.clone(LibraryFile.snapshot, from: library, to: folder)
         if hasLog { try Self.clone(LibraryFile.log, from: library, to: folder) }
-        guard hasSegmentsFolder else { return }
+        guard names.contains(LibraryFile.segments) else { return }
         // A link could lead to the segments of another library.
         close(try openEntry(library, LibraryFile.segments, type: S_IFDIR))
         guard mkdir(folder.appending(path: LibraryFile.segments).path, 0o700) == 0 else {
@@ -63,6 +67,19 @@ struct LibraryClone {
             throw LibraryRefusal.failed(name, errno: errno)
         }
     }
+}
+
+/// Refuses a library in which LightCraft was stopped while it moved files.
+///
+/// It writes a note into the folder `moves` before it moves files, and removes it as soon as the
+/// catalog has the new paths (`move_intent.rs`). Until then, a file can be at either place. When
+/// LightCraft opens the library, it looks where the files are, and only LightCraft can do that: the
+/// disks have to be connected. Other files there say nothing about paths.
+private func requireNoMoves(_ library: URL) throws {
+    close(try openEntry(library, LibraryFile.moves, type: S_IFDIR))
+    let count = try FileManager.default.contentsOfDirectory(atPath: library.appending(path: LibraryFile.moves).path)
+        .count { $0.hasSuffix(".json") }
+    guard count == 0 else { throw LibraryRefusal.unfinishedMoves(count) }
 }
 
 /// Whether a new `path` would be in `folder` or deeper inside it. It asks for the folders themselves,

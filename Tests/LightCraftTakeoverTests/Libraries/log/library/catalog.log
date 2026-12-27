@@ -1,0 +1,52 @@
+{"seq":18,"crc":741526647,"op":{"op":"addPhoto","photo":{"id":13,"source":{"type":"file","path":"/Volumes/photos/library/2013/IMG_0013.jpg"},"file_name":"IMG_0013.jpg","format":"JPEG","width":4032,"height":3024,"file_size":1000013,"captured":"2019-07-14T15:21:07","imported":"2026-10-10T12:00:00","meta":{"camera":"Made Up 1","keywords":["Places|France|Paris"]},"flag":"pick","label":"green","develop":{"process":6}}}}
+{"seq":19,"crc":2055253219,"op":{"op":"addPhoto","photo":{"id":20,"source":{"type":"file","path":"/Volumes/photos/library/2000/IMG_0020.jpg"},"file_name":"IMG_0020.jpg","format":"JPEG","width":4032,"height":3024,"file_size":1000020,"captured":"2019-07-21T15:21:07","imported":"2026-10-10T12:00:00","develop":{"process":6}}}}
+{"seq":20,"crc":3819810293,"op":{"op":"addPhoto","photo":{"id":21,"source":{"type":"file","path":"/Volumes/photos/library/2001/IMG_0021.jpg"},"file_name":"IMG_0021.jpg","format":"JPEG","width":4032,"height":3024,"file_size":1000021,"captured":"2019-07-22T15:21:07","imported":"2026-10-10T12:00:00","develop":{"process":6}}}}
+{"seq":21,"crc":1595058031,"op":{"op":"removePhoto","id":21}}
+{"seq":22,"crc":3767061418,"op":{"op":"setRating","id":1,"rating":4}}
+{"seq":23,"crc":3626069921,"op":{"op":"setFlag","id":1,"flag":"reject"}}
+{"seq":24,"crc":1591644774,"op":{"op":"setFlag","id":3,"flag":"none"}}
+{"seq":25,"crc":3435093328,"op":{"op":"setLabel","id":2,"label":"blue"}}
+{"seq":26,"crc":1208399229,"op":{"op":"setLabel","id":3,"label":null}}
+{"seq":27,"crc":3582227184,"op":{"op":"setDevelop","id":1,"settings":{"light":{"exposure":0.5},"process":6},"label":"Exposure","edited":"2026-10-11T08:00:00"}}
+{"seq":28,"crc":880537144,"op":{"op":"setMeta","id":1,"meta":{"camera":"Made Up 1","keywords":["places|italy|ROME|Forum","Café"]}}}
+{"seq":29,"crc":17153982,"op":{"op":"setMeta","id":2,"meta":{}}}
+{"seq":30,"crc":488236247,"op":{"op":"setDeleted","id":6,"deleted":true}}
+{"seq":31,"crc":782664802,"op":{"op":"setLocal","id":5,"local":false}}
+{"seq":32,"crc":2523719115,"op":{"op":"setVersions","id":1,"versions":[{"name":"One","created":"2026-10-11T08:00:00","settings":{"light":{"exposure":0.5},"process":6},"auto":false}]}}
+{"seq":33,"crc":4284547885,"op":{"op":"setHistory","id":1,"history":[{"label":"Import","settings":{"process":6}}]}}
+{"seq":34,"crc":2508002164,"op":{"op":"pushHistory","id":1,"step":{"label":"Exposure","settings":{"light":{"exposure":0.5},"process":6}}}}
+{"seq":35,"crc":2568156978,"op":{"op":"setHistoryCursor","id":1,"cursor":0}}
+{"seq":36,"crc":2705658284,"op":{"op":"addAlbum","album":{"id":4,"name":"Drafts","parent":null,"folder":false,"photos":[],"cover":null}}}
+{"seq":37,"crc":2100541281,"op":{"op":"addAlbum","album":{"id":5,"name":"Old","parent":null,"folder":true,"photos":[],"cover":null}}}
+{"seq":38,"crc":2885505300,"op":{"op":"addAlbum","album":{"id":6,"name":"Family","parent":null,"folder":false,"photos":[],"cover":null,"smart":{"text":"","rating":0,"ratingOp":"atLeast","flag":null,"label":"red","kind":null,"edited":null,"album":null,"deleted":false,"date":null,"libraryFolder":null,"keyword":null,"keywords":["Family"],"person":null,"camera":null,"lens":null,"dateFrom":null,"dateTo":null,"imported":null,"importedFrom":null,"merged":null,"folder":null,"subfolders":false}}}}
+{"seq":39,"crc":1369769152,"op":{"op":"removeAlbum","id":4}}
+{"seq":40,"crc":4132998107,"op":{"op":"renameAlbum","id":1,"name":"Journeys"}}
+{"seq":41,"crc":1914722934,"op":{"op":"moveAlbum","id":2,"parent":5}}
+{"seq":42,"crc":2643648334,"op":{"op":"setAlbumOrder","id":3,"order":2}}
+{"seq":43,"crc":1983812495,"op":{"op":"setAlbumPhotos","id":2,"photos":[1,2,13]}}
+{"seq":44,"crc":3680460543,"op":{"op":"setAlbumCover","id":2,"cover":13}}
+{"seq":45,"crc":2359066468,"op":{"op":"setAlbumRules","id":3,"rules":{"text":"","rating":0,"ratingOp":"atLeast","flag":null,"label":null,"kind":null,"edited":null,"album":null,"deleted":false,"date":null,"libraryFolder":null,"keyword":null,"person":null,"camera":null,"lens":null,"dateFrom":null,"dateTo":null,"imported":null,"importedFrom":null,"merged":null,"folder":null,"subfolders":false,"ruleSet":{"match":"any","rules":[{"field":"truncated","op":"is","value":true},{"field":"album","op":"is","value":2}]}}}}
+{"seq":46,"crc":2701678469,"op":{"op":"addStack","stack":{"id":1,"photos":[1,2],"collapsed":false}}}
+{"seq":47,"crc":2241335812,"op":{"op":"setStack","id":1,"photos":[2,1,3],"collapsed":true}}
+{"seq":48,"crc":3804664235,"op":{"op":"addStack","stack":{"id":2,"photos":[7,8],"collapsed":false}}}
+{"seq":49,"crc":1390707215,"op":{"op":"removeStack","id":2}}
+{"seq":50,"crc":2724727842,"op":{"op":"setCaptured","id":7,"captured":"2001-02-03T04:05:06"}}
+{"seq":51,"crc":2690767768,"op":{"op":"setCaptured","id":8,"captured":null}}
+{"seq":52,"crc":1044984272,"op":{"op":"setAnalysis","id":7,"analysis":{"sharpness":50.0,"clipped":0.0,"group":null,"best":false}}}
+{"seq":53,"crc":367407015,"op":{"op":"setFile","id":7,"file_name":"renamed.jpg","source":{"type":"file","path":"/Volumes/photos/library/2007/renamed.jpg"}}}
+{"seq":54,"crc":473488483,"op":{"op":"relink","id":8,"file_name":"found.dng","source":{"type":"file","path":"/Volumes/photos/library/found.dng"},"format":"DNG"}}
+{"seq":55,"crc":2980220737,"op":{"op":"relink","id":9,"file_name":"found.jpg","source":{"type":"file","path":"/Volumes/photos/library/found.jpg"}}}
+{"seq":56,"crc":47507789,"op":{"op":"setContent","id":9,"width":3024,"height":4032,"file_size":77,"content_hash":"abc"}}
+{"seq":57,"crc":1752573206,"op":{"op":"setContent","id":10,"width":10,"height":20,"file_size":78,"content_hash":null,"preview_only":"made up","preview_checked":"0.1.0","truncated":true}}
+{"seq":58,"crc":999971302,"op":{"op":"setEmbeddedLens","id":10,"lens":null}}
+{"seq":59,"crc":2525161785,"op":{"op":"setAsShotWb","id":10,"wb":[5200.0,4.0]}}
+{"seq":60,"crc":2211215342,"op":{"op":"setLabelName","label":"red","name":null}}
+{"seq":61,"crc":458587432,"op":{"op":"setLabelName","label":"blue","name":" Send to Anna "}}
+{"seq":62,"crc":415628055,"op":{"op":"setBrowsed","folder":"/Volumes/photos/other","at":"2026-10-11T08:00:00"}}
+{"seq":63,"crc":1781334380,"op":{"op":"setKeyword","path":" places | France ","info":{"synonyms":["Gaul"],"includeOnExport":true,"exportContaining":true,"exportSynonyms":true,"person":false}}}
+{"seq":64,"crc":3260892177,"op":{"op":"setKeyword","path":"ARCHIVE","info":null}}
+{"seq":65,"crc":1270639045,"op":{"op":"setFolderRecord","folder":"/Volumes/photos/library/2001","record":{"label":"green"}}}
+{"seq":66,"crc":1161158956,"op":{"op":"batch","ops":[{"op":"setAlbumPhotos","id":2,"photos":[1,2]},{"op":"removePhoto","id":13}]}}
+{"seq":67,"crc":1454147460,"op":{"op":"batch","ops":[{"op":"removePhoto","id":11},{"op":"removePhoto","id":12}]}}
+{"seq":68,"crc":3150296349,"op":{"op":"batch","ops":[{"op":"addPhoto","photo":{"id":12,"source":{"type":"file","path":"/Volumes/photos/library/2012/IMG_0012.jpg"},"file_name":"IMG_0012.jpg","format":"JPEG","width":4032,"height":3024,"file_size":1000012,"captured":"2019-07-13T15:21:07","imported":"2026-10-10T12:00:00","meta":{"camera":"Made Up 1","keywords":["Places|Italy|Rome","Family"]},"develop":{"process":6}}},{"op":"addPhoto","photo":{"id":11,"source":{"type":"file","path":"/Volumes/photos/library/2011/IMG_0011.jpg"},"file_name":"IMG_0011.jpg","format":"JPEG","width":4032,"height":3024,"file_size":1000011,"captured":"2019-07-12T15:21:07","imported":"2026-10-10T12:00:00","develop":{"process":6}}}]}}
+{"seq":69,"crc":3115702500,"op":{"op":"batch","ops":[{"op":"removePhoto","id":12}]}}
