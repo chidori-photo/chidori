@@ -163,19 +163,16 @@ extension CatalogIndexer {
     public func rescanScheduledFolders(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
         let folders = try store.folders()
-        let known = try foldersToRescan(among: folders, includingFailed: rescan.looksForChanges)
         let run = try beginRescan()
         defer { endRun(run) }
         let connection = try await connectToRoot()
         try await matchLeftovers(connection: connection, run: run, rescan: &rescan)
         if rescan.looksForChanges {
             try await lookForChanges(
-                in: known, of: folders, connection: connection, run: run, rescan: &rescan
+                in: foldersToRescan(among: folders), of: folders, connection: connection, run: run, rescan: &rescan
             )
         } else {
-            try await fingerprintWhatIsLeft(
-                in: known, of: folders, connection: connection, run: run, rescan: &rescan
-            )
+            try await fingerprintWhatIsLeft(of: folders, connection: connection, run: run, rescan: &rescan)
         }
         _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
         try checkCanContinue(run)
@@ -194,15 +191,12 @@ extension CatalogIndexer {
     /// completely indexed before, unless they wait for a queued or paused index job.
     ///
     /// A folder is `stale` if it couldn't be read before, or came back and wasn't rescanned yet.
-    /// Looking for changes tries it again, also if an index job recorded a failure. Reading only
-    /// the photos that are left doesn't, because it looks at no folder. So it leaves those with a
-    /// failure out, unless `includingFailed` is true.
-    func foldersToRescan(among folders: [Folder], includingFailed: Bool = false) throws -> [Folder] {
+    /// Looking for changes tries it again, also if an index job recorded a failure.
+    private func foldersToRescan(among folders: [Folder]) throws -> [Folder] {
         let missingIDs = Set(folders.filter(\.isMissing).map(\.id))
         let waiting = try store.foldersWaitingForActiveJob()
         return folders.filter { folder in
             folder.canBeRescanned && !folder.isInside(missingIDs) && !waiting.contains(folder.id)
-                && (includingFailed || folder.failure == nil)
         }
     }
 
@@ -241,9 +235,7 @@ extension CatalogIndexer {
         try await bringUpToDate(
             toCheck + returned, connection: connection, policy: .scheduled, run: run, rescan: &rescan
         )
-        try await fingerprintPossibleMoves(
-            in: known, of: folders, connection: connection, run: run, rescan: &rescan
-        )
+        try await fingerprintPossibleMoves(of: folders, connection: connection, run: run, rescan: &rescan)
     }
 
     /// Runs only the matching that `rescanScheduledFolders` starts with, so that the

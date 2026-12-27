@@ -178,8 +178,24 @@ extension CatalogIndexer {
         return true
     }
 
-    /// Reads the photos in `folders` that still have no fingerprint, up to the hashing limit or
-    /// until the daily check is due.
+    /// The folders whose photos may be read for a fingerprint without looking at the folder.
+    ///
+    /// Also those that were never completely indexed, because the user abandoned that. No check
+    /// lists them, but the photos they got hold up others of the same size until they are read
+    /// (`waitsForFingerprint`). Those that wait for an index job are left to it.
+    ///
+    /// Folders with a recorded failure are left out. With `includingFailed`, those among them that
+    /// were completely indexed before aren't: a check of all folders tries them again.
+    private func foldersToRead(among folders: [Folder], includingFailed: Bool = false) throws -> [Folder] {
+        let waiting = try store.foldersWaitingForActiveJob()
+        return folders.filter { folder in
+            !folder.isMissing && !waiting.contains(folder.id)
+                && (folder.failure == nil || includingFailed && folder.canBeRescanned)
+        }
+    }
+
+    /// Reads the photos that still have no fingerprint, up to the hashing limit or until the daily
+    /// check is due.
     /// Like `fingerprintAnnotatedItems`, it looks for no changes and lists nothing.
     ///
     /// First come those that hold up a label, then those with the size of a missing photo that
@@ -188,12 +204,12 @@ extension CatalogIndexer {
     ///
     /// - Parameter all: All folders, because a missing photo can be in any.
     func fingerprintWhatIsLeft(
-        in folders: [Folder],
         of all: [Folder],
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws {
+        let folders = try foldersToRead(among: all)
         guard try await readLeftOutTwins(connection: connection, run: run, rescan: &rescan),
               try await fingerprintAnnotatedItems(in: folders, connection: connection, run: run, rescan: &rescan)
         else { return }
@@ -221,14 +237,14 @@ extension CatalogIndexer {
     /// folders does this once it knows which are missing, so that it also recognizes those that
     /// the user has seen in their new folder before. The hashing limit is the same.
     func fingerprintPossibleMoves(
-        in folders: [Folder],
         of all: [Folder],
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws {
         _ = try await fingerprintItems(
-            ofSizes: missingSizes(in: all, run: run), in: folders, connection: connection, run: run, rescan: &rescan
+            ofSizes: missingSizes(in: all, run: run), in: foldersToRead(among: all, includingFailed: true),
+            connection: connection, run: run, rescan: &rescan
         )
     }
 
@@ -271,7 +287,7 @@ extension CatalogIndexer {
         if previous?.twins?.toRead.isEmpty == false {
             return true
         }
-        let folderIDs = try foldersToRescan(among: store.folders()).map(\.id)
+        let folderIDs = try foldersToRead(among: store.folders()).map(\.id)
         for batch in batches(of: folderIDs, size: Self.folderSearchSize) {
             await Task.yield()
             for ids in batches(of: try store.itemIDsWithoutFingerprint(inFolders: batch), size: batchSize) {
