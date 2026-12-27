@@ -201,12 +201,13 @@ func withoutAnySelectedPhotoLeftTheNextOneIsActive(active: Int, expected: Int) a
     try browser.move(all[2], to: browser.day)
     model.selectionReplacements = [all[2]: all[5]]
     await model.refreshLibrary()
+    gate.open()
     await model.waitForFilter()
     #expect(model.selection == MediaSelection(all[5]))
     #expect(model.selectionReplacements.isEmpty)
 }
 
-/// Only the search from before the check is given up, not the one after it.
+/// No refresh gives up the search that is running.
 @MainActor
 @Test func aRecognizedPhotoAppearsAlthoughNewPhotosKeepArriving() async throws {
     let browser = try await ShuffledBrowser(order: .filename)

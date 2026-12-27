@@ -4,9 +4,9 @@ import ChidoriServices
 
 /// Filtering the open folder (decision 0021, section 9).
 ///
-/// One search runs at a time. A new order or new photos wait for it and are searched
-/// afterward, because they can come several times a second while photos are indexed. Only
-/// what makes its answer wrong cancels it: another filter, folder or sort order.
+/// One search runs at a time. What a refresh finds waits for it and is searched afterward,
+/// because that can come several times a second while photos are indexed. Only what the user
+/// asks for cancels it: another filter, folder or sort order, or Update.
 ///
 /// Photos in view that no longer fit stay until the user chooses Update, as in a smart
 /// collection (decision 0023, section 8). So only what the user asks for leaves photos out:
@@ -171,7 +171,9 @@ extension AppModel {
         filtering.isRetry = false
         filtering.earlierChangeCount = runningChangeCount
         filtering.knownChangeCount = collections.comparison.changeCount
-        restartSearch()
+        filtering.search?.cancel()
+        filtering.request += 1
+        startSearch()
     }
 
     /// Call it when a change to photos has ended. If the user asked for what fits while it was
@@ -187,12 +189,6 @@ extension AppModel {
            collections.comparison.changeCount > filtering.knownChangeCount {
             searchForWhatFits()
         }
-    }
-
-    private func restartSearch() {
-        filtering.search?.cancel()
-        filtering.request += 1
-        startSearch()
     }
 
     /// Whether the labels, ratings and keywords of photos can be changed now. Whatever changes them
@@ -237,7 +233,7 @@ extension AppModel {
 
     /// Takes over a refresh of the open folder while a filter hides photos. The photos in
     /// view stay until the search is done, but their details are read again.
-    func showRefreshedFolder(_ loaded: ReadPhotos, in previous: OpenFolderContents) {
+    func showRefreshedFolder(_ loaded: ReadPhotos, in previous: OpenFolderContents, isBeforeOrder: Bool) {
         dropItemReads()
         previous.loadedItems.markAllOutdated()
         folderContents = OpenFolderContents(
@@ -246,17 +242,12 @@ extension AppModel {
             hasPhotosInSubfolders: loaded.hasPhotosInSubfolders ?? previous.hasPhotosInSubfolders
         )
         showReadItems(loaded.items)
-        // Each new order and each replacement cancels only what was started before it. If
-        // later refreshes did so too, no search would end while photos are being indexed.
-        var isOutdated = false
+        // Each new order cancels only what was started before it. If later refreshes did so too, no
+        // search would end while photos are being indexed.
         let isOtherOrder = filtering.sortRevision != sortRevision
         filtering.sortRevision = sortRevision
-        if !selectionReplacements.isEmpty {
-            // A selected item gives way to its replacement only in an answer that has both.
-            filtering.replacements.merge(selectionReplacements) { $1 }
-            selectionReplacements.removeAll()
-            isOutdated = true
-        }
+        // A selected item gives way to its replacement only in an answer that has that one.
+        filtering.replacements.merge(takeReplacements(for: loaded.snapshot)) { $1 }
         if placeChanges.nextCause == .refresh {
             // Another order waits for the search, because the views go to the active photo
             // when they get it.
@@ -266,9 +257,9 @@ extension AppModel {
             // The user asked for it, or for the photos of subfolders, and reads all of them anew.
             filtering.isNewOrderMissing = true
             searchForWhatFits()
-        } else if isOutdated {
-            restartSearch()
-        } else {
+        } else if !isBeforeOrder {
+            // Otherwise the catalog wouldn't find photos that are gone, although they are still
+            // in this order.
             filterAgain()
         }
     }
@@ -292,12 +283,14 @@ extension AppModel {
         let filter = filtering.chosen
         // From before the catalog is read, so that a change meanwhile isn't lost.
         let changeCount = collections.comparison.changeCount
+        // Those that come meanwhile are for the next answer.
+        let replacements = filtering.replacements
         guard !Task.isCancelled, let environment, let contents = folderContents else {
             return
         }
         do {
             let found = try await environment.filterMediaItems.execute(filter, in: contents.allItems)
-            await show(found, of: filter, in: contents.allItems, after: changeCount)
+            await show(found, of: filter, in: contents.allItems, replacements: replacements, after: changeCount)
         } catch {
             // Without a new answer, the photos and the filter stay as they were.
             if !Task.isCancelled {
@@ -379,23 +372,28 @@ extension AppModel {
 
     /// - Parameters:
     ///   - all: What was searched. It can be older than `folderContents` by now.
+    ///   - replacements: What stands for photos that `all` no longer has.
     ///   - changeCount: `PhotoComparison.changeCount` from before the search.
     private func show(
-        _ fitting: MediaIDSnapshot, of filter: MediaFilter, in all: MediaIDSnapshot, after changeCount: Int
+        _ fitting: MediaIDSnapshot, of filter: MediaFilter, in all: MediaIDSnapshot,
+        replacements: [Int64: Int64], after changeCount: Int
     ) async {
         var found = fitting
         var changes = FitChanges(leavingCount: 0, arrivingCount: 0)
         if !filtering.showsOnlyWhatFits, let shown = folderContents, shown.filter == filter,
            let searched = filtering.searched {
             (found, changes) = await Self.keeping(
-                shown.snapshot, of: searched, addingNew: fitting, in: all, replacements: filtering.replacements)
+                shown.snapshot, of: searched, addingNew: fitting, in: all, replacements: replacements)
         }
         var before: Place
         var new: NewPlace
         repeat {
             before = Place(selection: selection, anchors: browserScrollAnchors)
+            // Also those that wait for an order without their photos, because the catalog doesn't
+            // find these anymore.
+            let known = filtering.replacements.merging(selectionReplacements) { $1 }
             new = await Self.place(
-                before, from: folderContents?.snapshot, to: found, in: all, replacements: filtering.replacements)
+                before, from: folderContents?.snapshot, to: found, in: all, replacements: known)
             filtering.whilePlacing?()
             guard !Task.isCancelled else {
                 return
@@ -432,7 +430,7 @@ extension AppModel {
             // The grid doesn't look again, but the filter may hide photos that were just found.
             newPhotos.show(found.itemIDs, highestOfAll: new.highestID)
         }
-        filtering.replacements.removeAll()
+        filtering.replacements = filtering.replacements.filter { replacements[$0.key] == nil }
         filtering.isNewOrderMissing = false
         forgetFailure(of: filter, after: changes)
         showComparison(changes, after: changeCount)

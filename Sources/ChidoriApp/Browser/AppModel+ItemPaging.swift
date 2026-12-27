@@ -25,6 +25,18 @@ extension AppModel {
         filterAgain()
     }
 
+    /// Takes the replacements for photos that this order no longer has, so that they are used once.
+    /// The others wait for the next one: a refresh of a random order, or of a folder with the photos
+    /// of its subfolders, first shows the order from before.
+    func takeReplacements(for order: MediaIDSnapshot) -> [Int64: Int64] {
+        guard !selectionReplacements.isEmpty else {
+            return [:]
+        }
+        let taken = selectionReplacements
+        selectionReplacements = taken.filter { order.itemIDs.contains($0.key) }
+        return taken.filter { selectionReplacements[$0.key] == nil }
+    }
+
     /// Reads that are still running are for an earlier order or state of the folder, so
     /// their results are dropped.
     func dropItemReads() {
@@ -48,13 +60,16 @@ extension AppModel {
     /// folder of millions. Nothing shows them anymore, so they are soon released.
     ///
     /// With a filter, `showRefreshedFolder` does the rest.
-    func showFolderContents(_ loaded: ReadPhotos) {
+    ///
+    /// - Parameter isBeforeOrder: Whether these are still the photos from before, and the session is
+    ///   about to find out which ones there are. The caller then calls `filterAgain`.
+    func showFolderContents(_ loaded: ReadPhotos, isBeforeOrder: Bool = false) {
         if let previous = folderContents, previous.source == loaded.opened.source, isFiltering {
-            showRefreshedFolder(loaded, in: previous)
+            showRefreshedFolder(loaded, in: previous, isBeforeOrder: isBeforeOrder)
             return
         }
         // Used once: later, the same item can stand for another photo.
-        defer { selectionReplacements.removeAll() }
+        defer { _ = takeReplacements(for: loaded.snapshot) }
         filtering.sortRevision = sortRevision
         filtering.replacements.removeAll()
         let loadedItems: LoadedMediaItems

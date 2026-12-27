@@ -511,6 +511,33 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     #expect(browser.shown == Array(shown.dropFirst()) && browser.changes == [1, 0])
 }
 
+/// The check finds another item for the photo that I selected, which begins no new search.
+@MainActor
+@Test func aPhotoThatILabelDuringAnUpdateStaysAlsoAfterACheck() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = await browser.openUnlabeled()
+    await browser.setLabel(.red, of: shown[0])
+    await browser.finishComparing()
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    let update = Task.immediate { await model.updatePhotos() }
+    await waitUntil { probe.searches.count == 1 }
+    try await browser.setLabelWithoutAnswer(.red, of: shown[4])
+    model.selectItem(shown[6])
+    try browser.move(shown[6], to: browser.other)
+    model.selectionReplacements = [shown[6]: shown[8]]
+    await model.refreshLibrary()
+    gate.open()
+    await update.value
+    await model.waitForFilter()
+    #expect(browser.shown == shown.filter { ![shown[0], shown[6]].contains($0) })
+    #expect(browser.changes == [1, 0] && model.selection == MediaSelection(shown[8]))
+}
+
 /// A search after a refresh finds out the same.
 @MainActor
 @Test func aRefreshSavesTheComparison() async throws {

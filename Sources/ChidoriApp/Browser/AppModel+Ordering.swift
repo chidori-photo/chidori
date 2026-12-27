@@ -612,13 +612,20 @@ extension AppModel {
         }
         // With a new spelling of its path, the folder's items have new paths too.
         if refresh.contains(.contents) || !folder.path.hasSameDisplaySpelling(as: shown.path) {
-            showFolderContents(ReadPhotos(
-                opened: .folder(folder), snapshot: contents.allItems, items: [],
-                hasPhotosInSubfolders: hasPhotosInSubfolders))
+            showFolderContents(
+                ReadPhotos(
+                    opened: .folder(folder), snapshot: contents.allItems, items: [],
+                    hasPhotosInSubfolders: hasPhotosInSubfolders),
+                isBeforeOrder: true)
             if refresh.contains(.contents) {
                 clearUnavailableThumbnailStates()
             }
+            let request = filtering.request
             await refreshOrderAfterChanges()?.value
+            if filtering.request == request {
+                // The order is the same, but other photos may fit the filter.
+                filterAgain()
+            }
         } else if folder != shown
             || ![nil, contents.hasPhotosInSubfolders].contains(hasPhotosInSubfolders) {
             folderContents = contents.with(folder, hasPhotosInSubfolders: hasPhotosInSubfolders)

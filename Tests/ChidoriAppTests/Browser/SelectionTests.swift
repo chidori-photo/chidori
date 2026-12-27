@@ -602,6 +602,48 @@ func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
     #expect(folder.model.selection == MediaSelection([active.id, renamed.id], activeID: active.id))
 }
 
+/// In random order and with the photos of subfolders, the window first shows the order from before
+/// again, which still has the photo that is gone.
+@MainActor
+@Test(arguments: [FolderSortOrder.random, .filename], [false, true])
+func aRecognizedPhotoTakesThePlaceOfTheSelectedOneInAnyOrder(order: FolderSortOrder, isFiltered: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: order, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    if isFiltered { await model.filter(labels: [nil]) }
+    let shown = browser.shown
+    model.selectItem(shown[4])
+    try browser.move(shown[4], to: browser.other)
+    model.selectionReplacements = [shown[4]: shown[9]]
+    await model.refreshLibrary()
+    await model.waitForFilter()
+    #expect(!browser.shown.contains(shown[4]))
+    #expect(model.selection == MediaSelection(shown[9]))
+    #expect(model.selectionReplacements.isEmpty)
+}
+
+/// I asked for photos without a label right before. The search for them doesn't find the photo in its
+/// old place anymore, although the window still has it.
+@MainActor
+@Test func aRecognizedPhotoIsSelectedAlsoIfTheFilterWasFaster() async throws {
+    let browser = try await ShuffledBrowser(order: .random)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = browser.shown
+    model.selectItem(shown[4])
+    browser.catalog.hold(refreshes: true)
+    try browser.move(shown[4], to: browser.other)
+    model.selectionReplacements = [shown[4]: shown[9]]
+    let refresh = Task { await model.refreshLibrary() }
+    await waitUntil { browser.catalog.isHolding }
+    await model.filter(labels: [nil])
+    #expect(model.selection == MediaSelection(shown[9]))
+    browser.catalog.release()
+    await refresh.value
+    await model.waitForFilter()
+    #expect(model.selection == MediaSelection(shown[9]) && browser.shown == shown.filter { $0 != shown[4] })
+}
+
 @MainActor
 @Test func aSelectedPhotoThatIsGoneLeavesTheOthersSelected() async throws {
     let folder = try await LargeFolder(names: names)

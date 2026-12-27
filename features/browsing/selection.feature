@@ -175,7 +175,7 @@ Feature: Select several photos
 
     @domain @ui
     Scenario: A photo takes the place of a selected one
-      Given several photos are selected
+      Given several photos are selected, in any sort order, with or without the photos of subfolders
       When chidori finds out that one of them is a photo that was moved here
       Then that photo is selected in its place
 
