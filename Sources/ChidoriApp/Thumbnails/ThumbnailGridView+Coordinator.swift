@@ -46,11 +46,15 @@ extension ThumbnailGridView {
         private var seenChanges = 0
         private var unavailableItemIDs: Set<Int64> = []
         private var accessibilityLabel = ""
+        /// Whether the app scrolls or lays out the grid, which isn't the user's scrolling. In a
+        /// wider window a message has fewer lines, and while `cover` lays the grid out for that,
+        /// `keepPhotosInView` scrolls it for the new width. So that one puts back the value that it
+        /// found.
         private var isApplyingScrollRestore = false
         /// The noted place that the model wants shown, and the last one that this view showed.
         private var scrollRestore: BrowserScrollRestore?
         private var lastScrollRestoreToken: Int?
-        /// How wide the photos' area was when the last scroll anchor was noted or
+        /// How wide the rows were (`rowWidth`) when the last scroll anchor was noted or
         /// applied. With another width, the photos are in other rows.
         private var anchoredWidth: CGFloat = 0
         /// Where the noted photo was found last.
@@ -250,13 +254,18 @@ extension ThumbnailGridView {
                 barsAtOtherPlace = bars
             }
             let origin = clip.bounds.origin
+            let width = rowWidth
             // What AppKit scrolls on the way isn't the user's doing.
             isApplyingScrollRestore = true
             defer { isApplyingScrollRestore = false }
             scrollView.additionalSafeAreaInsets.top = top
             // AppKit scrolls along with the space that it makes for the bars.
             scrollView.layoutSubtreeIfNeeded()
-            if clip.bounds.origin != origin {
+            if rowWidth != width {
+                // The window has another width too. So the photos are in other rows, and the
+                // former place would show photos far away.
+                goToNotedPhoto()
+            } else if clip.bounds.origin != origin {
                 clip.setBoundsOrigin(origin)
                 scrollView.reflectScrolledClipView(clip)
             }
@@ -323,6 +332,14 @@ extension ThumbnailGridView {
             scrollRestore.map { $0.token != lastScrollRestoreToken } ?? false
         }
 
+        /// How wide the rows of the grid are, or the view of the filmstrip. A permanent scroll bar
+        /// that comes or goes changes the width of the view but not of the rows, which always
+        /// leave room for one. So the photos stay in their rows and needn't go anywhere.
+        private var rowWidth: CGFloat {
+            let width = scrollView?.contentView.bounds.width ?? 0
+            return (collectionView?.collectionViewLayout as? ThumbnailGridLayout)?.rowWidth(in: width) ?? width
+        }
+
         /// Remembers which photo is at the top, unless the width just changed. Then
         /// `keepPhotosInView` still needs the photo from before.
         ///
@@ -333,7 +350,7 @@ extension ThumbnailGridView {
             guard !hasPendingScrollRestore, !itemIDs.isEmpty, let scrollView else {
                 return
             }
-            let width = scrollView.contentView.bounds.width
+            let width = rowWidth
             var before = barsAtPlace
             if let limits = gridLimits,
                isScrolled || barsAtOtherPlace != nil || !limits.wasAllowed(at: scrollView.contentView.bounds.minY) {
@@ -364,26 +381,33 @@ extension ThumbnailGridView {
             guard layout == .grid, !hasPendingScrollRestore, let scrollView, let collectionView else {
                 return
             }
-            let width = scrollView.contentView.bounds.width
+            let width = rowWidth
             guard width > 0, width != anchoredWidth else {
                 return
             }
             let isFirstWidth = anchoredWidth == 0
-            // Set first, because scrolling can show or hide a scroll bar. That
-            // changes the width once more and comes back here.
+            // Set first, because scrolling can change the width of the view and come back here.
             anchoredWidth = width
             // The first width of a new view moves nothing.
             guard !isFirstWidth else {
                 return
             }
             // What AppKit scrolls on the way isn't the user's doing.
+            let wasApplying = isApplyingScrollRestore
             isApplyingScrollRestore = true
             // Its layout goes by its own width, which AppKit changes only later.
-            collectionView.setFrameSize(NSSize(width: width, height: collectionView.frame.height))
+            collectionView.setFrameSize(
+                NSSize(width: scrollView.contentView.bounds.width, height: collectionView.frame.height))
             collectionView.collectionViewLayout?.invalidateLayout()
+            goToNotedPhoto()
+            isApplyingScrollRestore = wasApplying
+        }
+
+        /// Shows the photo again that was at the top when the user scrolled last. With another
+        /// width it is in another row.
+        private func goToNotedPhoto() {
             let change = PlaceChange(isAnotherSize: true)
             go(to: PlaceAfterChange.place(after: change, from: placeBefore(change), to: placeNow))
-            isApplyingScrollRestore = false
         }
 
         // MARK: - Where the photos are after a change
@@ -711,7 +735,7 @@ extension ThumbnailGridView {
                 guard scroll(to: inPlace(restore.anchor), ofItem: index, in: collectionView, scrollView) else {
                     return
                 }
-                anchoredWidth = scrollView.contentView.bounds.width
+                anchoredWidth = rowWidth
             }
             lastScrollRestoreToken = restore.token
             consumeRestoreInModel(token: restore.token)
