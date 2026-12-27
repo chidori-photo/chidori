@@ -28,8 +28,8 @@ enum FitText {
         return "\(gone), \(arriving == 1 ? "1 new one does" : "\(arriving.formatted()) new ones do")"
     }
 
-    /// What VoiceOver says once they are there.
+    /// What VoiceOver says once they are there. Not "updated", as if the photos had been changed.
     static func updated(count: Int) -> String {
-        "Updated, \(FilterText.photos(count))"
+        "Showing what fits now, \(FilterText.photos(count))"
     }
 }

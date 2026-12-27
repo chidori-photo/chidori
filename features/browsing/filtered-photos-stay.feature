@@ -80,6 +80,7 @@ Feature: Photos stay in a filtered folder until I update it
       And the photos in view stay where they are, and so does one that I label meanwhile
       And if none of the selected photos is left, the next one is selected, or else the last one before it
       And Loupe view shows that one, or I am back in the grid if no photo is left
+      And VoiceOver says "Showing what fits now, 12 photos"
 
     @ui
     Scenario Outline: What I ask for shows what is true now

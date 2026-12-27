@@ -84,7 +84,7 @@ func myChangeMovesNoPhotoInAFilteredFolder(order: FolderSortOrder, change: Chang
     #expect(browser.shown == left)
     #expect(model.selection == MediaSelection(shown[6]), "the next one")
     #expect(!model.canUpdatePhotos && browser.comparison.fit == .allFit)
-    #expect(model.spokenText?.text == "Updated, 15 photos")
+    #expect(model.spokenText?.text == "Showing what fits now, 15 photos")
 }
 
 /// The filter never answers here, so whatever waits for it would never be done.

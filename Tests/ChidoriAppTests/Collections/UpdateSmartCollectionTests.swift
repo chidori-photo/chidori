@@ -570,7 +570,7 @@ func anUpdateShowsWhatFitsNow(order: FolderSortOrder) async throws {
     if order == .random { #expect(browser.shown.prefix(3) == stayed[...]) }
     #expect(model.selection.itemIDs == [shown[2]] && model.selectedItemID == shown[2])
     #expect(!model.canUpdatePhotos)
-    #expect(model.spokenText?.text == "Updated, 5 photos")
+    #expect(model.spokenText?.text == "Showing what fits now, 5 photos")
     #expect(model.openContents?.source == .collection(id))
 
     // It can say so again.
@@ -914,7 +914,7 @@ extension WindowTests {
         await app.settle()
         #expect(browser.shown.isEmpty && model.selection.isEmpty && model.loupe == nil)
         #expect(try app.texts().contains("No photo fits the rules of this collection."))
-        #expect(model.spokenText?.text == "Updated, 0 photos")
+        #expect(model.spokenText?.text == "Showing what fits now, 0 photos")
         #expect(browser.comparison.fit == .allFit)
     }
 
