@@ -67,6 +67,8 @@ SH
   echo "skipped: whether the real Library is locked, because there is no sandbox-exec here"
 fi
 export PATH="$work/bin:$PATH"
+# Hosted Linux has none, and only macOS says where else to put SwiftPM's lock.
+export TMPDIR=${TMPDIR:-/tmp}
 
 check() {
   if "${@:2}"; then echo "ok: $1"; else echo "FAILED: $1"; failures=$((failures + 1)); fi
