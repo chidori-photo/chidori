@@ -1,5 +1,6 @@
 import GRDB
 import Testing
+import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence

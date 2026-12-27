@@ -13,15 +13,6 @@ public struct FileShape: Hashable, Sendable {
         self.width = width
         self.height = height
     }
-
-    init(_ item: MediaItem) {
-        let (width, height): (Int?, Int?) = switch item.metadata {
-        case .photo(let photo): (photo.width, photo.height)
-        case .video(let video): (video.width, video.height)
-        case .unsupported: (nil, nil)
-        }
-        self.init(fileSize: item.fileSize, width: width, height: height)
-    }
 }
 
 /// A place in the list of all items, sorted by their size and then by their ID.

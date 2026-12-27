@@ -1,5 +1,6 @@
 // Covers features/indexing/index-coverage.feature.
 import Testing
+import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence

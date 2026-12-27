@@ -1,5 +1,6 @@
 // Covers features/browsing/folder-tree.feature.
 import Testing
+import CatalogDefaults
 import ChidoriDomain
 @testable import ChidoriServices
 @testable import ChidoriPersistence

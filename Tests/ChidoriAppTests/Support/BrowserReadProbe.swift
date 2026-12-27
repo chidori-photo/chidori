@@ -1,4 +1,5 @@
 import Foundation
+import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
 

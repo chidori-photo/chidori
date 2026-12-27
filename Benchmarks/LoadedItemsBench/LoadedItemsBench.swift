@@ -21,6 +21,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp

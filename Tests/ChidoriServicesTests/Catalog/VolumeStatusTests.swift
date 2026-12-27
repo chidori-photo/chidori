@@ -1,6 +1,7 @@
 // Covers features/indexing/volume-status.feature.
 import Foundation
 import Testing
+import CatalogDefaults
 import ChidoriDomain
 @testable import ChidoriServices
 @testable import ChidoriPersistence

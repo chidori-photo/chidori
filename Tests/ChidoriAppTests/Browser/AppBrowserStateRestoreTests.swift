@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp

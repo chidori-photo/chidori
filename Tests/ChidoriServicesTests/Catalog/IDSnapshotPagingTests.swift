@@ -1,6 +1,7 @@
 // Covers features/browsing/id-snapshot.feature, and an open folder's new name in
 // features/indexing/name-conflicts.feature.
 import Testing
+import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
