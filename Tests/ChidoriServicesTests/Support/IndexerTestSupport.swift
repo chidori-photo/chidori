@@ -121,6 +121,7 @@ final class DisconnectingDecoder: ImageDecoder, @unchecked Sendable {
 struct FixedClock: CatalogClock {
     let value: Int64
 
+    func awakeTime() -> Duration { .zero }
     func nowMilliseconds() -> Int64 {
         value
     }

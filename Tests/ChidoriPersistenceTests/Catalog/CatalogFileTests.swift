@@ -35,6 +35,7 @@ private final class CatalogPlace {
 
 private struct FixedClock: CatalogClock {
     func nowMilliseconds() -> Int64 { 1_799_175_600_000 } // 2027-01-05T19:00:00Z
+    func awakeTime() -> Duration { .zero }
 }
 
 @Test func whatIsInThePlaceOfTheCatalogIsToldWithoutChangingIt() throws {

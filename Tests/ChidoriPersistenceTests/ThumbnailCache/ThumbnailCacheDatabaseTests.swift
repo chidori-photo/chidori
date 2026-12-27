@@ -358,6 +358,7 @@ private struct EmptyThumbnailFileStore: ThumbnailFileStore {
 
 private struct StubClock: CatalogClock {
     func nowMilliseconds() -> Int64 { 1_000 }
+    func awakeTime() -> Duration { .zero }
 }
 
 @Test func unreadableOldestEntryDoesNotStopTheCleanup() async throws {

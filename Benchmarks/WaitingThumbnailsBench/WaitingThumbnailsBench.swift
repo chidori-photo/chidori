@@ -289,6 +289,7 @@ struct NoIndex: ThumbnailCacheIndex {
 
 struct NoClock: CatalogClock {
     func nowMilliseconds() -> Int64 { 1 }
+    func awakeTime() -> Duration { .zero }
 }
 
 final class Times: Sendable {

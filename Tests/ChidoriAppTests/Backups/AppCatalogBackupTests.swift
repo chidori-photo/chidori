@@ -269,7 +269,7 @@ func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
 
     #expect(model.catalogBackupStatus == CatalogBackupStatus(
         folder: app.settings.loadFolder(),
-        lastBackup: Date(timeIntervalSince1970: 1_800_000_000)
+        lastBackup: Date(timeIntervalSince1970: 1_800_000_000), lastBackupDuration: 0
     ))
     #expect(app.backupCount() == 1)
     #expect(!app.files.usedMainThread)
@@ -1336,7 +1336,7 @@ private let iCloudFolder = "icloud/\(SystemICloudCopyStore.folderName)"
 
     #expect(await model.setCopiesBackupsToICloud(false) == "Copies that are already in iCloud Drive stay.")
     let time = Date(timeIntervalSince1970: 1_800_000_000)
-    #expect(model.catalogBackupStatus?.iCloud == ICloudCopyStatus(lastCopy: time))
+    #expect(model.catalogBackupStatus?.iCloud == ICloudCopyStatus(lastCopy: time, lastCopyDuration: 0))
     #expect(app.backupCount(in: iCloudFolder) == 2)
 }
 

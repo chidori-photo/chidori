@@ -296,6 +296,7 @@ final class CountingHasher: ContentHasher, @unchecked Sendable {
 struct FakeClock: CatalogClock {
     let value: Int64
 
+    func awakeTime() -> Duration { .zero }
     func nowMilliseconds() -> Int64 {
         value
     }

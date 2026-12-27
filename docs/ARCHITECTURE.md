@@ -98,7 +98,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `VolumeMonitor` | Reports that macOS mounted or unmounted a volume, as a hint to look at the volume status again (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeMonitor` |
 | `WorkActivity` | Tells macOS that chidori is at work, so that it isn't slowed down while nobody can see it (decision [0026](decisions/0026-running-without-a-window.md)) | `SystemWorkActivity`, in the app target |
 | `DockIcon` | The bar on the app's icon in the Dock while an index job runs (decision [0026](decisions/0026-running-without-a-window.md)). In the app target, because it is only about how something looks | `SystemDockIcon`, in the app target |
-| `Clock` | Current time for date-added, cache access times and tests | System clock; fake clock in tests |
+| `Clock` (`CatalogClock`) | Current time for date-added, backups, cache access times and tests, and the time the Mac was awake for measuring how long something takes | System clocks; fake clock in tests |
 
 ### Adapters — real implementations
 

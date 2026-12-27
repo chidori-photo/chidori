@@ -104,7 +104,8 @@ struct BackupSwitchesTests {
         #expect(try lab.fileNames().count == (fails ? 0 : 1))
         #expect(try lab.fileNames() == lab.backupNames(), "nothing unfinished")
         #expect(await backups.status() == CatalogBackupStatus(
-            folder: lab.location, isFolderOff: true, lastBackup: fails ? nil : time))
+            folder: lab.location, isFolderOff: true, lastBackup: fails ? nil : time,
+            lastBackupDuration: fails ? nil : 0))
         await backups.setBacksUpToFolder(true)
         #expect(await backups.isBackupDue() == fails)
     }
@@ -209,14 +210,23 @@ struct BackupSwitchesTests {
         #expect(status.iCloud.lastCopyDuration == (places.iCloud ? 7 : nil), "with or without the NAS before")
     }
 
-    @Test func aClockThatWasSetBackDuringABackupSaysNothingAboutHowLongItTook() async throws {
+    /// The user or macOS can set the clock, and the Mac can sleep.
+    @Test(arguments: [3_600, -3_600, -3] as [TimeInterval])
+    func aClockThatJumpsDuringABackupDoesNotChangeHowLongItTook(seconds: TimeInterval) async throws {
         let lab = try BackupLab()
         let clock = lab.clock
-        lab.settings.saveHistory(CatalogBackupHistory(lastBackup: clock.date - BackupLab.day, duration: 9))
-        lab.files.intercept { call, _ in if call == .rename { clock.advance(by: -3_600) } }
+        lab.copier.intercept {
+            clock.advance(by: 5)
+            clock.jump(by: seconds)
+        }
+        lab.iCloud.setBeforeAdding {
+            clock.advance(by: 2)
+            clock.jump(by: seconds)
+        }
         let backups = lab.makeBackups()
-        #expect(await backups.status().lastBackupDuration == 9)
+        await backups.setCopiesToICloud(true)
         #expect(await backups.backUp())
-        #expect(await backups.status().lastBackupDuration == nil, "not the one of the backup before")
+        #expect(await backups.status().lastBackupDuration == 5)
+        #expect(await backups.status().iCloud.lastCopyDuration == 7)
     }
 }

@@ -344,7 +344,7 @@ public actor CatalogBackups {
     }
 
     private func backUp(_ library: Library, to folder: FolderLocation, isAskedFor: Bool) async -> Bool {
-        let start = now
+        let start = clock.awakeTime()
         let result: Result<Date, CatalogBackupError>
         do {
             result = .success(try await makeBackup(of: library, in: folder))
@@ -374,11 +374,9 @@ public actor CatalogBackups {
         }
     }
 
-    /// How long something took that began then, or nil if that can't be known because the clock
-    /// was set back meanwhile.
-    private func seconds(since start: Date) -> TimeInterval? {
-        let seconds = now.timeIntervalSince(start)
-        return seconds > 0 ? seconds : nil
+    /// How many seconds something took that began then.
+    private func seconds(since start: Duration) -> TimeInterval {
+        (clock.awakeTime() - start) / .seconds(1)
     }
 
     /// Finds the newest backup in both places, for restoring it. Looks there even if they are
@@ -652,9 +650,9 @@ public actor CatalogBackups {
             let folder = try await onMac { try $0.makeTemporaryFolder() }
             temporaryFolder = folder
             let path = folder + "/catalog.sqlite"
-            let time = now
+            let (time, start) = (now, clock.awakeTime())
             let content = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
-            let copy = PreparedCopy(path: path, time: time, duration: seconds(since: time) ?? 0, content: content)
+            let copy = PreparedCopy(path: path, time: time, duration: seconds(since: start), content: content)
             prepared = .success(copy)
             noteCheck(isDamaged: false)
             return copy
@@ -686,7 +684,7 @@ public actor CatalogBackups {
         }
         // The NAS may have needed the copy on the Mac first. That time counts here too, or the
         // two places couldn't be compared.
-        let start = now - ((try? prepared?.get())?.duration ?? 0)
+        let start = clock.awakeTime() - .seconds((try? prepared?.get())?.duration ?? 0)
         let result: Result<Date, ICloudCopyError>
         do {
             result = .success(try await makeICloudCopy())

@@ -534,6 +534,7 @@ Feature: Catalog backups
     When a backup is made in the folder and in iCloud Drive
     Then the Settings window shows for each how long it took, also after I open chidori again
     And for iCloud Drive it says that this is without the upload, which macOS makes afterwards
+    And it is the same if the Mac slept or its clock was set meanwhile
     But for a backup from before chidori measured this, it shows nothing
 
   @ui
