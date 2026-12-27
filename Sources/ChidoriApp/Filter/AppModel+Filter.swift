@@ -159,6 +159,11 @@ extension AppModel {
         guard isFiltering else {
             return
         }
+        // The answer takes it into account. If the user asks for something else first and that fails,
+        // the photos in view are still to be compared.
+        collections.comparison.noteChange()
+        // It is no change by the user (`searchAgainAfterEarlierChanges`).
+        filtering.knownChangeCount += 1
         filtering.request += 1
         if filtering.search == nil {
             startSearch()

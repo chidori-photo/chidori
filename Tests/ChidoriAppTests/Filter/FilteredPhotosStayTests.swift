@@ -410,6 +410,29 @@ func aFilterKnowsWhatIChangedRightBefore(labelsMore: Bool) async throws {
     #expect(browser.changes == (labelsMore ? [2, 0] : [0, 0]))
 }
 
+/// A check finds a label while the change before the filter still waits. I didn't ask for what fits
+/// since.
+@MainActor
+@Test func aCheckDuringAnEarlierChangeTakesNoPhoto() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let gate = AppTestGate()
+    defer { gate.open() }
+    model.afterEarlierChanges { _ in await gate.wait() }
+    model.selectItem(browser.shown[2])
+    model.rateSelectedPhotos(.stars(.five))
+    let shown = await browser.openUnlabeled()
+    try browser.label(.red, [shown[4]])
+    await model.refreshLibrary()
+    await model.waitForFilter()
+    gate.open()
+    await model.newestChange?.value
+    await model.waitForFilter()
+    await browser.finishComparing()
+    #expect(browser.shown == shown && browser.changes == [1, 0])
+}
+
 // MARK: - When it looks
 
 /// A search in a very large view takes a second or more, so quick labeling mustn't start one each
@@ -994,6 +1017,28 @@ func theNextRefreshShowsTheOrderThatFailed(view: NewView) async throws {
     await model.filter(labels: [.blue])
     #expect(browser.shown.count == shown.count + 1 && browser.shown.starts(with: shown))
     #expect(browser.comparison.fit == .allFit && model.filterFailureText == FilterText.failed)
+}
+
+/// The same for a label that a check gave to a photo in view.
+@MainActor
+@Test func whatNoLongerFitsIsKnownAlthoughTheFiltersISinceChoseFailed() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = await browser.openUnlabeled()
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    model.setFilter(MediaFilter(labels: [.red]))
+    await waitUntil { probe.searches.count == 1 }
+    try browser.label(.red, [shown[3]])
+    await model.refreshLibrary()
+    probe.failNextSearch()
+    await model.filter(labels: [.blue])
+    await browser.finishComparing()
+    #expect(browser.shown == shown && browser.changes == [1, 0] && model.canUpdatePhotos)
+    #expect(model.filterFailureText == FilterText.failed)
 }
 
 /// Otherwise chidori would search without end while the catalog can't be read.

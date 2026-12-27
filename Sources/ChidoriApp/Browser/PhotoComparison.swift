@@ -85,7 +85,7 @@ final class PhotoComparison {
     /// Waits before a comparison. A variable, so that a test doesn't have to.
     @ObservationIgnored var wait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
-    fileprivate func noteChange() { changeCount += 1 }
+    func noteChange() { changeCount += 1 }
 
     /// Stops what is going on, because other photos are about to be read. If something may have
     /// changed, that is still known.
