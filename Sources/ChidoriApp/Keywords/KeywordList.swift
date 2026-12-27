@@ -3,8 +3,6 @@ import ChidoriDomain
 
 /// One keyword in the Keyword List, as deep as it is nested.
 struct KeywordListRow: Identifiable, Equatable {
-    /// Not the keyword's plain ID, which the keywords of the selection above the list have
-    /// too. The panel couldn't tell which of the two to scroll to.
     struct ID: Hashable {
         let keywordID: Int64
         /// Another number makes SwiftUI take the row for a new one.

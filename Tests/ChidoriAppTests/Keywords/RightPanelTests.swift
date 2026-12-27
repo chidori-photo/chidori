@@ -198,13 +198,13 @@ extension WindowTests {
         await app.settle()
         let photos = try app.gridFrame()
         let photo = try app.cellFrame(ofItem: 0)
-        let list = try app.panelList()
+        func rowCount() throws -> Int { try app.panelLists().map(\.numberOfRows).reduce(0, +) }
         for number in 0..<3 {
             for time in 1...2 {
-                let count = list.numberOfRows
+                let count = try rowCount()
                 try app.pressPanelTriangle(number)
                 await app.settle()
-                #expect(list.numberOfRows != count, "section \(number), \(time)")
+                #expect(try rowCount() != count, "section \(number), \(time)")
                 #expect(try app.gridFrame() == photos, "section \(number), \(time)")
                 #expect(try app.cellFrame(ofItem: 0) == photo, "section \(number), \(time)")
             }

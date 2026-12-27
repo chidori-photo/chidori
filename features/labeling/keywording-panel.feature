@@ -499,7 +499,7 @@ Feature: The Keywording panel
       Given I added some keywords
       Then the recent ones are between Keywording and the Keyword List, and VoiceOver finds them by their heading
       When I close their section
-      Then only the heading is left, and the Keyword List has their room
+      Then only the heading is left, and Keywording has their room
       And the section is as I left it when I open chidori again
       But if there are none yet, the section says when there will be some
 

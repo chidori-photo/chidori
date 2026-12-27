@@ -127,6 +127,35 @@ Feature: The Keyword List
       Then Rome has a check mark, and a click takes it away
       But every other box is off, also in the context menu, and says why
 
+  Rule: The list stays where it is while I use it
+
+    @ui
+    Scenario: Ticking one keyword after the other
+      Given I scrolled far down in the list
+      When I click on the marks of two neighbors, one after the other
+      Then I hit both, because no row moves, not even for a moment
+      And that is also so with Reduce Motion
+
+    @ui
+    Scenario: Going to photos with more or fewer keywords
+      Given I scrolled far down in the list
+      When I select a photo with many keywords, and then one with none
+      Then each keyword of the list is where it was
+
+    @ui
+    Scenario: What I add appears above the list
+      When I tick a keyword
+      Then I see it in Keywording at once, without scrolling
+
+    @ui
+    Scenario: The list and the sections above it share the panel
+      Given any of the sections above the list is open
+      Then the list has the lower half of the panel, and both halves scroll by themselves
+      And also in the smallest window I see the field and the first keywords of each half
+      And what the arrow keys choose is always in view
+      But if only the list is open, it has all the room below the other headings
+      And if only the list is closed, its heading is at the lower edge, and the others have the room
+
   Rule: An arrow behind a keyword filters by it
 
     @ui

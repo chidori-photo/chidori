@@ -142,7 +142,7 @@ extension AppModel {
             if keywordList.renamedID == keywordID {
                 // Beside the field with its name. Otherwise Return would no longer be about that.
                 keywordList.nameField.takeKeyboard()
-            } else if keywordList.field.takeKeyboard(rowsBelow: keywordList.rows.count, inListOf: keywordField) {
+            } else if keywordList.field.takeKeyboard(rowsBelow: keywordList.rows.count, inListOf: keywordList.nameField) {
                 // By now, its row can be gone, for example because its parent was closed. Then
                 // Return must not be about it.
                 let hasRow = keywordList.rows.contains { $0.keywordID == keywordID }
