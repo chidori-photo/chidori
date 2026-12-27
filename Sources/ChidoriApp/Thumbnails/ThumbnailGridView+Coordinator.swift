@@ -964,6 +964,23 @@ extension ThumbnailGridView {
             model.openLoupe()
         }
 
+        /// What the user sees when they click. If any of it is different soon after, they have gone on.
+        struct PlaceOfClick: Equatable {
+            let folderOpened: Int
+            let selection: MediaSelection
+            let isLoupeOpen: Bool
+        }
+
+        var placeOfClick: PlaceOfClick {
+            PlaceOfClick(
+                folderOpened: model.selectionGeneration, selection: model.selection, isLoupeOpen: model.loupe != nil)
+        }
+
+        /// What a click on a photo's badge does, besides selecting the photo.
+        func showKeywords() {
+            model.openKeywording()
+        }
+
         func performPhotoKey(_ event: NSEvent) -> Bool {
             model.performPhotoKey(event)
         }
@@ -1112,6 +1129,7 @@ extension ThumbnailGridView {
             cell.onAccessibilityClick = { [weak self] itemID, modifiers in
                 self?.click(itemID: itemID, modifiers: modifiers)
             }
+            cell.keywordSource = model
             if let item = loadedItems[itemID] {
                 model.noteItemShown(itemID)
                 let state = model.thumbnailStates[itemID]

@@ -108,3 +108,14 @@ Measured on 2026-12-24 at `97d7fe33`: 200,000 photos with 35 in view, over 100 s
 
 - **Memory:** after 100 screens, 682 thumbnails were kept with 511 MB of pictures, just under the limit. The whole process took 1.0 GB.
 - **No fair comparison** with the 0.9 ms per thumbnail from before: these times include everything that the grid does for a new screen.
+
+### Badges
+
+Measured on 2026-12-26 for [#757](https://github.com/chidori-photo/chidori/issues/757), as above, and also with `CHIDORI_KEYWORDS=1`, which gives every photo the badge for keywords. 9 runs of each kind in turn, 100 screens per run. The table has the median of the runs, and in parentheses the lowest and the highest.
+
+| Main thread busy for a screen, in ms of CPU | Altogether, median | At once, median | At once, longest |
+|---|---:|---:|---:|
+| No photo has a badge | 45.1 (42.4–47.1) | 12.0 (11.4–13.3) | 19.0 (15.3–20.0) |
+| All 35 have one | 46.0 (43.7–62.6) | 12.6 (11.9–14.0) | 18.7 (16.9–20.5) |
+
+- **About 1 ms for a screen of 35 badges,** less than the runs differ from each other. One of the runs with badges was slower than all others (62.6 ms). It didn't happen again.

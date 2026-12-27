@@ -42,6 +42,58 @@ private final class ThumbnailSquareView: NSImageView {
     /// Only there while it is needed, which is seldom.
     private var dimming: DimmingView?
 
+    /// The badge of a photo with keywords, or nil if this one has none.
+    var keywordBadge: KeywordBadge? { madeBadge?.isHidden == false ? madeBadge : nil }
+
+    /// Stays once it is there, because cells are used again for photos with and without keywords.
+    private var madeBadge: KeywordBadge?
+
+    /// - Parameter itemID: Nil for a photo without keywords.
+    func showKeywordBadge(of itemID: Int64?, namesFrom source: AppModel?) {
+        guard let itemID else {
+            madeBadge?.isHidden = true
+            madeBadge?.itemID = nil
+            return
+        }
+        let badge = madeBadge ?? KeywordBadge()
+        madeBadge = badge
+        badge.isHidden = false
+        badge.source = source
+        badge.itemID = itemID
+        // The last subview is in front, also of `dimming`, so a rejected photo's badge is as clear.
+        if subviews.last !== badge {
+            addSubview(badge)
+        }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard let keywordBadge else {
+            return
+        }
+        let photo = photoArea
+        let side = KeywordBadge.side
+        // Where the photo is too narrow or low for the badge and its margins, as a panorama in the
+        // filmstrip, the badge is in the middle and reaches as far beyond the photo on both sides.
+        let (x, y) = (
+            min(KeywordBadge.inset, (photo.width - side) / 2), min(KeywordBadge.inset, (photo.height - side) / 2))
+        // Whole points, so that no pixel is only half covered.
+        keywordBadge.setFrameOrigin(NSPoint(
+            x: (photo.maxX - side - x).rounded(),
+            y: (isFlipped ? photo.maxY - side - y : photo.minY + y).rounded()))
+    }
+
+    /// Where the photo is in the square. A symbol stands for a photo of any shape, so then it is
+    /// all of the square.
+    private var photoArea: NSRect {
+        guard imageScaling != .scaleNone, let size = image?.size, size.width > 0, size.height > 0 else {
+            return bounds
+        }
+        let scale = min(bounds.width / size.width, bounds.height / size.height)
+        return bounds.insetBy(dx: (bounds.width - size.width * scale) / 2, dy: (bounds.height - size.height * scale) / 2)
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateLayerColors()
@@ -119,7 +171,12 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
     /// Nil if the item has no keywords.
-    var keywordBadge: KeywordBadge? { nil }
+    var keywordBadge: KeywordBadge? { thumbnailView.keywordBadge }
+
+    /// Whether this place in the window is on the badge for keywords.
+    func isOnKeywordBadge(_ point: NSPoint) -> Bool {
+        keywordBadge.map { $0.bounds.contains($0.convert(point, from: nil)) } == true
+    }
 
     /// The item that the cell shows, or nil while AppKit keeps it to use it again.
     private(set) var representedItemID: Int64?
@@ -127,6 +184,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     var onAccessibilityClick: ((Int64, NSEvent.ModifierFlags) -> Void)?
     /// Makes the item's context menu for VoiceOver, like a right-click.
     var onAccessibilityMenu: ((Int64) -> NSMenu?)?
+    /// Has the names of the item's keywords, for the tooltip of its badge.
+    weak var keywordSource: AppModel?
 
     enum SelectionState {
         case none
@@ -303,6 +362,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         use(layout)
         representedItemID = itemID
         show(PlaceholderSymbol.photo)
+        thumbnailView.showKeywordBadge(of: nil, namesFrom: nil)
         nameLabel.stringValue = "Loading…"
         setCaption(detail: showsName ? "" : "Loading", label: nil)
         view.setAccessibilityElement(true)
@@ -329,6 +389,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         use(layout)
         representedItemID = itemID
         show(PlaceholderSymbol.failed)
+        thumbnailView.showKeywordBadge(of: nil, namesFrom: nil)
         nameLabel.stringValue = "Unavailable"
         setCaption(detail: showsName ? "" : "Unavailable", label: nil)
         view.setAccessibilityElement(true)
@@ -369,6 +430,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         view.setAccessibilityRole(.group)
         updateSelectionAppearance()
 
+        // After the picture, whose shape decides where the badge is.
+        defer { thumbnailView.showKeywordBadge(of: item.hasKeywords ? item.id : nil, namesFrom: keywordSource) }
+
         let rating = [RatingText.spoken(item.rating)].compactMap(\.self)
         if item.isMissing {
             show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
@@ -376,7 +440,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
                     parts: [item.displayName, "Missing"] + rating,
-                    label: item.colorLabel
+                    label: item.colorLabel,
+                    hasKeywords: item.hasKeywords
                 )
             )
             return
@@ -388,7 +453,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
                     parts: [item.displayName, "Unsupported"] + rating,
-                    label: item.colorLabel
+                    label: item.colorLabel,
+                    hasKeywords: item.hasKeywords
                 )
             )
         case .photo, .video:
@@ -412,7 +478,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             }
             parts += rating
             view.setAccessibilityLabel(
-                ColorLabelText.accessibilityLabel(parts: parts, label: item.colorLabel)
+                ColorLabelText.accessibilityLabel(
+                    parts: parts, label: item.colorLabel, hasKeywords: item.hasKeywords)
             )
         }
     }
