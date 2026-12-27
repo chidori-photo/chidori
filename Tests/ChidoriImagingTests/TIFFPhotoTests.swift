@@ -121,6 +121,17 @@ struct TIFFPhotoTests {
         }
     }
 
+    /// ImageIO makes a JPEG small while it decodes it, so a panorama keeps its thumbnail.
+    @Test func jpegWithMorePixelsThanLoupeViewShowsHasAThumbnail() throws {
+        let context = try #require(CGContext(
+            data: nil, width: 15_000, height: 10_001, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ))
+        try withFile(encode([#require(context.makeImage())], [:], as: .jpeg)) { path, _ in
+            #expect(throws: Never.self) { try thumbnail(of: path) }
+        }
+    }
+
     // MARK: - Helpers
 
     private struct NoFixture: Error {}
@@ -180,10 +191,12 @@ struct TIFFPhotoTests {
         return image
     }
 
-    private func encode(_ pages: [CGImage], _ properties: [CFString: Any]) throws -> Data {
+    private func encode(
+        _ pages: [CGImage], _ properties: [CFString: Any], as type: UTType = .tiff
+    ) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
-            data, UTType.tiff.identifier as CFString, pages.count, nil
+            data, type.identifier as CFString, pages.count, nil
         ) else {
             throw NoFixture()
         }

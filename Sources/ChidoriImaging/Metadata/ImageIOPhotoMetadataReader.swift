@@ -20,8 +20,12 @@ struct ImageIOPhotoMetadataReader: Sendable {
             throw ImageDecodingError.unreadable
         }
 
-        let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue
-        let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
+        // ImageIO also has properties for a TIFF without a picture, or with less data than its
+        // size needs, but then they don't say how large it is. Nothing could show such a file.
+        guard let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue else {
+            throw ImageDecodingError.unreadable
+        }
 
         var orientation: PhotoOrientation?
         if let number = properties[kCGImagePropertyOrientation] as? NSNumber {

@@ -11,8 +11,10 @@ public enum EntryClassifier {
         "@eadir", "#recycle", "thumbs.db", "lost+found",
     ]
 
+    /// An ending that is added here also makes photos of the files that are in the catalog as
+    /// unsupported: the next check for changes reads them (`CatalogIndexer.rescanFolder`).
     private static let photoExtensions: Set<String> = [
-        "jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "psd", "heic", "heif",
+        "jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "psd", "heic", "heif", "tif", "tiff",
     ]
 
     private static let videoExtensions: Set<String> = [

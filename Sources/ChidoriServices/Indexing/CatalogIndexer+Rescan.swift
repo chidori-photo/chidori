@@ -569,7 +569,8 @@ extension CatalogIndexer {
                 // A photo or video stored as unsupported may only have failed to
                 // read once, for example during a NAS stall. Temporary failures
                 // look the same as damaged files, so each scheduled rescan
-                // tries all of them once more. Files of other types aren't read.
+                // tries all of them once more. Files of other types aren't read. One whose
+                // ending counts as a photo only since a newer version is found here too.
                 let failedBefore = policy == .scheduled && known?.kind == .unsupported
                 let isInDoubt = comparison.isInDoubt(disk, as: known)
                 let hasFailed = rescan.hasFailed(disk.path, size: disk.fileSize, modifiedAt: disk.modifiedAt)

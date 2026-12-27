@@ -1,6 +1,6 @@
 # 0001: Media handling for the MVP
 
-- **Status:** Accepted — 2026-12-20.
+- **Status:** Accepted — 2026-12-20. Amended 2026-12-27: TIFF files are photos ([#969](https://github.com/chidori-photo/chidori/issues/969)).
 - **Date:** 2026-12-20
 - **Decides:** the "Media handling" open decision due before M0 in [docs/ROADMAP.md](../ROADMAP.md).
 
@@ -23,12 +23,22 @@ A sampled, read-only inventory of the candidate NAS root was taken to answer thi
 
 ## Decision
 
-1. **MVP still photos:** JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`) as the primary format, with PNG, GIF, WebP, PSD and HEIC/HEIF treated as still images where ImageIO can produce a preview. Match extensions case-insensitively. A PSD that ImageIO cannot preview falls back to an unsupported tile.
+1. **MVP still photos:** JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`) as the primary format, with PNG, GIF, WebP, PSD and HEIC/HEIF treated as still images where ImageIO can produce a preview. Match extensions case-insensitively. A PSD that ImageIO cannot preview falls back to an unsupported tile. (Amended 2026-12-27: [TIFF](#tiff) too.)
 2. **Videos:** supported as first-class library items alongside photos. Recognize the observed MKV plus common video containers (MP4, M4V, MOV, WebM). Videos get a grid thumbnail and can be labeled, rated and keyworded like photos. Playback opens in an external application such as IINA; the MVP has no built-in video player or editor.
-3. **Unsupported files:** every regular non-junk file that is not a supported still or video is indexed and shown as a generic unsupported tile (name and type, no thumbnail) rather than hidden. This includes RAW formats and any unrecognized container.
+3. **Unsupported files:** every regular non-junk file that is not a supported still or video is indexed and shown as a generic unsupported tile (name and type, no thumbnail) rather than hidden. This includes RAW formats, also those built like a TIFF (DNG, NEF, CR2), because the ending decides, and any unrecognized container.
 4. **RAW, RAW+JPEG pairs and Live Photos:** no RAW parsing, RAW+JPEG pair logic or Live Photo grouping in the MVP. None were observed; a RAW file appears as an unsupported tile. A HEIC/HEIF still and a neighbouring MOV are indexed as separate items.
 5. **OS/NAS junk:** never index `@eaDir`, `#recycle`, `Thumbs.db`, `lost+found` or anything whose name starts with a dot, such as `.DS_Store`, `._*` or `.dtrash`. (Amended 2026-12-22: all hidden names, because hidden trash folders hold deleted photos.)
 6. **Indexing scope:** index only regular files; skip symlinks and other non-regular entries.
+
+## TIFF
+
+Decided by the maintainer on 2026-12-27 ([#969](https://github.com/chidori-photo/chidori/issues/969)): `.tif` and `.tiff` are photos, read with ImageIO like PSD. Some of the maintainer's have keywords in LightCraft, and an unsupported file can't get any.
+
+- **Files that are already in the catalog as unsupported** become photos at the next check for changes, or with Reindex Folder. Nothing was added for that: each check reads once more what is stored as unsupported although its ending counts as a photo or video, because reading it may only have failed for a while ([#105](https://github.com/chidori-photo/chidori/issues/105)). So this also works for the next format, without a migration. Everything else about the item stays, and once it is a photo, it isn't read again. A damaged TIFF is read once in each check, like any damaged photo, and nothing is saved then.
+- **The first page** is the photo.
+- **Limits:** the same as for other photos in Loupe view, which are 256 MB and 150 million pixels. A TIFF with more pixels than that gets no thumbnail either, because the size is only a number in the file: one of 148 bytes that claimed 10 billion pixels took 3.5 GB of memory.
+- **A file without a size is no photo.** ImageIO reports no size for a TIFF without a picture, or with less data than an uncompressed picture of its size needs.
+- **Cut-off files** are recognized if the description of the picture comes after it, where ImageIO and many programs write it. If it comes first, the missing part is black, and nothing says so.
 
 ## Video metadata and poster-frame backend
 
@@ -48,7 +58,7 @@ These came from the inventory attempts and should be counted as early M0 benchma
 ## Consequences
 
 - No RAW or Live Photo parsing code is needed for the MVP.
-- The grid shows JPEG/PNG/GIF/WebP/PSD/HEIC/HEIF stills, video items with thumbnails, and generic unsupported tiles for everything else non-junk.
+- The grid shows JPEG/PNG/GIF/WebP/PSD/TIFF/HEIC/HEIF stills, video items with thumbnails, and generic unsupported tiles for everything else non-junk.
 - Videos are opened in an external player (for example IINA); there is no built-in playback or editing.
 - Video thumbnail/metadata support for MKV adds a third-party decoder dependency decision (ffmpeg/ffprobe or another option) and a small scope increase to M0/M1/M2/M3.
 - Extension checks are case-insensitive; path handling normalizes to NFC.
