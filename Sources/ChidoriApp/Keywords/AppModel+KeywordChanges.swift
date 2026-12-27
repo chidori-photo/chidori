@@ -665,6 +665,7 @@ extension AppModel {
             }
             // The panel reads the keywords again.
             keywordRevision += 1
+            await showKeywordBadges(of: changed, using: environment)
             return .success(changed)
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }

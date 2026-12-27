@@ -11,6 +11,7 @@
 // CHIDORI_THUMBNAILS_ONLY set to 1 measures only screens of new thumbnails and their memory.
 // CHIDORI_LABELS_ONLY set to 1 measures only labels and ratings for all photos of a folder.
 // CHIDORI_NO_THUMBNAILS set to 1 shows no thumbnails, to see what they add.
+// CHIDORI_KEYWORDS set to 1 gives every photo keywords, to see what their badges add.
 //
 // `@testable import` reaches the app's internal types. A release build only
 // allows that with `-enable-testing`, which `just bench-loaded-items` passes
@@ -30,6 +31,8 @@ struct MadeUpCatalog: CatalogStore {
         try ids.map { try Self.item($0) }
     }
 
+    private static let haveKeywords = ProcessInfo.processInfo.environment["CHIDORI_KEYWORDS"] != nil
+
     static func item(_ id: Int64, label: ChidoriDomain.Label? = nil) throws -> MediaItem {
         try MediaItem(
             id: id,
@@ -42,7 +45,8 @@ struct MadeUpCatalog: CatalogStore {
             modifiedAt: 1_000,
             dateAdded: 1_000,
             contentFingerprint: nil,
-            colorLabel: label
+            colorLabel: label,
+            hasKeywords: haveKeywords
         )
     }
 

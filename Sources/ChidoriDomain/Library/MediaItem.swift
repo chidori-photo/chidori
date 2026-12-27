@@ -112,6 +112,13 @@ public struct MediaItem: Hashable, Sendable {
         return copy
     }
 
+    /// Returns a copy that has keywords, or none.
+    public func withKeywords(_ hasKeywords: Bool) -> MediaItem {
+        var copy = self
+        copy.hasKeywords = hasKeywords
+        return copy
+    }
+
     /// Returns a copy with what the user gave `other` instead of this item, or with
     /// nothing if there is no other one.
     public func withAnnotations(of other: MediaItem?) -> MediaItem {

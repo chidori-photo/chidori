@@ -60,12 +60,43 @@ struct KeywordRead: Sendable {
     let tree: KeywordTree?
     /// The `keywordRevision` that they are from.
     var revision = 0
+
+    /// Reads the keywords of these photos.
+    ///
+    /// - Parameter known: All keywords, unless the user has changed some since. They are read
+    ///   again only then, or if a photo has one that isn't known yet.
+    static func read(
+        _ itemIDs: Set<Int64>, known: KeywordTree?, revision: Int, from keywords: PhotoKeywords
+    ) -> KeywordRead {
+        do {
+            // More can't get a keyword, and reading them would hold up the next selection.
+            let counts = itemIDs.isEmpty || itemIDs.count > AppModel.labelLimit
+                ? KeywordCounts() : try keywords.counts(ofSelection: itemIDs)
+            if let known, counts.onAll.keys.allSatisfy({ known.keyword(id: $0) != nil }) {
+                return KeywordRead(
+                    shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: known), tree: nil, revision: revision)
+            }
+            let tree = try keywords.all()
+            return KeywordRead(
+                shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: tree), tree: tree, revision: revision)
+        } catch {
+            return KeywordRead(shown: SelectionKeywords(notReadFor: itemIDs), tree: nil, revision: revision)
+        }
+    }
 }
 
 /// What the panel says.
 enum KeywordText {
     static let nothingSelected = "No photo selected"
     static let noKeywords = "No keywords"
+    /// What VoiceOver says of a photo with a badge.
+    static let hasKeywords = "has keywords"
+
+    /// - Parameter paths: Empty while they aren't known.
+    static func badgeTooltip(_ paths: [String]) -> String {
+        paths.isEmpty ? "Has keywords" : "Keywords: \(paths.joined(separator: ", "))"
+    }
+
     /// In the section Recent Keywords. What is added now isn't there before other photos are
     /// selected.
     static let noRecentKeywords = "Keywords you add appear here for the next photos."
@@ -428,30 +459,27 @@ extension AppModel {
               let keywords = environment?.photoKeywords else {
             return
         }
-        // So many can't get a keyword, and reading them would hold up the next selection.
-        let counted = itemIDs.count <= Self.labelLimit ? itemIDs : []
-        // Going through photos doesn't change the keywords. So all of them are read again only
-        // after the user changed some, or if a photo has one that isn't known yet.
         let revision = keywordRevision
-        let known = keywordTreeRevision == revision ? keywordTree : nil
+        let known = upToDateKeywordTree
         let read = Task.detached(priority: .userInitiated) {
-            do {
-                let counts = counted.isEmpty ? KeywordCounts() : try keywords.counts(ofSelection: counted)
-                if let known, counts.onAll.keys.allSatisfy({ known.keyword(id: $0) != nil }) {
-                    return KeywordRead(
-                        shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: known), tree: nil, revision: revision)
-                }
-                let tree = try keywords.all()
-                return KeywordRead(
-                    shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: tree), tree: tree,
-                    revision: revision
-                )
-            } catch {
-                return KeywordRead(shown: SelectionKeywords(notReadFor: itemIDs), tree: nil, revision: revision)
-            }
+            KeywordRead.read(itemIDs, known: known, revision: revision, from: keywords)
         }
         keywordRead = read
         showKeywords(await read.value, from: read)
+    }
+
+    private var upToDateKeywordTree: KeywordTree? { keywordTreeRevision == keywordRevision ? keywordTree : nil }
+
+    /// The keywords of one photo as `Italy > Rome`, for the tooltip of its badge. Nil if the catalog
+    /// couldn't be read.
+    func keywordPaths(ofItem itemID: Int64) async -> [String]? {
+        guard let keywords = environment?.photoKeywords else {
+            return nil
+        }
+        let (known, revision) = (upToDateKeywordTree, keywordRevision)
+        return await Task.detached(priority: .userInitiated) {
+            KeywordRead.read([itemID], known: known, revision: revision, from: keywords).shown.entries?.map(\.path)
+        }.value
     }
 
     /// Shows what a read found. If the selection is another one by now, `shownKeywords`
@@ -516,7 +544,8 @@ extension AppModel {
         keywordField.takeKeyboard()
     }
 
-    private func openKeywording() {
+    /// Shows the section Keywording. The keyboard stays where it is.
+    func openKeywording() {
         if !showsRightPanel {
             toggleRightPanel()
         }

@@ -375,6 +375,7 @@ extension AppModel {
                 }
                 model.announceKeywords(KeywordText.deleted(change, highlighted: highlighted))
                 model.forgetDeletedKeywords(change)
+                await model.showKeywordBadges(of: change, using: environment)
                 await model.filterAfterChange(.keywords)
             } catch is DeletionSizeChanged {
                 await model.askToDeleteNow(deletion.keywordID)

@@ -62,11 +62,15 @@ enum ColorLabelText {
 
     static func accessibilityLabel(
         parts: [String],
-        label: ChidoriDomain.Label?
+        label: ChidoriDomain.Label?,
+        hasKeywords: Bool = false
     ) -> String {
         var all = parts
         if let label {
             all.append(labelText(for: label))
+        }
+        if hasKeywords {
+            all.append(KeywordText.hasKeywords)
         }
         return all.joined(separator: ", ")
     }

@@ -141,6 +141,9 @@ extension AppModel {
         case .keywords, .rename:
             // The panel reads them again.
             keywordRevision += 1
+            if case .keywords(let keywords) = change {
+                await showKeywordBadges(of: keywords, using: environment)
+            }
             await filterAfterChange(.keywords)
         case .ratings(let ratings):
             for photo in ratings.photos {
@@ -156,6 +159,14 @@ extension AppModel {
             // Also without any of them: the filter may have hidden them all until now.
             await filterAfterChange(.labels)
         }
+    }
+
+    /// Shows which of these photos have keywords after a change. The change says which ones they got
+    /// or lost, but not whether they have others.
+    func showKeywordBadges(of change: KeywordChange, using environment: AppEnvironment) async {
+        keywordsChangedDuringLoad.note(
+            change, isLoading: loadGeneration != endedLoadGeneration || runningPageReads > 0)
+        await showAgain(change.photos.map(\.itemID), using: environment)
     }
 
     /// Reads those of these photos again that the open folder has details of.

@@ -216,6 +216,7 @@ extension AppModel {
         if runningPageReads == 0 {
             labelsSetDuringLoad.removeAll()
             ratingsSetDuringLoad.removeAll()
+            keywordsChangedDuringLoad.forgetAll()
             foldersLabeledDuringLoad.removeAll()
         }
         let preferredSelection = selectedSource

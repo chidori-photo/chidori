@@ -18,6 +18,10 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     var takesKeyboard = false
     /// Where the key for context menus opens one: at the active photo. Zero at all other times.
     private var menuAnchor = NSRect.zero
+    /// The photo whose badge the mouse button went down on.
+    private var pressedBadge: Int64?
+    /// A click on a badge, which can become a double-click.
+    let badgeClick = WaitingClick()
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -60,12 +64,41 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        let isPlainClick = event.clickCount == 1 && event.modifierFlags.isDisjoint(with: [.shift, .command, .control])
+        pressedBadge = isPlainClick ? badge(at: event) : nil
         let indexPath = indexPath(at: event)
         coordinator?.click(indexPath, modifiers: event.modifierFlags)
         if event.clickCount == 2, indexPath != nil,
            event.modifierFlags.isDisjoint(with: [.shift, .command]) {
             coordinator?.openLoupe()
         }
+    }
+
+    /// Shows the keywords after a click on a badge, once it is clear that no second one comes. The
+    /// panel makes the grid narrower, and the second click would be on another photo.
+    override func mouseUp(with event: NSEvent) {
+        guard let itemID = pressedBadge else {
+            super.mouseUp(with: event)
+            return
+        }
+        pressedBadge = nil
+        // As with a button, going away from it with the mouse means nothing.
+        guard badge(at: event) == itemID else {
+            return
+        }
+        let place = coordinator?.placeOfClick
+        badgeClick.wait { [weak self] in
+            // A window that was closed, or has a sheet, isn't the one with the keyboard.
+            self?.window?.isKeyWindow == true && self?.coordinator?.placeOfClick == place
+        } then: { [weak self] in
+            self?.coordinator?.showKeywords()
+        }
+    }
+
+    /// The photo whose badge for keywords is there, or nil if none is.
+    private func badge(at event: NSEvent) -> Int64? {
+        let cell = indexPath(at: event).flatMap(item(at:)) as? ThumbnailCollectionItem
+        return cell?.isOnKeywordBadge(event.locationInWindow) == true ? cell?.representedItemID : nil
     }
 
     private func indexPath(at event: NSEvent) -> IndexPath? {

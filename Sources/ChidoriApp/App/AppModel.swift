@@ -574,6 +574,8 @@ public final class AppModel {
     /// it takes their labels from here. A nil inside means that the label was removed.
     @ObservationIgnored var labelsSetDuringLoad: [Int64: Label?] = [:]
     @ObservationIgnored var ratingsSetDuringLoad: [Int64: Rating] = [:]
+    /// The same for keywords.
+    @ObservationIgnored var keywordsChangedDuringLoad = KeywordsChangedDuringLoad()
     @ObservationIgnored var foldersLabeledDuringLoad: [Int64: Folder] = [:]
     @ObservationIgnored var selectionGeneration = 0
     @ObservationIgnored var currentSnapshot: LibrarySnapshot?
