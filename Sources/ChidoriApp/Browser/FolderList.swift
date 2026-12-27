@@ -15,6 +15,8 @@ final class FolderList: Sendable {
     private let indexesByID: [Int64: Int]
     /// How much inside each folder is indexed.
     let marks: FolderTreeMarks
+    /// Whether some folder may have subfolders that nobody has looked for yet.
+    let mayMissFolders: Bool
     /// How many lists were built one from the other up to this one. Building takes time
     /// for all folders, so tests count it.
     let buildCount: Int
@@ -31,6 +33,7 @@ final class FolderList: Sendable {
             uniquingKeysWith: { first, _ in first }
         )
         marks = FolderTreeMarks(parentFirst: rows.lazy.map(\.folder))
+        mayMissFolders = rows.contains(where: \.folder.mayHaveMoreSubfolders)
         nodes = LibraryFolderOutline.nodes(from: rows, marks: marks, reusing: previous?.nodes ?? [])
     }
 

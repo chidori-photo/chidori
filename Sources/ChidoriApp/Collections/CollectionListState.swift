@@ -89,14 +89,7 @@ final class CollectionListState {
 
     /// Its name after those of the collection folders that it is in, from the top level on.
     func path(of collection: CollectionReference) -> String {
-        var names = [CollectionText.name(collection.name)]
-        var parentID = collection.folderID
-        // The tree has no loops.
-        while let folder = tree?.folders.first(where: { $0.id == parentID }) {
-            names.insert(CollectionText.name(folder.name), at: 0)
-            parentID = folder.parentID
-        }
-        return names.joined(separator: " / ")
+        CollectionText.path(of: collection, in: tree)
     }
 
     /// Folders first, and both in the order that Finder would sort them. There are at most

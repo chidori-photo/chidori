@@ -21,6 +21,7 @@ private final class UnreadableCollections: SmartCollectionCatalog, @unchecked Se
     }
 
     func smartCollections() throws -> [CollectionReference] { try collectionTree().collections }
+    func collectionUses() throws -> CollectionUses { throw CatalogError.storageFailure }
     func smartCollection(id: Int64) throws -> SmartCollection { throw CatalogError.storageFailure }
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { throw CatalogError.storageFailure }
 }
@@ -45,6 +46,7 @@ private final class SlowFirstRead: SmartCollectionCatalog, @unchecked Sendable {
     }
 
     func smartCollections() throws -> [CollectionReference] { try base.smartCollections() }
+    func collectionUses() throws -> CollectionUses { try base.collectionUses() }
     func smartCollection(id: Int64) throws -> SmartCollection { try base.smartCollection(id: id) }
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] { try await base.itemIDs(inSmartCollection: id) }
 }

@@ -160,10 +160,15 @@ Rejected: a collection as a filter on the root folder. It is less code, but woul
 - **A sheet, because half-finished rules mustn't change what the grid shows.** Nothing is saved before Save, and the name and the rules are saved in one transaction, so neither changes without the other. If that is refused, the sheet stays and says why.
 - **While they are edited, rules are a `RuleDraft`,** whose values can be missing. Only saving makes a `RuleTree` of it, which checks them. A group also says "none of" and "not all of": both are stored as "not" around a group. The outermost rule is always a group. A stored rule alone gets one, which finds the same.
 - **A rating has the words and the order of the filter** ([decision 0025](0025-ratings-and-rejected-photos.md)): so many stars or more, no rating, rejected. The filter's "not rejected" is "is not" and "rejected" here. "No rating" is several rules in the catalog, but one in the editor, so none of one star or more and rejected in a group is shown as that too. With "is not" before stars, a line says that rejected and unrated photos are found as well.
-- **What the editor can't change, it shows in words and saves as it was:** folders, other smart collections, and capture dates that aren't whole days, with their times.
+- **What the editor can't change, it shows in words and saves as it was:** capture dates that aren't whole days, with their times.
 - **Rules that this version can't read are replaced only after a question.** If the name can't be read, the rules may be good, so the editor doesn't open.
 - **Cancel takes back a save that still waits** for earlier changes, because one of them can wait for the NAS. Once the rules are being written, nothing stops them. That takes a moment and closes the sheet.
 - **Changes in the sheet are never lost without a question,** also when chidori quits. macOS refuses to quit an app with an open sheet, without saying why, unless the sheet allows it. This one does. Then macOS closes it before it asks chidori, so chidori keeps the sheet if something changed, and answers macOS only after the user has. The window itself can't be closed while a sheet is open.
+- **Only collections that make no loop are offered** (`CollectionUses.loop`). Whether rules make one is still decided when they are saved. If another collection changed meanwhile and they do, the message names the way, and the rule is marked.
+- **A folder is chosen among those that the sidebar has.** Expanding one there looks on the NAS, but not here: choosing has to be quick and work without the NAS. If some folders were never looked into, a line below the tree says so.
+- **If chidori can't read which collections use which,** rules can still be edited. Only the edited collection itself isn't offered then, and the catalog looks for a loop when they are saved.
+- **What a rule names stays in it, whatever happens to it.** A deleted folder or collection has to be replaced or the rule removed. A missing folder is only marked, because the rule still finds its photos: on the NAS it may only have another name now. While the sheet is open, chidori looks into the catalog again if a folder, collection or keyword that the rules name changes in the window, and not for every other folder that indexing finds. Only the newest look counts, so that an older one can't take back what a refused save has marked.
+- **Folders and collections are shown with their paths,** because only those tell equal names apart. Both are written like any folder on the NAS, as `Trips/Italy`, and VoiceOver reads the same.
 - **Saving other rules for the open collection updates it,** because the user asked for other photos. One that uses the edited collection is only compared.
 
 ## For the editor
@@ -174,7 +179,6 @@ Nothing of this is built. The stored form already allows it.
 - **The move itself belongs in the domain,** as a function from one tree to another with tests of its own. A group can't go into itself or deeper than allowed. A group that a move empties goes away, because `RuleTree` refuses empty ones.
 - **Each row needs a handle that VoiceOver can name and the keyboard can reach,** and the focus stays on the moved row.
 - **"Is in a folder called Winter" is the path text `/Winter/`,** so an editor that offers it needs no new rule. Whether it does is open.
-- **Only collections that wouldn't make a loop are offered** (`CollectionUses.loop`).
 
 ## Rejected
 

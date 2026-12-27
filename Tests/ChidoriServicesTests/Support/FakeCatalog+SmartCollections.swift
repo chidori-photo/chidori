@@ -12,6 +12,10 @@ extension FakeCatalog: SmartCollectionCatalog {
         return collection
     }
 
+    func collectionUses() throws -> CollectionUses {
+        CollectionUses(storedSmartCollections.mapValues(\.rules.usedCollectionIDs).filter { !$0.value.isEmpty })
+    }
+
     func createSmartCollection(
         named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
     ) throws -> SmartCollection {

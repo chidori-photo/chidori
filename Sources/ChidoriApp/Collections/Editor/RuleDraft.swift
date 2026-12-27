@@ -147,6 +147,23 @@ struct RuleDraft: Equatable {
         return lines
     }
 
+    /// The keywords, folders and other smart collections that the rules name.
+    var targets: Set<RuleTarget> {
+        Set(lines().compactMap { line in
+            guard case .rule(let rule) = line.row.content else { return nil }
+            return switch rule.value {
+            case .keyword(let id?, _): .keyword(id)
+            case .folder(let id?, _): .folder(id)
+            case .collection(let id?): .collection(id)
+            default: nil
+            }
+        })
+    }
+
+    var folderIDs: Set<Int64> {
+        Set(targets.compactMap { if case .folder(let id) = $0 { id } else { nil } })
+    }
+
     subscript(id: Int) -> Row? { lines().first { $0.id == id }?.row }
 
     // MARK: - Changing them
@@ -249,6 +266,10 @@ struct DraftRule: Equatable {
         case captured(DraftDates)
         case kind(MediaKind)
         case path(String)
+        /// Nil until one is chosen.
+        case folder(Int64?, includesSubfolders: Bool)
+        /// Nil until one is chosen.
+        case collection(Int64?)
         /// One that the editor shows but can't change. It is saved as it was.
         case fixed(CollectionRule)
     }
@@ -273,7 +294,9 @@ struct DraftRule: Equatable {
         case .captured(let range): DraftDates(range).map(Value.captured) ?? .fixed(rule)
         case .kind(let kind): .kind(kind)
         case .pathContains(let text): .path(text.text)
-        case .all, .any, .not, .folder, .collection: .fixed(rule)
+        case .folder(let id, let includesSubfolders): .folder(id, includesSubfolders: includesSubfolders)
+        case .collection(let id): .collection(id)
+        case .all, .any, .not: .fixed(rule)
         }
         self.init(value, isNegated: isNegated)
     }
@@ -298,6 +321,15 @@ struct DraftRule: Equatable {
                 throw typed.utf8.count > PathText.maxLength ? .pathTextTooLong : .pathTextHasHiddenCharacters
             }
             rule = .pathContains(text)
+        case .folder(let id, let includesSubfolders):
+            guard let id else { throw .noFolderChosen }
+            guard context.folder(id) != nil else { throw .folderDeleted }
+            rule = .folder(id, includesSubfolders: includesSubfolders)
+        case .collection(let id):
+            guard let id else { throw .noCollectionChosen }
+            guard !context.isCollectionGone(id) else { throw .collectionDeleted }
+            guard !context.looping.contains(id) else { throw .makesLoop }
+            rule = .collection(id)
         case .fixed(let fixed): rule = fixed
         }
         return isNegated ? .not(rule) : rule
@@ -306,7 +338,7 @@ struct DraftRule: Equatable {
 
 /// What the first menu of a rule offers.
 enum RuleKind: CaseIterable, Sendable {
-    case label, rating, keyword, keywordCount, date, kind, path
+    case label, rating, keyword, keywordCount, date, kind, folder, path, collection
 }
 
 extension DraftRule {
@@ -320,6 +352,8 @@ extension DraftRule {
         case .captured: .date
         case .kind: .kind
         case .path: .path
+        case .folder: .folder
+        case .collection: .collection
         case .fixed: nil
         }
     }
@@ -334,6 +368,8 @@ extension DraftRule {
         case .date: .captured(DraftDates(form: .between, first: today, last: today))
         case .kind: .kind(.photo)
         case .path: .path("")
+        case .folder: .folder(nil, includesSubfolders: true)
+        case .collection: .collection(nil)
         }
         self.init(value)
     }
@@ -417,7 +453,8 @@ struct DraftDates: Equatable {
 struct RuleProblem: Error, Equatable {
     enum Reason: Error, Equatable {
         case noKeywordChosen, keywordDeleted, daysReversed, noPathText, pathTextTooLong
-        case pathTextHasHiddenCharacters, tooMany
+        case pathTextHasHiddenCharacters, noFolderChosen, folderDeleted
+        case noCollectionChosen, collectionDeleted, makesLoop, tooMany
     }
 
     let rowID: Int

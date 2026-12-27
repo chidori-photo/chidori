@@ -50,6 +50,9 @@ final class CollectionEditor: Identifiable {
     /// Counts what the user chose to save, because one that was taken back still has its turn
     /// among the changes.
     @ObservationIgnored private var saveNumber = 0
+    /// The number of the newest look at what the rules name, so that an older one that ends later
+    /// changes nothing.
+    @ObservationIgnored var lastLookUp = 0
     /// Which rows have the keyboard.
     @ObservationIgnored let focus = RuleFocus()
 
@@ -147,6 +150,11 @@ final class CollectionEditor: Identifiable {
         draft.setRule(rule, of: id)
     }
 
+    func choose(_ folder: Folder, includesSubfolders: Bool, isNegated: Bool, for id: Int) {
+        context.add(folder)
+        setRule(DraftRule(.folder(folder.id, includesSubfolders: includesSubfolders), isNegated: isNegated), of: id)
+    }
+
     func setGroupKind(_ kind: RuleDraft.GroupKind, of id: Int) {
         guard beginChange() else { return }
         draft.setKind(kind, of: id)
@@ -177,6 +185,9 @@ final class CollectionEditor: Identifiable {
 
     /// Something that the rules name was changed or deleted meanwhile.
     func show(_ context: RuleContext) { self.context = context }
+
+    /// The smart collections in the sidebar changed. This doesn't look into the catalog.
+    func show(_ collections: CollectionTree?) { context.collections = collections }
 
     // MARK: - Keys
 

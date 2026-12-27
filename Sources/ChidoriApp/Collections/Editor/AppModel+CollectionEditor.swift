@@ -35,19 +35,21 @@ extension AppModel {
         collections.error = nil
         let (keywords, store) = (environment.photoKeywords, environment.catalogStore)
         do {
-            let (rules, tree, folders) = try await Task.detached(priority: .userInitiated) {
+            let (rules, named) = try await Task.detached(priority: .userInitiated) {
                 let rules = try readRules(service)
-                let folders = try rules?.targets.compactMap { target in
-                    if case .folder(let id) = target { try store.folder(id: id) } else { nil }
+                let folderIDs = (rules?.targets ?? []).compactMap { target in
+                    if case .folder(let id) = target { id } else { nil }
                 }
-                return (rules, try keywords.all(), folders ?? [])
+                return (rules, try NamedNow(folderIDs: folderIDs, keywords, store, service))
             }.value
             // During the `await`, the user may have opened another sheet.
             guard !collections.isAsking else {
                 return
             }
-            collections.editor = CollectionEditor(
-                collection, rules: rules, context: ruleContext(keywords: tree, namedFolders: folders), today: today)
+            let context = RuleContext(
+                keywords: named.keywords, folders: named.folders, collections: collections.tree, uses: named.uses,
+                editedID: collection?.id)
+            collections.editor = CollectionEditor(collection, rules: rules, context: context, today: today)
         } catch CatalogError.unreadableSmartCollection(let reference) where reference.name != nil {
             if !collections.isAsking {
                 collections.toReplaceRules = reference
@@ -59,10 +61,28 @@ extension AppModel {
         }
     }
 
-    private func ruleContext(keywords: KeywordTree, namedFolders: [Folder]) -> RuleContext {
-        RuleContext(
-            keywords: keywords, folders: folderList, collections: collections.tree,
-            namedFolders: Dictionary(namedFolders.map { ($0.id, $0) }) { first, _ in first })
+    /// Looks again at what the rules name, so that a row with something that is gone, missing or
+    /// renamed says so. What can't be read stays as it is.
+    func updateRuleContext(of editor: CollectionEditor) async {
+        guard let environment, let service = environment.smartCollections else {
+            return
+        }
+        editor.lastLookUp += 1
+        let number = editor.lastLookUp
+        let (folderIDs, keywords, store) = (editor.draft.folderIDs, environment.photoKeywords, environment.catalogStore)
+        let read = try? await Task.detached(priority: .userInitiated) {
+            try NamedNow(folderIDs: folderIDs, keywords, store, service)
+        }.value
+        // A look-up that began later knows more, such as why the rules were just refused.
+        guard let read, number == editor.lastLookUp else {
+            return
+        }
+        var context = RuleContext(
+            keywords: read.keywords, folders: read.folders, collections: collections.tree,
+            uses: read.uses ?? editor.context.uses, editedID: editor.collection?.id)
+        // Those that the user chose during the `await`.
+        for (id, folder) in editor.context.folders where !folderIDs.contains(id) { context.add(folder) }
+        editor.show(context)
     }
 
     /// The day that the user's calendar shows, in the form of capture dates.
@@ -107,7 +127,7 @@ extension AppModel {
     /// stays with everything in it and says why.
     func saveEditedCollection() {
         guard let editor = collections.editor, !editor.isSaving, editor.whyNotSaved(in: collections.tree) == nil,
-              let environment, let service = environment.smartCollections,
+              let service = environment?.smartCollections,
               let name = try? CollectionName(editor.name), let rules = try? editor.draft.rules(in: editor.context) else {
             return
         }
@@ -141,35 +161,55 @@ extension AppModel {
                     Task { await model.showNewRules() }
                 }
             } catch {
-                await model.showSavingError(error, in: editor, using: environment)
+                await model.showSavingError(error, in: editor)
             }
         }
     }
 
-    private func showSavingError(
-        _ error: any Error, in editor: CollectionEditor, using environment: AppEnvironment
-    ) async {
+    private func showSavingError(_ error: any Error, in editor: CollectionEditor) async {
         quitting?.hasOtherFailure = true
         switch error {
         case CatalogError.collectionNameTaken(let other):
             await readCollections()
             editor.nameProblem = CollectionText.nameTaken(by: other)
         case CatalogError.keywordNotFound:
-            // The row then shows that it is gone.
-            let keywords = environment.photoKeywords
-            if let tree = try? await Task.detached(priority: .userInitiated, operation: { try keywords.all() }).value {
-                editor.show(ruleContext(keywords: tree, namedFolders: Array(editor.context.namedFolders.values)))
-            }
+            // The row then shows that it is gone, here and below.
+            await updateRuleContext(of: editor)
             editor.failure = EditorText.notSaved(because: "a keyword was deleted")
         case CatalogError.folderNotFound:
+            await updateRuleContext(of: editor)
             editor.failure = EditorText.notSaved(because: "a folder is no longer in the catalog")
         case CatalogError.smartCollectionNotFound(let id) where id == editor.collection?.id:
             editor.failure = EditorText.notSaved(because: "it was deleted")
+        case CatalogError.smartCollectionLoop(let loop):
+            await readCollections()
+            await updateRuleContext(of: editor)
+            editor.failure = EditorText.loop(loop, in: collections.tree)
         case CatalogError.smartCollectionNotFound:
+            await readCollections()
+            await updateRuleContext(of: editor)
             editor.failure = EditorText.notSaved(because: "another smart collection was deleted")
         default:
             editor.failure = EditorText.couldNotSave
         }
         editor.savingFailed()
+    }
+}
+
+/// What rules can name, as the catalog has it now. Reading it isn't for the main thread.
+private struct NamedNow: Sendable {
+    let keywords: KeywordTree
+    /// Those of the folders asked for that the catalog still has, also missing ones.
+    let folders: [Folder]
+    /// Nil if they couldn't be read. The rules can still be edited, because the catalog looks for
+    /// loops again when it saves them.
+    let uses: CollectionUses?
+
+    init(
+        folderIDs: some Sequence<Int64>, _ keywords: PhotoKeywords, _ store: any CatalogStore, _ service: SmartCollections
+    ) throws {
+        self.keywords = try keywords.all()
+        folders = try folderIDs.compactMap { try store.folder(id: $0) }
+        uses = try? service.uses()
     }
 }

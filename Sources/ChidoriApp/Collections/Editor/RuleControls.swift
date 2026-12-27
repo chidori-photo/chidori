@@ -170,7 +170,7 @@ struct RuleMenu: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSPopUpButton {
-        let button = PopUp(frame: .zero, pullsDown: false)
+        let button = RulePopUpButton(frame: .zero, pullsDown: false)
         button.focus = place.focus
         button.target = context.coordinator
         button.action = #selector(Coordinator.choose)
@@ -205,16 +205,17 @@ struct RuleMenu: NSViewRepresentable {
 
         @objc func choose(_ button: NSPopUpButton) { onChoose(button.indexOfSelectedItem) }
     }
+}
 
-    private final class PopUp: NSPopUpButton {
-        weak var focus: RuleFocus?
+/// A menu that gets the keyboard and gives it on.
+final class RulePopUpButton: NSPopUpButton {
+    weak var focus: RuleFocus?
 
-        // Otherwise it depends on Keyboard Navigation in System Settings.
-        override var acceptsFirstResponder: Bool { isEnabled }
+    // Otherwise it depends on Keyboard Navigation in System Settings.
+    override var acceptsFirstResponder: Bool { isEnabled }
 
-        override func keyDown(with event: NSEvent) {
-            if focus?.handle(event, from: self) != true { super.keyDown(with: event) }
-        }
+    override func keyDown(with event: NSEvent) {
+        if focus?.handle(event, from: self) != true { super.keyDown(with: event) }
     }
 }
 

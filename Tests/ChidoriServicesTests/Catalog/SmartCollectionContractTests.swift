@@ -144,6 +144,9 @@ func aSmartCollectionCannotUseItself(kind: CatalogKind) throws {
     let d = try library.create("D", .collection(c.id))
     let before = try library.state()
 
+    // What the editor asks, so that it needn't offer them.
+    #expect(try library.catalog.collectionUses() == CollectionUses([b.id: [a.id], c.id: [b.id], d.id: [c.id]]))
+
     func expectLoop(_ collections: [SmartCollection], by rule: CollectionRule, of changed: SmartCollection) throws {
         #expect(throws: CatalogError.smartCollectionLoop(collections.map(\.reference))) {
             try library.setRule(rule, of: changed)

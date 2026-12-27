@@ -15,6 +15,11 @@ public struct SmartCollections: Sendable {
         try catalog.collectionTree()
     }
 
+    /// Which smart collections use which others.
+    public func uses() throws -> CollectionUses {
+        try catalog.collectionUses()
+    }
+
     /// A smart collection with its rules, to edit them. Throws what
     /// `SmartCollectionCatalog.smartCollection(id:)` does.
     public func collection(_ id: Int64) throws -> SmartCollection {
