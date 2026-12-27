@@ -70,7 +70,7 @@ Starting a sorted session gives up a reshuffle that isn't complete, because the 
 |---|---|---|
 | While photos are being indexed | New items follow at the end | If there are new items, everything is read and sorted again, but only after a pause |
 | After changes | Items come and leave, the others keep their places | Read and sorted again. An item whose date or name changed moves |
-| When indexing ends | Balanced again if indexing added items | As after changes |
+| When indexing ends | Balanced again if indexing added more than half of the items | As after changes |
 
 - **The pause is ten times as long as the last sorting took,** counted from its end. Progress is polled every 400 ms, and sorting the whole library that often would keep the disk and the processor busy all the time. This way it is at most about a tenth of the time. One slow sorting, such as the first after launch, makes for one long pause; the next one is as short as usual again. Small folders are sorted in a few milliseconds, so there nobody notices the pause.
 - **A skipped refresh loses nothing.** The session goes on counting the items as new, so the next refresh finds them again. After changes and when indexing ends there is no pause.

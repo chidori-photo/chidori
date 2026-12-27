@@ -95,12 +95,17 @@ A session is one established order with its population, configuration and seed. 
 | Items added while the view is open | They follow at the end, shuffled uniformly among themselves |
 | Items that leave the population while the view is open | They disappear; the others stay in order. One that comes back follows at the end |
 | An item's date, label, missing state or folder changes within the population | None |
-| Indexing ends: no folder of the population is being indexed anymore | Computed once more from the seed, if indexing added items since the order was made |
+| Indexing ends: no folder of the population is being indexed anymore | Computed once more from the seed, if more than half of the order is new. Otherwise nothing moves |
 | The view is opened again | Computed again from the app's seed: with the same seed, unchanged items give the same order, otherwise everything is balanced again |
 
-New items go to the end so that the photos in view don't jump while indexing adds more. The end of indexing is the exception: an order that started with the first few hundred photos would otherwise follow the order of indexing. Only items added while photos are being indexed count for that, or found by the comparison when indexing ends. The few that a rescan found before stay at the end, so an index run that finds nothing new moves nothing.
+New items go to the end so that the photos in view don't jump while indexing adds more. The end of indexing is the exception: an order that started with the first few hundred photos would otherwise follow the order of indexing. It only applies if **more than half of the order is new**. Until 2026-12-27, a single new photo was enough, so an index job that chidori started by itself could move all photos in view ([#928](https://github.com/chidori-photo/chidori/issues/928)).
 
-A view that includes subfolders is balanced when the whole job ends. The job finds more folders as it goes, so nothing tells earlier that no more photos come. A folder on its own is balanced once it is done, even if the job goes on elsewhere.
+- **Why half:** up to there, at least as many photos have been seen in their places as are new, and all of them would move. Above it, most of the order only follows the order of indexing. The order has also more than doubled each time, so even a job that is paused again and again rarely balances it.
+- **What is new:** items added while photos are being indexed, or found by the comparison when indexing ends. Those that a rescan found before aren't, so an index run that finds nothing new moves nothing.
+- **Since when:** since the order was made, or since indexing last ended or was paused. The user has seen the items in their places by then. If they went on counting, several small jobs would add up, and the one that finds the last photo would move all of them.
+- **What this gives up:** a view that grows in many small steps is never balanced by itself. Reshuffle does that, and opening the view again.
+
+A view that includes subfolders is balanced only when the whole job ends. The job finds more folders as it goes, so nothing tells earlier that no more photos come. A folder on its own is balanced once it is done, even if the job goes on elsewhere.
 
 - **A refresh never starts a session.** It only adds and removes items, and passes on just those changes. Comparing the whole library every 400 ms would take about as long. If the first order is still being computed, it waits for that. So polling every 400 ms can't keep a slow computation from finishing.
 - **While photos are being indexed, a refresh only reads items above the last ID it has seen.** IDs only go up, so this finds every new item. It doesn't notice an item that left, or one that came in from another folder with its old ID. Those are noticed when indexing ends, or after a rescan, by comparing all IDs. Counting isn't enough, because one may leave while another arrives.
