@@ -148,6 +148,58 @@ import Testing
     ])
     func keywords(_ row: Row) async throws { try await check(row) }
 
+    /// chidori only knows whether a photo has any keyword, however the rule says that.
+    @Test(arguments: [
+        Row(rule("keywordCount", "is", 0), "e"), Row(rule("keywordCount", "lte", 0), "e"), Row(rule("keywordCount", "lt", 1), "e"),
+        Row(rule("keywordCount", "lt", " 1 "), "e"), Row(rule("keywordCount", "lte", 0.5), "e"),
+        Row(rule("keywordCount", "between", [0, 0]), "e"), Row(rule("keywordCount", "between", [0.5, -1]), "e"),
+        Row(rule("keywordCount", "gte", 1), "abcdf"), Row(rule("keywordCount", "gt", 0), "abcdf"), Row(rule("keywordCount", "isNot", 0), "abcdf"),
+        Row(rule("keywordCount", "gte", "1.0"), "abcdf"),
+        Row([rule("keywordCount", "is", 1)], refused: .keywordCount("is", "1")), Row([rule("keywordCount", "isNot", 2)], refused: .keywordCount("isNot", "2")),
+        Row([rule("keywordCount", "gte", 2)], refused: .keywordCount("gte", "2")), Row([rule("keywordCount", "gt", 1)], refused: .keywordCount("gt", "1")),
+        Row([rule("keywordCount", "lte", 1)], refused: .keywordCount("lte", "1")), Row([rule("keywordCount", "lt", 2)], refused: .keywordCount("lt", "2")),
+        Row([rule("keywordCount", "between", [1, 3])], refused: .keywordCount("between", "[1, 3]")),
+        Row([rule("keywordCount", "between", [1, 0])], refused: .keywordCount("between", "[1, 0]")),
+        // These find everything or nothing in LightCraft.
+        Row([rule("keywordCount", "gte", 0)], refused: .keywordCount("gte", "0")), Row([rule("keywordCount", "lt", 0)], refused: .keywordCount("lt", "0")),
+        Row([rule("keywordCount", "is")], refused: .value(field: "keywordCount", "null")),
+        Row([rule("keywordCount", "is", "none")], refused: .value(field: "keywordCount", "none")),
+        Row([rule("keywordCount", "between", [0])], refused: .value(field: "keywordCount", "[0]")),
+        Row([rule("keywordCount", "contains", 0)], refused: .comparison(field: "keywordCount", "contains")),
+    ])
+    func numbersOfKeywords(_ row: Row) async throws { try await check(row) }
+
+    @Test func theReportSaysThatKeywordsAreNotCounted() throws {
+        let (test, _) = try makeTest()
+        test.addSmartAlbum([rule("keywordCount", "gte", 3)])
+        #expect(try test.run().report.text.contains("Smart: chidori doesn't count keywords, so it has nothing for “keywordCount gte 3”. It only knows whether a photo has any"))
+    }
+
+    /// `Photo::keyword_count` in LightCraft's `model.rs`: without spaces around them, each once in any
+    /// case, and those with several levels as one.
+    @Test func keywordsAreCountedAsInLightCraft() throws {
+        var keywords = KeywordSets()
+        let lists: [([String], count: Int)] = [
+            ([], 0), ([" ", ""], 0), (["Places|Italy|Rome", "Food"], 2), (["Food", " food ", "FOOD"], 1), (["a|b", "a | b"], 2),
+        ]
+        let sets = lists.map { list, _ in keywords.position(of: .init(texts: Set(list.map { keywords.position(ofText: $0) }).sorted())) }
+        // chidori has another one here, which LightCraft doesn't know.
+        let other = keywords.position(of: .init(texts: [], hasOthers: true))
+        func found(_ op: String, _ value: Any) throws -> [Int32] {
+            let filter = MadeUpAlbum.filter(["ruleSet": ["match": "all", "rules": [rule("keywordCount", op, value)]]])
+            var rules = LightCraftRules([1: try AlbumFilter(JSONSerialization.data(withJSONObject: filter))], labelNames: [:], keywords)
+            let made = rules.test(for: 1), test = try #require(made)
+            return (sets + [other]).filter {
+                test(RulePhoto(path: "", captured: "", keywords: $0, label: nil, isRejected: false, isHidden: false))
+            }
+        }
+        for count in 0...3 {
+            let expected = zip(sets, lists).filter { $0.1.count == count }.map(\.0) + (count == 1 ? [other] : [])
+            #expect(try found("is", count) == expected, "\(count)")
+        }
+        #expect(try found("gte", 2) == [sets[2], sets[4]] && found("between", [2, 1]).count == 4 && found("isNot", "1").count == 4)
+    }
+
     /// "Placesmore" isn't inside "Places".
     @Test func aNameThatOnlyBeginsLikeAnotherIsAnotherKeyword() async throws {
         let test = try TestTakeover()
@@ -245,7 +297,10 @@ import Testing
         Row([rule("filePath", "contains", "library/Winter/")], refused: .outsideRoot("library/Winter/")),
         Row([rule("filePath", "contains", "y/winter")], refused: .outsideRoot("y/winter")),
         // This is also the beginning of "Winter 2".
-        Row([rule("filePath", "contains", "/Volumes/photos/library/Winter")], refused: .outsideRoot("/Volumes/photos/library/Winter")),
+        Row([rule("filePath", "contains", "/Volumes/photos/library/Winter")], refused: .noSlashAtTheEnd("/Volumes/photos/library/Winter")),
+        Row([rule("filePath", "contains", "/volumes/photos/LIBRARY")], refused: .noSlashAtTheEnd("/volumes/photos/LIBRARY")),
+        Row([rule("filePath", "contains", "/Volumes/photos/library 2")], refused: .outsideRoot("/Volumes/photos/library 2")),
+        Row([rule("filePath", "contains", "/Volumes/photos")], refused: .outsideRoot("/Volumes/photos")),
         Row([rule("filePath", "contains", "/Volumes/photos/other/")], refused: .outsideRoot("/Volumes/photos/other/")),
         Row([rule("filePath", "contains", "/Volumes/other/")], refused: .outsideRoot("/Volumes/other/")),
         Row([rule("filePath", "contains", "/Volumes/photos/library/Summer/")], refused: .unknownFolder("/Volumes/photos/library/Summer/")),
@@ -326,7 +381,7 @@ import Testing
     /// The reader knows all of these. Whoever adds one to it has to decide here too.
     @Test func everyOtherFieldIsRefused() throws {
         let test = try TestTakeover()
-        let known: Set = ["flag", "label", "album", "filePath", "keywords", "captureDate"]
+        let known: Set = ["flag", "label", "album", "filePath", "keywords", "keywordCount", "captureDate"]
         let fields = CatalogFormat.ruleFields.subtracting(known).sorted()
         try #require(fields.contains("truncated"))
         let albums = fields.map { test.addSmartAlbum($0, [rule($0, "is", 1)]) }
