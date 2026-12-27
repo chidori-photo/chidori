@@ -338,6 +338,8 @@ struct OutlineMenuItem {
     let title: String
     let isEnabled: Bool
     var isChecked = false
+    /// Whether a line is above it.
+    var startsGroup = false
     /// Always shown, so only for one that says something, such as the color of a label.
     var image: NSImage?
     /// The tooltip. An item that is off for a moment says there why.
@@ -396,17 +398,35 @@ final class OutlineScrollView: NSScrollView {
     }
 }
 
-/// Tells about the Return and Escape keys, which a list doesn't use by itself.
+/// Tells about the keys that a list doesn't use by itself, and when it gets the keyboard.
 @MainActor
 private final class OutlineListView: NSOutlineView {
     /// Returns false if nobody wants it.
     var onReturn: (() -> Bool)?
     var onEscape: (() -> Void)?
+    var onCommandDelete: (() -> Void)?
+    var onKeyboard: ((Bool) -> Void)?
     var takesKeyboard = false
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if takesKeyboard { window?.makeFirstResponder(self) }
+        if window == nil {
+            onKeyboard?(false)
+        } else if takesKeyboard {
+            window?.makeFirstResponder(self)
+        }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let hasKeyboard = super.becomeFirstResponder()
+        if hasKeyboard { onKeyboard?(true) }
+        return hasKeyboard
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let gaveUp = super.resignFirstResponder()
+        if gaveUp { onKeyboard?(false) }
+        return gaveUp
     }
 
     override func keyDown(with event: NSEvent) {
@@ -415,6 +435,11 @@ private final class OutlineListView: NSOutlineView {
         }
         if event.charactersIgnoringModifiers == "\u{1b}", let onEscape {
             onEscape()
+            return
+        }
+        if event.specialKey == .delete, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           let onCommandDelete {
+            onCommandDelete()
             return
         }
         super.keyDown(with: event)
@@ -447,6 +472,15 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     var onEscape: (() -> Void)? {
         didSet { (outlineView as? OutlineListView)?.onEscape = onEscape }
     }
+    /// What ⌘⌫ does, if anything. The menu bar can have this key too, but may learn later than the
+    /// list who has the keyboard.
+    var onCommandDelete: (() -> Void)? {
+        didSet { (outlineView as? OutlineListView)?.onCommandDelete = onCommandDelete }
+    }
+    /// Tells when the list gets the keyboard, and when it loses it.
+    var onKeyboard: ((Bool) -> Void)? {
+        didSet { (outlineView as? OutlineListView)?.onKeyboard = onKeyboard }
+    }
     /// Whether the list gets the keyboard as soon as it is in a window.
     var takesKeyboard = false {
         didSet { (outlineView as? OutlineListView)?.takesKeyboard = takesKeyboard }
@@ -464,11 +498,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private let outlineColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("outline"))
     private var rootBoxes: [OutlineNodeBox<ID>] = []
     private var boxesByID: [ID: OutlineNodeBox<ID>] = [:]
-    /// Every node that is expanded, including those inside a collapsed one and
-    /// those that have no children at the moment. `outlineViewItemDidExpand` and
-    /// `outlineViewItemDidCollapse` keep it current, because asking AppKit about
-    /// tens of thousands of rows on every update is slow.
-    private var expandedIDs = Set<ID>()
+    /// Which nodes are expanded, and what else a new view for the same tree has to know. Set it before
+    /// the first nodes. `outlineViewItemDidExpand` and `outlineViewItemDidCollapse` keep it current,
+    /// because asking AppKit about tens of thousands of rows on every update is slow.
+    var memory = OutlineMemory<ID>()
     /// The ones among them that AppKit doesn't know about, after a reload or
     /// because they have no children. They expand as soon as they can. AppKit
     /// itself takes care of all others inside a node that is collapsed.
@@ -626,8 +659,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     ///
     /// Only what differs is changed. Everything is reloaded only for the first
     /// nodes and when a node moved. The root level is expanded on the first
-    /// non-empty load when requested, and a node that is expanded without having
-    /// children shows them once there are some.
+    /// non-empty load when requested, unless an earlier view of this tree left it otherwise
+    /// (`memory`). A node that is expanded without having children shows them once there are some.
     func setNodes(_ nodes: [OutlineNodeSnapshot<ID>], initiallyExpandsRoot: Bool = true) {
         // SwiftUI often passes the same array again, for example after a click.
         guard !sharesStorage(lastNodes, nodes) else {
@@ -646,8 +679,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
                ) {
                 apply(update)
             } else {
-                if !hasAppliedInitialNodes, initiallyExpandsRoot {
-                    expandedIDs = Set(nodes.map(\.id))
+                if !hasAppliedInitialNodes, !memory.isInUse, initiallyExpandsRoot {
+                    memory.expandedIDs = Set(nodes.map(\.id))
                 }
                 reload(nodes)
             }
@@ -655,6 +688,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         isApplyingState = false
         if !nodes.isEmpty {
             hasAppliedInitialNodes = true
+            memory.isInUse = true
         }
         restoreBindingSelectionIfNeeded()
     }
@@ -696,8 +730,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         rootBoxes = nodes.map { OutlineNodeBox(node: $0) }
         boxesByID.removeAll(keepingCapacity: true)
         rootBoxes.forEach(register)
-        expandedIDs.formIntersection(boxesByID.keys)
-        awaitingExpansionIDs = expandedIDs
+        memory.expandedIDs.formIntersection(boxesByID.keys)
+        awaitingExpansionIDs = memory.expandedIDs
         maxDepth = 0
 
         outlineView.reloadData()
@@ -744,7 +778,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             outlineView.beginUpdates()
             changedTriangles.forEach { outlineView.reloadItem($0) }
             outlineView.endUpdates()
-            for box in changedTriangles where !box.isExpandable && expandedIDs.contains(box.id) {
+            for box in changedTriangles where !box.isExpandable && memory.expandedIDs.contains(box.id) {
                 awaitingExpansionIDs.insert(box.id)
             }
         }
@@ -812,7 +846,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     private func forget(_ box: OutlineNodeBox<ID>) {
         boxesByID[box.id] = nil
-        expandedIDs.remove(box.id)
+        memory.expandedIDs.remove(box.id)
         awaitingExpansionIDs.remove(box.id)
         loadingTasks.removeValue(forKey: box.id)?.cancel()
         box.children.forEach(forget)
@@ -923,7 +957,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// Closes a box without children. Only a root still opens once it has some, unless the
     /// user closed it.
     private func close(_ box: OutlineNodeBox<ID>) {
-        let opensLater = box.parent == nil && expandedIDs.contains(box.id)
+        let opensLater = box.parent == nil && memory.expandedIDs.contains(box.id)
         if let parent = box.parent, outlineView.row(forItem: box) < 0,
            let index = parent.children.firstIndex(where: { $0 === box }) {
             // Inside a collapsed box, AppKit can't collapse it and would expand it again
@@ -941,10 +975,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         // `outlineViewItemDidCollapse` isn't called if AppKit didn't show it as expanded,
         // for example because the tree was reloaded meanwhile.
         if opensLater {
-            expandedIDs.insert(box.id)
+            memory.expandedIDs.insert(box.id)
             awaitingExpansionIDs.insert(box.id)
         } else {
-            expandedIDs.remove(box.id)
+            memory.expandedIDs.remove(box.id)
             awaitingExpansionIDs.remove(box.id)
         }
     }
@@ -986,16 +1020,39 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// the branch or scrolling back to the selection. If none of the IDs is in the
     /// current snapshot, they aren't remembered, so they can apply when the nodes
     /// appear.
+    ///
+    /// The same goes for a selection that an earlier view of this tree has shown: what the user has
+    /// closed since then stays closed.
     func syncSelectionFromBinding(_ ids: [ID]) {
         guard syncedSelection != ids else {
             return
         }
+        let wasShown = memory.shownSelection == ids
         syncedSelection = ids.isEmpty || ids.contains { boxesByID[$0] != nil } ? ids : nil
-        setSelection(ids)
+        memory.shownSelection = syncedSelection
+        if wasShown {
+            restoreBindingSelectionIfNeeded()
+        } else {
+            setSelection(ids)
+        }
     }
 
-    /// Shows a selected node again that a change took out of view. Not built yet.
-    func reveal(_ request: OutlineReveal<ID>?) {}
+    /// Shows a selected node again that a change took out of view, for example into a closed one.
+    /// Each request counts once, so that the user can close that and scroll away afterwards. One
+    /// about a node that isn't selected anymore is out of date.
+    func reveal(_ request: OutlineReveal<ID>?) {
+        guard let request, request.number != memory.lastReveal, syncedSelection?.contains(request.id) == true,
+              let box = boxesByID[request.id] else {
+            return
+        }
+        memory.lastReveal = request.number
+        let previousState = isApplyingState
+        isApplyingState = true
+        expandAncestors(of: box)
+        isApplyingState = previousState
+        restoreBindingSelectionIfNeeded()
+        row(for: request.id).map(outlineView.scrollRowToVisible)
+    }
 
     /// Updates selection in the outline without invoking the user callback.
     func setSelection(_ ids: [ID]) {
@@ -1033,6 +1090,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             ids = [clicked]
         }
         for item in ids.isEmpty ? [] : menuItems?(ids) ?? [] {
+            if item.startsGroup {
+                menu.addItem(.separator())
+            }
             menu.addItem(ClosureMenuItem(item))
         }
     }
@@ -1199,7 +1259,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         guard let box = notification.userInfo?["NSObject"] as? OutlineNodeBox<ID> else {
             return
         }
-        expandedIDs.insert(box.id)
+        memory.expandedIDs.insert(box.id)
         awaitingExpansionIDs.remove(box.id)
         makeRoomForChildren(of: box)
         // Expanding those that wait isn't the user's doing.
@@ -1224,7 +1284,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
               box.parent.map(outlineView.isItemExpanded) ?? true else {
             return
         }
-        expandedIDs.remove(box.id)
+        memory.expandedIDs.remove(box.id)
         awaitingExpansionIDs.remove(box.id)
     }
 }
@@ -1261,10 +1321,18 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var allowsSeveral = true
     /// What Escape does, if anything.
     var onEscape: (() -> Void)?
+    /// See `OutlineTreeController.onCommandDelete`.
+    var onCommandDelete: (() -> Void)?
+    /// See `OutlineTreeController.onKeyboard`.
+    var onKeyboard: ((Bool) -> Void)?
     /// Whether it gets the keyboard as soon as it is in a window.
     var takesKeyboard = false
     /// Whether the view is only as high as its rows, if it is offered more.
     var fitsRows = false
+    /// See `OutlineTreeController.reveal`.
+    var revealed: OutlineReveal<ID>?
+    /// Keeps what is open in the tree while the view is gone. Without one, the next view begins anew.
+    var memory: OutlineMemory<ID>?
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -1272,6 +1340,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let controller = context.coordinator.controller
+        if let memory { controller.memory = memory }
         controller.takesKeyboard = takesKeyboard
         controller.expandsOnlyKnown = expandsOnlyKnown
         wireCallbacks(controller)
@@ -1280,6 +1349,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.setReplacedDetails(replacedDetails)
         controller.setCounts(counts)
         controller.syncSelectionFromBinding(selection.wrappedValue)
+        controller.reveal(revealed)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
         return controller.scrollView
     }
@@ -1292,6 +1362,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.setReplacedDetails(replacedDetails)
         controller.setCounts(counts)
         controller.syncSelectionFromBinding(selection.wrappedValue)
+        controller.reveal(revealed)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
     }
 
@@ -1315,6 +1386,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.onReturn = onReturn
         controller.onDoubleClick = onDoubleClick
         controller.onEscape = onEscape
+        controller.onCommandDelete = onCommandDelete
+        controller.onKeyboard = onKeyboard
         controller.outlineView.allowsMultipleSelection = allowsSeveral
         controller.spokenCount = spokenCount
         let binding = selection

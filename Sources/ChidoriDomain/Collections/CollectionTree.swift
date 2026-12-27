@@ -126,7 +126,16 @@ public struct CollectionTree: Equatable, Sendable {
 
     /// This folder and those that it is in, from the top level on. Empty for the top level, and if
     /// the folder isn't in the tree.
-    public func path(ofFolder folderID: Int64?) -> [CollectionFolder] { [] }
+    public func path(ofFolder folderID: Int64?) -> [CollectionFolder] {
+        var path: [CollectionFolder] = []
+        var next = folderID
+        // The tree has no loops.
+        while let folder = folders.first(where: { $0.id == next }) {
+            path.append(folder)
+            next = folder.parentID
+        }
+        return path.reversed()
+    }
 
     // MARK: Names and places
 
@@ -203,11 +212,7 @@ public struct CollectionTree: Equatable, Sendable {
             throw CatalogError.smartCollectionInUse(by: collections.filter { users.contains($0.id) })
         }
         let current = CollectionFolderContents(folderIDs: Set(folderIDs), collectionIDs: collectionIDs)
-        // Only the numbers so far.
-        guard current.folderIDs.count == contents.folderIDs.count,
-              current.collectionIDs.count == contents.collectionIDs.count else {
-            throw CatalogError.collectionFolderChanged(current)
-        }
+        guard current == contents else { throw CatalogError.collectionFolderChanged(current) }
         // Only a damaged catalog has a loop.
         guard let usedFirst = uses.order(of: collectionIDs) else { throw CatalogError.invalidStoredData }
         return (usedFirst.reversed(), folderIDs.reversed())

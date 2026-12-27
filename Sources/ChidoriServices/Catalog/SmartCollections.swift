@@ -37,12 +37,28 @@ public struct SmartCollections: Sendable {
         CollectionChanges(from: shown, to: try await catalog.itemIDs(inSmartCollection: id))
     }
 
-    /// Saves a new smart collection at the top level.
+    /// Saves a new smart collection in a collection folder, or at the top level for nil.
     ///
     /// Throws `CatalogError.keywordNotFound` or `folderNotFound` if its rules name something that
-    /// is gone, and `collectionNameTaken`.
-    public func save(_ rules: RuleTree, as name: CollectionName) throws -> SmartCollection {
-        try writer.createSmartCollection(named: name, rules: rules)
+    /// is gone, `collectionNameTaken`, and `collectionFolderNotFound`.
+    public func save(
+        _ rules: RuleTree, as name: CollectionName, inFolder folderID: Int64? = nil
+    ) throws -> SmartCollection {
+        try writer.createSmartCollection(named: name, rules: rules, inFolder: folderID)
+    }
+
+    /// Makes an empty collection folder in another one, or at the top level for nil. Throws
+    /// `CatalogError.collectionNameTaken` and `collectionFolderNotFound`.
+    public func createFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionFolder {
+        try writer.createCollectionFolder(named: name, inFolder: parentID)
+    }
+
+    /// Deletes a collection folder and everything in it, but no photo. Throws what
+    /// `CatalogWriter.deleteCollectionFolder(_:expecting:)` does.
+    ///
+    /// - Parameter contents: What the user agreed to.
+    public func deleteFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws {
+        try writer.deleteCollectionFolder(id, expecting: contents)
     }
 
     /// Saves another name and other rules for a smart collection, or neither of them.

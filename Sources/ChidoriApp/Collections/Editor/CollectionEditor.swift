@@ -21,7 +21,13 @@ final class CollectionEditor: Identifiable {
         }
     }
     /// The collection folder that it is or will be in, or nil for the top level.
-    var folderID: Int64?
+    var folderID: Int64? {
+        didSet {
+            guard folderID != oldValue else { return }
+            nameProblem = nil
+            failure = nil
+        }
+    }
     private(set) var draft: RuleDraft
     private(set) var context: RuleContext
     /// The groups whose rules aren't shown.
@@ -59,11 +65,19 @@ final class CollectionEditor: Identifiable {
     @ObservationIgnored let focus = RuleFocus()
 
     @ObservationIgnored private let nameBefore: String
+    @ObservationIgnored private let folderBefore: Int64?
     @ObservationIgnored private let draftBefore: RuleDraft
 
-    /// - Parameter rules: Nil for a new smart collection, or if its rules couldn't be read.
-    init(_ collection: CollectionReference?, rules: RuleTree?, context: RuleContext, today: CaptureDay) {
+    /// - Parameters:
+    ///   - folderID: Where it is or will be, or nil for the top level.
+    ///   - rules: Nil for a new smart collection, or if its rules couldn't be read.
+    init(
+        _ collection: CollectionReference?, inFolder folderID: Int64? = nil, rules: RuleTree?, context: RuleContext,
+        today: CaptureDay
+    ) {
         self.collection = collection
+        folderBefore = folderID
+        self.folderID = folderID
         replacesRules = collection != nil && rules == nil
         self.context = context
         self.today = today
@@ -77,13 +91,14 @@ final class CollectionEditor: Identifiable {
 
     var lines: [RuleDraft.Line] { draft.lines(closed: closed) }
     var selectedLine: RuleDraft.Line? { lines.first { $0.id == selectedRow } }
-    var hasChanges: Bool { name != nameBefore || draft != draftBefore }
+    var hasChanges: Bool { name != nameBefore || folderID != folderBefore || draft != draftBefore }
 
     // MARK: - Saving
 
     /// Below the name. An empty one isn't a mistake yet, so only `whyNotSaved` tells about it.
     func shownNameProblem(in tree: CollectionTree?) -> String? {
-        nameProblem ?? (isNameEmpty ? nil : CollectionText.problem(withName: name, of: collection, in: tree))
+        nameProblem ?? (isNameEmpty ? nil : CollectionText.problem(
+            withName: name, of: collection, inFolder: folderID, in: tree))
     }
 
     /// Also with nothing but spaces.

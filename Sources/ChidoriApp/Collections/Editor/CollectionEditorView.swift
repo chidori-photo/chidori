@@ -55,7 +55,7 @@ struct CollectionEditorView: View {
         .padding()
         // The smallest window has 960 by 500 points.
         .frame(minWidth: 720, minHeight: 360, idealHeight: 440)
-        .background { LetsQuit() }
+        .letsQuit()
         // Indexing and other changes go on behind the sheet.
         .onChange(of: tree) { _, tree in editor.show(tree) }
         .task(id: NamedByRules(editor.draft.targets, in: model)) { await model.updateRuleContext(of: editor) }
@@ -85,6 +85,14 @@ struct CollectionEditorView: View {
                     .labelsHidden()
                     .accessibilityLabel("Name")
                     .accessibilityHint(problem ?? "")
+                let places = model.collections.places
+                // An old one is moved in the sidebar. Without collection folders, there is no choice.
+                if editor.collection == nil, places.count > 1 {
+                    Text("In")
+                        .accessibilityHidden(true)
+                    CollectionPlaceMenu(places: places, folderID: $editor.folderID)
+                        .frame(maxWidth: 260)
+                }
             }
             // Always takes up its line, so that the rules don't move while typing.
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -96,21 +104,6 @@ struct CollectionEditorView: View {
                     .accessibilityHidden(problem == nil)
             }
             .font(.callout)
-        }
-    }
-}
-
-/// Lets macOS ask chidori to quit while the sheet around this is open. Otherwise it refuses, for
-/// `⌘Q` as well as for shutting down, and neither chidori nor the user learns why.
-private struct LetsQuit: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { SheetView() }
-    func updateNSView(_ view: NSView, context: Context) {}
-
-    /// An empty view, which only knows its window.
-    private final class SheetView: NSView {
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            window?.preventsApplicationTerminationWhenModal = false
         }
     }
 }

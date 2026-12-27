@@ -109,7 +109,7 @@ extension AppModel {
     var canSaveFilter: Bool { canFilter && !filtering.chosen.isEmpty && !collections.isAsking }
 
     /// Asks for a name. The smart collection gets the folder and the filter that the window has
-    /// now.
+    /// now, and goes where the highlight is, like everything new.
     func askToSaveFilter() {
         guard canSaveFilter, let contents = openContents, let folder = contents.folder else {
             return
@@ -122,7 +122,7 @@ extension AppModel {
                 text: CollectionText.madeOf(
                     folder: folder.displayName, includesSubfolders: population.includesSubfolders,
                     filter: FilterText.summary(filtering.chosen, in: filtering.keywords, labels: labelText)),
-                folderID: nil)
+                folderID: collections.folderForNew(at: collections.highlighted))
         } catch {
             fail(.tooManyRules)
         }
@@ -134,17 +134,20 @@ extension AppModel {
             return
         }
         // Quitting waits for it here too.
-        afterEarlierChanges { model in
+        afterEarlierChanges(mayChangePhotos: false) { model in
             do {
                 let saved = try await Task.detached(priority: .userInitiated) {
-                    try service.save(filter.rules, as: name)
+                    try service.save(filter.rules, as: name, inFolder: filter.folderID)
                 }.value
                 await model.readCollections()
                 model.expandsCollections = true
-                model.collections.highlighted = .collection(saved.id)
+                model.collections.show(.collection(saved.id))
                 model.say(CollectionText.saved(name.text))
             } catch CatalogError.keywordNotFound, CatalogError.folderNotFound {
                 model.fail(.notSaved(name: name.text, isSomethingGone: true))
+            } catch CatalogError.collectionFolderNotFound {
+                await model.readCollections()
+                model.fail(.placeGone(name: name.text))
             } catch CatalogError.collectionNameTaken(let other) {
                 model.fail(.nameTaken(by: other))
             } catch {
@@ -169,14 +172,14 @@ extension AppModel {
             return
         }
         let name = CollectionText.name(collection.name)
-        afterEarlierChanges { model in
+        afterEarlierChanges(mayChangePhotos: false) { model in
             do {
                 try await Task.detached(priority: .userInitiated) { try service.delete(collection.id) }.value
                 await model.readCollections()
                 model.say(CollectionText.deleted(name))
                 model.leaveDeletedCollection(collection.id)
             } catch CatalogError.smartCollectionInUse(let users) {
-                model.fail(.inUse(name: name, by: users.map { CollectionText.name($0.name) }))
+                model.fail(.inUse(name: name, by: users.map(model.collections.path)))
             } catch {
                 model.fail(.notDeleted(name: name))
             }
@@ -184,7 +187,7 @@ extension AppModel {
     }
 
     /// If this smart collection is open or opening, opens the folder from before.
-    private func leaveDeletedCollection(_ id: Int64) {
+    func leaveDeletedCollection(_ id: Int64) {
         guard selectedSource == .collection(id), let folderID = collections.folderBefore
                 ?? currentSnapshot?.rootFolder?.id else {
             return
@@ -193,21 +196,43 @@ extension AppModel {
         Task { await selectFolder(folderID) }
     }
 
-    /// The menu that a right-click in the list opens. Folders have none yet.
+    /// The menu that a right-click in the list opens.
     func collectionMenu(for rows: [CollectionRowID]) -> [OutlineMenuItem] {
-        guard case .collection(let id)? = rows.first, let collection = collections.collection(id) else {
+        guard let row = rows.first, let entry = collections.entry(row) else {
             return []
         }
-        return [
-            OutlineMenuItem(title: CollectionText.editRules, isEnabled: canEditCollections) { [weak self] in
-                // At once, so that a second click finds it.
-                Task.immediate { await self?.editRules(of: collection) }
+        // `Task.immediate` starts at once, so that a second click finds the sheet.
+        var items = [
+            OutlineMenuItem(title: CollectionText.new, isEnabled: canEditCollections) { [weak self] in
+                Task.immediate { await self?.newSmartCollection(at: row) }
             },
-            OutlineMenuItem(title: "Delete…", isEnabled: !collections.isAsking) { [weak self] in self?.askToDelete(collection) },
+            OutlineMenuItem(title: CollectionText.newFolder, isEnabled: canEditCollections) { [weak self] in
+                self?.newCollectionFolder(at: row)
+            },
         ]
+        if case .collection(let collection) = entry {
+            items.append(OutlineMenuItem(
+                title: CollectionText.editRules, isEnabled: canEditCollections, startsGroup: true
+            ) { [weak self] in
+                Task.immediate { await self?.editRules(of: collection) }
+            })
+        }
+        items.append(OutlineMenuItem(title: "Delete…", isEnabled: !collections.isAsking, startsGroup: true) { [weak self] in
+            self?.askToDelete(entry)
+        })
+        return items
     }
 
-    private func fail(_ error: CollectionActionError) {
+    /// Asks before a smart collection or a collection folder is deleted.
+    func askToDelete(_ entry: CollectionEntry) {
+        switch entry {
+        case .folder(let folder): askToDelete(folder)
+        case .collection(let collection): askToDelete(collection)
+        }
+    }
+
+    /// Says why a change couldn't be made.
+    func fail(_ error: CollectionActionError) {
         // Otherwise nobody would read it.
         quitting?.hasOtherFailure = true
         showCollectionError(error)
