@@ -74,6 +74,10 @@ final class CollectionEditor: Identifiable {
     /// The number of the newest look at what the rules name, so that an older one that ends later
     /// changes nothing.
     @ObservationIgnored var lastLookUp = 0
+    /// The row that the user is dragging.
+    @ObservationIgnored let drag = RuleDrag()
+    /// Goes up with each move, for VoiceOver.
+    private(set) var moveCount = 0
     /// Which rows have the keyboard.
     @ObservationIgnored let focus = RuleFocus()
 
@@ -208,6 +212,11 @@ final class CollectionEditor: Identifiable {
         guard beginChange() else { return }
         if let next = draft.remove(id) { selectedRow = next }
     }
+
+    // Only stubs so far.
+    func move(_ id: Int, to place: RuleDraft.Place) {}
+    func move(_ step: RuleDraft.MoveStep, _ id: Int) {}
+    func actions(for id: Int) -> [RuleAction] { [] }
 
     func setClosed(_ isClosed: Bool, _ id: Int) {
         if isClosed {

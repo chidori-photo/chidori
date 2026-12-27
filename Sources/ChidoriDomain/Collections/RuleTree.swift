@@ -111,6 +111,9 @@ public struct RuleTree: Hashable, Sendable {
         self.targets = targets
     }
 
+    /// Whether both have the same rules in the same groups, in whatever order. Only a stub so far.
+    public func hasSameRules(as other: RuleTree) -> Bool { self == other }
+
     /// The smart collections that the rules name.
     public var usedCollectionIDs: Set<Int64> {
         Set(targets.compactMap { target in

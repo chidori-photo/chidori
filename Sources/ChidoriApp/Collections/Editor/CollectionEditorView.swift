@@ -5,6 +5,9 @@ import ChidoriDomain
 ///
 /// `⌘Return` saves from anywhere. Return alone belongs to the rules, where it goes into a row.
 struct CollectionEditorView: View {
+    /// The widest rule has room for its controls, however far in it is.
+    static let minWidth: CGFloat = 720
+
     let model: AppModel
     @Bindable var editor: CollectionEditor
 
@@ -60,7 +63,7 @@ struct CollectionEditorView: View {
         }
         .padding()
         // The smallest window has 960 by 500 points.
-        .frame(minWidth: 720, minHeight: 360, idealHeight: 440)
+        .frame(minWidth: Self.minWidth, minHeight: 360, idealHeight: 440)
         .letsQuit()
         // Indexing and other changes go on behind the sheet.
         .task(id: NamedByRules(editor.draft.targets, in: model)) { await model.updateRuleContext(of: editor) }

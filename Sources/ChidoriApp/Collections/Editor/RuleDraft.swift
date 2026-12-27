@@ -234,6 +234,34 @@ struct RuleDraft: Equatable {
         return before[index...].first(where: now.contains) ?? before[..<index].last(where: now.contains)
     }
 
+    // MARK: - Moving them
+
+    // Only stubs so far.
+
+    /// Among the rules of a group, before the one that has this index now. The number of its rules
+    /// stands for its end.
+    struct Place: Equatable {
+        let groupID: Int
+        let index: Int
+    }
+
+    /// The moves with the keys.
+    enum MoveStep: CaseIterable {
+        case up, down, outOfGroup, intoGroupAbove
+    }
+
+    enum Move: Equatable {
+        case moved(RuleDraft)
+        /// There would be too many levels of groups.
+        case tooDeep
+        /// It is there already, or the group would be inside itself.
+        case nowhere
+    }
+
+    func place(_ step: MoveStep, from id: Int) -> Place? { nil }
+    func moving(_ id: Int, to place: Place) -> Move { .nowhere }
+    func canMove(_ id: Int, to place: Place) -> Bool { false }
+
     /// Nil if nothing is left of it.
     private static func removing(_ id: Int, from row: Row) -> Row? {
         guard row.id != id else { return nil }
