@@ -26,7 +26,7 @@ Three smaller runs on other folders, with 1,200 to 2,000 photos per setting, gav
 
 ## Where the time goes
 
-Estimate for all 3.48 million photos in 38,741 folders:
+Estimate for about 3.5 million photos in about 40,000 folders:
 
 | Part | Groups of 8 | 8 at once | 16 at once |
 |---|---:|---:|---:|
@@ -47,7 +47,7 @@ Not explained: the first read of a photo is slower than its round trips account 
 
 ## NAS settings
 
-The file-sharing settings were checked, not changed. Encryption is off, and the Mac extensions and several connections at once are on. Opportunistic locks are off, which stops the Mac from caching files. That is right for a library that is also changed directly on the NAS, and wouldn't help indexing, which opens each photo once.
+The file-sharing settings were checked, not changed. None of them slows indexing down. Letting the Mac cache files wouldn't help, because indexing opens each photo once.
 
 ## Conclusions
 
