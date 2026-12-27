@@ -47,9 +47,9 @@ class ThumbnailBadge: NSView {
             return nil
         }
         let picture = NSImage(size: NSSize(width: side, height: side), flipped: false) { area in
-            // Whole points, so that no pixel is only half covered.
+            // At two pixels per point, half a point is a whole pixel, so none is only half covered.
             image.draw(at: NSPoint(
-                x: ((area.width - image.size.width) / 2).rounded(), y: ((area.height - image.size.height) / 2).rounded()),
+                x: (area.width - image.size.width) / 2, y: (area.height - image.size.height) / 2),
                 from: .zero, operation: .sourceOver, fraction: 1)
             NSColor.white.set()
             area.fill(using: .sourceAtop)

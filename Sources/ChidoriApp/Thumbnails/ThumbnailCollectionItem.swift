@@ -97,10 +97,40 @@ private final class ThumbnailSquareView: NSImageView {
         return badge
     }
 
+    /// The badge of a video, or nil if this is none.
+    var videoBadge: ThumbnailBadge? { madeVideoBadge?.isHidden == false ? madeVideoBadge : nil }
+
+    private var madeVideoBadge: ThumbnailBadge?
+
+    func showVideoBadge(_ isShown: Bool) {
+        guard isShown else {
+            madeVideoBadge?.isHidden = true
+            return
+        }
+        let badge = madeVideoBadge ?? Self.makeVideoBadge()
+        madeVideoBadge = badge
+        badge.isHidden = false
+        if badge.superview == nil {
+            addSubview(badge)
+        }
+        // Also for the next video in the same cell, whose picture can have another shape.
+        needsLayout = true
+    }
+
+    private static func makeVideoBadge() -> ThumbnailBadge {
+        let badge = ThumbnailBadge(.videoOnBadge)
+        badge.toolTip = videoBadgeText
+        // VoiceOver says it with the video and doesn't stop at the badge.
+        badge.setAccessibilityLabel(videoBadgeText)
+        return badge
+    }
+
+    static let videoBadgeText = "Video"
+
     override func layout() {
         super.layout()
         // The first one is at the right (The Badge Rule).
-        let badges = [keywordBadge, missingBadge].compactMap(\.self)
+        let badges = [keywordBadge, videoBadge, missingBadge].compactMap(\.self)
         guard !badges.isEmpty else {
             return
         }
@@ -242,7 +272,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     var missingBadge: ThumbnailBadge? { thumbnailView.missingBadge }
 
     /// Nil if the item isn't a video.
-    var videoBadge: ThumbnailBadge? { nil }
+    var videoBadge: ThumbnailBadge? { thumbnailView.videoBadge }
 
     /// Whether this place in the window is on the badge for keywords.
     func isOnKeywordBadge(_ point: NSPoint) -> Bool {
@@ -414,9 +444,12 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     /// What the tooltip says at a place in the cell's view.
     func tooltip(at point: NSPoint) -> String {
         func contains(_ part: NSView) -> Bool { part.bounds.contains(part.convert(point, from: view)) }
-        // These two have tooltips of their own, and the badge for missing none. They say the same whichever one macOS asks.
+        // These three have tooltips of their own, and the badge for missing none. They say the same whichever one macOS asks.
         if let keywordBadge, contains(keywordBadge) {
             return keywordBadge.tooltipText
+        }
+        if let videoBadge, contains(videoBadge) {
+            return ThumbnailSquareView.videoBadgeText
         }
         if let labelTooltip = stateLabel.toolTip, contains(stateLabel) {
             return labelTooltip
@@ -470,6 +503,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         representedItemID = itemID
         show(PlaceholderSymbol.photo)
         thumbnailView.showKeywordBadge(of: nil, namesFrom: nil)
+        thumbnailView.showVideoBadge(false)
         nameLabel.stringValue = "Loading…"
         setCaption(detail: showsName ? "" : "Loading", label: nil)
         view.setAccessibilityElement(true)
@@ -497,6 +531,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         representedItemID = itemID
         show(PlaceholderSymbol.failed)
         thumbnailView.showKeywordBadge(of: nil, namesFrom: nil)
+        thumbnailView.showVideoBadge(false)
         nameLabel.stringValue = "Unavailable"
         setCaption(detail: showsName ? "" : "Unavailable", label: nil)
         view.setAccessibilityElement(true)
@@ -540,8 +575,11 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         view.setAccessibilityRole(.group)
         updateSelectionAppearance()
 
-        // After the picture, whose shape decides where the badge is.
-        defer { thumbnailView.showKeywordBadge(of: item.hasKeywords ? item.id : nil, namesFrom: model) }
+        // After the picture, whose shape decides where the badges are.
+        defer {
+            thumbnailView.showKeywordBadge(of: item.hasKeywords ? item.id : nil, namesFrom: model)
+            thumbnailView.showVideoBadge(item.kind == .video)
+        }
 
         let rating = [RatingText.spoken(item.rating)].compactMap(\.self)
         if item.isMissing {
@@ -555,7 +593,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             setCaption(detail: "Missing", label: item.colorLabel, rating: item.rating)
             view.setAccessibilityLabel(
                 labels.accessibilityLabel(
-                    parts: [item.displayName, "Missing"] + rating,
+                    parts: [item.displayName] + (item.kind == .video ? [kindText] : []) + ["Missing"] + rating,
                     label: item.colorLabel,
                     hasKeywords: item.hasKeywords
                 )
@@ -658,7 +696,6 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
                 detail: captionDetail,
                 label: label,
                 rating: captionRating,
-                isVideo: configuredItem?.kind == .video,
                 isActive: selectionState == .active
             )
     }
