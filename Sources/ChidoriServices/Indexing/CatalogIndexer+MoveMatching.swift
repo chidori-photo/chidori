@@ -835,11 +835,11 @@ extension CatalogIndexer {
             listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true,
             rescan: &rescan
         )
-        if reading.fingerprint == nil,
-           looksUnchanged || comparison.isInDoubt(listed, as: comparison.item(for: listed)) {
+        let decision = comparison.decision(about: listed)
+        if reading.fingerprint == nil, looksUnchanged || decision.isInDoubt {
             return .unknown
         }
-        let owner = comparison.item(for: listed, fingerprint: reading.fingerprint)
+        let owner = decision.owner(fingerprint: reading.fingerprint)
         let draft = try MediaItemDraft(
             listed, as: reading, owner: owner, in: folder, dateAdded: clock.nowMilliseconds()
         )
@@ -847,7 +847,7 @@ extension CatalogIndexer {
             try currentWriter(for: run).upsertMediaItems([draft])
         }
         for found in FolderCheckFindings.found(
-            at: item.path.canonicalKey, replacing: comparison.presentItem(named: listed), by: owner
+            at: item.path.canonicalKey, replacing: decision.present, by: owner
         ) {
             rescan.record(found, in: folder.id)
         }

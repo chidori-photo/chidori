@@ -184,46 +184,10 @@ extension CatalogIndexer {
             Set((listedFiles.map(\.path) + unreadableFiles).map(\.canonicalKey))
         }
 
-        /// The item that a listed file belongs to, or nil if it needs a new one. A
-        /// labeled item takes over a changed file only if `fingerprint` says that it
-        /// is the same photo.
-        func item(for listed: ListedFile, fingerprint: ContentFingerprint? = nil) -> MediaItem? {
-            let sameName = itemsByPath[listed.path.canonicalKey] ?? []
-            let owner = KnownFile.owner(
-                ofFileWithSize: listed.fileSize,
-                modifiedAt: listed.modifiedAt,
-                fingerprint: fingerprint,
-                among: sameName.map { KnownFile($0) }
-            )
-            return owner.flatMap { owner in sameName.first { $0.id == owner.itemID } }
-        }
-
-        /// The present item with the name of a listed file, whether or not it is its.
-        func presentItem(named listed: ListedFile) -> MediaItem? {
-            itemsByPath[listed.path.canonicalKey]?.first { !$0.isMissing }
-        }
-
-        /// Whether only a fingerprint can tell if a labeled photo is still there, or back.
-        /// Without one of its own, nothing is known about it (decision 0017).
-        func needsFingerprint(_ listed: ListedFile) -> Bool {
-            guard let item = item(for: listed) else {
-                return presentItem(named: listed)?.contentFingerprint != nil
-            }
-            return isInDoubt(listed, as: item)
-        }
-
-        /// Whether a file with the size and time of `item`, to which it seems to belong, may
-        /// be another photo. If its fingerprint can't be read, nothing is decided: the file
-        /// is left out, and the next check tries again.
-        ///
-        /// Whether a present item has a twin is up to scheduled rescans, because they would
-        /// read all of these again each time (`findTwins`).
-        func isInDoubt(_ listed: ListedFile, as item: MediaItem?) -> Bool {
-            guard let item, listed.isFile(of: item) else {
-                return false
-            }
-            return KnownFile(item).needsProof(
-                ofFileModifiedAt: listed.modifiedAt, hasTwin: missingIDsWithTwins.contains(item.id)
+        /// What happens to one of `listedFiles`.
+        func decision(about file: ListedFile) -> FileDecision {
+            FileDecision(
+                about: file, among: itemsByPath[file.path.canonicalKey] ?? [], missingIDsWithTwins: missingIDsWithTwins
             )
         }
 

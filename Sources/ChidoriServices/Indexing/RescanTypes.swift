@@ -211,6 +211,19 @@ public struct ScheduledRescan: Sendable {
         hashAttempts += 1
     }
 
+    /// Whether to read a fingerprint. Counts the read if so.
+    mutating func allows(_ read: FileDecision.FingerprintRead) -> Bool {
+        switch read {
+        case .no:
+            return false
+        case .ifLimitAllows:
+            return takeHashAttempt()
+        case .required:
+            countRead()
+            return true
+        }
+    }
+
     /// Remembers that this file couldn't be hashed.
     mutating func recordHashFailure(of file: ListedFile) {
         failedFiles.insert(FailedFile(file))

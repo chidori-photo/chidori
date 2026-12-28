@@ -166,7 +166,7 @@ extension CatalogIndexer {
         }
         let comparison = try compare([entry], with: folder)
         guard let listed = comparison.listedFiles.first,
-              let owner = comparison.item(for: listed, fingerprint: fingerprint), owner.id == item.id else {
+              let owner = comparison.decision(about: listed).owner(fingerprint: fingerprint), owner.id == item.id else {
             return .inPlace
         }
         try currentWriter(for: run).upsertMediaItems([

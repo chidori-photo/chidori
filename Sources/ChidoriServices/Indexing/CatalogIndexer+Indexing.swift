@@ -42,23 +42,23 @@ extension CatalogIndexer {
         // which read was fastest.
         try await readFiles(atMost: { reader.maxReads }, connection: connection, run: run) { _ in
             files.next().map { listed in
-                FileToRead(
+                let decision = comparison.decision(about: listed)
+                return FileToRead(
                     listed: listed,
                     folder: folder,
                     readsMedia: true,
-                    readsFingerprint: comparison.needsFingerprint(listed),
-                    context: ()
+                    readsFingerprint: decision.needsFingerprint,
+                    context: decision
                 )
             }
         } use: { file, reading in
-            if reading.fingerprint == nil,
-               comparison.isInDoubt(file.listed, as: comparison.item(for: file.listed)) {
+            if reading.fingerprint == nil, file.context.isInDoubt {
                 return
             }
             drafts.append(try MediaItemDraft(
                 file.listed,
                 as: reading,
-                owner: comparison.item(for: file.listed, fingerprint: reading.fingerprint),
+                owner: file.context.owner(fingerprint: reading.fingerprint),
                 in: folder,
                 dateAdded: clock.nowMilliseconds()
             ))

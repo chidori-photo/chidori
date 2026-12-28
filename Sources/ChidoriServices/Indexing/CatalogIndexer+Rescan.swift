@@ -526,16 +526,6 @@ extension CatalogIndexer {
         var hasUnreadTwins = false
     }
 
-    /// What is known about a listed file before it is read.
-    private struct BeforeReading: Sendable {
-        /// The item it seems to belong to.
-        let known: MediaItem?
-        let isUnchanged: Bool
-        let isInDoubt: Bool
-        /// The item's ID if it is a twin that has to be read again.
-        let twinID: Int64?
-    }
-
     /// What a rescan has read in a folder and hasn't saved yet.
     private struct UnsavedFiles {
         var drafts: [MediaItemDraft] = []
@@ -676,50 +666,23 @@ extension CatalogIndexer {
             var files = comparison.listedFiles.makeIterator()
             try await readFiles(
                 atMost: { reader.maxReadsOfACheck }, connection: connection, run: run
-            ) { unusedCount -> FileToRead<BeforeReading>? in
+            ) { unusedCount -> FileToRead<FileDecision>? in
                 guard rescan.isLimitDecided(before: unusedCount), let disk = files.next() else { return nil }
-                let known = comparison.item(for: disk)
-                let isUnchanged = known.map { !$0.isMissing && disk.isFile(of: $0) } ?? false
-                // A photo or video stored as unsupported may only have failed to
-                // read once, for example during a NAS stall. Temporary failures
-                // look the same as damaged files, so each scheduled rescan
-                // tries all of them once more. Files of other types aren't read. One whose
-                // ending counts as a photo only since a newer version is found here too.
-                let failedBefore = policy == .scheduled && known?.kind == .unsupported
-                let isInDoubt = comparison.isInDoubt(disk, as: known)
-                let hasFailed = rescan.hasFailed(disk)
-                // A twin is read once, although nothing seems to have changed.
-                let twinID = isHashing && isUnchanged
-                    ? known.map(\.id).flatMap { rescan.twins?.toRead.contains($0) == true ? $0 : nil }
-                    : nil
-                let readsFingerprint: Bool
-                if comparison.needsFingerprint(disk) {
-                    // It may not be the labeled photo anymore. That can't wait, and it is rare.
-                    readsFingerprint = !hasFailed
-                    if readsFingerprint { rescan.countRead() }
-                } else if twinID != nil {
-                    readsFingerprint = rescan.takeHashAttempt()
-                } else {
-                    // Of the files that didn't change, only labeled photos. The others are read
-                    // afterwards (`fingerprintWhatIsLeft`), so that they don't hold up the check.
-                    let isUrgent = !isUnchanged || known?.isAnnotated == true
-                    let lacksFingerprint = known?.contentFingerprint == nil || !(known.map(disk.isFile) ?? false)
-                    readsFingerprint = isHashing && isUrgent && lacksFingerprint && !hasFailed
-                        && rescan.takeHashAttempt()
-                }
+                let decision = comparison.decision(about: disk)
+                let fingerprintRead = decision.fingerprintRead(
+                    isHashing: isHashing, twinIDsToRead: rescan.twins?.toRead ?? [], hasFailed: rescan.hasFailed(disk)
+                )
                 return FileToRead(
                     listed: disk,
                     folder: folder,
-                    readsMedia: !isUnchanged || failedBefore,
-                    readsFingerprint: readsFingerprint,
+                    readsMedia: decision.readsMedia(isScheduled: policy == .scheduled),
+                    readsFingerprint: rescan.allows(fingerprintRead),
                     ffprobe: rescan.ffprobe,
-                    context: BeforeReading(
-                        known: known, isUnchanged: isUnchanged, isInDoubt: isInDoubt, twinID: twinID
-                    )
+                    context: decision
                 )
             } use: { file, firstReading in
-                let (disk, readsFingerprint) = (file.listed, file.readsFingerprint)
-                let (known, isUnchanged) = (file.context.known, file.context.isUnchanged)
+                let (disk, decision, readsFingerprint) = (file.listed, file.context, file.readsFingerprint)
+                let (known, isUnchanged) = (decision.known, decision.isUnchanged)
                 let key = disk.path.canonicalKey
                 var reading = firstReading
                 if reading.lacksFFprobe { rescan.lacksFFprobe = true }
@@ -737,25 +700,20 @@ extension CatalogIndexer {
                         rescan: &rescan
                     )
                 }
-                let doneTwinID: Int64? = if let twinID = file.context.twinID {
-                    readsFingerprint ? twinID : nil
-                } else if isHashing, let present = comparison.presentItem(named: disk), !disk.isFile(of: present) {
-                    // Another file is there, which is read because it is new.
-                    present.id
-                } else {
-                    nil
-                }
-                if reading.fingerprint == nil, file.context.isInDoubt {
+                // Its place was read again, or another file is there, which is read because it is new.
+                let doneTwinID = isHashing
+                    ? decision.present.flatMap { readsFingerprint || !disk.isFile(of: $0) ? $0.id : nil } : nil
+                if reading.fingerprint == nil, decision.isInDoubt {
                     if let doneTwinID { unsaved.readTwinIDs.append(doneTwinID) }
                     return
                 }
-                let owner = comparison.item(for: disk, fingerprint: reading.fingerprint)
+                let owner = decision.owner(fingerprint: reading.fingerprint)
                 if owner?.isMissing == true {
                     // It may be a twin in the place of a missing photo, whose twins were looked for
                     // before this one was back. So matching reads them once more.
                     rescan.twins?.followedIDs = []
                 }
-                let present = comparison.presentItem(named: disk)
+                let present = decision.present
                 if let present, present.id != owner?.id, present.isAnnotated {
                     newlyMissingIDs.insert(present.id)
                 }
