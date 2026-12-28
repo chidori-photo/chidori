@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 /// Owns an `NSOutlineView` and maps stable-ID snapshots to its data source.
 ///
@@ -47,8 +46,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// Whether only nodes with children have a triangle, because nobody looks for more in this list.
     var expandsOnlyKnown = false
 
-    private var rootBoxes: [OutlineNodeBox<ID>] = []
-    private var boxesByID: [ID: OutlineNodeBox<ID>] = [:]
+    private let boxes = OutlineBoxes<ID>()
     /// What another view for the same tree has to know.
     private let memory: OutlineMemory<ID>
     private let openNodes: OutlineOpenNodes<ID>
@@ -132,7 +130,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// one needs.
     private func fitNames() {
         longestNames.update(
-            from: rootBoxes,
+            from: boxes.roots,
             // Our own set first, because asking AppKit takes longer.
             isOpen: { openNodes.contains($0.id) && list.isItemExpanded($0) },
             roomAtEnd: roomAtEnd)
@@ -209,12 +207,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         isApplyingState = true
         keepingRowsInPlace {
             if hasAppliedInitialNodes,
-               let update = OutlineUpdate(
-                   of: rootBoxes,
-                   from: oldNodes,
-                   to: nodes,
-                   boxesByID: boxesByID
-               ) {
+               let update = boxes.update(from: oldNodes, to: nodes) {
                 apply(update)
             } else {
                 if !hasAppliedInitialNodes, initiallyExpandsRoot {
@@ -269,14 +262,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// Replaces all boxes, then expands and selects the same nodes as before.
     private func reload(_ nodes: [OutlineNodeSnapshot<ID>]) {
         let previousSelection = selectedIDs
-        rootBoxes = nodes.map { OutlineNodeBox(node: $0) }
-        boxesByID.removeAll(keepingCapacity: true)
-        rootBoxes.forEach(register)
-        openNodes.reset(keeping: boxesByID.keys)
+        boxes.replaceAll(with: nodes)
+        openNodes.reset(keeping: boxes.ids)
         longestNames.rowsAreGone()
 
         outlineView.reloadData()
-        openNodes.openWaiting(rootBoxes, in: outlineView)
+        openNodes.openWaiting(boxes.roots, in: outlineView)
         longestNames.rowsChanged()
         fitNames()
 
@@ -333,62 +324,13 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
 
     private func apply(_ change: OutlineUpdate<ID>.ChildChange) {
-        // AppKit reads the new children while it inserts them, so the boxes have
-        // to change right before each call.
-        var children = change.parent?.children ?? rootBoxes
-        func save() {
-            if let parent = change.parent {
-                parent.children = children
-            } else {
-                rootBoxes = children
-            }
-        }
         if !change.removed.isEmpty {
             longestNames.rowsAreGone()
-            for index in change.removed {
-                forget(children[index])
-            }
-            children.remove(atOffsets: change.removed)
-            save()
-            outlineView.removeItems(at: change.removed, inParent: change.parent, withAnimation: [])
         }
-        if !change.inserted.isEmpty {
-            // Build the list in one pass: inserting one by one would move the
-            // later children every time.
-            var kept = children.makeIterator()
-            var merged: [OutlineNodeBox<ID>] = []
-            merged.reserveCapacity(children.count + change.inserted.count)
-            for (index, node) in change.inserted {
-                while merged.count < index, let box = kept.next() {
-                    merged.append(box)
-                }
-                let box = OutlineNodeBox(node: node, parent: change.parent)
-                register(box)
-                merged.append(box)
-            }
-            while let box = kept.next() {
-                merged.append(box)
-            }
-            children = merged
-            save()
-            outlineView.insertItems(
-                at: IndexSet(change.inserted.map(\.index)),
-                inParent: change.parent,
-                withAnimation: []
-            )
+        boxes.apply(change, to: outlineView) { id in
+            openNodes.remove(id)
+            childSearch.cancel(for: id)
         }
-    }
-
-    private func register(_ box: OutlineNodeBox<ID>) {
-        boxesByID[box.id] = box
-        box.children.forEach(register)
-    }
-
-    private func forget(_ box: OutlineNodeBox<ID>) {
-        boxesByID[box.id] = nil
-        openNodes.remove(box.id)
-        childSearch.cancel(for: box.id)
-        box.children.forEach(forget)
     }
 
     /// Updates the cells that exist. All other rows get their text from the data
@@ -432,7 +374,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private func finishLoading(_ id: ID, succeeded: Bool) {
         // An open triangle with nothing below it would look like an empty node.
         // Closing it also lets the user try again with one click.
-        if !succeeded, let box = boxesByID[id], box.children.isEmpty {
+        if !succeeded, let box = boxes[id], box.children.isEmpty {
             close(box)
         }
         refreshVisibleCells()
@@ -487,7 +429,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             return
         }
         let wasShown = memory.shownSelection == ids
-        syncedSelection = ids.isEmpty || ids.contains { boxesByID[$0] != nil } ? ids : nil
+        syncedSelection = ids.isEmpty || ids.contains { boxes[$0] != nil } ? ids : nil
         memory.shownSelection = syncedSelection
         if wasShown {
             restoreBindingSelectionIfNeeded()
@@ -502,7 +444,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     func reveal(_ request: OutlineReveal<ID>?) {
         guard let request, request.number != memory.lastReveal,
               !request.needsSelection || syncedSelection?.contains(request.id) == true,
-              let box = boxesByID[request.id] else {
+              let box = boxes[request.id] else {
             return
         }
         memory.lastReveal = request.number
@@ -529,7 +471,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         isApplyingState = true
         defer { isApplyingState = previousState }
         for id in ids {
-            boxesByID[id].map(expandAncestors)
+            boxes[id].map(expandAncestors)
         }
         let rows = rows(of: ids)
         guard outlineView.selectedRowIndexes != rows else {
@@ -571,7 +513,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
 
     func setExpanded(_ expanded: Bool, for id: ID) {
-        guard let box = boxesByID[id], box.isExpandable else {
+        guard let box = boxes[id], box.isExpandable else {
             return
         }
         let previousState = isApplyingState
@@ -607,14 +549,14 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
 
     func isExpanded(_ id: ID) -> Bool {
-        guard let box = boxesByID[id], box.isExpandable else {
+        guard let box = boxes[id], box.isExpandable else {
             return false
         }
         return outlineView.isItemExpanded(box)
     }
 
     func row(for id: ID) -> Int? {
-        guard let box = boxesByID[id] else {
+        guard let box = boxes[id] else {
             return nil
         }
         let row = outlineView.row(forItem: box)
@@ -634,27 +576,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        guard let item else {
-            return rootBoxes.count
-        }
-        guard let box = item as? OutlineNodeBox<ID> else {
-            return 0
-        }
-        return box.children.count
+        boxes.children(ofItem: item).count
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        if let item {
-            guard let box = item as? OutlineNodeBox<ID>,
-                  box.children.indices.contains(index) else {
-                return NSNull()
-            }
-            return box.children[index]
-        }
-        guard rootBoxes.indices.contains(index) else {
-            return NSNull()
-        }
-        return rootBoxes[index]
+        let children = boxes.children(ofItem: item)
+        return children.indices.contains(index) ? children[index] : NSNull()
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
