@@ -18,13 +18,24 @@ Nobody can bypass these rules, also not the maintainer, whose account the agents
 Hosted Macs can take many minutes to start and the free plan runs only a few at once, so merging does not wait for them. Instead, `just merge` runs this check on the maintainer's Mac and posts the result as the `Merge check` commit status. `just local-check` runs the same check on one commit, by default the current one, to try it before asking for a merge. It judges the commit as it is, not on top of the current `main`, prints the result and changes nothing on GitHub. The rules are in `scripts/checks.sh`, which both use. The check:
 
 1. checks out the commit in a temporary worktree with no build products (uncommitted changes are not checked);
-2. runs `just check` with `CHIDORI_REQUIRE_FFMPEG=1`, so the tests of the real ffmpeg and ffprobe adapters fail instead of being skipped when a tool is missing. The result says how many tests were [skipped](#skipped-tests), and why. Docs-only changes skip this step;
+2. runs the [affected tests](#affected-tests) with `CHIDORI_REQUIRE_FFMPEG=1`, so the tests of the real ffmpeg and ffprobe adapters fail instead of being skipped when a tool is missing. The result says how many tests were [skipped](#skipped-tests), and why. Docs-only changes skip this step;
 3. runs `just test-scripts` and `just lint-scripts` when anything in `scripts/`, the `Justfile` or a file that they read (`AppBuild.swift`, the app icon, `.shellcheckrc`) differs from `main`, or when Git can't tell, because these scripts guard merges, releases and backups. This step has no time limit;
 4. runs the red-first check when the pull request carries the `behavior` label: the first commit after the merge base must be a `test:` commit that compiles and whose tests fail at runtime. Only the tests in the files that it adds or changes run, so one that changes no file with tests is refused. A crash of one of them (for example at a `fatalError` stub) does not count; a crash only in other tests goes unnoticed here. `just local-check` finds the label through the open pull request with this commit, and says so when it didn't run this step.
 
 A step that got no build slot (status 75), took too long (124) or was interrupted (130, 143) says nothing about the commit, and neither does an Xcode or ShellCheck that doesn't work on this Mac (69). That is no result, not a failure: `just merge` posts `error` instead of `failure` and stops. A test that failed before the time was up is a failure, though, and running it again isn't the answer: `just check` then ends with 1 instead of 124.
 
 The status is only as honest as whoever posts it, because anyone with write access can post one: never post it by hand. The nightly `CI` run on `main` is the independent check.
+
+### Affected tests
+
+Until 1.0, a merge doesn't run every test ([decision 0029](decisions/0029-two-lanes-until-1-0.md)). `just check-affected` builds and runs all tests but the app's, and those of the app that
+
+- are in files that the change adds or edits, or
+- are in the folder of the same name for each folder of `Sources/ChidoriApp` that the change touches: `Tests/ChidoriAppTests/Loupe` for `Sources/ChidoriApp/Loupe`.
+
+It is `just check`, with all tests, if these folders have half of the app's tests or more, because one process takes as long for those as five do for all. The same goes for a change to how tests are built or run (`Package.swift`, `Package.resolved`, `.swiftpm`, the `Justfile`, `run-tests.sh`, `quick-check.sh`, `with-temporary-home.sh`). The result says which of the two ran.
+
+So a change can break an app test in another folder, and a change to the core any app test. `main` then has it until the nightly `CI` run or the next release finds it. Neither leaves anything out: `just release` runs `just check` unless all tests passed for the same files. For a change that reaches far, run `just check` in its worktree before `just merge`.
 
 ### Skipped tests
 
@@ -52,7 +63,7 @@ If `main` moves meanwhile, it starts again once, and then stops. The last lines 
 
 ### The note for `just release`
 
-Once all that was tested together is merged and `main` has exactly the tested files, `just merge` writes `/tmp/chidori-merge-<user id>/passed`, so that `just release` doesn't [repeat the check](RELEASING.md#when-the-check-is-left-out). It does so only if `just check` ran and no test was skipped. The note is plain text: when the check passed, the Git tree of the files, the build of macOS, and what Xcode, Swift, ffmpeg and ffprobe say about their versions.
+Once all that was tested together is merged and `main` has exactly the tested files, `just merge` writes `/tmp/chidori-merge-<user id>/passed`, so that `just release` doesn't [repeat the check](RELEASING.md#when-the-check-is-left-out). It does so only if `just check` ran, not `just check-affected`, and no test was skipped. The note is plain text: when the check passed, the Git tree of the files, the build of macOS, and what Xcode, Swift, ffmpeg and ffprobe say about their versions.
 
 `just release` compares it with its own commit and tools, and runs the check if anything differs or can't be read. The commit itself isn't compared, because squashing makes a new one, and the `Merge check` status isn't used, because anyone with write access can post one. A merge without a note leaves the one before, which is still true for its own files. The note may be lost at any time, for example at a restart: then the check runs. It has no date of expiry: a note counts, however old it is, as long as the files and these tools are the same. What else could change the result [isn't compared](RELEASING.md#when-the-check-is-left-out).
 
@@ -62,9 +73,9 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 
 | Command | Slots |
 |---|---:|
-| All tests in [five processes](#several-processes): `just test` without arguments, `just check` and with it the merge check | 2 |
+| All tests in [five processes](#several-processes): `just test` without arguments, `just check`, and the merge check when it runs that | 2 |
 | Benchmarks, so that nothing disturbs the times | 3 |
-| Everything else, such as `just mutants`, `just build`, `just quick`, `just test --filter …` and `just red-first` | 1 |
+| Everything else, such as `just mutants`, `just build`, `just quick`, `just check-affected` and with it most merge checks, `just test --filter …` and `just red-first` | 1 |
 
 So at most six processes run tests at once: one run of all tests and one of chosen tests. Who waits gets free slots in this order, however long the others have waited; what already runs finishes:
 
@@ -192,7 +203,7 @@ These come from the tested commit, so a pull request can loosen the check that j
 
 ## Local commands
 
-[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. While working, use `just quick`: it leaves out the app's tests, which take most of the time, except those in files that the branch changed. `just merge` runs them all. These check single parts of the merge gate:
+[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. While working, use `just quick`: it leaves out the app's tests, which take most of the time, except those in files that the branch changed. `just merge` runs more of them ([Affected tests](#affected-tests)). These check single parts of the merge gate:
 
 | Command | Does |
 |---|---|
