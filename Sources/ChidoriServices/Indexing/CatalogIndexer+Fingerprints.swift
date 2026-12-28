@@ -286,7 +286,7 @@ extension CatalogIndexer {
     }
 
     /// The file sizes of the missing photos that a new one may be.
-    private func missingSizes(in folders: [Folder], run: RunToken) async throws -> Set<Int64> {
+    func missingSizes(in folders: [Folder], run: RunToken) async throws -> Set<Int64> {
         var sizes: Set<Int64> = []
         // Missing folders too, because their photos may have moved.
         for batch in batches(of: folders.map(\.id), size: Self.folderSearchSize) {

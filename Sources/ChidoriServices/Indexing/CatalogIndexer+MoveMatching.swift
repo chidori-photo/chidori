@@ -346,6 +346,7 @@ extension CatalogIndexer {
         summary.originalFolderByItemID[missing.id] = missing.folderID
         rescan.changes.itemFolderIDs.formUnion([provisional.folderID, missing.folderID])
         rescan.changes.replacedItems[provisional.id] = candidate
+        rescan.recordMove(of: missing.id, from: missing.folderID, to: provisional)
         // A missing folder is only shown while it has items.
         if try store.folder(id: missing.folderID)?.isMissing == true {
             rescan.changes.hasFolderChanges = true
@@ -661,6 +662,9 @@ extension CatalogIndexer {
                 if !confirmedIDs.isEmpty {
                     rescan.changes.itemFolderIDs.insert(folderID)
                 }
+                for item in items where confirmedIDs.contains(item.id) {
+                    rescan.record(.missing(itemID: item.id, place: item.path.canonicalKey), in: folderID)
+                }
             }
             for item in items where !confirmedIDs.contains(item.id) {
                 sizes.blocked.insert(item.fileSize)
@@ -835,14 +839,15 @@ extension CatalogIndexer {
            looksUnchanged || comparison.isInDoubt(listed, as: comparison.item(for: listed)) {
             return .unknown
         }
-        let draft = try draft(
-            for: listed,
-            as: reading,
-            owner: comparison.item(for: listed, fingerprint: reading.fingerprint),
-            in: folder
-        )
+        let owner = comparison.item(for: listed, fingerprint: reading.fingerprint)
+        let draft = try draft(for: listed, as: reading, owner: owner, in: folder)
         try countingChanges(of: [item.fileSize, listed.fileSize], in: &sizes) {
             try currentWriter(for: run).upsertMediaItems([draft])
+        }
+        for found in FolderCheckFindings.found(
+            at: item.path.canonicalKey, replacing: comparison.presentItem(named: listed), by: owner
+        ) {
+            rescan.record(found, in: folder.id)
         }
         return .changed(fileSize: listed.fileSize, fingerprint: reading.fingerprint)
     }

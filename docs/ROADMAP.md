@@ -154,6 +154,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 ### Made
 - One promise for each version from 0.2 to 0.8, and a standing permission to release each `0.x.0`, by the maintainer on 2026-12-27: [Summary](#summary). It replaces the plan with three large versions and the permission for 0.2.0 alone.
 - Swift, with AppKit for the grid, filmstrip and trees and SwiftUI for panels.
+- Chosen folders are checked before everything else, a photo that left them is only missing until its new folder is checked, and that check never counts as the daily one: [decision 0017](decisions/0017-folder-states-and-missing-files.md#chosen-folders).
 - State of the window lives in small parts, `AppModel` only connects them, and a test keeps it from growing: [decision 0028](decisions/0028-state-in-small-parts.md).
 - SQLite through GRDB; catalog on the Mac's local SSD, never on the NAS.
 - Hexagonal architecture with a pure core; one SwiftPM module per layer. Details in [docs/ARCHITECTURE.md](ARCHITECTURE.md).

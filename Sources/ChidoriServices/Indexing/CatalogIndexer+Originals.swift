@@ -171,6 +171,7 @@ extension CatalogIndexer {
         }
         try currentWriter(for: run).upsertMediaItems([try draft(for: listed, as: reading, owner: owner, in: folder)])
         rescan.changes.itemFolderIDs.insert(folder.id)
+        rescan.record(.returned(itemID: item.id), in: folder.id)
         return .inPlace
     }
 }

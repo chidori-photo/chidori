@@ -146,6 +146,7 @@ extension CatalogIndexer {
                     foundBy: .other
                 ))
                 rescan.changes.hasFolderChanges = true
+                rescan.record(.returnedFolder(folder.id), in: folder.id)
             case .gone, .tooSlow:
                 break
             case .failed:

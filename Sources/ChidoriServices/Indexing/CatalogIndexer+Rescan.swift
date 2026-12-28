@@ -157,6 +157,11 @@ extension CatalogIndexer {
     /// If `rescan` doesn't look for changes, it only reads the photos that have no fingerprint
     /// yet (`fingerprintWhatIsLeft`), matches once at its end and saves no time.
     ///
+    /// If `rescan` is about chosen folders, it looks for changes only in them and in what is inside
+    /// them, and saves no time for the volume. Matching still compares with the whole library:
+    /// a photo that is new here may have come from any folder, and its old place is looked up
+    /// on the NAS before anything is decided (`fingerprintPossibleMovesOfChosenFolders`).
+    ///
     /// Without ffprobe, it saves the videos it has to read as unsupported. If there were
     /// any, it throws `IndexingError.imageDecoderUnavailable` once everything is done, also
     /// after saving the time.
@@ -165,6 +170,7 @@ extension CatalogIndexer {
         let folders = try store.folders()
         let run = try beginRescan()
         defer { endRun(run) }
+        rescan.findFolders(among: folders)
         let connection = try await connectToRoot()
         try await matchLeftovers(connection: connection, run: run, rescan: &rescan)
         if rescan.looksForChanges {
@@ -176,7 +182,12 @@ extension CatalogIndexer {
         }
         _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
         try checkCanContinue(run)
-        if rescan.looksForChanges {
+        if rescan.folderIDs != nil {
+            rescan.recordMissing(among: try store.folders(), withItems: try store.missingFolderIDsWithItems())
+        }
+        // A check of chosen folders says nothing about the others. So missing photos are still
+        // looked for, and the next check of all folders is due when it was.
+        if rescan.looksForChanges, rescan.folderIDs == nil {
             let isComplete = try await isComplete(rescan, run: run)
             try currentWriter(for: run).recordScheduledRescan(
                 volumeID: connection.volume.id,
@@ -200,24 +211,34 @@ extension CatalogIndexer {
         }
     }
 
-    /// Looks at the folders in `known` that the check isn't done with, and for missing ones among
-    /// all `folders`.
+    /// Looks at the folders among `readable` that the check is about and isn't done with, and for
+    /// missing ones. `folders` are all of the library.
     private func lookForChanges(
-        in known: [Folder],
+        in readable: [Folder],
         of folders: [Folder],
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws {
+        let known = readable.filter { rescan.covers($0.id) }
         let missingIDs = Set(folders.filter(\.isMissing).map(\.id))
         let missing = folders.filter { folder in
-            folder.isMissing && !folder.isInside(missingIDs) && !rescan.lookedUpFolderIDs.contains(folder.id)
+            folder.isMissing && !folder.isInside(missingIDs) && rescan.covers(folder.id)
+                && !rescan.lookedUpFolderIDs.contains(folder.id)
+        }
+        if rescan.folderIDs != nil {
+            // The catalog's answer leaves out those that count as being indexed already.
+            rescan.recordWaiting(try store.foldersWaitingForActiveJob()
+                .union(folders.filter { $0.indexState == .indexing }.map(\.id)))
         }
         let now = clock.nowMilliseconds()
         var toCheck = known.filter { !rescan.isDone(with: $0, at: now) }
         // It goes on with the folders also if this uses up its limit.
         _ = try await fingerprintAnnotatedItems(in: toCheck, connection: connection, run: run, rescan: &rescan)
-        try await findTwins(in: toCheck, missingIn: folders.map(\.id), run: run, rescan: &rescan)
+        // A check of chosen folders saves no time of its own, so each one would read the twins of all
+        // photos again that are missing elsewhere. Those are left to the daily check.
+        let coveredIDs = folders.map(\.id).filter(rescan.covers)
+        try await findTwins(in: toCheck, missingIn: coveredIDs, run: run, rescan: &rescan)
         if toCheck.count < known.count {
             // The check may have looked at the folder of a twin before it knew that it had to read
             // it, because its photo went missing only afterwards. Each part looks for them, because
@@ -235,7 +256,54 @@ extension CatalogIndexer {
         try await bringUpToDate(
             toCheck + returned, connection: connection, policy: .scheduled, run: run, rescan: &rescan
         )
-        try await fingerprintPossibleMoves(of: folders, connection: connection, run: run, rescan: &rescan)
+        if rescan.folderIDs == nil {
+            try await fingerprintPossibleMoves(of: folders, connection: connection, run: run, rescan: &rescan)
+        } else {
+            try await fingerprintPossibleMovesOfChosenFolders(
+                among: folders, connection: connection, run: run, rescan: &rescan
+            )
+        }
+    }
+
+    /// Reads what matching needs to know about the other folders after a check of chosen ones, which
+    /// doesn't list those:
+    ///
+    /// - photos that can be in the places of twins, because a labeled one that is missing may be there;
+    /// - photos without a fingerprint that have the size of one that is missing here or new here,
+    ///   also if the user has seen that one already by opening its folder.
+    ///   They could be the same photo, and until they are read, matching decides nothing about that
+    ///   size. If there are too many, they are left to their usual turn, and so is the match.
+    private func fingerprintPossibleMovesOfChosenFolders(
+        among all: [Folder],
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan
+    ) async throws {
+        guard try await readLeftOutTwins(connection: connection, run: run, rescan: &rescan) else { return }
+        let chosen = all.filter { rescan.covers($0.id) }
+        let sizes = try await rescan.newFileSizes
+            .union(missingSizes(in: chosen, run: run))
+            .union(sizesOfOpenedPhotos(in: chosen, run: run))
+        let folders = try foldersToRead(among: all, includingFailed: true)
+        _ = try await fingerprintItems(
+            ofSizes: sizesToReadFirst(among: sizes, in: folders, run: run), in: folders,
+            connection: connection, run: run, rescan: &rescan
+        )
+    }
+
+    /// The sizes of the new photos in these folders that were saved without a fingerprint when the
+    /// user opened them.
+    private func sizesOfOpenedPhotos(in folders: [Folder], run: RunToken) async throws -> Set<Int64> {
+        guard !openedFileSizes.isEmpty else { return [] }
+        var sizes: Set<Int64> = []
+        for batch in batches(of: folders.map(\.id), size: Self.folderSearchSize) {
+            try await giveWay(run)
+            for ids in batches(of: try store.itemIDsWithoutFingerprint(inFolders: batch), size: batchSize) {
+                try await giveWay(run)
+                sizes.formUnion(try store.mediaItems(ids: ids).map(\.fileSize))
+            }
+        }
+        return sizes.intersection(openedFileSizes)
     }
 
     /// Runs only what `rescanScheduledFolders` starts with, so that the caller can show what it
@@ -243,7 +311,7 @@ extension CatalogIndexer {
     /// that next with the same `rescan` doesn't repeat it. It ends early in the same ways.
     public func matchLeftovers(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
-        guard !rescan.hasMatchedLeftovers || !openedFileSizes.isEmpty else {
+        guard rescan.folderIDs == nil, !rescan.hasMatchedLeftovers || !openedFileSizes.isEmpty else {
             return
         }
         let run = try beginRescan()
@@ -258,7 +326,8 @@ extension CatalogIndexer {
     private static let maxUnreadPhotosToReadFirst = 1_000
 
     /// Matches what earlier checks left over, once per check and not for every part. But each part
-    /// does it if a folder with new photos was opened since. All photos of their sizes are read
+    /// does it if a folder with new photos was opened since, unless the check is about chosen folders,
+    /// which go first (`fingerprintPossibleMovesOfChosenFolders`). All photos of their sizes are read
     /// before, because they could be the same ones. If there are too many of a size, it waits for
     /// its usual turn.
     private func matchLeftovers(
@@ -267,20 +336,13 @@ extension CatalogIndexer {
         rescan: inout ScheduledRescan
     ) async throws {
         let sizes = openedFileSizes
-        guard !rescan.hasMatchedLeftovers || !sizes.isEmpty else {
+        guard rescan.folderIDs == nil, !rescan.hasMatchedLeftovers || !sizes.isEmpty else {
             return
         }
         let folders = try foldersToRead(among: sizes.isEmpty ? [] : store.folders())
-        let folderIDs = folders.map(\.id)
-        var sizesToReadFirst: Set<Int64> = []
-        for batch in batches(of: sizes.sorted(), size: 200) {
-            try await giveWay(run)
-            sizesToReadFirst.formUnion(try store.fileSizes(
-                among: batch, ofAtMost: Self.maxUnreadPhotosToReadFirst, withoutFingerprintInFolders: folderIDs
-            ))
-        }
         let areAllRead = try await fingerprintItems(
-            ofSizes: sizesToReadFirst, in: folders, connection: connection, run: run, rescan: &rescan
+            ofSizes: sizesToReadFirst(among: sizes, in: folders, run: run), in: folders,
+            connection: connection, run: run, rescan: &rescan
         )
         _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
         // Opening another folder would have ended this run, so none of the sizes is newer.
@@ -290,6 +352,21 @@ extension CatalogIndexer {
         if areAllRead {
             openedFileSizes.subtract(sizes)
         }
+    }
+
+    /// Returns those of these sizes of which there aren't too many unread photos in `folders`.
+    private func sizesToReadFirst(
+        among sizes: Set<Int64>, in folders: [Folder], run: RunToken
+    ) async throws -> Set<Int64> {
+        let folderIDs = folders.map(\.id)
+        var found: Set<Int64> = []
+        for batch in batches(of: sizes.sorted(), size: 200) {
+            try await giveWay(run)
+            found.formUnion(try store.fileSizes(
+                among: batch, ofAtMost: Self.maxUnreadPhotosToReadFirst, withoutFingerprintInFolders: folderIDs
+            ))
+        }
+        return found
     }
 
     /// Starts a rescan, unless an index job is running.
@@ -413,6 +490,7 @@ extension CatalogIndexer {
                     rescan.changes.hasFolderChanges = true
                 }
                 rescan.checkedFolderIDs.insert(folder.id)
+                rescan.record(.unreadableFolder(folder.id), in: folder.id)
             }
         }
     }
@@ -457,8 +535,10 @@ extension CatalogIndexer {
     private struct UnsavedFiles {
         var drafts: [MediaItemDraft] = []
         /// The sizes of those among `drafts` whose files are new or changed, if the user opened
-        /// the folder.
+        /// the folder or chose it to be checked.
         var newSizes: Set<Int64> = []
+        /// What `drafts` mean to the user, for a check of chosen folders.
+        var found: [FolderCheckFindings.Found] = []
         /// Twins that are done once `drafts` are saved. If the check ends before that, the next
         /// part has to read them again.
         var readTwinIDs: [Int64] = []
@@ -495,6 +575,7 @@ extension CatalogIndexer {
             }
             _ = try currentWriter(for: run).markFolderMissing(folderID: folder.id)
             rescan.changes.hasFolderChanges = true
+            rescan.record(.missingFolder(folder.id), in: folder.id)
             return FolderRescan(report: RescanReport(missingFolderID: folder.id))
         }
         try Task.checkCancellation()
@@ -528,11 +609,13 @@ extension CatalogIndexer {
             rescan.changes.hasFolderChanges = true
             if existing == nil {
                 addedSubfolders += 1
+                rescan.record(.newFolder(subfolder.id), in: folder.id)
             } else {
                 updatedSubfolders += 1
             }
             if existing?.isMissing == true {
                 returnedFolders.append(subfolder)
+                rescan.record(.returnedFolder(subfolder.id), in: folder.id)
             }
         }
         let forgottenNames = try forgetSecondNames(notIn: comparison, run: run)
@@ -550,6 +633,7 @@ extension CatalogIndexer {
         for subfolder in gone.folders {
             _ = try currentWriter(for: run).markFolderMissing(folderID: subfolder.id)
             rescan.changes.hasFolderChanges = true
+            rescan.record(.missingFolder(subfolder.id), in: folder.id)
         }
 
         // If a lookup couldn't be trusted, a new file may be a renamed one whose
@@ -567,13 +651,20 @@ extension CatalogIndexer {
         // `unsaved` is a parameter, because the compiler can't follow a variable that two closures share.
         func saveDrafts(_ unsaved: inout UnsavedFiles) throws {
             let batch = unsaved.drafts
+            let found = unsaved.found
             let twinIDs = unsaved.readTwinIDs
             unsaved.drafts.removeAll(keepingCapacity: true)
+            unsaved.found = []
             unsaved.readTwinIDs = []
             if !batch.isEmpty {
                 try currentWriter(for: run).upsertMediaItems(batch)
             }
-            openedFileSizes.formUnion(unsaved.newSizes)
+            if policy == .folderOpen {
+                openedFileSizes.formUnion(unsaved.newSizes)
+            } else {
+                rescan.newFileSizes.formUnion(unsaved.newSizes)
+            }
+            for one in found { rescan.record(one, in: folder.id) }
             twinIDs.forEach { rescan.recordRead(ofTwin: $0) }
         }
         do {
@@ -659,8 +750,8 @@ extension CatalogIndexer {
                     // before this one was back. So matching reads them once more.
                     rescan.twins?.followedIDs = []
                 }
-                if let present = comparison.presentItem(named: disk), present.id != owner?.id,
-                   present.isAnnotated {
+                let present = comparison.presentItem(named: disk)
+                if let present, present.id != owner?.id, present.isAnnotated {
                     newlyMissingIDs.insert(present.id)
                 }
                 let isUpdated = !isUnchanged || reading.media.map { $0.kind != .unsupported } ?? false
@@ -670,8 +761,11 @@ extension CatalogIndexer {
                     && (owner?.contentFingerprint != reading.fingerprint || owner?.modifiedAt != disk.modifiedAt)
                 if isUpdated || hasNewDetails {
                     unsaved.drafts.append(try draft(for: disk, as: reading, owner: owner, in: folder))
-                    if policy == .folderOpen, !(owner.map(disk.isFile) ?? false) {
+                    if policy == .folderOpen || rescan.folderIDs != nil, !(owner.map(disk.isFile) ?? false) {
                         unsaved.newSizes.insert(disk.fileSize)
+                    }
+                    if isUpdated {
+                        unsaved.found += FolderCheckFindings.found(at: key, replacing: present, by: owner)
                     }
                 }
                 if let doneTwinID { unsaved.readTwinIDs.append(doneTwinID) }
@@ -692,6 +786,9 @@ extension CatalogIndexer {
         }
         // Absent items are marked missing in one transaction.
         try currentWriter(for: run).markMediaItemsMissing(ids: gone.items.map(\.id).sorted())
+        for item in gone.items {
+            rescan.record(.missing(itemID: item.id, place: item.path.canonicalKey), in: folder.id)
+        }
         let report = RescanReport(
             folderID: folder.id,
             addedItemCount: addedKeys.count,

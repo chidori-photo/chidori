@@ -32,8 +32,16 @@ extension AppModel {
         }
     }
 
-    /// Checks these folders and everything inside them, before every other check. Not yet.
-    func checkFolders(_ folderIDs: [Int64]) async {}
+    /// Checks these folders and everything inside them, before every other check.
+    ///
+    /// Unlike a check of all folders, it can be started while something else goes on. Then it comes
+    /// right after that. Its result is a message, because the user waits for it.
+    func checkFolders(_ folderIDs: [Int64]) async {
+        guard hasVolumeToCheck, let changeChecks else {
+            return
+        }
+        _ = await changeChecks.runForUser(inFolders: folderIDs)
+    }
 
     /// Runs the checks that start by themselves, until its task is canceled.
     func runDueChecks() async {
@@ -66,6 +74,10 @@ extension AppModel {
         }
         let status = changeChecks.status
         // Setting it updates the window, also to the same value.
+        let folders = changeChecks.folderIDs.map { nameFolders($0) }
+        if shownCheck.folders != folders {
+            shownCheck.folders = folders
+        }
         if checkStatus != status {
             checkStatus = status
         }
@@ -75,15 +87,32 @@ extension AppModel {
             shownCheck.isLookingForChanges = looksForChanges
             if !isAutomatic {
                 hasDismissedOutage = false
+                shownCheck.dismissResult()
             }
             // Only reading photos says nothing about what a check couldn't do before.
             if looksForChanges { forgetRescanError(beforeAutomaticCheck: isAutomatic) }
-        case .statusChanged, .startedFolders, .checkedFolders:
+        case .startedFolders(let isAutomatic):
+            if !isAutomatic {
+                hasDismissedOutage = false
+            }
+            shownCheck.dismissResult()
+            forgetRescanError(beforeAutomaticCheck: isAutomatic)
+        case .statusChanged:
             break
         case .found(let changes):
             await showChanges(changes, using: environment)
         case .ended(.gotThrough):
             forgetOutage()
+        case .checkedFolders(let report):
+            shownCheck.show(
+                report,
+                // A missing folder without photos is gone from the list by now.
+                of: nameFolders(report.folderIDs, or: report.missingFolders),
+                unreadable: nameFolders(report.unreadableFolderIDs)
+            )
+            if let result = shownCheck.result {
+                say(result.kind.spoken(result.text))
+            }
         case .over(.gotThrough), .over(.failed):
             await indexNewChosenFolders(using: environment)
         case .ended(.stopped), .over(.stopped), .over(.lostVolume):
@@ -95,6 +124,15 @@ extension AppModel {
             await loadLibrary(using: environment, refreshing: .everything)
             rescanError = mapRescanError(error)
         }
+    }
+
+    /// If folders are gone from the list and not among `others`, their number is still true.
+    private func nameFolders(_ folderIDs: [Int64], or others: [Folder] = []) -> String {
+        let folders = folderIDs.compactMap { id in
+            folderList.known([id]).first ?? others.first { $0.id == id }
+        }
+        return folders.count == folderIDs.count
+            ? ShownCheck.name(of: folders) : ShownCheck.count(folderIDs.count, "folder", "folders")
     }
 
     /// Removes the message of an earlier check. One that starts by itself leaves a message

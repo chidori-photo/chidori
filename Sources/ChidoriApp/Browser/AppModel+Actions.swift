@@ -20,13 +20,13 @@ extension AppModel {
         case .itemMoved:
             return "That photo or video has moved or changed. Check it and try again."
         case .itemMissing:
-            return "This media item is marked missing. Refresh the folder to check again."
+            return "This media item is marked missing. Choose Check Folder for Changes to look for it again."
         case .unsupportedAction:
             return "This action isn't available for this kind of item."
         case .volumeUnavailable:
             return "The volume isn't mounted. Mount it in Finder, then try again."
         case .fileNotFound:
-            return "This file isn't available at its cataloged location. Refresh the folder or check that the volume is mounted."
+            return "This file isn't available at its cataloged location. Choose Check Folder for Changes, or check that the volume is mounted."
         case .folderNotFound:
             return "This folder is no longer where it was. Choose Check for Changes, or check that the volume is mounted."
         case .playerUnavailable:

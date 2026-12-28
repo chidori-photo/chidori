@@ -113,6 +113,8 @@ extension AppModel {
             return status.controls.contains(control) && !isBusyWithIndexing
         case .retryFailed:
             return status.offersRetry && status.canStartIndexing && !isBusyWithIndexing
+        case .start(.checkFolders):
+            return whyFolderCheckIsOff == nil
         case .start(let action):
             guard status.canStartIndexing, !isBusyWithIndexing else {
                 return false
@@ -208,6 +210,10 @@ extension AppModel {
             ],
             [
                 item(.start(.checkForChanges), KeyboardShortcut("r", modifiers: [.command, .option])),
+                LibraryMenuItem(
+                    title: selectionCheckAction?.folderTitle ?? "Check Folder for Changes",
+                    control: selectionCheckAction.map { .start($0) }
+                ),
                 item(.retryFailed),
                 item(.checkVolume),
             ],
@@ -273,6 +279,18 @@ extension AppModel {
                 }
             ),
         ]
+        if let action = folderList.checkAction(for: folderIDs) {
+            let canStart = canPerform(.start(action))
+            items.insert(
+                OutlineMenuItem(
+                    title: action.folderTitle, isEnabled: canStart,
+                    help: canStart ? whenFolderCheckStarts : whyFolderCheckIsOff ?? whyIndexingIsOff
+                ) { [weak self] in
+                    self?.perform(.start(action))
+                },
+                at: 0
+            )
+        }
         // Indexing the same again is only in the Library menu.
         if let action = folderList.indexAction(for: folderIDs), action.indexesWhatIsLeft {
             let canStart = canPerform(.start(action))
@@ -293,6 +311,24 @@ extension AppModel {
             })
         }
         return items
+    }
+
+    /// Why chosen folders can't be checked now, or nil if they can. Only one such check goes on at a
+    /// time, as there is only one of all folders.
+    private var whyFolderCheckIsOff: String? {
+        if currentSnapshot?.volumeStatus?.availability == .unavailable {
+            return IndexingActionError.volumeUnavailable.userMessage
+        }
+        if case .folders(let name) = folderCheck {
+            return "chidori is already checking \(name) for changes. Try again when it's done."
+        }
+        return isChoosingIndexFolders || isAddingRootFolder || currentSnapshot?.rootFolder == nil
+            ? IndexingActionError.busy.userMessage : nil
+    }
+
+    /// An index job isn't interrupted, and it can take hours.
+    private var whenFolderCheckStarts: String? {
+        isIndexing ? "This comes next, once indexing is done or paused." : nil
     }
 
     /// Why no folder can be indexed now.

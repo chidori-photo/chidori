@@ -26,8 +26,14 @@ enum FolderCheck: Equatable {
     /// chidori itself, but it looks at no folder. It reads photos that have no fingerprint yet.
     case onlyReadingPhotos
 
-    /// What ends it. The two differ in what they put off (`ChangeChecks.stop`).
-    var stop: LibraryStatusControl { self == .onlyReadingPhotos ? .stopReading : .stopRescan }
+    /// What ends it, and no other check.
+    var stop: LibraryStatusControl {
+        switch self {
+        case .user, .automatic: .stopRescan
+        case .folders: .stopFolderCheck
+        case .onlyReadingPhotos: .stopReading
+        }
+    }
 }
 
 /// Whether the user can start an index job now, and what has to happen before.
@@ -92,7 +98,7 @@ struct LibraryStatus: Equatable {
             text = switch check {
             case nil: progressText
             case .user, .automatic: "\(progressText). Checking for changes continues afterwards."
-            case .folders(let name): "\(progressText) \(name)"
+            case .folders(let name): "\(progressText). Checking \(name) for changes comes next."
             case .onlyReadingPhotos: "\(progressText). Reading photos to recognize moves continues afterwards."
             }
             controls = [.pause] + stop

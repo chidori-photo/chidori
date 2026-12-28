@@ -34,6 +34,7 @@ These are the parts that `AppModel` holds, as of 2026-12-27, by the code and its
 | `PlaceChanges` | Yes | |
 | `PhotosInMenu` | Yes | |
 | `ReplacedItems` | Yes | |
+| `ShownCheck` | Yes | |
 | `ProblemState` | No | When a failure is news for VoiceOver, and that asking for the details again opens them again. Dismissing messages is tested without it |
 | `FilterState` | No | When to search again and what ends a filter are in `AppModel+Filter.swift`. Only when the row above the photos is there, and which filter it names, is tested without it |
 | `LoadedMediaItems` | No | What a menu is told about many photos, and which details have to be read again. Which ones are released is tested without it |
