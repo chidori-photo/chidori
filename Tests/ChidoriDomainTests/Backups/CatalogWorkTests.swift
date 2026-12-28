@@ -61,7 +61,7 @@ func anotherBackupIsDueAfterMuchWorkOnceNothingChanges(
     #expect(isDue(work, lastBackup: now - 60 * minute))
 }
 
-/// The takeover from LightCraft puts another file there, and its undo the first one again.
+/// Another catalog file, as after a restored backup, and then the first one again.
 @Test func anotherCatalogCountsAsMuchWork() {
     var work = CatalogWork()
     // The first one that this version opens is the one that was there before.

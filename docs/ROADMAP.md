@@ -71,11 +71,11 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 
 ## 0.2: chidori is my only photo app
 **Goal:** LightCraft isn't needed anymore.
-- Take over keywords, color labels, dates of import and smart collections once ([#470](https://github.com/chidori-photo/chidori/issues/470)). For that, a rule for the number of keywords ([#968](https://github.com/chidori-photo/chidori/issues/968)) and TIFF photos ([#969](https://github.com/chidori-photo/chidori/issues/969)).
+- Take over keywords, color labels, dates of import and smart collections once ([#470](https://github.com/chidori-photo/chidori/issues/470)). For that, a rule for the number of keywords ([#968](https://github.com/chidori-photo/chidori/issues/968)) and TIFF photos ([#969](https://github.com/chidori-photo/chidori/issues/969)). (done)
 - Smart collections ([decision 0023](decisions/0023-smart-collections.md)): made of a filter or in an editor, in folders, with a live count.
 - Ratings and quick labels: one key for each, and a filter for both.
-- Clean up names on the NAS that cause trouble, once ([#970](https://github.com/chidori-photo/chidori/issues/970)).
-- **Exit:** the takeover is in place and its check passed. The smart collections find the same photos as in LightCraft, or a difference is explained. No file on the NAS has a made-up name in chidori.
+- Clean up names on the NAS that cause trouble, once ([#970](https://github.com/chidori-photo/chidori/issues/970)). (done; v0.1.40 is the last version with the programs for both)
+- **Exit:** the takeover is in place and its check passed. The smart collections find the same photos as in LightCraft, or a difference is explained. No file on the NAS has a made-up name in chidori, except a few exact copies that nobody can tell apart, decided by the maintainer on 2026-12-28; they keep their names until chidori can rename (0.5).
 
 ## 0.3: What I add stays, whatever happens outside
 **Goal:** labels, ratings and keywords survive everything that happens to the files.

@@ -29,9 +29,6 @@ let package = Package(
         .executable(name: "KeywordBench", targets: ["KeywordBench"]),
         .executable(name: "SmartCollectionBench", targets: ["SmartCollectionBench"]),
         .executable(name: "MoveMatchingBench", targets: ["MoveMatchingBench"]),
-        .executable(name: "ReadLightCraft", targets: ["ReadLightCraft"]),
-        .executable(name: "TakeOverFromLightCraft", targets: ["TakeOverFromLightCraft"]),
-        .executable(name: "CleanNamesInCatalog", targets: ["CleanNamesInCatalog"]),
     ],
     dependencies: [
         // SQLite catalog wrapper; approved for the M1 schema and catalog store.
@@ -191,39 +188,6 @@ let package = Package(
             dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriImaging"],
             path: "Benchmarks/WaitingThumbnailsBench"
         ),
-        // Takes over keywords, labels and collections from LightCraft once (#470). Not part of
-        // the app or a release; both are deleted afterwards.
-        .target(
-            name: "LightCraftTakeover",
-            dependencies: [
-                "ChidoriDomain",
-                "ChidoriPersistence",
-                .product(name: "GRDB", package: "GRDB.swift"),
-            ],
-            path: "Tools/LightCraftTakeover/Library"
-        ),
-        .executableTarget(
-            name: "TakeOverFromLightCraft",
-            dependencies: ["LightCraftTakeover"],
-            path: "Tools/LightCraftTakeover/TakeOver"
-        ),
-        .executableTarget(
-            name: "ReadLightCraft",
-            dependencies: ["LightCraftTakeover"],
-            path: "Tools/LightCraftTakeover/Program"
-        ),
-        // Gives the files on the NAS that have clean names now the same names in the catalog, once
-        // (#970). Not part of the app or a release; it is deleted afterwards.
-        .target(
-            name: "CleanNames",
-            dependencies: [
-                "ChidoriDomain", "ChidoriPersistence", "LightCraftTakeover",
-                .product(name: "GRDB", package: "GRDB.swift"),
-            ],
-            path: "Tools/CleanNames/Library"
-        ),
-        .executableTarget(
-            name: "CleanNamesInCatalog", dependencies: ["CleanNames", "LightCraftTakeover"], path: "Tools/CleanNames/Program"),
         // Keeps the tests away from the real home folder (docs/CI.md).
         .target(name: "TestHome", path: "Tests/TestHome"),
         // What small catalog stores in tests and benchmarks answer. Never for the app.
@@ -257,22 +221,6 @@ let package = Package(
         .testTarget(
             name: "ChidoriImagingTests",
             dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging"]
-        ),
-        .testTarget(
-            name: "LightCraftTakeoverTests",
-            // The program too, so that it is built before a test runs it.
-            dependencies: [
-                "ChidoriDomain", "ChidoriPersistence", "LightCraftTakeover", "ReadLightCraft",
-                .product(name: "GRDB", package: "GRDB.swift"),
-            ],
-            resources: [.copy("Libraries")]
-        ),
-        .testTarget(
-            name: "CleanNamesTests",
-            dependencies: [
-                "ChidoriDomain", "ChidoriPersistence", "CleanNames", "LightCraftTakeover",
-                .product(name: "GRDB", package: "GRDB.swift"),
-            ]
         ),
         .testTarget(
             name: "ChidoriAppTests",

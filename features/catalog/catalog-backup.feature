@@ -80,7 +80,7 @@ Feature: Catalog backups
       | give about 500 photos a label, rating or keyword, or take it away, bit by bit |
       | do that to 10,000 photos with one command                                     |
       | undo changes to as many photos                                                |
-      | open chidori after the takeover from LightCraft, or after its undo            |
+      | open chidori with another catalog in its place, then with the first one again |
 
   @domain @persistence
   Scenario Outline: What counts as a change
