@@ -64,7 +64,7 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 |---|---:|
 | All tests in [five processes](#several-processes): `just test` without arguments, `just check` and with it the merge check | 2 |
 | Benchmarks, so that nothing disturbs the times | 3 |
-| Everything else, such as `just build`, `just quick`, `just test --filter …` and `just red-first` | 1 |
+| Everything else, such as `just mutants`, `just build`, `just quick`, `just test --filter …` and `just red-first` | 1 |
 
 So at most six processes run tests at once: one run of all tests and one of chosen tests. Who waits gets free slots in this order, however long the others have waited; what already runs finishes:
 
@@ -115,6 +115,31 @@ The tests that open windows need the main thread of their process, one after ano
 
 Most tests that try random changes run in full everywhere, above all those about labels, keywords and ratings. Two that only look at where photos are in the window, `thePhotosStayThroughAnyOrderOfChanges` and `theNumberIsExactThroughAnyOrderOfChanges`, take seconds for each of their 42 seeds. A merge and `just test` run 18 of them, with either kind of scroll bars, and the nightly `CI` all, because it sets `CHIDORI_ALL_LAYOUT_SEEDS=1` ([#763](https://github.com/chidori-photo/chidori/issues/763)). After a change to how the grid keeps its place, run all of them before merging: `CHIDORI_ALL_LAYOUT_SEEDS=1 just test --filter AnyOrderOfChanges`.
 
+## Mutants
+
+A mutant is a small mistake put into the code on purpose, such as `>` for `>=` or a rule left out. If no test fails then, a test is missing. `just mutants <list>` tries a whole list and says which ones no test noticed ([#908](https://github.com/chidori-photo/chidori/issues/908)). Write the list by hand and don't commit it; in `.build`, Git ignores it:
+
+```
+# Any text in SQL works too.
+Sources/ChidoriPersistence/Catalog/CatalogDatabase+Ratings.swift
+- items.rating <> 0 OR
++ items.rating <> 0 AND
+tests: RatingContractTests
+
+# Forgotten clean-up: without a line with +, the text is left out.
+Sources/ChidoriPersistence/Catalog/CatalogDatabase+PhotoCounts.swift:64
+- keywordIDs.removeAll(keepingCapacity: true)
+```
+
+- **What to put on it:** each new rule, but also state that outlives its use: leave out a `removeAll()`, a `= nil`, an `endRange()`, or the call of a shared function in one of the places that call it. Begin with coarse mutants, where a whole function or property returns a simple value: empty, `nil` or `false`. If one survives, nothing checks that code, and finer ones inside it can wait until something does. Leave out what only affects speed or logging, such as `reserveCapacity`: no test can notice it, and it costs the longest run.
+- **The place** is a path in the current commit. Uncommitted changes aren't tried. If the text is there more than once, add the line. A list with a mistake is refused before anything is built.
+- **The text** is a whole expression, such as `a && b || c` or the argument of a call, or whole statements. In a text such as SQL, it can be any part. To leave out one condition of several, write `true` for it.
+- **`tests:`** is a regular expression for `--filter`, with the tests that should notice it. Without it, the mutant first runs all tests that get to it, which takes minutes instead of seconds.
+- **One build for all:** `scripts/mutant-switches.py` puts each change behind a switch, just as the list has it, and `CHIDORI_MUTANT` turns one on for a test run. This happens in a temporary worktree. A part of an expression, a declaration or a value that must be constant can't have a switch. Such a change is built on its own afterwards, which takes about a minute each, and the output says so and why.
+- **Which tests ran:** first the named ones, then all but the app's, then the app's, until one fails. If several mutants are left after the named tests, a run without a mutant shows which test targets get to each place. The others are left out, because the mutant changes nothing for them. So a survivor was tried with every test target that gets there, or "no test gets there". Those that got a build of their own are tried with all.
+- **Results:** `noticed` names tests that failed with the mutant and passed right after without it. If they fail then too, that is `no result`, and so is a build error, a crash or a time limit. The exit status is only 0 if every mutant was noticed. The last lines have the numbers, with the commit that they hold for. After adding a test, only try those that survived, and if the code changed too, the whole list once at the end. After a rebase, only try what changed since.
+- **Time:** it takes one [build slot](#build-slots) and ends after 50 minutes, with the wait for the slot, because the tools of agents wait for an hour at most. A mutant may take five times as long as the run without one, if there was one, but at least a minute. After the 50 minutes it ends with 124, and what it didn't decide is in a list of its own, `<list>.rest`: go on with `just mutants <list>.rest`. A mutant that the named tests notice takes seconds. One that they don't takes minutes, and usually 8 to 15 (30 at most) for each time that the app's tests run, because they do so in one process. So name the right tests, and if a run decides nothing, try fewer at once.
+
 ## A home folder for each run
 
 `just test`, `just red-first` and the benchmarks give the code they run a temporary home folder and remove it at the end, so that a mistake can't reach the maintainer's catalog, caches or settings ([#568](https://github.com/chidori-photo/chidori/issues/568)). `scripts/with-temporary-home.sh` does it in two ways:
@@ -157,7 +182,7 @@ The checks and `just merge` run `changed-paths.sh`, `check-pr-title.sh`, `red-fi
 These come from the tested commit, so a pull request can loosen the check that judges it. Review changes to them by hand:
 
 - the `Justfile`, which decides what `just check`, `just test-scripts` and `just lint-scripts` run;
-- `slot.sh`, `run-tests.sh`, `unfinished-tests.awk` and `with-temporary-home.sh`, through which the tests run there;
+- `slot.sh`, `run-tests.sh`, `unfinished-tests.awk`, `failed-tests.awk` and `with-temporary-home.sh`, through which the tests run there;
 - the script tests in `scripts/tests/`, and a `.shellcheckrc`, which can silence ShellCheck;
 - `.github/workflows/pr-title.yml`. `just merge` checks the title itself, with the script from `main`.
 

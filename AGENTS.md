@@ -53,6 +53,7 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 | `just test [--filter <regex>]` | Run the tests, or some of them |
 | `just quick` | The check while working: build, and run all tests but the app's, plus the app tests in files that the branch changed |
 | `just check` | Build, and run all Swift tests |
+| `just mutants <list>` | Try mistakes put into the code on purpose, all in one build, and say which ones no test notices ([docs/CI.md](docs/CI.md#mutants)) |
 | `just test-scripts` | Test the scripts in `scripts/` |
 | `just local-check` | Try a commit before asking for a merge: the check of `just merge` in a clean worktree. It only prints the result. Includes `just red-first` if the commit's open pull request has the `behavior` label |
 | `just merge <number>…` | Check up to three finished pull requests together, on top of the current `main`, post the required `Merge check` status and merge them ([docs/CI.md](docs/CI.md#merging)) |
@@ -84,7 +85,8 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 
 - Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter.
 - Wait for a signal or a condition, never for a fixed time. A test that fails only while the Mac is busy has a timing assumption: fix that, not the number.
-- Remove each new rule once by hand, one at a time: a test must fail, by name. A build error, a crash, a time limit or no free slot shows nothing. Run the tests of every module that uses the rule before you call it unnoticed. A rule that no test misses gets a test, or goes, or its reason is noted. Put the numbers into the pull request, such as "12 rules removed, 11 noticed, 1 without a test because …".
+- Remove each new rule once, with `just mutants` and one list for all of them: a test must fail, by name. Put forgotten clean-up on the list too, such as a `removeAll()` or `= nil` left out. `no result` shows nothing. For scripts, remove the rules by hand, one at a time; there too, a crash, a time limit or no free slot shows nothing. A rule that no test misses gets a test, or goes, or its reason is noted. Put the numbers into the pull request, such as "12 rules removed, 11 noticed, 1 without a test because …".
+- Removing rules never finds one that is missing. So where code decides which photos a change reaches (S9, [#965](https://github.com/chidori-photo/chidori/issues/965)), add a random test that goes through every way that leads there, also those that happen while something else is under way, and have the review look for a way that was forgotten.
 - In the app tests, hold up a thread only with `AppTestGate` or `ReadGate`, never with a semaphore of your own: [too many blocked threads stop the whole run](docs/CI.md#few-tests-at-once).
 - A test that can't run here is skipped with its reason, never passed silently. One that fails is never skipped.
 - UI tests find controls by accessibility role and label.
