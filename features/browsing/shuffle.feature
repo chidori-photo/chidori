@@ -206,9 +206,9 @@ Feature: Shuffle strategies
   Rule: One seed decides the random order of every folder
 
     @services
-    Scenario: A shuffle is the same after a restart
-      Given a folder I shuffled
-      When I quit chidori, open it again and shuffle the folder in the same way
+    Scenario: The same seed brings a shuffle back after a restart
+      Given a folder I shuffled, and its seed
+      When I quit chidori, open it again and shuffle the folder in the same way with that seed
       Then I see the same photos in the same order
 
     @services
@@ -224,7 +224,7 @@ Feature: Shuffle strategies
       When I reshuffle one of them
       Then I see it in another order
       And the other folder has another order too when I open it
-      And both stay that way after a restart
+      And both stay that way when I open them again
 
     @services
     Scenario: Going back to a seed from before
@@ -326,7 +326,7 @@ Feature: Shuffle strategies
     Scenario: Changing my mind about a reshuffle
       Given a shuffled folder that chidori is reshuffling
       When I cancel that
-      Then I still see the order from before, also after a restart
+      Then I still see the order from before
       And the other folders have theirs from before too
       And photos that arrived meanwhile follow at the end
 

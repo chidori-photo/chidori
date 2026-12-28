@@ -172,18 +172,27 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     ])
 }
 
-/// With another store, every launch would shuffle the photos anew.
+/// Up to version 0.1.27, chidori kept its seed in the settings.
 @MainActor
-@Test func theAppShufflesWithTheSeedInItsOwnSettings() async throws {
+@Test func aSeedFromAnEarlierVersionIsNotReadAndNoneIsSaved() async throws {
     // As above.
     try #require(AppBuild.current == .development)
     let library = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: library) }
+    // A name that is a path keeps the settings in that file.
+    let suite = library.appendingPathComponent("settings").path
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(Data("42".utf8), forKey: "shuffleSeed")
+    let store = ShuffleSettingsStore(defaults: defaults)
     let model = AppModel(
-        shuffleSettingsStore: .ephemeral(seed: ShuffleSeed(rawValue: 3)),
+        shuffleSettingsStore: store,
         makeFileManager: { TemporaryLibraryFileManager(library: library) })
     await model.start()
-    #expect(await model.environment?.shuffle.sessions.seed == ShuffleSeed(rawValue: 3))
+    let sessions = try #require(model.environment?.shuffle.sessions)
+    #expect(await sessions.seed != ShuffleSeed(rawValue: 42))
+    await sessions.use(ShuffleSeed(rawValue: 43))
+    #expect(defaults.data(forKey: "shuffleSeed") == Data("42".utf8))
 }
 
 /// As the app itself opens it. `OpeningTextTests` has what the window makes of it.

@@ -145,6 +145,12 @@ Feature: Shuffle settings
       And the shuffle settings show the same number there
 
     @ui
+    Scenario: How long a seed counts
+      When I open the shuffle settings
+      Then I read that the seed counts until I quit chidori
+      And that I can copy it and enter it again later
+
+    @ui
     Scenario: Opening the settings during a reshuffle
       Given a large folder that chidori is still reshuffling
       When I open the shuffle settings
@@ -172,7 +178,7 @@ Feature: Shuffle settings
       Given I changed the shuffle settings
       When I apply them
       Then photos are shuffled that way, also after a restart
-      And the seed stays unless I changed that too
+      And the seed stays until I quit chidori, unless I changed that too
 
     @ui
     Scenario: Applying without a change
@@ -206,7 +212,7 @@ Feature: Shuffle settings
     Scenario Outline: Settings of versions up to 0.1.27
       Given shuffle settings that version <version> saved, also some that came from a preset
       When I open this version
-      Then photos are shuffled as before
+      Then photos are shuffled in the same way as before
       And another strategy balances what these settings balanced
       But the presets are gone
 
@@ -219,13 +225,5 @@ Feature: Shuffle settings
     Scenario: What I chose last can't be read
       Given chidori can read the shuffle settings, but not what I chose before for other strategies
       When I open chidori
-      Then photos are shuffled as before
+      Then photos are shuffled in the same way as before
       And another strategy balances what these settings balance, or folders if that is nothing
-
-    @ui
-    Scenario: There is no saved seed, or it can't be read
-      Given I open a version of chidori that finds no seed it can read
-      When I open a folder in random order
-      Then its photos are shuffled with a new random seed
-      And that seed is still the same after a restart
-      And my shuffle settings are as before
