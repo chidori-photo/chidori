@@ -655,18 +655,20 @@ func labelForAPhotoThatWasReplacedSinceItWasShownNeverReachesTheNewOne(isLabeled
     #expect(try library.labels(archive) == [nil])
 }
 
-/// Both files have the same content, so nobody can tell which one is the original
-/// before its own folder is checked.
-@Test func labelGoesToTheCopyIfItsFolderIsCheckedBeforeThatOfTheOriginal() async throws {
+/// Nothing has looked at the inbox since the original is back, until the copy could get its label.
+@Test func originalBackInItsPlaceKeepsItsLabelIfOnlyTheFolderOfTheCopyIsChecked() async throws {
     let library = try await makeLabeledInbox()
+    let id = try library.item(inbox).id
     library.nas.addPhoto(inbox, "b")
     try await library.rescanAll()
     library.nas.addPhoto(inbox, "a")
     library.nas.addPhoto(archive, "a")
     _ = try await library.rescan("Library/Archive")
-    #expect(try library.labels(archive) == [.red])
+    #expect(try library.labels(archive) == [nil])
+    #expect(try library.item(inbox).id == id)
+    #expect(try library.labels(inbox) == [.red])
 
     try await library.rescanAll()
-    #expect(try library.labels(archive) == [.red])
-    #expect(try library.labels(inbox) == [nil])
+    #expect(try library.labels(archive) == [nil])
+    #expect(try library.labels(inbox) == [.red])
 }

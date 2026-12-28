@@ -323,7 +323,10 @@ private func readsOfMatching(
     let isSaved = Mutex(false)
     @Sendable func save() {
         guard isSaved.withLock({ let wasSaved = $0; $0 = true; return !wasSaved }) else { return }
-        #expect(throws: Never.self) { try library.saveFingerprints(moved) }
+        #expect(throws: Never.self) {
+            // Late in the round, matching may have read it itself, as a twin of a labeled photo.
+            if try library.item(moved).contentFingerprint == nil { try library.saveFingerprints(moved) }
+        }
     }
     if number == 0 {
         nas.setBeforeLookup { if $0 == "Library/New/gone.jpg" { save() } }
@@ -403,7 +406,9 @@ private func aFingerprintSavedBetweenTwoReadsWaitsForTheNextTime(
 /// - With 200 photos at once, reads 1 and 2 are those of the first size. The third is the
 ///   first one of the second size, while the copies wait for the end.
 /// - With 3 at once, reads 1 to 3 look for missing photos, and the fifth is the second one
-///   of photos to match. The match after it notices the new fingerprint and leaves the size.
+///   of photos to match.
+///
+/// Matches are made together after these reads. So they notice the new fingerprint, and wait too.
 @Test(arguments: [(batchSize: 200, read: 3), (batchSize: 3, read: 5)])
 func copiesStayNewIfAnotherOneGetsItsFingerprintBeforeTheyAreMarked(batchSize: Int, read: Int) async throws {
     let library = try MoveLibrary()
@@ -440,8 +445,7 @@ func copiesStayNewIfAnotherOneGetsItsFingerprintBeforeTheyAreMarked(batchSize: I
 
     #expect(try library.item(copies[2]).contentFingerprint != nil)
     #expect(try copies.map { try library.item($0).isProvisional } == [true, true, true])
-    // Only the second case leaves the size before its last match.
-    #expect(try library.item("Library/New/moved.jpg").isProvisional == (batchSize == 3))
+    #expect(try library.item("Library/New/moved.jpg").isProvisional)
     // Another size doesn't wait for them.
     #expect(try !library.item("Library/New/larger.jpg").isProvisional)
 
