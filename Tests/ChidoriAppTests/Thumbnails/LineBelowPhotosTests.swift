@@ -311,12 +311,13 @@ func theFilledLineInTheFilmstripIsAsWideAsThePhoto(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
     shown.show(try cellItem(label: .red), try loadedThumbnail(.square))
+    let background = try shown.picture()[0, 0]
     shown.cell.selectionState = .active
     let picture = try shown.picture()
     let middle = place.cellSize.height - ThumbnailGridMetrics.filmstripCaptionHeight / 2
     let photo = picture.thumbnail
-    #expect(picture[photo.minX - 0.5, middle] == picture[0, 0])
-    #expect(picture[photo.maxX, middle] == picture[0, 0])
-    #expect(picture[photo.minX, middle] != picture[0, 0])
-    #expect(picture[photo.maxX - 0.5, middle] != picture[0, 0])
+    #expect(picture[photo.minX - 0.5, middle] == background)
+    #expect(picture[photo.maxX, middle] == background)
+    #expect(picture[photo.minX, middle] != background)
+    #expect(picture[photo.maxX - 0.5, middle] != background)
 }

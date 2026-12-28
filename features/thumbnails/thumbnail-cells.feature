@@ -99,7 +99,7 @@ Feature: Thumbnail cells
   Scenario: The selected photo doesn't look like one with the blue label
     Given a photo with the blue label and a photo without a label
     When I select the photo without a label
-    Then only the selected photo has a blue outline
+    Then only the selected photo has an outline
     And only the photo with the blue label has a blue dot
 
   @ui

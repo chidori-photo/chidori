@@ -151,8 +151,8 @@ func badgesAndSelectionOfAMissingPhotoAreAsStrongAsOthers(
         let missing = try shown.picture()
         shown.show(try cellItem(hasKeywords: true), photo)
         let present = try shown.picture()
-        let (x, y) = (missing.thumbnail.minX, missing.thumbnail.midY)
-        #expect(missing[x, y] == present[x, y], "the frame")
+        let (x, y) = (missing.thumbnail.minX - 1, missing.thumbnail.midY)
+        #expect(missing[x, y] == present[x, y], "the outline")
     }
 }
 

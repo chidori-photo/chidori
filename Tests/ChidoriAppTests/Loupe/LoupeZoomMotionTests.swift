@@ -26,9 +26,9 @@ private final class ZoomingApp {
         loader = NumberedPhotoLoader(photoSize: photoSize)
         gate.map(loader.block)
         // The photo has the same area whether the filmstrip has a permanent scroll bar or not.
-        let height = 600 + HostedApp.spaceForScrollBar(scrollBars)
+        let height = 596 + HostedApp.spaceForScrollBar(scrollBars)
         app = await HostedApp(
-            try makeLoupeModel(loader), size: NSSize(width: 760, height: height), scrollBars: scrollBars)
+            try makeLoupeModel(loader), size: NSSize(width: 756, height: height), scrollBars: scrollBars)
         Motion.isReduced = { reducesMotion }
         do {
             try await open(isGated: gate != nil)

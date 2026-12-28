@@ -28,7 +28,7 @@ Feature: Thumbnails of missing photos
     Given a missing photo with a thumbnail, keywords, a rating and a color label
     When I look at it in light or dark mode, selected or not
     Then the badge for keywords is in the corner, and the triangle beside it on the left
-    And both badges, the frame of the selection and the words below are as strong as those of others
+    And both badges, the outline of the selection and the words below are as strong as those of others
 
   @ui
   Scenario: The badge says in words what it means

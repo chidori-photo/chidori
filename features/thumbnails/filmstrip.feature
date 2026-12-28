@@ -36,7 +36,7 @@ Feature: Filmstrip
   Scenario: The active photo differs by its shape
     Given several photos are selected
     When I look at the filmstrip
-    Then all of them have a blue outline
+    Then all of them have the same outline
     And only the active one also has a filled line below it
     And I can still see its color label there, also the blue one
 

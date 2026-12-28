@@ -193,7 +193,7 @@ Feature: Rating photos with one key
   Scenario: A rejected photo is dimmed and stays where it is
     When I reject a photo
     Then it is dimmed in the grid and in the filmstrip, and has a symbol below it
-    And it stays in its place, and the frame of a selected photo is as strong as before
+    And it stays in its place, and the outline of a selected photo is as strong as before
     When I take that back
     Then it looks as before
 

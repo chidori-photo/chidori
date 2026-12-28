@@ -133,6 +133,8 @@ final class CellOnScreen {
         content.wantsLayer = true
         window.contentView = content
         cell.view.frame = content.bounds
+        // As in the view that has the keyboard.
+        cell.isEmphasized = true
         content.addSubview(cell.view)
     }
 
@@ -235,10 +237,10 @@ struct CellPicture {
 
     /// The square with the thumbnail: 4 points from the top and sides.
     var thumbnail: CGRect { CGRect(x: 4, y: 4, width: side, height: side) }
-    /// Everything below the thumbnail.
+    /// Everything below the thumbnail and the space around it.
     var captions: CGRect {
-        CGRect(x: 0, y: 4 + side, width: Double(bitmap.pixelsWide) / 2,
-               height: Double(bitmap.pixelsHigh) / 2 - 4 - side)
+        CGRect(x: 0, y: 8 + side, width: Double(bitmap.pixelsWide) / 2,
+               height: Double(bitmap.pixelsHigh) / 2 - 8 - side)
     }
 
     subscript(x: Double, y: Double) -> Pixel {

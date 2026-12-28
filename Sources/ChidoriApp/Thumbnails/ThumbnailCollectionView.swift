@@ -30,20 +30,18 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
         }
     }
 
+    // The selection is blue only where the keys go.
+
     override func becomeFirstResponder() -> Bool {
         let hasKeyboard = super.becomeFirstResponder()
-        showKeyboard(hasKeyboard)
+        coordinator?.showEmphasis()
         return hasKeyboard
     }
 
     override func resignFirstResponder() -> Bool {
         let gaveUp = super.resignFirstResponder()
-        showKeyboard(!gaveUp)
+        coordinator?.showEmphasis()
         return gaveUp
-    }
-
-    private func showKeyboard(_ hasKeyboard: Bool) {
-        (enclosingScrollView as? ThumbnailScrollView)?.keyboardFrame.hasKeyboard = hasKeyboard
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -159,6 +157,11 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     }
 }
 
+extension NSCollectionView {
+    /// Whether the keys go to its photos. While another window is in front, they go there.
+    var isEmphasized: Bool { isFirstResponder && window?.isKeyWindow == true }
+}
+
 /// Lets the photos stay where they are when a bar over them comes or goes.
 ///
 /// Its scroll view would otherwise move them as soon as they are scrolled farther than the
@@ -198,24 +201,12 @@ final class ThumbnailClipView: NSClipView {
     }
 }
 
-/// Shows whether the photos in it have the keyboard. Also tells when macOS has arranged
-/// its parts, which it does after the toolbars began to cover more or less of the photos
-/// too.
+/// Tells when macOS has arranged its parts, which it does after the toolbars began to cover
+/// more or less of the photos too.
 final class ThumbnailScrollView: NSScrollView {
     var onTile: (() -> Void)?
     /// Called when macOS has set `contentInsets` and is done with everything that follows.
     var onInsetsChange: (() -> Void)?
-    let keyboardFrame: KeyboardFrame = PassiveFrame()
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        addSubview(keyboardFrame)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
 
     override var contentInsets: NSEdgeInsets {
         didSet { onInsetsChange?() }
@@ -223,20 +214,6 @@ final class ThumbnailScrollView: NSScrollView {
 
     override func tile() {
         super.tile()
-        // Between the toolbars, where the whole frame can be seen. The photos have more
-        // space around them than it takes, so it only touches those that are cut off
-        // there while scrolling. Asking for `safeAreaRect` instead would change the insets
-        // meanwhile, and the grid would lose its place after Loupe view.
-        keyboardFrame.frame = NSRect(
-            x: contentInsets.left,
-            y: contentInsets.top,
-            width: max(0, bounds.width - contentInsets.left - contentInsets.right),
-            height: max(0, bounds.height - contentInsets.top - contentInsets.bottom))
         onTile?()
-    }
-
-    /// Lies over the photos and leaves clicks to them.
-    private final class PassiveFrame: KeyboardFrame {
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

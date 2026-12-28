@@ -66,19 +66,18 @@ Feature: Select several photos
       Then it comes to the middle of the grid, as far as the folder goes on
 
     @ui
-    Scenario Outline: I see where the arrow keys go
-      Given <what> is selected
-      When I click into the grid or the filmstrip
-      Then that one has the frame that the large photo has in Loupe view, and the other has none
-      And I see the whole frame, also in the smallest window
-      And no photo moves
-      When another window is in front, or the folder tree has the keyboard
-      Then neither has a frame
+    Scenario Outline: The selection is gray where the keys don't go
+      Given photos and a folder are selected
+      When <what> has the keyboard
+      Then the selection is blue <where>, and gray everywhere else, also on photos that come into view later
 
       Examples:
-        | what     |
-        | nothing  |
-        | a photo  |
+        | what            | where            |
+        | the grid        | in the grid      |
+        | the filmstrip   | in the filmstrip |
+        | the folder tree | in the tree      |
+        | the large photo | nowhere          |
+        | another window  | nowhere          |
 
     @ui
     Scenario Outline: The keys of Lightroom Classic
@@ -238,9 +237,10 @@ Feature: Select several photos
     @ui
     Scenario: The active photo looks different
       Given several photos are selected
-      Then each has an outline
+      Then each has an outline that fills the space around it and covers nothing of the photo
       And the active one also has a filled background behind its name, or in the filmstrip a filled line below it
-      And I can read what is there in light and in dark mode
+      And I can tell them from the others in light and in dark mode, whatever the photos show and whether the outline is blue or gray
+      And I can read what is there
 
     @ui
     Scenario: The number of selected photos

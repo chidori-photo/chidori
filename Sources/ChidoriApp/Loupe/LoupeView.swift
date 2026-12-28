@@ -110,10 +110,10 @@ struct LoupeView: View {
         )
         GeometryReader { space in
             VStack(spacing: 0) {
-                photo(item, in: LoupeLayout.photoArea(in: CGSize(
+                photo(item, in: CGSize(
                     width: space.size.width,
-                    height: space.size.height - (message == nil ? 0 : messageHeight)
-                )))
+                    height: max(0, space.size.height - (message == nil ? 0 : messageHeight))
+                ))
                 if let message {
                     messageLine(message)
                 }
@@ -289,8 +289,7 @@ struct LoupeView: View {
     // MARK: - Loading
 
     private func pixels(in size: CGSize) -> PixelSize? {
-        let area = LoupeLayout.photoArea(in: size)
-        return PixelSize(width: Int(area.width * displayScale), height: Int(area.height * displayScale))
+        PixelSize(width: Int(size.width * displayScale), height: Int(size.height * displayScale))
     }
 
     /// Whether the photo is zoomed, in the room that `box` stands for. While the window is
