@@ -473,16 +473,25 @@ struct GivenUpSessionTests {
         #expect(try await browser.shown == browser.freshOrder(of: browser.other, .uniform))
     }
 
-    /// The user can already have chosen another order by the time the session is closed.
+    /// The user can already have chosen another order by the time the window hears that the session
+    /// is closed.
     @Test func closingAnOrderLeavesTheNextOneAlone() async throws {
         let browser = try await ShuffledBrowser()
         defer { browser.remove() }
         let model = browser.model
+        // Stands for the next order. Those of other sessions can be there before anything is
+        // closed, so nothing depends on which answer comes first.
+        let others = OrderingSessions(
+            catalog: browser.catalog, seed: ShuffleSeed(rawValue: 1), makeSeed: { ShuffleSeed(rawValue: 1) })
+        let population = Population(folderID: browser.trip.id)
+        var next = try await others.start(population, configuration: .uniform)
+        while next.revision < 10 { next = try await others.start(population, configuration: .uniform) }
+
         let closing = Task.immediate { await model.closeOrder() }
-        let next = try await browser.environment.shuffle.sessions.start(
-            Population(folderID: browser.trip.id), configuration: .uniform)
         model.noteOrder(next, readAfter: .unknown)
+        model.shownOrderRevision = next.revision
         await closing.value
         #expect(model.newestOrder?.revision == next.revision)
+        #expect(model.shownOrderRevision == next.revision)
     }
 }

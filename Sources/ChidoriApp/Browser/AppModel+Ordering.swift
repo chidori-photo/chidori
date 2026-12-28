@@ -726,11 +726,11 @@ extension AppModel {
 
     /// Remembers the newest result, whichever call it came from. Two results can
     /// reach the main actor in the wrong order. The sessions read one after the other, so the one
-    /// with the higher revision was read later.
+    /// with the higher revision was read later. One from before `closeOrder` doesn't count anymore.
     ///
     /// - Parameter moment: `ReplacedItems.now` from before it was asked for.
     func noteOrder(_ update: OrderingUpdate, readAfter moment: ReplacedItems.Moment) {
-        let revision = newestOrder?.revision ?? 0
+        let revision = max(newestOrder?.revision ?? 0, shownOrderRevision)
         let moment = update.hasReadAll ? moment : .unknown
         if update.revision >= revision {
             let newestMoment = max(moment, newestOrder?.moment ?? moment)
@@ -778,9 +778,14 @@ extension AppModel {
     func closeOrder() async {
         shownOrder = nil
         newestOrder = nil
-        // Results that are still on their way have a lower revision than this one.
-        if let revision = await environment?.shuffle.sessions.close() {
-            shownOrderRevision = revision
+        guard let revision = await environment?.shuffle.sessions.close() else {
+            return
+        }
+        // Results that are still on their way have a lower revision than this one. During the
+        // `await`, one of them can have come, or one of a newer request, which counts.
+        shownOrderRevision = max(shownOrderRevision, revision)
+        if let newest = newestOrder, newest.revision < revision {
+            newestOrder = nil
         }
     }
 }
