@@ -3,7 +3,7 @@ import SwiftUI
 /// What a right-click on a keyword offers, wherever the keyword is shown: use it, change it,
 /// delete it.
 ///
-/// It says for how many photos it adds or removes the keyword, and is off when the mark in the
+/// It says for how many photos it adds or removes the keyword, and is off when the box in the
 /// Keyword List is.
 struct KeywordContextMenu: View {
     let model: AppModel
@@ -12,7 +12,7 @@ struct KeywordContextMenu: View {
     var body: some View {
         // Without the keyword, such as after it was deleted, macOS opens no empty menu.
         if let name = KeywordText.titleName(of: keywordID, in: model.keywordTree) {
-            // Among several keywords, the arrow is filled, but a click on it leaves only this one.
+            // Among several keywords in the filter, choosing this one leaves only it.
             let isOnlyFilter = model.filtering.chosen.keywordIDs == [keywordID]
             Button(isOnlyFilter ? "Remove “\(name)” from the Filter" : "Show Only Photos with “\(name)”") {
                 model.filterByKeyword(keywordID, isRemoving: isOnlyFilter)

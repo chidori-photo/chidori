@@ -30,7 +30,7 @@ Feature: See how many photos a keyword has
   Scenario: The number is easy to read
     Given a Keyword List with numbers
     When I look at a row
-    Then the number is gray, right-aligned before the arrow
+    Then the number is gray, right-aligned at the end of the row
     And its digits are grouped as everywhere on this Mac
     And I can read it in light and dark, also in the highlighted row
     And with Increase Contrast it is as strong as the name

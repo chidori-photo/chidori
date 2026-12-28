@@ -13,10 +13,10 @@ private let rome = "Italy > Rome"
 enum KeywordPlace: CaseIterable {
     case list, keywording, recent, filterBar
 
-    /// The name of a button there that belongs to Rome alone.
+    /// The name of a control there that belongs to Rome alone.
     var button: String {
         switch self {
-        case .list: "Filter by \(rome)"
+        case .list: rome
         case .keywording: "Remove \(rome)"
         case .recent: "Add \(rome)"
         case .filterBar: "Remove \(rome) from the filter"
@@ -33,8 +33,9 @@ private extension HostedApp {
     func button(_ name: String) throws -> NSObject? {
         func find(_ element: NSObject) -> NSObject? {
             guard element.responds(to: Selector(("accessibilityRole"))) else { return nil }
-            if element.value(forKey: "accessibilityRole") as? String == "AXButton",
-               element.value(forKey: "accessibilityLabel") as? String == name {
+            if KeywordBox(element, of: name) != nil
+                || element.value(forKey: "accessibilityRole") as? String == "AXButton"
+                && element.value(forKey: "accessibilityLabel") as? String == name {
                 return element
             }
             return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(find).first
@@ -122,7 +123,7 @@ extension WindowTests {
         defer { app.close() }
         let model = app.model
         // Without this, the waits below would never end.
-        try #require(try app.menuTitles(at: "Filter by \(rome)").contains("Remove “Rome” from 2 Photos"))
+        try #require(try app.menuTitles(at: rome).contains("Remove “Rome” from 2 Photos"))
         await model.filter()
         try model.select(["beach.jpg", "harbor.jpg"])
         await waitUntil { (try? app.menuTitles(at: "Add \(rome) to All 2").contains("Add “Rome” to 2 Photos")) == true }
@@ -133,7 +134,7 @@ extension WindowTests {
         try model.select(["harbor.jpg"])
         await waitUntil { (try? app.menuTitles(at: "Remove \(rome)").contains("Remove “Rome”")) == true }
         try model.select(["missing.jpg"])
-        await waitUntil { (try? app.menuTitles(at: "Filter by \(rome)").contains("Add “Rome”")) == true }
+        await waitUntil { (try? app.menuTitles(at: rome).contains("Add “Rome”")) == true }
     }
 
     /// The user can't do that while the menu is open, but a refresh of the folder can.
@@ -213,7 +214,7 @@ extension WindowTests {
                 "Rename “\(rome)”…", "Move “\(rome)”…", "-", "Delete “\(rome)”…",
             ], "\(place)")
         }
-        #expect(try app.menuTitles(at: "Filter by Family").contains("Rename “Family”…"))
+        #expect(try app.menuTitles(at: "Family").contains("Rename “Family”…"))
         // The menu bar has the same titles.
         model.keywordList.highlighted = try model.keywordID(rome)
         let menuBar = menuTitles(KeywordMenuItems(model: model))
@@ -264,7 +265,7 @@ extension WindowTests {
             reason = "An earlier change to the photos isn't finished yet."
         }
         await app.settle()
-        let menu = try #require(try app.contextMenu(at: "Filter by Italy"))
+        let menu = try #require(try app.contextMenu(at: "Italy"))
         #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.isEnabled) == [true, false, true, true, true])
         #expect(menu.items[1].toolTip == reason)
         gate.open()

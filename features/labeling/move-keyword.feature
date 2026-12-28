@@ -71,7 +71,7 @@ Feature: Moving a keyword
     Scenario: What uses the keyword
       Given I filter by Travel, and Rome is the keyword for Shift-K and a recent one
       When I move Italy, which Rome is in, into Travel
-      Then I see the photos with Rome too, and Travel has the mark for a keyword inside it
+      Then I see the photos with Rome too, and the box of Travel has the dot for a keyword inside it
       And Shift-K and Recent Keywords have the same Rome, with its new path
 
     @ui

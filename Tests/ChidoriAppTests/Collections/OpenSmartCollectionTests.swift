@@ -750,20 +750,19 @@ extension WindowTests {
         defer { menu.close() }
         let item = "Show Only Photos with “Rome”"
         func help() -> String? { app.keywordFieldNamed(KeywordText.listFieldName)?.accessibilityHelp() }
-        await waitUntil { (try? app.panelButton("Filter by Rome").isOn) == true }
+        await waitUntil { app.hasKeywordBox("Rome") }
         #expect(menu.isButtonEnabled(item) == true)
         #expect(help()?.contains("Option-Return") == true)
 
         await model.openCollection(id)
         try browser.requireOpen("Italy")
         await app.settle()
-        #expect(try app.panelButton("Filter by Rome").isOn == false)
         #expect(menu.isButtonEnabled(item) == false)
         #expect(help()?.contains("Option-Return") == false)
 
         await model.selectFolder(browser.trip.id)
         await app.settle()
-        #expect(try app.panelButton("Filter by Rome").isOn)
+        #expect(help()?.contains("Option-Return") == true)
         #expect(menu.isButtonEnabled(item) == true)
     }
 

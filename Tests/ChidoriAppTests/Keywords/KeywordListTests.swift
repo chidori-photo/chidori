@@ -27,7 +27,7 @@ private extension AppModel {
     }
 
     func clickMark(_ path: String) async throws {
-        toggleKeyword(try keywordID(path))
+        pressBox(of: try keywordID(path))
         await newestChange?.value
     }
 
@@ -131,10 +131,6 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     #expect(try paths.map { marks.text(of: try model.keywordID($0)) } == [
         "On all 3 photos and videos", "On 1 of 3 photos and videos", "On none of 3 photos and videos",
     ])
-    // Each has a shape of its own, which macOS has.
-    let symbols = Set([KeywordMark.onAll, .onSome, .onlyInside, .onNone].map(\.symbol))
-    #expect(symbols.count == 4)
-    #expect(symbols.allSatisfy { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil })
 
     // Never those of the photos before.
     try model.select(["beach.jpg"])
@@ -258,7 +254,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     let rome = try model.keywordID("Italy > Rome")
     try #require(try model.marks(["Italy > Rome"]) == [.onSome])
     // The first change is still running.
-    model.toggleKeyword(rome)
+    model.pressBox(of: rome)
     try await model.clickMark("Italy > Rome")
     #expect(try model.savedKeywords(of: threePhotos) == Array(repeating: ["Family", "Italy > Rome"], count: 3))
     #expect(try model.marks(["Italy > Rome"]) == [.onSome], "it wasn't read again")
@@ -342,7 +338,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     await model.readMarks()
     let boats = try model.keywordID("Boats")
     model.takeBack(.undo)
-    model.toggleKeyword(boats)
+    model.pressBox(of: boats)
     await model.newestChange?.value
     #expect(model.keywordError == .notRemoved(["Boats"], .keywordNotFound))
 }
@@ -363,10 +359,10 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     #expect(model.selectedItemID == photos[1])
 }
 
-// MARK: - The arrow
+// MARK: - The filter
 
 @MainActor
-@Test func theArrowFiltersByOneKeyword() async throws {
+@Test func iFilterByOneKeyword() async throws {
     let (model, _) = try await makeModel()
     let all = try #require(model.folderContents?.snapshot.count)
     model.filterByKeyword(try model.keywordID("Italy"))
@@ -449,13 +445,13 @@ extension HostedApp {
         keywordListField?.currentEditor().map { $0 === window.firstResponder } ?? false
     }
 
-    /// What VoiceOver reads for the mark of this keyword. Its name in Keywording has none.
+    /// What VoiceOver reads after the name of a button in the panel, if anything.
     func markValue(_ path: String) throws -> String? {
         try panelElements().filter { $0.value(forKey: "accessibilityLabel") as? String == path }
             .compactMap { $0.value(forKey: "accessibilityValue") as? String }.first { !$0.isEmpty }
     }
 
-    /// The tooltip of the mark of this keyword, which VoiceOver reads as its help.
+    /// The tooltip of a button in the panel, which VoiceOver reads as its help.
     func tooltip(_ path: String) throws -> String? {
         try panelElements().filter { $0.value(forKey: "accessibilityLabel") as? String == path }
             .compactMap { $0.value(forKey: "accessibilityHelp") as? String }.first { !$0.isEmpty }
@@ -480,7 +476,7 @@ extension WindowTests {
         try await app.press(.returnKey)
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Italy > Rome"]])
-        await waitUntil { (try? app.markValue("Italy > Rome")) == "Added" }
+        await waitUntil { (try? app.keywordBox("Italy > Rome").state) == "checked" }
         // Holding it down doesn't take it away again.
         try app.pressAnywhere("\r", isRepeat: true)
         await model.newestChange?.value
@@ -558,30 +554,27 @@ extension WindowTests {
         defer { app.close() }
         try #require(app.keywordListField != nil)
         try model.select(threePhotos)
-        await waitUntil { (try? app.markValue("Family")) == "On all 3 photos and videos" }
+        await waitUntil { (try? app.keywordBox("Family").label) == "Family, On all 3 photos and videos" }
         let onlyInside = "On none of 3 photos and videos, but 1 of them has a keyword inside it"
-        #expect(try app.markValue("Italy") == "\(onlyInside), closed")
-        #expect(try app.tooltip("Italy") == "\(onlyInside). Add Italy (Return)")
-        #expect(try app.tooltip("Family") == "Add Family, or remove it if all have it (Return)")
+        #expect(try app.keywordBox("Italy").label == "Italy, \(onlyInside), closed")
+        #expect(try app.keywordBox("Italy").help == "\(onlyInside). Add Italy (Return)")
+        #expect(try app.keywordBox("Family").help == "Add Family, or remove it if all have it (Return)")
         try app.pressPanelButton("Show Keywords in Italy")
-        await waitUntil { (try? app.markValue("Italy > Rome")) == "On 1 of 3 photos and videos" }
-        #expect(try app.markValue("Italy") == "\(onlyInside), open")
+        await waitUntil { (try? app.keywordBox("Italy > Rome").label) == "Italy > Rome, On 1 of 3 photos and videos" }
+        #expect(try app.keywordBox("Italy").label == "Italy, \(onlyInside), open")
         // Narrowed, the list has nothing to open or close.
         model.keywordList.text = "ital"
-        await waitUntil { (try? app.markValue("Italy")) == onlyInside }
+        await waitUntil { (try? app.keywordBox("Italy").label) == "Italy, \(onlyInside)" }
         #expect(model.paths == ["Italy"])
         model.keywordList.text = ""
-        await waitUntil { (try? app.markValue("Italy > Rome")) != nil }
-        try app.pressPanelButton("Italy > Rome")
+        await waitUntil { app.hasKeywordBox("Italy > Rome") }
+        try app.keywordBox("Italy > Rome").press()
         await model.newestChange?.value
-        await waitUntil { (try? app.markValue("Italy > Rome")) == "On all 3 photos and videos" }
+        await waitUntil { (try? app.keywordBox("Italy > Rome").state) == "checked" }
         #expect(try model.savedKeywords(of: threePhotos).allSatisfy { $0.contains("Italy > Rome") })
-        try app.pressPanelButton("Filter by Italy")
-        #expect(model.filtering.chosen.keywordIDs == [try model.keywordID("Italy")])
-        await model.waitForFilter()
         try app.pressPanelButton("Hide Keywords in Italy")
         await app.settle()
-        #expect(try !app.panelTexts().contains("Italy > Rome"))
+        #expect(!app.hasKeywordBox("Italy > Rome"))
         model.keywordList.text = "xyz"
         await app.settle()
         #expect(try app.panelTexts().contains("No keyword has this in its name."))
@@ -595,19 +588,15 @@ extension WindowTests {
         model.expandsKeywording = false
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         defer { app.close() }
-        func isEnabled() throws -> Bool {
-            let mark = try #require(app.panelElements().first {
-                $0.value(forKey: "accessibilityLabel") as? String == "Family"
-            })
-            return try #require(mark.value(forKey: "accessibilityEnabled") as? Bool)
-        }
+        func isEnabled() throws -> Bool { try app.keywordBox("Family").isOn }
         try await app.select("beach.jpg")
         await waitUntil { (try? isEnabled()) == true }
         let gate = AppTestGate()
         defer { gate.open() }
         probe.blockNextRead(with: gate)
         try await app.select("sunset.jpg")
-        #expect(try !isEnabled())
+        // It looks as before for a moment.
+        await waitUntil { (try? isEnabled()) == false }
         gate.open()
         await waitUntil { (try? isEnabled()) == true }
 
@@ -632,7 +621,7 @@ extension WindowTests {
         #expect(try !app.panelTexts().contains(KeywordText.noneExist))
         probe.setTreeFails(false)
         try app.pressPanelButton("Try Again to Read All Keywords")
-        await waitUntil { (try? app.panelTexts().contains("Filter by Italy")) == true }
+        await waitUntil { app.hasKeywordBox("Italy") }
         #expect(try !app.panelTexts().contains(KeywordText.notRead))
         // An empty catalog is something else.
         model.keywordTree = try KeywordTree([])
@@ -672,10 +661,7 @@ extension WindowTests {
         await app.settle()
         #expect((10...200).contains(madeRows()))
         let place = try #require(model.highlightedPath)
-        let button = try #require(app.panelElements().first {
-            $0.value(forKey: "accessibilityLabel") as? String == place
-        }, "\(place)")
-        let frame = app.window.convertFromScreen(try #require(button.value(forKey: "accessibilityFrame") as? NSRect))
+        let frame = app.window.convertFromScreen(try app.keywordBox(place).frame)
         #expect(frame.minY >= 0 && frame.maxY <= app.window.contentLayoutRect.maxY)
         #expect(frame.minX >= 960 - 240 && frame.maxX <= 960)
         try app.pressAnywhere("s")

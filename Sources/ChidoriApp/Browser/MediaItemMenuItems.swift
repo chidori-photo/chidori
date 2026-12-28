@@ -186,16 +186,22 @@ extension NSView {
     /// - Parameter owner: Learns when the menu opens and closes. Without one, this view does.
     /// - Returns: Whether there is one.
     func openForVoiceOver(_ menu: NSMenu?, tellingTo owner: NSView? = nil) -> Bool {
-        let middle = NSPoint(x: visibleRect.midX, y: visibleRect.midY)
-        guard let menu, let window, let event = NSEvent.mouseEvent(
-            with: .rightMouseDown, location: convert(middle, to: nil), modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 0, clickCount: 1, pressure: 1) else {
+        guard let menu, let event = rightClickForVoiceOver() else {
             return false
         }
         // Returns once the menu is closed.
         NSMenu.popUpContextMenu(menu, with: event, for: owner ?? self)
         return true
+    }
+
+    /// A right-click in the middle of what can be seen of this view.
+    func rightClickForVoiceOver() -> NSEvent? {
+        window.flatMap {
+            NSEvent.mouseEvent(
+                with: .rightMouseDown, location: convert(NSPoint(x: visibleRect.midX, y: visibleRect.midY), to: nil),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: $0.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
     }
 }
 

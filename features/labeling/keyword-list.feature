@@ -1,6 +1,6 @@
 Feature: The Keyword List
   Below Keywording, the right panel has all keywords as a tree, as in Lightroom Classic.
-  There I see which of them my photos have, add and remove them, and filter by one.
+  There I see which of them my photos have, and add and remove them.
 
   Rule: The list shows all keywords
 
@@ -40,65 +40,104 @@ Feature: The Keyword List
       Then I read that there are none yet
       But if the catalog couldn't be read, I read that instead, and can try again
 
-  Rule: A mark says which of my photos have a keyword
+  Rule: A checkbox says which of my photos have a keyword
 
     @ui
-    Scenario: The marks of several photos
+    Scenario: The boxes of several photos
       Given three selected photos, all with Family and one with Rome
-      Then Family has a check mark and Rome a dash
-      And a keyword that none of them has is an empty box
-      And VoiceOver reads on how many of the three each of them is
+      Then the box of Family is checked, and that of Rome has a dash
+      And the box of a keyword that none of them has is empty
+      And VoiceOver reads each as a checkbox: the keyword with those it is in, on how many of the three it is, and checked, mixed or unchecked
+
+    @ui
+    Scenario: The boxes are clear
+      Then checked, dash, dot and empty differ without color, in light and dark and with Increase Contrast
+      And also in the highlighted row
+      And the box has the same place in each row, and a long name makes no row higher
 
     @ui
     Scenario: Only a keyword inside another one is on my photos
       Given my photos have Alfama, which is in Lisbon, Portugal and Places
-      Then Lisbon, Portugal and Places have a mark that is no check, dash or empty box
+      Then the boxes of Lisbon, Portugal and Places have a dot, and are neither checked nor have a dash
       And it is the same whether they are open or closed, and while I narrow the list
       And its tooltip and VoiceOver say that a keyword inside it is on my photos
       And they say on how many, if that is certain
-      When I click the mark of Portugal
-      Then all of my photos have Portugal, which has a check mark
-      And Places and Lisbon keep their mark
+      When I click on the box of Portugal
+      Then all of my photos have Portugal, and its box is checked
+      And those of Places and Lisbon keep their dot
 
     @ui
-    Scenario: The mark for what is inside follows my changes
+    Scenario: The dot for what is inside follows my changes
       When I add a keyword inside Italy, remove it, undo that or select another photo
-      Then Italy has the mark only while a keyword inside it is on my photos
+      Then the box of Italy has the dot only while a keyword inside it is on my photos
 
     @ui
     Scenario: Loupe view is about one photo
       Given several selected photos
       When I open Loupe view
-      Then the marks are about the photo I see
+      Then the boxes are about the photo I see
 
     @ui
-    Scenario: No mark is about other photos
+    Scenario: Going to another photo
       When I select another photo
-      Then there are no marks until its keywords are read
-      And without a selection there are none either
-
-  Rule: A click on the mark adds or removes the keyword
+      Then its boxes take the place of the ones before in one step, without flickering
+      But if reading its keywords takes longer than a tenth of a second, all boxes are off until then
+      And until its keywords are read, a click on a box changes nothing
 
     @ui
-    Scenario: Adding and removing with the mark
+    Scenario Outline: The boxes are off
+      Given <reason>
+      Then every box is there but off, paler than one that is empty, and its tooltip says why
+      And VoiceOver says that the state isn't known
+
+      Examples:
+        | reason                                                  |
+        | no photo is selected                                    |
+        | the keywords of my photos couldn't be read              |
+        | more photos are selected than can get a keyword at once |
+
+  Rule: A click on the box adds or removes the keyword
+
+    @ui
+    Scenario: Adding and removing with the box
       Given three selected photos, one of them with Rome
-      When I click on the mark of Rome
+      When I click on the box of Rome, which has a dash, or right beside it
       Then all three have Rome
       When I click on it again
       Then none of them has it
 
     @ui
-    Scenario: A mark that is out of date
+    Scenario Outline: Something happens while I press on a box
+      Given a selected photo without Rome
+      When I press the mouse button on the empty box of Rome
+      And <something happens> before I let go
+      Then no photo changes, and I read that Rome wasn't added, and why
+      And the box shows what the photos have that are selected now
+
+      Examples:
+        | something happens                              |
+        | another photo is selected, or one more         |
+        | Loupe view opens for one of my selected photos |
+        | the photo gets Rome in another way             |
+
+    @ui
+    Scenario: Changing my mind while I press on a box
+      When I press the mouse button on a box, and let go beside it
+      Then nothing changes
+      But if I come back to the box before I let go, that is a click
+
+    @ui
+    Scenario: A box that is out of date
       Given some of my photos have Rome
-      When I click on its mark twice, before the list shows what the first click did
+      When I click on its box twice, before the list shows what the first click did
       Then all of them have Rome
       And a click right after undo doesn't take away what the undo gave back
-      And while there are no marks, neither a click nor Return changes anything
+      And while the boxes are off, neither a click nor Return changes anything
 
     @ui
     Scenario: In Loupe view only the photo I see changes
       Given several selected photos
-      When I click on a mark in Loupe view
+      When I click on a box in Loupe view
       Then only the photo that I see changes
 
     @ui
@@ -116,15 +155,15 @@ Feature: The Keyword List
     @ui
     Scenario: Photos and files that can't get keywords
       Given I selected two photos and an unsupported file
-      When I click on the mark of a keyword
-      Then both photos have it, and it has a check mark, because the other file doesn't count
+      When I click on the box of a keyword
+      Then both photos have it, and the box is checked, because the other file doesn't count
       When I click on it again
       Then none of the three has it
 
     @ui
     Scenario: Only files that can't get keywords
       Given I selected only an unsupported file, which still has Rome
-      Then Rome has a check mark, and a click takes it away
+      Then the box of Rome is checked, and a click takes it away
       But every other box is off, also in the context menu, and says why
 
   Rule: The list stays where it is while I use it
@@ -132,7 +171,7 @@ Feature: The Keyword List
     @ui
     Scenario: Ticking one keyword after the other
       Given I scrolled far down in the list
-      When I click on the marks of two neighbors, one after the other
+      When I click on the boxes of two neighbors, one after the other
       Then I hit both, because no row moves, not even for a moment
       And that is also so with Reduce Motion
 
@@ -156,14 +195,15 @@ Feature: The Keyword List
       But if only the list is open, it has all the room below the other headings
       And if only the list is closed, its heading is at the lower edge, and the others have the room
 
-  Rule: An arrow behind a keyword filters by it
+  Rule: The list changes what my photos have, not what I see
 
     @ui
-    Scenario: Filtering the open folder
-      When I click on the arrow behind Italy
+    Scenario: Filtering the open folder by a keyword of the list
+      Then nothing in the row of Italy filters by it with a click
+      When I press Option-Return on Italy, or choose Show Only Photos with “Italy” in its context menu
       Then I see only the photos with Italy or a keyword inside it
       And it takes the place of the keywords that I filtered by before, but not of the labels
-      When I click on it again
+      When I press Option-Return on it again
       Then I see all photos
 
   Rule: A click on a name highlights the keyword
@@ -172,7 +212,7 @@ Feature: The Keyword List
     Scenario: Clicking on a name
       Given a selected photo, and the keyboard is with the photos
       When I click on the name of Rome, or on the empty space of its row
-      Then Rome is highlighted, and VoiceOver reads it with its mark
+      Then Rome is highlighted, and VoiceOver reads it with the state of its box
       And the field above the list has the keyboard
       And no photo has changed, and the same photos are selected
       And Return, renaming, deleting and the arrow keys are about Rome
@@ -191,7 +231,7 @@ Feature: The Keyword List
       When I double-click on a name
       Then the keyword is highlighted, and no photo changes
       And the list doesn't scroll, also far down in it
-      And the box, the triangle and the arrow do what they did before, and highlight nothing
+      And the box and the triangle do what they did before, and highlight nothing
       And a click on a box that is off does nothing
 
     @ui
@@ -208,10 +248,11 @@ Feature: The Keyword List
       When I choose Go to Keyword List in the Keywords menu
       Then the panel and the section are there, and I can type in the field above the list
       When I press the down arrow
-      Then the first keyword is highlighted, and VoiceOver reads it with its mark
+      Then the first keyword is highlighted, and VoiceOver reads it with the state of its box
       And the right arrow opens a keyword, and the left one closes it or goes to the one it is in
-      And Return does what a click on the mark does, and Option-Return what a click on the arrow does
+      And Return does what a click on the box does, and Option-Return filters by the keyword
       And holding one of them down does it only once
+      And if Keyboard Navigation is on in System Settings, Space does what a click does to the box that has the keyboard
       And what is highlighted is always in view
 
     @ui

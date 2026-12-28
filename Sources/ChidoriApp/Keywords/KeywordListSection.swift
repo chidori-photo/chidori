@@ -57,7 +57,8 @@ private struct KeywordListField: View {
             onReturn: {
                 // Holding the key down would add and remove it in turn.
                 if !NSApplication.shared.isKeyHeldDown, !list.isAsking {
-                    list.highlighted.map(model.toggleKeyword)
+                    // A key does it at once, so the press ends where it starts.
+                    list.highlighted.map { model.startPress(on: $0)() }
                 }
             },
             onOptionReturn: {
@@ -79,12 +80,12 @@ private struct KeywordListField: View {
     }
 }
 
-/// One keyword: whether it is open, how many of the selected photos have it, its name, how many
-/// of all photos have it, and the arrow that filters by it.
+/// One keyword: whether it is open, a checkbox for the selected photos, its name, and how many
+/// of all photos have it.
 ///
-/// The mark, the name with the number, and the arrow are views of their own. SwiftUI updates only
-/// the views that read what has changed: selecting another photo changes nothing but the marks,
-/// and counting nothing but the numbers and what VoiceOver reads for the marks.
+/// The box, and the name with the number, are views of their own. SwiftUI updates only the views
+/// that read what has changed: selecting another photo changes nothing but the boxes, and
+/// counting nothing but the numbers and what VoiceOver reads for the boxes.
 private struct KeywordListRowView: View {
     let model: AppModel
     let row: KeywordListRow
@@ -94,19 +95,18 @@ private struct KeywordListRowView: View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
             triangle
                 .frame(width: 14)
-            KeywordMarkButton(model: model, row: row)
+            KeywordBox(model: model, row: row, isHighlighted: isHighlighted)
             if model.keywordList.renamedID == row.keywordID {
                 KeywordNameField(model: model)
             } else {
                 KeywordNameAndCount(model: model, row: row, isHighlighted: isHighlighted)
             }
-            KeywordFilterButton(model: model, row: row)
         }
         .padding(.leading, CGFloat(row.depth) * OutlinePresentationMetrics.indentationPerLevel)
         .keywordRow(isHighlighted: isHighlighted, verticalPadding: 0)
         // The list's rows are 4 points higher than this, and none of them is without effect.
         .contentShape(.rect.inset(by: -2))
-        // The buttons take their own clicks. Without the mouse, the arrow keys do the same.
+        // The triangle and the box take their own clicks. Without the mouse, the arrow keys do the same.
         .onTapGesture { model.clickOnKeyword(row.keywordID) }
         .listRowInsets(EdgeInsets())
         .keywordContextMenu(model: model, keywordID: row.keywordID)
@@ -115,9 +115,14 @@ private struct KeywordListRowView: View {
     @ViewBuilder
     private var triangle: some View {
         if let isOpen = row.isOpen {
-            KeywordRowButton(symbol: isOpen ? "chevron.down" : "chevron.right") {
+            Button {
                 model.keywordList.setOpen(!isOpen, row.keywordID)
+            } label: {
+                Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                    .frame(minWidth: 20, minHeight: 20)
+                    .contentShape(.rect)
             }
+            .buttonStyle(.plain)
             .imageScale(.small)
             .accessibilityLabel("\(isOpen ? "Hide" : "Show") Keywords in \(row.path)")
         } else {
@@ -153,7 +158,7 @@ private struct KeywordNameAndCount: View {
                     .fixedSize()
             }
         }
-        // The mark says both.
+        // The box says both.
         .accessibilityHidden(true)
         .help(KeywordText.tooltip(for: row, count: count))
     }
@@ -186,57 +191,185 @@ private struct KeywordNameField: View {
     }
 }
 
-private struct KeywordMarkButton: View {
+/// Works out what the checkbox of a keyword shows.
+///
+/// It is apart from the box, because it runs for all rows in view each time that the user goes to
+/// another photo. SwiftUI makes a view again only if one of its values is another one, and that
+/// is so for few boxes. Making a checkbox takes much longer than this.
+private struct KeywordBox: View {
     let model: AppModel
     let row: KeywordListRow
+    let isHighlighted: Bool
 
     var body: some View {
-        let marks = model.keywordList.marks
-        KeywordRowButton(symbol: marks?.mark(of: row.keywordID).symbol) {
-            model.toggleKeyword(row.keywordID)
-        }
-        .disabled(!model.enablesKeywordMark(row.keywordID))
-        // Takes the click while the button is off, as below. Otherwise it would be one on the row.
-        .onTapGesture {}
-        .help(marks?.help(for: row) ?? KeywordMarks.help(for: row))
-        // SwiftUI tells VoiceOver neither the level of a row nor that it is open. The path
-        // stands for the first, and the value says the second.
-        .accessibilityLabel(row.path)
-        .accessibilityValue(model.keywordList.spokenState(of: row))
+        let list = model.keywordList
+        let isOn = model.enablesKeywordBox(row.keywordID)
+        KeywordCheckbox(
+            model: model, row: row, mark: list.boxMarks?.mark(of: row.keywordID), isOn: isOn, isHighlighted: isHighlighted,
+            label: list.boxLabel(of: row),
+            help: (isOn ? list.boxMarks?.help(for: row) : model.whyKeywordMarkIsOff(row.keywordID)) ?? "")
     }
 }
 
-private struct KeywordFilterButton: View {
+/// Whether the photos have a keyword, as a checkbox of macOS: checked if all have it, a dash if
+/// some do, empty if none does. A click gives it to all of them, or takes it away if all have it.
+///
+/// macOS has no box for a keyword that only has another one inside it on the photos, so that one
+/// has a dot in an empty box.
+///
+/// Its `body` reads nothing from the model, and no value is a closure, which SwiftUI can't compare.
+private struct KeywordCheckbox: View {
     let model: AppModel
     let row: KeywordListRow
+    /// Nil if it isn't known.
+    let mark: KeywordMark?
+    let isOn: Bool
+    let isHighlighted: Bool
+    let label: String
+    let help: String
 
     var body: some View {
-        let isOn = model.filtering.chosen.keywordIDs.contains(row.keywordID)
-        KeywordRowButton(symbol: isOn ? "arrow.right.circle.fill" : "arrow.right") {
-            model.filterByKeyword(row.keywordID)
-        }
-        .disabled(!model.enablesFilter)
-        .onTapGesture {}
-        .imageScale(isOn ? .medium : .small)
-        .help("Show only photos with \(row.path) (Option-Return)")
-        .accessibilityLabel("Filter by \(row.path)")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+        // Blue is only for what is selected, so the box has the color of the text.
+        let color = isHighlighted ? NSColor.alternateSelectedControlTextColor : .labelColor
+        KeywordCheckboxButton(model: model, row: row, mark: mark, color: color, label: label, help: help)
+            // More than macOS draws, so that clicks right beside the box count too.
+            .frame(width: 20, height: 20)
+            .overlay {
+                if isOn {
+                    CheckboxOutline(color: Color(nsColor: color), hasDot: mark == .onlyInside)
+                        .frame(width: 16, height: 16)
+                }
+            }
+            .disabled(!isOn)
+            // While it is off, a click on it would be one on the row otherwise.
+            .contentShape(.rect)
+            .onTapGesture {}
     }
 }
 
-private struct KeywordRowButton: View {
-    /// Without a symbol, it keeps its room.
-    let symbol: String?
-    let action: () -> Void
+/// AppKit's checkbox. SwiftUI's `Toggle` only says when a click is over, but what a click does
+/// depends on what the user saw when it began.
+private struct KeywordCheckboxButton: NSViewRepresentable {
+    let model: AppModel
+    let row: KeywordListRow
+    let mark: KeywordMark?
+    let color: NSColor
+    let label: String
+    let help: String
+
+    func makeNSView(context: Context) -> PressedCheckbox { PressedCheckbox() }
+
+    func updateNSView(_ button: PressedCheckbox, context: Context) {
+        button.startPress = { [model, id = row.keywordID] in model.startPress(on: id) }
+        button.shownState = switch mark {
+        case .onAll: .on
+        case .onSome: .mixed
+        case .onlyInside, .onNone, nil: .off
+        }
+        // For a checked box and a dash. macOS chooses a check mark that is clear on it.
+        button.bezelColor = color
+        button.toolTip = help
+        button.setAccessibilityLabel(label)
+        // macOS has no state for that, and would call the box "unchecked".
+        button.unknownState = mark == nil ? KeywordText.notKnown : nil
+        // Voice Control has to find it without the numbers.
+        button.setAccessibilityUserInputLabels([row.name, row.path])
+    }
+}
+
+/// A checkbox that asks at the start of a press what its end will do. It never changes its state by
+/// itself: that is what the photos have, and a click can be refused.
+private final class PressedCheckbox: NSButton {
+    /// Returns what the end of the press does.
+    var startPress: () -> () -> Void = { {} }
+    var shownState = StateValue.off {
+        didSet { state = shownState }
+    }
+    /// What VoiceOver reads if nobody knows the state.
+    var unknownState: String?
+    private var endPress: () -> Void = {}
+
+    init() {
+        super.init(frame: .zero)
+        setButtonType(.switch)
+        title = ""
+        imagePosition = .imageOnly
+        allowsMixedState = true
+        // Otherwise VoiceOver would get the cell, AppKit's older half of a button, and nothing
+        // of what this class says about itself.
+        setAccessibilityElement(true)
+        setAccessibilityRole(.checkBox)
+        target = self
+        action = #selector(finishPress)
+        // The mouse button went down on the box. While it is held, the app goes on: keys, changes
+        // that are undone and photos that are read all come in between. If it goes up outside of the
+        // box, there is no `action`, and the next press starts anew.
+        addTarget(self, action: #selector(beginPress), for: .trackingBegan)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func beginPress() { endPress = startPress() }
+
+    @objc private func finishPress() {
+        // macOS has gone on to the next state.
+        state = shownState
+        endPress()
+    }
+
+    /// Space, with Keyboard Navigation. macOS calls this only once while the key is held down.
+    /// `super` would hold up the main thread to show a pressed box.
+    override func performClick(_ sender: Any?) {
+        if isEnabled {
+            beginPress()
+            finishPress()
+        }
+    }
+
+    /// VoiceOver and Voice Control.
+    override func accessibilityPerformPress() -> Bool {
+        performClick(nil)
+        return isEnabled
+    }
+
+    /// VoiceOver's key for the context menu. macOS would only ask this view, but the menu belongs to
+    /// the row around it.
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let click = rightClickForVoiceOver() else {
+            return false
+        }
+        let views = sequence(first: self as NSView, next: \.superview)
+        guard let (owner, menu) = views.lazy.compactMap({ view in view.menu(for: click).map { (view, $0) } }).first else {
+            return false
+        }
+        return openForVoiceOver(menu, tellingTo: owner)
+    }
+
+    /// The numbers that macOS has for a checkbox: 2 is the dash, which VoiceOver calls "mixed".
+    override func accessibilityValue() -> Any? {
+        unknownState ?? (shownState == .mixed ? 2 : shownState.rawValue)
+    }
+}
+
+/// Lies over a checkbox that can be clicked. macOS draws an empty one as a pale area without an
+/// edge, with a contrast of only 1.2 to 1. One that is off stays like that, so the two differ.
+private struct CheckboxOutline: View {
+    let color: Color
+    /// Whether the photos have a keyword inside this one.
+    let hasDot: Bool
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol ?? "square")
-                .opacity(symbol == nil ? 0 : 1)
-                .frame(minWidth: 20, minHeight: 20)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
+        RoundedRectangle(cornerRadius: 5)
+            .strokeBorder(color, lineWidth: 1)
+            .overlay {
+                if hasDot {
+                    Circle().fill(color).frame(width: 6, height: 6)
+                }
+            }
+            .allowsHitTesting(false)
+            // The name of the box says it.
+            .accessibilityHidden(true)
     }
 }
 

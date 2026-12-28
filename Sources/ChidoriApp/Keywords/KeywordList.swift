@@ -20,22 +20,11 @@ struct KeywordListRow: Identifiable, Equatable {
     var keywordID: Int64 { id.keywordID }
 }
 
-/// How many of the selected photos have a keyword. Each has a shape of its own, so that it
-/// isn't told by color.
+/// How many of the selected photos have a keyword. `KeywordCheckbox` shows it.
 enum KeywordMark: Equatable {
     case onAll, onSome, onNone
     /// None of the photos has it, but some have a keyword inside it.
     case onlyInside
-
-    /// The name of an SF Symbol, one of the system's icons.
-    var symbol: String {
-        switch self {
-        case .onAll: "checkmark.square"
-        case .onSome: "minus.square"
-        case .onlyInside: "dot.square"
-        case .onNone: "square"
-        }
-    }
 }
 
 /// Which of the photos that the panel is about have each keyword.
@@ -50,7 +39,7 @@ struct KeywordMarks: Equatable {
 
     /// What "all" means (`SelectionKeywords.total`).
     let photoCount: Int
-    /// Whether any of them can get keywords. If not, only a check mark can be clicked.
+    /// Whether any of them can get keywords. If not, only a checked box can be clicked.
     let canAdd: Bool
     /// By keyword ID. Keywords that no photo has are left out.
     let counts: [Int64: Int]
@@ -84,10 +73,10 @@ struct KeywordMarks: Equatable {
         }
     }
 
-    /// Whether a click on the mark can do anything: take the keyword away, or add it.
+    /// Whether a click on the box can do anything: take the keyword away, or add it.
     func canChange(_ keywordID: Int64) -> Bool { canAdd || mark(of: keywordID) == .onAll }
 
-    /// What VoiceOver reads for the mark.
+    /// The mark in words. The state of a checkbox says it too, but without the number.
     func text(of keywordID: Int64) -> String {
         let count = counts[keywordID] ?? 0
         let mark = mark(of: keywordID)
@@ -120,20 +109,12 @@ struct KeywordMarks: Equatable {
         }
     }
 
-    /// The tooltip of the mark: what a click does, and before that what the mark for the
+    /// The tooltip of the box: what a click does, and before that what the mark for the
     /// keywords inside means, because no other app has taught it.
     func help(for row: KeywordListRow) -> String {
-        guard canChange(row.keywordID) else {
-            return KeywordText.cantGetKeywords
-        }
-        return mark(of: row.keywordID) == .onlyInside
+        mark(of: row.keywordID) == .onlyInside
             ? "\(text(of: row.keywordID)). Add \(row.path) (Return)"
-            : Self.help(for: row)
-    }
-
-    /// The same without that, also while it isn't known what the photos have.
-    static func help(for row: KeywordListRow) -> String {
-        "Add \(row.path), or remove it if all have it (Return)"
+            : "Add \(row.path), or remove it if all have it (Return)"
     }
 }
 
@@ -160,14 +141,25 @@ struct KeywordDeletion: Equatable {
 /// The Keyword List: all keywords as a tree, and the text that narrows it.
 ///
 /// The rows are worked out only when the keywords, the text or what is open changes. The
-/// marks are apart from them, so selecting another photo redraws the marks in view and
+/// marks are apart from them, so selecting another photo redraws the boxes in view and
 /// doesn't touch the tree.
 @MainActor
 @Observable
 final class KeywordListState {
     private(set) var rows: [KeywordListRow] = []
     /// Nil while it isn't known what the photos have, or if there are none.
-    var marks: KeywordMarks?
+    private(set) var marks: KeywordMarks?
+    /// Why there are no marks.
+    private(set) var whyNoMarks = KeywordText.selectFirst
+    /// What the boxes look like: the marks, or for a moment still those of the photos before. All
+    /// boxes in view would flicker otherwise each time that the user goes to the next photo,
+    /// because reading its keywords takes only a few milliseconds. A click is always about
+    /// `marks`, and changes nothing until there are new ones.
+    var boxMarks: KeywordMarks? { marks ?? marksBefore }
+    private var marksBefore: KeywordMarks?
+    @ObservationIgnored private var endOfMarksBefore: Task<Void, Never>?
+    /// Tests replace it.
+    @ObservationIgnored var wait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// How many photos and videos have each keyword or one inside it, by its ID. Before the
     /// first count, and after one that failed, there are none.
     var photoCounts: [Int64: Int] = [:]
@@ -245,17 +237,69 @@ final class KeywordListState {
     /// The keywords directly inside each one, or at the top, in the order of Finder.
     @ObservationIgnored private var children: [Int64?: [Keyword]] = [:]
 
+    func showMarks(_ marks: KeywordMarks) {
+        forgetMarksBefore()
+        if marks != self.marks {
+            self.marks = marks
+        }
+    }
+
+    /// - Parameters:
+    ///   - why: What the boxes say about it.
+    ///   - isReading: Whether other marks are about to come.
+    func hideMarks(because why: String, isReading: Bool) {
+        if !isReading {
+            forgetMarksBefore()
+        } else if let marks {
+            // Only the first of several photos in a row gets here, so going on quickly doesn't
+            // keep the marks of a photo that is long gone.
+            marksBefore = marks
+            endOfMarksBefore = Task { [weak self, wait] in
+                // What takes less than a tenth of a second seems to happen at once.
+                try? await wait(.milliseconds(100))
+                if !Task.isCancelled {
+                    self?.marksBefore = nil
+                }
+            }
+        }
+        if marks != nil {
+            marks = nil
+        }
+        if why != whyNoMarks {
+            whyNoMarks = why
+        }
+    }
+
+    private func forgetMarksBefore() {
+        endOfMarksBefore?.cancel()
+        endOfMarksBefore = nil
+        if marksBefore != nil {
+            marksBefore = nil
+        }
+    }
+
     var highlightedRow: KeywordListRow? {
         highlighted.flatMap { id in rows.first { $0.keywordID == id } }
     }
 
-    /// What VoiceOver reads after the path: how many photos have the keyword, the mark, and
-    /// whether the keyword is open.
+    /// What VoiceOver says after the path for the highlighted row: how many photos have the
+    /// keyword, the mark, and whether the keyword is open.
     func spokenState(of row: KeywordListRow) -> String {
         [
             photoCounts[row.keywordID].map(KeywordText.inLibrary), marks?.text(of: row.keywordID),
             row.isOpen.map { $0 ? "open" : "closed" },
         ].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// The name of the box for VoiceOver, which reads its state, such as "mixed", after that. So
+    /// it doesn't say again that a single photo has the keyword.
+    func boxLabel(of row: KeywordListRow) -> String {
+        let mark = boxMarks.flatMap { marks in
+            marks.photoCount == 1 && marks.mark(of: row.keywordID) != .onlyInside ? nil : marks.text(of: row.keywordID)
+        }
+        return ([row.path, mark] + [
+            photoCounts[row.keywordID].map(KeywordText.inLibrary), row.isOpen.map { $0 ? "open" : "closed" },
+        ]).compactMap { $0 }.joined(separator: ", ")
     }
 
     /// Shows these keywords. A keyword that moved gets a new row, so that SwiftUI never moves

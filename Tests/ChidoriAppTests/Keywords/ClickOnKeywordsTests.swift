@@ -45,56 +45,13 @@ private extension AppModel {
     }
 }
 
-/// Where in the row of a keyword.
-enum PlaceInKeywordRow {
-    case beforeBox, box, name, upperEdge, lowerEdge, beforeArrow, arrow
-}
-
 private extension HostedApp {
-    /// macOS hands clicks to SwiftUI's gestures only in an open window. This one is far away
-    /// from every screen.
-    func openForClicks() async {
-        window.isInFront = true
-        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-        window.openUnseen()
-        await settle()
-    }
-
     var highlightedPath: String? { model.keywordList.highlightedRow?.path }
-
-    /// Where a control of the panel is in the window.
-    func frameInPanel(_ name: String) throws -> NSRect {
-        // The list keeps views of rows that are gone for a while.
-        let list = try panelList()
-        let frames = try panelElements().filter { $0.value(forKey: "accessibilityLabel") as? String == name }
-            .compactMap { $0.value(forKey: "accessibilityFrame") as? NSRect }.map(window.convertFromScreen)
-        return try #require(frames.first { list.convert(list.visibleRect, to: nil).intersects($0) }, "\(name)")
-    }
-
-    func point(_ place: PlaceInKeywordRow, of path: String) throws -> NSPoint {
-        let box = try frameInPanel(path)
-        let arrow = try frameInPanel("Filter by \(path)")
-        let x = switch place {
-        case .beforeBox: box.minX - 8
-        case .box: box.midX
-        case .name, .upperEdge, .lowerEdge: box.maxX + 8
-        case .beforeArrow: arrow.minX - 8
-        case .arrow: arrow.midX
-        }
-        let list = try panelList()
-        let row = list.convert(list.rect(ofRow: list.row(at: list.convert(box, from: nil).origin)), to: nil)
-        let y = switch place {
-        case .upperEdge: row.maxY - 0.5
-        case .lowerEdge: row.minY + 0.5
-        default: box.midY
-        }
-        return NSPoint(x: x, y: y)
-    }
 
     func click(at point: NSPoint, times: Int = 1) async throws {
         for number in 1...times {
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                window.sendEvent(try mouseEvent(type, at: point, clickCount: number))
+                window.sendEvent(try keywordMouseEvent(type, at: point, clickCount: number))
             }
             // Everything has moved by the time of the second click.
             await settle()
@@ -103,7 +60,7 @@ private extension HostedApp {
 
     /// What a right-click opens.
     func contextMenu(at point: NSPoint) throws -> NSMenu {
-        let menu = try #require(try panelList().menu(for: mouseEvent(.rightMouseDown, at: point)))
+        let menu = try #require(try panelList().menu(for: keywordMouseEvent(.rightMouseDown, at: point)))
         menu.update()
         return menu
     }
@@ -121,13 +78,6 @@ private extension HostedApp {
         await model.newestChange?.value
         await settle()
     }
-
-    private func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint, clickCount: Int = 1) throws -> NSEvent {
-        try #require(NSEvent.mouseEvent(
-            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount,
-            pressure: type == .leftMouseUp ? 0 : 1))
-    }
 }
 
 private extension NSMenu {
@@ -140,7 +90,7 @@ private extension NSMenu {
 private let twoPhotos = ["beach.jpg", "sunset.jpg"]
 
 extension WindowTests {
-    @Test(arguments: [PlaceInKeywordRow.beforeBox, .name, .upperEdge, .lowerEdge, .beforeArrow])
+    @Test(arguments: [PlaceInKeywordRow.beforeBox, .name, .upperEdge, .lowerEdge, .end])
     func aClickBesideTheButtonsHighlightsTheKeyword(place: PlaceInKeywordRow) async throws {
         let app = try await openList(selecting: twoPhotos)
         defer { app.close() }
@@ -323,7 +273,7 @@ extension WindowTests {
         try await app.press(.escape)
         try await app.click(at: app.point(.name, of: "K299"))
         #expect(app.highlightedPath == "K299" && app.isInKeywordList)
-        _ = try app.frameInPanel("K299")
+        #expect(app.hasKeywordBox("K299"))
     }
 
     @Test func theButtonsOfARowHighlightNothing() async throws {
@@ -336,16 +286,32 @@ extension WindowTests {
         await app.settle()
         try await app.click(at: app.point(.beforeBox, of: "Italy"))
         #expect(model.keywordList.rows.map(\.path) == ["Family", "Italy"])
-        try await app.click(at: app.point(.arrow, of: "Family"))
-        #expect(model.filtering.chosen.keywordIDs == [try model.keywordID("Family")])
         #expect(app.highlightedPath == nil && !app.isInKeywordList)
 
         // A box that is off does nothing at all.
-        await model.waitForFilter()
         model.selectItem(nil)
         await app.settle()
         try #require(model.keywordList.marks == nil)
         try await app.click(at: app.point(.box, of: "Italy"), times: 2)
+        #expect(model.keywordError == nil)
+        #expect(app.highlightedPath == nil && !app.isInKeywordList)
+    }
+
+    /// macOS takes only the clicks on what it draws, which is smaller. Each click counts once.
+    @Test(arguments: [PlaceInKeywordRow.box, .edgeOfBox])
+    func aClickBesideTheBoxIsOneOnTheBox(place: PlaceInKeywordRow) async throws {
+        let app = try await openList(selecting: ["harbor.jpg"])
+        defer { app.close() }
+        let model = app.model
+        for keywords in [["Family"], []] {
+            try await app.click(at: app.point(place, of: "Family"))
+            await model.newestChange?.value
+            #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [keywords])
+            // A second change would say something else.
+            #expect(model.spokenText?.text.contains(keywords.isEmpty ? "Removed" : "got “Family”") == true)
+            await waitUntil { model.selectionKeywordsRevision == model.keywordRevision }
+            await app.settle()
+        }
         #expect(app.highlightedPath == nil && !app.isInKeywordList)
     }
 
@@ -394,7 +360,7 @@ extension WindowTests {
         await model.takeBack(.undo).value
         await app.settle()
 
-        // It ends the filter only if that is by nothing else, as the arrow does.
+        // It ends the filter only if that is by nothing else.
         await model.filter(keywords: [rome, try model.keywordID("Family")])
         await app.settle()
         try await app.choose("Show Only Photos with “Rome”", inMenuOf: "Italy > Rome")
@@ -427,7 +393,7 @@ extension WindowTests {
         let gate = ReadGate()
         defer { gate.release() }
         store.afterNextFolderListRead { gate.pass() }
-        model.toggleKeyword(try model.keywordID("Family"))
+        model.pressBox(of: try model.keywordID("Family"))
         await waitUntil { gate.didEnter }
         await app.settle()
         #expect(try app.contextMenu(of: "Family").choices[1].hasSuffix("(off)"))
@@ -584,7 +550,7 @@ extension WindowTests {
             await waitUntil { (try? app.panelTexts().contains("Remove \(path)")) == true }
             await app.settle()
             #expect(try app.isInView("Remove \(path)"), "\(path)")
-            #expect(try app.isInView("Filter by \(path)"), "\(path)")
+            #expect(try app.isInView(path, in: app.panelList()), "\(path)")
         }
     }
 
@@ -647,10 +613,10 @@ extension WindowTests {
         let app = await HostedApp(model, size: HostedApp.smallest)
         defer { app.close() }
         try await app.select("harbor.jpg")
-        await waitUntil { (try? app.panelTexts().contains("Filter by K102")) == true }
+        await waitUntil { app.hasKeywordBox("K102") }
         await app.settle()
         // Without scrolling, whatever is above the list.
-        for name in ["Keywording", "Add Keywords", "Keyword List", "Find Keywords", "Filter by Family", "Filter by K100"] {
+        for name in ["Keywording", "Add Keywords", "Keyword List", "Find Keywords", "Family", "K100"] {
             #expect(try app.isInView(name), "\(name)")
         }
         // Closed, only its heading is there, and the others have its room.
@@ -659,7 +625,7 @@ extension WindowTests {
         model.expandsKeywordList = false
         await app.settle()
         #expect(try heightAbove() > half * 1.5)
-        #expect(try app.isInView("Keyword List") && !app.panelTexts().contains("Filter by Family"))
+        #expect(try app.isInView("Keyword List") && !app.hasKeywordBox("Family"))
         #expect(try app.isInView("Recent Keywords"))
         // And if only the list is open, it has the room of the others.
         model.expandsKeywordList = true
