@@ -126,6 +126,19 @@ take-over *args:
 take-over-check run:
     @/usr/bin/python3 Tools/LightCraftTakeover/check.py {{quote(run)}}
 
+# Tools/CleanNames/README.md says what to do with it; it is deleted once it was used.
+# Give a copy of the catalog the clean names that files on the NAS get, or put such a copy in place.
+[positional-arguments]
+[group('Clean names on the NAS')]
+clean-names *args:
+    @{{slot}} 900 swift build -c release --force-resolved-versions --product CleanNamesInCatalog
+    @.build/release/CleanNamesInCatalog "$@"
+
+# Check a run in a second way, before it is put in place.
+[group('Clean names on the NAS')]
+clean-names-check run:
+    @/usr/bin/python3 Tools/CleanNames/check.py {{quote(run)}}
+
 # Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default).
 [group('Benchmarks')]
 bench-m2:

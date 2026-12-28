@@ -481,7 +481,7 @@ extension TakeoverReport {
 }
 
 /// Names from outside can have line breaks and characters that change the direction of the text.
-func visible(_ text: String) -> String {
+package func visible(_ text: String) -> String {
     String(text.unicodeScalars.reduce(into: String.UnicodeScalarView()) { result, scalar in
         switch scalar.properties.generalCategory {
         case .control, .format, .lineSeparator, .paragraphSeparator:

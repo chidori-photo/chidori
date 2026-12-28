@@ -69,6 +69,8 @@ just take-over back "$catalog" "$runs/run-3"
 
 The catalog from before is in place again. The other one, with everything that you did in chidori since, is in `Chidori with LightCraft run-3`. Nothing is deleted.
 
+**Not after files on the NAS got clean names** ([`Tools/CleanNames`](../CleanNames/README.md)): the catalog from before has their old names, and nothing here notices that. Take those back first, on the NAS and in the catalog.
+
 chidori doesn't know the keywords anymore that only the other catalog has, so ⇧K may have none until you choose one again. New ones never get the number of one of those, so ⇧K and the keywords used last can't mean another keyword.
 
 ## If `place` or `back` was interrupted
@@ -83,4 +85,4 @@ Such as by a power cut. `Chidori` always has a whole catalog, the old one or the
 - **Keep `Chidori before LightCraft run-3`** until you are sure that nothing is missing. It stays until you delete it, and no program does that for you. chidori's own backups don't replace it: each day pushes out an old one, so after five days all of them have the new catalog.
 - For folders that you index later, do another run and check, without `--start-clean`, and put it in place. It brings back nothing that you removed in chidori.
 
-Once all is done, delete this tool with its tests, `createKeywords` and `allItemIDs(inSmartCollection:)` in the catalog, both recipes in the Justfile, its targets in `Package.swift`, and its lines in `docs/`.
+`Tools/CleanNames` uses parts of this tool, so delete that one first. Once all is done, delete this tool with its tests, `createKeywords` and `allItemIDs(inSmartCollection:)` in the catalog, both recipes in the Justfile, its targets in `Package.swift`, and its lines in `docs/`.

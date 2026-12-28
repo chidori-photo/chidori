@@ -62,7 +62,7 @@ private func hasLogs(_ catalog: URL) -> Bool {
 }
 
 /// macOS's SQLite can leave these behind although they no longer mean anything.
-func removeCatalogLogs(_ catalog: URL) throws {
+package func removeCatalogLogs(_ catalog: URL) throws {
     for suffix in ["-wal", "-shm"] where FileManager.default.fileExists(atPath: catalog.path + suffix) {
         try FileManager.default.removeItem(atPath: catalog.path + suffix)
     }
