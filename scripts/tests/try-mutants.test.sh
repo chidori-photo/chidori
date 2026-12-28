@@ -480,7 +480,7 @@ while read -r id numbers; do
   if [[ " $numbers " != *" $CHIDORI_MUTANT "* ]]; then echo "✔ Test $name passed after 0.001 seconds."; continue; fi
   case $name in
     crashes*) echo "error: Exited with unexpected signal code 5"; echo "error: Process 'x' exited with unexpected signal code 5"; exit 1 ;;
-    hangs*) echo $$ > "$WORK/hanging"; exec sleep 30 ;;
+    hangs*) echo $$ > "$WORK/hanging"; exec sleep "${HANGS:-30}" ;;
     failsAndCrashes*) if [[ $CHIDORI_MUTANT == 0 ]]; then echo "error: Process 'x' exited with unexpected signal code 5"; exit 1; fi ;;
     failsAndSkips*)
       if [[ $CHIDORI_MUTANT == 0 ]]; then echo "➜ Test $name skipped: \"The display is asleep\""; continue; fi
@@ -923,7 +923,8 @@ slots_held() {
 }
 echo 'ChidoriDomainTests.RuleTests/hangs()/RuleTests.swift:9:6 1' > "$work/tests"
 rm -f "$work/hanging"
-bash scripts/try-mutants.sh "$work/one" > "$work/first" 2>&1 &
+# Longer than all that follows can take. It is killed at the end.
+HANGS=1200 bash scripts/try-mutants.sh "$work/one" > "$work/first" 2>&1 &
 first=$!
 wait_until test -s "$work/hanging"
 first_tree=$(git worktree list --porcelain | sed -n 's/^worktree //p' | tail -n 1)
@@ -931,12 +932,12 @@ bash scripts/try-mutants.sh "$work/one" > "$work/output" 2>&1 &
 script=$!
 check "a second list waits, and says for whom" wait_until says "Waiting for the list of mutants that is tried in $PWD"
 check "it takes no slot meanwhile" is 1 "$(slots_held)"
-echo 3000 > "$work/clock"
+echo 2200 > "$work/clock"
 status=0
 wait "$script" || status=$?
 rm -f "$work/clock"
-check "this waiting is part of the 50 minutes too" test "$status" -eq 124
-check "it says that it did nothing" says "The 50 minutes are over, and nothing was tried."
+check "it stops while there is still time to wait for a slot" test "$status" -eq 124
+check "it says that it did nothing" says "Too little is left of the 50 minutes, and nothing was tried."
 bash scripts/try-mutants.sh "$work/one" > "$work/output" 2>&1 &
 script=$!
 wait_until says "Waiting for the list of mutants"

@@ -314,8 +314,9 @@ main() {
   for ((tries = 0; ; tries++)); do
     if lock; then break; fi
     if ((tries == 0)); then echo "Waiting for the list of mutants that is tried in $(cat "$slots/mutants")."; fi
-    if (($(date +%s) >= deadline)); then
-      echo "The 50 minutes are over, and nothing was tried." >&2
+    # slot.sh can wait for 15 minutes more.
+    if (($(date +%s) + 900 >= deadline)); then
+      echo "Too little is left of the 50 minutes, and nothing was tried." >&2
       exit 124
     fi
     sleep 1
