@@ -98,6 +98,7 @@ import ChidoriServices
 private final class SettableClock: CatalogClock {
     let now = Mutex<Int64>(0)
     func nowMilliseconds() -> Int64 { now.withLock { $0 } }
+    func awakeTime() -> Duration { .zero }
 }
 
 /// The user can set the clock of the Mac back at any time.

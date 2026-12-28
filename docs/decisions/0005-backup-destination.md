@@ -7,7 +7,7 @@
 
 Versioned catalog backups go to the NAS. The NAS itself is backed up by rustic, so the catalog backup inherits that off-site protection without adding a cloud service to chidori. Backups remain scheduled, versioned and restorable, and a missed backup runs when the NAS is reachable again. The live catalog stays on the Mac's local SSD.
 
-Since 2026-12-23 the user can turn on a second place, iCloud Drive ([decision 0014](0014-backup-schedule-and-retention.md#a-second-place-icloud-drive)). The NAS stays the main one.
+Since 2026-12-23 the user can turn on a second place, iCloud Drive ([decision 0014](0014-backup-schedule-and-retention.md#a-second-place-icloud-drive)). Since 2026-12-27 each of the two has [a switch](0014-backup-schedule-and-retention.md#a-switch-for-each-place), so the NAS is no longer always one of them: the user can back up to either, to both or to none.
 
 ## Why
 

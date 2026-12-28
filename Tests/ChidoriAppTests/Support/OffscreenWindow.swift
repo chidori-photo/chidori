@@ -63,6 +63,17 @@ final class OffscreenWindow {
         return true
     }
 
+    /// The switches of a form, from top to bottom. They are AppKit's own, so a click changes them
+    /// before anything else decides whether that holds.
+    func switches() -> [NSSwitch] {
+        window.layoutIfNeeded()
+        func all(_ view: NSView) -> [NSSwitch] {
+            ((view as? NSSwitch).map { [$0] } ?? []) + view.subviews.flatMap(all)
+        }
+        return (window.contentView.map(all) ?? [])
+            .sorted { $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY }
+    }
+
     /// Nil if there is no such button. One that opens a menu counts too.
     func isButtonEnabled(_ name: String) -> Bool? {
         let button = control(.button, name) ?? control(.menuButton, name)

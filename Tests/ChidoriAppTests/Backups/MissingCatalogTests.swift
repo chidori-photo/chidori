@@ -46,17 +46,19 @@ enum LostCatalog: CaseIterable {
 
 /// What tells that there was a catalog.
 enum CatalogMemory: CaseIterable {
-    case library, backupFolder, backup, iCloudCopies
+    case library, backupFolder, backupFolderThatIsOff, backup, iCloudCopies, earlierICloudCopy
 
     fileprivate func save(in settings: EphemeralCatalogBackupSettingsStore) throws {
         switch self {
         case .library: settings.saveHadLibrary()
-        case .backupFolder:
+        case .backupFolder, .backupFolderThatIsOff:
+            settings.saveHistory(CatalogBackupHistory(timeLeftWhileOff: self == .backupFolderThatIsOff ? 0 : nil))
             settings.saveFolder(FolderLocation(
                 volumeIdentity: try #require(VolumeIdentity(networkServer: "server", share: "share")),
                 relativePath: try RelativePath("backups")))
         case .backup: settings.saveHistory(CatalogBackupHistory(lastBackup: backupTime))
         case .iCloudCopies: settings.saveICloudCopies(ICloudCopyHistory(turnedOn: backupTime))
+        case .earlierICloudCopy: settings.saveICloudCopies(ICloudCopyHistory(lastCopy: backupTime))
         }
     }
 }
@@ -321,6 +323,19 @@ func onlyALostCatalogCanBeReplaced(error: AppStartupError) async throws {
     await model.start()
     await model.startAnew()
     #expect(model.startupError == .catalogOpenFailed)
+}
+
+/// The backups are where they were.
+@MainActor
+@Test(arguments: [CatalogMemory.backupFolderThatIsOff, .earlierICloudCopy])
+func withoutTheCatalogBackupsInAPlaceThatIsOffAreStillOffered(memory: CatalogMemory) async throws {
+    let app = try ReleaseApp()
+    defer { app.remove() }
+    try memory.save(in: app.settings)
+    let model = app.makeModel()
+    await model.start()
+    try #require(model.startupError == .catalogMissing)
+    #expect(model.offersBackupsInFinder)
 }
 
 extension WindowTests {

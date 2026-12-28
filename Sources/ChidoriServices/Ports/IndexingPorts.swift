@@ -11,15 +11,22 @@ public protocol VolumeMountResolver: Sendable {
     func mountPath(for volume: Volume) -> String?
 }
 
-/// Wall-clock time injected into indexing for `dateAdded` timestamps.
+/// The time, for `dateAdded`, backups and the like.
 public protocol CatalogClock: Sendable {
-    /// Milliseconds since the Unix epoch.
+    /// Milliseconds since the Unix epoch. This jumps when the user or macOS sets the clock.
     func nowMilliseconds() -> Int64
+    /// For measuring how long something takes: only the difference between two of these means
+    /// anything. It never jumps, and stands still while the Mac sleeps.
+    func awakeTime() -> Duration
 }
 
-/// System wall clock backed by Foundation's `Date`, with overflow guards.
+/// The system's clocks: Foundation's `Date`, with overflow guards, and the time since the Mac
+/// started without the time it slept.
 public struct SystemCatalogClock: CatalogClock {
     public init() {}
+
+    /// The clock behind `SuspendingClock`. `ContinuousClock` goes on while the Mac sleeps.
+    public func awakeTime() -> Duration { .seconds(ProcessInfo.processInfo.systemUptime) }
 
     public func nowMilliseconds() -> Int64 {
         let milliseconds = Date().timeIntervalSince1970 * 1000

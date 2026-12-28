@@ -18,6 +18,7 @@ struct RescanMountResolver: VolumeMountResolver {
 struct RescanClock: CatalogClock {
     let value: Int64
 
+    func awakeTime() -> Duration { .zero }
     func nowMilliseconds() -> Int64 {
         value
     }

@@ -4,7 +4,7 @@ import ChidoriServices
 
 /// The part of the Settings window for catalog backups: whether the catalog is backed up, the
 /// folder on the volume, and iCloud Drive. Each is a section of its own, with what explains it
-/// below.
+/// below. The two places begin with their switch.
 struct CatalogBackupSettingsView: View {
     let model: AppModel
     /// Tests set the time.
@@ -94,6 +94,9 @@ struct CatalogBackupSettingsView: View {
 
     private func folderSection(_ status: CatalogBackupStatus, now: Date) -> some View {
         Section {
+            placeSwitch("Back up to a folder on the volume", isOn: status.isFolderOn) {
+                await model.setBacksUpToFolder($0)
+            }
             // `LabeledContent` would put a long path below the label instead of shortening it.
             HStack(spacing: 8) {
                 let text = status.folder.map(CatalogBackupText.folder) ?? "None chosen"
@@ -109,35 +112,57 @@ struct CatalogBackupSettingsView: View {
             if let error = model.backupFolderError {
                 LibraryMessage(.problem, error.userMessage)
             }
-            if status.folder != nil {
+            // Also while it is off, because nothing of this is lost.
+            if status.isFolderOn || status.lastBackup != nil {
                 date("Last backup", CatalogBackupText.lastBackup(status, now: now), status.lastBackup)
+            }
+            if let duration = status.lastBackupDuration {
+                timeTaken(CatalogBackupText.duration(duration))
             }
         } footer: {
             if status.folder != nil {
-                explanation("The five newest backups and the one with the most labels, ratings and keywords are kept in this folder on the volume. Other files in it stay as they are.")
+                explanation("The five newest backups and the one with the most labels, ratings and keywords are kept in this folder. Other files in it stay as they are. Turning this off keeps the folder and its backups.")
             }
         }
     }
 
     private func iCloudSection(_ status: ICloudCopyStatus, now: Date) -> some View {
         Section {
-            Toggle("Also copy to iCloud Drive", isOn: Binding(
-                get: { status.isOn },
-                set: { isOn in
-                    Task {
-                        if let news = await model.setCopiesBackupsToICloud(isOn) {
-                            // The library window can say the same at this moment.
-                            model.sayAboutBackups(news)
-                        }
-                    }
-                }
-            ))
-            .disabled(!model.hasLibrary)
-            if status.isOn {
+            placeSwitch("Back up to iCloud Drive", isOn: status.isOn) {
+                await model.setCopiesBackupsToICloud($0)
+            }
+            if status.isOn || status.lastCopy != nil {
                 date("Last copy", CatalogBackupText.lastICloudCopy(status, now: now), status.lastCopy)
             }
+            if let duration = status.lastCopyDuration {
+                timeTaken(CatalogBackupText.iCloudDuration(duration))
+            }
         } footer: {
-            explanation("The five newest copies and the one with the most labels, ratings and keywords are kept in the folder “Chidori Backups”, in case the Mac and the volume are lost together. macOS uploads them. Turning this off keeps the existing copies.")
+            explanation("The five newest copies and the one with the most labels, ratings and keywords are kept in the folder “Chidori Backups”, in case the Mac and the volume are lost together. macOS uploads them afterwards, which can take longer. Turning this off keeps the existing copies.")
+        }
+    }
+
+    /// Switches a place for backups on or off. `change` returns what VoiceOver says then.
+    private func placeSwitch(
+        _ title: String, isOn: Bool, change: @escaping @MainActor (Bool) async -> String?
+    ) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { isOn },
+            set: { isOn in
+                Task {
+                    if let news = await change(isOn) {
+                        // The library window can say the same at this moment.
+                        model.sayAboutBackups(news)
+                    }
+                }
+            }
+        ))
+        .disabled(!model.hasLibrary)
+    }
+
+    private func timeTaken(_ text: String) -> some View {
+        LabeledContent("Time taken") {
+            value(text).monospacedDigit()
         }
     }
 
@@ -177,8 +202,13 @@ struct CatalogBackupNoticeButtons: View {
             if needsFolder {
                 ChooseBackupFolderButton(model: model)
             }
-            if let status = model.catalogBackupStatus, status.hasPlace {
-                CatalogBackupButton(model: model)
+            if let status = model.catalogBackupStatus {
+                if status.hasPlace {
+                    CatalogBackupButton(model: model)
+                } else if status.mayHaveBackups {
+                    // The switches are there.
+                    SettingsLink { Text("Open Settings…") }
+                }
             }
         }
     }
@@ -188,7 +218,7 @@ struct CatalogBackupNoticeButtons: View {
         guard let status = model.catalogBackupStatus else {
             return false
         }
-        return status.folder == nil
+        return !status.mayHaveBackups
             || [.notConnected, .folderMissing, .folderInsideLibrary].contains(status.failure)
     }
 }
@@ -290,7 +320,7 @@ struct CatalogBackupButton: View {
             }
         }
         .disabled(!model.hasLibrary)
-        .accessibilityHint("Copies the catalog, with your keywords, color labels and everything else in it, to each place that is set up in Settings.")
+        .accessibilityHint("Copies the catalog, with your keywords, color labels and everything else in it, to each place that is on in Settings.")
     }
 }
 
@@ -301,6 +331,26 @@ struct CatalogBackupButton: View {
         folder: PreviewFixtures.backupFolder, lastBackup: .now,
         iCloud: ICloudCopyStatus(isOn: true, lastCopy: .now, upload: .iCloudFull)
     )
+    return Form { CatalogBackupSettingsView(model: model) }
+        .formStyle(.grouped)
+        .frame(width: SettingsView.width)
+}
+
+#Preview("Catalog backup: only iCloud Drive") {
+    let model = PreviewFixtures.makeModel()
+    model.catalogBackupStatus = CatalogBackupStatus(
+        folder: PreviewFixtures.backupFolder, isFolderOff: true, lastBackup: .now - 86_400, lastBackupDuration: 252,
+        iCloud: ICloudCopyStatus(isOn: true, lastCopy: .now, lastCopyDuration: 2, upload: .waiting)
+    )
+    return Form { CatalogBackupSettingsView(model: model) }
+        .formStyle(.grouped)
+        .frame(width: SettingsView.width)
+}
+
+#Preview("Catalog backup: both off") {
+    let model = PreviewFixtures.makeModel()
+    model.catalogBackupStatus = CatalogBackupStatus(
+        folder: PreviewFixtures.backupFolder, isFolderOff: true, lastBackup: .now, lastBackupDuration: 252)
     return Form { CatalogBackupSettingsView(model: model) }
         .formStyle(.grouped)
         .frame(width: SettingsView.width)

@@ -33,6 +33,8 @@ This takes the next number: 0.0.1 the first time, and 0.0.10 after 0.0.9. For a 
 
 It runs `just check`, unless `just merge` noted that it passed for the same files and tools, which can be days ago (see [below](#when-the-check-is-left-out)), builds and signs the app, asks you to quit chidori if it is open, also without its window, backs up the catalog, installs the app in Applications, and creates the tag and the GitHub release.
 
+Its backup of the catalog is one of its own, on the Mac in the folder of the version that is replaced (see [below](#go-back)). It doesn't use the backup folder on the NAS or iCloud Drive, so it is made whatever is switched on in chidori's Settings, also with both off.
+
 - **It stops before "Installed chidori":** nothing has changed. Fix what it names and run it again.
 - **It stops after "Installed chidori":** the new version is installed and only the tag or the GitHub release is missing. Run the same command again from the same commit, even if `main` has moved on.
 - **macOS says that your terminal was prevented from modifying apps:** allow it under System Settings > Privacy & Security > App Management, then run it again.
@@ -82,7 +84,7 @@ The next release gets a number that was never used, here 0.0.4. It keeps the ver
 
 ## Restore a backup from the NAS
 
-chidori backs up the catalog once a day to the backup folder on the NAS and keeps the five newest and, if it isn't one of them, the one with the most labels, ratings and keywords. The newest one whose name has no number is from before chidori counted them, and stays until you delete it. Settings shows the folder and when the last backup was made. If chidori doesn't open or its settings are lost too, look for files named like the one below in the folder you chose. Use one if the catalog is lost or damaged. Changes made after it are lost.
+While Settings > Back up to a folder on the volume is on, chidori backs up the catalog once a day to the backup folder on the NAS and keeps the five newest and, if it isn't one of them, the one with the most labels, ratings and keywords. The newest one whose name has no number is from before chidori counted them, and stays until you delete it. Settings shows the folder and when the last backup was made, also after you switched it off. If you back up to iCloud Drive, a newer one can be [there](#from-icloud-drive). Show Backups in Finder looks in both places, whatever is switched on. If chidori doesn't open or its settings are lost too, look for files named like the one below in the folder you chose. Use one if the catalog is lost or damaged. Changes made after it are lost.
 
 Do this before you go on with a catalog that lacks something: its backups push out older ones. That is one a day, and one more whenever you choose the backup folder again or use Back Up Now. The one with the most labels, ratings and keywords stays, but only until the catalog has at least as many again. If you need more time, copy the backup somewhere else first.
 
@@ -102,11 +104,11 @@ Do this before you go on with a catalog that lacks something: its backups push o
    cp "/Volumes/<share>/<backup folder>/chidori-20270105T190000Z-catalog-v1-1234-annotations.sqlite" Chidori/catalog.sqlite
    ```
 
-4. Open chidori and check your labels. If a message asks for a backup folder, choose it again. Keep `Chidori set aside` until you are sure that you don't need it. Then choose Check for Changes to pick up what changed on the NAS since the backup.
+4. Open chidori and check your labels. If a message asks for a backup folder, choose it again. If it says that both backups are off, turn one on in Settings. Keep `Chidori set aside` until you are sure that you don't need it. Then choose Check for Changes to pick up what changed on the NAS since the backup.
 
 ### From iCloud Drive
 
-If copies to iCloud Drive are on and the NAS is lost too, use the newest one from the folder `Chidori Backups` in iCloud Drive. On a new Mac, first sign in to iCloud, turn on iCloud Drive, and install chidori. Take the app from the backups of the old Mac, or release it again from the code. Its catalog number must be at least the one in the name of the copy.
+If you back up to iCloud Drive, or did so earlier, and the NAS is lost or its backups are older, use the newest one from the folder `Chidori Backups` in iCloud Drive. On a new Mac, first sign in to iCloud, turn on iCloud Drive, and install chidori. Take the app from the backups of the old Mac, or release it again from the code. Its catalog number must be at least the one in the name of the copy.
 
 Follow the steps above, with these differences:
 
@@ -117,7 +119,7 @@ Follow the steps above, with these differences:
   cp ~/Library/"Mobile Documents/com~apple~CloudDocs/Chidori Backups/chidori-20270105T190000Z-catalog-v1-1234-annotations.sqlite" Chidori/catalog.sqlite
   ```
 
-- If the Mac is the same as before, turn off the copies in chidori's Settings, or copy the file somewhere else, until you are sure that the restored catalog is the right one. Each new copy pushes out an old one there as well.
+- If the Mac is the same as before, turn off Back up to iCloud Drive in chidori's Settings, or copy the file somewhere else, until you are sure that the restored catalog is the right one. Each new copy pushes out an old one there as well.
 
 ### An older backup than chidori keeps
 

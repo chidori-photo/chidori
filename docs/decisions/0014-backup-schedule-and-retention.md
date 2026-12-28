@@ -16,7 +16,7 @@
 
 Added on 2026-12-22 with [#210](https://github.com/chidori-photo/chidori/issues/210).
 
-- **Folder:** an existing folder on the NAS that the user chooses once in Settings. It can be on another share than the library, so chidori finds it through its own volume. The app's settings on the Mac hold it as volume identity ([decision 0013](0013-volume-identity-on-smb.md)) and path. Without a folder no backup is made, and the status bar asks for one.
+- **Folder:** an existing folder on the NAS that the user chooses once in Settings. It can be on another share than the library, so chidori finds it through its own volume. The app's settings on the Mac hold it as volume identity ([decision 0013](0013-volume-identity-on-smb.md)) and path. Without a folder, or with [its switch](#a-switch-for-each-place) off, no backup goes to the NAS.
 - **chidori never creates the folder.** If it is missing, it was renamed, moved or deleted, and a new one would hide that.
 - **Refused folders:** one that isn't on an SMB share, because it would be lost together with the Mac, and one inside the library, because backups would be indexed. The second is checked again before each backup.
 - **Another folder** starts a new history: its first backup is due at once. If a backup is running, that one ends first, and it doesn't count for the new folder. The files in the earlier folder stay, also the backups.
@@ -42,7 +42,7 @@ Added on 2026-12-25 with [#588](https://github.com/chidori-photo/chidori/issues/
 Added on 2026-12-26 with [#684](https://github.com/chidori-photo/chidori/issues/684).
 
 - **chidori never makes a new catalog by itself where there was one.** Before it opens the catalog, it looks at the file without changing anything, because SQLite makes an empty file a new database and deletes the changes that were left next to it. If the file is missing or has no catalog in it, the window says so and helps with restoring.
-- **What tells that there was a catalog:** chidori remembers in its settings on the Mac that there was a library. A chosen backup folder, a backup that was made and copies to iCloud Drive that are on count too, because each of them needs a library, and versions before this one remembered nothing else. An empty file, or SQLite's files without the catalog, are enough on their own to ask instead of starting as new, because the settings can be lost too.
+- **What tells that there was a catalog:** chidori remembers in its settings on the Mac that there was a library. A chosen backup folder, also if it is switched off, a backup or iCloud copy that was made and copies to iCloud Drive that are on count too, because each of them needs a library, and versions before this one remembered nothing else. An empty file, or SQLite's files without the catalog, are enough on their own to ask instead of starting as new, because the settings can be lost too.
 - **An interrupted first launch leaves an empty file as well.** If chidori remembers no catalog, the window says only that the file is empty, not that labels are gone.
 - **A file that is there but can't be looked at is an error,** never a new catalog: it could be empty.
 - **It never looks at the backup folder for that.** The NAS may be away, and the launch doesn't wait for it. If the catalog, its folder and the settings are all gone, as on a new Mac, chidori starts as new, also if there are copies in iCloud Drive.
@@ -68,12 +68,29 @@ Added on 2026-12-26 with [#684](https://github.com/chidori-photo/chidori/issues/
 Added on 2026-12-23 with [#239](https://github.com/chidori-photo/chidori/issues/239), at the maintainer's request.
 
 - **Why:** a copy outside the home that doesn't depend on the NAS or its own backups. It is small, and iCloud Drive is already there. Photos are never copied; the NAS has its own backups.
-- **Off until it is turned on in Settings.** chidori uses the folder `Chidori Backups` in iCloud Drive and creates it, because iCloud Drive has no share that could be missing.
+- **Off until it is turned on in Settings.** It needs no folder on the NAS. chidori uses the folder `Chidori Backups` in iCloud Drive and creates it, because iCloud Drive has no share that could be missing.
 - **Never the open catalog.** iCloud could upload a database halfway through a change. The copy is the same checked file on the Mac that is sent to the NAS. It appears in iCloud Drive in one step (`clonefile`), so nothing has to be checked or renamed afterwards.
 - **Each place has its own schedule, retries and errors.** With the NAS away, the copy in iCloud Drive is still made, and a problem with iCloud never fails the backup on the NAS. If both are due, the NAS comes first, so that a stalled iCloud Drive can't hold it up.
 - **Same names, and the same ones are kept.** The newest uploaded copy always stays too, or copies that never leave the Mac would push it out. While uploads fail, that can be one more file. Removed ones stay in "Recently Deleted" of iCloud Drive for a while.
-- **What counts is the upload.** macOS says for each file whether it is uploaded. chidori warns if a copy has waited for three days, or for one day if none was ever uploaded, and at once if the iCloud storage is full.
+- **What counts is the upload.** macOS says for each file whether it is uploaded. chidori warns if a copy has waited for three days, or for one day if none was uploaded since iCloud Drive was switched on, and at once if the iCloud storage is full. Settings call the catalog backed up only as of the newest copy that is uploaded, and say so if none is yet.
 - **No iCloud entitlement.** iCloud Drive is an ordinary folder on the Mac. chidori has no network code for this.
+
+### A switch for each place
+
+Added on 2026-12-27 with [#960](https://github.com/chidori-photo/chidori/issues/960), at the maintainer's request: over Wi-Fi, the backup to the NAS takes long, because the whole catalog is sent and read back. He wants to try both ways, alone and together.
+
+- **The folder on the NAS and iCloud Drive each have a switch,** in any combination. Choosing a folder switches it on, and switching it on without one asks for a folder. Whoever chose a folder before there was a switch has it on.
+- **Off forgets nothing:** neither the folder nor its backups nor when the last one was made. The next one after switching a place on again is due once the last is a day old, so switching off and on makes no extra backup that would push out an old one. Another folder still starts a new history.
+- **The time while a place was off doesn't count as missing backups, and nothing else is left out.** chidori remembers how long there still was until the warning when the place was switched off, at most a day, and goes on from there. So after months without backups there is a day for the next one, as for a first backup. But whatever was overdue still is, and switching off and on, even each day, puts no warning off.
+- **An upload from before iCloud Drive was off** doesn't tell whether uploads work now. It counts as the backup it is, for three days, but gives the next copy no more than a day for its own upload. This is so after every switch, however short: at worst the warning comes two days earlier.
+- **A backup that is being made when its place is switched off still ends,** and is remembered as the last one. Stopping it would save a few minutes and be one more way to end. A failure is then not reported, and Back Up Now doesn't say that everything worked, because the place is no longer one of them. A copy to iCloud Drive that hasn't begun isn't made.
+- **A place that is off never causes a message** and hides none of the other. Only iCloud Drive is a choice like any other, so chidori doesn't ask for a folder then.
+- **A catalog that can't be read or copied is about no place.** So chidori says it once, for one place that is on, and goes on saying it if that one is switched off. If it can't be copied, both wait an hour before the next try, unless the user switches one on. Reading it costs nothing, so there is no wait.
+- **Both off is allowed.** Settings and the details say that the catalog isn't backed up, and Back Up Now is gray in the menu. `just release` still makes [its own backup](../RELEASING.md#release) on the Mac, because it never uses these places.
+- **Restoring looks in both places,** whatever is switched on. If the catalog is damaged or gone, the time of the newest backup is from either as well.
+- **How long the last backup took** is shown for each place, from copying the catalog until it is there. A copy on the Mac that both places use counts for both, so that they can be compared. The upload isn't in it, because macOS does that afterwards. The clock for this can't be set and stands still while the Mac sleeps, so neither gets into the time. For backups from before chidori measured this, nothing is shown. The duration is stored with the time of its backup, because an earlier version of chidori notes new backups without it.
+- **An earlier version of chidori** has no switch for the folder, so after going back it finds the folder and backs up there again.
+- **Rejected:** forgetting the folder instead of a switch. It would have to be chosen again each time, and would start a new history.
 
 Five versions are five days, or fewer if the folder is chosen again or Back Up Now is used. After that, a mistake is in all of them, and the sixth has the labels and keywords from before it only if the mistake left fewer. So copy a backup you need to another folder first ([how to restore](../RELEASING.md#restore-a-backup-from-the-nas)).
 

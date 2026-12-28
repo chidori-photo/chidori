@@ -376,6 +376,7 @@ final class AdjustableClock: CatalogClock, @unchecked Sendable {
         lock.withLock { now += milliseconds }
     }
 
+    func awakeTime() -> Duration { .zero }
     func nowMilliseconds() -> Int64 {
         lock.withLock { now }
     }

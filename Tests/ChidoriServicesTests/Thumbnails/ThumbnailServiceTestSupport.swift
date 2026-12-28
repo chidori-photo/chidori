@@ -49,6 +49,7 @@ final class TestClock: CatalogClock, @unchecked Sendable {
         self.value = value
     }
 
+    func awakeTime() -> Duration { .zero }
     func nowMilliseconds() -> Int64 {
         lock.lock()
         defer { lock.unlock() }

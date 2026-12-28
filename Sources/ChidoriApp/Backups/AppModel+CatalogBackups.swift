@@ -77,7 +77,7 @@ extension AppModel {
     /// Whether Show Backups in Finder can find any. Without a catalog, the user may never have
     /// said where they are.
     var offersBackupsInFinder: Bool {
-        isCatalogOpen || catalogBackupStatus?.hasPlace ?? hadBackupPlaceAtLaunch
+        isCatalogOpen || catalogBackupStatus?.mayHaveBackups ?? hadBackupPlaceAtLaunch
     }
 
     /// Looks for the backups with which the user can replace a catalog that couldn't be opened.
@@ -129,7 +129,36 @@ extension AppModel {
         await backUpWhatIsDueAfterTheRunningBackup(backups)
     }
 
-    /// Turns the copies in iCloud Drive on, which makes the first one, or off.
+    /// Switches the backups to the chosen folder on, which makes one if it is due, or off.
+    /// Without a folder, switching them on asks for one, and canceling leaves them off.
+    /// Returns what VoiceOver says if that failed or what stays, or nil for nothing.
+    @discardableResult
+    func setBacksUpToFolder(_ isOn: Bool) async -> String? {
+        guard let backups = environment?.catalogBackups else {
+            return nil
+        }
+        if isOn, await backups.status().folder == nil {
+            await chooseBackupFolder()
+            return nil
+        }
+        // The user has dropped that choice.
+        backupFolderError = nil
+        await backups.setBacksUpToFolder(isOn)
+        catalogBackupStatus = await backups.status()
+        guard isOn else {
+            return CatalogBackupText.folderTurnedOff
+        }
+        await backUpWhatIsDueAfterTheRunningBackup(backups)
+        guard let status = catalogBackupStatus else {
+            return nil
+        }
+        // The same words as in the window's message, so that VoiceOver says them once.
+        return status.isCatalogDamaged
+            ? MessageKind.danger.spoken(CatalogBackupText.damaged(status))
+            : status.failure.map { MessageKind.problem.spoken(CatalogBackupText.failureText($0, status)) }
+    }
+
+    /// Turns the copies in iCloud Drive on, which makes one if it is due, or off.
     /// Returns what VoiceOver says if that failed or what stays, or nil for nothing.
     @discardableResult
     func setCopiesBackupsToICloud(_ isOn: Bool) async -> String? {
@@ -145,16 +174,23 @@ extension AppModel {
         guard let status = catalogBackupStatus else {
             return nil
         }
-        // The same words as in the window's message, so that VoiceOver says them once.
-        return status.isCatalogDamaged
-            ? MessageKind.danger.spoken(CatalogBackupText.damaged(status))
-            : CatalogBackupText.iCloudProblem(status.iCloud).map(MessageKind.problem.spoken)
+        if status.isCatalogDamaged {
+            return MessageKind.danger.spoken(CatalogBackupText.damaged(status))
+        }
+        // The same words as in the window's message, so that VoiceOver says them once. If the
+        // catalog can't be copied, that message can be about the folder.
+        let catalogFailure = status.failure.flatMap { $0.isAboutCatalog ? CatalogBackupText.failureText($0, status) : nil }
+        return (CatalogBackupText.iCloudProblem(status.iCloud) ?? catalogFailure).map(MessageKind.problem.spoken)
     }
 
     private func backUpWhatIsDueAfterTheRunningBackup(_ backups: CatalogBackups) async {
         _ = await newestCatalogBackup?.value
         if await backups.isBackupDue() {
             await backUpCatalog(onlyWhereDue: true)
+        } else {
+            // Without a new backup, only this finds out whether iCloud Drive can be used, or
+            // that none is due because the catalog can't be read.
+            await refreshCatalogBackupStatus()
         }
     }
 
@@ -202,7 +238,7 @@ extension AppModel {
 
     /// Makes a backup now, unless one is already being made.
     /// - Parameter onlyWhereDue: Leaves out a place that already has the daily one.
-    /// - Returns: Whether every chosen place has a new backup.
+    /// - Returns: Whether every place that is on has a new backup.
     @discardableResult
     func backUpCatalog(onlyWhereDue: Bool = false) async -> Bool {
         guard !isBackingUpCatalog, let backups = environment?.catalogBackups else {
@@ -230,10 +266,11 @@ extension AppModel {
     /// wouldn't notice otherwise that it worked, or nil for nothing.
     func backUpCatalogNow() async -> String? {
         if await backUpCatalog() {
-            return CatalogBackupText.backedUp
+            // In iCloud Drive alone, it is no backup until macOS has uploaded it.
+            return catalogBackupStatus?.isFolderOn == false ? CatalogBackupText.copiedToICloud : CatalogBackupText.backedUp
         }
-        // Without a failure, the folder was changed meanwhile, or another backup
-        // is still running.
+        // Without a failure, the folder was changed or a place was switched off meanwhile, or
+        // another backup is still running.
         return catalogBackupStatus.flatMap { status in
             CatalogBackupText.failures(status).map {
                 (status.isCatalogDamaged ? MessageKind.danger : .problem).spoken($0)

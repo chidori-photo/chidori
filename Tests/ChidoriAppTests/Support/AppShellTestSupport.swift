@@ -296,6 +296,7 @@ final class CountingHasher: ContentHasher, @unchecked Sendable {
 struct FakeClock: CatalogClock {
     let value: Int64
 
+    func awakeTime() -> Duration { .zero }
     func nowMilliseconds() -> Int64 {
         value
     }
@@ -347,6 +348,7 @@ final class FakeFolderPicker: FolderPicker {
     var inspectBusy: (() -> Bool)?
     /// What the picker for the backup folder returns, or nil to cancel it.
     var backupFolder: URL?
+    private(set) var backupCallCount = 0
 
     init(_ urls: [URL?] = [], multiple: [[URL]] = []) {
         self.urls = urls
@@ -362,7 +364,10 @@ final class FakeFolderPicker: FolderPicker {
         return urls.removeFirst()
     }
 
-    func chooseBackupFolder() -> URL? { backupFolder }
+    func chooseBackupFolder() -> URL? {
+        backupCallCount += 1
+        return backupFolder
+    }
 
     func chooseFolders(inside root: URL) -> [URL] {
         multipleCallCount += 1

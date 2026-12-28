@@ -226,7 +226,8 @@ extension AppModel {
             sayAboutBackups(result)
             return
         }
-        if result != CatalogBackupText.backedUp, !isCatalogDamaged {
+        let isMade = [CatalogBackupText.backedUp, CatalogBackupText.copiedToICloud].contains(result)
+        if !isMade, !isCatalogDamaged {
             // They have the reason, and what helps. Otherwise the user would only see a number.
             showDetails()
         }
@@ -236,7 +237,7 @@ extension AppModel {
         let problems = catalogBackupProblems
         let isSaidByTheWindow = isCatalogDamaged
             ? !wasDamaged : !problems.isEmpty && !problems.contains(where: before.contains)
-        if result == CatalogBackupText.backedUp || !isSaidByTheWindow {
+        if isMade || !isSaidByTheWindow {
             say(result)
         }
     }
@@ -319,10 +320,14 @@ extension AppModel {
 }
 
 extension CatalogBackupStatus {
-    /// Whether there is somewhere to back up: a folder on the NAS or iCloud Drive.
-    var hasPlace: Bool { folder != nil || iCloud.isOn }
+    /// Whether there is somewhere to back up: a folder on the NAS or iCloud Drive that is
+    /// switched on.
+    var hasPlace: Bool { isFolderOn || iCloud.isOn }
 
-    /// When chidori made the newest backup, in either place.
+    /// Whether there can be backups, also in a place that is switched off now.
+    var mayHaveBackups: Bool { folder != nil || iCloud.isOn || newestBackup != nil }
+
+    /// When chidori made the newest backup, in either place, also if that is off now.
     var newestBackup: Date? { [lastBackup, iCloud.lastCopy].compactMap(\.self).max() }
 }
 

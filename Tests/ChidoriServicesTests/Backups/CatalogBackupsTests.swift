@@ -87,7 +87,7 @@ struct CatalogBackupsTests {
 
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0))
         let name = CatalogBackupName(time: lab.clock.date, catalogNumber: CatalogDatabase.catalogNumber, annotationCount: 31)
         #expect(try lab.fileNames() == [name.fileName])
         let work = try UserWork(in: lab.catalog)
@@ -138,7 +138,7 @@ struct CatalogBackupsTests {
         lab.connection.setReadResult(.succeeded)
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0))
         #expect(try lab.fileNames().count == 5)
         #expect(try lab.backupNames().count == 5)
         try lab.requireNoHarm(to: earlier, "\(fault.testDescription)")
@@ -286,7 +286,7 @@ struct CatalogBackupsTests {
         let backups = lab.makeBackups()
 
         await backups.backUp()
-        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0))
         #expect(try lab.fileNames().count == 6)
 
         lab.files.intercept(nil)
@@ -313,12 +313,12 @@ struct CatalogBackupsTests {
             await backups.backUp()
             lab.clock.advance(by: BackupLab.day)
         }
-        lab.clock.advance(by: -400 * BackupLab.day)
+        lab.clock.jump(by: -400 * BackupLab.day)
         #expect(await backups.isBackupDue())
 
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0))
         #expect(await !backups.isBackupDue())
         let new = CatalogBackupName(time: lab.clock.date, catalogNumber: CatalogDatabase.catalogNumber, annotationCount: 31)
         #expect(try lab.backupNames().contains(new.fileName))
@@ -404,7 +404,7 @@ struct CatalogBackupsTests {
         #expect(await backups.isBackupDue())
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0))
     }
 
     /// Each attempt copies the whole catalog.
