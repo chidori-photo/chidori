@@ -462,7 +462,7 @@ func whatIsRecognizedAtTheStartIsToldAtOnceAndHoldsNothingUp() async throws {
     check.files.hold("new.jpg")
     let earlier = Task { await check.checks.run(ScheduledRescan(), isAutomatic: false) }
     try await check.files.waitUntilHeld()
-    await check.checks.stop()
+    await check.checks.stop(.allFolders)
     check.files.release()
     #expect(isStopped(await earlier.value))
     _ = check.files.takeNames()
@@ -508,7 +508,7 @@ private func aStoppedCheckTellsWhatItFoundAndNoneIsDueForADay(_ moment: Moment) 
         try await check.pauses.waitForPause(1)
     }
     // Although the file is still being read.
-    await check.checks.stop()
+    await check.checks.stop(.allFolders)
     #expect(check.checks.status == .idle)
     #expect(isStopped(await running.value))
     check.files.release()
@@ -546,7 +546,7 @@ func aCheckThatIsStoppedWhileChangesAreShownDoesNotGoOn() async throws {
     }
     check.pauses.endNext()
     await isShowing.wait()
-    await check.checks.stop()
+    await check.checks.stop(.allFolders)
     #expect(isStopped(await running.value))
     #expect(!seen.all.contains(.running))
 }
@@ -566,7 +566,7 @@ func aCheckThatIsStoppedWhenItIsNearlyOverIsStillGivenUp() async throws {
     }
     let running = check.start()
     await isEnding.wait()
-    await check.checks.stop()
+    await check.checks.stop(.allFolders)
     #expect(isStopped(await running.value))
     // What comes last knows it.
     #expect(check.events.received == [
@@ -583,7 +583,7 @@ func aCheckThatIsStoppedWhenItIsNearlyOverIsStillGivenUp() async throws {
 @Test(.timeLimit(.minutes(1)))
 func stoppingWithoutACheckChangesNothing() async throws {
     let check = try await Check()
-    await check.checks.stop()
+    await check.checks.stop(.allFolders)
     #expect(isGotThrough(await check.start().value))
 }
 
@@ -803,7 +803,7 @@ private func readingPhotosThatEndedGoesOnOnlyAfterTheNextDailyCheck(_ end: Readi
     let running = try await startReading(library, checks, holding: "1.jpg")
     switch end {
     case .iStopIt:
-        await checks.stop(onlyReading: true)
+        await checks.stop(.onlyReading)
         library.files.release()
         #expect(isStopped(await running.value))
     case .itFails:
@@ -828,7 +828,7 @@ private func readingPhotosThatEndedGoesOnOnlyAfterTheNextDailyCheck(_ end: Readi
 func stoppingTheReadingLeavesACheckOfFoldersAlone() async throws {
     let check = try await Check()
     let running = try await check.start(holding: "a.jpg")
-    await check.checks.stop(onlyReading: true)
+    await check.checks.stop(.onlyReading)
     #expect(check.checks.status == .running)
     check.files.release()
     #expect(isGotThrough(await running.value))
@@ -854,26 +854,6 @@ private actor Slot {
 
     func end() async {
         await work?.end()
-    }
-}
-
-/// Something that happens once, and that others can wait for.
-private final class TestFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var isSet = false
-
-    var hasBeenSet: Bool { lock.withLock { isSet } }
-
-    func set() {
-        lock.withLock { isSet = true }
-    }
-
-    /// Also in a canceled task, where a sleep returns at once.
-    func wait() async {
-        while !hasBeenSet {
-            try? await Task.sleep(for: .milliseconds(2))
-            await Task.yield()
-        }
     }
 }
 

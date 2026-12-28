@@ -65,6 +65,8 @@ public actor ChangeChecks {
         /// Comes before all others. A check that doesn't look for changes only reads photos
         /// that have no fingerprint yet (`ScheduledRescan`).
         case started(isAutomatic: Bool, looksForChanges: Bool)
+        /// The same for a check of chosen folders (`folderIDs`).
+        case startedFolders(isAutomatic: Bool)
         /// `status` may have changed. That can also come with any other event.
         case statusChanged
         /// Something to show. It can come several times. After a failure, what wasn't
@@ -72,6 +74,8 @@ public actor ChangeChecks {
         /// check without ffprobe found comes right before its end.
         case found(FoundChanges)
         case ended(End)
+        /// What a check of chosen folders found, if it looked at all of them.
+        case checkedFolders(FolderCheckReport)
         /// Comes last. The check is over for good, so other work may start. The user may
         /// have stopped it since `ended`.
         case over(End)
@@ -131,6 +135,10 @@ public actor ChangeChecks {
         storedStatus.withLock { $0 }
     }
 
+    /// The folders of the check that goes on, or nil if there is none or it is about the
+    /// whole library.
+    public nonisolated var folderIDs: [Int64]? { nil }
+
     /// `hashingLimit` is how many files one check may hash. `pauseBeforeContinuing`
     /// waits for `pauseLength`, and throws if its task is canceled.
     public init(
@@ -169,6 +177,9 @@ public actor ChangeChecks {
         return await run(ScheduledRescan(hashingLimit: hashingLimit), isAutomatic: false)
     }
 
+    /// Check Folder for Changes: a check of these folders and everything inside them. Not yet.
+    public func runForUser(inFolders folderIDs: [Int64]) async -> End? { nil }
+
     /// Runs one check to its end, however often it has to make way. Canceling the
     /// caller ends it too.
     ///
@@ -197,14 +208,26 @@ public actor ChangeChecks {
         }
     }
 
-    /// Stop Checking: ends the check, also while it waits to go on, and returns then.
-    /// The next one is due after a day, or once chidori is reopened.
+    /// Which check a Stop is about: the one that the window showed when it offered it.
     ///
-    /// Stop Reading Photos: with `onlyReading`, it leaves a check that looks at folders alone, which
-    /// can have started since the user saw the button. Reading goes on after the next check of all
-    /// folders, which is due as if nothing was stopped.
-    public func stop(onlyReading: Bool = false) async {
-        guard let check, isOnlyReading || !onlyReading else {
+    /// By the time that a click arrives, that check can be over and another one can go on. Without
+    /// this, the click would end that one.
+    public enum StoppedCheck: Sendable {
+        /// Stop Checking for a check of all folders. The next one is due after a day, or once
+        /// chidori is reopened.
+        case allFolders
+        /// Stop Checking for a check of chosen folders. It puts off nothing, and a check that made
+        /// way for it goes on.
+        case chosenFolders
+        /// Stop Reading Photos. Reading goes on after the next check of all folders, which is due as
+        /// if nothing was stopped.
+        case onlyReading
+    }
+
+    /// Ends the check, also while it waits to go on, and returns then. Not yet: only a Stop for reading
+    /// photos leaves another check alone.
+    public func stop(_ stopped: StoppedCheck) async {
+        guard let check, isOnlyReading || stopped != .onlyReading else {
             return
         }
         isStopped = true

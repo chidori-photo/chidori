@@ -579,7 +579,7 @@ func aDueCheckThatIStopIndexesNoNewFolder() async throws {
     ], at: "/Volumes/Test/Library/A")
     try await session.lookAndHold(library.hasher)
     #expect(model.isScheduledRescanning)
-    await model.changeChecks?.stop()
+    await model.changeChecks?.stop(.allFolders)
     library.hasher.release()
     await session.look()
     #expect(!model.isCheckingFolders)

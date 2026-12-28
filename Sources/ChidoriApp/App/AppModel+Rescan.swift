@@ -32,6 +32,9 @@ extension AppModel {
         }
     }
 
+    /// Checks these folders and everything inside them, before every other check. Not yet.
+    func checkFolders(_ folderIDs: [Int64]) async {}
+
     /// Runs the checks that start by themselves, until its task is canceled.
     func runDueChecks() async {
         guard scheduledRescansEnabled else { return }
@@ -68,14 +71,14 @@ extension AppModel {
         }
         switch event {
         case .started(let isAutomatic, let looksForChanges):
-            isCheckAutomatic = isAutomatic
-            isCheckLookingForChanges = looksForChanges
+            shownCheck.isAutomatic = isAutomatic
+            shownCheck.isLookingForChanges = looksForChanges
             if !isAutomatic {
                 hasDismissedOutage = false
             }
             // Only reading photos says nothing about what a check couldn't do before.
             if looksForChanges { forgetRescanError(beforeAutomaticCheck: isAutomatic) }
-        case .statusChanged:
+        case .statusChanged, .startedFolders, .checkedFolders:
             break
         case .found(let changes):
             await showChanges(changes, using: environment)

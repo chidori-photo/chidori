@@ -185,7 +185,7 @@ private struct TreeLibrary {
     #expect(model.folderMenu(for: [a]).map(\.title) == ["Index Folder", "Color Label", "Reveal in Finder"])
     try await library.select("Library/A")
     try await library.perform(library.item("Index Folder")?.control)
-    #expect(model.folderMenu(for: [a]).map(\.title) == ["Color Label", "Reveal in Finder"])
+    #expect(model.folderMenu(for: [a]).map(\.title) == ["Check Folder for Changes", "Color Label", "Reveal in Finder"])
     // It is still there to be indexed again, but only in the menu bar.
     #expect(library.enabledTitles.contains("Reindex Folder"))
     // The folder above it has others that are left.
@@ -283,8 +283,8 @@ private struct TreeLibrary {
     #expect(model.selectionIndexAction == nil)
     let items = model.folderMenu(for: [id])
     // Its color label is kept in case it comes back, and can be changed.
-    #expect(items.map(\.title) == ["Color Label"])
-    #expect(items.map(\.isEnabled) == [true])
+    #expect(items.map(\.title) == ["Check Folder for Changes", "Color Label"])
+    #expect(items.map(\.isEnabled) == [true, true])
     #expect(model.libraryMenu.first?.first?.title == "Index Folder")
 }
 
@@ -432,7 +432,8 @@ private struct TreeLibrary {
 @MainActor
 @Test func nothingCanBeStartedWhileSomethingElseIsGoingOn() {
     let model = PreviewFixtures.makeModel()
-    let all = model.libraryMenu.joined().compactMap(\.control)
+    // A check of chosen folders comes right after whatever goes on (`CheckFolderTests`).
+    let all = model.libraryMenu.joined().compactMap(\.control).filter { $0 != model.selectionCheckAction.map { .start($0) } }
     #expect(all.contains(where: model.canPerform))
     model.isRescanning = true
     #expect(!all.contains(where: model.canPerform))

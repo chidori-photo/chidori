@@ -386,7 +386,7 @@ func theCatalogIsAskedOnceALookWhatIsLeftToReadAndOnlyIfThatMatters() async thro
     library.files.hold("last.jpg")
     let reading = Task { [checks] in await checks.run(due, isAutomatic: true) }
     try await library.files.waitUntilHeld()
-    await checks.stop(onlyReading: true)
+    await checks.stop(.onlyReading)
     library.files.release()
     _ = await reading.value
     #expect(try await questions(false) == 0)

@@ -17,6 +17,8 @@ enum LibraryIndexAction: Hashable {
     case indexEverything
     case reindexEverything
     case checkForChanges
+    /// Looks for changes in these folders and everything inside them.
+    case checkFolders([Int64])
 }
 
 /// Which index actions the window offers, and which one it suggests.
@@ -58,7 +60,7 @@ extension LibraryIndexAction {
             return folders.hasUnfinished
         case .indexRemaining, .indexEverything:
             return true
-        case .chooseFolders, .reindexEverything, .checkForChanges:
+        case .chooseFolders, .reindexEverything, .checkForChanges, .checkFolders:
             return false
         }
     }
@@ -79,6 +81,8 @@ extension LibraryIndexAction {
             return "Reindex Everything…"
         case .checkForChanges:
             return "Check for Changes"
+        case .checkFolders(let ids):
+            return ids.count == 1 ? "Check Folder for Changes" : "Check \(ids.count) Folders for Changes"
         }
     }
 
@@ -90,7 +94,9 @@ extension LibraryIndexAction {
             return "Index Folder…"
         case .reindexEverything:
             return "Reindex Folder…"
-        case .indexFolders, .chooseFolders, .checkForChanges:
+        case .checkForChanges:
+            return "Check Folder for Changes"
+        case .indexFolders, .chooseFolders, .checkFolders:
             return title
         }
     }
@@ -111,6 +117,8 @@ extension LibraryIndexAction {
             return "Indexes every folder in the root folder again."
         case .checkForChanges:
             return "Rescans indexed folders for files added, changed, renamed or removed outside chidori."
+        case .checkFolders:
+            return "Looks for files added, changed, renamed or removed in the selected folders and everything inside them."
         }
     }
 
@@ -120,7 +128,7 @@ extension LibraryIndexAction {
         switch self {
         case .indexRemaining, .indexEverything, .reindexEverything:
             return true
-        case .indexFolders, .chooseFolders, .checkForChanges:
+        case .indexFolders, .chooseFolders, .checkForChanges, .checkFolders:
             return false
         }
     }
@@ -151,6 +159,8 @@ extension LibraryIndexAction {
             await model.indexEverything()
         case .checkForChanges:
             await model.rescanIndexedFolders()
+        case .checkFolders(let ids):
+            await model.checkFolders(ids)
         }
     }
 }

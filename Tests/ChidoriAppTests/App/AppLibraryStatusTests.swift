@@ -311,7 +311,7 @@ private func statusDuringACheck(
     #expect(try buttons() == [])
     model.checkStatus = .waiting
     #expect(try buttons() == ["Stop Checking"])
-    model.isCheckLookingForChanges = false
+    model.shownCheck.isLookingForChanges = false
     #expect(try buttons() == ["Stop Reading Photos"])
 }
 

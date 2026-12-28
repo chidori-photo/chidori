@@ -288,7 +288,7 @@ private func openingAFolderStartsNoCheck(_ situation: Unneeded) async throws {
         library.files.hold("held.jpg")
         let reading = try await library.start()
         try await library.files.waitUntilHeld()
-        await library.checks.stop(onlyReading: true)
+        await library.checks.stop(.onlyReading)
         library.files.release()
         _ = await reading.value
         library.nas.addFile("Library/B/new.jpg", size: 700)

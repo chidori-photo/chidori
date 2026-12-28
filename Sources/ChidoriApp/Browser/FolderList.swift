@@ -62,6 +62,10 @@ final class FolderList: Sendable {
         return .indexFolders(FoldersToIndex(ids: folders.map(\.id), hasUnfinished: hasUnfinished))
     }
 
+    /// What Check Folder for Changes does with these folders, or nil if there is nothing to check.
+    /// Not yet.
+    func checkAction(for folderIDs: [Int64]) -> LibraryIndexAction? { nil }
+
     /// This list with another color label on these folders.
     func settingColorLabel(_ label: Label?, of folderIDs: [Int64]) -> FolderList {
         let indexes = folderIDs.compactMap { indexesByID[$0] }

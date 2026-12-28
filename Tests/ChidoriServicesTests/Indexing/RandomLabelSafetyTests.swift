@@ -210,6 +210,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var returnRandom: SplitMix64
     /// The item that gets something right before the next match (`goAndComeBack`).
     private var idToMarkAtMatch: Int64?
+    /// The same for checks of chosen folders.
+    private var folderRandom: SplitMix64
     /// The item that got a label, rating or keyword last.
     private var markedID: Int64?
     /// How many photos got a fingerprint right after they got a label, rating or keyword.
@@ -273,6 +275,8 @@ private final class RandomLibrary: @unchecked Sendable {
 
     /// The check of all folders, or what is left of it.
     private var check: ScheduledRescan?
+    /// The newest check of chosen folders.
+    private var folderCheck: ScheduledRescan?
     /// When the check of all folders began that hasn't finished yet. chidori knows that also
     /// after quitting. Nil if the last one has finished, and no other one is due.
     private var checkStart: Int64?
@@ -300,6 +304,8 @@ private final class RandomLibrary: @unchecked Sendable {
 
     private(set) var steps: [String] = []
     private(set) var problem: String?
+    /// How many labels, ratings and keywords followed a photo in checks of chosen folders.
+    private(set) var folderCheckMoves = 0
     /// How many labels followed a moved photo, and how many went missing with one
     /// that another file replaced.
     private(set) var moves = 0
@@ -395,6 +401,7 @@ private final class RandomLibrary: @unchecked Sendable {
         ratingRandom = SplitMix64(seed: seed &+ 6_000_000)
         checkRandom = SplitMix64(seed: seed &+ 7_000_000)
         returnRandom = SplitMix64(seed: seed &+ 8_000_000)
+        folderRandom = SplitMix64(seed: seed &+ 9_000_000)
         // One read at a time, or chance decides what happens during which read. Then a failure couldn't be
         // repeated, and `reads` could note a photo that was put there right after the read.
         // `readingSeveralPhotosAtOnceHasTheResultOfOneAfterTheOther` compares 8 at once with this.
@@ -418,6 +425,7 @@ private final class RandomLibrary: @unchecked Sendable {
             try await step()
             look()
             if Int.random(in: 0..<8, using: &checkRandom) == 0 { try await checkInParts() }
+            if Int.random(in: 0..<6, using: &folderRandom) == 0 { try await checkFolders() }
             if Int.random(in: 0..<3, using: &keywordRandom) == 0 { changeKeyword() }
             if Int.random(in: 0..<3, using: &ratingRandom) == 0 { rate() }
             if Int.random(in: 0..<2, using: &keywordRandom) == 0 { markFoundPhoto() }
@@ -1038,7 +1046,9 @@ private final class RandomLibrary: @unchecked Sendable {
         if Bool.random(using: &returnRandom) { try await step() }
 
         steps.append("\(isWholeFolder ? home : original) is back")
-        if isWholeFolder {
+        // Also for one photo, if the step in between gave its folder another name. A file can't be in a
+        // folder that isn't there.
+        if !folders.contains(home) {
             library.nas.addFolders(spelled(home))
             folders.append(home)
         }
@@ -1686,6 +1696,31 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
+    /// Checks one or two folders with everything inside them. Often it is interrupted, and goes on
+    /// after a while or not at all.
+    private func checkFolders() async throws {
+        let all = try library.catalog.database.folders().filter { !$0.isRoot }
+        let chosen = Array(all.shuffled(using: &folderRandom).prefix(Int.random(in: 1...2, using: &folderRandom)))
+        guard !chosen.isEmpty else { return }
+        steps.append("check \(chosen.map(\.path.displayPath))")
+        folderCheck = ScheduledRescan(ofFolders: chosen.map(\.id))
+        for _ in 0..<3 where problem == nil {
+            look()
+            let movesBefore = moves + keywordMoves + ratingMoves
+            await watch(interrupted: Int.random(in: 0..<3, using: &folderRandom) == 0) { [self] in
+                guard var check = lock.withLock({ folderCheck }) else { return }
+                defer { lock.withLock { folderCheck = check } }
+                try await library.indexer.rescanScheduledFolders(&check)
+            }
+            look()
+            folderCheckMoves += moves + keywordMoves + ratingMoves - movesBefore
+            // As in the app, one that failed for another reason doesn't go on.
+            guard lastEnding == .stop || lastEnding == .disconnect, Bool.random(using: &folderRandom) else { return }
+            // The user goes on meanwhile.
+            transfer(isCopy: false, refill: true)
+        }
+    }
+
     /// What the app does after a label or a new keyword. The photo can be replaced meanwhile.
     private func readFingerprintOfMarkedItem() async throws {
         guard let id = markedID else { return }
@@ -2163,6 +2198,7 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     // labels would come from an outdated one.
     #expect(total(\.refusals) > 100)
     #expect(total(\.replacements) > 20)
+    #expect(total(\.folderCheckMoves) > 40)
     #expect(total(\.keywordMoves) > 40)
     #expect(total(\.keywordDepartures) > 40)
     #expect(total(\.keywordRefusals) > 20)

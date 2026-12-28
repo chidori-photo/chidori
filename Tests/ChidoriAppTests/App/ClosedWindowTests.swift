@@ -429,13 +429,14 @@ extension WindowTests {
     /// The other actions that need no window depend on what goes on.
     @Test func indexingCanBeStoppedWithoutTheWindow() {
         let withoutWindow: [LibraryStatusControl] = [
-            .pause, .resume, .stopRescan, .checkVolume, .retryFailed, .start(.checkForChanges),
+            .pause, .resume, .stopRescan, .stopFolderCheck, .checkVolume, .retryFailed, .start(.checkForChanges),
         ]
         #expect(withoutWindow.allSatisfy { !$0.needsWindow })
         // These ask in the window, or are about the folders selected there.
         let withWindow: [LibraryStatusControl] = [
             .abandon, .start(.chooseFolders), .start(.indexRemaining), .start(.indexEverything),
             .start(.reindexEverything), .start(.indexFolders(FoldersToIndex(ids: [1], hasUnfinished: true))),
+            .start(.checkFolders([1])),
         ]
         #expect(withWindow.allSatisfy { $0.needsWindow })
     }

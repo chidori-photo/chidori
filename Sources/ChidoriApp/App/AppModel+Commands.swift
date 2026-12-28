@@ -107,7 +107,7 @@ extension AppModel {
             return false
         }
         switch control {
-        case .pause, .checkVolume, .stopRescan, .stopReading:
+        case .pause, .checkVolume, .stopRescan, .stopFolderCheck, .stopReading:
             return status.controls.contains(control)
         case .resume, .abandon:
             return status.controls.contains(control) && !isBusyWithIndexing
@@ -118,7 +118,7 @@ extension AppModel {
                 return false
             }
             switch action {
-            case .indexFolders, .chooseFolders, .indexEverything, .reindexEverything:
+            case .indexFolders, .chooseFolders, .indexEverything, .reindexEverything, .checkFolders:
                 return true
             case .indexRemaining:
                 // Only while there is something left.
@@ -143,8 +143,12 @@ extension AppModel {
         switch control {
         case .pause:
             cancelIndexing()
-        case .stopRescan, .stopReading:
-            Task { await changeChecks?.stop(onlyReading: control == .stopReading) }
+        case .stopRescan:
+            Task { await changeChecks?.stop(.allFolders) }
+        case .stopFolderCheck:
+            Task { await changeChecks?.stop(.chosenFolders) }
+        case .stopReading:
+            Task { await changeChecks?.stop(.onlyReading) }
         case .resume:
             Task { await resumeIndexing() }
         case .abandon:
@@ -167,6 +171,11 @@ extension AppModel {
     /// What Index Folder does with the folders selected in the tree.
     var selectionIndexAction: LibraryIndexAction? {
         folderList.indexAction(for: selectedFolderIDs)
+    }
+
+    /// What Check Folder for Changes does with the folders selected in the tree.
+    var selectionCheckAction: LibraryIndexAction? {
+        folderList.checkAction(for: selectedFolderIDs)
     }
 
     /// The Library menu, in groups that a line separates.
@@ -362,7 +371,8 @@ extension LibraryStatusControl {
     /// Whether it asks something in the window, or is about what is selected there.
     var needsWindow: Bool {
         switch self {
-        case .pause, .resume, .stopRescan, .stopReading, .checkVolume, .retryFailed, .start(.checkForChanges): false
+        case .pause, .resume, .stopRescan, .stopFolderCheck, .stopReading, .checkVolume, .retryFailed,
+             .start(.checkForChanges): false
         case .abandon, .start: true
         }
     }
@@ -371,7 +381,7 @@ extension LibraryStatusControl {
         switch self {
         case .pause: return "Pause Indexing"
         case .resume: return "Resume Indexing"
-        case .stopRescan: return "Stop Checking"
+        case .stopRescan, .stopFolderCheck: return "Stop Checking"
         case .stopReading: return "Stop Reading Photos"
         case .abandon: return "Abandon Indexing…"
         case .checkVolume: return "Check Volume Again"
@@ -387,6 +397,7 @@ extension LibraryStatusControl {
         case .abandon: return "Stop for good and keep what is already indexed (⇧⌘⌫)"
         case .retryFailed: return "Try to index these folders again"
         case .stopRescan: return "Stop checking folders and photos (⌘.)"
+        case .stopFolderCheck: return "Stop checking what you chose (⌘.)"
         case .stopReading: return "Stop reading photos until folders are checked again (⌘.)"
         case .pause, .resume, .checkVolume, .start: return nil
         }
@@ -402,6 +413,8 @@ extension LibraryStatusControl {
             return "Stops reading photos until folders are checked again. Fingerprints already saved stay."
         case .stopRescan:
             return "Stops checking folders and photos. Folders stay as they are and fingerprints already saved stay."
+        case .stopFolderCheck:
+            return "Stops checking what you chose. Folders stay as they are and fingerprints already saved stay."
         case .abandon:
             return "Removes the queued or paused index job so that you can index other folders. What is already indexed stays."
         case .checkVolume:

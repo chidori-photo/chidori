@@ -48,6 +48,8 @@ public struct ScheduledRescan: Sendable {
 
     /// Whether it looks at folders, or only reads the photos that are left.
     public let looksForChanges: Bool
+    /// The folders that it is about, with everything inside them, or nil for the whole library.
+    public let folderIDs: [Int64]?
     /// How many files it may hash, counting failed attempts (decision 0017).
     let hashingLimit: Int
     private(set) var hashAttempts = 0
@@ -114,10 +116,26 @@ public struct ScheduledRescan: Sendable {
         hashingLimit: Int = Self.defaultHashingLimit
     ) {
         looksForChanges = true
+        folderIDs = nil
         self.hashingLimit = hashingLimit
         goingOnSince = start
         readsUntil = nil
         failedFiles = previous?.failedFiles ?? []
+    }
+
+    /// One that looks for changes in these folders and everything inside them. Not yet: it reads nothing.
+    public init(ofFolders folderIDs: [Int64], hashingLimit: Int = Self.defaultHashingLimit) {
+        looksForChanges = false
+        self.folderIDs = folderIDs
+        self.hashingLimit = 0
+        goingOnSince = nil
+        readsUntil = nil
+        hasMatchedLeftovers = true
+    }
+
+    /// What it found in the chosen folders so far, or nil if it is about the whole library.
+    public var folderReport: FolderCheckReport? {
+        folderIDs.map { FolderCheckReport(folderIDs: $0, checkedFolderCount: -1) }
     }
 
     /// One that only reads what `previous` and those before it left. It matches once, at its end.
@@ -130,6 +148,7 @@ public struct ScheduledRescan: Sendable {
         hashingLimit: Int = Self.defaultHashingLimit
     ) {
         looksForChanges = false
+        folderIDs = nil
         self.hashingLimit = hashingLimit
         goingOnSince = nil
         readsUntil = end
@@ -283,5 +302,39 @@ public struct RescanReport: Equatable, Sendable {
         updatedSubfolderCount = 0
         missingSubfolderCount = 0
         isFolderMissing = true
+    }
+}
+
+/// What a check of chosen folders found in them, for telling the user.
+///
+/// It isn't the sum of what happened. A photo that was new or missing for a moment, until the check
+/// recognized it, only counts as moved.
+public struct FolderCheckReport: Equatable, Sendable {
+    public let folderIDs: [Int64]
+    /// How many of these folders and those inside them it looked at. Those that were never completely
+    /// indexed are left out, and so are those that couldn't be read or are missing.
+    public let checkedFolderCount: Int
+    public var newCount = 0
+    public var movedCount = 0
+    public var changedCount = 0
+    /// Photos that were missing and are there again.
+    public var returnedCount = 0
+    public var missingCount = 0
+    public var newFolderCount = 0
+    public var returnedFolderCount = 0
+    /// Folders inside the chosen ones that are gone since the check began. What was in them isn't counted.
+    public var missingFolderCount = 0
+    /// Those of the chosen folders that are gone themselves, whenever that happened.
+    public var missingFolders: [Folder] = []
+    /// Whether photos are missing after the check that may be in a folder that it didn't look at: those
+    /// that went missing during it, and those in folders that did or were chosen.
+    public var mayHaveMovedAway = false
+    public var unreadableFolderIDs: [Int64] = []
+    /// Folders that an index job still has to read, so the check left them out.
+    public var waitingFolderCount = 0
+
+    public init(folderIDs: [Int64], checkedFolderCount: Int) {
+        self.folderIDs = folderIDs
+        self.checkedFolderCount = checkedFolderCount
     }
 }
