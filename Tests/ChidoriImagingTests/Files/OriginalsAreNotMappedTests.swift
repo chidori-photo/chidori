@@ -19,20 +19,20 @@ private let exceptions = [
 ]
 
 @Test func noCodeOfTheAppMapsAnOriginal() throws {
+    #expect(try sourceFiles(containing: mapsFiles) == exceptions)
+}
+
+/// The files of the app whose code has any of these regular expressions in a line, without comments.
+func sourceFiles(containing expressions: [String]) throws -> [String] {
     let tests = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     let sources = tests.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources")
     let paths = try FileManager.default.subpathsOfDirectory(atPath: sources.path).filter { $0.hasSuffix(".swift") }
-    #expect(paths.contains("ChidoriImaging/Metadata/ImageIOPhotoMetadataReader.swift"))
-    let patterns = try mapsFiles.map { try Regex($0) }
-
-    var found: [String] = []
-    for path in paths {
+    try #require(paths.contains("ChidoriImaging/Metadata/ImageIOPhotoMetadataReader.swift"))
+    // Swift's own word boundary sees "Darwin.mmap" as one word.
+    let patterns = try expressions.map { try Regex($0).wordBoundaryKind(.simple) }
+    return try paths.filter { path in
         let text = try String(contentsOf: sources.appending(path: path), encoding: .utf8)
-        // Comments may name them.
         let code = text.split(separator: "\n").filter { !$0.drop { $0 == " " }.hasPrefix("//") }
-        if code.contains(where: { line in patterns.contains { line.firstMatch(of: $0) != nil } }) {
-            found.append(path)
-        }
-    }
-    #expect(found.sorted() == exceptions)
+        return code.contains { line in patterns.contains { line.firstMatch(of: $0) != nil } }
+    }.sorted()
 }

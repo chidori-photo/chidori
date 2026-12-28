@@ -130,6 +130,38 @@ func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: S
     #expect(!model.selection.contains(item))
 }
 
+/// I saw the first photo and went on, so long that the window forgot it. Then another file was saved in its
+/// place. When I go back and press a key at once, I still mean the photo that I saw.
+@MainActor
+@Test func aPhotoThatISawEarlierInLoupeViewGetsNoLabelOnceItIsAnotherOne() async throws {
+    let folder = try await LargeFolder(names: names, loadedItemLimit: 3)
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selection = MediaSelection(Set(ids + tooMany), activeID: ids[0])
+    model.openLoupe()
+    try #require(model.loupe != nil && model.selectedItem != nil, "I see it")
+    for id in ids[1...8] {
+        model.stepToPhoto(forward: true)
+        await waitUntil { model.selectedItem?.id == id }
+    }
+    try #require(model.folderContents?.loadedItems[ids[0]] == nil)
+    folder.fileSystem.setListing(
+        names.map { LargeFolder.file($0, modifiedAt: $0 == names[0] ? 2_000 : 1_000) }, at: LargeFolder.photosPath)
+    _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)
+    let gate = try await folder.selectWhileLoading(ids[0], keepsSelection: true)
+    defer { gate.release() }
+
+    await model.chooseSelectedItemLabel(.red)
+    let labeled = try folder.labeled(.red)
+    withKnownIssue("With so many photos selected, nothing remembers what I saw (AppModel.photosToChange, #1045).") {
+        #expect(labeled == [])
+        #expect(model.labelError == .itemMoved)
+    }
+    gate.release()
+    await waitUntil { model.pendingItemLoads.isEmpty }
+}
+
 @MainActor
 @Test func aLabelStaysWithThePhotoThatWasShownWhenIChoseIt() async throws {
     let folder = try await LargeFolder(names: names)
