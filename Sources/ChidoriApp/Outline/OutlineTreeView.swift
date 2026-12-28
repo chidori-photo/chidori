@@ -41,7 +41,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var onKeyboard: ((Bool) -> Void)?
     /// Whether it gets the keyboard as soon as it is in a window.
     var takesKeyboard = false
-    /// See `OutlineTreeController.dragging`.
+    /// See `OutlineDrag.rules`.
     var dragging: OutlineDragging<ID>?
     /// See `OutlineTreeController.openID`.
     var openID: ID?
@@ -96,7 +96,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     /// SwiftUI calls this when the view goes away.
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         coordinator.controller.cancelLoading()
-        coordinator.controller.endDragging()
+        coordinator.controller.drag.end()
     }
 
     private func wireCallbacks(_ controller: OutlineTreeController<ID>) {
@@ -108,7 +108,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.onEscape = onEscape
         controller.onCommandDelete = onCommandDelete
         controller.onKeyboard = onKeyboard
-        controller.dragging = dragging
+        controller.drag.rules = dragging
         controller.openID = openID
         controller.outlineView.allowsMultipleSelection = allowsSeveral
         controller.spokenCount = spokenCount

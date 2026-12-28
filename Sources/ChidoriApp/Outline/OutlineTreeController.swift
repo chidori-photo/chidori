@@ -99,12 +99,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// it yet.
     private var syncedSelection: [ID]?
     private var isApplyingState = false
-    /// Lets the user drag nodes into others, if there is any.
-    var dragging: OutlineDragging<ID>?
-    /// The node of this tree that is being dragged, if any. The pasteboard only says that there is one,
-    /// because nothing but this tree can do anything with it.
-    private var draggedID: ID?
-    private static var draggedNode: NSPasteboard.PasteboardType { .init("org.chidori.outline-node") }
+    let drag = OutlineDrag<ID>()
     /// A name counts only up to this width, about 90 letters, so that a single one can't make the list endless.
     private static var longestName: CGFloat { 600 }
 
@@ -145,7 +140,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
         list.onKeyRow = { [weak self] in self?.showName(ofRow: $0) }
         outlineView.doubleAction = #selector(doubleClick)
-        outlineView.registerForDraggedTypes([Self.draggedNode])
+        outlineView.registerForDraggedTypes([OutlineDrag<ID>.pasteboardType])
         outlineView.setDraggingSourceOperationMask(.move, forLocal: true)
         outlineView.setDraggingSourceOperationMask([], forLocal: false)
 
@@ -1047,33 +1042,21 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     /// AppKit asks this when a drag begins on a row. Without an answer, there is none.
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
-        guard dragging != nil, item is OutlineNodeBox<ID> else {
-            return nil
-        }
-        let item = NSPasteboardItem()
-        item.setData(Data(), forType: Self.draggedNode)
-        return item
+        item is OutlineNodeBox<ID> ? drag.pasteboardItem() : nil
     }
 
     func outlineView(
         _ outlineView: NSOutlineView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint,
         forItems draggedItems: [Any]
     ) {
-        draggedID = draggedItems.count == 1 ? (draggedItems.first as? OutlineNodeBox<ID>)?.id : nil
-        dragging?.onDragging(true)
+        drag.begin(with: draggedItems.compactMap { $0 as? OutlineNodeBox<ID> })
     }
 
     func outlineView(
         _ outlineView: NSOutlineView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint,
         operation: NSDragOperation
     ) {
-        endDragging()
-    }
-
-    /// Also when the list goes away meanwhile.
-    func endDragging() {
-        draggedID = nil
-        dragging?.onDragging(false)
+        drag.end()
     }
 
     /// AppKit proposes a row, or a place between two. The rows are in the order of their names, so only
@@ -1082,11 +1065,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         _ outlineView: NSOutlineView, validateDrop info: any NSDraggingInfo, proposedItem item: Any?,
         proposedChildIndex index: Int
     ) -> NSDragOperation {
-        let target = holder(of: item)
-        guard let dragging, let draggedID, dragging.canMove(draggedID, target?.id) else {
+        guard let target = drag.target(at: item as? OutlineNodeBox<ID>) else {
             return []
         }
-        outlineView.setDropItem(target, dropChildIndex: NSOutlineViewDropOnItemIndex)
+        outlineView.setDropItem(target.holder, dropChildIndex: NSOutlineViewDropOnItemIndex)
         return .move
     }
 
@@ -1094,21 +1076,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     func outlineView(
         _ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo, item: Any?, childIndex index: Int
     ) -> Bool {
-        guard let dragging, let draggedID else {
-            return false
-        }
-        dragging.onMove(draggedID, holder(of: item)?.id)
-        return true
+        drag.drop(at: item as? OutlineNodeBox<ID>)
     }
 
-    /// The node that a drop on this one goes into, or nil for the top level.
-    private func holder(of item: Any?) -> OutlineNodeBox<ID>? {
-        var holder = item as? OutlineNodeBox<ID>
-        while let box = holder, dragging?.holdsOthers(box.id) == false {
-            holder = box.parent
-        }
-        return holder
-    }
+    // MARK: - What AppKit reports
 
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
         !(item is NSNull)
