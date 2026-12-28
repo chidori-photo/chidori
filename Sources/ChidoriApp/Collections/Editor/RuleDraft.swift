@@ -418,7 +418,22 @@ struct DraftRule: Equatable {
 
 /// What the first menu of a rule offers.
 enum RuleKind: CaseIterable, Sendable {
-    case label, rating, keyword, anyKeyword, numberOfKeywords, date, kind, folder, path, collection
+    case rating, label, keyword, numberOfKeywords, date, kind, folder, path, collection
+
+    /// Cases of a group follow each other in the list above, or the menu would have its heading twice.
+    var group: RuleKindGroup {
+        switch self {
+        case .rating, .label: .marks
+        case .keyword, .numberOfKeywords: .keywords
+        case .date, .kind: .file
+        case .folder, .path, .collection: .source
+        }
+    }
+}
+
+/// The headings in the menu for `RuleKind`.
+enum RuleKindGroup {
+    case marks, keywords, file, source
 }
 
 extension DraftRule {
@@ -427,8 +442,7 @@ extension DraftRule {
         switch value {
         case .label: .label
         case .rating: .rating
-        case .keyword: .keyword
-        case .noKeyword: .anyKeyword
+        case .keyword, .noKeyword: .keyword
         case .numberOfKeywords: .numberOfKeywords
         case .captured: .date
         case .kind: .kind
@@ -445,7 +459,6 @@ extension DraftRule {
         case .label: .label(.red)
         case .rating: .rating(.atLeast(.one))
         case .keyword: .keyword(nil, includesNested: true)
-        case .anyKeyword: .noKeyword
         case .numberOfKeywords: .numberOfKeywords(DraftNumbers(form: .exactly, first: "1", last: "1"))
         case .date: .captured(DraftDates(form: .between, first: today, last: today))
         case .kind: .kind(.photo)
