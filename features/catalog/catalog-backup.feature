@@ -395,6 +395,82 @@ Feature: Catalog backups
     Then the Settings window says so within seconds, without being closed and opened again
     And chidori looks for that only while the window is open and a copy isn't uploaded yet
 
+  @domain @services @ui
+  Scenario: I see how far a backup is
+    Given the backup folder and iCloud Drive are on, and the Settings window is open
+    When a backup is made, by me or by itself
+    Then the Settings window has a bar for all of it, and below the bar what chidori does now:
+      | preparing the backup, which is copying the catalog on the Mac and checking the copy |
+      | sending it to the NAS                                                               |
+      | checking the backup, which is reading it back from the NAS                          |
+      | copying it to iCloud Drive                                                          |
+    And the bar never goes back, and is never full while the backup is still being made
+    And while nobody can say how far it is, as before chidori has reached the NAS, the bar moves without a number
+    And the bar is there from the beginning of the backup to its end, so nothing jumps in between
+    And Back Up Now is off meanwhile and never has a spinner
+    And nothing elsewhere in chidori shows how far it is
+
+  @domain @services @ui
+  Scenario: The bar is as fast in each step
+    Given a backup was made in this folder before, also before I opened chidori again
+    When the next one is made
+    Then sending and checking have the parts of the bar that they needed of the time then
+    But for the first backup in a folder, they have equal parts
+    And the rest always has next to nothing
+
+  @domain
+  Scenario Outline: I see about how long a backup still takes
+    Given a backup is sent to the NAS
+    When <moment>
+    Then the Settings window says <time>
+
+    Examples:
+      | moment                                                      | time                                                      |
+      | it has just begun, or its speed isn't steady yet            | nothing about the time                                    |
+      | its speed is steady                                         | about how long the whole backup still takes, rounded      |
+      | the NAS gets faster or slower, and stays so                 | what fits the new speed, within a minute                  |
+      | its speed goes up and down all the time                     | a time that gets shorter, and doesn't jump back and forth |
+      | the NAS doesn't answer for a while                          | nothing about the time, instead of more and more          |
+      | the NAS answers again                                       | a time again once the speed is steady                     |
+      | the Mac slept meanwhile                                     | the same as if it hadn't                                  |
+      | less than a minute is left                                  | that, and never how many seconds                          |
+
+  @services @ui
+  Scenario Outline: The number and the time end at once
+    Given a backup is sent to the NAS, and the Settings window is open
+    When <moment>
+    Then the number and the time are gone at once, also if chidori still has something to finish or to clean up
+    And the bar moves without a number until that is done
+    But if iCloud Drive is on, its copy is made as always, and then the bar is there for that
+
+    Examples:
+      | moment                                                 |
+      | the NAS is gone, and chidori notices, within a minute  |
+      | the NAS is full                                        |
+      | I switch off the backup folder                         |
+      | I choose another backup folder                         |
+
+  @services @ui
+  Scenario: Nobody knows how long the upload to iCloud takes
+    When the copy is in iCloud Drive, and macOS still uploads it
+    Then the Settings window has no bar and no time for that, because macOS doesn't tell
+    And it says that the copy isn't uploaded yet, as always
+
+  @ui
+  Scenario: I open the Settings window during a backup
+    Given a backup is made while the Settings window is closed
+    Then nothing asks how far it is
+    When I open the Settings window
+    Then it shows at once how far the backup is
+    And it looks a few times per second at most, until the backup ends or I close the window
+
+  @ui
+  Scenario: VoiceOver tells how far a backup is
+    Given a backup is made, and the Settings window is open
+    When I go to the bar with VoiceOver
+    Then it says what chidori does, how many percent are done, and about how long it still takes
+    But VoiceOver never says that by itself, however often it changes
+
   @ui
   Scenario: I look at my backups while the catalog is fine
     When I open the Settings window

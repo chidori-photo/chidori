@@ -34,6 +34,12 @@ final class OffscreenWindow {
     /// The question that is open over it.
     var question: NSWindow? { window.question }
 
+    /// How much room the view needs from top to bottom.
+    var contentHeight: CGFloat {
+        window.layoutIfNeeded()
+        return window.contentView?.fittingSize.height ?? 0
+    }
+
     /// Presses a key as the window handles it, and returns whether a button took it.
     func press(_ key: Key) -> Bool {
         window.layoutIfNeeded()
@@ -122,6 +128,23 @@ final class OffscreenWindow {
         }
         window.contentView.map(collect)
         return found
+    }
+
+    /// What VoiceOver says after the name of an element, or nil if there is none with that name.
+    func spokenValue(of name: String) -> String? {
+        window.layoutIfNeeded()
+        func search(_ element: NSObject) -> String? {
+            guard element.responds(to: Selector(("accessibilityRole"))) else {
+                return nil
+            }
+            if element.value(forKey: "accessibilityLabel") as? String == name,
+               // Of a bar, `accessibilityValue` is a number.
+               let value = element.value(forKey: "accessibilityValueDescription") as? String {
+                return value
+            }
+            return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(search).first
+        }
+        return window.contentView.flatMap(search)
     }
 
     /// The tooltips, which VoiceOver also knows as help.

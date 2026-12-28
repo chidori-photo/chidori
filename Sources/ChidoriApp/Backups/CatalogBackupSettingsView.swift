@@ -8,10 +8,20 @@ import ChidoriServices
 struct CatalogBackupSettingsView: View {
     let model: AppModel
     /// Tests set the time.
-    var now: () -> Date = { .now }
+    let now: () -> Date
     /// SwiftUI draws a view again only if something changed that it reads, and the clock doesn't
     /// count. So this does, when "today" becomes "yesterday".
     @State private var dayChanges = 0
+    /// How far the running backup is, or nil if nobody can say. Here and not in the model,
+    /// because only this view needs it, and only while it is there.
+    @State private var progress: CatalogBackupProgress?
+
+    /// - Parameter progress: For previews, whose backups aren't real.
+    init(model: AppModel, now: @escaping () -> Date = { .now }, progress: CatalogBackupProgress? = nil) {
+        self.model = model
+        self.now = now
+        _progress = State(initialValue: progress)
+    }
 
     /// Nil also while the catalog isn't open. It can be there then to find the backups.
     private var status: CatalogBackupStatus? {
@@ -34,12 +44,15 @@ struct CatalogBackupSettingsView: View {
             if !model.isCatalogDamaged, offersRestoring {
                 HStack(spacing: 8) {
                     if status?.hasPlace == true {
-                        CatalogBackupButton(model: model)
+                        CatalogBackupButton(model: model, hasProgressBar: progress != nil)
                     }
                     RestoreBackupButtons(model: model)
                 }
                 // As in messages. All three have no room in one row otherwise.
                 .controlSize(.small)
+                if model.isBackingUpCatalog, let progress {
+                    CatalogBackupProgressBar(progress: progress)
+                }
                 if let reason = model.backupsNotShown {
                     LibraryMessage(.problem, reason)
                 }
@@ -57,6 +70,8 @@ struct CatalogBackupSettingsView: View {
         .task(id: model.isCatalogOpen) { await model.refreshCatalogBackupStatus() }
         // Ends with the window, and does nothing unless a copy is still to be uploaded.
         .task(id: status?.iCloud.isWaitingForUpload) { await model.followICloudUpload() }
+        // Also ends with the window.
+        .task(id: model.isBackingUpCatalog) { await model.followBackup { progress = $0 } }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             dayChanges += 1
         }
@@ -191,6 +206,38 @@ struct CatalogBackupSettingsView: View {
     }
 }
 
+/// How far the running backup is, and below it what chidori does and about how long that takes.
+/// While nobody can say, the bar moves without a number, in the same place.
+struct CatalogBackupProgressBar: View {
+    let progress: CatalogBackupProgress?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            bar
+            Text(progress.map(CatalogBackupText.progress) ?? CatalogBackupText.backingUp)
+                .font(.role(.explanation))
+                .monospacedDigit()
+        }
+        // One element that VoiceOver reads when its user goes there. It stays the same one while
+        // the bars come and go. The trait says that it changes all the time, so VoiceOver doesn't
+        // say every change.
+        .accessibilityRepresentation {
+            bar
+                .accessibilityLabel("Backup")
+                .accessibilityValue(progress.map(CatalogBackupText.spokenProgress) ?? CatalogBackupText.backingUp)
+                .accessibilityAddTraits(.updatesFrequently)
+        }
+    }
+
+    /// Without a value, macOS moves its bar all the time, and decides what that looks like with
+    /// Reduce Motion.
+    private var bar: some View {
+        ProgressView(value: progress.map { Double($0.percent) }, total: 100)
+            // Or it would be round without a value.
+            .progressViewStyle(.linear)
+    }
+}
+
 /// What helps with the message about backups, in the details or, about a damaged catalog, above the
 /// photos.
 struct CatalogBackupNoticeButtons: View {
@@ -269,6 +316,8 @@ struct RestoreBackupButtons: View {
 private struct SlowButton: View {
     let title: String
     let isRunning: Bool
+    /// Whether a bar beside the button shows that it works. Then it needs no spinner.
+    var hasProgressBar = false
     /// What VoiceOver calls the spinner.
     let progress: String
     let action: @MainActor () async -> Void
@@ -278,18 +327,20 @@ private struct SlowButton: View {
             Task { await action() }
         } label: {
             // Keeps its place under the spinner, so that the button keeps its width.
-            Text(title).opacity(isRunning ? 0 : 1)
+            Text(title).opacity(showsSpinner ? 0 : 1)
         }
         .accessibilityLabel(title)
         .disabled(isRunning)
         .overlay {
-            if isRunning {
+            if showsSpinner {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityLabel(progress)
             }
         }
     }
+
+    private var showsSpinner: Bool { isRunning && !hasProgressBar }
 }
 
 struct ChooseBackupFolderButton: View {
@@ -313,9 +364,13 @@ struct ChooseBackupFolderButton: View {
 /// Starts a backup, in the Settings window and beside that message.
 struct CatalogBackupButton: View {
     let model: AppModel
+    var hasProgressBar = false
 
     var body: some View {
-        SlowButton(title: "Back Up Now", isRunning: model.isBackingUpCatalog, progress: "Backing up the catalog") {
+        SlowButton(
+            title: "Back Up Now", isRunning: model.isBackingUpCatalog, hasProgressBar: hasProgressBar,
+            progress: CatalogBackupText.backingUp
+        ) {
             if let result = await model.backUpCatalogNow() {
                 // The library window can say the same at this moment.
                 model.sayAboutBackups(result)
@@ -362,7 +417,10 @@ struct CatalogBackupButton: View {
     let model = PreviewFixtures.makeModel()
     model.catalogBackupStatus = CatalogBackupStatus(folder: PreviewFixtures.backupFolder)
     model.isBackingUpCatalog = true
-    return Form { CatalogBackupSettingsView(model: model) }
+    return Form {
+        CatalogBackupSettingsView(
+            model: model, progress: CatalogBackupProgress(step: .sending, percent: 42, timeLeft: TimeLeft(seconds: 180)))
+    }
         .formStyle(.grouped)
         .frame(width: SettingsView.width)
 }

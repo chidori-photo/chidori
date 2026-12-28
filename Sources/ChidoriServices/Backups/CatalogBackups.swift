@@ -246,6 +246,9 @@ public actor CatalogBackups {
         )
     }
 
+    /// How far the running backup is now, or nil if nobody can say.
+    public func progress() -> CatalogBackupProgress? { nil }
+
     /// Remembers that there is a library, so that chidori never takes a catalog that is gone
     /// for a new installation. Call this as soon as there is one.
     public func rememberLibrary() {

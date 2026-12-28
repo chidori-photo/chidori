@@ -15,4 +15,6 @@ struct CatalogBackupPauses {
     let betweenChecks: Duration
     /// Waits between two looks at a copy that macOS uploads (`AppModel.followICloudUpload`).
     let betweenUploadChecks: @Sendable () async throws -> Void
+    /// Waits between two looks at how far the running backup is (`AppModel.followBackup`).
+    let betweenProgressChecks: @Sendable () async throws -> Void
 }

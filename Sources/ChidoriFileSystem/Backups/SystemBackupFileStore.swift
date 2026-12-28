@@ -59,6 +59,10 @@ public struct SystemBackupFileStore: BackupFileStore {
         return data
     }
 
+    public func temporaryFileSize(atPath path: String) throws -> Int64 {
+        0
+    }
+
     // MARK: - On the NAS
 
     public func fileNames(in folder: MountedBackupFolder) throws -> [String] {

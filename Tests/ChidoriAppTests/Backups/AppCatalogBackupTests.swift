@@ -21,6 +21,10 @@ private final class MemoryDefaults: UserDefaults, @unchecked Sendable {
 final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
     /// Where a test can hold up a backup.
     enum Step {
+        /// Looking for earlier backups, before there is a copy on the Mac.
+        case listing
+        /// The first part of the copy.
+        case sending
         /// The last step on the NAS.
         case renaming
         /// The last one of all, once every place is done.
@@ -45,7 +49,14 @@ final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
 
     /// Whether a backup waits in front of the step since `hold()`.
     var isWaiting: Bool { lock.withLock { waiting } }
-    func hold(_ step: Step = .renaming) { lock.withLock { gate = (step, AppTestGate()) } }
+    /// A backup that is held already goes on until this step.
+    func hold(_ step: Step = .renaming) {
+        lock.withLock {
+            gate?.gate.open()
+            gate = (step, AppTestGate())
+            waiting = false
+        }
+    }
     func letGo() {
         lock.withLock {
             gate?.gate.open()
@@ -80,11 +91,14 @@ final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
     func readTemporaryFile(atPath path: String, from offset: Int64, count: Int) throws -> Data {
         try observed().readTemporaryFile(atPath: path, from: offset, count: count)
     }
+    func temporaryFileSize(atPath path: String) throws -> Int64 { try observed().temporaryFileSize(atPath: path) }
     func fileNames(in folder: MountedBackupFolder) throws -> [String] {
-        try observed(failing: true).fileNames(in: folder)
+        waitIfHeld(at: .listing)
+        return try observed(failing: true).fileNames(in: folder)
     }
     func write(_ data: Data, to name: String, at offset: Int64, in folder: MountedBackupFolder) throws {
-        try observed().write(data, to: name, at: offset, in: folder)
+        waitIfHeld(at: .sending)
+        try observed(failing: true).write(data, to: name, at: offset, in: folder)
     }
     func read(_ name: String, from offset: Int64, count: Int, in folder: MountedBackupFolder) throws -> Data {
         try observed().read(name, from: offset, count: count, in: folder)
@@ -181,7 +195,7 @@ struct DamagedCatalogCopier: CatalogCopier {
 /// Pauses that a test ends. On the main actor, so that one has started, or never will, once the
 /// main thread is idle.
 @MainActor
-final class UploadPauses {
+final class HeldPauses {
     private(set) var startedCount = 0
     private var current: AsyncStream<Void>.Continuation?
 
@@ -207,7 +221,9 @@ struct BackupApp {
     let clock = FakeClock(value: 1_800_000_000_000)
     let iCloud: ObservedICloud
     /// The pauses between two looks at a copy that macOS uploads. A test ends them.
-    let uploadPauses = UploadPauses()
+    let uploadPauses = HeldPauses()
+    /// The same for two looks at how far the running backup is.
+    let progressPauses = HeldPauses()
 
     /// The picker returns `picking` when a backup folder is chosen.
     init(
@@ -258,14 +274,15 @@ struct BackupApp {
             randomSeed: 1
         )
         let opened = environment
-        let pauses = uploadPauses
+        let (uploadPauses, progressPauses) = (uploadPauses, progressPauses)
         model = AppModel(
             openEnvironment: { opened },
             folderPicker: picker,
             scheduledRescansEnabled: false,
             catalogBackupLaunchDelay: .milliseconds(2),
             catalogBackupCheckInterval: .milliseconds(2),
-            pauseBetweenUploadChecks: { try await pauses.pause() }
+            pauseBetweenUploadChecks: { try await uploadPauses.pause() },
+            pauseBetweenProgressChecks: { try await progressPauses.pause() }
         )
     }
 
@@ -567,9 +584,10 @@ func onlyABackupThatWasMadeIsAnnounced() async throws {
 struct BackupSettings: View {
     let model: AppModel
     var now: () -> Date = { .now }
+    var progress: CatalogBackupProgress?
 
     var body: some View {
-        VStack { CatalogBackupSettingsView(model: model, now: now) }
+        VStack { CatalogBackupSettingsView(model: model, now: now, progress: progress) }
     }
 }
 
@@ -1653,7 +1671,8 @@ private func settingsOf0_1_27() throws -> MemoryDefaults {
     let store = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
     var history = store.loadHistory()
     history.switchOff(at: Date(timeIntervalSince1970: 1_800_250_000))
-    history.add(backupFrom: Date(timeIntervalSince1970: 1_800_100_000), took: 252)
+    history.add(
+        backupFrom: Date(timeIntervalSince1970: 1_800_100_000), took: 252, stepTimes: [.sending: 147, .readingBack: 100.5])
     store.saveHistory(history)
     var copies = store.loadICloudCopies()
     copies.add(copyFrom: Date(timeIntervalSince1970: 1_800_100_000), took: 2)
@@ -1675,6 +1694,7 @@ private func settingsOf0_1_27() throws -> MemoryDefaults {
     defaults.set(Date(timeIntervalSince1970: 1_800_200_000), forKey: "catalogBackupLastTime")
     defaults.set(Date(timeIntervalSince1970: 1_800_200_000), forKey: "catalogBackupICloudLastTime")
     #expect(reopened.loadHistory().duration == nil)
+    #expect(reopened.loadHistory().stepTimes.isEmpty)
     #expect(reopened.loadICloudCopies().copyDuration == nil)
     history.switchOn(at: Date(timeIntervalSince1970: 1_800_300_000))
     store.saveHistory(history)

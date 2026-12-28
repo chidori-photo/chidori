@@ -1,4 +1,5 @@
 import Foundation
+import ChidoriDomain
 import ChidoriServices
 
 /// Everything the window says about catalog backups.
@@ -31,6 +32,19 @@ enum CatalogBackupText {
     /// The same for iCloud Drive, where the backup isn't finished with that.
     static func iCloudDuration(_ seconds: TimeInterval) -> String {
         "\(duration(seconds)), without the upload"
+    }
+
+    /// While nobody can say how far it is.
+    static let backingUp = "Backing up the catalog"
+
+    /// What the running backup does now, and about how long it still takes.
+    static func progress(_ progress: CatalogBackupProgress) -> String {
+        ""
+    }
+
+    /// The same for VoiceOver, for which the bar is a number.
+    static func spokenProgress(_ progress: CatalogBackupProgress) -> String {
+        ""
     }
 
     /// The day of a backup in the words of the last days, or nil if it is too long ago for them.

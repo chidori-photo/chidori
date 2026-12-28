@@ -225,3 +225,11 @@ func errorsOfTheNASGetAReason(code: Int32, reason: CatalogBackupError) {
     try volume.store.removeTemporaryFolder(atPath: current)
     #expect(!FileManager.default.fileExists(atPath: current))
 }
+
+@Test func theSizeOfTheTemporaryFileIsKnown() throws {
+    let volume = try BackupVolume()
+    let file = try volume.store.makeTemporaryFolder() + "/catalog.sqlite"
+    #expect(throws: CatalogBackupError.catalogNotCopied) { try volume.store.temporaryFileSize(atPath: file) }
+    try Data(count: 12_345).write(to: URL(fileURLWithPath: file))
+    #expect(try volume.store.temporaryFileSize(atPath: file) == 12_345)
+}

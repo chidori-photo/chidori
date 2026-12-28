@@ -8,7 +8,7 @@ import ChidoriFileSystem
 
 /// One use of the files of a backup.
 enum BackupCall: Hashable, Sendable {
-    case makeTemporaryFolder, removeTemporaryFolder, readTemporaryFile
+    case makeTemporaryFolder, removeTemporaryFolder, readTemporaryFile, temporaryFileSize
     case listFiles, write, read, rename, remove
 }
 
@@ -71,6 +71,11 @@ final class InterceptedBackupFiles: BackupFileStore, @unchecked Sendable {
     func readTemporaryFile(atPath path: String, from offset: Int64, count: Int) throws -> Data {
         try start(.readTemporaryFile)
         return try files.readTemporaryFile(atPath: path, from: offset, count: count)
+    }
+
+    func temporaryFileSize(atPath path: String) throws -> Int64 {
+        try start(.temporaryFileSize)
+        return try files.temporaryFileSize(atPath: path)
     }
 
     func fileNames(in folder: MountedBackupFolder) throws -> [String] {
@@ -143,6 +148,10 @@ final class SwitchableConnection: VolumeConnection, @unchecked Sendable {
     private var result = UncachedReadResult.succeeded
     private var results: [String: UncachedReadResult] = [:]
     private var paths: [String] = []
+    private var beforeMountLookup: (@Sendable () -> Void)?
+
+    /// Runs whenever chidori looks for a mount, which the connection check does too.
+    func setBeforeMountLookup(_ work: (@Sendable () -> Void)?) { lock.withLock { beforeMountLookup = work } }
 
     func setMount(_ mount: VolumeMount?, of identity: VolumeIdentity) {
         lock.withLock { mounts[identity] = mount }
@@ -162,7 +171,8 @@ final class SwitchableConnection: VolumeConnection, @unchecked Sendable {
     var readPaths: [String] { lock.withLock { paths } }
 
     func currentMount(of volume: Volume) -> VolumeMount? {
-        lock.withLock { mounts[volume.identity] }
+        lock.withLock { beforeMountLookup }?()
+        return lock.withLock { mounts[volume.identity] }
     }
 
     func readFirstBytes(atPath path: String) -> UncachedReadResult {

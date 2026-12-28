@@ -717,6 +717,9 @@ public final class AppModel {
         pauseBetweenUploadChecks: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: .seconds(5))
         },
+        pauseBetweenProgressChecks: @escaping @Sendable () async throws -> Void = {
+            try await Task.sleep(for: .milliseconds(500))
+        },
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }
     ) {
         self.pauseBeforeOpeningText = pauseBeforeOpeningText
@@ -755,7 +758,7 @@ public final class AppModel {
         }
         catalogBackupPauses = CatalogBackupPauses(
             afterLaunch: catalogBackupLaunchDelay, betweenChecks: catalogBackupCheckInterval,
-            betweenUploadChecks: pauseBetweenUploadChecks)
+            betweenUploadChecks: pauseBetweenUploadChecks, betweenProgressChecks: pauseBetweenProgressChecks)
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.sortPreferenceStore = sortPreferenceStore
         self.shuffleSettingsStore = shuffleSettingsStore

@@ -12,6 +12,8 @@ public struct CatalogBackupHistory: Equatable, Sendable {
     /// How many seconds making that backup took. Nil if nobody knows, as for one from before
     /// chidori measured this.
     public var duration: TimeInterval?
+    /// How many seconds its steps on the NAS took. Empty if nobody knows.
+    public var stepTimes: [CatalogBackupStep: TimeInterval]
     /// From when on there is a day for the next backup: when the folder was chosen, or what
     /// `switchOn` makes of it.
     public var folderChosen: Date?
@@ -22,11 +24,12 @@ public struct CatalogBackupHistory: Equatable, Sendable {
     static let day: TimeInterval = 24 * 60 * 60
 
     public init(
-        lastBackup: Date? = nil, duration: TimeInterval? = nil, folderChosen: Date? = nil,
-        timeLeftWhileOff: TimeInterval? = nil
+        lastBackup: Date? = nil, duration: TimeInterval? = nil, stepTimes: [CatalogBackupStep: TimeInterval] = [:],
+        folderChosen: Date? = nil, timeLeftWhileOff: TimeInterval? = nil
     ) {
         self.lastBackup = lastBackup
         self.duration = duration
+        self.stepTimes = stepTimes
         self.folderChosen = folderChosen
         self.timeLeftWhileOff = timeLeftWhileOff
     }
@@ -47,10 +50,14 @@ public struct CatalogBackupHistory: Equatable, Sendable {
         timeLeftWhileOff = nil
     }
 
-    /// Notes that there is a new backup, and how many seconds making it took.
-    public mutating func add(backupFrom time: Date, took duration: TimeInterval? = nil) {
+    /// Notes that there is a new backup, and how many seconds making it and its steps on the NAS
+    /// took.
+    public mutating func add(
+        backupFrom time: Date, took duration: TimeInterval? = nil, stepTimes: [CatalogBackupStep: TimeInterval] = [:]
+    ) {
         lastBackup = time
         self.duration = duration
+        self.stepTimes = stepTimes
         if isOff {
             // It was still being made then, so none is missing any more.
             switchOff(at: time)
