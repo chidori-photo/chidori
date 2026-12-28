@@ -11,5 +11,5 @@ No tool runs them. Swift tests in `Tests/` cover their steps, and each test file
 | `@persistence` | GRDB tests against a temporary SQLite file |
 | `@filesystem` | Filesystem adapter tests in temporary folders |
 | `@imaging` | Imaging adapter tests with synthetic photos, and videos made by ffmpeg |
-| `@ui` | `ChidoriAppTests`: the app model, and views in windows that stay off the screen. VoiceOver, focus and real scrolling also need a try by hand |
+| `@ui` | `ChidoriAppTests`: the app model, and views in windows that stay off the screen. Focus and real scrolling also need a try by hand |
 | `@scripts` | Shell tests in `scripts/tests/` |

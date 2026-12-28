@@ -18,8 +18,9 @@ Guidance for coding agents working on chidori, a macOS app for browsing, labelin
 - **Choose the simplest thing that works for one user, one Mac, one NAS and one catalog.** No compatibility, settings or error handling for anybody else.
 - **Never lose the maintainer's work.** The catalog is the only place for his labels, ratings and keywords. A change to it keeps the data: add a migration or, if that is too awkward, a one-off script ([decision 0018](docs/decisions/0018-versions-and-releases.md)).
 - The thumbnail cache can always be rebuilt.
+- **He needs no accessibility features:** no work, tests, review findings or criteria for VoiceOver, color blindness or macOS's display options such as Increase Contrast ([PRODUCT.md](PRODUCT.md#readable-and-quick)).
 
-This never relaxes the invariants, the protection of originals or the accessibility floor.
+This never relaxes the invariants or the protection of originals.
 
 ## Read first
 
@@ -27,7 +28,7 @@ This never relaxes the invariants, the protection of originals or the accessibil
 |---|---|
 | [Up next, issue #243](https://github.com/chidori-photo/chidori/issues/243) | Before starting work: what is in progress and what comes next |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | For milestones, their status and the decision log. New ideas go to "Later" |
-| [PRODUCT.md](PRODUCT.md) | Before changing what chidori does: purpose, boundaries, accessibility floor, tone |
+| [PRODUCT.md](PRODUCT.md) | Before changing what chidori does: purpose, boundaries, what is readable and quick, tone |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before changing code: module map, source layout, dependency rules, glossary, invariants S1–S8 and D1–D20 |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Before writing Swift: the table of contents, then the topics that your task touches |
 | [DESIGN.md](DESIGN.md) | Before UI work. If a rule stands against something that other photo apps do well, propose the feature and the change of the rule together, and say which rule changes |
@@ -84,12 +85,12 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 **Tests**
 
 - Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter.
-- Wait for a signal or a condition, never for a fixed time. A test that fails only while the Mac is busy has a timing assumption: fix that, not the number.
+- Wait for a signal or a condition, never for a fixed time, and for exactly what the next line looks at: something near it, such as the end of a search, can come a moment earlier. A test that fails only while the Mac is busy has a timing assumption: fix that, not the number.
 - Remove each new rule once, with `just mutants` and one list for all of them: a test must fail, by name. Put forgotten clean-up on the list too, such as a `removeAll()` or `= nil` left out. `no result` shows nothing. For scripts, remove the rules by hand, one at a time; there too, a crash, a time limit or no free slot shows nothing. A rule that no test misses gets a test, or goes, or its reason is noted. Put the numbers into the pull request, such as "12 rules removed, 11 noticed, 1 without a test because …".
 - Removing rules never finds one that is missing. So where code decides which photos a change reaches (S9, [#965](https://github.com/chidori-photo/chidori/issues/965)), add a random test that goes through every way that leads there, also those that happen while something else is under way, and have the review look for a way that was forgotten.
 - In the app tests, hold up a thread only with `AppTestGate` or `ReadGate`, never with a semaphore of your own: [too many blocked threads stop the whole run](docs/CI.md#few-tests-at-once).
 - A test that can't run here is skipped with its reason, never passed silently. One that fails is never skipped.
-- UI tests find controls by accessibility role and label.
+- UI tests find controls by accessibility role and label, so a control without text gets a short label. That is what labels are for here.
 - A window that a test puts on the screen is a `PretendWindow`, which nobody sees: the maintainer works on the same Mac.
 - A test file names its feature file at the top; add that when you change it.
 
@@ -100,7 +101,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 - **Every view assumes 3.5 million items:** ID snapshots, recycled cells, indexed queries, thumbnails on demand and cancellable. No NAS access on the main thread.
 - **The core returns typed errors;** the app turns them into plain, short text.
 - **Time and randomness** come in through ports or parameters. Shared mutable services are actors.
-- **Every UI change meets the [accessibility floor](PRODUCT.md#accessibility--inclusion).** View files have `#Preview` blocks in `#if DEBUG` with synthetic data.
+- **Every UI change is [readable and quick](PRODUCT.md#readable-and-quick).** View files have `#Preview` blocks in `#if DEBUG` with synthetic data.
 - **Explain Swift to a newcomer:** the maintainer is new to Swift, AppKit and SwiftUI. Comment on types and wherever an idiom would surprise someone from another language: why, not what. For a new framework or pattern, extend its topic in the Swift guide.
 - **Ask before adding a package or tool,** and record why.
 - American English in docs, code and UI text.
