@@ -131,6 +131,8 @@ extension WindowTests {
         await app.settle()
         try app.scrollGrid(to: 1_330)
         // Away from the selected photos.
+        // The last place counts, not the first one.
+        try await app.scrollFilmstrip(to: 3_000)
         try await app.scrollFilmstrip(to: 5_003)
         let selection = app.model.selection
         let grid = try app.photosInView()

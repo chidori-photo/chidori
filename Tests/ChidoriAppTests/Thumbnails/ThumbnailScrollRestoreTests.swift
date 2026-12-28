@@ -193,6 +193,39 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     #expect(cell.frame.minY - ThumbnailGridView.Coordinator.uncoveredRect(of: scrollView).minY == 10)
 }
 
+/// While the sidebar comes, AppKit makes the grid narrower for a moment than it is in the end.
+@MainActor
+@Test func theGridCanLookForAPhotoInTheRowsOfAnotherWidth() throws {
+    final class Photos: NSObject, NSCollectionViewDataSource {
+        func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { 60 }
+        func collectionView(
+            _ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath
+        ) -> NSCollectionViewItem { NSCollectionViewItem() }
+    }
+    let photos = Photos()
+    let layout = ThumbnailGridLayout()
+    let collectionView = NSCollectionView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+    collectionView.collectionViewLayout = layout
+    collectionView.dataSource = photos
+    func place(in width: CGFloat) throws -> NSRect {
+        collectionView.setFrameSize(NSSize(width: width, height: 400))
+        collectionView.layoutSubtreeIfNeeded()
+        return try #require(collectionView.layoutAttributesForItem(at: IndexPath(item: 30, section: 0))).frame
+    }
+    let (narrow, wide) = (try place(in: 600), try place(in: 1_200))
+    try #require(narrow.minY > wide.minY)
+    _ = try place(in: 600)
+
+    var held: [NSRect] = []
+    layout.hold(width: 1_200) {
+        for width in [CGFloat(600), 700] {
+            if let place = try? place(in: width) { held.append(place) }
+        }
+    }
+    #expect(held == [wide, wide])
+    #expect(try place(in: 600) == narrow, "its own width counts again")
+}
+
 /// macOS puts the content on whole pixels, which can be a little farther out than the space
 /// that a message of 37.5 points left.
 @Test func aRoundedPlaceIsStillInTheSpaceThatAMessageLeft() {

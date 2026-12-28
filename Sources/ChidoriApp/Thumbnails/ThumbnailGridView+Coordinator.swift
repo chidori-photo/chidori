@@ -57,6 +57,8 @@ extension ThumbnailGridView {
         /// `keepPhotosInView` scrolls it for the new width. So that one puts back the value that it
         /// found.
         private var isApplyingScrollRestore = false
+        /// How far down the grid was scrolled when it was last scrolled in any direction.
+        private var lastScrollHeight: CGFloat?
         /// The noted place that the model wants shown, and the last one that this view showed.
         private var scrollRestore: BrowserScrollRestore?
         private var lastScrollRestoreToken: Int?
@@ -368,9 +370,13 @@ extension ThumbnailGridView {
         }
 
         @objc private func clipViewBoundsDidChange(_ notification: Notification) {
+            // While the sidebar comes, AppKit scrolls the grid sideways and back. The user can't do that.
+            let height = scrollView?.contentView.bounds.minY
+            let isSideways = layout == .grid && height == lastScrollHeight
+            lastScrollHeight = height
             if hasPendingScrollRestore {
                 attemptPendingScrollRestore()
-            } else if !isApplyingScrollRestore {
+            } else if !isApplyingScrollRestore, !isSideways {
                 noteScrollAnchor(isScrolled: true)
                 seeNewPhotos(isScrolled: true)
             }
@@ -430,7 +436,8 @@ extension ThumbnailGridView {
         /// sidebar and showing it again ends where it began, and scrolling while it
         /// slides isn't undone by its next step. The same goes for the size slider.
         private func keepPhotosInView() {
-            guard layout == .grid, !hasPendingScrollRestore, let scrollView, let collectionView else {
+            guard !hasPendingScrollRestore, let scrollView,
+                  let grid = collectionView?.collectionViewLayout as? ThumbnailGridLayout else {
                 return
             }
             let width = rowWidth
@@ -447,11 +454,10 @@ extension ThumbnailGridView {
             // What AppKit scrolls on the way isn't the user's doing.
             let wasApplying = isApplyingScrollRestore
             isApplyingScrollRestore = true
-            // Its layout goes by its own width, which AppKit changes only later.
-            collectionView.setFrameSize(
-                NSSize(width: scrollView.contentView.bounds.width, height: collectionView.frame.height))
-            collectionView.collectionViewLayout?.invalidateLayout()
-            goToNotedPhoto()
+            // The layout goes by the width of the collection view, which AppKit changes only later. While
+            // the sidebar comes, it even makes that narrower for a moment than the grid is in the end,
+            // and then the noted photo would be in a row far below.
+            grid.hold(width: scrollView.contentView.bounds.width) { goToNotedPhoto() }
             isApplyingScrollRestore = wasApplying
         }
 
