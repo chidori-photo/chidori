@@ -151,12 +151,14 @@ final class PointerAreaView: NSView {
 
     @objc private func sheetDidClose(_ notification: Notification) { checkPointer() }
 
-    /// Finds out whether the pointer left while the user was busy.
+    /// Finds out whether the pointer left or came while the user was busy. If it rests there, AppKit
+    /// says nothing until it moves again.
     private func checkPointer() {
         guard !isUserBusy, let window else {
             return
         }
-        if !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) { onChange?(false) }
+        let isInside = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        onChange?(isInside && !isHiddenOrHasHiddenAncestor)
     }
 
     // AppKit doesn't say that the pointer left a view that went away under it.
