@@ -840,7 +840,9 @@ extension CatalogIndexer {
             return .unknown
         }
         let owner = comparison.item(for: listed, fingerprint: reading.fingerprint)
-        let draft = try draft(for: listed, as: reading, owner: owner, in: folder)
+        let draft = try MediaItemDraft(
+            listed, as: reading, owner: owner, in: folder, dateAdded: clock.nowMilliseconds()
+        )
         try countingChanges(of: [item.fileSize, listed.fileSize], in: &sizes) {
             try currentWriter(for: run).upsertMediaItems([draft])
         }

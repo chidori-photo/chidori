@@ -687,7 +687,7 @@ extension CatalogIndexer {
                 // ending counts as a photo only since a newer version is found here too.
                 let failedBefore = policy == .scheduled && known?.kind == .unsupported
                 let isInDoubt = comparison.isInDoubt(disk, as: known)
-                let hasFailed = rescan.hasFailed(disk.path, size: disk.fileSize, modifiedAt: disk.modifiedAt)
+                let hasFailed = rescan.hasFailed(disk)
                 // A twin is read once, although nothing seems to have changed.
                 let twinID = isHashing && isUnchanged
                     ? known.map(\.id).flatMap { rescan.twins?.toRead.contains($0) == true ? $0 : nil }
@@ -724,7 +724,7 @@ extension CatalogIndexer {
                 var reading = firstReading
                 if reading.lacksFFprobe { rescan.lacksFFprobe = true }
                 if readsFingerprint, reading.fingerprint == nil {
-                    rescan.recordHashFailure(of: disk.path, size: disk.fileSize, modifiedAt: disk.modifiedAt)
+                    rescan.recordHashFailure(of: disk)
                 }
                 if isUnchanged, reading.media == nil, let known,
                    KnownFile(known).isOtherPhoto(than: reading.fingerprint) {
@@ -765,7 +765,9 @@ extension CatalogIndexer {
                 let hasNewDetails = reading.fingerprint != nil
                     && (owner?.contentFingerprint != reading.fingerprint || owner?.modifiedAt != disk.modifiedAt)
                 if isUpdated || hasNewDetails {
-                    unsaved.drafts.append(try draft(for: disk, as: reading, owner: owner, in: folder))
+                    unsaved.drafts.append(try MediaItemDraft(
+                        disk, as: reading, owner: owner, in: folder, dateAdded: clock.nowMilliseconds()
+                    ))
                     if policy == .folderOpen || rescan.folderIDs != nil, !(owner.map(disk.isFile) ?? false) {
                         unsaved.newSizes.insert(disk.fileSize)
                     }

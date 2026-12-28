@@ -75,47 +75,6 @@ public actor CatalogIndexer {
         let otherName: String?
     }
 
-    /// A listed file whose size and modification time are known.
-    struct ListedFile: Sendable {
-        let path: RelativePath
-        /// The second of two names that differ only by case or Unicode form.
-        let otherName: String?
-        let fileSize: Int64
-        let modifiedAt: Int64
-
-        /// Nil if the NAS didn't say how large the file is or when it was changed.
-        /// Then nobody can tell whether it is still the same one, so it counts as a
-        /// file that couldn't be read, and never as another one (decision 0017).
-        init?(_ entry: FileEntry, path: RelativePath, otherName: String?) {
-            guard let fileSize = entry.fileSize, fileSize >= 0,
-                  let modifiedAt = entry.modifiedAt else {
-                return nil
-            }
-            self.init(path: path, otherName: otherName, fileSize: fileSize, modifiedAt: modifiedAt)
-        }
-
-        /// The file that `item` was last seen with.
-        init(of item: MediaItem) {
-            self.init(
-                path: item.path, otherName: item.otherName, fileSize: item.fileSize, modifiedAt: item.modifiedAt
-            )
-        }
-
-        init(path: RelativePath, otherName: String?, fileSize: Int64, modifiedAt: Int64) {
-            self.path = path
-            self.otherName = otherName
-            self.fileSize = fileSize
-            self.modifiedAt = modifiedAt
-        }
-
-        /// Whether this is the file that `item` was last seen with, as far as size and time
-        /// tell. If its time differs by less than a second, the item keeps the one it has,
-        /// unless it has a label or keywords (`Comparison.isInDoubt`).
-        func isFile(of item: MediaItem) -> Bool {
-            KnownFile(item).isSameFile(size: fileSize, modifiedAt: modifiedAt)
-        }
-    }
-
     /// What to do with a video, whose details only ffprobe can read.
     enum FFprobeUse: Sendable {
         /// Without ffprobe, the read fails.
@@ -124,26 +83,6 @@ public actor CatalogIndexer {
         case optional
         /// It is known to be missing, so nobody tries it again.
         case isMissing
-    }
-
-    /// What was read from a file, of what the caller asked for.
-    struct FileReading: Sendable {
-        /// Nil if it wasn't read. An unknown format or a file that can't be decoded is
-        /// `.unsupported`, and stays visible in the catalog instead of disappearing.
-        var media: TechnicalMetadata?
-        /// Nil if it wasn't read, or if that failed.
-        var fingerprint: ContentFingerprint?
-        /// Whether something failed that also fails when the NAS is gone.
-        var needsConnectionCheck = false
-        /// Whether `media` is only `.unsupported` because ffprobe is missing.
-        var lacksFFprobe = false
-
-        /// Whether a later connection check can use the file: only one that could be read
-        /// and isn't empty shows whether the NAS still answers.
-        func showsThatNASAnswers(_ file: ListedFile) -> Bool {
-            let isMediaRead = media.map { $0.kind != .unsupported } ?? false
-            return file.fileSize > 0 && (isMediaRead || fingerprint != nil)
-        }
     }
 
     // Internal so the focused extension files can share actor state; the

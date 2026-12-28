@@ -55,11 +55,12 @@ extension CatalogIndexer {
                comparison.isInDoubt(file.listed, as: comparison.item(for: file.listed)) {
                 return
             }
-            drafts.append(try draft(
-                for: file.listed,
+            drafts.append(try MediaItemDraft(
+                file.listed,
                 as: reading,
                 owner: comparison.item(for: file.listed, fingerprint: reading.fingerprint),
-                in: folder
+                in: folder,
+                dateAdded: clock.nowMilliseconds()
             ))
             if drafts.count >= batchSize {
                 try currentWriter(for: run).upsertMediaItems(drafts)

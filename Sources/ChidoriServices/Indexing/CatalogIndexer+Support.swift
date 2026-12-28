@@ -158,40 +158,6 @@ extension CatalogIndexer {
         }
     }
 
-    /// Describes a listed file for the catalog. `owner` is the item it belongs to
-    /// (`Comparison.item(for:fingerprint:)`).
-    ///
-    /// Every new item is provisional until matching has compared it, and so is one
-    /// that takes over another file. One that keeps its photo keeps its mark.
-    func draft(
-        for listed: ListedFile,
-        as reading: FileReading,
-        owner: MediaItem?,
-        in folder: Folder
-    ) throws -> MediaItemDraft {
-        let isUnchanged = owner.map(listed.isFile) ?? false
-        // An item with a label or keywords then takes over a time that differs by less than a
-        // second. Otherwise it would be in doubt again at each check.
-        let isProven = owner?.isAnnotated == true && reading.fingerprint != nil
-        let isSamePhoto = isUnchanged || owner?.isAnnotated == true
-        // What is known about the same file is still true. For a changed one it isn't, and
-        // the video would count as read.
-        let media = (reading.lacksFFprobe && isUnchanged ? nil : reading.media) ?? owner?.metadata ?? .unsupported
-        return try MediaItemDraft(
-            volumeID: folder.volumeID,
-            folderID: folder.id,
-            kind: media.kind,
-            path: listed.path,
-            metadata: media,
-            fileSize: listed.fileSize,
-            modifiedAt: isUnchanged && !isProven ? owner?.modifiedAt ?? listed.modifiedAt : listed.modifiedAt,
-            dateAdded: clock.nowMilliseconds(),
-            contentFingerprint: reading.fingerprint,
-            isProvisional: isSamePhoto ? owner?.isProvisional ?? true : true,
-            otherName: listed.otherName
-        )
-    }
-
     /// A folder's listing next to what the catalog has. Index jobs and rescans
     /// both start from this, so that they come to the same result.
     struct Comparison {
@@ -401,5 +367,17 @@ extension CatalogIndexer {
             return nil
         }
         return try? RelativePath(parent.displayPath + "/" + component)
+    }
+}
+
+extension ListedFile {
+    /// Nil if the NAS didn't say how large the file is or when it was changed.
+    /// Then nobody can tell whether it is still the same one, so it counts as a
+    /// file that couldn't be read, and never as another one (decision 0017).
+    init?(_ entry: FileEntry, path: RelativePath, otherName: String?) {
+        guard let fileSize = entry.fileSize, fileSize >= 0, let modifiedAt = entry.modifiedAt else {
+            return nil
+        }
+        self.init(path: path, otherName: otherName, fileSize: fileSize, modifiedAt: modifiedAt)
     }
 }

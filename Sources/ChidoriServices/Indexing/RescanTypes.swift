@@ -64,6 +64,12 @@ public struct ScheduledRescan: Sendable {
         let pathKey: String
         let size: Int64
         let modifiedSecond: Int64
+
+        init(_ file: ListedFile) {
+            pathKey = file.path.canonicalKey
+            size = file.fileSize
+            modifiedSecond = KnownFile.second(of: file.modifiedAt)
+        }
     }
     private var failedFiles: Set<FailedFile> = []
     /// What the check knows about twins, or nil if it hasn't looked for any.
@@ -206,25 +212,21 @@ public struct ScheduledRescan: Sendable {
     }
 
     /// Remembers that this file couldn't be hashed.
-    mutating func recordHashFailure(of path: RelativePath, size: Int64, modifiedAt: Int64) {
-        failedFiles.insert(Self.failedFile(path, size, modifiedAt))
+    mutating func recordHashFailure(of file: ListedFile) {
+        failedFiles.insert(FailedFile(file))
     }
 
     mutating func recordHashFailure(of item: MediaItem) {
-        recordHashFailure(of: item.path, size: item.fileSize, modifiedAt: item.modifiedAt)
+        recordHashFailure(of: ListedFile(of: item))
     }
 
     /// Whether hashing this file has failed. If it changed since, it is another one.
-    func hasFailed(_ path: RelativePath, size: Int64, modifiedAt: Int64) -> Bool {
-        failedFiles.contains(Self.failedFile(path, size, modifiedAt))
+    func hasFailed(_ file: ListedFile) -> Bool {
+        failedFiles.contains(FailedFile(file))
     }
 
     func hasFailed(_ item: MediaItem) -> Bool {
-        hasFailed(item.path, size: item.fileSize, modifiedAt: item.modifiedAt)
-    }
-
-    private static func failedFile(_ path: RelativePath, _ size: Int64, _ modifiedAt: Int64) -> FailedFile {
-        FailedFile(pathKey: path.canonicalKey, size: size, modifiedSecond: KnownFile.second(of: modifiedAt))
+        hasFailed(ListedFile(of: item))
     }
 
     /// Remembers that a twin was read again, or can't be read.

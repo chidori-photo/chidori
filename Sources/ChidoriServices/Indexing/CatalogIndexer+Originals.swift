@@ -169,7 +169,9 @@ extension CatalogIndexer {
               let owner = comparison.item(for: listed, fingerprint: fingerprint), owner.id == item.id else {
             return .inPlace
         }
-        try currentWriter(for: run).upsertMediaItems([try draft(for: listed, as: reading, owner: owner, in: folder)])
+        try currentWriter(for: run).upsertMediaItems([
+            MediaItemDraft(listed, as: reading, owner: owner, in: folder, dateAdded: clock.nowMilliseconds())
+        ])
         rescan.changes.itemFolderIDs.insert(folder.id)
         rescan.record(.returned(itemID: item.id), in: folder.id)
         return .inPlace
