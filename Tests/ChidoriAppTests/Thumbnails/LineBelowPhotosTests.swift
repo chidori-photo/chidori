@@ -255,14 +255,15 @@ private func narrowestSpace(in text: NSAttributedString) -> CGFloat {
 /// Measuring takes time, and while the user scrolls, every cell gets a line.
 @MainActor
 @Test func cellsOfTheSameWidthShareALineThatWasMeasuredOnce() throws {
-    let cells = [CellOnScreen(.smallestInGrid), CellOnScreen(.smallestInGrid)]
-    defer { cells.forEach { $0.close() } }
     /// What the text field got, which is the same object as long as nobody makes a copy.
     func text(_ shown: CellOnScreen) throws -> NSAttributedString {
         shown.cell.view.layoutSubtreeIfNeeded()
         return try #require(shown.cell.line?.objectValue as? NSAttributedString)
     }
     func sharesLines(_ isMissing: Bool, _ labels: ColorLabelText) throws -> Bool {
+        // New ones each time: a text field that gets an equal text keeps the object it had.
+        let cells = [CellOnScreen(.smallestInGrid), CellOnScreen(.smallestInGrid)]
+        defer { cells.forEach { $0.close() } }
         for shown in cells {
             shown.show(try cellItem(isMissing: isMissing, label: .purple, rating: .stars(.five)), labels: labels)
         }

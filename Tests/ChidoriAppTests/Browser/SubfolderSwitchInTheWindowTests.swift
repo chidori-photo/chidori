@@ -74,8 +74,11 @@ extension WindowTests {
         #expect(try NSApplication.shared.sendAction(
             #require(item().action), to: item().target, from: item()))
         await waitUntil { browser.model.showsSubfolders }
-        menu.update()
-        #expect(try item().state == .on)
+        // SwiftUI hears of the change a moment later than this test, now and then only after an update.
+        await waitUntil {
+            menu.update()
+            return (try? item().state) == .on
+        }
     }
 
     /// Before the sort menu, whose width changes.
