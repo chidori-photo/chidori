@@ -65,7 +65,7 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 
 - Recipes that build or test wait by themselves for one of three slots, or for two to run all tests, and end with everything they started after a time limit ([docs/CI.md](docs/CI.md#build-slots)). Don't build outside them, check the load yourself or start several at once.
 - Run them in the foreground without a terminal (pty), where nothing waits or is limited, and give your tool a longer limit than the recipe has. A run that found no slot (status 75) or hit its limit (124) is not a result: try again later, or report it. If your tool stopped a recipe, end what it left behind by PID: `pgrep -fl <your worktree's path>`.
-- At most 6 subagents per session, better 4; on battery 2 and no benchmarks. Keep 50 GB of disk free.
+- At most 4 subagents per session, reviewers included; on battery 2 and no benchmarks. Keep 50 GB of disk free.
 
 ## How to work
 
