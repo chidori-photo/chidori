@@ -154,7 +154,7 @@ extension WindowTests {
             try #require(try app.folderPaneWidth() == 300)
             let hidden = try app.framesInToolbar()
             // With the two halves of the switch.
-            #expect(hidden.count == (model.libraryStatus?.button == nil ? 5 : 6), "\(name): \(hidden.keys)")
+            #expect(hidden.count == (model.libraryStatus?.button == nil ? 6 : 7), "\(name): \(hidden.keys)")
             let button = try #require(hidden["Right Panel"], "\(name)")
             #expect(button.maxX == HostedApp.smallest.width - 8, "\(name)")
             let details = try #require(hidden["Index Details"], "\(name)")

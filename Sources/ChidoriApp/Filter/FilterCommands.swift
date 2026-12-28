@@ -6,7 +6,7 @@ struct FilterMenuItems: View {
 
     var body: some View {
         // In the window never disabled. A menu takes its keys even then, so a backslash couldn't be typed.
-        Button(model.filtering.showsBar ? "Hide Filter Bar" : "Show Filter Bar") {
+        Button(model.filterBarTitle) {
             SelectionMenuItems.unlessTyping(in: model.panels?.window, isCharacter: true) {
                 model.toggleFilterBar()
             }

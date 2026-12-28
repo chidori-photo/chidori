@@ -152,6 +152,20 @@ extension WindowTests {
         #expect(try photosEnd() == end)
     }
 
+    /// This fills the button in the window's toolbar.
+    @Test func aFilterIsOnWithAndWithoutTheBar() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        for showsBar in [false, true] {
+            app.model.filtering.showsBar = showsBar
+            #expect(!app.model.isFiltered, "the bar alone filters nothing")
+            await app.filter(labels: [.red])
+            #expect(app.model.isFiltered)
+            await app.filter()
+            #expect(!app.model.isFiltered)
+        }
+    }
+
     @Test func aBackslashIsTypedIntoATextAndDoesNothingInOtherWindows() async throws {
         let app = try await openApp()
         defer { app.close() }

@@ -3,8 +3,8 @@ import ChidoriDomain
 import ChidoriServices
 
 /// The controls on the right side of the window's toolbar: the next step for the index if there is
-/// one, the switch between the grid and Loupe view, the other index actions, the details, and the
-/// right panel.
+/// one, the filter bar, the switch between the grid and Loupe view, the other index actions, the
+/// details, and the right panel.
 ///
 /// macOS lines them up at the right edge. So only the first one may come, go or change its width:
 /// the others keep their place then.
@@ -31,6 +31,10 @@ struct LibraryToolbar: ToolbarContent {
             ToolbarSpacer(.fixed, placement: .primaryAction)
         }
         ToolbarItem(placement: .primaryAction) {
+            FilterBarButton(model: model)
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
             PhotoViewSwitch(model: model)
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -47,6 +51,24 @@ struct LibraryToolbar: ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             RightPanelButton(model: model)
         }
+    }
+}
+
+/// Shows and hides the filter bar, as \ does. It is filled while a filter hides photos, also with
+/// a hidden bar.
+///
+/// Not a `Toggle`, which would be filled while the bar is shown, with or without a filter.
+private struct FilterBarButton: View {
+    let model: AppModel
+
+    var body: some View {
+        let symbol = "line.3.horizontal.decrease.circle"
+        Button(model.filterBarTitle, systemImage: model.isFiltered ? "\(symbol).fill" : symbol) {
+            model.toggleFilterBar()
+        }
+        .help(model.enablesFilter ? "\(model.filterBarTitle) (\\)" : FilterText.onlyFolders)
+        .accessibilityValue(model.isFiltered ? "Filter on" : "Filter off")
+        .disabled(!model.enablesFilter)
     }
 }
 
