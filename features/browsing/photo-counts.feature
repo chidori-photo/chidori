@@ -37,12 +37,38 @@ Feature: See how many photos a folder has
   Scenario: The number is easy to read and moves nothing
     Given a folder tree with numbers
     When I look at a row
-    Then the number is gray, before the mark at the right end of the row
+    Then the number is gray, at the right end of the row
     And its digits are grouped as everywhere on this Mac
     And I can read it in light and dark, also in the selected row
     And with Increase Contrast it is as strong as the name
     When a number changes
     Then the names, the selection, the folders I opened and the place I scrolled to stay
+
+  @ui
+  Scenario Outline: The numbers are in one column
+    Given a folder with <what> and one with nothing but its number
+    When I look at their rows, also in the narrowest sidebar
+    Then both numbers end at the same edge, whether they are 1 or 3,500,000
+    And <what> is before the number, where the name is cut off no sooner than without a column
+
+    Examples:
+      | what                     |
+      | a mark                   |
+      | a color label            |
+      | a mark and a color label |
+
+  @ui
+  Scenario: A folder without a number
+    Given a folder that isn't indexed
+    When I look at its row
+    Then its mark is where the numbers of the other folders end
+
+  @ui
+  Scenario: Marks come and go while indexing runs
+    Given a folder with a number and a color label
+    When its mark appears or goes, or chidori looks for its subfolders
+    Then its number stays where it is
+    And a mark doesn't move its color label either
 
   @ui
   Scenario: A narrow sidebar cuts off the name first
