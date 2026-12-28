@@ -1,5 +1,6 @@
-// Scenarios: "The number is easy to read and moves nothing", "A narrow sidebar cuts off the
-// name first" and "VoiceOver says what is counted" in features/browsing/photo-counts.feature.
+// Scenarios: "The number is easy to read and moves nothing", "The numbers are in one column",
+// "A folder without a number", "Marks come and go while indexing runs", "A narrow sidebar cuts off
+// the name first" and "VoiceOver says what is counted" in features/browsing/photo-counts.feature.
 #if DEBUG
 import AppKit
 import Testing
@@ -43,8 +44,12 @@ private func field(_ text: String, in cell: OutlineRowCellView) throws -> NSText
     try #require(cell.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == text && !$0.isHidden })
 }
 
+/// Where a view ends to the eye. Its frame can have a margin beyond that.
+@MainActor
+private func end(of view: NSView) -> CGFloat { view.alignmentRect(forFrame: view.frame).maxX }
+
 extension WindowTests {
-    @Test func theNumberIsBetweenTheNameAndTheMark() throws {
+    @Test func theMarkIsBetweenTheNameAndTheNumber() throws {
         let controller = makeController([
             node(1, "Travel", mark: .partlyIndexed, children: [node(2, "Rome"), node(3, "New", mark: .notIndexed)]),
         ])
@@ -62,9 +67,108 @@ extension WindowTests {
         let name = try field("Travel", in: cell).frame
         let number = try field(348_141.formatted(), in: cell).frame
         let mark = try #require(cell.subviews.compactMap { $0 as? NSImageView }.first { $0.image != nil && $0.frame.minX > name.minX })
-        #expect(name.maxX < number.minX)
-        #expect(number.maxX < mark.frame.minX)
-        #expect(mark.frame.maxX <= cell.bounds.maxX)
+        #expect(name.maxX < mark.frame.minX)
+        #expect(mark.frame.maxX < number.minX)
+        #expect(number.maxX <= cell.bounds.maxX)
+    }
+
+    /// From a narrow sidebar to the widest. With 13 levels, the list has to be scrolled sideways.
+    @Test(arguments: [210.0, 260, 300], [3, 13])
+    func allNumbersEndAtTheSameEdge(width: Double, levels: Int) throws {
+        let long = "2024-08-17 Summer holidays with the whole family"
+        let marks: [FolderMark] = [.indexed, .partlyIndexed, .indexing, .needsALook(.missing)]
+        let labels: [OutlineDetail?] = [nil, ColorLabelText.colors.outlineDetail(for: .purple)]
+        let numbers = [1, 77, 12_345, 3_500_000]
+        // Every mark, with and without a label, at each level.
+        var nodes: [Node] = []
+        var counts: [Int: Int] = [:]
+        for level in (0..<levels).reversed() {
+            let rows = marks.enumerated().flatMap { mark in
+                labels.enumerated().map { label in
+                    let id = level * 100 + mark.offset * 10 + label.offset
+                    counts[id] = numbers[(level + mark.offset + label.offset) % numbers.count]
+                    return Node(
+                        id: id, title: long, mark: mark.element.outlineMark, detail: label.element,
+                        children: mark.offset + label.offset == 0 ? nodes : [])
+                }
+            }
+            nodes = rows
+        }
+        let controller = makeController(nodes, width: width, height: 4_000)
+        for level in 0..<levels { controller.setExpanded(true, for: level * 100) }
+        controller.setCounts(counts)
+        controller.scrollView.layoutSubtreeIfNeeded()
+        try #require(controller.visibleRowCount == levels * marks.count * labels.count)
+        #expect((controller.outlineView.frame.width > width) == (levels == 13))
+        var ends = Set<CGFloat>()
+        for (id, number) in counts {
+            let cell = try controller.cell(id)
+            let field = try field(number.formatted(), in: cell)
+            #expect(field.frame.width >= field.intrinsicContentSize.width, "\(number) is whole")
+            ends.insert(field.convert(field.bounds, to: controller.outlineView).maxX)
+        }
+        #expect(ends.count == 1, "\(ends)")
+    }
+
+    /// What is beside the name takes no more room than its parts need, so no row pays for a column
+    /// that others use.
+    @Test func theColumnTakesNoRoomFromTheNames() throws {
+        let long = String(repeating: "long name ", count: 10)
+        let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 184, height: 24))
+        let count = OutlineCount(number: 3_500_000, spokenText: "")
+        let label = ColorLabelText.colors.outlineDetail(for: .purple)
+        func configure(_ count: OutlineCount?, _ mark: FolderMark, _ detail: OutlineDetail?) throws -> CGFloat {
+            cell.configure(title: long, count: count, mark: mark.outlineMark, detail: detail)
+            cell.layoutSubtreeIfNeeded()
+            return try field(long, in: cell).frame.width
+        }
+        let whole = try configure(nil, .indexed, nil)
+        let number = whole - (try configure(count, .indexed, nil))
+        let text = try field(count.number.formatted(), in: cell).intrinsicContentSize.width
+        #expect(number <= text + 1)
+        #expect(try whole - configure(nil, .indexing, nil) == 16)
+        #expect(try whole - configure(count, .indexing, nil) == number + 16 + 4)
+        let purple = whole - (try configure(nil, .indexed, label))
+        #expect(try whole - configure(count, .indexed, label) == number + purple + 4)
+        #expect(try whole - configure(count, .indexing, label) == number + purple + 16 + 2 + 4)
+    }
+
+    @Test func aMarkWithoutANumberIsWhereTheNumbersEnd() throws {
+        let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        func markEnd(_ detail: OutlineDetail?) throws -> CGFloat {
+            cell.configure(title: "Trips", mark: FolderMark.notIndexed.outlineMark, detail: detail)
+            cell.layoutSubtreeIfNeeded()
+            let pictures = cell.subviews.compactMap { $0 as? NSImageView }.filter { $0.image != nil && !$0.isHidden }
+            return end(of: try #require(pictures.dropFirst().first))
+        }
+        cell.configure(title: "Trips", count: OutlineCount(number: 12, spokenText: "12"), detail: nil)
+        cell.layoutSubtreeIfNeeded()
+        let edge = end(of: try field("12", in: cell))
+        #expect(try markEnd(nil) == edge)
+        // The label is at the end then, as in a row without a mark.
+        #expect(try markEnd(ColorLabelText.colors.outlineDetail(for: .red)) < edge)
+        #expect(end(of: try field("Red", in: cell)) == edge)
+    }
+
+    @Test func neitherAMarkNorLoadingMovesTheNumber() throws {
+        let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        let count = OutlineCount(number: 1_234, spokenText: "")
+        let red = ColorLabelText.colors.outlineDetail(for: .red)
+        func frame(of text: String) throws -> NSRect {
+            cell.layoutSubtreeIfNeeded()
+            return try field(text, in: cell).frame
+        }
+        cell.configure(title: "Trips", count: count, mark: FolderMark.indexed.outlineMark, detail: red)
+        let (name, number, label) = try (frame(of: "Trips"), frame(of: 1_234.formatted()), frame(of: "Red"))
+        for mark in [FolderMark.partlyIndexed, .indexing, .needsALook(.mayHaveChanged), .indexed] {
+            cell.configure(title: "Trips", count: count, mark: mark.outlineMark, detail: red)
+            #expect(try frame(of: "Trips") == name, "\(mark.text)")
+            #expect(try frame(of: 1_234.formatted()) == number, "\(mark.text)")
+            #expect(try frame(of: "Red") == label, "\(mark.text)")
+        }
+        cell.configure(title: "Trips", count: count, detail: nil, isLoading: true)
+        #expect(try frame(of: "Loading…").maxX <= number.minX)
+        #expect(try frame(of: 1_234.formatted()) == number)
     }
 
     /// Rows are reused, so a number must not stay when another folder has none.

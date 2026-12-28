@@ -132,7 +132,10 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
 }
 
 /// One node of the outline: its symbol, which is the same for all of its kind but can be filled,
-/// a truncating title, and then an optional number, mark and detail.
+/// a truncating title, and then an optional mark, detail and number.
+///
+/// The number is last, so that all of them end at the same edge, whatever else a row has. Without
+/// one, the mark or the detail is at that edge.
 @MainActor
 final class OutlineRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("OutlineRowCell")
@@ -164,7 +167,7 @@ final class OutlineRowCellView: NSTableCellView {
     // A long detail can shrink down to this.
     private lazy var detailWidth = detailField.widthAnchor.constraint(greaterThanOrEqualToConstant: 0)
     // Without a number, the empty field takes no room by itself.
-    private lazy var countGap = markView.leadingAnchor.constraint(equalTo: countField.trailingAnchor)
+    private lazy var countGap = countField.leadingAnchor.constraint(equalTo: detailField.trailingAnchor)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -228,7 +231,6 @@ final class OutlineRowCellView: NSTableCellView {
             iconView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
             titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 4),
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
-            detailField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             detailWidth,
             detailField.centerYAnchor.constraint(equalTo: centerYAnchor),
             dotWidth,
@@ -241,7 +243,8 @@ final class OutlineRowCellView: NSTableCellView {
             markGap,
             countField.centerYAnchor.constraint(equalTo: centerYAnchor),
             countGap,
-            titleField.trailingAnchor.constraint(lessThanOrEqualTo: countField.leadingAnchor, constant: -6),
+            countField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: markView.leadingAnchor, constant: -6),
         ])
     }
 

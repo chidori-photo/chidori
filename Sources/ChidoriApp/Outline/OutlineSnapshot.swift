@@ -1,7 +1,7 @@
 import AppKit
 
 
-/// The state of a node in words, with a small symbol at the end of its row if it needs one.
+/// The state of a node in words, with a small symbol near the end of its row if it needs one.
 ///
 /// It is a class so that thousands of nodes can share one, and comparing two of
 /// them usually only compares where they are in memory (`===`).
@@ -26,14 +26,14 @@ final class OutlineMark: Equatable, Sendable {
     }
 }
 
-/// A number at the end of a node's row, before its mark.
+/// A number at the end of a node's row, after its mark and its detail.
 struct OutlineCount: Equatable, Sendable {
     let number: Int
     /// What VoiceOver and the tooltip say, which also names what is counted.
     let spokenText: String
 }
 
-/// A short text at the end of a node's row, with an optional dot before it.
+/// A short text near the end of a node's row, before its number, with an optional dot before it.
 ///
 /// `ExpressibleByStringLiteral` lets callers write a plain text in quotes instead.
 struct OutlineDetail: Hashable, Sendable, ExpressibleByStringLiteral {

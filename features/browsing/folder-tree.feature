@@ -2,7 +2,7 @@ Feature: Explore folders before they are indexed
   The folder tree shows every folder of the library, not only the indexed ones.
   Expanding a folder looks for its subfolders on the NAS. That reads no photos
   and never waits for indexing. Every folder has the same symbol before its name. A mark
-  at the end of the row shows what is left to do in the folder and everything known
+  near the end of the row shows what is left to do in the folder and everything known
   inside it, and where indexing is now. A folder that is done has none.
 
   @services
