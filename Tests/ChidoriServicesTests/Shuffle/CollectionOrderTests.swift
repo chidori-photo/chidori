@@ -243,6 +243,20 @@ func anUpdateOfARandomOrderPutsNewPhotosAtTheEnd(kind: CatalogKind) async throws
     #expect(!update.session.needsBalancing)
 }
 
+/// It only compares two sets, and sorting millions of names takes longer than finding them.
+@Test func anUpdateOfARandomOrderSortsNothing() async throws {
+    let library = try Library(.grdb)
+    let id = try library.save(.label(.red))
+    _ = try await library.sessions.start(.collection(id), configuration: .uniform)
+    let catalog = try #require(library.catalog as? CatalogDatabase)
+    let statements = LockedList<String>()
+    try await catalog.dbQueue.write { $0.trace { statements.append("\($0)") } }
+    _ = try #require(try await library.sessions.refresh(.update, of: .collection(id)))
+    let reads = statements.values.filter { $0.contains("media_items AS items") }
+    #expect(!reads.isEmpty)
+    #expect(reads.filter { $0.contains("canonical_name") } == [])
+}
+
 /// Whatever asks for it, a folder is never updated for this reason: its refreshes do that.
 @Test func anUpdateIsOnlyForSmartCollections() async throws {
     let library = try Library(.grdb)

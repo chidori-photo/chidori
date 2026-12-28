@@ -91,6 +91,12 @@ Feature: The toolbar below the photos
       But the View menu also has the strategies, Balance by, the shuffle settings and Reshuffle
 
     @ui
+    Scenario: Balancing from the View menu while photos are sorted
+      Given the photos are sorted by filename, and I shuffled them with Weighted before
+      When I point at one of the items of Balance by
+      Then its tooltip says that it shuffles with Weighted
+
+    @ui
     Scenario: While the photos of one folder are being sorted
       Given chidori is reading the photos of the open folder in another sort order, without those in subfolders
       Then I can't use the switch, the sort menu, the shuffle menu or Reshuffle

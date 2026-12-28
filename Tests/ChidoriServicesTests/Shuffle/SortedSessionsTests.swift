@@ -42,9 +42,9 @@ private final class TimedCatalog: ShuffleCatalog, @unchecked Sendable {
 
     func itemIDs(
         of population: Population, newerThan itemID: Int64?,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationItemIDs {
-        try base.itemIDs(of: population, newerThan: itemID, checkCancellation: checkCancellation)
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationItemIDs {
+        try await base.itemIDs(of: population, newerThan: itemID, checkCancellation: checkCancellation)
     }
 }
 

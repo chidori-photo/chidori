@@ -205,6 +205,21 @@ extension WindowTests {
         #expect(model.shuffleOptions.grouping == .folder)
     }
 
+    /// While photos are sorted, no strategy has a check mark.
+    @Test(arguments: [FolderSortOrder.random, .filename])
+    func whatIsBalancedSaysWhichStrategyItUses(order: FolderSortOrder) throws {
+        let model = PreviewFixtures.makeShuffledModel()
+        model.folderSortOrder = order
+        for (configuration, name) in [
+            (ShuffleConfiguration.distributed(by: .folder), "Distributed"),
+            (.weighted(by: .kind, strength: try strength(0.5)), "Weighted"),
+        ] {
+            model.shuffleSettings = ShuffleSettings(configuration: configuration)
+            #expect(try groupings(model).map(\.toolTip)
+                == ShuffleGrouping.allCases.map { _ in "Shuffles with \(name)" })
+        }
+    }
+
     /// The next choice starts from the strategy chosen last, so the item does too.
     @Test func balanceByFollowsAStrategyThatIsNotShownYet() async throws {
         let browser = try await ShuffledBrowser(showsSubfolders: true)

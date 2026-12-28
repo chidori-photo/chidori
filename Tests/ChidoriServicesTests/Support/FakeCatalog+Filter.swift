@@ -3,7 +3,7 @@ import ChidoriServices
 
 extension FakeCatalog: FilterCatalog {
     func itemIDs(matching filter: MediaFilter, in population: Population) async throws -> Set<Int64> {
-        let all = try itemIDs(of: population, newerThan: nil, checkCancellation: {}).itemIDs
+        let all = try await itemIDs(of: population, newerThan: nil, checkCancellation: {}).itemIDs
         let tree = try keywordTree()
         return Set(all.filter { id in
             let given = itemKeywords[id] ?? []

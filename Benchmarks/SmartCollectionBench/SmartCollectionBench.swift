@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 import ChidoriDomain
 import ChidoriPersistence
+import ChidoriServices
 
 // Benchmark of smart collections (decision 0023): how long does it take to find the
 // photos of a collection in the largest library, by label, keyword, number of keywords,
@@ -99,7 +100,8 @@ private struct Bench {
     }
 
     /// Opening one: finding its items and bringing them into an order, which is all that the
-    /// window waits for apart from the first page.
+    /// window waits for apart from the first page. Then Update, which finds them again and
+    /// compares them with the order.
     func measureOpening(_ name: String, _ rule: CollectionRule) async throws {
         guard case .collection(let id) = try save(rule) else { return }
         func measure(_ order: String, _ read: () async throws -> Int) async throws {
@@ -120,8 +122,11 @@ private struct Bench {
                 try await catalog.sortedItemIDs(of: .collection(id), by: order).itemIDs.count
             }
         }
+        guard let half = ShuffleStrength(0.5) else { return }
         for (text, configuration) in [
-            ("Random", ShuffleConfiguration.uniform), ("Random, balanced by folder", .stratified(by: .folder)),
+            ("Uniform", ShuffleConfiguration.uniform), ("Stratified by folder", .stratified(by: .folder)),
+            ("Weighted by folder", .weighted(by: .folder, strength: half)),
+            ("Distributed by folder", .distributed(by: .folder)), ("Hierarchical", .hierarchical()),
         ] {
             try await measure(text) {
                 let read = try await catalog.shuffleInput(
@@ -130,6 +135,16 @@ private struct Bench {
                     of: .collection(id), read: read, configuration: configuration,
                     seed: ShuffleSeed(rawValue: 1)).snapshot.count
             }
+        }
+        let sessions = OrderingSessions(
+            catalog: catalog, seed: ShuffleSeed(rawValue: 1), makeSeed: { ShuffleSeed(rawValue: 1) })
+        _ = try await sessions.start(.collection(id), configuration: .uniform)
+        try await measure("Uniform, Update") {
+            try await sessions.refresh(.update, of: .collection(id))?.session.snapshot.count ?? 0
+        }
+        _ = try await sessions.start(.collection(id), sortedBy: .filename)
+        try await measure("Filename, Update") {
+            try await sessions.refresh(.update, of: .collection(id))?.session.snapshot.count ?? 0
         }
     }
 

@@ -74,8 +74,19 @@ private func chosen(_ configurations: ShuffleConfiguration...) -> ShuffleOptions
     for strategy in [ShuffleStrategy.uniform, .distributed] {
         #expect(ShuffleText.explanation(strategy).contains("fill most of the view"))
     }
+    #expect(ShuffleText.explanation(.distributed).contains("as with Uniform"))
     // The tree starts elsewhere in a smart collection.
     #expect(!ShuffleText.explanation(.hierarchical).contains("open folder"))
+}
+
+@Test func theStrengthIsComparedWithTheOtherStrategies() {
+    #expect(ShuffleText.strengthExplanation.contains("like Uniform"))
+    #expect(ShuffleText.strengthExplanation.contains("nearly like Stratified"))
+}
+
+@Test func theLimitOnRunsSaysWhatItCosts() {
+    #expect(ShuffleText.runLimitExplanation.contains("small groups come up less often at first"))
+    #expect(ShuffleText.runLimitExplanation.contains("no effect"))
 }
 
 @Test func theLimitOnRunsNamesWhatIsBalanced() {

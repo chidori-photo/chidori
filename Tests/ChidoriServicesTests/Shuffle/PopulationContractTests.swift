@@ -125,7 +125,7 @@ func aPopulationHasTheItemsOfAFolderOrOfEverythingBelowIt(kind: CatalogKind) asy
                 #expect(read.input.missingItemIDs.count == missing.count)
                 #expect(read.lastItemID == library.ids.values.max())
             }
-            let ids = try library.catalog.itemIDs(of: population, newerThan: nil, checkCancellation: {})
+            let ids = try await library.catalog.itemIDs(of: population, newerThan: nil, checkCancellation: {})
             #expect(library.names(ids.itemIDs) == String((present + missing).sorted()))
             #expect(ids.itemIDs.count == present.count + missing.count)
             #expect(ids.lastItemID == library.ids.values.max())
@@ -203,14 +203,14 @@ func onlyNewerItemsOfThePopulationAreRead(kind: CatalogKind) async throws {
     let trip = Population(folderID: library.trip, includesSubfolders: true)
     let d = try #require(library.ids["d"])
     let last = try #require(library.ids.values.max())
-    func newer(_ population: Population, than id: Int64) throws -> PopulationItemIDs {
-        try library.catalog.itemIDs(of: population, newerThan: id, checkCancellation: {})
+    func newer(_ population: Population, than id: Int64) async throws -> PopulationItemIDs {
+        try await library.catalog.itemIDs(of: population, newerThan: id, checkCancellation: {})
     }
 
-    #expect(library.names(try newer(whole, than: d).itemIDs) == "efgs")
-    #expect(library.names(try newer(trip, than: d).itemIDs) == "efg")
-    #expect(try newer(Population(folderID: library.trip), than: d).itemIDs == [])
-    #expect(try newer(trip, than: last) == PopulationItemIDs(itemIDs: [], lastItemID: last))
+    #expect(library.names(try await newer(whole, than: d).itemIDs) == "efgs")
+    #expect(library.names(try await newer(trip, than: d).itemIDs) == "efg")
+    #expect(try await newer(Population(folderID: library.trip), than: d).itemIDs == [])
+    #expect(try await newer(trip, than: last) == PopulationItemIDs(itemIDs: [], lastItemID: last))
 }
 
 @Test(arguments: CatalogKind.allCases)
@@ -223,8 +223,8 @@ func anUnknownFolderHasNoPopulation(kind: CatalogKind) async throws {
             _ = try await catalog.shuffleInput(of: population, for: .uniform, checkCancellation: {})
         }
         for id in [nil, 1] as [Int64?] {
-            #expect(throws: unknown) {
-                _ = try catalog.itemIDs(of: population, newerThan: id, checkCancellation: {})
+            await #expect(throws: unknown) {
+                _ = try await catalog.itemIDs(of: population, newerThan: id, checkCancellation: {})
             }
         }
     }
@@ -239,8 +239,8 @@ func readingAPopulationCanBeCanceled(kind: CatalogKind) async throws {
         _ = try await library.catalog.shuffleInput(of: whole, for: .uniform, checkCancellation: cancel)
     }
     for id in [nil, 1] as [Int64?] {
-        #expect(throws: CancellationError.self) {
-            _ = try library.catalog.itemIDs(of: whole, newerThan: id, checkCancellation: cancel)
+        await #expect(throws: CancellationError.self) {
+            _ = try await library.catalog.itemIDs(of: whole, newerThan: id, checkCancellation: cancel)
         }
     }
 }

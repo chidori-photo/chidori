@@ -630,7 +630,7 @@ func aFolderThatOpensDuringAnUpdateCounts(order: FolderSortOrder) async throws {
     await browser.setLabel(.blue, of: shown[1])
     await browser.finishComparing()
     try #require(model.canUpdatePhotos)
-    let update = try await browser.startHeld { await $0.updatePhotos() }
+    let update = try await browser.startHeld(byComparing: order == .random) { await $0.updatePhotos() }
     let opening = Task { await model.selectFolder(browser.other.id) }
     await waitUntil { model.selectedSource == .folder(browser.other.id) }
     browser.catalog.release()

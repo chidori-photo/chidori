@@ -33,10 +33,10 @@ final class GatedShuffleCatalog: ShuffleCatalog {
     func itemIDs(
         of population: Population,
         newerThan itemID: Int64?,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationItemIDs {
-        threads.append(Thread.isMainThread)
-        let read = try base.itemIDs(
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationItemIDs {
+        noteThread()
+        let read = try await base.itemIDs(
             of: population, newerThan: itemID, checkCancellation: checkCancellation)
         try gate.block()
         return read

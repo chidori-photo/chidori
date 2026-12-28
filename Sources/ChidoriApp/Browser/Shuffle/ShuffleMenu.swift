@@ -104,6 +104,7 @@ struct ShuffleMenuItems: View {
                     CheckedItem(ShuffleText.name(grouping), isChecked: grouping == model.shuffleOptions.grouping) {
                         await model.balanceShuffle(by: grouping)
                     }
+                    .help(ShuffleText.shuffles(with: strategy))
                 }
             }
         }

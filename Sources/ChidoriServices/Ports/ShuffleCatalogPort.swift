@@ -31,12 +31,13 @@ public protocol ShuffleCatalog: Sendable {
     ) async throws -> PopulationInput
 
     /// Reads the IDs of a population, missing items included: all of them, or
-    /// only those above `itemID`, which is much faster.
+    /// only those above `itemID`, which is much faster. Like `shuffleInput`, it also stops
+    /// when its task is canceled.
     func itemIDs(
         of population: Population,
         newerThan itemID: Int64?,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationItemIDs
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationItemIDs
 
     /// Reads the IDs of a population, missing items included, in the order of
     /// `FolderSort`.

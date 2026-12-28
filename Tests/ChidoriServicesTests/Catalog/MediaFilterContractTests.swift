@@ -121,7 +121,7 @@ func aFilterCoversWhatTheViewShows(kind: CatalogKind) async throws {
     for folderID in [library.root, library.trip] {
         for includesSubfolders in [false, true] {
             let population = Population(folderID: folderID, includesSubfolders: includesSubfolders)
-            let shown = try library.catalog.itemIDs(of: population, newerThan: nil, checkCancellation: {}).itemIDs
+            let shown = try await library.catalog.itemIDs(of: population, newerThan: nil, checkCancellation: {}).itemIDs
             #expect(try await library.catalog.itemIDs(matching: MediaFilter(), in: population) == Set(shown))
         }
     }
