@@ -197,7 +197,7 @@ struct BackupsAfterMuchWorkTests {
         #expect(lab.lastBackups() == [lab.clock.date, copied])
     }
 
-    /// The takeover from LightCraft puts another catalog in the place of this one.
+    /// Restoring a backup puts another catalog in the place of this one.
     @Test func anotherCatalogIsBackedUpSoon() async throws {
         let (lab, _) = try await BackupLab.withBackups()
         lab.copier.restoreBackup()

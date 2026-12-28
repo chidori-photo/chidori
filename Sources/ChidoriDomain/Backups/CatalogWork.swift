@@ -36,8 +36,7 @@ public struct CatalogWork: Equatable, Sendable {
     }
 
     /// Notes which file chidori has opened. Another one than before counts as a lot of work,
-    /// because nobody knows how much is different in it. The takeover from LightCraft puts one
-    /// there, and so does restoring a backup.
+    /// because nobody knows how much is different in it. Restoring a backup puts one there.
     public mutating func open(catalog fileID: UInt64, at now: Date) {
         if let catalogFileID, catalogFileID != fileID {
             add(photos: Self.photosPerBackup, at: now)
