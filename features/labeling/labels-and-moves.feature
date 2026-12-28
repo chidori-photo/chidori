@@ -126,6 +126,7 @@ Feature: Labels and keywords follow photos that I move soon
   @services
   Scenario: Matching goes on where it was although I keep opening folders
     Given many labeled photos that I moved to another folder
+    And chidori has found out that they are gone from the old one
     When I open a folder again and again while chidori recognizes them
     Then some more of them have their labels in the new place each time
 
