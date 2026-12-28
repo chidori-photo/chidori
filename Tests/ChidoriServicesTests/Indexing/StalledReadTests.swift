@@ -2,6 +2,7 @@
 // features/indexing/nas-outages.feature.
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -35,7 +36,7 @@ struct StalledReadTests {
         let limit = ManualTimeLimit()
         let indexer = CatalogIndexer(
             store: catalog.database, writer: catalog.database, fileSystem: fileSystem, decoder: stall,
-            connection: connection, contentHasher: NoopContentHasher(), clock: FixedClock(value: 5_000),
+            connection: connection, contentHasher: NoopContentHasher(), clock: FakeClock(),
             randomSeed: 7,
             repeatedCheckReader: NASReader(maxReads: 1, maxThreads: 1) { limit.schedule($0) })
 
@@ -113,7 +114,7 @@ struct StalledReadTests {
             decoder: TestDecoder(),
             connection: connection,
             contentHasher: NoopContentHasher(),
-            clock: FixedClock(value: 5_000),
+            clock: FakeClock(),
             randomSeed: 7,
             reader: reader
         )

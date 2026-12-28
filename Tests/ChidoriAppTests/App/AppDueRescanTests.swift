@@ -9,24 +9,11 @@ import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let day: Int64 = 24 * 60 * 60 * 1_000
 private let startTime: Int64 = 1_800_000_000_000
-
-private final class DueClock: CatalogClock, @unchecked Sendable {
-    private let lock = NSLock()
-    private var now = startTime
-
-    func advance(by milliseconds: Int64) {
-        lock.withLock { now += milliseconds }
-    }
-
-    func awakeTime() -> Duration { .zero }
-    func nowMilliseconds() -> Int64 {
-        lock.withLock { now }
-    }
-}
 
 /// Makes fingerprints, or fails like a NAS that went away. It can hold a check
 /// until the test lets it go on.
@@ -171,7 +158,7 @@ private final class DueSession {
 @MainActor
 private struct DueLibrary {
     let directory: URL
-    let clock = DueClock()
+    let clock = FakeClock(startTime)
     let hasher = DueHasher()
     let fileSystem = FakeFileSystem([:])
     let mountResolver = MutableMountResolver("/Volumes/Test")

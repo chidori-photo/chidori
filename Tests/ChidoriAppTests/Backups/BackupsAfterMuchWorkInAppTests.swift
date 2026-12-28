@@ -1,24 +1,15 @@
 // Covers "I change a lot" in features/catalog/catalog-backup.feature.
-import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
-
-private final class MovableClock: CatalogClock, @unchecked Sendable {
-    private let lock = NSLock()
-    private var milliseconds: Int64 = 1_800_000_000_000
-
-    func advance(byMinutes minutes: Int64) { lock.withLock { milliseconds += minutes * 60_000 } }
-    func nowMilliseconds() -> Int64 { lock.withLock { milliseconds } }
-    func awakeTime() -> Duration { .zero }
-}
 
 /// The labels go the way from the window to the catalog, which has to count them.
 @MainActor
 @Test(.timeLimit(.minutes(5)))
 func labelingManyPhotosLeadsToAnotherBackupByItself() async throws {
-    let clock = MovableClock()
+    let clock = FakeClock(1_800_000_000_000)
     let app = try BackupApp(clock: clock)
     defer { app.remove() }
     let model = app.model
@@ -37,7 +28,7 @@ func labelingManyPhotosLeadsToAnotherBackupByItself() async throws {
     defer { schedule.cancel() }
     let first = clock.now
     await waitUntil { model.catalogBackupStatus?.lastBackup == first && !model.isBackingUpCatalog }
-    clock.advance(byMinutes: 120)
+    clock.advance(bySeconds: 120 * 60)
 
     for label in [ChidoriDomain.Label.red, .green] {
         _ = try await environment.undoableChanges.make(after: 0) { try $0.setColorLabels(photos, label: label) }
@@ -46,7 +37,7 @@ func labelingManyPhotosLeadsToAnotherBackupByItself() async throws {
     try #require(app.settings.loadWork().photoCount == 500)
     let backups = try #require(environment.catalogBackups)
     #expect(await !backups.isBackupDue(), "I may not be done yet")
-    clock.advance(byMinutes: 3)
+    clock.advance(bySeconds: 3 * 60)
 
     let second = clock.now
     await waitUntil { model.catalogBackupStatus?.lastBackup == second && !model.isBackingUpCatalog }

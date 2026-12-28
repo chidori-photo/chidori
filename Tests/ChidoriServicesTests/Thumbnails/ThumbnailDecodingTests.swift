@@ -2,6 +2,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 
 /// Notes what it decodes, by the tag of `jpeg(tag:)`. The tag 9 stands for a damaged file, and
@@ -64,7 +65,7 @@ private struct Thumbnails {
             return jpeg(tag: made)
         }
         service = ThumbnailService(
-            generator: generator, fileStore: files, cacheIndex: index, clock: TestClock(),
+            generator: generator, fileStore: files, cacheIndex: index, clock: FakeClock(),
             budget: try budget(high: 1_000_000, low: 500_000),
             reader: NASReader(maxReads: gate == nil ? 8 : 1))
         self.decoder = decoder

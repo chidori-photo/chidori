@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 final class FakeFileSystem: FileSystem, @unchecked Sendable {
@@ -293,15 +294,6 @@ final class CountingHasher: ContentHasher, @unchecked Sendable {
     }
 }
 
-struct FakeClock: CatalogClock {
-    let value: Int64
-
-    func awakeTime() -> Duration { .zero }
-    func nowMilliseconds() -> Int64 {
-        value
-    }
-}
-
 final class OpenCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -393,7 +385,7 @@ func makeTestEnvironment(
     hasher: (any ContentHasher)? = nil,
     // Without it, indexing never makes way, so that nothing a test holds slows it down.
     userWaits: UserWaits? = nil,
-    clock: any CatalogClock = FakeClock(value: 1_234),
+    clock: any CatalogClock = FakeClock(1_234),
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:]),
     thumbnailGenerator: any ThumbnailGenerator = FakeThumbnailGenerator(),
     thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),

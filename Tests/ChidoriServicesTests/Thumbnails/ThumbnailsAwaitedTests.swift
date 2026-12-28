@@ -3,6 +3,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 
 @Suite(.timeLimit(.minutes(1)))
@@ -21,7 +22,7 @@ struct ThumbnailsAwaitedTests {
         }
         let service = ThumbnailService(
             generator: generator, fileStore: TestFileStore(), cacheIndex: TestCacheIndex(),
-            clock: TestClock(), budget: try budget(high: 1_000_000, low: 500_000),
+            clock: FakeClock(), budget: try budget(high: 1_000_000, low: 500_000),
             reader: NASReader(maxReads: maxReads, maxThreads: maxThreads) { [timeLimit] in
                 timeLimit.schedule($0)
             },

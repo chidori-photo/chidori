@@ -4,6 +4,9 @@ import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
+
+private let january5: Int64 = 1_799_175_600_000 // 2027-01-05T19:00:00Z
 @testable import ChidoriPersistence
 
 /// A temporary folder for the file of a catalog.
@@ -31,11 +34,6 @@ private final class CatalogPlace {
         }
         return files
     }
-}
-
-private struct FixedClock: CatalogClock {
-    func nowMilliseconds() -> Int64 { 1_799_175_600_000 } // 2027-01-05T19:00:00Z
-    func awakeTime() -> Duration { .zero }
 }
 
 @Test func whatIsInThePlaceOfTheCatalogIsToldWithoutChangingIt() throws {
@@ -94,7 +92,7 @@ private struct FixedClock: CatalogClock {
         try place.write(text, to: suffix)
     }
 
-    try CatalogDatabase.startAnew(atPath: place.path, clock: FixedClock())
+    try CatalogDatabase.startAnew(atPath: place.path, clock: FakeClock(january5))
 
     #expect(try CatalogDatabase.stateOfFile(atPath: place.path) == .catalog)
     let files = try place.files()
@@ -106,7 +104,7 @@ private struct FixedClock: CatalogClock {
 @Test func startingAnewWithoutAFileOnlyMakesTheCatalog() throws {
     let place = try CatalogPlace()
     let path = place.folder.appendingPathComponent("Chidori/catalog.sqlite").path
-    try CatalogDatabase.startAnew(atPath: path, clock: FixedClock())
+    try CatalogDatabase.startAnew(atPath: path, clock: FakeClock(january5))
     #expect(try CatalogDatabase.stateOfFile(atPath: path) == .catalog)
     #expect(try place.files().keys.allSatisfy { !$0.contains("Set aside") })
 }
@@ -117,7 +115,7 @@ private struct FixedClock: CatalogClock {
     let catalog = try CatalogDatabase(path: place.path)
     try catalog.write { try insertVolume($0) }
 
-    try CatalogDatabase.startAnew(atPath: place.path, clock: FixedClock())
+    try CatalogDatabase.startAnew(atPath: place.path, clock: FakeClock(january5))
 
     #expect(try CatalogDatabase(path: place.path).read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM volumes") } == 1)
     #expect(try place.files().keys.allSatisfy { !$0.contains("Set aside") })

@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -12,15 +13,6 @@ struct RescanMountResolver: VolumeMountResolver {
 
     func mountPath(for volume: Volume) -> String? {
         path
-    }
-}
-
-struct RescanClock: CatalogClock {
-    let value: Int64
-
-    func awakeTime() -> Duration { .zero }
-    func nowMilliseconds() -> Int64 {
-        value
     }
 }
 
@@ -202,7 +194,7 @@ func makeRescanIndexer(
         decoder: decoder,
         connection: connection ?? FakeVolumeConnection(mountResolver: mountResolver),
         contentHasher: hasher,
-        clock: RescanClock(value: 5_000),
+        clock: FakeClock(),
         randomSeed: 7,
         batchSize: batchSize,
         reader: reader

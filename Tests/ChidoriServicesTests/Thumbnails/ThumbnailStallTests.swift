@@ -2,6 +2,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -29,7 +30,7 @@ struct ThumbnailStallTests {
             generator: StalledGenerator(stall: stall),
             fileStore: store,
             cacheIndex: TestCacheIndex(),
-            clock: TestClock(10),
+            clock: FakeClock(10),
             budget: try budget(high: 1_000_000, low: 500_000),
             reader: reader
         )

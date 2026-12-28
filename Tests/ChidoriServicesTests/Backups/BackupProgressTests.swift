@@ -105,8 +105,8 @@ struct BackupProgressTests {
         let lab = try BackupLab()
         let clock = lab.clock
         let slow: @Sendable (BackupCall, Int) -> Void = { call, _ in
-            if call == .write { clock.advance(by: 30) }
-            if call == .read { clock.advance(by: 10) }
+            if call == .write { clock.advance(bySeconds: 30) }
+            if call == .read { clock.advance(bySeconds: 10) }
         }
         lab.files.intercept(slow)
         #expect(await lab.makeBackups().backUp())
@@ -114,7 +114,7 @@ struct BackupProgressTests {
 
         // Also after chidori was opened again.
         let backups = lab.makeBackups()
-        clock.advance(by: 60)
+        clock.advance(bySeconds: 60)
         let probe = lab.probe(backups, before: slow)
         #expect(await backups.backUp())
         let checking = try #require(probe.found.compactMap(\.self).first { $0.step == .readingBack })
@@ -131,8 +131,8 @@ struct BackupProgressTests {
         let clock = lab.clock
         let backups = lab.makeBackups(partSize: 4_096)
         let probe = lab.probe(backups) { call, count in
-            if call == .write || call == .read { clock.advance(by: 2) }
-            if call == .write, count == 20 { clock.advance(by: 15) }
+            if call == .write || call == .read { clock.advance(bySeconds: 2) }
+            if call == .write, count == 20 { clock.advance(bySeconds: 15) }
         }
         #expect(await backups.backUp())
 

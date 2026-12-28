@@ -2,6 +2,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -160,7 +161,7 @@ struct SlowFolderTests {
     func aSlowFolderHasATimeOnlyOnceItFailed(slowAnswers: Int) async throws {
         nas.addFolders(["Slow", "Z"])
         if slowAnswers == 1 { nas.answer(.tooSlow, for: "Slow") } else { nas.answer(.tooSlow, .tooSlow, for: "Slow") }
-        let clock = AdjustableClock()
+        let clock = FakeClock()
         let indexer = makeIndexer(
             catalog: catalog, fileSystem: nas, decoder: TestDecoder(), connection: connection, clock: clock,
             slowFolderStore: slowFolders)

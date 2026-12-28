@@ -372,18 +372,3 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         return try fingerprint(read.content, size: size)
     }
 }
-
-/// A clock that a test can move forward.
-final class AdjustableClock: CatalogClock, @unchecked Sendable {
-    private let lock = NSLock()
-    private var now: Int64 = 5_000
-
-    func advance(by milliseconds: Int64) {
-        lock.withLock { now += milliseconds }
-    }
-
-    func awakeTime() -> Duration { .zero }
-    func nowMilliseconds() -> Int64 {
-        lock.withLock { now }
-    }
-}

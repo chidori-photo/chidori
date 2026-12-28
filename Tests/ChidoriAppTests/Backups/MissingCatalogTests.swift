@@ -6,6 +6,7 @@ import Testing
 import ChidoriDomain
 import ChidoriFileSystem
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// A NAS that isn't connected. Counts how often chidori looks for it.
@@ -106,7 +107,7 @@ private struct ReleaseApp {
                     store: nil, copier: nil, files: SystemBackupFileStore(temporaryDirectory: directory),
                     iCloud: SystemICloudCopyStore(
                         drive: directory.appendingPathComponent("icloud"), isSignedIn: { false }),
-                    connection: nas, settings: settings, clock: FakeClock(value: 1_800_000_100_000),
+                    connection: nas, settings: settings, clock: FakeClock(1_800_000_100_000),
                     isCatalogDamaged: isDamaged, randomSeed: 1)
             },
             makeNewCatalog: { try AppEnvironment.startAnew(at: catalog) },

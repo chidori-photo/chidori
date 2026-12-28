@@ -87,8 +87,8 @@ struct CatalogBackupsTests {
 
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0))
-        let name = CatalogBackupName(time: lab.clock.date, catalogNumber: CatalogDatabase.catalogNumber, annotationCount: 31)
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.now, lastBackupDuration: 0))
+        let name = CatalogBackupName(time: lab.clock.now, catalogNumber: CatalogDatabase.catalogNumber, annotationCount: 31)
         #expect(try lab.fileNames() == [name.fileName])
         let work = try UserWork(in: lab.catalog)
         #expect(work.itemLabels.count == 30 && work.missing.count == 10 && work.job == .queued)
@@ -138,7 +138,7 @@ struct CatalogBackupsTests {
         lab.connection.setReadResult(.succeeded)
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.now, lastBackupDuration: 0))
         #expect(try lab.fileNames().count == 5)
         #expect(try lab.backupNames().count == 5)
         try lab.requireNoHarm(to: earlier, "\(fault.testDescription)")
@@ -168,7 +168,7 @@ struct CatalogBackupsTests {
             try lab.requireNoHarm(to: earlier, "quit after step \(last)")
 
             lab.files.intercept(nil)
-            lab.clock.advance(by: BackupLab.day)
+            lab.clock.advance(bySeconds: BackupLab.day)
             let reopened = lab.makeBackups(partSize: partSize)
             await reopened.backUp()
 
@@ -200,7 +200,7 @@ struct CatalogBackupsTests {
         #expect(await backups.status().failure == .tookTooLong)
         #expect(try lab.backupNames() == earlier)
 
-        lab.clock.advance(by: 60)
+        lab.clock.advance(bySeconds: 60)
         await backups.backUp()
         #expect(await backups.status().failure == nil)
         gate.open()
@@ -249,7 +249,7 @@ struct CatalogBackupsTests {
     @Test func filesChidoriDidNotMakeStay() async throws {
         let lab = try BackupLab()
         let earlier = try lab.addEarlierBackups()
-        let old = CatalogBackupName(time: lab.clock.date - 900 * BackupLab.day, catalogNumber: 1)
+        let old = CatalogBackupName(time: lab.clock.now - 900 * BackupLab.day, catalogNumber: 1)
         let foreign = [
             "notes.txt", "copy of \(old.fileName)", "\(old.fileName).txt", "x.unfinished",
             "chidori-0.0.2-catalog-v1-20200105T190000Z.sqlite",
@@ -286,11 +286,11 @@ struct CatalogBackupsTests {
         let backups = lab.makeBackups()
 
         await backups.backUp()
-        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.now, lastBackupDuration: 0))
         #expect(try lab.fileNames().count == 6)
 
         lab.files.intercept(nil)
-        lab.clock.advance(by: BackupLab.day)
+        lab.clock.advance(bySeconds: BackupLab.day)
         await backups.backUp()
         #expect(try lab.fileNames().count == 5)
     }
@@ -311,16 +311,16 @@ struct CatalogBackupsTests {
         let backups = lab.makeBackups()
         for _ in 0..<5 {
             await backups.backUp()
-            lab.clock.advance(by: BackupLab.day)
+            lab.clock.advance(bySeconds: BackupLab.day)
         }
-        lab.clock.jump(by: -400 * BackupLab.day)
+        lab.clock.jump(bySeconds: -400 * BackupLab.day)
         #expect(await backups.isBackupDue())
 
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.now, lastBackupDuration: 0))
         #expect(await !backups.isBackupDue())
-        let new = CatalogBackupName(time: lab.clock.date, catalogNumber: CatalogDatabase.catalogNumber, annotationCount: 31)
+        let new = CatalogBackupName(time: lab.clock.now, catalogNumber: CatalogDatabase.catalogNumber, annotationCount: 31)
         #expect(try lab.backupNames().contains(new.fileName))
         #expect(try lab.backupNames().count == 5)
     }
@@ -336,7 +336,7 @@ struct CatalogBackupsTests {
                 made += 1
             }
             #expect(await !backups.status().isOverdue)
-            lab.clock.advance(by: 5 * 60)
+            lab.clock.advance(bySeconds: 5 * 60)
         }
 
         #expect(made == 7)
@@ -353,7 +353,7 @@ struct CatalogBackupsTests {
             await backups.setCopiesToICloud(true)
             for _ in 0..<count {
                 await backups.backUp()
-                lab.clock.advance(by: BackupLab.day)
+                lab.clock.advance(bySeconds: BackupLab.day)
             }
         }
         await makeBackups(6, of: lab.catalog)
@@ -385,7 +385,7 @@ struct CatalogBackupsTests {
         let backups = lab.makeBackups()
         for _ in 0..<7 {
             await backups.backUp()
-            lab.clock.advance(by: BackupLab.day)
+            lab.clock.advance(bySeconds: BackupLab.day)
         }
         #expect(try lab.backupNames().count == 6)
         #expect(try lab.backupNames().contains(newest))
@@ -399,12 +399,12 @@ struct CatalogBackupsTests {
         await backups.backUp()
         #expect(await backups.status().failure == .notConnected)
 
-        lab.clock.advance(by: 5 * 60)
+        lab.clock.advance(bySeconds: 5 * 60)
         lab.connection.setMount(lab.mount, of: lab.share)
         #expect(await backups.isBackupDue())
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.now, lastBackupDuration: 0))
     }
 
     /// Each attempt copies the whole catalog.
@@ -415,9 +415,9 @@ struct CatalogBackupsTests {
         await backups.backUp()
 
         #expect(await !backups.isBackupDue())
-        lab.clock.advance(by: 59 * 60)
+        lab.clock.advance(bySeconds: 59 * 60)
         #expect(await !backups.isBackupDue())
-        lab.clock.advance(by: 60)
+        lab.clock.advance(bySeconds: 60)
         #expect(await backups.isBackupDue())
     }
 
@@ -426,15 +426,15 @@ struct CatalogBackupsTests {
         let backups = lab.makeBackups()
         lab.connection.setMount(nil, of: lab.share)
         #expect(await !backups.status().isOverdue)
-        lab.clock.advance(by: BackupLab.day)
+        lab.clock.advance(bySeconds: BackupLab.day)
         #expect(await backups.status().isOverdue)
 
         lab.connection.setMount(lab.mount, of: lab.share)
         await backups.backUp()
         #expect(await !backups.status().isOverdue)
-        lab.clock.advance(by: 3 * BackupLab.day - 1)
+        lab.clock.advance(bySeconds: 3 * BackupLab.day - 1)
         #expect(await !backups.status().isOverdue)
-        lab.clock.advance(by: 1)
+        lab.clock.advance(bySeconds: 1)
         // Also after chidori was opened again.
         #expect(await lab.makeBackups().status().isOverdue)
     }
@@ -478,7 +478,7 @@ struct CatalogBackupsTests {
         let lab = try BackupLab()
         await lab.makeBackups().backUp()
         let names = try lab.backupNames()
-        lab.clock.advance(by: 2 * BackupLab.day)
+        lab.clock.advance(bySeconds: 2 * BackupLab.day)
         let backups = lab.makeBackupsWithoutCatalog(isDamaged: isDamaged)
 
         let status = await backups.status()
@@ -513,7 +513,7 @@ struct CatalogBackupsTests {
 
         #expect(await !backups.isBackupDue())
         await backups.backUp()
-        lab.clock.advance(by: 9 * BackupLab.day)
+        lab.clock.advance(bySeconds: 9 * BackupLab.day)
 
         #expect(await backups.status() == CatalogBackupStatus(folder: nil))
         #expect(lab.files.count(of: .listFiles) == 0)
@@ -533,7 +533,7 @@ struct CatalogBackupsTests {
         #expect(await lab.makeBackups().status().folder == lab.location)
         // A day without a backup is long enough to say so.
         try await backups.setFolder(lab.makeFolder("another"))
-        lab.clock.advance(by: BackupLab.day)
+        lab.clock.advance(bySeconds: BackupLab.day)
         #expect(await backups.status().isOverdue)
     }
 

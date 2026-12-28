@@ -4,6 +4,7 @@ import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 @Test func disconnectMidJobInterruptsWithoutLosingIndexedItemsAndResumes() async throws {
@@ -245,7 +246,7 @@ import ChidoriServices
             decoder: decoder,
             connection: FakeVolumeConnection(mountResolver: mountResolver),
             contentHasher: NoopContentHasher(),
-            clock: FixedClock(value: 5_000),
+            clock: FakeClock(),
             randomSeed: 7,
             // Non-positive batch sizes are clamped to 1.
             batchSize: 0

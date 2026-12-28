@@ -4,6 +4,7 @@ import Foundation
 import GRDB
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -186,7 +187,7 @@ func stoppedScheduledRescanSavesNoTime() async throws {
 /// was checked longest ago, and nothing has a fingerprint yet.
 private struct ThreeFolders {
     let nas = FakeNAS()
-    let clock = AdjustableClock()
+    let clock = FakeClock()
     let catalog: TestCatalog
     let indexer: CatalogIndexer
     let hasher: StalledReads

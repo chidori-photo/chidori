@@ -8,7 +8,7 @@ import ChidoriDomain
 @Suite(.timeLimit(.minutes(2)))
 struct NewestBackupTests {
     private func name(_ lab: BackupLab, daysAgo days: Double) -> String {
-        CatalogBackupName(time: lab.clock.date - days * BackupLab.day, catalogNumber: 1).fileName
+        CatalogBackupName(time: lab.clock.now - days * BackupLab.day, catalogNumber: 1).fileName
     }
 
     private func addICloudCopy(_ name: String, to lab: BackupLab) throws {
@@ -20,7 +20,7 @@ struct NewestBackupTests {
         let lab = try BackupLab()
         _ = try lab.addEarlierBackups()
         // Neither is a backup from before now, so none of them is the newest.
-        let unfinished = CatalogBackupName(time: lab.clock.date, catalogNumber: 1).unfinishedFileName(id: UUID())
+        let unfinished = CatalogBackupName(time: lab.clock.now, catalogNumber: 1).unfinishedFileName(id: UUID())
         for other in ["zzz.sqlite", unfinished, name(lab, daysAgo: -30)] {
             try Data().write(to: lab.folder.appendingPathComponent(other))
         }

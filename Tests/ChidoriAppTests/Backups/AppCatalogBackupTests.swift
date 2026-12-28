@@ -7,6 +7,7 @@ import Testing
 import ChidoriDomain
 import ChidoriFileSystem
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// Settings in memory instead of a file in the user's Library.
@@ -228,7 +229,7 @@ struct BackupApp {
     /// The picker returns `picking` when a backup folder is chosen.
     init(
         hasFolder: Bool = true, picking path: String? = nil, copier: (any CatalogCopier)? = nil,
-        damagedCatalog: UInt64? = nil, clock: any CatalogClock = FakeClock(value: 1_800_000_000_000)
+        damagedCatalog: UInt64? = nil, clock: any CatalogClock = FakeClock(1_800_000_000_000)
     ) throws {
         self.clock = clock
         directory = try makeTemporaryDirectory()

@@ -4,6 +4,7 @@ import Testing
 import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 let testMountPath = "/Volumes/TestShare"
@@ -115,15 +116,6 @@ final class DisconnectingDecoder: ImageDecoder, @unchecked Sendable {
     func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
         resolver.setPath(nil)
         throw ImageDecodingError.unreadable
-    }
-}
-
-struct FixedClock: CatalogClock {
-    let value: Int64
-
-    func awakeTime() -> Duration { .zero }
-    func nowMilliseconds() -> Int64 {
-        value
     }
 }
 
@@ -901,7 +893,7 @@ func makeIndexer(
     batchSize: Int = 200,
     maxReads: Int = 1,
     contentHasher: any ContentHasher = NoopContentHasher(),
-    clock: any CatalogClock = FixedClock(value: 5_000),
+    clock: any CatalogClock = FakeClock(),
     reader: NASReader? = nil,
     slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
     store: (any CatalogStore)? = nil,

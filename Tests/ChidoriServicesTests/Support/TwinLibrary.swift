@@ -1,6 +1,7 @@
 import Synchronization
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -115,7 +116,7 @@ func makeThumbnails(_ nas: FakeNAS) throws -> ThumbnailService {
         },
         fileStore: TestFileStore(),
         cacheIndex: TestCacheIndex(),
-        clock: TestClock(),
+        clock: FakeClock(),
         budget: try budget(high: 1_000_000, low: 500_000)
     )
 }

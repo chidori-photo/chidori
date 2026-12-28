@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private func makeSettingsDefaults() throws -> (UserDefaults, String) {
@@ -203,7 +204,7 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
         generator: NoopThumbnailGenerator(),
         fileStore: NoopThumbnailFileStore(),
         cacheIndex: index,
-        clock: FakeClock(value: 1),
+        clock: FakeClock(1),
         budget: try ThumbnailCacheSettings.default.makeBudget()
     )
     let environment = withThumbnailService(
@@ -381,7 +382,7 @@ private func withThumbnailService(
         generator: NoopThumbnailGenerator(),
         fileStore: NoopThumbnailFileStore(),
         cacheIndex: index,
-        clock: FakeClock(value: 1),
+        clock: FakeClock(1),
         budget: oldBudget
     )
     let directory = try makeTemporaryDirectory()

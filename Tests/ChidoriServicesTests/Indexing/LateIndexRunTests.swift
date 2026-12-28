@@ -3,6 +3,7 @@ import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 /// How the older run's blocked read ends once a newer run has started.
@@ -51,7 +52,7 @@ struct LateIndexRunTests {
             decoder: decoder,
             connection: FakeVolumeConnection(mountResolver: mountResolver),
             contentHasher: hasher,
-            clock: FixedClock(value: 5_000),
+            clock: FakeClock(),
             randomSeed: 7,
             batchSize: 1
         )

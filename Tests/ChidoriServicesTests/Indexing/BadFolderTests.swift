@@ -4,6 +4,7 @@ import Synchronization
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 struct BadFolderTests {
@@ -56,7 +57,7 @@ struct BadFolderTests {
     /// So that the window can tell a new failure from the one that the user has read about.
     @Test func eachFailureHasItsTime() async throws {
         try addFolders(["Bad", "Good"])
-        let clock = AdjustableClock()
+        let clock = FakeClock()
         let indexer = makeIndexer(
             catalog: catalog, fileSystem: fileSystem, decoder: decoder, mountResolver: mountResolver,
             connection: connection, clock: clock)

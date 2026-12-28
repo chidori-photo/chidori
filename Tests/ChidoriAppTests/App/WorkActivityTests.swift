@@ -4,6 +4,7 @@ import Testing
 import ChidoriDomain
 import ChidoriFileSystem
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// Makes fingerprints, but waits while the test holds it, and can fail like a NAS that went away.
@@ -109,7 +110,7 @@ private struct WorkLibrary {
                 drive: directory.appendingPathComponent("icloud"), isSignedIn: { false }),
             connection: TemporaryVolume(url: directory),
             settings: settings,
-            clock: FakeClock(value: 1_800_000_000_000),
+            clock: FakeClock(1_800_000_000_000),
             reader: NASReader(maxReads: 1, maxThreads: 4, timeLimit: .never),
             randomSeed: 1)
         let opened = environment

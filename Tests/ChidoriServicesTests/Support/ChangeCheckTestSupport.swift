@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 
 /// The names of the files that were read for a fingerprint. Some can't be read,
@@ -67,7 +68,7 @@ struct CheckedLibrary {
     static let startTime: Int64 = 1_800_000_000_000
 
     let nas = FakeNAS()
-    let clock = AdjustableClock()
+    let clock = FakeClock(Self.startTime)
     let files = HashedFiles()
     let pauses = CheckPauses()
     let events = CheckEvents()
@@ -82,7 +83,6 @@ struct CheckedLibrary {
             catalog: catalog, fileSystem: nas, decoder: nas, connection: nas,
             contentHasher: nas, clock: clock, store: store
         )
-        clock.advance(by: Self.startTime - clock.nowMilliseconds())
         nas.setBeforeHash { [files] in try files.read($0) }
         try await index("A", ["a.jpg"])
         changePhoto("Library/A/a.jpg")
