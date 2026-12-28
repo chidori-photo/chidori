@@ -10,7 +10,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
 export CHIDORI_SLOT_DIR="$work/slots" WORK="$work"
-unset GITHUB_ACTIONS CHIDORI_SLOT CHIDORI_TEST_LOG CHIDORI_NICE
+unset GITHUB_ACTIONS CHIDORI_SLOT CHIDORI_TEST_LOG CHIDORI_NICE CHIDORI_WAITED
 # Agents' shells set it too, so it must not let their commands through at once.
 export CI=1
 
@@ -131,6 +131,7 @@ check "so does the next one" waits latest
 end third
 check "the benchmark gets its turn" until_true runs benchmark
 check "it runs alone" running 1
+check "nobody is named as the next once it runs" test ! -s "$work/slots/queue"
 check "nobody queues once it runs" queue_is_free
 touch "$work/go"
 wait
@@ -224,6 +225,109 @@ end tests
 check "so that it goes first" until_true runs merge
 touch "$work/go"
 wait
+
+# --- Whom it waits for ---
+# says_exactly NAME TEXT — the first line that the job printed while it waited.
+says_exactly() {
+  if [[ "$(head -n 1 "$work/says.$1")" == "$2" ]]; then return 0; fi
+  echo "  it says: $(head -n 1 "$work/says.$1")"
+  return 1
+}
+# hold FILE [SECONDS WHO] — another process locks it, having begun SECONDS ago. What a
+# killed command started can keep the lock for a second.
+hold() {
+  rm -f "$work/holds"
+  ( until lock_16; do sleep 0.1; done; touch "$work/holds"; exec sleep 300 ) 16>>"$work/slots/$1" &
+  holders+=($!)
+  until_true test -e "$work/holds"
+  if (($# > 1)); then echo "$! $(($(date +%s) - $2)) $3" > "$work/slots/$1"; fi
+}
+lock_16() { if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 16; else flock -n 16; fi; }
+let_go() { kill "${holders[@]}"; holders=(); }
+holders=()
+mkdir -p "$work/worktrees/example"
+cd "$work/worktrees/example"
+now="less than a minute"
+
+reset
+begin tests --two
+begin small
+begin later
+check "a waiting command says what runs" says_exactly later \
+  "Waiting for a build slot: a run of all tests in worktrees/example has run for $now; a build or test in worktrees/example has run for $now."
+begin moretests --two
+begin latest
+check "that a run of all tests goes first" says_exactly latest \
+  "Waiting for a build slot: a run of all tests in worktrees/example has waited for $now and goes first; a run of all tests in worktrees/example has run for $now; a build or test in worktrees/example has run for $now."
+begin benchmark --all
+begin behind --two
+check "that a benchmark goes first" grep -Fq \
+  "slot: a benchmark in worktrees/example has waited for $now and goes first; a run" "$work/says.behind"
+begin second --all
+check "also if it needs as many slots itself" grep -Fq \
+  "slot: a benchmark in worktrees/example has waited for $now and goes first; a run" "$work/says.second"
+CHIDORI_NICE=0 begin merge --two
+begin last --all
+check "that a merge check goes first" grep -Fq \
+  "slot: a merge check has waited for $now and goes first; a " "$work/says.last"
+touch "$work/go"
+wait
+
+reset
+hold queue 565 "a benchmark in worktrees/example"
+begin small
+check "it says for how long" says_exactly small \
+  "Waiting for a build slot: a benchmark in worktrees/example has waited for 9 minutes and goes first."
+let_go
+hold 1 65 "a run of all tests in worktrees/example"
+begin tests --two
+check "also for one minute" says_exactly tests \
+  "Waiting for a build slot: a run of all tests in worktrees/example has run for 1 minute."
+let_go
+touch "$work/go"
+wait 2>/dev/null || true
+
+# Names a process that still runs, as if a new one had got the number.
+reset
+hold 2
+for file in 1 3 first queue two; do echo "$$ 0 an old one in worktrees/gone" > "$work/slots/$file"; done
+begin benchmark --all
+check "an old text in a file that nobody holds isn't shown" says_exactly benchmark "Waiting for a build slot..."
+begin tests --two
+check "nor one in a slot that a waiting command keeps" says_exactly tests \
+  "Waiting for a build slot: a benchmark in worktrees/example has waited for $now and goes first."
+kill -KILL "$(cat "$work/pid.benchmark")"
+wait "$(cat "$work/pid.benchmark")" 2>/dev/null || true
+hold queue
+begin later --two
+check "nor that of a command that was killed" says_exactly later "Waiting for a build slot..."
+let_go
+touch "$work/go"
+wait 2>/dev/null || true
+check "all have run" all_done 2
+
+# Seconds go by at once here.
+reset
+mkdir "$work/quick"
+ln -s "$(type -P true)" "$work/quick/sleep"
+hold 1
+status=0
+PATH="$work/quick:$PATH" CHIDORI_NICE=0 bash "$root/scripts/slot.sh" --two 60 true 2>"$work/says.impatient" || status=$?
+check "it gives up after 15 minutes" test "$status $(tail -n 1 "$work/says.impatient")" = "75 No build slot was free for 15 minutes."
+check "and says once a minute what it waits for" test "$(grep -c "Waiting for" "$work/says.impatient")" -eq 16
+# What checks.sh starts for a merge has a file with the seconds waited so far.
+echo 3598 > "$work/waited"
+status=0
+PATH="$work/quick:$PATH" CHIDORI_NICE=0 CHIDORI_WAITED="$work/waited" \
+  bash "$root/scripts/slot.sh" --two 60 true 8>"$work/says.merge" 2>"$work/says.log" || status=$?
+check "a merge gives up after an hour in all" test "$status $(tail -n 1 "$work/says.log")" = "75 No build slot was free for 60 minutes."
+check "it says separately what it waits for" says_exactly merge "Waiting for a build slot..."
+let_go
+wait 2>/dev/null || true
+# Something that outlives the command would keep the output of the merge open.
+check "the command doesn't get that descriptor" \
+  env CHIDORI_WAITED="$work/waited" bash "$root/scripts/slot.sh" 60 bash -c '! { : >&8; } 2>/dev/null' 8>"$work/says.merge"
+cd "$root"
 
 # Many that each need a part of what the others have.
 reset

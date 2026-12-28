@@ -194,8 +194,13 @@ extension AppModel {
                 model.closeEditor(editor)
                 model.collections.unopenable.remove(saved.id)
                 model.sidebar.showsCollections = true
-                model.collections.show(.collection(saved.id))
-                model.say(CollectionText.saved(name.text))
+                if edited == nil {
+                    model.collections.showNew(.collection(saved.id))
+                    model.say(CollectionText.saved(name.text, inFolder: saved.folderID, in: model.collections.tree))
+                } else {
+                    model.collections.show(.collection(saved.id))
+                    model.say(CollectionText.saved(name.text))
+                }
                 if model.openContents?.source == .collection(saved.id) {
                     // Not awaited by the change, because quitting waits for that.
                     Task { await model.showNewRules() }

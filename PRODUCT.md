@@ -62,12 +62,13 @@ Quiet, fast and trustworthy. A tool that stays out of the way of the photos.
 6. **Safe disk changes.** Plan, journal, execute, commit. Undo is planning the inverse.
 7. **Do less, on demand.** Thumbnails and work on the NAS happen when needed, within a size cap the user sets.
 
-## Accessibility & Inclusion
-- Color labels are never shown by color alone: each also has a name (and a distinct shape or position where space allows).
-- Every grid cell, panel control and toolbar button has a VoiceOver label.
-- Every action is reachable from the keyboard, with visible focus.
-- Respects macOS Reduce Motion, Increase Contrast and text size settings where AppKit and SwiftUI allow.
-- Light and dark appearance both meet WCAG AA contrast for text and controls.
+## Readable and quick
+chidori is for one person, who isn't color-blind and needs no accessibility features. So nothing is built, tested or reviewed for VoiceOver, color blindness or macOS's display options such as Increase Contrast (maintainer, 2026-12-28). What macOS's own controls bring by themselves stays, and so does what is built already, until it is in the way.
+
+What he needs himself:
+- Text and controls are easy to read over every background, in light and dark appearance: WCAG AA is the measure.
+- Actions that he repeats have a key, and the window shows where typing goes.
+- Color alone may say something, where the meaning is learned at a glance, such as a label's color in the sidebar.
 
 ## Offer
 A free, personal, non-commercial project. Not sold or distributed.

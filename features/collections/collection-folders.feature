@@ -9,7 +9,7 @@ Feature: Folders for smart collections
       Given "Trips" is a collection folder
       When I choose New Collection Folder… <there>, and type a name
       Then I read that it will be <place>
-      And after saving, it is there, highlighted, and VoiceOver says so
+      And after saving, it is there, and VoiceOver says so and where
       And the photos and my selection stay
 
       Examples:
@@ -24,6 +24,28 @@ Feature: Folders for smart collections
       When I make another smart collection or collection folder, or save the filter as one
       Then it goes into that folder, unless I right-clicked something elsewhere
       And the sheet says so, and afterwards it is in view, also if I had closed the folder
+
+    @ui
+    Scenario Outline: Nothing is highlighted that I didn't choose
+      Given a folder or a smart collection is open
+      When I <make something new>
+      Then its row comes into view, also if its folder was closed or the list was hidden
+      And what is open stays open, and only that is highlighted
+      And the keyboard is where it was before
+      And something else that is new goes to the same place as the first
+
+      Examples:
+        | make something new                  |
+        | make a smart collection             |
+        | save the filter as smart collection |
+        | duplicate a smart collection        |
+        | make a collection folder            |
+
+    @ui
+    Scenario: What I chose keeps its highlight
+      Given I highlighted a collection folder or a smart collection
+      When I make something new
+      Then that one stays highlighted
 
     @ui
     Scenario: Choosing the folder of a new smart collection
