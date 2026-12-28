@@ -231,28 +231,23 @@ func aNameOfALabelTakesNoMoreFromAStateThanItsColor(place: CellPlace) throws {
 // MARK: - The folder tree
 
 @MainActor
-@Test func aLongLabelNameTakesNoMoreRoomFromAFolderThanAColor() throws {
+@Test func noLabelNameTakesRoomFromAFolder() throws {
     let row = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
-    func widths(_ title: String, _ detail: OutlineDetail) throws -> (title: CGFloat, detail: CGFloat) {
-        row.configure(title: title, detail: detail)
-        row.layoutSubtreeIfNeeded()
-        let fields = row.subviews.compactMap { $0 as? NSTextField }.filter { !$0.isHidden }
-        return (
-            try #require(fields.first { $0.stringValue == title }).frame.width,
-            try #require(fields.first { $0.stringValue == detail.text }).frame.width)
-    }
-    let own = try labels(longNames).outlineDetail(for: .blue)
     let folder = "2024-08-17 Summer holidays with the whole family"
-    let beside = try widths(folder, own)
-    #expect(beside.detail <= OutlinePresentationMetrics.detailWidth + 4, "with the edges of a text field")
-    #expect(beside.title >= (try widths(folder, ColorLabelText.colors.outlineDetail(for: .purple))).title - 10)
-    // A short folder name is whole, and leaves the rest to the label.
-    let short = try widths("Trips", own)
-    #expect(short.detail > 100)
-    #expect(row.toolTip == "Trips\n\(own.text) (blue label)")
-    #expect(row.accessibilityLabel() == "Trips, \(own.text) (blue label)")
-    row.configure(title: "Trips", detail: ColorLabelText.colors.outlineDetail(for: .blue))
-    #expect(row.toolTip == "Trips")
+    func nameWidth(_ detail: OutlineDetail) throws -> CGFloat {
+        row.configure(title: folder, detail: detail)
+        row.layoutSubtreeIfNeeded()
+        return try #require(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == folder }).frame.width
+    }
+    var widths = Set(try ChidoriDomain.Label.allCases.map { try nameWidth(ColorLabelText.colors.outlineDetail(for: $0)) })
+    let own = try labels(longNames)
+    for (label, name) in longNames {
+        widths.insert(try nameWidth(own.outlineDetail(for: label)))
+        let color = ColorLabelText.color(of: label).lowercased()
+        #expect(row.toolTip == "\(folder)\n\(name) (\(color) label)")
+        #expect(row.accessibilityLabel() == "\(folder), \(name) (\(color) label)")
+    }
+    #expect(widths.count == 1, "\(widths)")
 }
 
 // MARK: - The window
@@ -290,7 +285,7 @@ extension WindowTests {
         try await app.select("beach.jpg")
         let tree = try app.folderTree()
         let labeledRow = try #require((0..<tree.numberOfRows).first {
-            (try? app.folderRow($0).detailText) == "Red"
+            (try? app.folderRow($0).toolTip)?.hasSuffix("\nRed label") == true
         })
         let grid = try app.grid()
         #expect(app.labelLines(in: grid).contains("● Red label"))
@@ -301,7 +296,7 @@ extension WindowTests {
         #expect(app.labelLines(in: grid).contains("● To print"))
         #expect(!app.labelLines(in: grid).contains { $0.contains("Red") })
         #expect(app.labelLines(in: try #require(app.filmstrip)).contains("● To print"))
-        #expect(try app.folderRow(labeledRow).detailText == "To print")
+        #expect(try app.folderRow(labeledRow).toolTip?.hasSuffix("\nTo print (red label)") == true)
         #expect(try app.folderRow(labeledRow).accessibilityLabel()?.hasSuffix("To print (red label)") == true)
         #expect(try app.menus().keys.contains("To print (red label)"), "the menu in the toolbar")
         #expect(try app.filterLabels().map(\.name)
@@ -340,7 +335,7 @@ extension WindowTests {
         await app.model.call(.red, "  ")
         await app.settle()
         #expect(app.labelLines(in: grid).contains("● Red label"))
-        #expect(try app.folderRow(labeledRow).detailText == "Red")
+        #expect(try app.folderRow(labeledRow).toolTip?.hasSuffix("\nRed label") == true)
     }
 
     @Test func voiceOverAndUndoSayTheNameOfTheLabel() async throws {

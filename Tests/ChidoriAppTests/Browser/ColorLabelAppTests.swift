@@ -42,68 +42,97 @@ private func folderRow(_ label: ChidoriDomain.Label?) throws -> OutlineRowCellVi
     )
     let tree = OutlineTreeController<Int64>()
     tree.setNodes(FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)]).nodes)
-    return try #require(tree.outlineView.view(atColumn: 0, row: 0, makeIfNecessary: true) as? OutlineRowCellView)
+    let row = try #require(tree.outlineView.view(atColumn: 0, row: 0, makeIfNecessary: true) as? OutlineRowCellView)
+    row.frame = NSRect(x: 0, y: 0, width: 220, height: 24)
+    return row
+}
+
+/// The texts that a row shows, from the name to the number.
+@MainActor
+private func texts(in row: OutlineRowCellView) -> [String] {
+    row.subviews.compactMap { $0 as? NSTextField }.filter { !$0.isHidden && !$0.stringValue.isEmpty }.map(\.stringValue)
 }
 
 @MainActor
-@Test func aLabeledFolderHasADotInItsColorNextToTheName() throws {
-    /// The tints of the pictures that are shown, without the mark's.
-    func dots(_ row: OutlineRowCellView) -> [NSColor] {
-        row.subviews.compactMap { $0 as? NSImageView }.filter { !$0.isHidden }.compactMap(\.contentTintColor)
-    }
+@Test func aLabeledFolderHasADotAndSaysTheNameInItsTooltip() throws {
     for label in ChidoriDomain.Label.allCases {
         let row = try folderRow(label)
-        #expect(dots(row) == [label.nsColor], "\(label)")
-        #expect(row.detailText == ColorLabelText.colors.name(for: label))
+        #expect(try RenderedRow(row).dot != nil, "\(label)")
+        #expect(texts(in: row) == ["Library"], "without the word")
+        #expect(row.toolTip == "Library\nIndexed\n\(ColorLabelText.colors.labelText(for: label))")
         #expect(row.accessibilityLabel() == "Library, Indexed, \(ColorLabelText.colors.labelText(for: label))")
     }
     let unlabeled = try folderRow(nil)
-    #expect(dots(unlabeled).isEmpty)
-    #expect(unlabeled.detailText == nil)
+    #expect(try RenderedRow(unlabeled).dot == nil)
+    #expect(unlabeled.toolTip == "Library\nIndexed")
 }
 
-/// Rows are reused, and while a folder is read, the row says so instead.
+/// The dot alone says which label it is, so it keeps its color in a highlighted row, where macOS draws
+/// symbols in white. Blue would be hard to see there without a ring.
 @MainActor
-@Test func aReusedOrLoadingRowShowsNoOldDot() throws {
+@Test(arguments: [NSAppearance.Name.aqua, .darkAqua], [NSView.BackgroundStyle.normal, .emphasized])
+func theDotsOfTheFiveLabelsStayApart(appearance: NSAppearance.Name, background: NSView.BackgroundStyle) throws {
+    /// How far two colors are apart, where black and white are at 441.
+    func distance(_ one: CellPicture.Pixel, _ other: CellPicture.Pixel) -> Double {
+        let parts = [(one.red, other.red), (one.green, other.green), (one.blue, other.blue)]
+        return parts.reduce(0) { $0 + pow(Double($1.0) - Double($1.1), 2) }.squareRoot()
+    }
+    let white = CellPicture.Pixel(red: 255, green: 255, blue: 255)
+    var colors: [CellPicture.Pixel] = []
+    var places: Set<[CGFloat]> = []
+    for label in ChidoriDomain.Label.allCases {
+        let row = try folderRow(label)
+        row.backgroundStyle = background
+        let picture = try RenderedRow(row, in: appearance)
+        let dot = try #require(picture.dot, "\(label)")
+        #expect(dot.size == NSSize(width: OutlinePresentationMetrics.dotSize, height: OutlinePresentationMetrics.dotSize))
+        places.insert([dot.minX, dot.minY])
+        colors.append(try #require(picture.color(at: NSPoint(x: dot.midX, y: dot.midY))))
+        for beside in [dot.minX - 0.75, dot.maxX + 0.75] {
+            let color = picture.color(at: NSPoint(x: beside, y: dot.midY))
+            #expect(color == (background == .emphasized ? white : nil), "\(label)")
+        }
+    }
+    #expect(places.count == 1)
+    for (index, color) in colors.enumerated() {
+        for other in colors[(index + 1)...] + [white] {
+            #expect(distance(color, other) > 100, "\(color) and \(other)")
+        }
+    }
+}
+
+/// Rows are reused, and the dot stays while the folder's subfolders are looked for.
+@MainActor
+@Test func aReusedRowShowsNoOldDot() throws {
     let row = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
-    let dot = try #require(row.subviews.compactMap { $0 as? NSImageView }.last)
     let title = try #require(row.subviews.compactMap { $0 as? NSTextField }.first)
     let name = String(repeating: "long name ", count: 10)
     let red = ColorLabelText.colors.outlineDetail(for: .red)
-    func titleEnd() -> CGFloat {
-        row.layoutSubtreeIfNeeded()
-        return title.frame.maxX
+    struct Shown: Equatable {
+        let titleEnd: CGFloat
+        let dot: NSRect?
     }
-    row.configure(title: name, detail: nil)
-    let unlabeledEnd = titleEnd()
-    row.configure(title: name, detail: red)
-    #expect(!dot.isHidden)
-    #expect(titleEnd() < unlabeledEnd)
-
-    row.configure(title: name, detail: nil)
-    #expect(dot.isHidden)
-    #expect(titleEnd() == unlabeledEnd)
-
-    row.configure(title: name, detail: red)
-    row.configure(title: name, detail: red, isLoading: true)
-    #expect(dot.isHidden)
-    #expect(row.detailText == "Loading…")
-}
-
-/// On the sidebar and on a selected row, whose colors come from macOS.
-@MainActor
-@Test func aFolderLabelIsEasyToRead() throws {
-    let row = try folderRow(.red)
-    let name = try #require(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("Red") })
-    let color = try #require(name.textColor)
-    for (appearance, whites) in [
-        (NSAppearance.Name.aqua, [0.95, 0.90]), (.darkAqua, [0.15, 0.19]),
-        (.accessibilityHighContrastAqua, [0.95, 0.90]), (.accessibilityHighContrastDarkAqua, [0.15, 0.19]),
-    ] {
-        for white in whites {
-            #expect(try contrast(of: color, onWhite: white, in: appearance) >= 4.5, "\(appearance.rawValue), \(white)")
-        }
+    func shown(_ detail: OutlineDetail?, isLoading: Bool = false) throws -> Shown {
+        row.configure(title: name, detail: detail, isLoading: isLoading)
+        let picture = try RenderedRow(row)
+        return Shown(titleEnd: title.frame.maxX, dot: picture.dot)
     }
+    let unlabeled = try shown(nil)
+    #expect(unlabeled.dot == nil)
+    let labeled = try shown(red)
+    #expect(labeled.titleEnd == unlabeled.titleEnd - OutlinePresentationMetrics.dotSize)
+    #expect(try shown(nil) == unlabeled)
+
+    let loading = try shown(red, isLoading: true)
+    #expect(texts(in: row) == [name, "Loading…"])
+    #expect(try #require(loading.dot) == labeled.dot)
+    #expect(try shown(red) == labeled)
+
+    // Nor the ring that a dot has in a highlighted row.
+    row.backgroundStyle = .emphasized
+    row.configure(title: "Trips", detail: red)
+    row.configure(title: "Trips", detail: nil)
+    #expect(try RenderedRow(row).color(at: NSPoint(x: row.bounds.maxX - 4, y: row.bounds.midY)) == nil)
 }
 
 @MainActor

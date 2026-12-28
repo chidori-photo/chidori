@@ -7,7 +7,7 @@ import Testing
 private typealias Node = OutlineNodeSnapshot<Int>
 
 private func node(_ id: Int, unlisted: Bool = false, _ children: [Node] = []) -> Node {
-    Node(id: id, title: "Folder \(id)", detail: "Not indexed", mayHaveChildren: unlisted, children: children)
+    Node(id: id, title: "Folder \(id)", detail: nil, mayHaveChildren: unlisted, children: children)
 }
 
 /// Stands in for the NAS: finds subfolders when the test says so.

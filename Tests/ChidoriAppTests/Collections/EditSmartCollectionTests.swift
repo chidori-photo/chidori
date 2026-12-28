@@ -1723,6 +1723,9 @@ extension WindowTests {
     @Test(arguments: ["click", "Space"])
     func theFolderTreeOpensFromItsButton(how: String) async throws {
         let model = PreviewFixtures.makeModel()
+        model.labelNaming.type("To print", for: .red)
+        model.saveLabelName(.red, isAgain: true)
+        await model.newestChange?.value
         let editor = try await model.edit(nil)
         let rule = editor.lines[1].id
         editor.setRule(DraftRule(.folder(nil, includesSubfolders: true), isNegated: true), of: rule)
@@ -1756,6 +1759,10 @@ extension WindowTests {
         let folders = try #require(tree())
         #expect(folders.accessibilityLabel() == "Folder for the rule")
         #expect(folders.window?.firstResponder === folders, "the arrow keys go through it at once")
+        let tooltips = (0..<folders.numberOfRows).map {
+            folders.view(atColumn: 0, row: $0, makeIfNecessary: true)?.toolTip ?? ""
+        }
+        #expect(tooltips.contains { $0.hasSuffix("\nTo print (red label)") }, "\(tooltips)")
         folders.selectRowIndexes([0], byExtendingSelection: false)
         _ = folders.sendAction(folders.action, to: folders.target)
         await waitUntil { tree() == nil }

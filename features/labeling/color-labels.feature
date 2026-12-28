@@ -1,7 +1,8 @@
 Feature: Folder and media item color labels
   Folders and media items share one set of five named color labels. A label can
   be set or cleared, persists in the catalog, survives rescans, and is always
-  shown by name as well as color.
+  shown by name as well as color. Only the folder tree shows the color alone, because
+  the names of my folders need the room, and says the name in the tooltip.
 
   @domain
   Scenario: Labels start unset and can be set or cleared
@@ -37,15 +38,28 @@ Feature: Folder and media item color labels
   Scenario: The app updates folder and selected item labels
     Given an open library with a folder and a photo
     When the user labels the folder and the selected photo
-    Then the folder tree, the details and the grid cell show the label by name
+    Then the details and the grid cell show the label by name, and the folder tree its color
     And the labels persist after reopening the library
 
   @ui
   Scenario: Finding labeled folders at a glance
     Given a folder with a color label
     When I look at the folder tree
-    Then I see a dot in the label's color, next to the label's name
-    And VoiceOver still reads the whole label, such as "Red label"
+    Then I see a dot in the label's color right before the folder's number, without the label's name
+    And the tooltip of the row says the whole label, such as "Red label"
+    And VoiceOver still reads it too
+
+  @ui
+  Scenario Outline: Telling the dots in the folder tree apart
+    Given five folders, each with another color label
+    When I look at the folder tree in light or dark, <where>
+    Then I see five different colors, and all dots are equally large
+
+    Examples:
+      | where                                                   |
+      | with none of them selected                              |
+      | with the folders selected, and the keyboard in the tree |
+      | with the folders selected, and the keyboard elsewhere   |
 
   @ui
   Scenario Outline: Finding a color label in a menu at a glance

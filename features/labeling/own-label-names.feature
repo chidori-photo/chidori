@@ -5,15 +5,15 @@ Feature: My own names for the color labels
 
   A label always says more than a color: its own name, or else the word for its color. Where there
   is room for more than the name, and for VoiceOver, the color is there as a word too, as in
-  "To print (blue label)".
+  "To print (blue label)". In the folder tree, only the tooltip says all that.
 
   @ui
   Scenario: Naming a label
     Given an open folder with photos and folders that have color labels
     When I type "To print" for the blue label in Settings and press Return
     Then the blue label is called "To print" at once: below photos in the grid and the filmstrip, in
-      the folder tree, in the toolbar below the photos and in the filter bar
-    And menus, tooltips and VoiceOver say "To print (blue label)"
+      the toolbar below the photos and in the filter bar
+    And menus, tooltips, also those of folders, and VoiceOver say "To print (blue label)"
     And so do the other places that name a label: Undo, messages, the question before I label many
       photos, what a filter is made of when I save it as a smart collection, and the rules in the
       editor of smart collections, also if that is open
@@ -130,8 +130,7 @@ Feature: My own names for the color labels
     Given labels with names of 50 characters
     Then the toolbar below the photos and the filter bar have everything in the same place and size
       as with the smallest names
-    And in the folder tree, a long name never takes room from a folder's name that a color wouldn't
-      take
+    And in the folder tree, which only shows the dot, no name takes room from a folder's name
 
   @ui
   Scenario: The filter in a narrow window

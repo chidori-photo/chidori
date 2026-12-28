@@ -276,7 +276,7 @@ Feature: Explore folders before they are indexed
   @ui
   Scenario: Marks are explained in words
     Given the folder tree with its marks
-    Then the rows show only the symbols, and the names of color labels
+    Then the rows show only the symbols, and the dots of color labels
     When I point at a row, listen to it with VoiceOver or open the folder
     Then I learn its state in words, also that a folder without a mark is indexed
 
@@ -292,7 +292,7 @@ Feature: Explore folders before they are indexed
     Given the sidebar is as wide as when chidori opens
     And a folder six levels below the root folder has a mark, a long name and a color label
     When I look at its row
-    Then I see its mark, enough of its name and the whole name of its color label
+    Then I see its mark, the dot of its color label and enough of its name
     And I don't have to scroll sideways
 
   @ui
