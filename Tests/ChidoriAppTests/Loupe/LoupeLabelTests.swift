@@ -154,7 +154,7 @@ func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: S
 
     await model.chooseSelectedItemLabel(.red)
     let labeled = try folder.labeled(.red)
-    withKnownIssue("With so many photos selected, nothing remembers what I saw (AppModel.photosToChange).") {
+    withKnownIssue("With so many photos selected, nothing remembers what I saw (AppModel.photosToChange, #1045).") {
         #expect(labeled == [])
         #expect(model.labelError == .itemMoved)
     }
