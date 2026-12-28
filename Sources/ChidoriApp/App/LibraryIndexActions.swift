@@ -25,12 +25,12 @@ enum LibraryIndexAction: Hashable {
 ///
 /// The library is indexed in groups of folders (decision 0015), so the folders
 /// selected in the tree are suggested while something in them is left to index, and then
-/// choosing others while there are any. Checking for changes starts by itself, so it comes
-/// last.
+/// choosing others while there are any. After that, nothing is suggested: checking for changes
+/// starts by itself, so it is only in the menu.
 /// The root folder never is, because it is also selected before the user has
 /// chosen anything.
 struct LibraryIndexActions: Equatable {
-    let primary: LibraryIndexAction
+    let primary: LibraryIndexAction?
     let more: [LibraryIndexAction]
 
     /// - Parameter selection: What Index Folder does with the folders selected in
@@ -39,7 +39,8 @@ struct LibraryIndexActions: Equatable {
         let check: LibraryIndexAction? = coverage.canCheckForChanges ? .checkForChanges : nil
         // Actions that ask first are those for the whole library.
         let suggested = selection.flatMap { $0.indexesWhatIsLeft && !$0.needsConfirmation ? $0 : nil }
-        let primary = suggested ?? (coverage.left == .folders ? nil : check) ?? .chooseFolders
+        // Without anything indexed, there is nothing to check either.
+        let primary = suggested ?? (coverage.left == .folders || check == nil ? .chooseFolders : nil)
         let hasRemaining = coverage.notIndexedFolderCount + coverage.staleFolderCount > 0
         let everything: [LibraryIndexAction] = switch (coverage.indexedFolderCount > 0, hasRemaining) {
         case (false, _): [.indexEverything]

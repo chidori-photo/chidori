@@ -41,7 +41,7 @@ Feature: Photos stay in a filtered folder until I update it
     Scenario: What counts as in view
       Given a photo in view no longer fits the filter
       Then the arrow keys, Select All, the filmstrip and Loupe view have it like the others
-      And it counts in "12 of 240 photos" and in "12 of 240 items" below the title
+      And it counts in "12 of 240 photos" in the filter bar and below the title
       And what I do with all selected photos also happens to it
 
     @ui

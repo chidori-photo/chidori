@@ -217,7 +217,7 @@ Feature: Scheduled rescans
   Scenario: The window says when photos are only read
     Given new photos without fingerprints, and folders that were checked within the last day
     When chidori reads these photos
-    Then the status says so, and not that folders are being checked
+    Then the details say so, and not that folders are being checked
     And Stop Reading Photos takes the place of Stop Checking
     And Check for Changes stays available
 
@@ -361,29 +361,23 @@ Feature: Scheduled rescans
     But if I reopen chidori, a check starts soon, because this one is still due
 
   @ui
-  Scenario Outline: A check that started by itself leaves the suggested button alone
+  Scenario Outline: A check leaves the button for the index alone
     Given <selected>
-    When chidori starts to check for changes by itself
-    Then the toolbar still suggests <button>
+    When chidori starts to check for changes by itself, or I choose Check for Changes
+    Then the toolbar still has <button>
     And Stop Checking is in the toolbar's menu and in the details
 
     Examples:
-      | selected                                                  | button                                    |
-      | something I selected is left to index                     | Index Folder                              |
-      | what I selected is indexed, but other folders aren't      | Choose Folders…                           |
-      | the whole library is indexed                              | Check for Changes, which is off meanwhile |
+      | selected                                                  | button                  |
+      | something I selected is left to index                     | Index Folder            |
+      | what I selected is indexed, but other folders aren't      | Choose Folders…         |
+      | the whole library is indexed                              | no button for the index |
 
   @ui
-  Scenario: I can stop my own check in the toolbar
-    When I choose Check for Changes
-    Then the toolbar shows Stop Checking
-    And what it suggested before is in its menu
-
-  @ui
-  Scenario: The status says what is being checked
+  Scenario: The details say what is being checked
     When all indexed folders are checked for changes
-    Then the status in the toolbar says so, also in the smallest window
-    But when only the folder I opened is checked, it doesn't mention others
+    Then the details say so, and the line below the folder's name stays about the folder
+    But when only the folder I opened is checked, they don't mention others
 
   @ui
   Scenario: A NAS that keeps disconnecting doesn't repeat its message
@@ -495,7 +489,7 @@ Feature: Scheduled rescans
   @services @ui
   Scenario: I can stop a check that waits to go on
     Given a check that waits because I opened a folder or an index job runs
-    Then the status says that folders are being checked, or that this continues after indexing
+    Then the details say that folders are being checked, or that this continues after indexing
     When I choose Stop Checking
     Then the check doesn't go on
     And no time is saved for the scheduled rescan

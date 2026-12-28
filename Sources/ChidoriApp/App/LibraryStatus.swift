@@ -57,19 +57,23 @@ struct LibraryStatus: Equatable {
     let coverage: String
     /// The status in one text, for the tooltip in the toolbar and the message about the volume.
     let text: String
-    /// The first one is the suggested next step.
-    let controls: [LibraryStatusControl]
-    /// The first control if it starts or resumes indexing. It is the one tinted
-    /// button of the window, so nothing stands out while there is nothing to index.
+    /// The button in the toolbar. Nil while there is nothing to index, pause, resume or reconnect. A
+    /// check never changes it.
+    let button: LibraryStatusControl?
+    /// What else can be done about a job or a check that goes on or waits, shown in a menu.
+    let others: [LibraryStatusControl]
+    /// The button and the others.
+    var controls: [LibraryStatusControl] { [button].compactMap(\.self) + others }
+    /// The button if it starts or resumes indexing. It is the one tinted button of the window.
     var highlightedControl: LibraryStatusControl? {
-        switch controls.first {
-        case .resume, .start(.indexFolders), .start(.chooseFolders):
-            controls.first
+        switch button {
+        case .resume, .start:
+            button
         default:
             nil
         }
     }
-    /// Other ways to start index work, shown in a menu.
+    /// Other ways to start index work, shown in the same menu.
     let more: [LibraryIndexAction]
     /// Whether the folders that couldn't be read can be tried again now.
     let offersRetry: Bool
@@ -113,7 +117,8 @@ struct LibraryStatus: Equatable {
             }
             obstacle = volume == .unavailable ? LibrarySummaryText.volumeText(.unavailable) : nil
             text = Self.joined(progress.map(LibrarySummaryText.progressText) ?? activity, next)
-            controls = [.pause] + stop
+            button = .pause
+            others = stop
             more = []
         } else if volume == .unavailable {
             activity = nil
@@ -132,7 +137,8 @@ struct LibraryStatus: Equatable {
             text = obstacle
             // Abandoning works without the volume, because it only changes the
             // catalog.
-            controls = job == nil ? [.checkVolume] : [.checkVolume, .abandon]
+            button = .checkVolume
+            others = job == nil ? [] : [.abandon]
             more = []
         } else {
             next = nil
@@ -154,22 +160,16 @@ struct LibraryStatus: Equatable {
             text = Self.joined(activity, obstacle, coverageText)
             let actions = LibraryIndexActions(coverage: coverage, selection: selection)
             guard job == nil else {
-                controls = [.resume, .abandon] + stop
+                button = .resume
+                others = [.abandon] + stop
                 // An automatic job makes room for the user's own. In the narrowest
                 // window only the menu has space for starting one.
-                more = coverage.hasUserJob ? [] : [actions.primary] + actions.more
+                more = coverage.hasUserJob ? [] : [actions.primary].compactMap(\.self) + actions.more
                 return
             }
-            switch check {
-            case nil, .automatic, .onlyReadingPhotos:
-                // The user didn't start it, and it makes room for indexing. So the
-                // suggested next step stays.
-                controls = [.start(actions.primary)] + stop
-                more = actions.more
-            case .user, .folders:
-                controls = stop
-                more = [actions.primary] + actions.more
-            }
+            button = actions.primary.map { .start($0) }
+            others = stop
+            more = actions.more
         }
     }
 

@@ -206,7 +206,7 @@ private struct IndexedLibrary {
     await library.model.selectFolder(try library.folder("Library/Trip").id)
     let coverage = try #require(library.model.currentSnapshot?.coverage)
     #expect(coverage.indexedFolderCount == 0)
-    #expect(LibraryIndexActions(coverage: coverage).primary == .checkForChanges)
+    #expect(LibraryIndexActions(coverage: coverage).primary == nil)
 
     library.restoreFolders()
     #expect(await library.model.rescanIndexedFolders())

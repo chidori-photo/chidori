@@ -110,7 +110,7 @@ Feature: Check folders for changes
   Scenario Outline: The folder I choose comes next while chidori does something else
     Given <work>
     When I check a folder
-    Then the status and the tooltip say that it comes next
+    Then the details and the tooltip say that it comes next
     And the check starts once that is done, before every other check
 
     Examples:

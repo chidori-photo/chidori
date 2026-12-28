@@ -65,12 +65,12 @@ Feature: Start and control indexing
     And the details don't say anything else
 
     Examples:
-      | rest                                                        | says                                                                  | button           | suggested         |
-      | nothing is left, and the root folder is indexed too         | says that my whole library is indexed                                 | only Dismiss     | Check for Changes |
-      | only the root folder itself was never completely indexed    | says that photos directly in “Library”, if any, aren't indexed yet    | Index Remaining… | Check for Changes |
-      | another folder was never completely indexed, or I abandoned it | says that other folders aren't indexed yet                         | Choose Folders…  | Choose Folders…   |
-      | nobody has looked yet which folders are in the root folder  | says that other folders aren't indexed yet                            | Choose Folders…  | Choose Folders…   |
-      | the others couldn't be read or may have changed             | says nothing about them                                               | only Dismiss     | Check for Changes |
+      | rest                                                        | says                                                                  | button           | suggested       |
+      | nothing is left, and the root folder is indexed too         | says that my whole library is indexed                                 | only Dismiss     | nothing         |
+      | only the root folder itself was never completely indexed    | says that photos directly in “Library”, if any, aren't indexed yet    | Index Remaining… | nothing         |
+      | another folder was never completely indexed, or I abandoned it | says that other folders aren't indexed yet                         | Choose Folders…  | Choose Folders… |
+      | nobody has looked yet which folders are in the root folder  | says that other folders aren't indexed yet                            | Choose Folders…  | Choose Folders… |
+      | the others couldn't be read or may have changed             | says nothing about them                                               | only Dismiss     | nothing         |
 
   @ui
   Scenario: Index Remaining completes the library
@@ -89,7 +89,7 @@ Feature: Start and control indexing
     Given indexing is idle, running or paused
     When I look at the window
     Then the index status takes no space of its own, only a line in the toolbar
-    And the toolbar offers what I can do next
+    And the toolbar offers what I can do next, if there is something to do
 
   @ui
   Scenario: A crash while indexing isn't shown as running
@@ -115,7 +115,8 @@ Feature: Start and control indexing
     Then the toolbar suggests to choose folders
     And checking for changes is in its menu
     When the whole library is indexed, except what is directly in the root folder or couldn't be read
-    Then the toolbar suggests to check for changes
+    Then the toolbar has no button for the index
+    And checking for changes is in its menu
 
   @ui
   Scenario Outline: Only starting or resuming indexing stands out
@@ -129,7 +130,7 @@ Feature: Start and control indexing
       | nothing is indexed yet                     | Choose Folders…    | blue  |
       | indexing is paused                         | Resume Indexing    | blue  |
       | what I chose is indexed, but not the rest  | Choose Folders…    | blue  |
-      | the whole library is indexed               | Check for Changes  | plain |
+      | the whole library is indexed               | nothing            | blue  |
       | indexing runs                              | Pause Indexing     | plain |
       | the volume isn't mounted                   | Check Volume Again | plain |
 

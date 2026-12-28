@@ -142,9 +142,8 @@ extension WindowTests {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
         #expect(try app.titleField(app.window.subtitle).textColor == .labelColor)
-        app.model.isRescanning = true
-        await app.settle()
-        #expect(try app.titleField("Checking for changes").textColor == .labelColor)
+        try await app.showPhotos(3)
+        #expect(try app.titleField("3 photos").textColor == .labelColor)
     }
 
     /// Without a folder there is no status, and macOS makes the text for it later. In full

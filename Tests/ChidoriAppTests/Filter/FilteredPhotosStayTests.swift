@@ -214,7 +214,7 @@ func afterUpdateTheNextPhotoIsActive(isLoupe: Bool) async throws {
     await browser.setLabel(.red, of: shown[0])
     await browser.finishComparing()
     let contents = try #require(model.openContents)
-    #expect(LibrarySummaryText.itemsText(contents) == "10 of 12 items")
+    #expect(LibrarySummaryText.photosText(contents) == "10 of 12 photos")
     model.selectAllItems(activating: nil)
     #expect(model.selection.itemIDs == Set(shown))
     await model.setSelectedItemLabel(.blue)

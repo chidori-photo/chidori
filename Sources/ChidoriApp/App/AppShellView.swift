@@ -211,30 +211,35 @@ enum LibrarySummaryText {
                 + "\(chosen == 1 ? "folder" : "folders") indexed"
     }
 
-    /// A short version of the status for the toolbar, below the folder's name.
-    /// What is going on in the library comes first, and then how much of the open
-    /// folder is indexed and how many items it shows.
+    /// The line below the name of the open folder or smart collection: its state, unless that is
+    /// "Indexed", and how many photos it shows.
     ///
-    /// - Parameter missesFolders: Whether a smart collection is open and folders aren't
-    ///   completely indexed, so that it may lack photos.
+    /// Only two things take its place, because the user has to act or waits for them: the volume is
+    /// away, or an index job that the user started or paused. Everything else that goes on is in the
+    /// details.
+    ///
+    /// - Parameters:
+    ///   - job: The active one, if any.
+    ///   - missesFolders: Whether a smart collection is open and folders aren't completely indexed,
+    ///     so that it may lack photos.
+    ///   - photos: How many there are (`photosText`). Nil until that is known.
     static func subtitle(
-        coverage: IndexCoverage?,
+        job: IndexJob?,
         volume: VolumeAvailability,
         isIndexing: Bool,
-        isRescanning: Bool,
-        check: FolderCheck?,
         progress: IndexProgress?,
         mark: FolderMark?,
         missesFolders: Bool = false,
-        items: String?,
+        photos: String?,
         includesSubfolders: Bool
     ) -> String {
-        if isIndexing {
+        let isUsers = job?.isAutomatic == false
+        if isIndexing, isUsers {
             guard let progress else {
                 return "Starting to index"
             }
             // Has to fit beside the buttons in the smallest window. The details
-            // also count the items.
+            // also count the photos.
             let finished = progress.finishedFolderCount.formatted()
             return progress.isResumed
                 ? "Indexing rest: \(finished) of \(progress.foundFolderCount.formatted())"
@@ -243,36 +248,26 @@ enum LibrarySummaryText {
         if volume == .unavailable {
             return "Volume unavailable"
         }
-        // The user has just chosen it, also while a job is paused.
-        if case .folders(let name) = check {
-            return "Checking \(name) for changes"
+        if !isIndexing {
+            switch job?.status {
+            // The user can pause an automatic one too.
+            case .interrupted: return "Indexing paused"
+            case .running where isUsers: return "Indexing didn't finish"
+            case .queued where isUsers: return "Indexing queued"
+            case .running, .queued, .completed, nil: break
+            }
         }
-        switch coverage?.activeJob?.status {
-        case .running: return "Indexing didn't finish"
-        case .interrupted: return "Indexing paused"
-        case .queued: return "Indexing queued"
-        case .completed, nil: break
-        }
-        switch check {
-        case .user, .automatic:
-            return "Checking indexed folders for changes"
-        case .onlyReadingPhotos where !isRescanning:
-            return "Reading photos to recognize moves"
-        case .onlyReadingPhotos, .folders, nil:
-            break
-        }
-        if isRescanning {
-            // Only the open folder, whose name is above this.
-            return "Checking for changes"
-        }
-        return [mark?.text, missesFolders ? CollectionText.missesFolders : nil, items, includesSubfolders ? "With subfolders" : nil]
+        // While the photos of an indexed folder aren't there yet, its state keeps the line from being
+        // empty. Otherwise the name above it would jump.
+        let state = mark == .indexed && photos != nil ? nil : mark?.text
+        return [state, missesFolders ? CollectionText.missesFolders : nil, photos, includesSubfolders ? "With subfolders" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// How many items the open view shows, of how many if a filter hides some. As in the filter
-    /// bar, these are all that can be selected, also missing ones and unsupported files. Nil if
-    /// nothing is known.
-    static func itemsText(_ contents: OpenFolderContents) -> String? {
+    /// How many photos the open view shows, of how many if a filter hides some, in the words of the
+    /// filter bar. These are all that can be selected, also videos, missing ones and unsupported
+    /// files. Nil if nothing is known.
+    static func photosText(_ contents: OpenFolderContents) -> String? {
         let total = contents.allItems.count
         // Nobody has looked into a folder yet, so it may not be empty.
         let isKnown = total > 0 || contents.folder.map {
@@ -281,19 +276,19 @@ enum LibrarySummaryText {
         guard isKnown else {
             return nil
         }
-        let items = total == 1 ? "1 item" : "\(total.formatted()) items"
-        return contents.filter.isEmpty ? items : "\(contents.snapshot.count.formatted()) of \(items)"
+        return contents.filter.isEmpty
+            ? FilterText.photos(total) : FilterText.found(contents.snapshot.count, of: total)
     }
 
-    /// The open folder's state, label (`ColorLabelText.labelText`) and number of items, and whether those of subfolders are
+    /// The open folder's state, label (`ColorLabelText.labelText`) and number of photos, and whether those of subfolders are
     /// shown.
     static func folderDetails(
-        mark: FolderMark?, label: String?, items: String?, includesSubfolders: Bool
+        mark: FolderMark?, label: String?, photos: String?, includesSubfolders: Bool
     ) -> String {
         [
             mark?.text,
             label,
-            items,
+            photos,
             includesSubfolders ? FolderSortText.includesSubfolders : nil,
         ].compactMap { $0 }.joined(separator: " · ")
     }

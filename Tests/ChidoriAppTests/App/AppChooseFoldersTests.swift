@@ -198,11 +198,11 @@ private func coverage(indexed: Int, stale: Int = 0, notIndexed: Int = 0) throws 
     #expect(partialDone.more == [.checkForChanges, .indexRemaining, .reindexEverything])
     // chidori checks those that may have changed by itself, so nothing is left to choose.
     let changed = LibraryIndexActions(coverage: try coverage(indexed: 3, stale: 1), selection: done)
-    #expect(changed.primary == .checkForChanges)
+    #expect(changed.primary == nil)
 
     let complete = LibraryIndexActions(coverage: try coverage(indexed: 5), selection: done)
-    #expect(complete.primary == .checkForChanges)
-    #expect(complete.more == [.chooseFolders, .reindexEverything])
+    #expect(complete.primary == nil)
+    #expect(complete.more == [.chooseFolders, .checkForChanges, .reindexEverything])
 }
 
 /// The root folder is open until I open another one, and the library is indexed in

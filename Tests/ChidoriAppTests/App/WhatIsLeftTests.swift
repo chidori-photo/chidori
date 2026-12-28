@@ -65,7 +65,7 @@ private struct Library {
     }
 
     var message: String? { model.finishedIndexing.map(LibrarySummaryText.finishedText) }
-    var suggested: LibraryStatusControl? { model.libraryStatus?.controls.first }
+    var suggested: LibraryStatusControl? { model.libraryStatus?.button }
 
     /// What the message lets the user do.
     func messageButtons() throws -> [String] {
@@ -106,7 +106,7 @@ func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre(hasOwnPhoto: Bool) 
     try await library.index("Work")
     #expect(library.message == "“Work” is indexed: 1 photo or video."
         + " Photos directly in “Library”, if there are any, aren't indexed yet.")
-    #expect(library.suggested == .start(.checkForChanges))
+    #expect(library.suggested == nil)
     #expect(library.model.libraryStatus?.highlightedControl == nil)
     #expect(try library.messageButtons() == [aboutTopFolder, "Index Remaining…", "Dismiss Indexing Message"])
     #expect(library.model.canPerform(.start(.indexRemaining)))
@@ -117,7 +117,7 @@ func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre(hasOwnPhoto: Bool) 
     await library.model.indexRemaining()
     #expect(library.message
         == "Your whole library is indexed: 4 folders with \(hasOwnPhoto ? 4 : 3) photos and videos.")
-    #expect(library.suggested == .start(.checkForChanges))
+    #expect(library.suggested == nil)
     #expect(try library.messageButtons() == ["Dismiss Indexing Message"])
     #expect(library.model.libraryStatus?.text == "Your whole library is indexed (4 folders)")
     #expect(try library.details() == nil)
@@ -145,7 +145,7 @@ func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre(hasOwnPhoto: Bool) 
     defer { library.remove() }
     library.fileSystem.setListing([folder("Travel")], at: root)
     await library.model.indexEverything()
-    #expect(library.suggested == .start(.checkForChanges))
+    #expect(library.suggested == nil)
 
     let top = try library.known("Library")
     let work = try library.writer.upsertFolder(

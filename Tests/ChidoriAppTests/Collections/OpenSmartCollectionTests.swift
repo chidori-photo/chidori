@@ -82,7 +82,7 @@ extension WindowTests {
         await model.openCollection(id)
         await app.settle()
         #expect(app.window.title == "Italy – Development build")
-        #expect(app.window.subtitle == "3 items")
+        #expect(app.window.subtitle == "3 photos")
         #expect(tree.selectedRowIndexes.isEmpty && tree.numberOfRows == rows)
         let list = try #require(app.views(NSOutlineView.self).first { $0.accessibilityLabel() == "Collections" })
         let names = (0..<list.numberOfRows).compactMap {
@@ -98,7 +98,7 @@ extension WindowTests {
             LibraryDetails(model: model, snapshot: try #require(model.currentSnapshot)) { _ in }, width: 560, height: 500)
         defer { details.close() }
         #expect(details.spokenNames(.staticText).contains("Trips/Europe/Italy"))
-        #expect(details.spokenNames(.staticText).contains("3 items"))
+        #expect(details.spokenNames(.staticText).contains("3 photos"))
         #expect(await voiceOver.said(in: app).allSatisfy { !$0.contains("Trip") })
 
         await model.selectFolder(browser.other.id)
@@ -116,7 +116,7 @@ extension WindowTests {
         await model.openCollection(id)
         try #require(model.openName == "Italy")
         let count = try #require(model.openContents).snapshot.count
-        #expect(model.librarySubtitle == "Not everything is indexed · \(count == 1 ? "1 item" : "\(count) items")")
+        #expect(model.librarySubtitle == "Not everything is indexed · \(count == 1 ? "1 photo" : "\(count) photos")")
     }
 
     /// Folder 2 and smart collection 2 are the same number for whoever doesn't look closely.
@@ -184,7 +184,7 @@ extension WindowTests {
         defer { app.close() }
         await browser.model.openCollection(id)
         await app.settle()
-        #expect(app.window.subtitle == "0 items")
+        #expect(app.window.subtitle == "0 photos")
         #expect(app.readTexts.contains("No photo fits the rules of this collection."))
     }
 

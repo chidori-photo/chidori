@@ -12,10 +12,11 @@ Feature: Loupe view
       And the folder tree and the filmstrip stay
 
       Examples:
-        | action                         |
-        | press E, Return or Space       |
-        | double-click it                |
-        | choose Loupe in the View menu  |
+        | action                                  |
+        | press E, Return or Space                |
+        | double-click it                         |
+        | choose Loupe in the View menu           |
+        | click Loupe in the window's toolbar     |
 
     @ui
     Scenario Outline: The View menu says what I see
