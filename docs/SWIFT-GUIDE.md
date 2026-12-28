@@ -30,7 +30,7 @@ Each topic has a file of its own. Read those that your task touches. If you are 
 |---|---|
 | [The grid and the filmstrip](swift-guide/grid.md) | `NSCollectionView`, layouts, cells, loading the photos of a folder, the selection |
 | [Scrolling and keeping the place](swift-guide/scrolling.md) | Safe areas, insets, and which photos stay in view after a change or a launch |
-| [Loupe view](swift-guide/loupe.md) | Showing and zooming one large photo, Core Animation, the frame for the keyboard focus |
+| [Loupe view](swift-guide/loupe.md) | Showing and zooming one large photo, Core Animation |
 | [Images](swift-guide/images.md) | ImageIO, CoreGraphics, raw memory, metadata and capture dates |
 | [Thumbnails](swift-guide/thumbnails.md) | Cache, limits, requests, log messages |
 

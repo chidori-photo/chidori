@@ -263,15 +263,19 @@ func aFailedThumbnailLooksDifferentFromOneThatIsLoading(place: CellPlace) throws
         shown.use(appearance)
         let changed = try shown.picture()
         let square = changed[changed.thumbnail.minX + 6, changed.thumbnail.minY + 6]
+        // The space around the photo has the color of the selection.
+        let background = changed[0, changed.captions.maxY - 1]
         let isDark = [.darkAqua, .accessibilityHighContrastDarkAqua].contains(appearance)
-        #expect(square.contrast(to: changed[0, 0]) > 1.05, "\(appearance.rawValue)")
-        #expect(isDark == (square.luminance > changed[0, 0].luminance), "\(appearance.rawValue)")
+        #expect(square.contrast(to: background) > 1.05, "\(appearance.rawValue)")
+        #expect(isDark == (square.luminance > background.luminance), "\(appearance.rawValue)")
 
         let new = CellOnScreen(.smallestInGrid, appearance: appearance)
         defer { new.close() }
         new.show(try cellItem(label: .blue), .loading)
         new.cell.selectionState = .selected
-        #expect(try changed.showsSameThumbnail(as: new.picture()), "\(appearance.rawValue)")
+        let expected = try new.picture()
+        #expect(changed.showsSameThumbnail(as: expected), "\(appearance.rawValue)")
+        #expect(changed[1, 1] == expected[1, 1], "the outline, \(appearance.rawValue)")
     }
 }
 
@@ -316,12 +320,70 @@ func selectionIsAnOutlineAndTheBlueLabelADot(place: CellPlace) throws {
     shown.cell.selectionState = .selected
     let selected = try shown.picture()
     #expect(selected.bounds(in: selected.captions, of: isColored) == nil)
-    let area = selected.thumbnail
-    #expect(selected.bounds(in: area, of: isColored) == area)
-    // Flat, and nothing inside it: the photo keeps its colors.
-    let outline = selected[area.minX, area.minY]
-    #expect(selected[area.midX, area.minY] == outline && selected[area.minX, area.midY] == outline)
-    #expect(selected.bounds(in: area.insetBy(dx: 2, dy: 2), of: isColored) == nil)
+    #expect(selected.bounds(in: CGRect(origin: .zero, size: place.cellSize), of: isColored)
+        == selected.thumbnail.insetBy(dx: -4, dy: -4))
+}
+
+/// Blue where the keys go, and gray elsewhere.
+@MainActor
+@Test(arguments: CellPlace.allCases, [NSAppearance.Name.aqua, .darkAqua])
+func theSpaceAroundASelectedPhotoIsFilled(place: CellPlace, appearance: NSAppearance.Name) throws {
+    let shown = CellOnScreen(place, appearance: appearance)
+    defer { shown.close() }
+    // The square beside a photo that isn't square keeps its gray too.
+    for (shape, color) in [(PhotoShape.square, NSColor.white), (.square, .black), (.square, .systemBlue), (.landscape, .gray)] {
+        shown.show(try cellItem(), try loadedThumbnail(shape, color: color))
+        shown.cell.selectionState = .none
+        let plain = try shown.picture()
+        shown.cell.selectionState = .selected
+        for isEmphasized in [true, false] {
+            shown.cell.isEmphasized = isEmphasized
+            let selected = try shown.picture()
+            let photo = selected.thumbnail
+            #expect(selected.showsSameThumbnail(as: plain), "nothing lies over the photo")
+            #expect(selected.colors(in: selected.captions) == plain.colors(in: selected.captions))
+            let sides = [
+                CGRect(x: 0, y: 0, width: photo.maxX + 4, height: 4),
+                CGRect(x: 0, y: photo.maxY, width: photo.maxX + 4, height: 4),
+                CGRect(x: 0, y: 0, width: 4, height: photo.maxY + 4),
+                CGRect(x: photo.maxX, y: 0, width: 4, height: photo.maxY + 4),
+            ]
+            let outline = selected[0, 0]
+            #expect(sides.allSatisfy { selected.colors(in: $0) == [outline] }, "one color all around")
+            #expect(isColored(outline) == isEmphasized)
+            #expect(outline.contrast(to: plain[0, 0]) >= 3, "\(outline)")
+        }
+        // A recycled cell shows the next photo without it.
+        shown.cell.selectionState = .none
+        #expect(try shown.picture()[0, 0] == plain[0, 0])
+    }
+}
+
+/// Scenario "The selection is gray where the keys don't go" in features/browsing/selection.feature.
+@MainActor
+@Test(arguments: CellPlace.allCases, [NSAppearance.Name.aqua, .darkAqua])
+func theActivePhotoStillDiffersInAGraySelection(place: CellPlace, appearance: NSAppearance.Name) throws {
+    let shown = CellOnScreen(place, appearance: appearance)
+    defer { shown.close() }
+    shown.cell.isEmphasized = false
+    let name = shown.nameFrame
+    for label in ChidoriDomain.Label.allCases.map(Optional.some) + [nil] {
+        shown.show(try cellItem(label: label), try loadedThumbnail(.square))
+        shown.cell.selectionState = .selected
+        let selected = try shown.picture()
+        shown.cell.selectionState = .active
+        let active = try shown.picture()
+        let fill = active[name.minX + 1, name.minY + 1]
+        #expect(fill != selected[name.minX + 1, name.minY + 1])
+        #expect(!isColored(fill))
+        let strongest = active.colors(in: name).map { $0.contrast(to: fill) }.max() ?? 1
+        #expect(strongest >= 4.5, "\(strongest)")
+        // As after the keys come back.
+        shown.cell.isEmphasized = true
+        #expect(isColored(try shown.picture()[name.minX + 1, name.minY + 1]))
+        shown.cell.isEmphasized = false
+        #expect(try shown.picture().colors(in: name) == active.colors(in: name))
+    }
 }
 
 /// Scenario: I see which photo a menu is about, in features/browsing/media-item-actions.feature.
@@ -342,7 +404,7 @@ func theOutlineForAMenuIsDashedAroundThePhoto(place: CellPlace, appearance: NSAp
     #expect(!line(plain).contains(true))
     shown.cell.isOutlinedForMenu = true
     let picture = try shown.picture()
-    // WCAG asks for 3:1. The dashes tell it from the outline of a selected photo.
+    // WCAG asks for 3:1. The dashes tell it from the outline of a selected photo, also a gray one.
     let marks = line(picture)
     let dashes = zip(marks, marks.dropFirst()).count { !$0 && $1 }
     #expect(dashes >= 5 && marks.contains(true) && marks.contains(false), "\(dashes) dashes")
@@ -355,5 +417,5 @@ func theOutlineForAMenuIsDashedAroundThePhoto(place: CellPlace, appearance: NSAp
     shown.cell.selectionState = .selected
     shown.cell.isOutlinedForMenu = false
     let selected = try shown.picture()
-    #expect(!line(selected).contains(true), "a selected photo has its outline elsewhere")
+    #expect(!line(selected).contains(false), "the outline of a selected photo has no gaps")
 }

@@ -10,16 +10,7 @@ import ChidoriServices
 /// sets them again when AppKit reports a new appearance, which it doesn't do for
 /// cells that only scroll.
 private final class ThumbnailSquareView: NSImageView {
-    var isOutlined = false {
-        didSet {
-            if isOutlined != oldValue {
-                updateLayerColors()
-            }
-        }
-    }
-
-    /// Whether the photo is of a rejected or missing item. The outline of a selected one stays as
-    /// strong.
+    /// Whether the photo is of a rejected or missing item.
     var isDimmed: Bool {
         get { dimming != nil }
         set {
@@ -30,8 +21,7 @@ private final class ThumbnailSquareView: NSImageView {
                 let view = DimmingView(frame: bounds)
                 view.wantsLayer = true
                 view.autoresizingMask = [.width, .height]
-                // Below the border, which a layer draws over everything in it, and below the
-                // badges, which stay as clear as those of other photos.
+                // Below the badges, which stay as clear as those of other photos.
                 if let badge = subviews.first(where: { $0 is ThumbnailBadge }) {
                     addSubview(view, positioned: .below, relativeTo: badge)
                 } else {
@@ -167,8 +157,6 @@ private final class ThumbnailSquareView: NSImageView {
     func updateLayerColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-            layer?.borderColor = NSColor.controlAccentColor.cgColor
-            layer?.borderWidth = isOutlined ? 2 : 0
         }
     }
 }
@@ -181,6 +169,30 @@ private final class DimmingView: NSView {
     /// AppKit calls it again when the appearance changes.
     override func updateLayer() {
         layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.65).cgColor
+    }
+}
+
+/// The line that fills the space around a selected photo, up to the photo's edge. It is a border and
+/// not a filled square behind the photo: the gray beside a photo that isn't square lets through what
+/// is below it.
+private final class SelectionOutlineView: NSView {
+    /// Blue instead of gray.
+    var isEmphasized = false {
+        didSet {
+            if isEmphasized != oldValue {
+                needsDisplay = true
+            }
+        }
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    /// AppKit calls it again when the appearance changes. Both colors have a contrast of about 4:1
+    /// to the window's background, in light and dark. AppKit's color for a selection without the
+    /// keyboard is made for the background of text: a line in it has only 1.4:1.
+    override func updateLayer() {
+        layer?.borderWidth = ThumbnailGridMetrics.margin
+        layer?.borderColor = (isEmphasized ? NSColor.controlAccentColor : .gray).cgColor
     }
 }
 
@@ -311,6 +323,20 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
     }
 
+    /// Whether the selection is blue, because the keys go to the photos in this view, or gray.
+    /// AppKit calls it that in the rows of its lists.
+    var isEmphasized = false {
+        didSet {
+            if isEmphasized != oldValue, selectionState != .none {
+                showSelection()
+                updateCaption()
+            }
+        }
+    }
+
+    /// Stays once it is there, because cells are used again for photos that are selected or not.
+    private var selectionOutline: SelectionOutlineView?
+
     /// Whether an open menu is about this photo although it isn't selected.
     var isOutlinedForMenu: Bool {
         get { menuOutline != nil }
@@ -332,31 +358,57 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
 
     private func showMenuOutline() {
         let outline = MenuOutlineView()
-        outline.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(outline)
-        NSLayoutConstraint.activate([
-            outline.centerXAnchor.constraint(equalTo: thumbnailView.centerXAnchor),
-            outline.centerYAnchor.constraint(equalTo: thumbnailView.centerYAnchor),
-            outline.widthAnchor.constraint(equalTo: thumbnailView.widthAnchor, constant: 2 * MenuOutlineView.reach),
-            outline.heightAnchor.constraint(equalTo: thumbnailView.heightAnchor, constant: 2 * MenuOutlineView.reach),
-        ])
+        surroundPhoto(with: outline, reach: MenuOutlineView.reach)
         menuOutline = outline
     }
 
-    private func updateSelectionAppearance() {
-        let isSelected = selectionState != .none
+    /// - Parameter reach: How far the outline goes beyond the photo.
+    private func surroundPhoto(with outline: NSView, reach: CGFloat) {
+        outline.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            outline.centerXAnchor.constraint(equalTo: thumbnailView.centerXAnchor),
+            outline.centerYAnchor.constraint(equalTo: thumbnailView.centerYAnchor),
+            outline.widthAnchor.constraint(equalTo: thumbnailView.widthAnchor, constant: 2 * reach),
+            outline.heightAnchor.constraint(equalTo: thumbnailView.heightAnchor, constant: 2 * reach),
+        ])
+    }
+
+    private func showSelectionOutline() {
+        guard selectionState != .none else {
+            selectionOutline?.isHidden = true
+            return
+        }
+        let outline = selectionOutline ?? SelectionOutlineView()
+        outline.isHidden = false
+        outline.isEmphasized = isEmphasized
+        if selectionOutline == nil {
+            outline.wantsLayer = true
+            view.addSubview(outline, positioned: .below, relativeTo: thumbnailView)
+            surroundPhoto(with: outline, reach: ThumbnailGridMetrics.margin)
+            selectionOutline = outline
+        }
+    }
+
+    /// The active one of several also has a filled name, as selected files do in Finder. So it differs
+    /// by more than color, and nothing covers the photo. The filmstrip has no names and fills its only
+    /// line.
+    private func showSelection() {
+        showSelectionOutline()
         let isActive = selectionState == .active
-        thumbnailView.isOutlined = isSelected
-        // The active one also has a filled name, as selected files do in Finder. So
-        // it differs by more than color, and nothing covers the photo. The filmstrip
-        // has no names and fills its only line.
+        let fill = isEmphasized ? NSColor.selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
         nameLabel.drawsBackground = isActive
-        nameLabel.backgroundColor = .selectedContentBackgroundColor
+        nameLabel.backgroundColor = fill
         stateLabel.drawsBackground = isActive && !showsName
-        stateLabel.backgroundColor = .selectedContentBackgroundColor
-        nameLabel.textColor = isActive ? .alternateSelectedControlTextColor : .labelColor
+        stateLabel.backgroundColor = fill
+        nameLabel.textColor = isActive && isEmphasized ? .alternateSelectedControlTextColor : .labelColor
+    }
+
+    private func updateSelectionAppearance() {
+        showSelection()
+        let isSelected = selectionState != .none
         view.setAccessibilitySelected(isSelected)
-        view.setAccessibilityValue(isActive ? "Active" : nil)
+        view.setAccessibilityValue(selectionState == .active ? "Active" : nil)
         view.setAccessibilityCustomActions([
             NSAccessibilityCustomAction(name: isSelected ? "Remove from Selection" : "Add to Selection") { [weak self] in
                 self?.clickForAccessibility(.command) ?? false
@@ -738,7 +790,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
                 detail: captionDetail,
                 label: label,
                 rating: captionRating,
-                isActive: selectionState == .active,
+                fill: selectionState != .active ? .none : isEmphasized ? .blue : .gray,
                 lineWidth: lineWidth
             )
     }

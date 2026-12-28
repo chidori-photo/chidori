@@ -34,40 +34,20 @@ struct LoupePhotoArea: NSViewRepresentable {
     /// Called with true when the user starts to resize the window, and with false at the end.
     let onLiveResize: (Bool) -> Void
 
-    func makeNSView(context: Context) -> LoupeFocusFrame {
-        let view = LoupeFocusFrame(around: LoupeScrollView(model: model))
+    func makeNSView(context: Context) -> LoupeScrollView {
+        let view = LoupeScrollView(model: model)
         updateNSView(view, context: context)
         return view
     }
 
-    func updateNSView(_ view: LoupeFocusFrame, context: Context) {
-        view.scrollView.onLiveResize = onLiveResize
-        view.scrollView.show(picture)
+    func updateNSView(_ view: LoupeScrollView, context: Context) {
+        view.onLiveResize = onLiveResize
+        view.show(picture)
     }
 
     /// As in `ThumbnailGridView`: once it is gone, nothing may find it in the window.
-    static func dismantleNSView(_ view: LoupeFocusFrame, coordinator: ()) {
+    static func dismantleNSView(_ view: LoupeScrollView, coordinator: ()) {
         view.removeFromSuperview()
-    }
-}
-
-/// The scroll view with a frame around it while the large photo has the keyboard. The room
-/// for the frame is always there, so it neither covers the photo nor moves it.
-final class LoupeFocusFrame: KeyboardFrame {
-    let scrollView: LoupeScrollView
-
-    init(around scrollView: LoupeScrollView) {
-        self.scrollView = scrollView
-        super.init(frame: .zero)
-        addSubview(scrollView)
-        scrollView.photo.onFocusChange = { [weak self, weak photo = scrollView.photo] in
-            self?.hasKeyboard = photo?.isFocused == true
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        scrollView.frame = bounds.insetBy(dx: Self.width, dy: Self.width)
     }
 }
 
@@ -397,11 +377,6 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     let model: AppModel
     /// A click that didn't drag, in this view's coordinates.
     var onClick: ((CGPoint) -> Void)?
-    var onFocusChange: (() -> Void)?
-    /// Whether keys go to this view while its window is in front.
-    private(set) var isFocused = false {
-        didSet { onFocusChange?() }
-    }
     private(set) var itemID: Int64?
     private(set) var level = ZoomLevel.fit
     private(set) var chosenLevel = ZoomLevel.fit
@@ -450,16 +425,6 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     /// Counts from the top, as photos do.
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
-
-    override func becomeFirstResponder() -> Bool {
-        isFocused = super.becomeFirstResponder()
-        return isFocused
-    }
-
-    override func resignFirstResponder() -> Bool {
-        isFocused = !super.resignFirstResponder()
-        return !isFocused
-    }
 
     /// With this, AppKit asks `updateLayer` for a picture instead of drawing one. A
     /// photo that was only put into the layer could be drawn over at any time.

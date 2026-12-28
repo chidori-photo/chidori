@@ -8,12 +8,6 @@ import ChidoriServices
 /// the thumbnail already has the size and place of the sharp photo, and nothing jumps
 /// when that arrives.
 enum LoupeLayout {
-    /// What is left of the space for the photo, inside the frame that shows the keyboard
-    /// focus.
-    static func photoArea(in space: CGSize) -> CGSize {
-        CGSize(width: max(0, space.width - 2 * KeyboardFrame.width), height: max(0, space.height - 2 * KeyboardFrame.width))
-    }
-
     /// The size of the whole photo when upright. For a photo, the catalog has
     /// the size as stored in the file, for a video the upright one already.
     static func fullSize(of item: MediaItem) -> PixelSize? {

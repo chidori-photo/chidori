@@ -87,6 +87,10 @@ extension ThumbnailGridView {
             model.visibleItemIDsByView[ownerID] = { [weak self] in
                 self?.visibleItemIDs ?? []
             }
+            // Whichever window it is: this one, or one that takes the keys from it.
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(showEmphasis), name: name, object: nil)
+            }
         }
 
         private var visibleItemIDs: [Int64] {
@@ -883,6 +887,14 @@ extension ThumbnailGridView {
             }
         }
 
+        /// Shows the selection in blue if the keys go to the photos in this view, or else in gray.
+        @objc func showEmphasis() {
+            let isEmphasized = collectionView?.isEmphasized == true
+            for cell in cells.allObjects {
+                cell.isEmphasized = isEmphasized
+            }
+        }
+
         private func selectionState(of itemID: Int64) -> ThumbnailCollectionItem.SelectionState {
             guard selection.contains(itemID) else {
                 return .none
@@ -1134,6 +1146,7 @@ extension ThumbnailGridView {
             cells.add(cell)
             // It is in view now, and goes on loading for as long as it is.
             prefetchedItemIDs.removeValue(forKey: indexPath.item)
+            cell.isEmphasized = collectionView.isEmphasized
             cell.selectionState = selectionState(of: itemID)
             cell.isOutlinedForMenu = isOutlined(itemID)
             cell.onAccessibilityMenu = { [weak self] itemID in

@@ -106,12 +106,12 @@ func onlyThePhotoOfARejectedItemIsDimmed(place: CellPlace, appearance: NSAppeara
     let shown = CellOnScreen(place, appearance: appearance)
     defer { shown.close() }
     let photo = try loadedThumbnail(.square, color: .orange)
-    func middle(_ rating: Rating, selected: Bool = false) throws -> (photo: CellPicture.Pixel, edge: CellPicture.Pixel) {
+    func middle(_ rating: Rating, selected: Bool = false) throws -> (photo: CellPicture.Pixel, outline: CellPicture.Pixel) {
         shown.show(try cellItem(rating: rating), photo)
         shown.cell.selectionState = selected ? .selected : .none
         let picture = try shown.picture()
         let area = picture.thumbnail
-        return (picture[area.midX, area.midY], picture[area.minX, area.minY])
+        return (picture[area.midX, area.midY], picture[area.minX - 1, area.midY])
     }
     let (plain, _) = try middle(.unrated)
     let background = try shown.picture()[0, 0]
@@ -119,8 +119,8 @@ func onlyThePhotoOfARejectedItemIsDimmed(place: CellPlace, appearance: NSAppeara
     let dimmed = try middle(.rejected).photo
     #expect(dimmed.contrast(to: background) < plain.contrast(to: background) * 0.75, "\(dimmed), \(plain)")
     #expect(dimmed.contrast(to: background) > 1.05, "it can still be seen")
-    // The frame of a selected one is as strong as that of others.
-    #expect(try middle(.rejected, selected: true).edge == middle(.unrated, selected: true).edge)
+    // The outline of a selected one is as strong as that of others.
+    #expect(try middle(.rejected, selected: true).outline == middle(.unrated, selected: true).outline)
     #expect(try middle(.unrated).photo == plain, "the next photo in the same cell")
 
     // A symbol has to be seen as well as before, also in the cell of a rejected photo.
