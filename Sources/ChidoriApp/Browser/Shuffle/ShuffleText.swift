@@ -55,7 +55,7 @@ enum ShuffleText {
         case .weighted:
             "Picks a random group each time. You set how much large ones are favored."
         case .distributed:
-            "Spreads each group evenly over the order. Large ones still fill most of the view."
+            "Spaces each group evenly. Large ones still fill most of the view, as with Uniform."
         case .hierarchical:
             "Goes in rounds at every level of the folder tree."
         }
@@ -64,6 +64,12 @@ enum ShuffleText {
     /// The same for the menu, where choosing is applying.
     static func explanation(_ strategy: ShuffleStrategy, turnsOnSubfolders: Bool) -> String {
         explanation(strategy) + (turnsOnSubfolders ? " Turns on Show Photos in Subfolders." : "")
+    }
+
+    /// Which strategy balances, for the menu that only has what is balanced. While photos are
+    /// sorted, no strategy has a check mark.
+    static func shuffles(with strategy: ShuffleStrategy) -> String {
+        "Shuffles with \(name(strategy))"
     }
 
     /// What counts as a group, where the name alone leaves a question open.
@@ -88,7 +94,7 @@ enum ShuffleText {
     }
 
     static let strengthExplanation =
-        "0% treats all photos alike. 100% gives every group the same chance each time."
+        "0% is like Uniform. At 100%, every group has the same chance each time, nearly like Stratified."
 
     /// - Parameter grouping: That of the configuration, which for a hierarchical
     ///   shuffle is the folder.
@@ -107,7 +113,7 @@ enum ShuffleText {
     }
 
     static let runLimitExplanation =
-        "Kept where possible, even if that shifts the balance a little. If one group is much larger than the others, the limit can have no effect. In rare cases a run gets longer."
+        "Kept where possible. If one group is much larger than the others, this can make small groups come up less often at first, or have no effect. In rare cases a run gets longer."
 
     static let turnsOnSubfolders =
         "Applying this also turns on Show Photos in Subfolders. Without them, there is only one folder and nothing to balance."
