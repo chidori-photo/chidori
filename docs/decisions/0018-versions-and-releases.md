@@ -47,7 +47,7 @@ Release when something merged is worth using, not after every merge. `just relea
 4. Install the app in Applications. Keep the three previous versions and their backups.
 5. Tag the commit and create a GitHub release with the catalog number and notes generated from the pull request titles. No app is attached.
 
-A failed step stops the release and leaves the installed app working. If only step 5 failed, running it again for the same version and commit only does that step. Agents run it only when the maintainer asks for a release.
+A failed step stops the release and leaves the installed app working. If only step 5 failed, running it again for the same version and commit only does that step. The [roadmap](../ROADMAP.md#summary) says when agents may run it.
 
 ### Going back
 

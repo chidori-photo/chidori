@@ -96,7 +96,7 @@ changed-paths base="origin/main" head="HEAD":
 run: build
     swift run --skip-build Chidori
 
-# See docs/RELEASING.md. Agents run this only when the maintainer asks for a release.
+# See docs/RELEASING.md. AGENTS.md says when agents may run this.
 # Build, sign, install, tag and publish a release on this Mac; without a version, the next one.
 [group('Release')]
 release version="":
