@@ -140,4 +140,20 @@ ChidoriDomainTests.Suite/works()/UndoTests.swift:3:6
 ChidoriNewTests.Suite/works()/NewTests.swift:3:6
 IDS
 
+# A file with this line is about the whole app, so it runs whatever changed.
+git checkout --quiet main
+with_tests Tests/ChidoriAppTests/{App/Size,Browser/Chosen}Tests.swift
+for file in Tests/ChidoriAppTests/{App/Size,Browser/Chosen}Tests.swift; do
+  echo "// just quick always runs this file." >> "$file"
+done
+git add Tests
+git commit --quiet -m "test: the whole app"
+git checkout --quiet -b whole
+quick "the tests about the whole app always run" 0 main <<'IDS'
+ChidoriAppTests.Suite/works()/SizeTests.swift:3:6
+ChidoriAppTests.Suite/works()/ChosenTests.swift:3:6
+ChidoriDomainTests.Suite/works()/UndoTests.swift:3:6
+ChidoriNewTests.Suite/works()/NewTests.swift:3:6
+IDS
+
 exit $((failures > 0))
