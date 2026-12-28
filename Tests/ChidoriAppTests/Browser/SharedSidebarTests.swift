@@ -510,6 +510,60 @@ extension WindowTests {
         #expect(try app.line() == line - 4 * 24)
     }
 
+    /// macOS may not say either that the pointer came to the collections meanwhile. It rests there, so
+    /// nothing says so later.
+    @Test(arguments: ["a menu", "a sheet"], [true, false])
+    func theLineStaysForAPointerThatCameWhileTheUserWasBusy(busyWith: String, comes: Bool) async throws {
+        let app = try await openApp(folders: 5, collections: 170)
+        defer { app.close() }
+        let line = try app.line()
+        let center = NotificationCenter.default
+        let sheet = PretendWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        // Over the folders.
+        try app.movePointer(to: line + 60)
+        if busyWith == "a menu" {
+            center.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
+        } else {
+            app.window.openForSheets()
+            app.window.beginSheet(sheet, completionHandler: nil)
+        }
+        app.window.pointer = NSPoint(x: 100, y: comes ? line - 50 : line + 60)
+        await app.settle()
+        #expect(app.model.sidebar.held == nil)
+        if busyWith == "a menu" {
+            center.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+        } else {
+            app.window.endSheet(sheet)
+            await waitUntil { app.window.attachedSheet == nil }
+        }
+        await app.settle()
+        app.model.folderList = try folderList(rows: 9)
+        await app.settle()
+        #expect(try app.line() == (comes ? line : line - 4 * 24))
+        try app.movePointer(overCollections: false)
+        await app.settle()
+        #expect(try app.line() == line - 4 * 24)
+    }
+
+    /// The pointer is where the collections were, and a menu closes there.
+    @Test func aHiddenListHoldsNoLine() async throws {
+        let app = try await openApp(folders: 5, collections: 170)
+        defer { app.close() }
+        let start = try app.gridFrame().minX
+        try await app.toggleSidebar(photosStartAt: 0)
+        app.window.pointer = NSPoint(x: 100, y: 50)
+        let center = NotificationCenter.default
+        center.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
+        center.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+        #expect(app.model.sidebar.held == nil)
+        app.window.pointer = nil
+        try await app.toggleSidebar(photosStartAt: start)
+        let line = try app.line()
+        app.model.folderList = try folderList(rows: 9)
+        await app.settle()
+        #expect(try app.line() == line - 4 * 24)
+    }
+
     /// AppKit then says nothing about the end of the drag.
     @Test func hidingTheListEndsADragInIt() async throws {
         let app = try await openApp(folders: 5, collections: 170)
@@ -713,6 +767,17 @@ extension WindowTests {
         try await app.doubleClickLine()
         #expect(try app.line() == 27 + 4 * 24 + 10)
         #expect(try !app.isEnabled(automatic))
+    }
+
+    /// The pointer is on the line then, which counts as over the collections.
+    @Test func aDoubleClickSharesTheHeightAlsoUnderAPointerThatRests() async throws {
+        let app = try await openApp(folders: 13, collections: 3)
+        defer { app.close() }
+        try await app.dragLine(by: 100)
+        try app.movePointer(to: app.line())
+        try await app.doubleClickLine()
+        #expect(try app.line() == smallest)
+        #expect(app.model.sidebar.chosen == nil)
     }
 
     /// There is nothing to go back from, so it is no double-click.

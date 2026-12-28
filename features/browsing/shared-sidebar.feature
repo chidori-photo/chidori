@@ -52,6 +52,17 @@ Feature: Folders and collections share the sidebar
         | I drag the line               |
 
     @ui
+    Scenario Outline: The pointer comes to the collections while I am busy
+      Given <I am busy> and the pointer is over the folders
+      When it goes to the collections, I am done, and it rests there
+      Then the line stays where it is when indexing finds folders
+
+      Examples:
+        | I am busy                     |
+        | a menu is open                |
+        | a sheet or a question is open |
+
+    @ui
     Scenario: Both lists look the same
       Then "Folders" and "Collections" are headings of the same look, also for VoiceOver
       And only the collections can be hidden with their heading
