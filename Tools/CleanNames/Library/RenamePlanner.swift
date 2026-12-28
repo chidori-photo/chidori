@@ -170,9 +170,8 @@ struct RenamePlan {
 
         /// Whether it is a name, and one that the share shows as it is. For characters that it replaces, `NameMatcher.shown` decides.
         private func isClean(_ name: RealName) -> Bool {
-            let space = UInt8(ascii: " "), dot = UInt8(ascii: "."), slash = UInt8(ascii: "/")
-            guard name.text != nil, let first = name.bytes.first, let last = name.bytes.last, name.bytes.count <= 255 else { return false }
-            return first != space && last != space && last != dot && !name.bytes.contains(slash) && !name.bytes.contains(0)
+            guard let text = name.text, name.bytes.count <= 255 else { return false }
+            return !ShareNames.hasMadeUpName(text) && !name.bytes.contains(UInt8(ascii: "/")) && !name.bytes.contains(0)
         }
     }
 }

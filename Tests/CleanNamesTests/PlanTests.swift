@@ -311,6 +311,23 @@ import Testing
         #expect(try run.names() == ["good .jpg → good.jpg", "._good .jpg → ._good.jpg"])
     }
 
+    /// chidori would find a file by such a name, and take the renamed one for missing.
+    @Test func aNameThatTheShareShowsByAMadeUpOneIsRefused() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Tools/CleanNames/shown-names.json").standardizedFileURL
+        let examples = try JSONDecoder().decode([String: [String]].self, from: Data(contentsOf: file))
+        let nas = try MadeUpNAS()
+        for (kind, names) in examples {
+            for (number, name) in names.enumerated() {
+                try nas.file("\(kind) \(number) .jpg")
+                try nas.want("\(kind) \(number) .jpg", name)
+            }
+        }
+        let run = try nas.prepare()
+        let madeUp = try #require(examples["made up"]), plain = try #require(examples["as they are"])
+        #expect(try Set(run.kept(.invalidName)) == Set(madeUp.indices.map { "made up \($0) .jpg" }))
+        #expect(try Set(run.renames().map(\.new)) == Set(plain.map(RealName.init(_:))))
+    }
+
     /// Somebody has put another file there, with the time of the first one.
     @Test func theSameNameWithOtherContentsIsRefused() throws {
         let nas = try MadeUpNAS()

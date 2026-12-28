@@ -3,10 +3,12 @@
 
 What it says about whole runs is tested in Tests/CleanNamesTests.
 """
+import json
+import pathlib
 import sqlite3
 import unittest
 
-from check import Before, Unsure, is_hidden
+from check import Before, Unsure, has_made_up_name, is_hidden
 
 A, B, C = (letter * 32 for letter in (b"a", b"b", b"c"))
 
@@ -80,6 +82,12 @@ class FindingItems(unittest.TestCase):
     def test_what_chidori_never_shows(self):
         self.assertTrue(all(map(is_hidden, (b".a.jpg", b"._a.jpg", b"@eaDir", b"Thumbs.db", b"#recycle", b"lost+found"))))
         self.assertFalse(any(map(is_hidden, (b"a.jpg", b" .a.jpg", b"eaDir", b"\xff"))))
+
+    def test_what_the_share_has_a_made_up_name_for(self):
+        examples = json.loads(pathlib.Path(__file__).with_name("shown-names.json").read_text("utf-8"))
+        self.assertEqual([name for name in examples["made up"] if not has_made_up_name(name.encode())], [])
+        self.assertEqual([name for name in examples["as they are"] if has_made_up_name(name.encode())], [])
+        self.assertTrue(has_made_up_name(b"\xff"))
 
     def test_by_size_and_second(self):
         first, second = self.add_item("A~1.JPG", ms=5400), self.add_item("B~1.JPG", ms=6000)

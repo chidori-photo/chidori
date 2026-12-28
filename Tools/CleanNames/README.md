@@ -74,7 +74,7 @@ The steps say when to copy which one, with `scp`. Any other way is fine too, suc
 3. The old name, exactly as it is on the NAS. A name or path that is no valid UTF-8 is `{"hex": "…"}` with its bytes.
 4. The new name.
 
-Anything after that is ignored, such as a reason. The order doesn't matter. The file is UTF-8 and has the names as they are stored: an accent can be a character of its own. Make it right before, from the names that are there now. What can't be done only stays as it is, and the report says why: a new name that is taken, that the share can't show, that two would get, or that chidori hides, such as one with a dot at the start.
+Anything after that is ignored, such as a reason. The order doesn't matter. The file is UTF-8 and has the names as they are stored: an accent can be a character of its own. Make it right before, from the names that are there now. What can't be done only stays as it is, and the report says why: a new name that is taken, that the share can't show or shows by a made-up name, such as `con.jpg`, that two would get, or that chidori hides, such as one with a dot at the start.
 
 ## The steps
 

@@ -227,6 +227,7 @@ import Testing
         ("renames.jsonl", #"{"end":3}"#, #"{"end":3 }"#, "the log is about another list"),
         ("renames.log", "12-30.jpg", "12-31.jpg", "12:30.jpg was renamed in another way than planned"),
         ("renames.log", "12-30.jpg", ".12.jpg", "Trip  1/Day: 1/12:30.jpg was renamed to .12.jpg, which chidori never shows"),
+        ("renames.log", "12-30.jpg", "con.jpg", "Trip  1/Day: 1/12:30.jpg was renamed to con.jpg, but the share would show a made-up name for that"),
         ("renames.log", "12:30.jpg", "12:31.jpg", "Trip  1/Day: 1/12:31.jpg was renamed, but wasn't in the first list"),
     ]) func theCheckFindsWhatIsWrongOnTheNAS(file: String, old: String, new: String, problem: String) throws {
         let world = try makeWorld()

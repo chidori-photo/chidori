@@ -836,6 +836,17 @@ class Rules(Case):
         with self.assertRaises(Stop):
             self.listing([[0, root + "/../b", "1 .jpg", "1.jpg", []]])
 
+    def test_what_is_in_a_folder_with_a_made_up_name_is_listed(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "shown-names.json"), encoding="utf-8") as file:
+            examples = json.load(file)
+        made_up, plain = ([name.encode() for name in examples[kind]] for kind in ("made up", "as they are"))
+        self.need(*made_up + plain)
+        self.make(b"a .jpg", b"one")
+        for name in made_up + plain:
+            self.make(name)
+        folders, _ = self.listing([[0, self.root.decode(), "a .jpg", "a.jpg"]])
+        self.assertEqual(set(folders), {b"", *made_up})
+
     def test_only_files_that_could_be_mistaken_are_read(self):
         second = 1000000000
         for name, data, time in ((b"1 .jpg", b"one", 5 * second), (b"2.jpg", b"two", 5 * second + second // 2), (b"3.jpg", b"tri", 7 * second),

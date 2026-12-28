@@ -73,6 +73,20 @@ enum ShareNames {
         return CanonicalText.folded(String(String.UnicodeScalarView(name.unicodeScalars.map { isSpecial($0) ? placeholder : $0 })))
     }
 
+    /// Whether the share may show a made-up name for this one, whatever it does with special characters: with a space at
+    /// the start or end, a dot at the end, or the name of a device of Windows, such as `con.jpg`.
+    ///
+    /// `clean_names.py` and `check.py` have the same rule. The tests of all three use the examples in `shown-names.json`.
+    static func hasMadeUpName(_ name: String) -> Bool {
+        // Scalars, because an accent after a dot would make one `Character` of both.
+        let scalars = name.unicodeScalars
+        guard let first = scalars.first, let last = scalars.last else { return true }
+        func isSpace(_ scalar: Unicode.Scalar) -> Bool { scalar <= " " || scalar.properties.isWhitespace }
+        let device = String(scalars.prefix { $0 != "." }).lowercased()
+        return isSpace(first) || isSpace(last) || last == "." || scalars.contains("\u{7F}")
+            || device.wholeMatch(of: /con|prn|aux|nul|(com|lpt)[0-9]/) != nil
+    }
+
     /// Whether the share can have made it up. It says nothing about the real name then.
     static func isMadeUp(_ name: String) -> Bool { name.contains("~") }
 }

@@ -69,6 +69,19 @@ def is_hidden(name):
     return name.startswith(".") or canonical(name) in HIDDEN
 
 
+def has_made_up_name(name):
+    """Whether the share may show a made-up name such as `ABCDE~1.JPG` for this one. The rule for single characters is `Before.shown`."""
+    name = decoded(name)
+    if not name or name[-1] == ".":
+        return True
+    # A space of any kind at an end, or what is no character at all.
+    if any(ord(c) < 33 or c.isspace() for c in (name[0], name[-1])) or "\x7f" in name:
+        return True
+    # Windows has devices with these names, and Samba refuses them for its sake.
+    device = name.partition(".")[0].lower()
+    return device in ("con", "prn", "aux", "nul") or (len(device) == 4 and device[:3] in ("com", "lpt") and device[3] in "0123456789")
+
+
 def stamp(entry):
     """Size and second. chidori rounds to milliseconds first."""
     return entry["size"], (entry["time"] + 500_000) // 1_000_000 // 1000
@@ -340,6 +353,8 @@ class Check:
                 continue
             if is_hidden(raw(entry["new"])) and not is_hidden(name):
                 problems.append(f"{visible(join(path, name))} was renamed to {visible(raw(entry['new']))}, which chidori never shows")
+            if has_made_up_name(raw(entry["new"])):
+                problems.append(f"{visible(join(path, name))} was renamed to {visible(raw(entry['new']))}, but the share would show a made-up name for that")
             if number is None:
                 self.unknown += 1
                 continue

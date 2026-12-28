@@ -83,14 +83,21 @@ def join(*parts):
     return b"/".join(part for part in parts if part)
 
 
-def is_shown_differently(name):
-    """Whether the share may show another name than this one. Those folders are told apart by what is in them."""
+def has_made_up_name(name):
+    """Whether the share may show a made-up name for this one, such as `ABCDE~1.JPG`, whatever it does with single characters.
+
+    `check.py` and `RealName.swift` have the same rule. The tests of all three use the examples in shown-names.json."""
     try:
         decoded = name.decode("utf-8")
     except UnicodeDecodeError:
         return True
-    return (re.search(r'[\x00-\x1f\x7f"*:<>?\\|]', decoded) is not None or decoded != decoded.strip() or decoded.endswith(".")
-            or re.match(r"(con|prn|aux|nul|com\d|lpt\d)(\.|$)", decoded, re.IGNORECASE) is not None)
+    return (any(c <= " " or c.isspace() for c in decoded[:1] + decoded[-1:]) or decoded.endswith(".") or "\x7f" in decoded
+            or re.match(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])$", decoded.split(".")[0].lower()) is not None)
+
+
+def is_shown_differently(name):
+    """Whether the share may show another name than this one. Those folders are told apart by what is in them."""
+    return has_made_up_name(name) or re.search(br'[\x00-\x1f"*:<>?\\|]', name) is not None
 
 
 # The disk
