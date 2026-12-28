@@ -156,7 +156,7 @@ struct ShuffleSettingsView: View {
                 Button("New Seed") {
                     draft.seed = makeSeed()
                 }
-                .accessibilityHint("Picks a random number. It counts for all folders once you apply it.")
+                .accessibilityHint("Picks a random number. It counts for all folders and smart collections once you apply it.")
                 Button("Enter Seed…") {
                     isEnteringSeed = true
                 }

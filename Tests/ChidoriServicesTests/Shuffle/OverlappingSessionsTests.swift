@@ -46,7 +46,9 @@ struct OverlappingSessionsTests {
     }
 
     /// 500 until a reshuffle is complete.
-    private var savedSeed: UInt64 { library.savedSeed.rawValue }
+    private var seed: UInt64 {
+        get async { await library.seed.rawValue }
+    }
 
     private func expectCanceled(_ task: Task<OrderingUpdate, any Error>) async {
         await #expect(throws: CancellationError.self) { _ = try await task.value }
@@ -69,7 +71,7 @@ struct OverlappingSessionsTests {
         let update = try await reshuffled.value
         #expect(update.session.seed?.rawValue == 1_000)
         #expect(update.revision == 1)
-        #expect(savedSeed == 1_000)
+        #expect(await seed == 1_000)
         gate.open()
         #expect(try await sessions.refresh(.afterChanges, of: library.own)?.itemIDs == update.itemIDs)
     }
@@ -86,7 +88,7 @@ struct OverlappingSessionsTests {
         await expectCanceled(tasks[0])
         await expectCanceled(second)
         #expect(try await third.value.session.seed?.rawValue == 3)
-        #expect(savedSeed == 3)
+        #expect(await seed == 3)
         // The second one had nothing left to do, so it never read the catalog.
         #expect(gate.startedCount == 2)
     }
@@ -165,7 +167,7 @@ struct OverlappingSessionsTests {
         #expect(Set(update.itemIDs) == Set(before.itemIDs + added))
         #expect(update.session.seed == before.session.seed)
         #expect(!update.session.needsBalancing)
-        #expect(savedSeed == 500)
+        #expect(await seed == 500)
     }
 
     @Test func cancelingAReshuffleKeepsTheOrderAndSeed() async throws {
@@ -176,7 +178,7 @@ struct OverlappingSessionsTests {
         gate.open()
 
         await expectCanceled(reshuffled)
-        #expect(savedSeed == 500)
+        #expect(await seed == 500)
         let update = try #require(try await sessions.refresh(.afterChanges, of: library.own))
         #expect(update.itemIDs == before.itemIDs)
         #expect(update.revision == before.revision)
@@ -208,7 +210,7 @@ struct OverlappingSessionsTests {
         let update = try await stratified.value
         #expect(update.session.seed?.rawValue == 1_000)
         #expect(update.session.configuration == byFolder)
-        #expect(savedSeed == 1_000)
+        #expect(await seed == 1_000)
     }
 
     /// The seed belongs to no folder.
@@ -217,12 +219,12 @@ struct OverlappingSessionsTests {
         try await gate.waitForRead(1)
         let other = start(Population(folderID: library.other.id))
         try await library.waitForRequest(2)
-        #expect(savedSeed == 500)
+        #expect(await seed == 500)
         gate.open()
 
         await expectCanceled(reshuffled)
         #expect(try await other.value.session.seed?.rawValue == 1_000)
-        #expect(savedSeed == 1_000)
+        #expect(await seed == 1_000)
         // The folder that was reshuffled has the new order when it is opened again.
         #expect(try await start().value.session.seed?.rawValue == 1_000)
     }
@@ -238,7 +240,7 @@ struct OverlappingSessionsTests {
 
         await expectCanceled(reshuffled)
         await #expect(throws: (any Error).self) { _ = try await next.value }
-        #expect(savedSeed == 500)
+        #expect(await seed == 500)
         #expect(try await start().value.session.seed?.rawValue == 500)
     }
 
@@ -252,7 +254,7 @@ struct OverlappingSessionsTests {
         if hasStopped {
             gate.open()
             await expectCanceled(reshuffled)
-            #expect(savedSeed == 500)
+            #expect(await seed == 500)
         }
         let stratified = start(library.whole, byFolder)
         try await library.waitForRequest(2)
@@ -260,7 +262,7 @@ struct OverlappingSessionsTests {
 
         await expectCanceled(reshuffled)
         #expect(try await stratified.value.session.seed?.rawValue == 1_000)
-        #expect(savedSeed == 1_000)
+        #expect(await seed == 1_000)
     }
 
     /// Polls go on while photos are being indexed.
@@ -302,7 +304,7 @@ struct OverlappingSessionsTests {
 
         await expectCanceled(reshuffled)
         #expect(try await next.value.session.seed?.rawValue == 500)
-        #expect(savedSeed == 500)
+        #expect(await seed == 500)
     }
 
     /// The app may not have the result yet when it gives an order up. So it learns from
@@ -375,8 +377,7 @@ struct OverlappingSessionsTests {
         await expectCanceled(reshuffled)
         // The first order that was published.
         #expect(try await sorted.value.revision == 1)
-        #expect(library.savedSeed.rawValue == 500)
-        #expect(await sessions.seed.rawValue == 500)
+        #expect(await seed == 500)
     }
 
     /// The order and its seed count in one step. So nothing that comes later takes the
@@ -385,12 +386,12 @@ struct OverlappingSessionsTests {
     func aReshuffleThatIsCompleteKeepsItsSeed(isClosed: Bool) async throws {
         gate.open()
         #expect(try await start(seed: .new).value.revision == 1)
-        #expect(savedSeed == 1_000)
+        #expect(await seed == 1_000)
         if isClosed { await sessions.close() } else { await sessions.cancel() }
 
         #expect(try await start(Population(folderID: library.other.id))
             .value.session.seed?.rawValue == 1_000)
-        #expect(savedSeed == 1_000)
+        #expect(await seed == 1_000)
     }
 
     @Test func closingDuringARefreshThatFindsNothingEndsTheSession() async throws {
@@ -415,7 +416,7 @@ struct OverlappingSessionsTests {
 
         await expectCanceled(reshuffled)
         #expect(try await refreshed.value == nil)
-        #expect(savedSeed == 500)
+        #expect(await seed == 500)
         // Another view doesn't take over the seed.
         let next = try await start().value
         #expect(next.itemIDs.count == 20)
@@ -516,7 +517,7 @@ struct OverlappingSessionsTests {
         await expectCanceled(reshuffled)
         _ = try await sorted.value
         #expect(try await start().value.session.seed?.rawValue == 500)
-        #expect(savedSeed == 500)
+        #expect(await seed == 500)
     }
 
     @MainActor

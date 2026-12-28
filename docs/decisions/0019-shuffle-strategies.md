@@ -1,6 +1,6 @@
 # 0019: Shuffle strategies and ordering sessions
 
-- **Status:** Accepted — 2026-12-22. Amended 2026-12-24: one seed for the whole app instead of one per folder (section 6). The browser uses it; what is left is in the [plan](../plans/shuffle.md).
+- **Status:** Accepted — 2026-12-22. Amended 2026-12-24: one seed for the whole app instead of one per folder (section 6). Amended 2026-12-28: each launch makes a new one, and it isn't saved anymore (section 6). The browser uses it; what is left is in the [plan](../plans/shuffle.md).
 - **Date:** 2026-12-22
 - **Decides:** how random order can balance groups of photos, how an order is reproduced, and when it changes. Replaces the stored random order of [decision 0008](0008-random-order.md).
 
@@ -76,9 +76,9 @@ It isn't offered for uniform shuffle, because the result would no longer be unif
 
 - The same folder, item IDs, groups, configuration, seed and **algorithm version** give the same order. The order in which the catalog returns items or groups doesn't matter: items are sorted by ID and groups by their key first.
 - Randomness comes from the existing `SplitMix64`. Numbers in a range are drawn without modulo bias. Neither Swift's `Hasher` nor the order of a `Set` or `Dictionary` is used.
-- This holds across launches on one Mac. For a weighted strength between 0 and 1, `pow` may round differently in another version of macOS. After the catalog is rebuilt, folders and items have new IDs, so the order changes.
+- This holds across launches on one Mac, for whoever enters the same seed again. For a weighted strength between 0 and 1, `pow` may round differently in another version of macOS. After the catalog is rebuilt, folders and items have new IDs, so the order changes.
 - A change that alters any result raises the algorithm version. Only the current version is implemented; an order saved with an older one is made anew with the same seed.
-- **Each folder is shuffled with a seed of its own,** made from the app's seed (section 6) and the ID of the open folder. A shuffle draws its random numbers from the seed alone, and they decide which place gets which photo by ID. So with the app's seed itself, all folders with equally many photos would be mixed in the same way: the photo with the third lowest ID, usually the third by name, would have the same place in each. The seed is made in `OrderingSession` for everything it shuffles: the first order, balancing again, items that arrive and missing ones. The strategies don't know about it. The app only ever shows and saves its own seed.
+- **Each folder is shuffled with a seed of its own,** made from the app's seed (section 6) and the ID of the open folder. A shuffle draws its random numbers from the seed alone, and they decide which place gets which photo by ID. So with the app's seed itself, all folders with equally many photos would be mixed in the same way: the photo with the third lowest ID, usually the third by name, would have the same place in each. The seed is made in `OrderingSession` for everything it shuffles: the first order, balancing again, items that arrive and missing ones. The strategies don't know about it. The app only ever shows its own seed.
 - Whether subfolders are included makes no difference to the folder's seed.
 - Items added to an open view are shuffled with numbers made from the folder's seed and all their IDs, so each batch has its own pattern.
 
@@ -89,6 +89,7 @@ A session is one established order with its population, configuration and seed. 
 | Event | Effect |
 |---|---|
 | Scrolling, loading details, thumbnails | None |
+| chidori is opened | New seed for the whole app, before the first folder is shown. The new session has the active photo from before in view, and otherwise begins at the start |
 | Reshuffle, or another seed entered in the settings | New seed for the whole app, new session. Every other folder gets another order the next time it is opened |
 | Other strategy, criterion, strength or run limit | New session, same seed |
 | Subfolders shown or hidden ([decision 0022](0022-photos-in-subfolders.md)) | New session, same seed |
@@ -113,10 +114,11 @@ A view that includes subfolders is balanced only when the whole job ends. The jo
 - If a new request cancels a refresh and is then canceled itself, the refresh is made up for.
 - **The session lives in an actor of the services** (`OrderingSessions`), not in the app model. Which request counts and what waits for what are rules of this decision, and there they can be tested without a window. The app model only shows the newest result. Results have a number that goes up, because two of them may reach the main thread in the wrong order.
 - **One seed for the whole app.** Decided by the maintainer on 2026-12-24 ([#413](https://github.com/chidori-photo/chidori/issues/413)); before, each folder had its own. So one reshuffle changes the order of all folders: the open one at once, the others the next time they are opened. Folders are still mixed in different ways, even with equally many photos, because each is shuffled with a seed made from the app's and its ID (section 5).
-  - It is kept in the app's settings next to the shuffle settings, with a key of its own. It isn't in the catalog.
-  - If none is saved, or it can't be read, a random one is made once and saved. So the first launch with this version gives every shuffled folder another order once.
+  - **Each launch makes a new one,** at random. Decided by the maintainer on 2026-12-27 ([#918](https://github.com/chidori-photo/chidori/issues/918)). Until then the seed was saved in the app's settings and survived quitting, so a random order stayed the same for weeks. Nothing else replaces the seed but Reshuffle and entering one: not opening a folder or smart collection, not closing the window while chidori runs, not indexing, not another strategy.
+  - **It isn't saved.** The settings show it, so it can be copied and entered again after the next launch. The key `shuffleSeed` of earlier versions isn't read.
+  - **A launch goes back to the active photo, not to a scroll position.** In a new order, the photo that was at the top of the grid is anywhere. Without an active photo, the order begins at its start. The scroll positions of sorted photos still count.
   - The column `folders.shuffle_seed` had the seeds of the folders. Migration 7 drops it, together with adding smart collections ([decision 0023](0023-smart-collections.md)). Those seeds aren't kept, because nothing reads them.
-- **A new seed counts, and is saved, once an order with it is complete,** in the same step in which that order becomes the current session. Nothing can come between the two. If the order fails or the user cancels it, the seed and the order stay as they were. Only while no folder is open, an entered seed counts at once.
+- **A new seed counts once an order with it is complete,** in the same step in which that order becomes the current session. Nothing can come between the two. If the order fails or the user cancels it, the seed and the order stay as they were. Only while no folder is open, an entered seed counts at once.
 - **A request that replaces an unfinished reshuffle takes over its seed,** because the user already asked for another order: another strategy, and also another folder, because the seed belongs to none. So the shuffle settings already show that seed. If that request is canceled or fails, the reshuffle is given up with it.
 - **What gives a reshuffle up:** the user's Cancel, a sorted order, and `close()`, which ends the session because nothing shows its order. In all three no order with the new seed was ever there, and the user no longer waits for one. So random order later shows the photos as before. The cancellation of the task that waits for a reshuffle doesn't give it up, because an app also cancels a task to replace it.
 - **Once it is complete, a reshuffle keeps its seed,** even if a newer request, Cancel or `close()` comes before the app has shown its order.
@@ -146,8 +148,8 @@ The choice was part of the shuffle settings then, because balancing folders only
 - **A date or label changed while a view is open** doesn't move the item until the view is opened again.
 - **Reopening a folder that gained photos** changes the whole order, where stored keys only inserted the new ones.
 - **A renamed folder counts as a new one,** so its order changes, although the seed is the same.
-- **One folder can't be reshuffled on its own.** To get the orders of all folders back after a reshuffle, enter the seed from before, if you noted it.
-- **Catalog backups don't have the seed.** With another seed, a restored catalog shows its photos in other orders.
+- **One folder can't be reshuffled on its own.** To get the orders of all folders back after a reshuffle, enter the seed from before, if you copied it.
+- **A random order ends when chidori quits,** unless you copied its seed. The seed isn't in a catalog backup either.
 - **Balancing is only as good as the metadata.** A camera with a wrong clock makes a wrong year.
 
 ## Alternatives not chosen

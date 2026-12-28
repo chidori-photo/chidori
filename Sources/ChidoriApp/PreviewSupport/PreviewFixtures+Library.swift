@@ -258,7 +258,7 @@ extension PreviewFixtures {
             photoKeywords: PhotoKeywords(catalog: database, writer: database),
             filterMediaItems: FilterMediaItems(catalog: database),
             shuffle: ShuffleServices(
-                catalog: database, settings: .ephemeral(seed: ShuffleSeed(rawValue: 1))),
+                catalog: database, seed: ShuffleSeed(rawValue: 1)),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,
                 mountResolver: mountResolver,

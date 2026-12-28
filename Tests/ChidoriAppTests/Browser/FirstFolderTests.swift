@@ -45,13 +45,15 @@ private func waitUntilLaunchNoticed(in browser: ShuffledBrowser) async {
     }
 }
 
+/// - Parameter before: The order that chidori was left in.
 @MainActor
-private func expectPlace(_ photo: Int64, in browser: ShuffledBrowser) {
+private func expectPlace(_ photo: Int64, in browser: ShuffledBrowser, before: FolderSortOrder = .random) {
     let model = browser.model
     #expect(model.folderContents?.folder?.id == browser.trip.id)
     #expect(model.selectedFolderID == browser.trip.id)
     #expect(model.selectedItemID == photo)
-    #expect(model.gridScrollRestore?.anchor.itemID == photo)
+    // A position in a random order means nothing in another one.
+    #expect(model.gridScrollRestore?.anchor.itemID == (before == .random ? nil : photo))
     #expect(model.browserError == nil)
     #expect(browser.stateStore.load()?.folderID == browser.trip.id, "the place isn't forgotten")
 }
@@ -113,9 +115,11 @@ enum UnreadablePart: CaseIterable {
 @MainActor
 @Suite(.serialized)
 struct FirstFolderTests {
-    @Test(arguments: [false, true])
-    func anotherSortOrderChosenWhileTheFirstFolderLoadsKeepsThePlace(showsSubfolders: Bool) async throws {
-        let browser = try await ShuffledBrowser(showsSubfolders: showsSubfolders)
+    @Test(arguments: [(FolderSortOrder.random, false), (.random, true), (.filename, true)])
+    func anotherSortOrderChosenWhileTheFirstFolderLoadsKeepsThePlace(
+        before: FolderSortOrder, showsSubfolders: Bool
+    ) async throws {
+        let browser = try await ShuffledBrowser(order: before, showsSubfolders: showsSubfolders)
         defer { browser.remove() }
         let (photo, launch) = try await relaunchSlowly(browser)
         let model = browser.model
@@ -135,7 +139,7 @@ struct FirstFolderTests {
         #expect(model.folderSortOrder == .captureDate)
         #expect(browser.shown == (try await browser.sortedOrder(
             of: browser.trip, .captureDate, includesSubfolders: showsSubfolders)))
-        expectPlace(photo, in: browser)
+        expectPlace(photo, in: browser, before: before)
     }
 
     @Test func theLastOfSeveralSortOrdersCountsWhileTheFirstFolderLoads() async throws {
@@ -268,7 +272,7 @@ struct FirstFolderTests {
         await waitUntil { gate.didEnter && model.isRestoringBrowserState }
         await model.cancelOrder()
         await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
-        expectPlace(photo, in: browser)
+        expectPlace(photo, in: browser, before: .filename)
         #expect(model.isBrowserStateReady)
 
         let other = try #require(browser.shown.first)
@@ -308,7 +312,7 @@ struct FirstFolderTests {
         gates.choice.release()
         await choosing.value
         await launch.value
-        expectPlace(photo, in: browser)
+        expectPlace(photo, in: browser, before: .filename)
     }
 
     /// The same if the refresh ends last. The choice is over then, and nothing is shown yet.
@@ -347,7 +351,7 @@ struct FirstFolderTests {
 
         gates.refresh.release()
         await refreshing.value
-        expectPlace(photo, in: browser)
+        expectPlace(photo, in: browser, before: .filename)
         #expect(model.isBrowserStateReady)
     }
 
@@ -440,7 +444,7 @@ struct FirstFolderTests {
         // The folder was read once more without its subfolders, as I chose.
         #expect(!model.showsSubfolders && model.sortError == nil)
         #expect(model.isBrowserStateReady)
-        expectPlace(photo, in: browser)
+        expectPlace(photo, in: browser, before: .filename)
     }
 
     @Test(arguments: FirstFolderChoice.allCases)
@@ -466,12 +470,12 @@ struct FirstFolderTests {
         #expect(model.folderSortOrder == choice.orderBefore)
         #expect(model.showsSubfolders == choice.showsSubfoldersAfter)
         #expect(model.shuffleSettings == (choice == .shuffle ? ShuffledBrowser.balanced : .uniform))
-        #expect(browser.savedSeed == ShuffleSeed(rawValue: choice == .reshuffle ? 1_000 : 500))
+        #expect(await browser.seedInUse == ShuffleSeed(rawValue: choice == .reshuffle ? 1_001 : 1_000))
         #expect(browser.shown == (choice.orderBefore == .random
             ? try await browser.freshOrder(of: browser.trip, model.shuffleSettings)
             : try browser.ids(in: browser.trip)))
         #expect(model.isBrowserStateReady)
-        expectPlace(photo, in: browser)
+        expectPlace(photo, in: browser, before: choice.orderBefore)
     }
 
     /// The root folder opens instead, in the order chosen last and without an error.

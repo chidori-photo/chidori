@@ -18,12 +18,11 @@ private let byFolder = ShuffleConfiguration.stratified(by: .folder)
         .uniform, byFolder, .weighted(by: .kind, strength: strength),
         .distributed(by: .captureYear), .hierarchical(),
     ]
-    /// The orders of Trip with Day, and of Other, after a restart. Returns the seed
-    /// that the next one finds, too.
+    /// The orders of Trip with Day, and of Other, after a restart, and the seed in the end.
     func orders(
-        savedSeed: ShuffleSeed, reshuffling: Bool = false
-    ) async throws -> (orders: [[Int64]], savedSeed: ShuffleSeed) {
-        let library = try ShuffledLibrary(CatalogDatabase(path: path), seed: savedSeed)
+        from seed: ShuffleSeed, reshuffling: Bool = false
+    ) async throws -> (orders: [[Int64]], seed: ShuffleSeed) {
+        let library = try ShuffledLibrary(CatalogDatabase(path: path), seed: seed)
         if reshuffling {
             _ = try await library.sessions.start(library.whole, configuration: .uniform, seed: .new)
         }
@@ -35,7 +34,7 @@ private let byFolder = ShuffleConfiguration.stratified(by: .folder)
                 orders.append(update.itemIDs)
             }
         }
-        return (orders, library.savedSeed)
+        return (orders, await library.seed)
     }
     let seed = ShuffleSeed(rawValue: 7)
     do {
@@ -45,13 +44,13 @@ private let byFolder = ShuffleConfiguration.stratified(by: .folder)
         try library.add(20, to: library.other)
     }
 
-    let first = try await orders(savedSeed: seed)
-    #expect(first.savedSeed == seed)
-    #expect(try await orders(savedSeed: seed).orders == first.orders)
+    let first = try await orders(from: seed)
+    #expect(first.seed == seed)
+    #expect(try await orders(from: seed).orders == first.orders)
 
-    let reshuffled = try await orders(savedSeed: seed, reshuffling: true)
-    #expect(reshuffled.savedSeed.rawValue == 1_000)
-    #expect(try await orders(savedSeed: reshuffled.savedSeed).orders == reshuffled.orders)
+    let reshuffled = try await orders(from: seed, reshuffling: true)
+    #expect(reshuffled.seed.rawValue == 1_000)
+    #expect(try await orders(from: reshuffled.seed).orders == reshuffled.orders)
     for (new, old) in zip(reshuffled.orders, first.orders) {
         // Only Trip was reshuffled, but that counts for Other too.
         #expect(new != old)
@@ -59,7 +58,7 @@ private let byFolder = ShuffleConfiguration.stratified(by: .folder)
     }
 
     // Entering the seed from before brings back both.
-    let library = try ShuffledLibrary(CatalogDatabase(path: path), seed: reshuffled.savedSeed)
+    let library = try ShuffledLibrary(CatalogDatabase(path: path), seed: reshuffled.seed)
     let trip = try await library.sessions.start(library.whole, configuration: .uniform, seed: .given(seed))
     let other = try await library.sessions.start(
         Population(folderID: library.other.id), configuration: .uniform)
@@ -82,11 +81,12 @@ func foldersOfTheSameSizeAreShuffledDifferentlyAlsoAfterARestart(
     }
     /// For each place in the order of a folder, which of its photos by name is there.
     func patterns(_ sessions: OrderingSessions) async throws -> [[Int?]] {
+        let seed = await library.seed
         var patterns: [[Int?]] = []
         for folder in folders {
             let population = Population(folderID: folder.id)
             let update = try await sessions.start(population, configuration: configuration)
-            #expect(update.session.seed == library.savedSeed)
+            #expect(update.session.seed == seed)
             let byName = try library.sorted(population, by: .filename)
             patterns.append(update.itemIDs.map { byName.firstIndex(of: $0) })
         }
@@ -96,7 +96,7 @@ func foldersOfTheSameSizeAreShuffledDifferentlyAlsoAfterARestart(
     let shown = try await patterns(library.sessions)
     #expect(shown[0] != shown[1])
     #expect(Set(shown[0]) == Set(shown[1]))
-    let restarted = try ShuffledLibrary(library.catalog, seed: library.savedSeed)
+    let restarted = try await ShuffledLibrary(library.catalog, seed: library.seed)
     #expect(try await patterns(restarted.sessions) == shown)
 }
 
@@ -108,16 +108,16 @@ func foldersOfTheSameSizeAreShuffledDifferentlyAlsoAfterARestart(
     }
     let first = try await start(.kept, library.own)
     #expect(first.session.seed?.rawValue == 500)
-    #expect(library.savedSeed.rawValue == 500)
+    #expect(await library.seed.rawValue == 500)
 
     let new = try await start(.new, library.own)
     #expect(new.session.seed?.rawValue == 1_000)
-    #expect(library.savedSeed.rawValue == 1_000)
+    #expect(await library.seed.rawValue == 1_000)
     #expect(new.itemIDs != first.itemIDs)
 
     let given = try await start(.given(ShuffleSeed(rawValue: .max)), library.own)
     #expect(given.session.seed?.rawValue == .max)
-    #expect(library.savedSeed.rawValue == .max)
+    #expect(await library.seed.rawValue == .max)
 
     // Showing the subfolders, another folder or another strategy keeps the seed.
     #expect(try await start(.kept, library.whole).session.seed?.rawValue == .max)
@@ -291,7 +291,7 @@ func photosAreOnlyShuffledAgainIfMostAreNewWhenIndexingEnds(count: Int) async th
         _ = try await library.sessions.start(library.whole, configuration: .hierarchical(), seed: .new)
     }
 
-    #expect(library.savedSeed.rawValue == 500)
+    #expect(await library.seed.rawValue == 500)
     let update = try #require(try await library.sessions.refresh(.afterChanges, of: library.whole))
     #expect(update.itemIDs == first.itemIDs)
     #expect(update.revision == first.revision)

@@ -52,7 +52,7 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 - [x] Establish a session, and keep its order while items come and go
 - [x] Notice changes by comparing items, not counts, in every folder of the population
 - [x] Balance again when indexing ends
-- [x] Seeds per folder in the catalog. Replaced on 2026-12-24 by one seed for the whole app in its settings (decision 0019, section 6)
+- [x] Seeds per folder in the catalog. Replaced on 2026-12-24 by one seed for the whole app, which each launch makes anew since 2026-12-28 (decision 0019, section 6)
 - [x] Cancellation
 - [x] Remove the stored random keys, their indexes and the ordering by them. The connection check, which still used them, finds its file by ID now (decision 0019, section 7)
 

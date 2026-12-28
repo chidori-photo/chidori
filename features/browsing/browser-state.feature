@@ -1,10 +1,11 @@
 Feature: Remember the last folder, selection and scroll position
   The library reopens on the last browsed folder and selected item, with the
-  grid and filmstrip scrolled back where the user left them.
+  grid and filmstrip scrolled back where the user left them. Random order is a new
+  one then, and random-order.feature says where it begins.
 
   @ui
   Scenario: Reopening the library returns me to where I left off
-    Given I left the library in a folder with an item selected
+    Given I left the library in a sorted folder with an item selected
     And I had scrolled the grid and the filmstrip
     When I open chidori again
     Then I see that folder with the same item selected
@@ -13,7 +14,7 @@ Feature: Remember the last folder, selection and scroll position
 
   @ui
   Scenario: Choosing another sort order before the folder is there
-    Given I left the library in a large folder with an item selected
+    Given I left the library in a large sorted folder with an item selected
     When I open chidori again and choose another sort order while the folder loads
     Then I see that folder in the new order, with the same item selected
     And the grid is scrolled to where I left it

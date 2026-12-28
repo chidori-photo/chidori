@@ -408,7 +408,7 @@ struct Bench {
         for showsWindow in [false, true] {
             let photos = MadeUpFolder(count: count)
             var environment = environment
-            environment.shuffle = ShuffleServices(catalog: photos, settings: .ephemeral())
+            environment.shuffle = ShuffleServices(catalog: photos, seed: ShuffleSeed(rawValue: 1))
             environment.getFolderContentsPage = GetFolderContentsPage(store: photos)
             let (model, window) = try Self.open(environment, librarySnapshot, limit: 5_000) {
                 try show(in: $0)

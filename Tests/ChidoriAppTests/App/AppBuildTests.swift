@@ -122,7 +122,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
 
     do {
-        let release = try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(), fileManager: fileManager)
+        let release = try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), fileManager: fileManager)
         _ = try release.addRootFolder.execute(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
         )
@@ -135,7 +135,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
         "Caches/Chidori/thumbnail-cache.sqlite",
     ])
 
-    let development = try AppEnvironment.openDefault(build: .development, thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(), fileManager: fileManager)
+    let development = try AppEnvironment.openDefault(build: .development, thumbnailCacheSettingsStore: .ephemeral(), fileManager: fileManager)
     #expect(try development.catalogStore.rootFolder() == nil)
     _ = try development.addRootFolder.execute(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Samples"))
@@ -159,11 +159,8 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
 
     let environment = try AppEnvironment.openDefault(
         thumbnailCacheSettingsStore: .ephemeral(),
-        shuffleSettingsStore: .ephemeral(seed: ShuffleSeed(rawValue: 3)),
         fileManager: TemporaryLibraryFileManager(library: library)
     )
-    // Another store would forget the seed, and every launch would shuffle anew.
-    #expect(await environment.shuffle.sessions.seed == ShuffleSeed(rawValue: 3))
 
     await environment.thumbnailCleanup?.waitUntilDone()
     #expect(withoutLogFiles(try files(below: library).keys) == [
@@ -172,18 +169,34 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     ])
 }
 
-/// With another store, every launch would shuffle the photos anew.
+/// Up to version 0.1.27, chidori kept its seed in the settings.
 @MainActor
-@Test func theAppShufflesWithTheSeedInItsOwnSettings() async throws {
+@Test func eachLaunchHasASeedOfItsOwnAndSavesNone() async throws {
     // As above.
     try #require(AppBuild.current == .development)
     let library = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: library) }
-    let model = AppModel(
-        shuffleSettingsStore: .ephemeral(seed: ShuffleSeed(rawValue: 3)),
-        makeFileManager: { TemporaryLibraryFileManager(library: library) })
-    await model.start()
-    #expect(await model.environment?.shuffle.sessions.seed == ShuffleSeed(rawValue: 3))
+    // A name that is a path keeps the settings in that file.
+    let suite = library.appendingPathComponent("settings").path
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let key = "shuffleSeed"
+    defaults.set(Data("42".utf8), forKey: key)
+    let store = ShuffleSettingsStore(defaults: defaults)
+    func launch() async throws -> OrderingSessions {
+        let model = AppModel(
+            shuffleSettingsStore: store,
+            makeFileManager: { TemporaryLibraryFileManager(library: library) })
+        await model.start()
+        return try #require(model.environment?.shuffle.sessions)
+    }
+    let first = try await launch()
+    let seed = await first.seed
+    #expect(seed != ShuffleSeed(rawValue: 42))
+    await first.use(ShuffleSeed(rawValue: 43))
+    #expect(defaults.data(forKey: key) == Data("42".utf8))
+    let second = try await launch().seed
+    #expect(![42, 43, seed.rawValue].contains(second.rawValue))
 }
 
 /// As the app itself opens it. `OpeningTextTests` has what the window makes of it.
@@ -227,7 +240,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     let library = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: library) }
     let fileManager = TemporaryLibraryFileManager(library: library)
-    let release = try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(), fileManager: fileManager)
+    let release = try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), fileManager: fileManager)
     await release.thumbnailCleanup?.waitUntilDone()
     addUnknownMigration(
         toCatalogAt: try AppCatalogLocation.defaultDatabaseURL(build: .release, fileManager: fileManager)
@@ -235,7 +248,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     let before = try files(below: library)
 
     let model = AppModel(
-        openEnvironment: { try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(), fileManager: fileManager) },
+        openEnvironment: { try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), fileManager: fileManager) },
         thumbnailCacheSettingsStore: .ephemeral(),
         sortPreferenceStore: .ephemeral()
     )

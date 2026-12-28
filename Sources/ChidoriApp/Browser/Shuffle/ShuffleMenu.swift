@@ -53,7 +53,7 @@ struct ReshuffleButton: View {
         .disabled(model.folderSortOrder != .random || model.isUpdatingSort)
         .help("Reshuffle: show the photos in a new random order")
         .accessibilityLabel("Reshuffle")
-        .accessibilityHint("Shows this folder in a new random order, and other folders the next time you open them.")
+        .accessibilityHint("Shows these photos in a new random order, and other folders and smart collections the next time you open them.")
     }
 }
 

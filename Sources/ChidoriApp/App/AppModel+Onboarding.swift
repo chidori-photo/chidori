@@ -25,6 +25,8 @@ extension AppModel {
             return
         }
         hasStarted = true
+        // Before the first `await`, because the user can choose another order during the launch.
+        let wasInRandomOrder = sortPreferenceStore.load() == .random
         Task {
             await pauseBeforeOpeningText()
             // By now the window can show the library, or why it couldn't be opened.
@@ -68,7 +70,8 @@ extension AppModel {
                 browserStateWriter.clear()
             }
             unfinishedLaunch = UnfinishedLaunch(
-                savedState: validSaved, savedFolder: savedFolder, selectionGeneration: selectionAtStart)
+                savedState: validSaved, wasInRandomOrder: wasInRandomOrder, savedFolder: savedFolder,
+                selectionGeneration: selectionAtStart)
             await finishLaunch(using: environment)
             await showKnownDamage()
             phase = .ready(environment)
@@ -174,7 +177,8 @@ extension AppModel {
                     // folder, which the user tried to open, stays.
                     browserError = nil
                 }
-                await applyRestoredBrowserState(saved, folderID: folderID, using: environment)
+                await applyRestoredBrowserState(
+                    saved, wasInRandomOrder: launch.wasInRandomOrder, folderID: folderID, using: environment)
                 openedAnotherFolder = selectionGeneration != launch.selectionGeneration
             case .found:
                 // The saved folder was in the tree, but is gone by now; fall

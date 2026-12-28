@@ -43,7 +43,7 @@ struct ShuffleSettingsPreview: View {
     var body: some View {
         ShuffleSettingsView(
             draft: draft,
-            makeSeed: { ShuffleSeed(rawValue: .random(in: 0 ... .max)) },
+            makeSeed: { .random() },
             onApply: { _ in },
             onCancel: {}
         )

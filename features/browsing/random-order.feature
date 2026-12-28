@@ -1,8 +1,8 @@
 Feature: Browsing in random order
   Random order shows the photos of the open folder shuffled the way I chose in the
   shuffle settings, with those in subfolders if subfolders.feature says so. The
-  settings and the seed count for every folder. An order only changes when I ask for
-  another one.
+  settings and the seed count for every folder. Opening chidori makes a new order.
+  After that, it only changes when I ask for another one.
 
   Rule: Random order uses my shuffle settings
 
@@ -39,11 +39,74 @@ Feature: Browsing in random order
       Then I see the folder in random order
       But if it already was in random order, all photos stay in place
 
+  Rule: Each time I open chidori, random order is a new one
+
     @ui
-    Scenario: My order is still there after a restart
-      Given a folder I reshuffled, balanced by folder
+    Scenario: Opening chidori
+      Given I left chidori in random order
+      When I quit it and open it again
+      Then I see the photos of the folder in another random order
+      And the other folders and smart collections have another order too
+      But they are shuffled in the way I chose before
+
+    @ui
+    Scenario: My photo is still there in the new order
+      Given I left chidori in random order with a photo selected, and scrolled away from it
+      When I open chidori again
+      Then the photo is selected and in view, wherever it is in the new order
+
+    @ui
+    Scenario: Nothing was selected
+      Given I left chidori in random order without a selected photo, and scrolled far down
+      When I open chidori again
+      Then I see the new order from its start
+
+    @ui
+    Scenario Outline: I choose another order before the first one is there
+      Given I left chidori <in one order> without a selected photo, and scrolled far down
+      When I open it again, and choose <another order> before I see the photos
+      Then I see the folder in the order that I chose, from its start
+
+      Examples:
+        | in one order       | another order |
+        | in random order    | Filename      |
+        | sorted by filename | Random        |
+
+    @ui
+    Scenario Outline: The order stays while chidori is open
+      Given a folder in random order
+      When <something happens>
+      Then the seed is the same
+      And the folder has the same order when I see it again
+
+      Examples:
+        | something happens                                  |
+        | I open another folder or a smart collection        |
+        | I choose another strategy, and then the one before |
+        | I sort by filename, and then choose random order   |
+        | I turn Show Photos in Subfolders on, and off again |
+        | chidori indexes the folder and finds nothing new   |
+        | I close the window and open it again               |
+
+    @ui
+    Scenario: A seed that I entered
+      Given I entered a seed in the shuffle settings
       When I quit chidori and open it again
-      Then I see the same photos in the same order
+      Then photos are shuffled with another seed
+      But if I enter mine again, I see the order from before
+
+    @ui
+    Scenario: The first folder is shuffled only once
+      Given I left chidori in random order
+      When I open chidori again
+      Then the photos of the folder are read and shuffled once, and don't change their order after that
+
+    @ui
+    Scenario: A seed that an earlier version saved
+      Given version 0.1.27 saved its seed
+      When I open this version
+      Then photos are shuffled with a new seed
+      And chidori saves none
 
   Rule: Photos of subfolders can be browsed like the others
 
@@ -142,7 +205,7 @@ Feature: Browsing in random order
     Scenario: Canceling
       Given a folder that is being reshuffled
       When I cancel that
-      Then I see the order from before, also after a restart
+      Then I see the order from before
       And the other folders have theirs from before too
 
     @ui

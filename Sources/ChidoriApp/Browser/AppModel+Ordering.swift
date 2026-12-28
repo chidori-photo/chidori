@@ -210,7 +210,7 @@ extension AppModel {
             do {
                 showNewOrder(NotedOrder(update: update, moment: moment), page: try read.get())
             } catch {
-                // The session has replaced the one before and its seed is saved, so
+                // The session has replaced the one before and its seed counts, so
                 // the order counts anyway. Cells ask for the photos they need.
                 guard let opened = known(source) else {
                     // Nothing shows this session, and it may hold millions of IDs. A

@@ -403,7 +403,7 @@ func makeTestEnvironment(
     thumbnailBudget: ThumbnailCacheBudget? = nil,
     thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
     // With a random seed, a test could fail now and then.
-    shuffleSettingsStore: ShuffleSettingsStore = .ephemeral(seed: ShuffleSeed(rawValue: 1)),
+    shuffleSeed: ShuffleSeed = ShuffleSeed(rawValue: 1),
     folderPageSize: Int = 512,
     mediaItemFileProbe: any MediaItemFileProbing = AlwaysPresentMediaFileProbe(),
     mediaItemActionPerformer: any MediaItemActionPerforming = FakeMediaItemActionPerformer()
@@ -440,7 +440,7 @@ func makeTestEnvironment(
         thumbnailCacheDirectoryURL: cacheDirectory,
         thumbnailBudget: thumbnailBudget,
         thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
-        shuffleSettingsStore: shuffleSettingsStore,
+        shuffleSeed: shuffleSeed,
         observeMemoryPressure: observeMemoryPressure,
         folderPageSize: folderPageSize,
         mediaItemFileProbe: mediaItemFileProbe,

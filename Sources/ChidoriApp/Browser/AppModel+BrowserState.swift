@@ -8,6 +8,9 @@ import ChidoriServices
 struct UnfinishedLaunch {
     /// Nil if there was none that can be used.
     let savedState: PersistedBrowserState?
+    /// Whether the scroll positions in `savedState` are from a random order. The saved sort order
+    /// doesn't tell anymore once the user chose another one.
+    let wasInRandomOrder: Bool
     /// A later library load may find out more.
     var savedFolder: LibraryWorkspaceLoader.SavedFolderMatch
     /// Another one by now means that the user opened a folder.
@@ -125,8 +128,15 @@ extension AppModel {
     /// canonical path when their stored key is available. Invalid pieces are
     /// dropped silently; a normalized state is saved if anything was stale.
     /// The same goes for everything if the user opened another folder meanwhile.
+    ///
+    /// Scroll positions only count if the photos were sorted and still are. Each launch makes a new
+    /// random order, where the photo from before is somewhere else. Without them, the views go to
+    /// the active photo, or begin at the start.
+    ///
+    /// - Parameter wasInRandomOrder: As in `UnfinishedLaunch`.
     func applyRestoredBrowserState(
         _ saved: PersistedBrowserState,
+        wasInRandomOrder: Bool,
         folderID: Int64,
         using environment: AppEnvironment
     ) async {
@@ -187,9 +197,11 @@ extension AppModel {
         } else {
             selection = MediaSelection()
         }
+        // Both, because the user may have canceled the first order or chosen another one meanwhile.
+        let hasSamePlaces = !wasInRandomOrder && folderSortOrder != .random
         scrollRestoreToken += 1
         let token = scrollRestoreToken
-        if let grid = saved.gridScroll,
+        if hasSamePlaces, let grid = saved.gridScroll,
            grid.isValid,
            matches(grid.itemID, grid.itemCanonicalKey) {
             gridScrollRestore = BrowserScrollRestore(anchor: grid, token: token)
@@ -198,7 +210,7 @@ extension AppModel {
             gridScrollRestore = nil
             browserScrollAnchors.removeValue(forKey: .grid)
         }
-        if let filmstrip = saved.filmstripScroll,
+        if hasSamePlaces, let filmstrip = saved.filmstripScroll,
            filmstrip.isValid,
            matches(filmstrip.itemID, filmstrip.itemCanonicalKey) {
             filmstripScrollRestore = BrowserScrollRestore(anchor: filmstrip, token: token)

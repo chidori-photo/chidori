@@ -377,7 +377,6 @@ struct ThumbnailCacheRecoveryTests {
         let environment = try AppEnvironment.openDefault(
             build: .development,
             thumbnailCacheSettingsStore: .ephemeral(),
-            shuffleSettingsStore: .ephemeral(),
             fileManager: ChosenFoldersFileManager(
                 support: root.appendingPathComponent("Support", isDirectory: true),
                 caches: namesOne ? caches : nil)
