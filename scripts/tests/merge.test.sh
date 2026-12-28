@@ -871,13 +871,15 @@ slots() {
   hold check 1 2
   at sleep-3 'kill "$(cat "$WORK/holder.red")" 2>/dev/null || true'
   at "sleep-$1" 'kill "$(cat "$WORK/holder.check")"'
-  at check-1 'echo 3 > "$WORK/count.sleep"; bash scripts/slot.sh --two 60 true || exit'
+  at check-1 'echo 3 > "$WORK/count.sleep"; cp "$CHIDORI_WAITED" "$WORK/waited"; cp "$WORK/output" "$WORK/before"; bash scripts/slot.sh --two 60 true || exit'
 }
 waiting() {
   slots 1000
   run 1
   expect "it waits for a slot for more than 15 minutes" 0 "1" "red-first 0 1 against base;check ffmpeg 0 1" "#1 merged"
-  check "and says so, for red-first and for the check" test "$(grep -c '^Waiting for a build slot' "$WORK/output")" -ge 17
+  check "and says so once a minute" test "$(grep -c '^Waiting for a build slot' "$WORK/output")" -ge 17
+  check "also for red-first" grep -q '^Waiting for a build slot' "$WORK/before"
+  check "whose wait counts too" test "$(cat "$WORK/waited")" -ge 2
   slots 100
   at view-1 'echo 3590 > "$(echo "$WORK"/merge/run.*)/waited"'
   run 1

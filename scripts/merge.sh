@@ -25,7 +25,7 @@ fi
 
 # One at a time: two would test on top of a main that the other one changes. As
 # in slot.sh, the lock belongs to the open file and ends with this process. A
-# second call refuses instead of waiting: the first may need an hour, and agents'
+# second call refuses instead of waiting: the first may need over an hour, and agents'
 # tools give up earlier.
 work=$merge_dir
 mkdir -p "$work"

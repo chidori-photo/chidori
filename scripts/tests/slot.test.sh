@@ -131,6 +131,7 @@ check "so does the next one" waits latest
 end third
 check "the benchmark gets its turn" until_true runs benchmark
 check "it runs alone" running 1
+check "nobody is named as the next once it runs" test ! -s "$work/slots/queue"
 check "nobody queues once it runs" queue_is_free
 touch "$work/go"
 wait
@@ -323,6 +324,9 @@ check "a merge gives up after an hour in all" test "$status $(tail -n 1 "$work/s
 check "it says separately what it waits for" says_exactly merge "Waiting for a build slot..."
 let_go
 wait 2>/dev/null || true
+# Something that outlives the command would keep the output of the merge open.
+check "the command doesn't get that descriptor" \
+  env CHIDORI_WAITED="$work/waited" bash "$root/scripts/slot.sh" 60 bash -c '! { : >&8; } 2>/dev/null' 8>"$work/says.merge"
 cd "$root"
 
 # Many that each need a part of what the others have.
