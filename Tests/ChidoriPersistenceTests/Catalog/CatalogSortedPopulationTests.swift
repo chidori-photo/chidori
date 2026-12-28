@@ -116,7 +116,7 @@ func cancelingStopsSQLiteBeforeItHasSorted(order: StoredSortOrder) async throws 
 
         let read = try await database.sortedItemIDs(of: library, by: .filename)
         #expect(read == PopulationItemIDs(itemIDs: [1, 2], lastItemID: 2))
-        #expect(try database.itemIDs(of: library, newerThan: 2, checkCancellation: {}).itemIDs == [3])
+        #expect(try await database.itemIDs(of: library, newerThan: 2, checkCancellation: {}).itemIDs == [3])
     }
 }
 

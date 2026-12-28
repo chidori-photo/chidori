@@ -399,8 +399,8 @@ public actor OrderingSessions {
         now: @Sendable () -> ContinuousClock.Instant
     ) async throws -> Outcome {
         var result = Outcome(session: session, isChanged: false, lastSorting: lastSorting)
-        func read(newerThan itemID: Int64? = nil) throws -> PopulationItemIDs {
-            try catalog.itemIDs(
+        func read(newerThan itemID: Int64? = nil) async throws -> PopulationItemIDs {
+            try await catalog.itemIDs(
                 of: session.population, newerThan: itemID,
                 checkCancellation: Task.checkCancellation)
         }
@@ -408,7 +408,7 @@ public actor OrderingSessions {
         switch session.order {
         case let .sorted(order):
             if reason == .whileIndexing {
-                let newer = try read(newerThan: session.lastItemID)
+                let newer = try await read(newerThan: session.lastItemID)
                 // Only remembers how far it read, and with new items not even that.
                 _ = try result.session.append(newer)
                 let isTooEarly = lastSorting.map { !$0.isLongAgo(at: now()) } ?? false
@@ -422,19 +422,16 @@ public actor OrderingSessions {
             result.lastSorting = sorting
         case .shuffled where reason == .whileIndexing:
             result.isChanged = try result.session.append(
-                read(newerThan: session.lastItemID), checkCancellation: Task.checkCancellation)
+                await read(newerThan: session.lastItemID), checkCancellation: Task.checkCancellation)
             result.hasReadAll = false
         case .shuffled where reason == .update:
-            // `itemIDs` can't be interrupted before it finds the first item, which can take a
-            // second. In which order they come doesn't matter.
             result.isChanged = try result.session.match(
-                try await catalog.sortedItemIDs(of: session.population, by: .filename),
-                afterIndexing: false, checkCancellation: Task.checkCancellation)
+                await read(), afterIndexing: false, checkCancellation: Task.checkCancellation)
         case let .shuffled(configuration, seed):
             // If the order is made again anyway, there is nothing to compare.
             if reason == .afterChanges || !session.needsBalancing {
                 result.isChanged = try result.session.match(
-                    read(), afterIndexing: reason == .indexingEnded,
+                    await read(), afterIndexing: reason == .indexingEnded,
                     checkCancellation: Task.checkCancellation)
             }
             guard reason == .indexingEnded else { return result }

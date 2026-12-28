@@ -84,8 +84,8 @@ extension FakeCatalog: ShuffleCatalog {
     func itemIDs(
         of population: Population,
         newerThan itemID: Int64?,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationItemIDs {
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationItemIDs {
         try checkCancellation()
         let ids = try items(of: population).map(\.id)
         return PopulationItemIDs(

@@ -93,9 +93,9 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     func itemIDs(
         of population: Population,
         newerThan itemID: Int64?,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationItemIDs {
-        let read = try base.itemIDs(
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationItemIDs {
+        let read = try await base.itemIDs(
             of: population, newerThan: itemID, checkCancellation: checkCancellation)
         try wait(while: { lock.withLock { holdsRefreshes } }, checkCancellation: checkCancellation)
         return read

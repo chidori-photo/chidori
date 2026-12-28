@@ -91,8 +91,8 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
 
     func itemIDs(
         of population: Population, newerThan itemID: Int64?,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationItemIDs {
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationItemIDs {
         let last = last
         return PopulationItemIDs(itemIDs: Array((itemID ?? 0) + 1..<last + 1), lastItemID: last)
     }

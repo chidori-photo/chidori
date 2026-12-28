@@ -273,7 +273,7 @@ private func measureFilters(_ path: String) async throws {
         Population(folderID: 1, includesSubfolders: true),
     ] {
         var random = SplitMix64(seed: 7)
-        let ids = try catalog.itemIDs(of: population, newerThan: nil, checkCancellation: {}).itemIDs
+        let ids = try await catalog.itemIDs(of: population, newerThan: nil, checkCancellation: {}).itemIDs
         let snapshot = try MediaIDSnapshot(population: population, itemIDs: ids.shuffled(using: &random))
         for (name, filter) in filters {
             var times: [Double] = []

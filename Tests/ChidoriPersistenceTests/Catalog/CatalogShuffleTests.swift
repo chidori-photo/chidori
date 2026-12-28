@@ -115,7 +115,7 @@ func aReadNoticesThatItsTaskWasCanceled(inMemory: Bool) async throws {
     let read = Task {
         // Cancels itself, so that no timing is involved.
         withUnsafeCurrentTask { $0?.cancel() }
-        return try database.itemIDs(
+        return try await database.itemIDs(
             of: Population(folderID: 1), newerThan: nil, checkCancellation: Task.checkCancellation)
     }
     await #expect(throws: CancellationError.self) { _ = try await read.value }
@@ -134,8 +134,8 @@ func aReadNoticesThatItsTaskWasCanceled(inMemory: Bool) async throws {
     await #expect(throws: CatalogError.invalidStoredData) {
         _ = try await database.shuffleInput(of: population, for: .uniform, checkCancellation: {})
     }
-    #expect(throws: CatalogError.invalidStoredData) {
-        _ = try database.itemIDs(of: population, newerThan: nil, checkCancellation: {})
+    await #expect(throws: CatalogError.invalidStoredData) {
+        _ = try await database.itemIDs(of: population, newerThan: nil, checkCancellation: {})
     }
 }
 
@@ -169,9 +169,9 @@ func aReadNoticesThatItsTaskWasCanceled(inMemory: Bool) async throws {
     let population = Population(folderID: 1)
 
     // The check for cancellation runs after the first photo was found.
-    let ids = try database.itemIDs(of: population, newerThan: nil, checkCancellation: addPhoto)
+    let ids = try await database.itemIDs(of: population, newerThan: nil, checkCancellation: addPhoto)
     #expect(ids == PopulationItemIDs(itemIDs: [1], lastItemID: 1))
-    #expect(try database.itemIDs(of: population, newerThan: 1, checkCancellation: {}).itemIDs == [2])
+    #expect(try await database.itemIDs(of: population, newerThan: 1, checkCancellation: {}).itemIDs == [2])
 
     let checks = LockedCount()
     let read = try await database.shuffleInput(of: population, for: .uniform) {

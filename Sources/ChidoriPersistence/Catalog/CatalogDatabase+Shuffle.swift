@@ -137,32 +137,40 @@ extension CatalogDatabase: ShuffleCatalog {
     public func itemIDs(
         of population: Population,
         newerThan itemID: Int64?,
-        checkCancellation: @escaping () throws -> Void
-    ) throws -> PopulationItemIDs {
-        try readForShuffle { db in
-            let query: (sql: String, arguments: StatementArguments)
-            switch population {
-            case .folder(let id, let includesSubfolders):
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationItemIDs {
+        switch population {
+        case .folder(let id, let includesSubfolders):
+            // As in `shuffleInput`: the first item comes at once.
+            try readForShuffle { db in
                 try Self.requireFolder(db, id)
-                query = (
-                    itemID == nil ? Self.allItemIDsSQL : Self.newerItemIDsSQL,
-                    [id, includesSubfolders] + StatementArguments(itemID.map { [$0] } ?? []))
-            case .collection(let id):
-                query = try Self.query(db, forSmartCollection: id).statement(
+                return try Self.itemIDs(
+                    db, sql: itemID == nil ? Self.allItemIDsSQL : Self.newerItemIDsSQL,
+                    arguments: [id, includesSubfolders] + StatementArguments(itemID.map { [$0] } ?? []),
+                    checkCancellation: checkCancellation)
+            }
+        case .collection(let id):
+            try await readInterruptibly { db in
+                let query = try Self.query(db, forSmartCollection: id).statement(
                     selecting: "items.id", newerThan: itemID)
+                return try Self.itemIDs(
+                    db, sql: query.sql, arguments: query.arguments, checkCancellation: checkCancellation)
             }
-            let ids = try Int64.fetchCursor(db, sql: query.sql, arguments: query.arguments)
-            var itemIDs: [Int64] = []
-            while let id = try ids.next() {
-                if itemIDs.count.isMultiple(of: Self.itemsPerCancellationCheck) {
-                    try checkCancellation()
-                }
-                guard id > 0 else { throw CatalogError.invalidStoredData }
-                itemIDs.append(id)
-            }
-            // In the same `read` as the items, as in `shuffleInput`.
-            return PopulationItemIDs(itemIDs: itemIDs, lastItemID: try Self.lastItemID(db))
         }
+    }
+
+    private static func itemIDs(
+        _ db: Database, sql: String, arguments: StatementArguments, checkCancellation: () throws -> Void
+    ) throws -> PopulationItemIDs {
+        let ids = try Int64.fetchCursor(db, sql: sql, arguments: arguments)
+        var itemIDs: [Int64] = []
+        while let id = try ids.next() {
+            if itemIDs.count.isMultiple(of: itemsPerCancellationCheck) { try checkCancellation() }
+            guard id > 0 else { throw CatalogError.invalidStoredData }
+            itemIDs.append(id)
+        }
+        // In the same `read` as the items, as in `shuffleItems`.
+        return PopulationItemIDs(itemIDs: itemIDs, lastItemID: try lastItemID(db))
     }
 
     public func sortedItemIDs(
