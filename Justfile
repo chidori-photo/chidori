@@ -38,10 +38,11 @@ quick base="origin/main":
     @{{slot}} 600 bash scripts/quick-check.sh {{quote(base)}}
 
 # The list is a text file that isn't committed; docs/CI.md says how to write one.
-# Try a list of mutants, small mistakes put into the code on purpose, and say which of them no test notices.
+# Try a list of mutants, small mistakes put into the code on purpose, and say which of them the tests that they name don't notice; with --all before the list, try all tests.
+[positional-arguments]
 [group('Develop')]
-mutants list:
-    @bash scripts/try-mutants.sh {{quote(list)}}
+mutants *args:
+    @bash scripts/try-mutants.sh "$@"
 
 # Build and test the production package.
 [group('Develop')]
