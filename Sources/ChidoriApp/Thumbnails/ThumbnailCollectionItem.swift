@@ -21,12 +21,7 @@ private final class ThumbnailSquareView: NSImageView {
                 let view = DimmingView(frame: bounds)
                 view.wantsLayer = true
                 view.autoresizingMask = [.width, .height]
-                // Below the badges, which stay as clear as those of other photos.
-                if let badge = subviews.first(where: { $0 is ThumbnailBadge }) {
-                    addSubview(view, positioned: .below, relativeTo: badge)
-                } else {
-                    addSubview(view)
-                }
+                addBelowBadges(view)
                 dimming = view
             } else {
                 dimming?.removeFromSuperview()
@@ -37,6 +32,112 @@ private final class ThumbnailSquareView: NSImageView {
 
     /// Only there while it is needed, which is seldom.
     private var dimming: DimmingView?
+
+    /// The badges stay as clear as those of other photos.
+    private func addBelowBadges(_ view: NSView) {
+        if let badge = subviews.first(where: { $0 is ThumbnailBadge }) {
+            addSubview(view, positioned: .below, relativeTo: badge)
+        } else {
+            addSubview(view)
+        }
+    }
+
+    /// Stays once it is there, because most cells show one before each photo.
+    private var loadingArea: LoadingAreaView?
+
+    /// The one in the middle of the plain area. Made when it is needed for the first time, because most
+    /// photos are there before.
+    private var loadingSymbolView: NSImageView?
+
+    /// Nil if there is none, or no plain area.
+    var loadingSymbol: PlaceholderSymbol? {
+        didSet {
+            guard loadingSymbol != oldValue else {
+                return
+            }
+            if loadingSymbol != nil, loadingSymbolView == nil {
+                let view = NSImageView()
+                view.contentTintColor = contentTintColor
+                // As with the other parts of a cell, its own label says all of it.
+                view.cell?.setAccessibilityElement(false)
+                addBelowBadges(view)
+                loadingSymbolView = view
+            }
+            loadingSymbolView?.image = loadingSymbol?.image
+            loadingSymbolView?.isHidden = loadingSymbol == nil
+            needsLayout = true
+        }
+    }
+
+    /// Shows a plain area without a symbol instead of a photo.
+    ///
+    /// - Parameter shape: That of the photo that is loading, or nil if nobody knows it.
+    func showLoadingArea(_ shape: PixelSize?) {
+        endFade()
+        image = nil
+        isDimmed = false
+        let area = loadingArea ?? LoadingAreaView()
+        if loadingArea == nil {
+            addBelowBadges(area)
+            loadingArea = area
+        }
+        area.isHidden = false
+        loadingSymbol = nil
+        self.shape = shape
+    }
+
+    /// - Parameter fadesIn: Whether it takes the place of the plain area with a short fade.
+    func show(photo: NSImage, _ shape: PixelSize, isDimmed: Bool, fadesIn: Bool) {
+        if image !== photo {
+            fadesIn ? fade() : endFade()
+            image = photo
+        }
+        hideLoadingArea()
+        imageScaling = .scaleProportionallyUpOrDown
+        self.isDimmed = isDimmed
+        self.shape = shape
+    }
+
+    /// Symbols keep their own small size in the middle of the square.
+    func show(_ symbol: PlaceholderSymbol) {
+        endFade()
+        hideLoadingArea()
+        isDimmed = false
+        imageScaling = .scaleNone
+        image = symbol.image
+        shape = nil
+    }
+
+    private func hideLoadingArea() {
+        loadingArea?.isHidden = true
+        loadingSymbol = nil
+    }
+
+    /// Lets go of the picture, so that its memory can be used for others.
+    func releasePicture() {
+        endFade()
+        image = nil
+    }
+
+    /// Lets what is shown next take the place of what is there now with a short fade. This is a
+    /// *transition*: Core Animation goes from a picture of the layer, with all that lies on it, to the
+    /// new one. So the photo, its dimming and the end of the plain area are one change, and a badge
+    /// that stays doesn't seem to move.
+    private func fade() {
+        let duration = Motion.photo * Motion.timeScale.arrival
+        guard duration > 0, !Motion.isReduced() else {
+            return
+        }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = duration
+        fade.timingFunction = Motion.timingFunction
+        layer?.add(fade, forKey: kCATransition)
+    }
+
+    private func endFade() {
+        layer?.removeAnimation(forKey: kCATransition)
+    }
 
     /// The badge of a photo with keywords, or nil if this one has none.
     var keywordBadge: KeywordBadge? { madeBadge?.isHidden == false ? madeBadge : nil }
@@ -119,12 +220,41 @@ private final class ThumbnailSquareView: NSImageView {
 
     override func layout() {
         super.layout()
-        // The first one is at the right (The Badge Rule).
-        let badges = [keywordBadge, videoBadge, missingBadge].compactMap(\.self)
+        let photo = ThumbnailArea.area(of: shape, in: bounds)
+        if let loadingArea, !loadingArea.isHidden {
+            // Whole pixels, so that none is only half covered.
+            loadingArea.frame = backingAlignedRect(photo, options: .alignAllEdgesNearest)
+        }
+        layOutBadges(on: photo)
+        layOutLoadingSymbol()
+    }
+
+    /// In the middle, or above the badges if they are in the way, as on a video in the filmstrip.
+    private func layOutLoadingSymbol() {
+        guard let view = loadingSymbolView, !view.isHidden, let size = view.image?.size else {
+            return
+        }
+        // Whole points, so that no pixel is only half covered.
+        var frame = NSRect(
+            x: ((bounds.width - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded(),
+            width: size.width, height: size.height)
+        if let badge = shownBadges.first(where: { $0.frame.intersects(frame) })?.frame {
+            let gap = ThumbnailBadge.gap
+            frame.origin.y = isFlipped ? badge.minY - gap - size.height : badge.maxY + gap
+        }
+        view.frame = frame
+    }
+
+    /// The first one is at the right (The Badge Rule).
+    private var shownBadges: [ThumbnailBadge] {
+        [keywordBadge, videoBadge, missingBadge].compactMap(\.self)
+    }
+
+    private func layOutBadges(on photo: NSRect) {
+        let badges = shownBadges
         guard !badges.isEmpty else {
             return
         }
-        let photo = photoArea
         let (side, inset) = (ThumbnailBadge.side, ThumbnailBadge.inset)
         let step = side + ThumbnailBadge.gap
         let width = step * CGFloat(badges.count) - ThumbnailBadge.gap
@@ -139,14 +269,14 @@ private final class ThumbnailSquareView: NSImageView {
         }
     }
 
-    /// Where the photo is in the square. A symbol stands for a photo of any shape, so then it is
-    /// all of the square.
-    private var photoArea: NSRect {
-        guard imageScaling != .scaleNone, let size = image?.size, size.width > 0, size.height > 0 else {
-            return bounds
+    /// The shape of the photo, also while it is still loading. Nil for a symbol, which stands for a
+    /// photo of any shape, and if nobody knows it.
+    private var shape: PixelSize? {
+        didSet {
+            if shape != oldValue {
+                needsLayout = true
+            }
         }
-        let scale = min(bounds.width / size.width, bounds.height / size.height)
-        return bounds.insetBy(dx: (bounds.width - size.width * scale) / 2, dy: (bounds.height - size.height * scale) / 2)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -158,6 +288,17 @@ private final class ThumbnailSquareView: NSImageView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
         }
+    }
+}
+
+/// The plain area that has the place of a photo while it loads.
+private final class LoadingAreaView: NSView {
+    override var wantsUpdateLayer: Bool { true }
+
+    /// AppKit calls it again when the appearance changes. One step darker or lighter than the square
+    /// behind it, which has the same color on the window's background.
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
     }
 }
 
@@ -496,14 +637,15 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         self.view = root
     }
 
-    /// Why the photo can't be shown, and what helps. Nil if nothing is wrong.
+    /// Why the photo can't be shown, and what helps, or that it takes long. Nil if nothing is wrong.
     private var problem: String? {
         if configuredUnavailableID != nil {
             return ThumbnailTooltip.detailsUnavailable
         }
-        return configuredItem.flatMap {
+        let problem = configuredItem.flatMap {
             ThumbnailTooltip.problem(with: $0, configuredState, failure: model?.thumbnails.failures[$0.id])
         }
+        return problem ?? (showsLoadingSymbol ? ThumbnailTooltip.stillLoading(configuredItem?.kind) : nil)
     }
 
     /// What the tooltip says at a place in the cell's view.
@@ -571,8 +713,22 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         showsName ? ThumbnailGridMetrics.margin - stateLabel.alignmentRectInsets.left : 0
     }
 
-    /// Shows a lightweight placeholder until the visible snapshot item's
-    /// metadata page arrives, while still tracking its ID for cancellation.
+    /// Whether the user waits for the photo: a plain area is in its place.
+    private(set) var isWaiting = false
+
+    /// Whether that area has a symbol, because the user has waited for long. Off again with each photo
+    /// that the cell gets.
+    var showsLoadingSymbol: Bool {
+        get { thumbnailView.loadingSymbol != nil }
+        set {
+            if isWaiting {
+                thumbnailView.loadingSymbol = newValue ? .loading(configuredItem?.kind) : nil
+            }
+        }
+    }
+
+    /// Shows a plain square until the item's details arrive, and says nothing about it. Remembers its
+    /// ID all the same.
     func configurePlaceholder(
         itemID: Int64,
         layout: ThumbnailGridViewLayout = .grid
@@ -588,11 +744,13 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredState = nil
         use(layout)
         representedItemID = itemID
-        show(PlaceholderSymbol.photo)
+        isWaiting = true
+        thumbnailView.showLoadingArea(nil)
+        thumbnailView.showMissingBadge(false)
         thumbnailView.showKeywordBadge(of: nil, namesFrom: nil)
         thumbnailView.showVideoBadge(false)
-        nameLabel.stringValue = "Loading…"
-        setCaption(detail: showsName ? "" : "Loading", label: nil)
+        nameLabel.stringValue = ""
+        setCaption(detail: "", label: nil)
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.group)
         updateSelectionAppearance()
@@ -616,7 +774,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredState = nil
         use(layout)
         representedItemID = itemID
-        show(PlaceholderSymbol.failed)
+        isWaiting = false
+        thumbnailView.show(.failed)
+        thumbnailView.showMissingBadge(false)
         thumbnailView.showKeywordBadge(of: nil, namesFrom: nil)
         thumbnailView.showVideoBadge(false)
         nameLabel.stringValue = "Unavailable"
@@ -627,11 +787,14 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         view.setAccessibilityLabel("Unavailable media item")
     }
 
+    /// - Parameter fadesIn: Whether the photo may fade in, if this cell showed that it was loading. Not
+    ///   while the user scrolls, nor in a cell that the collection view has just handed out.
     func configure(
         item: MediaItem,
         state: ThumbnailState?,
         labels: ColorLabelText,
-        layout: ThumbnailGridViewLayout = .grid
+        layout: ThumbnailGridViewLayout = .grid,
+        fadesIn: Bool = false
     ) {
         if configuredItem == item,
            configuredLabels == labels,
@@ -641,6 +804,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
            configuredLayout == layout {
             return
         }
+        let wasWaiting = isWaiting && representedItemID == item.id
         configuredItem = item
         configuredLabels = labels
         configuredState = state
@@ -649,79 +813,62 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         use(layout)
         representedItemID = item.id
         nameLabel.stringValue = item.displayName
-        let kindText: String
+        updateSelectionAppearance()
+        showPicture(of: item, state, fadesIn: fadesIn && wasWaiting)
+        thumbnailView.showKeywordBadge(of: item.hasKeywords ? item.id : nil, namesFrom: model)
+        thumbnailView.showVideoBadge(item.kind == .video)
+
+        // Nothing about loading, which would come and go below every photo.
+        let detail = if item.isMissing {
+            "Missing"
+        } else if item.kind == .unsupported {
+            "Unsupported"
+        } else if state == .unavailable {
+            "Unavailable"
+        } else {
+            ""
+        }
+        setCaption(detail: detail, label: item.colorLabel, rating: item.rating)
+
+        var parts = [item.displayName]
         switch item.kind {
-        case .photo:
-            kindText = "Photo"
-        case .video:
-            kindText = "Video"
-        case .unsupported:
-            kindText = "Unsupported"
+        case .video: parts.append("Video")
+        case .photo where !item.isMissing: parts.append("Photo")
+        case .photo, .unsupported: break
+        }
+        if !detail.isEmpty {
+            parts.append(detail)
+        } else if state == .loading {
+            parts.append("Loading")
+        }
+        if let rating = RatingText.spoken(item.rating) {
+            parts.append(rating)
         }
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.group)
-        updateSelectionAppearance()
+        view.setAccessibilityLabel(
+            labels.accessibilityLabel(parts: parts, label: item.colorLabel, hasKeywords: item.hasKeywords))
+    }
 
-        // After the picture, whose shape decides where the badges are.
-        defer {
-            thumbnailView.showKeywordBadge(of: item.hasKeywords ? item.id : nil, namesFrom: model)
-            thumbnailView.showVideoBadge(item.kind == .video)
+    private func showPicture(of item: MediaItem, _ state: ThumbnailState?, fadesIn: Bool) {
+        isWaiting = false
+        var hasSymbol = false
+        switch state {
+        case _ where item.kind == .unsupported, .unavailable:
+            hasSymbol = true
+            thumbnailView.show(.standIn(for: item, hasFailed: true))
+        case .loaded(let thumbnail):
+            thumbnailView.show(
+                photo: thumbnail.image,
+                ThumbnailArea.shape(ofThumbnail: thumbnail.photo.size, photo: LoupeLayout.fullSize(of: item)),
+                isDimmed: item.isMissing || item.rating == .rejected, fadesIn: fadesIn)
+        case .loading, .none:
+            isWaiting = true
+            thumbnailView.showLoadingArea(LoupeLayout.fullSize(of: item))
         }
-
-        let rating = [RatingText.spoken(item.rating)].compactMap(\.self)
-        if item.isMissing {
-            // From the cache. While it is looked up, or without one, the symbol is there.
-            if case .loaded(let thumbnail) = state {
-                show(photo: thumbnail.image, isDimmed: true)
-                thumbnailView.showMissingBadge(true)
-            } else {
-                show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
-            }
-            setCaption(detail: "Missing", label: item.colorLabel, rating: item.rating)
-            view.setAccessibilityLabel(
-                labels.accessibilityLabel(
-                    parts: [item.displayName] + (item.kind == .video ? [kindText] : []) + ["Missing"] + rating,
-                    label: item.colorLabel,
-                    hasKeywords: item.hasKeywords
-                )
-            )
-            return
-        }
-        switch item.kind {
-        case .unsupported:
-            show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
-            setCaption(detail: "Unsupported", label: item.colorLabel, rating: item.rating)
-            view.setAccessibilityLabel(
-                labels.accessibilityLabel(
-                    parts: [item.displayName, "Unsupported"] + rating,
-                    label: item.colorLabel,
-                    hasKeywords: item.hasKeywords
-                )
-            )
-        case .photo, .video:
-            let detail: String
-            switch state {
-            case .loaded(let thumbnail):
-                show(photo: thumbnail.image, isDimmed: item.rating == .rejected)
-                detail = ""
-            case .unavailable:
-                show(PlaceholderSymbol.standIn(for: item, hasFailed: true))
-                detail = "Unavailable"
-            case .loading, .none:
-                show(PlaceholderSymbol.standIn(for: item, hasFailed: false))
-                detail = state == .loading ? "Loading" : ""
-            }
-            setCaption(detail: detail, label: item.colorLabel, rating: item.rating)
-            var parts = [item.displayName, kindText]
-            if !detail.isEmpty {
-                parts.append(detail)
-            }
-            parts += rating
-            view.setAccessibilityLabel(
-                labels.accessibilityLabel(
-                    parts: parts, label: item.colorLabel, hasKeywords: item.hasKeywords)
-            )
-        }
+        // A missing one from the cache has it, also while it is looked up there. Without one, the symbol
+        // in place of the photo says it.
+        thumbnailView.showMissingBadge(item.isMissing && !hasSymbol)
     }
 
     /// Lets go of the picture when the cell is out of view. AppKit keeps such cells to use
@@ -736,22 +883,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredState = nil
         configuredPlaceholderID = nil
         configuredUnavailableID = nil
-        thumbnailView.image = nil
-    }
-
-    private func show(photo: NSImage, isDimmed: Bool) {
-        thumbnailView.isDimmed = isDimmed
-        thumbnailView.showMissingBadge(false)
-        thumbnailView.imageScaling = .scaleProportionallyUpOrDown
-        thumbnailView.image = photo
-    }
-
-    /// Symbols keep their own small size in the middle of the square.
-    private func show(_ symbol: PlaceholderSymbol) {
-        thumbnailView.isDimmed = false
-        thumbnailView.showMissingBadge(false)
-        thumbnailView.imageScaling = .scaleNone
-        thumbnailView.image = symbol.image
+        isWaiting = false
+        thumbnailView.releasePicture()
     }
 
     private func setCaption(detail: String, label: Label?, rating: Rating = .unrated) {

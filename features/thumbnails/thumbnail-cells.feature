@@ -38,7 +38,7 @@ Feature: Thumbnail cells
 
   @ui
   Scenario: What gives way to a state
-    Given photos with every rating and color label, some of them missing, loading or unsupported
+    Given photos with every rating and color label, some of them missing, unavailable or unsupported
     When I make the thumbnails smaller
     Then this gives way below a photo, in this order, until its line fits:
       | several stars become a star with their number, and "Rejected" its symbol alone |
@@ -74,14 +74,14 @@ Feature: Thumbnail cells
 
   @ui
   Scenario: Symbols are quieter than photos
-    Given items that are loading, missing, unsupported or unavailable
+    Given items that are missing, unsupported or unavailable, or that I have waited for longer than a second
     When I look at them in light or dark mode, with or without increased contrast
     Then each shows a small symbol in the middle of a neutral square
     And I can still make out the symbol
 
   @ui
   Scenario: I can tell a thumbnail that failed from one that is loading
-    Given a photo and a video whose thumbnails are loading
+    Given a photo and a video that I have waited for longer than a second
     When I look at them in the grid or in the filmstrip
     Then each has the symbol of its kind
     When their thumbnails turn out to be unavailable

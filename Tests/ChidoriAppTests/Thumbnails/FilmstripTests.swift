@@ -60,7 +60,6 @@ func theFilmstripSaysWhatHasNoThumbnail(place: CellPlace) throws {
         ("Missing", { shown.show(try cellItem(isMissing: true)) }),
         ("Unsupported", { shown.show(try cellItem(kind: .unsupported)) }),
         ("Unavailable", { shown.show(try cellItem(), .unavailable) }),
-        ("Loading", { shown.cell.configurePlaceholder(itemID: 2, layout: .filmstrip) }),
         ("Unavailable", { shown.cell.configureUnavailable(itemID: 3, layout: .filmstrip) }),
     ]
     for (state, show) in cases {

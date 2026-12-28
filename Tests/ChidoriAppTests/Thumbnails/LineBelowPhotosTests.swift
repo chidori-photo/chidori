@@ -88,7 +88,6 @@ private func photosInEachState(
     [
         ("", try cellItem(label: label, rating: rating), nil),
         ("Missing", try cellItem(isMissing: true, label: label, rating: rating), nil),
-        ("Loading", try cellItem(label: label, rating: rating), .loading),
         ("Unsupported", try cellItem(kind: .unsupported, label: label, rating: rating), nil),
         ("Unavailable", try cellItem(label: label, rating: rating), .unavailable),
     ]
@@ -174,8 +173,6 @@ func whatGivesWayBelowAPhotoDoesSoInItsOrder(side: Double) throws {
                     #expect(isCutOff == (label != nil && range?.contains(number) == true), what)
                 } else {
                     #expect(!isCutOff || !["", "Missing"].contains(state), what)
-                    // Beside an emoji.
-                    #expect(!isCutOff || state != "Loading" || side == 96 && (2...5).contains(number), what)
                 }
             }
         }
@@ -216,10 +213,6 @@ private func narrowestSpace(in text: NSAttributedString) -> CGFloat {
         #expect(text.string == expected, "at \(side)")
         #expect(!isCutOff, "\(text.string) at \(side)")
     }
-    shown.resize(side: 96)
-    shown.show(try cellItem(label: .yellow), .loading)
-    let (text, isCutOff) = try line(of: shown)
-    #expect(text.string == "● Yellow · Loading" && !isCutOff)
 }
 
 /// Nobody could read "Purple" anywhere else then.

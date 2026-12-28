@@ -9,7 +9,7 @@ import ChidoriDomain
 /// while scrolling.
 @MainActor
 enum PlaceholderSymbol {
-    /// While the thumbnail is loading.
+    /// The thumbnail is loading, and that takes long.
     case photo, video
     /// No thumbnail can be shown: it failed, or the details of the item couldn't be read. The
     /// same for photos and videos.
@@ -26,14 +26,16 @@ enum PlaceholderSymbol {
     /// The one on the badge of a missing photo that still has its thumbnail.
     case missingOnBadge
 
+    /// - Parameter kind: Nil if it isn't known yet.
+    static func loading(_ kind: MediaKind?) -> PlaceholderSymbol { kind == .video ? .video : .photo }
+
     /// What stands in for the thumbnail of this item.
     static func standIn(for item: MediaItem, hasFailed: Bool) -> PlaceholderSymbol {
         guard !item.isMissing else { return .missing }
         return switch item.kind {
         case .unsupported: .unsupported
         case .photo where hasFailed, .video where hasFailed: .failed
-        case .photo: .photo
-        case .video: .video
+        case .photo, .video: .loading(item.kind)
         }
     }
 

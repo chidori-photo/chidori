@@ -64,22 +64,29 @@ func theTriangleSaysInWordsWhatItMeans(place: CellPlace) throws {
     #expect(ExposedElement(shown.cell.view).all.map(\.text) == ["beach.jpg, Missing"], "and nothing else")
 }
 
-/// While the cache is looked at, and if it has none.
 @MainActor
 @Test(arguments: CellPlace.allCases)
 func aMissingPhotoWithoutAThumbnailHasTheTriangle(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
-    shown.show(try cellItem(isMissing: true), nil)
-    let symbol = try shown.picture()
-    for state in [ThumbnailState.loading, .unavailable] {
-        shown.show(try cellItem(), try loadedThumbnail(.square))
-        shown.show(try cellItem(isMissing: true), try loadedThumbnail(.square))
+    // While the cache is looked at, it looks like any other photo that loads, but for the badge.
+    for state in [nil, ThumbnailState.loading] {
+        shown.show(try cellItem(), state)
+        let loading = try shown.picture()
         shown.show(try cellItem(isMissing: true), state)
-        #expect(try shown.picture().showsSameThumbnail(as: symbol), "\(state)")
+        #expect(try shown.picture().showsSameThumbnail(as: loading, aboveBadges: true))
+        #expect(shown.cell.pictureView?.image == nil, "no triangle yet")
+        #expect(shown.cell.missingBadge != nil)
+        #expect(shown.caption == "Missing")
+        #expect(shown.cell.view.accessibilityLabel() == "beach.jpg, Missing")
+    }
+    for before in [ThumbnailState.loading, try loadedThumbnail(.square)] {
+        shown.show(try cellItem(isMissing: true), before)
+        shown.show(try cellItem(isMissing: true), .unavailable)
+        #expect(shown.cell.pictureView?.image === PlaceholderSymbol.missing.image)
         #expect(shown.cell.missingBadge == nil, "the symbol says it")
-        #expect(shown.caption == "Missing", "\(state)")
-        #expect(shown.cell.view.accessibilityLabel() == "beach.jpg, Missing", "\(state)")
+        #expect(shown.caption == "Missing")
+        #expect(shown.cell.view.accessibilityLabel() == "beach.jpg, Missing")
     }
     // An unsupported file never has a thumbnail.
     shown.show(try cellItem(kind: .unsupported, isMissing: true), nil)

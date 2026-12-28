@@ -2,7 +2,7 @@ import ChidoriDomain
 import ChidoriServices
 
 /// What the tooltip of a thumbnail says: the name, and below it why the photo can't be shown and
-/// what helps (The Thumbnail Tooltip Rule in DESIGN.md).
+/// what helps, or that it is still loading (The Thumbnail Tooltip Rule in DESIGN.md).
 ///
 /// Everything in it is known already. Nothing is put together before the mouse rests on a photo.
 enum ThumbnailTooltip {
@@ -34,6 +34,13 @@ enum ThumbnailTooltip {
             return "FFmpeg, which chidori needs for videos, is missing. Install it with Homebrew, then choose Check for Changes."
         }
         return text(for: failure.map(reason) ?? .unreadable)
+    }
+
+    /// For a photo or video that the user has waited for long.
+    ///
+    /// - Parameter kind: Nil if it isn't known yet.
+    static func stillLoading(_ kind: MediaKind?) -> String {
+        kind == .video ? "The video is still loading." : "The photo is still loading."
     }
 
     /// For a photo whose name and kind aren't known.

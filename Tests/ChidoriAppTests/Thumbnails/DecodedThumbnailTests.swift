@@ -284,7 +284,6 @@ struct DecodedThumbnailTests {
         let state = try loadedThumbnail(.landscape)
         for show in [
             { cell.configure(item: item, state: state) },
-            { cell.configurePlaceholder(itemID: 1) },
             { cell.configureUnavailable(itemID: 1) },
         ] {
             show()

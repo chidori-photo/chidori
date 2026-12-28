@@ -328,7 +328,7 @@ private final class HostedFolderView {
     }
 
     func showsThumbnails(ofItem index: Int) -> Bool {
-        cells(ofItem: index).allSatisfy { imageView(of: $0)?.image !== PlaceholderSymbol.photo.image }
+        cells(ofItem: index).allSatisfy { $0.pictureView?.image != nil }
     }
 }
 
@@ -376,17 +376,11 @@ private final class HostedFolderView {
     #expect(view.showsThumbnails(ofItem: 0))
 }
 
-/// The view that shows the thumbnail or placeholder of a cell.
-@MainActor
-private func imageView(of cell: ThumbnailCollectionItem) -> NSImageView? {
-    cell.view.subviews.lazy.compactMap { $0 as? NSImageView }.first
-}
-
-/// How light the placeholder symbol is drawn, from 0 (black) to 1 (white), or
+/// How light the symbol in place of a photo is drawn, from 0 (black) to 1 (white), or
 /// nil if nothing is drawn.
 @MainActor
 private func brightnessOfSymbol(in cell: ThumbnailCollectionItem) throws -> CGFloat? {
-    let view = try #require(imageView(of: cell))
+    let view = try #require(cell.pictureView)
     let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
     view.cacheDisplay(in: view.bounds, to: bitmap)
     var mostOpaque: NSColor?
@@ -402,16 +396,16 @@ private func brightnessOfSymbol(in cell: ThumbnailCollectionItem) throws -> CGFl
 }
 
 @MainActor
-@Test func placeholdersAreDrawnOnceAndStayVisibleInEveryAppearance() throws {
+@Test func symbolsAreDrawnOnceAndStayVisibleInEveryAppearance() throws {
     let cells = [ThumbnailCollectionItem(), ThumbnailCollectionItem()]
     for cell in cells {
         _ = cell.view
-        cell.configurePlaceholder(itemID: 1)
+        cell.configureUnavailable(itemID: 1)
         cell.view.frame = NSRect(x: 0, y: 0, width: 104, height: 134)
         cell.view.layoutSubtreeIfNeeded()
     }
-    let symbol = try #require(imageView(of: cells[0])?.image)
-    #expect(imageView(of: cells[1])?.image === symbol)
+    let symbol = try #require(cells[0].pictureView?.image)
+    #expect(cells[1].pictureView?.image === symbol)
 
     for name in [
         NSAppearance.Name.aqua, .darkAqua,
@@ -420,10 +414,10 @@ private func brightnessOfSymbol(in cell: ThumbnailCollectionItem) throws -> CGFl
         for side in [96.0, 320.0] {
             let cell = cells[0]
             cell.view.appearance = NSAppearance(named: name)
-            cell.configurePlaceholder(itemID: 2)
+            cell.configureUnavailable(itemID: 2)
             cell.view.frame = NSRect(x: 0, y: 0, width: side + 8, height: side + 38)
             cell.view.layoutSubtreeIfNeeded()
-            #expect(imageView(of: cell)?.image === symbol)
+            #expect(cell.pictureView?.image === symbol)
             let brightness = try #require(try brightnessOfSymbol(in: cell))
             let isDark = [.darkAqua, .accessibilityHighContrastDarkAqua].contains(name)
             #expect(isDark ? brightness > 0.6 : brightness < 0.4)

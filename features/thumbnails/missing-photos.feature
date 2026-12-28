@@ -55,6 +55,11 @@ Feature: Thumbnails of missing photos
     Then it has the triangle in place of the thumbnail
     And nothing is read from the NAS for it
 
+  @ui
+  Scenario: While chidori looks into the cache for a missing photo
+    When I look at a missing photo whose thumbnail is still being looked up
+    Then it has the plain area of a photo that is loading, with the triangle only on its badge
+
   @services @ui
   Scenario: Another photo has the name of a missing one
     Given a labeled photo whose thumbnail I have seen
