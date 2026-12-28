@@ -700,6 +700,13 @@ check "a survivor names all tests that got there" says "SURVIVED: it was tried w
 : > "$work/reaches"
 mutants --all < "$work/one"
 check "or says that none did" says "SURVIVED: no test gets there"
+mutants <<'LIST'
+Sources/ChidoriDomain/Rule.swift:1
+- 1
++ 2
+tests: RuleTests
+LIST
+check "of one without a switch, nobody knows that" says "SURVIVED: it was tried with RuleTests"
 printf '1 ChidoriDomainTests\n' > "$work/reaches"
 cp "$work/tests.all" "$work/tests"
 mutants < "$work/one"
@@ -945,7 +952,9 @@ in_slot=$(pgrep -P "$first")
 kill -9 "$first"
 wait "$first" 2>/dev/null || true
 cp "$work/tests.all" "$work/tests"
-# What it had started goes on for a while. slot.sh ends all of it.
+has_turn() { ! { if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 15; else flock -n 15; fi; } 15>>"$work/slots/mutants"; }
+check "what a killed list had started goes on in its slot, so its turn isn't over" has_turn
+# slot.sh ends all of it.
 kill "$in_slot"
 status=0
 wait "$script" || status=$?
