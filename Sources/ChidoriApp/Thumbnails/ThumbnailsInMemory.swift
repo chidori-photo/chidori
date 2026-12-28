@@ -125,6 +125,13 @@ final class ThumbnailsInMemory {
         }
     }
 
+    /// Lets the views ask again for what they show, although nothing about it has changed.
+    ///
+    /// A request that was refused leaves no trace, so without this no view would repeat it.
+    func letViewsAskAgain() {
+        changeCount += 1
+    }
+
     /// Lets go of all thumbnails and stops loading more.
     func removeAll() {
         requests.cancelAll()
