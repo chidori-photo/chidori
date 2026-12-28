@@ -7,10 +7,15 @@ import Synchronization
 /// else has to remember how a check ended, reading the catalog never blocks the
 /// window, and tests can check the rules without one.
 ///
-/// There is never more than one check, and never one next to an index job or the
+/// There is never more than one check that reads, and never one next to an index job or the
 /// rescan of a folder that the user opened. So whoever does such work says so with
 /// `during`. A check that is running then makes way: its rescan ends early, and what
 /// is left of it goes on once the work is done.
+///
+/// A check of folders that the user chose goes first (issue #637). It is the only one that can
+/// begin while there is another check, which makes way for it as for other work and then goes on.
+/// If other work is going on, it waits and comes next. How it ends says nothing about when all
+/// folders are due.
 ///
 /// Reading the photos that a check left takes hours, and nobody has asked for it. So it is a check
 /// too, but every other one and all other work goes first.
@@ -65,6 +70,9 @@ public actor ChangeChecks {
         /// Comes before all others. A check that doesn't look for changes only reads photos
         /// that have no fingerprint yet (`ScheduledRescan`).
         case started(isAutomatic: Bool, looksForChanges: Bool)
+        /// The same for a check of chosen folders (`folderIDs`). It can still have to wait. A check
+        /// of all folders that makes way for it says nothing more until it goes on.
+        case startedFolders(isAutomatic: Bool)
         /// `status` may have changed. That can also come with any other event.
         case statusChanged
         /// Something to show. It can come several times. After a failure, what wasn't
@@ -72,6 +80,9 @@ public actor ChangeChecks {
         /// check without ffprobe found comes right before its end.
         case found(FoundChanges)
         case ended(End)
+        /// What a check of chosen folders found, if it looked at all of them. Comes after it is over,
+        /// right before `over`.
+        case checkedFolders(FolderCheckReport)
         /// Comes last. The check is over for good, so other work may start. The user may
         /// have stopped it since `ended`.
         case over(End)
@@ -115,20 +126,37 @@ public actor ChangeChecks {
     }
     /// Whether the user stopped the check that is still ending.
     private var isStopped = false
+    /// The check of chosen folders, from its start until it has ended for good, and what it is
+    /// about. Set together, but the folders first, so that they are known when it says
+    /// that it has started.
+    private var folderCheck: Task<End, Never>?
+    private var chosenFolderIDs: [Int64]? {
+        didSet { updateStatus() }
+    }
+    private var isFolderCheckStopped = false
+    /// A check of chosen folders that lost the volume. It goes on once that is back, unless the user
+    /// starts another check before.
+    private var interruptedFolderCheck: ScheduledRescan?
     /// The work that is going on, or that a check is making way for.
     private var ongoingWork: [Work] = []
     /// How often a check had to make way, or would have had to.
     private var makeWayRequests = 0
 
     /// Behind a lock, so that `status` can be read at once.
-    private nonisolated let storedStatus = Mutex(Status.idle)
+    private nonisolated let storedStatus = Mutex((status: Status.idle, folderIDs: [Int64]?.none))
 
     /// What the check is doing now.
     ///
     /// Events don't have it as a value. The last event of one check and the first of the
     /// next can arrive in any order, and an old value would then replace a newer one.
     public nonisolated var status: Status {
-        storedStatus.withLock { $0 }
+        storedStatus.withLock { $0.status }
+    }
+
+    /// The folders of the check that goes on, or nil if there is none or it is about the
+    /// whole library. A value to ask for, not one in an event, for the same reason.
+    public nonisolated var folderIDs: [Int64]? {
+        storedStatus.withLock { $0.folderIDs }
     }
 
     /// `hashingLimit` is how many files one check may hash. `pauseBeforeContinuing`
@@ -150,8 +178,9 @@ public actor ChangeChecks {
     }
 
     private func updateStatus() {
-        let status: Status = part != nil ? .running : check != nil ? .waiting : .idle
-        storedStatus.withLock { $0 = status }
+        let hasCheck = check != nil || chosenFolderIDs != nil
+        let status: Status = part != nil ? .running : hasCheck ? .waiting : .idle
+        storedStatus.withLock { $0 = (status, chosenFolderIDs) }
     }
 
     // MARK: - Running a check
@@ -160,6 +189,8 @@ public actor ChangeChecks {
     ///
     /// Ends a check that only reads photos. What that leaves is due again after this one.
     public func runForUser() async -> End? {
+        // This one looks at those folders too.
+        interruptedFolderCheck = nil
         if let check, isOnlyReading {
             isUsersCheckComing = true
             check.cancel()
@@ -167,6 +198,33 @@ public actor ChangeChecks {
             isUsersCheckComing = false
         }
         return await run(ScheduledRescan(hashingLimit: hashingLimit), isAutomatic: false)
+    }
+
+    /// Check Folder for Changes: a check of these folders and everything inside them.
+    ///
+    /// Another check stops at the next file and goes on afterwards. An index job or an opened folder
+    /// doesn't: then this one comes right after it. Returns nil without doing anything if there is
+    /// such a check already.
+    public func runForUser(inFolders folderIDs: [Int64]) async -> End? {
+        await run(
+            ScheduledRescan(ofFolders: folderIDs, hashingLimit: hashingLimit), inFolders: folderIDs, isAutomatic: false
+        )
+    }
+
+    private func run(_ rescan: ScheduledRescan, inFolders folderIDs: [Int64], isAutomatic: Bool) async -> End? {
+        guard chosenFolderIDs == nil else {
+            return nil
+        }
+        interruptedFolderCheck = nil
+        isFolderCheckStopped = false
+        chosenFolderIDs = folderIDs
+        let task = Task.immediate { await runToEnd(rescan, isAutomatic: isAutomatic) }
+        folderCheck = task
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     /// Runs one check to its end, however often it has to make way. Canceling the
@@ -177,7 +235,8 @@ public actor ChangeChecks {
     /// one and starting a check in the same moment can arrive here in any order.
     /// `isAutomatic` says whether it starts by itself. Then one of the user's goes first.
     func run(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End? {
-        guard check == nil, ongoingWork.allSatisfy({ $0 == .openedFolder }), !isAutomatic || !isUsersCheckComing else {
+        guard check == nil, chosenFolderIDs == nil, ongoingWork.allSatisfy({ $0 == .openedFolder }),
+              !isAutomatic || !isUsersCheckComing else {
             return nil
         }
         isOnlyReading = !rescan.looksForChanges
@@ -197,19 +256,37 @@ public actor ChangeChecks {
         }
     }
 
-    /// Stop Checking: ends the check, also while it waits to go on, and returns then.
-    /// The next one is due after a day, or once chidori is reopened.
+    /// Which check a Stop is about: the one that the window showed when it offered it.
     ///
-    /// Stop Reading Photos: with `onlyReading`, it leaves a check that looks at folders alone, which
-    /// can have started since the user saw the button. Reading goes on after the next check of all
-    /// folders, which is due as if nothing was stopped.
-    public func stop(onlyReading: Bool = false) async {
-        guard let check, isOnlyReading || !onlyReading else {
-            return
+    /// By the time that a click arrives, that check can be over and another one can go on. Without
+    /// this, the click would end that one.
+    public enum StoppedCheck: Sendable {
+        /// Stop Checking for a check of all folders. The next one is due after a day, or once
+        /// chidori is reopened.
+        case allFolders
+        /// Stop Checking for a check of chosen folders. It puts off nothing, and a check that made
+        /// way for it goes on.
+        case chosenFolders
+        /// Stop Reading Photos. Reading goes on after the next check of all folders, which is due as
+        /// if nothing was stopped.
+        case onlyReading
+    }
+
+    /// Ends this check, also while it waits to go on, and returns then. Does nothing if there is no
+    /// such check anymore, whatever else goes on.
+    public func stop(_ stopped: StoppedCheck) async {
+        switch stopped {
+        case .chosenFolders:
+            guard let folderCheck else { return }
+            isFolderCheckStopped = true
+            folderCheck.cancel()
+            _ = await folderCheck.value
+        case .allFolders, .onlyReading:
+            guard let check, isOnlyReading == (stopped == .onlyReading) else { return }
+            isStopped = true
+            check.cancel()
+            _ = await check.value
         }
-        isStopped = true
-        check.cancel()
-        _ = await check.value
     }
 
     private func runToEnd(_ rescan: ScheduledRescan, isAutomatic: Bool) async -> End {
@@ -218,6 +295,17 @@ public actor ChangeChecks {
         var end = End.stopped
         var firstEvent = Event.started(isAutomatic: isAutomatic, looksForChanges: rescan.looksForChanges)
         var canRun = true
+        let isOfFolders = rescan.folderIDs != nil
+        if isOfFolders {
+            await report(.startedFolders(isAutomatic: isAutomatic))
+            firstEvent = .statusChanged
+            // The other check, which can't go on while there is this one.
+            if let part {
+                part.cancel()
+                _ = await part.value
+            }
+            canRun = Task.isCancelled ? false : ongoingWork.isEmpty ? true : await waitToContinue(&rescan)
+        }
         parts: while canRun {
             do {
                 try await runPart(of: &rescan, telling: firstEvent)
@@ -252,6 +340,9 @@ public actor ChangeChecks {
         case .gotThrough, .stopped: await report(.found(rescan.takeChanges()))
         case .lostVolume, .failed: break
         }
+        if isOfFolders {
+            return await endFolderCheck(rescan, end)
+        }
         // The user may have stopped it when it was nearly over.
         if isStopped {
             isStopped = false
@@ -259,6 +350,29 @@ public actor ChangeChecks {
             end = .stopped
         }
         check = nil
+        await report(.over(end))
+        return end
+    }
+
+    /// Nothing is remembered about when all folders are due.
+    private func endFolderCheck(_ rescan: ScheduledRescan, _ found: End) async -> End {
+        // The user may have stopped it when it was nearly over.
+        let end = isFolderCheckStopped ? .stopped : found
+        folderCheck = nil
+        chosenFolderIDs = nil
+        let hasSeenAll: Bool
+        switch end {
+        case .gotThrough, .failed(IndexingError.imageDecoderUnavailable):
+            hasSeenAll = true
+        case .lostVolume:
+            interruptedFolderCheck = rescan
+            hasSeenAll = false
+        case .stopped, .failed:
+            hasSeenAll = false
+        }
+        if hasSeenAll, let folderReport = rescan.folderReport {
+            await report(.checkedFolders(folderReport))
+        }
         await report(.over(end))
         return end
     }
@@ -310,6 +424,8 @@ public actor ChangeChecks {
     /// interrupt it again. After `maxPausesForClicks` it goes on anyway, so clicking
     /// can't hold it up forever.
     ///
+    /// A check of chosen folders is such work for the other check.
+    ///
     /// Nothing comes between its last look at other work and the caller, which starts
     /// the rescan without another `await`.
     private func waitToContinue(_ rescan: inout ScheduledRescan) async -> Bool {
@@ -328,6 +444,7 @@ public actor ChangeChecks {
                 await report(.found(rescan.takeChanges()))
             }
         } while !ongoingWork.isEmpty
+            || (chosenFolderIDs != nil && rescan.folderIDs == nil)
             || (requests != makeWayRequests && pauses < Self.maxPausesForClicks)
         return !Task.isCancelled
     }
@@ -342,7 +459,8 @@ public actor ChangeChecks {
     /// meanwhile, so it must look again at what the caller checked before.
     ///
     /// Only an automatic index job is refused while a check is running that looks at folders, or
-    /// one of the user's is about to: then `work` doesn't start, and this returns nil.
+    /// one of the user's is about to, or there is one of chosen folders: then `work` doesn't start,
+    /// and this returns nil.
     ///
     /// `isolation` is filled in by the compiler. It lets `work` run where the caller
     /// does, such as on the main actor, and not in this actor.
@@ -363,7 +481,7 @@ public actor ChangeChecks {
     /// Returns false if the work must not start. Otherwise no check starts or goes on
     /// until `end` is called, already while a running one still makes way.
     private func begin(_ work: Work) async -> Bool {
-        if work == .automaticIndexJob, isUsersCheckComing || part != nil && !isOnlyReading {
+        if work == .automaticIndexJob, isUsersCheckComing || chosenFolderIDs != nil || part != nil && !isOnlyReading {
             return false
         }
         ongoingWork.append(work)
@@ -418,6 +536,10 @@ public actor ChangeChecks {
 
     /// Next to other work, it does nothing: the check stays due.
     private func runDueCheck(if canStart: @Sendable () async -> Bool) async {
+        if interruptedFolderCheck != nil, await canStart(), !Task.isCancelled, ongoingWork.isEmpty,
+           let rescan = interruptedFolderCheck, let folderIDs = rescan.folderIDs {
+            _ = await run(rescan, inFolders: folderIDs, isAutomatic: true)
+        }
         var next = await dueCheck()
         // While the window was asked, the loop may have been canceled, or other work started.
         while let rescan = next, await canStart(), !Task.isCancelled, ongoingWork.isEmpty,
@@ -430,8 +552,10 @@ public actor ChangeChecks {
     // MARK: - Which check is due
 
     /// `start` is when a check began that lost the volume, or nil if it got through. One that
-    /// only reads photos says nothing about when all folders are due.
+    /// only reads photos says nothing about when all folders are due, and one of chosen folders says
+    /// nothing at all.
     private func recordEnd(of rescan: ScheduledRescan, cutShortSince start: Int64? = nil) {
+        guard rescan.folderIDs == nil else { return }
         last = rescan
         isReadingCutShort = !rescan.looksForChanges && start != nil
         if rescan.looksForChanges {
@@ -442,6 +566,7 @@ public actor ChangeChecks {
 
     /// Nothing of its kind is due soon. Giving up reading photos doesn't put off a check of all folders.
     private func giveUp(_ rescan: ScheduledRescan) {
+        guard rescan.folderIDs == nil else { return }
         if rescan.looksForChanges {
             lastEnd = .givenUp(at: clock.nowMilliseconds())
         } else {

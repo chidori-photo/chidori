@@ -239,7 +239,7 @@ extension WindowTests {
         defer { app.close() }
         app.model.checkStatus = .running
         for check in [true, false] {
-            app.model.isCheckAutomatic = check
+            app.model.shownCheck.isAutomatic = check
             for sidebar in [260.0, 1_000] {
                 try app.splitView().setPosition(sidebar, ofDividerAt: 0)
                 await app.settle()

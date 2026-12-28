@@ -255,7 +255,7 @@ struct AppLaunchFolderCheckTests {
         #expect(browser.fileSystem.listedPaths == [tripPath])
         #expect(model.changeChecks?.status != .idle, "the check goes on")
 
-        await model.changeChecks?.stop()
+        await model.changeChecks?.stop(.allFolders)
         _ = await check.value
     }
 

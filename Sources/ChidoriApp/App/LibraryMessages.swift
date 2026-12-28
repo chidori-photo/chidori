@@ -206,6 +206,11 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Check Message") { model.dismissRescanError() }
             }
         }
+        if let result = model.shownCheck.result {
+            LibraryMessage(result.kind, result.text) {
+                dismissButton("Dismiss Result of the Check") { model.shownCheck.dismissResult() }
+            }
+        }
         if let error = model.backupFolderError {
             LibraryMessage(.problem, error.userMessage) {
                 ChooseBackupFolderButton(model: model)

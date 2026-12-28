@@ -168,7 +168,7 @@ struct CheckedLibrary {
         let listed = nas.listings.count
         let check = Task { await checks.run(ScheduledRescan(), isAutomatic: false) }
         try await waitUntil { nas.listings.count > listed }
-        await checks.stop()
+        await checks.stop(.allFolders)
         guard case .stopped = await check.value else {
             Issue.record("The check wasn't stopped")
             return
@@ -211,6 +211,8 @@ final class CheckPauses: @unchecked Sendable {
 final class CheckEvents: @unchecked Sendable {
     enum Kind: Equatable {
         case started(isAutomatic: Bool)
+        case startedFolders(isAutomatic: Bool)
+        case checkedFolders(FolderCheckReport)
         case found(Set<Int64>)
         case ended(End)
         case over(End)
@@ -243,6 +245,8 @@ final class CheckEvents: @unchecked Sendable {
     func receive(_ event: ChangeChecks.Event) async {
         let kind: Kind? = switch event {
         case .started(let isAutomatic, _): .started(isAutomatic: isAutomatic)
+        case .startedFolders(let isAutomatic): .startedFolders(isAutomatic: isAutomatic)
+        case .checkedFolders(let report): .checkedFolders(report)
         case .statusChanged: nil
         case .found(let changes): .found(changes.itemFolderIDs)
         case .ended(let end): .ended(End(end))
@@ -287,5 +291,25 @@ final class OngoingWork: @unchecked Sendable {
     func end() async {
         lock.withLock { isEnded = true }
         await task?.value
+    }
+}
+
+/// Something that happens once, and that others can wait for.
+final class TestFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isSet = false
+
+    var hasBeenSet: Bool { lock.withLock { isSet } }
+
+    func set() {
+        lock.withLock { isSet = true }
+    }
+
+    /// Also in a canceled task, where a sleep returns at once.
+    func wait() async {
+        while !hasBeenSet {
+            try? await Task.sleep(for: .milliseconds(2))
+            await Task.yield()
+        }
     }
 }

@@ -259,6 +259,10 @@ enum LibrarySummaryText {
         if volume == .unavailable {
             return "Volume unavailable"
         }
+        // The user has just chosen it, also while a job is paused.
+        if case .folders(let name) = check {
+            return "Checking \(name) for changes"
+        }
         switch coverage?.activeJob?.status {
         case .running: return "Indexing didn't finish"
         case .interrupted: return "Indexing paused"
@@ -270,7 +274,7 @@ enum LibrarySummaryText {
             return "Checking indexed folders for changes"
         case .onlyReadingPhotos where !isRescanning:
             return "Reading photos to recognize moves"
-        case .onlyReadingPhotos, nil:
+        case .onlyReadingPhotos, .folders, nil:
             break
         }
         if isRescanning {

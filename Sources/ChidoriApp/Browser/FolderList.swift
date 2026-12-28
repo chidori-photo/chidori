@@ -62,6 +62,21 @@ final class FolderList: Sendable {
         return .indexFolders(FoldersToIndex(ids: folders.map(\.id), hasUnfinished: hasUnfinished))
     }
 
+    /// What Check Folder for Changes does with these folders, or nil if there is nothing to check:
+    /// neither they nor anything inside them was ever indexed. The root folder has everything inside
+    /// it, so for that it is the check of all folders, which also counts as the daily one.
+    func checkAction(for folderIDs: [Int64]) -> LibraryIndexAction? {
+        let folders = known(folderIDs).filter { folder in
+            guard folder.isMissing else { return marks.hasIndexed(in: folder) }
+            // A check looks for a missing folder again, but only where the one above it is there.
+            return folder.parentID.map { known([$0]).first?.isMissing == false } ?? false
+        }
+        guard !folders.isEmpty else {
+            return nil
+        }
+        return folders.contains(where: \.isRoot) ? .checkForChanges : .checkFolders(folders.map(\.id))
+    }
+
     /// This list with another color label on these folders.
     func settingColorLabel(_ label: Label?, of folderIDs: [Int64]) -> FolderList {
         let indexes = folderIDs.compactMap { indexesByID[$0] }

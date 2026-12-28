@@ -367,7 +367,7 @@ func theToolbarOffersToStopOnlyMyOwnCheck(isAutomatic: Bool) async throws {
     let model = library.model
     #expect(model.libraryStatus?.controls == [.start(.chooseFolders)])
     // One of the other kind before it doesn't count.
-    model.isCheckAutomatic = !isAutomatic
+    model.shownCheck.isAutomatic = !isAutomatic
     let looks = Pauses()
     looks.endNext()
     let check = Task {
@@ -435,7 +435,7 @@ func whatACheckFoundIsShownAfterTheOpenedFolder() async throws {
     #expect(!isShown("SUB"))
 
     // Stopping ends the check, but what it found is still shown.
-    await model.changeChecks?.stop()
+    await model.changeChecks?.stop(.allFolders)
     await waitUntil { !model.isCheckingFolders }
     #expect(await check.value)
     #expect(isShown("SUB"))

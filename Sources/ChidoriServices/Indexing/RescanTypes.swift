@@ -40,6 +40,9 @@ public struct FoundChanges: Equatable, Sendable {
 /// - The other one **reads what is left**. It takes photos without a fingerprint from the
 ///   catalog, looks at no folder, and doesn't count as a rescan of the library.
 ///
+/// A check that looks for changes can also be about chosen folders and everything inside them
+/// (issue #637). Then it isn't the daily one, and its end says nothing about other folders.
+///
 /// `CatalogIndexer.rescanScheduledFolders` ends early when it has to make way for
 /// other work. Calling it again with the same value continues the rescan, so its
 /// parts share one hashing limit. It lives in memory only.
@@ -48,6 +51,8 @@ public struct ScheduledRescan: Sendable {
 
     /// Whether it looks at folders, or only reads the photos that are left.
     public let looksForChanges: Bool
+    /// The folders that it is about, with everything inside them, or nil for the whole library.
+    public let folderIDs: [Int64]?
     /// How many files it may hash, counting failed attempts (decision 0017).
     let hashingLimit: Int
     private(set) var hashAttempts = 0
@@ -95,6 +100,13 @@ public struct ScheduledRescan: Sendable {
     var lookedUpFolderIDs: Set<Int64> = []
     /// The folders it has checked, or couldn't read.
     var checkedFolderIDs: Set<Int64> = []
+    /// `folderIDs` and all known folders inside them. Empty for a check of the whole library.
+    private(set) var scope: Set<Int64> = []
+    /// The sizes of the files that were new or changed in the folders that a check of chosen ones
+    /// looked at. Unread photos of these sizes can be the same ones, wherever they are.
+    var newFileSizes: Set<Int64> = []
+    /// What it found in the chosen folders. Unlike `changes`, it is kept until the end.
+    private var findings = FolderCheckFindings()
     /// What it changed since `takeChanges` was last called.
     public internal(set) var changes = FoundChanges()
     /// When the check began that this one goes on with, or nil if it starts anew.
@@ -114,10 +126,21 @@ public struct ScheduledRescan: Sendable {
         hashingLimit: Int = Self.defaultHashingLimit
     ) {
         looksForChanges = true
+        folderIDs = nil
         self.hashingLimit = hashingLimit
         goingOnSince = start
         readsUntil = nil
         failedFiles = previous?.failedFiles ?? []
+    }
+
+    /// One that looks for changes in these folders and everything inside them. It goes first, so it
+    /// doesn't begin with what earlier checks left over elsewhere.
+    public init(ofFolders folderIDs: [Int64], hashingLimit: Int = Self.defaultHashingLimit) {
+        looksForChanges = true
+        self.folderIDs = folderIDs
+        self.hashingLimit = hashingLimit
+        goingOnSince = nil
+        readsUntil = nil
     }
 
     /// One that only reads what `previous` and those before it left. It matches once, at its end.
@@ -130,6 +153,7 @@ public struct ScheduledRescan: Sendable {
         hashingLimit: Int = Self.defaultHashingLimit
     ) {
         looksForChanges = false
+        folderIDs = nil
         self.hashingLimit = hashingLimit
         goingOnSince = nil
         readsUntil = end
@@ -198,6 +222,62 @@ public struct ScheduledRescan: Sendable {
     /// Remembers that a twin was read again, or can't be read.
     mutating func recordRead(ofTwin itemID: Int64) {
         twins?.toRead.remove(itemID)
+    }
+
+    /// Finds the folders that it is about among all known ones, which have to be in the order of their
+    /// IDs. Each part of a check does it, because there can be new ones.
+    mutating func findFolders(among folders: [Folder]) {
+        guard let folderIDs else { return }
+        scope = Set(folderIDs)
+        // The catalog adds a parent before its subfolders, so one pass is enough.
+        for folder in folders where folder.parentID.map(scope.contains) == true {
+            scope.insert(folder.id)
+        }
+    }
+
+    /// Whether it is about this folder.
+    func covers(_ folderID: Int64) -> Bool {
+        folderIDs == nil || scope.contains(folderID)
+    }
+
+    /// Remembers what it found in one of the chosen folders, once that is in the catalog.
+    mutating func record(_ found: FolderCheckFindings.Found, in folderID: Int64) {
+        if scope.contains(folderID) {
+            findings.add(found)
+        }
+    }
+
+    /// Remembers that a new item turned out to be a photo that was in another place before.
+    mutating func recordMove(of itemID: Int64, from oldFolderID: Int64, to newItem: MediaItem) {
+        if scope.contains(oldFolderID) || scope.contains(newItem.folderID) {
+            findings.addMove(of: itemID, to: newItem.path.canonicalKey)
+        }
+    }
+
+    /// Notes which of the chosen folders it leaves to an index job, given all that wait for one.
+    mutating func recordWaiting(_ waitingIDs: Set<Int64>) {
+        findings.waitingFolderIDs = waitingIDs.intersection(scope).subtracting(checkedFolderIDs)
+    }
+
+    /// Notes which of the chosen folders are missing once everything was compared, given all folders
+    /// in the order of their IDs, and those missing ones that have photos directly in them.
+    mutating func recordMissing(among folders: [Folder], withItems foldersWithItems: Set<Int64>) {
+        guard let folderIDs else { return }
+        let missing = folders.filter(\.isMissing)
+        findings.goneFolderIDs = Set(missing.map(\.id))
+        findings.goneInsideIDs = Set(missing.filter { $0.parentID.map(findings.goneFolderIDs.contains) == true }.map(\.id))
+        findings.missingChosenFolders = missing.filter { folderIDs.contains($0.id) }
+        // These and everything inside them. One that was missing before is no news, unless it was chosen.
+        var newlyMissing = findings.missingFolderIDs.union(findings.missingChosenFolders.map(\.id))
+        for folder in missing where folder.parentID.map(newlyMissing.contains) == true {
+            newlyMissing.insert(folder.id)
+        }
+        findings.areFoldersMissingWithPhotos = !newlyMissing.isDisjoint(with: foldersWithItems)
+    }
+
+    /// What it found in the chosen folders so far, or nil if it is about the whole library.
+    public var folderReport: FolderCheckReport? {
+        folderIDs.map { findings.report(of: $0, checkedFolderIDs: checkedFolderIDs.intersection(scope)) }
     }
 
     /// Returns the changes that weren't shown yet, and forgets them.
@@ -283,5 +363,140 @@ public struct RescanReport: Equatable, Sendable {
         updatedSubfolderCount = 0
         missingSubfolderCount = 0
         isFolderMissing = true
+    }
+}
+
+/// What a check of chosen folders found in them, for telling the user.
+///
+/// It isn't the sum of what happened. A photo that was new or missing for a moment, until the check
+/// recognized it, only counts as moved.
+public struct FolderCheckReport: Equatable, Sendable {
+    public let folderIDs: [Int64]
+    /// How many of these folders and those inside them it looked at. Those that were never completely
+    /// indexed are left out, and so are those that couldn't be read or are missing.
+    public let checkedFolderCount: Int
+    public var newCount = 0
+    public var movedCount = 0
+    public var changedCount = 0
+    /// Photos that were missing and are there again.
+    public var returnedCount = 0
+    public var missingCount = 0
+    public var newFolderCount = 0
+    public var returnedFolderCount = 0
+    /// Folders inside the chosen ones that are gone since the check began. What was in them isn't counted.
+    public var missingFolderCount = 0
+    /// Those of the chosen folders that are gone themselves, whenever that happened.
+    public var missingFolders: [Folder] = []
+    /// Whether photos are missing after the check that may be in a folder that it didn't look at: those
+    /// that went missing during it, and those in folders that did or were chosen.
+    public var mayHaveMovedAway = false
+    public var unreadableFolderIDs: [Int64] = []
+    /// Folders that an index job still has to read, so the check left them out.
+    public var waitingFolderCount = 0
+
+    public init(folderIDs: [Int64], checkedFolderCount: Int) {
+        self.folderIDs = folderIDs
+        self.checkedFolderCount = checkedFolderCount
+    }
+}
+
+/// Collects what a check of chosen folders finds, each photo and folder once. The check can end and
+/// go on in the middle of a folder, so only what is in the catalog counts.
+struct FolderCheckFindings: Sendable {
+    /// Places are canonical paths, because a new item has no ID before it is saved.
+    enum Found: Sendable {
+        case new(place: String)
+        case changed(place: String)
+        case returned(itemID: Int64)
+        case missing(itemID: Int64, place: String)
+        case newFolder(Int64)
+        case returnedFolder(Int64)
+        case missingFolder(Int64)
+        case unreadableFolder(Int64)
+    }
+
+    private var newPlaces: Set<String> = []
+    private var changedPlaces: Set<String> = []
+    private var movedIDs: Set<Int64> = []
+    private var returnedIDs: Set<Int64> = []
+    private var missingIDs: Set<Int64> = []
+    private var newFolderIDs: Set<Int64> = []
+    private var returnedFolderIDs: Set<Int64> = []
+    private(set) var missingFolderIDs: Set<Int64> = []
+    private var unreadableFolderIDs: Set<Int64> = []
+    var waitingFolderIDs: Set<Int64> = []
+    /// These four are only known at the end (`ScheduledRescan.recordMissing`). The first has the
+    /// missing folders of the whole library, and the second those of them that are inside another.
+    var goneFolderIDs: Set<Int64> = []
+    var goneInsideIDs: Set<Int64> = []
+    var missingChosenFolders: [Folder] = []
+    var areFoldersMissingWithPhotos = false
+
+    /// What it means to the user that a file is saved for `owner`, or for a new item if that is nil,
+    /// where the catalog had `present`.
+    static func found(at place: String, replacing present: MediaItem?, by owner: MediaItem?) -> [Found] {
+        var found: [Found] = []
+        // It goes missing with its label. Without one, it takes over the file.
+        if let present, present.id != owner?.id, present.isAnnotated {
+            found.append(.missing(itemID: present.id, place: place))
+        }
+        if let owner {
+            found.append(owner.isMissing ? .returned(itemID: owner.id) : .changed(place: place))
+        } else {
+            found.append(.new(place: place))
+        }
+        return found
+    }
+
+    mutating func add(_ found: Found) {
+        switch found {
+        case .new(let place):
+            newPlaces.insert(place)
+        case .changed(let place):
+            if !newPlaces.contains(place) { changedPlaces.insert(place) }
+        case .returned(let id):
+            // One that this check missed before is just there.
+            if missingIDs.remove(id) == nil { returnedIDs.insert(id) }
+        case .missing(let id, let place):
+            changedPlaces.remove(place)
+            // What came and went during the check is no news.
+            if newPlaces.remove(place) == nil, returnedIDs.remove(id) == nil { missingIDs.insert(id) }
+        case .newFolder(let id):
+            newFolderIDs.insert(id)
+        case .returnedFolder(let id):
+            if missingFolderIDs.remove(id) == nil { returnedFolderIDs.insert(id) }
+        case .missingFolder(let id):
+            if newFolderIDs.remove(id) == nil, returnedFolderIDs.remove(id) == nil { missingFolderIDs.insert(id) }
+        case .unreadableFolder(let id):
+            unreadableFolderIDs.insert(id)
+        }
+    }
+
+    mutating func addMove(of itemID: Int64, to place: String) {
+        newPlaces.remove(place)
+        changedPlaces.remove(place)
+        missingIDs.remove(itemID)
+        movedIDs.insert(itemID)
+    }
+
+    /// `checkedFolderIDs` are the folders that the check is done with, also those it couldn't read.
+    func report(of folderIDs: [Int64], checkedFolderIDs: Set<Int64>) -> FolderCheckReport {
+        let lookedAt = checkedFolderIDs.subtracting(unreadableFolderIDs).subtracting(goneFolderIDs)
+        var report = FolderCheckReport(folderIDs: folderIDs, checkedFolderCount: lookedAt.count)
+        report.newCount = newPlaces.count
+        report.movedCount = movedIDs.count
+        report.changedCount = changedPlaces.count
+        report.returnedCount = returnedIDs.count
+        report.missingCount = missingIDs.count
+        report.newFolderCount = newFolderIDs.count
+        report.returnedFolderCount = returnedFolderIDs.count
+        report.missingFolders = missingChosenFolders
+        // One inside another is only noticed on its own if it was looked at first.
+        report.missingFolderCount = missingFolderIDs
+            .subtracting(goneInsideIDs).subtracting(missingChosenFolders.map(\.id)).count
+        report.mayHaveMovedAway = !missingIDs.isEmpty || areFoldersMissingWithPhotos
+        report.unreadableFolderIDs = unreadableFolderIDs.sorted()
+        report.waitingFolderCount = waitingFolderIDs.count
+        return report
     }
 }
