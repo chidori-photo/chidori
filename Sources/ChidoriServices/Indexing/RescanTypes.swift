@@ -265,6 +265,7 @@ public struct ScheduledRescan: Sendable {
         guard let folderIDs else { return }
         let missing = folders.filter(\.isMissing)
         findings.goneFolderIDs = Set(missing.map(\.id))
+        findings.goneInsideIDs = Set(missing.filter { $0.parentID.map(findings.goneFolderIDs.contains) == true }.map(\.id))
         findings.missingChosenFolders = missing.filter { folderIDs.contains($0.id) }
         // These and everything inside them. One that was missing before is no news, unless it was chosen.
         var newlyMissing = findings.missingFolderIDs.union(findings.missingChosenFolders.map(\.id))
@@ -424,9 +425,10 @@ struct FolderCheckFindings: Sendable {
     private(set) var missingFolderIDs: Set<Int64> = []
     private var unreadableFolderIDs: Set<Int64> = []
     var waitingFolderIDs: Set<Int64> = []
-    /// These three are only known at the end (`ScheduledRescan.recordMissing`). The first has the
-    /// missing folders of the whole library.
+    /// These four are only known at the end (`ScheduledRescan.recordMissing`). The first has the
+    /// missing folders of the whole library, and the second those of them that are inside another.
     var goneFolderIDs: Set<Int64> = []
+    var goneInsideIDs: Set<Int64> = []
     var missingChosenFolders: [Folder] = []
     var areFoldersMissingWithPhotos = false
 
@@ -489,7 +491,9 @@ struct FolderCheckFindings: Sendable {
         report.newFolderCount = newFolderIDs.count
         report.returnedFolderCount = returnedFolderIDs.count
         report.missingFolders = missingChosenFolders
-        report.missingFolderCount = missingFolderIDs.subtracting(missingChosenFolders.map(\.id)).count
+        // One inside another is only noticed on its own if it was looked at first.
+        report.missingFolderCount = missingFolderIDs
+            .subtracting(goneInsideIDs).subtracting(missingChosenFolders.map(\.id)).count
         report.mayHaveMovedAway = !missingIDs.isEmpty || areFoldersMissingWithPhotos
         report.unreadableFolderIDs = unreadableFolderIDs.sorted()
         report.waitingFolderCount = waitingFolderIDs.count

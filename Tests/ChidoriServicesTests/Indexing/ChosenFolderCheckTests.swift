@@ -50,6 +50,11 @@ private struct Trip {
         _ = try await library.rescan("Library/" + path, policy: .folderOpen)
     }
 
+    func isCheckedBefore(_ path: String, _ other: String) throws -> Bool {
+        let times = try [path, other].map { try #require(try library.folder("Library/" + $0).lastCheckedAt) }
+        return times[0] < times[1]
+    }
+
     /// The same library after quitting, which forgets what was opened.
     init(reopening old: Trip) throws { library = try old.library.reopened() }
 
@@ -153,6 +158,37 @@ private func report(
     let both = try await trip.check("Trip", "Trip/B").report
     report(both, has: [:], missing: [try trip.library.folder("Library/Trip/B")], mayHaveMovedAway: true)
     #expect(both.checkedFolderCount == 1)
+}
+
+/// The folder checked longest ago is looked at first, and that can be one inside.
+@Test func aFolderInsideOneThatIsGoneIsNotCountedToo() async throws {
+    let trip = try await Trip()
+    trip.nas.addFolders("Library/Trip/A/Deep")
+    trip.nas.addPhoto("Library/Trip/A/Deep/d.jpg", "d")
+    try await trip.library.indexEverything()
+    try await trip.library.rescanAll()
+    // Its own check leaves the ones inside it for later.
+    trip.library.clock.advance(by: 1_000)
+    _ = try await trip.library.rescan("Library/Trip/A")
+    try #require(try trip.isCheckedBefore("Trip/A/Deep", "Trip/A"))
+    trip.nas.remove("Library/Trip/A")
+    let found = try await trip.check("Trip/A")
+    report(found.report, has: [:], missing: [try trip.library.folder("Library/Trip/A")], mayHaveMovedAway: true)
+}
+
+@Test func aFolderInsideAnotherThatWentMissingIsNotCountedToo() async throws {
+    let trip = try await Trip()
+    trip.nas.addFolders("Library/Trip/A/Deep", "Library/Trip/A/Deep/Deeper")
+    trip.nas.addPhoto("Library/Trip/A/Deep/Deeper/d.jpg", "d")
+    try await trip.library.indexEverything()
+    try await trip.library.rescanAll()
+    trip.library.clock.advance(by: 1_000)
+    _ = try await trip.library.rescan("Library/Trip/A")
+    _ = try await trip.library.rescan("Library/Trip/A/Deep")
+    try #require(try trip.isCheckedBefore("Trip/A/Deep/Deeper", "Trip/A/Deep"))
+    trip.nas.remove("Library/Trip/A/Deep")
+    let found = try await trip.check("Trip/A")
+    report(found.report, has: [\.missingFolderCount: 1], mayHaveMovedAway: true)
 }
 
 /// Another folder can only have photos that are still missing, also those deeper inside.
