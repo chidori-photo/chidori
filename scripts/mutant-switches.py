@@ -28,7 +28,7 @@ SWITCH = """
 import Darwin
 
 /// Switches on the mutant that CHIDORI_MUTANT names. While CHIDORI_MUTANTS_REACHED names a
-/// folder, it notes there which places run, and in which test target.
+/// folder, it notes there which places run.
 private enum ChidoriMutant {
     static let chosen = getenv("CHIDORI_MUTANT").flatMap { Int(String(cString: $0)) }
     static let folder = getenv("CHIDORI_MUTANTS_REACHED").map { String(cString: $0) }
@@ -42,9 +42,7 @@ private enum ChidoriMutant {
     static func on(_ number: Int) -> Bool {
         if let folder, !noted[number] {
             noted[number] = true
-            // A program that a test starts has no target.
-            let bundle = CommandLine.arguments.lazy.flatMap { $0.split(separator: "/") }.first { $0.hasSuffix(".xctest") }
-            close(open("\\(folder)/\\(number).\\(bundle?.dropLast(7) ?? "")", O_CREAT | O_WRONLY, 0o644))
+            close(open("\\(folder)/\\(number)", O_CREAT | O_WRONLY, 0o644))
         }
         return number == chosen
     }
