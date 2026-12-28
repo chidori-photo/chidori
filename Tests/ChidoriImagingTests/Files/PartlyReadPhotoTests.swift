@@ -86,11 +86,11 @@ struct PartlyReadPhotoTests {
             let photo = try PartlyReadPhoto(path: file.path)
             #expect(try photo.look(width) == 1_000)
             #expect(photo.bytesRead == firstPart)
-            #expect(throws: PartlyReadPhoto.Failure.wrongSize) { try photo.readAll() }
+            #expect(throws: PartlyReadPhoto.Failure.tooLarge) { try photo.readAll() }
             #expect(photo.bytesRead == firstPart)
 
             try #require(truncate(file.path, off_t(PartlyReadPhoto.maxFileSize + 1)) == 0)
-            #expect(throws: PartlyReadPhoto.Failure.wrongSize) { try PartlyReadPhoto(path: file.path) }
+            #expect(throws: PartlyReadPhoto.Failure.tooLarge) { try PartlyReadPhoto(path: file.path) }
             expectUnreadable(file.path)
         }
     }
@@ -102,10 +102,18 @@ struct PartlyReadPhotoTests {
             let photo = try PartlyReadPhoto(path: file.path, maxBytesRead: limit)
             #expect(try photo.look(orientation) == 6)
             #expect(photo.bytesRead <= limit)
-            #expect(throws: PartlyReadPhoto.Failure.wrongSize) { try photo.readAll() }
+            #expect(throws: PartlyReadPhoto.Failure.tooLarge) { try photo.readAll() }
 
             let other = try PartlyReadPhoto(path: file.path, maxBytesRead: firstPart)
-            #expect(throws: PartlyReadPhoto.Failure.wrongSize) { try other.look(orientation) }
+            #expect(throws: PartlyReadPhoto.Failure.tooLarge) { try other.look(orientation) }
+        }
+        // The description of each page comes after its picture, so there is much behind the first.
+        let pages = try #require(PhotoFile.all.first { $0.testDescription == "TIFF with pages" })
+        try withFile(pages.content()) { file in
+            let limit = firstPart + 16 * Int(getpagesize())
+            let photo = try PartlyReadPhoto(path: file.path, maxBytesRead: limit)
+            #expect(try photo.look(width) == 1_000)
+            #expect(photo.bytesRead <= limit)
         }
     }
 

@@ -32,8 +32,9 @@ final class PartlyReadPhoto {
     static let longestLook = Duration.seconds(2)
 
     enum Failure: Error {
-        /// The file is empty, or larger than the limits above.
-        case wrongSize
+        /// The file is larger than the limits above.
+        case tooLarge
+        /// Also for an empty file, as macOS reserves no memory without a size.
         case noMemory
     }
 
@@ -63,8 +64,8 @@ final class PartlyReadPhoto {
             throw CancellationError()
         }
         file = try OriginalFile(path: path)
-        guard file.size > 0, file.size <= Self.maxFileSize else {
-            throw Failure.wrongSize
+        guard file.size <= Self.maxFileSize else {
+            throw Failure.tooLarge
         }
         guard let memory = ReservedMemory(byteCount: file.size) else {
             throw Failure.noMemory
@@ -121,14 +122,15 @@ final class PartlyReadPhoto {
 
     // MARK: - Pages
 
-    /// Reads these pages and then, as far as the limit allows, some behind each.
+    /// Reads these pages and then some behind each. That takes at most half of what the limit
+    /// leaves, so that something is left for the pages that ImageIO misses next.
     private func read(_ missed: [Range<Int>]) throws {
         for pages in missed {
             try read(pages: pages)
         }
         let ahead = readAhead / ReservedMemory.pageSize
         for pages in missed {
-            let left = (maxBytesRead - bytesRead) / ReservedMemory.pageSize
+            let left = (maxBytesRead - bytesRead) / 2 / ReservedMemory.pageSize
             let end = min(isRead.count, pages.upperBound + min(ahead, left))
             try read(pages: pages.upperBound..<end)
         }
@@ -141,7 +143,7 @@ final class PartlyReadPhoto {
             let start = pages.lowerBound * ReservedMemory.pageSize
             let count = min(pages.upperBound * ReservedMemory.pageSize, file.size) - start
             guard bytesRead + count <= maxBytesRead else {
-                throw Failure.wrongSize
+                throw Failure.tooLarge
             }
             let part = UnsafeMutableRawBufferPointer(start: memory.start + start, count: count)
             guard try file.read(into: part, from: start, isCanceled: isCanceled) == count else {
