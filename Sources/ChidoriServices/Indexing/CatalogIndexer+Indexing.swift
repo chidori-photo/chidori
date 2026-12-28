@@ -52,15 +52,11 @@ extension CatalogIndexer {
                 )
             }
         } use: { file, reading in
-            if reading.fingerprint == nil, file.context.isInDoubt {
+            guard let outcome = file.context.outcome(of: reading) else {
                 return
             }
             drafts.append(try MediaItemDraft(
-                file.listed,
-                as: reading,
-                owner: file.context.owner(fingerprint: reading.fingerprint),
-                in: folder,
-                dateAdded: clock.nowMilliseconds()
+                file.listed, as: reading, owner: outcome.owner, in: folder, dateAdded: clock.nowMilliseconds()
             ))
             if drafts.count >= batchSize {
                 try currentWriter(for: run).upsertMediaItems(drafts)

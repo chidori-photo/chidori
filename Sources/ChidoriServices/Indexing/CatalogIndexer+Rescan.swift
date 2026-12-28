@@ -682,62 +682,50 @@ extension CatalogIndexer {
                 )
             } use: { file, firstReading in
                 let (disk, decision, readsFingerprint) = (file.listed, file.context, file.readsFingerprint)
-                let (known, isUnchanged) = (decision.known, decision.isUnchanged)
                 let key = disk.path.canonicalKey
                 var reading = firstReading
                 if reading.lacksFFprobe { rescan.lacksFFprobe = true }
                 if readsFingerprint, reading.fingerprint == nil {
                     rescan.recordHashFailure(of: disk)
                 }
-                if isUnchanged, reading.media == nil, let known,
-                   KnownFile(known).isOtherPhoto(than: reading.fingerprint) {
-                    // Its item needs its details. They have to be of the same file, so the
-                    // fingerprint is read once more after them.
+                if let replaced = decision.itemReplacedUnnoticed(by: reading) {
+                    // The details have to be of the same file, so the fingerprint is read once more
+                    // after them.
                     rescan.countRead()
-                    await forgetPictures(known)
+                    await forgetPictures(replaced)
                     reading = try await read(
                         disk, in: folder, connection: connection, readsMedia: true, readsFingerprint: true,
                         rescan: &rescan
                     )
                 }
-                // Its place was read again, or another file is there, which is read because it is new.
-                let doneTwinID = isHashing
-                    ? decision.present.flatMap { readsFingerprint || !disk.isFile(of: $0) ? $0.id : nil } : nil
-                if reading.fingerprint == nil, decision.isInDoubt {
-                    if let doneTwinID { unsaved.readTwinIDs.append(doneTwinID) }
-                    return
-                }
-                let owner = decision.owner(fingerprint: reading.fingerprint)
-                if owner?.isMissing == true {
-                    // It may be a twin in the place of a missing photo, whose twins were looked for
-                    // before this one was back. So matching reads them once more.
-                    rescan.twins?.followedIDs = []
-                }
-                let present = decision.present
-                if let present, present.id != owner?.id, present.isAnnotated {
-                    newlyMissingIDs.insert(present.id)
-                }
-                let isUpdated = !isUnchanged || reading.media.map { $0.kind != .unsupported } ?? false
-                    || !(owner?.isListed(as: disk.path, otherName: disk.otherName) ?? false)
-                // Reading a twin or a photo in doubt often only confirms what is known.
-                let hasNewDetails = reading.fingerprint != nil
-                    && (owner?.contentFingerprint != reading.fingerprint || owner?.modifiedAt != disk.modifiedAt)
-                if isUpdated || hasNewDetails {
-                    unsaved.drafts.append(try MediaItemDraft(
-                        disk, as: reading, owner: owner, in: folder, dateAdded: clock.nowMilliseconds()
-                    ))
-                    if policy == .folderOpen || rescan.folderIDs != nil, !(owner.map(disk.isFile) ?? false) {
-                        unsaved.newSizes.insert(disk.fileSize)
+                if let outcome = decision.outcome(of: reading) {
+                    if outcome.owner?.isMissing == true {
+                        // It may be a twin in the place of a missing photo, whose twins were looked for
+                        // before this one was back. So matching reads them once more.
+                        rescan.twins?.followedIDs = []
                     }
-                    if isUpdated {
-                        unsaved.found += FolderCheckFindings.found(at: key, replacing: present, by: owner)
+                    if let displaced = outcome.displaced {
+                        newlyMissingIDs.insert(displaced.id)
+                    }
+                    if outcome.isSaved {
+                        unsaved.drafts.append(try MediaItemDraft(
+                            disk, as: reading, owner: outcome.owner, in: folder, dateAdded: clock.nowMilliseconds()
+                        ))
+                        if policy == .folderOpen || rescan.folderIDs != nil, outcome.isNewFile {
+                            unsaved.newSizes.insert(disk.fileSize)
+                        }
+                        if outcome.isUpdated {
+                            unsaved.found += FolderCheckFindings.found(outcome, at: key)
+                        }
+                    }
+                    if outcome.owner == nil {
+                        addedKeys.insert(key)
+                    } else if outcome.isUpdated {
+                        updatedKeys.insert(key)
                     }
                 }
-                if let doneTwinID { unsaved.readTwinIDs.append(doneTwinID) }
-                if owner == nil {
-                    addedKeys.insert(key)
-                } else if isUpdated {
-                    updatedKeys.insert(key)
+                if isHashing, let id = decision.doneTwinID(readsFingerprint: readsFingerprint) {
+                    unsaved.readTwinIDs.append(id)
                 }
                 if unsaved.drafts.count >= batchSize {
                     try saveDrafts(&unsaved)

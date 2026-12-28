@@ -478,15 +478,13 @@ struct FolderCheckFindings: Sendable {
     var missingChosenFolders: [Folder] = []
     var areFoldersMissingWithPhotos = false
 
-    /// What it means to the user that a file is saved for `owner`, or for a new item if that is nil,
-    /// where the catalog had `present`.
-    static func found(at place: String, replacing present: MediaItem?, by owner: MediaItem?) -> [Found] {
+    /// What a file that is saved means to the user.
+    static func found(_ outcome: FileDecision.Outcome, at place: String) -> [Found] {
         var found: [Found] = []
-        // It goes missing with its label. Without one, it takes over the file.
-        if let present, present.id != owner?.id, present.isAnnotated {
-            found.append(.missing(itemID: present.id, place: place))
+        if let displaced = outcome.displaced {
+            found.append(.missing(itemID: displaced.id, place: place))
         }
-        if let owner {
+        if let owner = outcome.owner {
             found.append(owner.isMissing ? .returned(itemID: owner.id) : .changed(place: place))
         } else {
             found.append(.new(place: place))
