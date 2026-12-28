@@ -64,7 +64,7 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 |---|---:|
 | All tests in [five processes](#several-processes): `just test` without arguments, `just check` and with it the merge check | 2 |
 | Benchmarks, so that nothing disturbs the times | 3 |
-| Everything else, such as `just build`, `just quick`, `just test --filter …` and `just red-first` | 1 |
+| Everything else, such as `just mutants`, `just build`, `just quick`, `just test --filter …` and `just red-first` | 1 |
 
 So at most six processes run tests at once: one run of all tests and one of chosen tests. Who waits gets free slots in this order, however long the others have waited; what already runs finishes:
 
@@ -114,6 +114,30 @@ The tests that open windows need the main thread of their process, one after ano
 ## Random tests
 
 Most tests that try random changes run in full everywhere, above all those about labels, keywords and ratings. Two that only look at where photos are in the window, `thePhotosStayThroughAnyOrderOfChanges` and `theNumberIsExactThroughAnyOrderOfChanges`, take seconds for each of their 42 seeds. A merge and `just test` run 18 of them, with either kind of scroll bars, and the nightly `CI` all, because it sets `CHIDORI_ALL_LAYOUT_SEEDS=1` ([#763](https://github.com/chidori-photo/chidori/issues/763)). After a change to how the grid keeps its place, run all of them before merging: `CHIDORI_ALL_LAYOUT_SEEDS=1 just test --filter AnyOrderOfChanges`.
+
+## Mutants
+
+A mutant is a small mistake put into the code on purpose, such as `>` for `>=` or a rule left out. If no test fails then, a test is missing. `just mutants <list>` tries a whole list and says which ones no test noticed ([#908](https://github.com/chidori-photo/chidori/issues/908)). Write the list by hand and don't commit it; in `.build`, Git ignores it:
+
+```
+# Any text in SQL works too.
+Sources/ChidoriPersistence/Catalog/CatalogDatabase+Ratings.swift
+- items.rating <> 0 OR
++ items.rating <> 0 AND
+tests: RatingContractTests
+
+# Forgotten clean-up: without a line with +, the text is left out.
+Sources/ChidoriPersistence/Catalog/CatalogDatabase+PhotoCounts.swift:64
+- keywordIDs.removeAll(keepingCapacity: true)
+```
+
+- **What to put on it:** each new rule, but also state that outlives its use: leave out a `removeAll()`, a `= nil`, an `endRange()`, or the call of a shared function in one of the places that call it.
+- **The place** is a path in the current commit. Uncommitted changes aren't tried. If the text is there more than once, add the line. A list with a mistake is refused before anything is built.
+- **`tests:`** is a regular expression for `--filter`, with the tests that should notice it. Without it, the mutant first runs all tests that get to it, which takes minutes instead of seconds.
+- **One build for all:** `scripts/mutant-switches.py` puts each change behind a switch, and `CHIDORI_MUTANT` turns one on for a test run. This happens in a temporary worktree. What the compiler refuses there, such as a declaration or a value that must be constant, is built on its own afterwards, and the output says so and why. To leave out one condition of several, write `true` for it: a condition that is removed with its comma has no switch.
+- **Which tests ran:** first the named ones, then all but the app's, then the app's, until one fails. Each time, they also run without a mutant. They have to pass then, and this shows which test targets get to each place. The others are left out, because the mutant changes nothing for them. If only one mutant is left, it runs first, and if nothing fails, the run without it isn't needed. So a survivor was tried with every test target that gets there, or "no test gets there". Those that got a build of their own are tried with all.
+- **Results:** `noticed` names the tests that failed. A build error, a crash, a time limit or tests that fail without a mutant too are `no result`, and the exit status is only 0 if every mutant was noticed. The last lines have the numbers, with the commit that they hold for. After a fix or a rebase, only try what changed since.
+- **Time:** it takes one [build slot](#build-slots) until it is done, for two hours at most. A mutant that the named tests notice takes seconds. One that they don't takes minutes, and up to 15 for each time that the app's tests run, because they do so in one process. So name the right tests. The results appear one by one, so a run that was stopped isn't lost.
 
 ## A home folder for each run
 
