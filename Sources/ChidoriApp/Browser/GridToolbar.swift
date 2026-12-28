@@ -70,21 +70,8 @@ struct GridToolbar: View {
             }
             // Otherwise the text would look as if it belonged to the button before it.
             .padding(.leading, 12 - room.spacing)
-            // With several selected, it shows the label of the active one and sets
-            // that of all.
-            ColorLabelMenu(
-                text: model.labelText,
-                label: item?.colorLabel,
-                isDisabled: !model.canLabelSelectedItem,
-                accessibilityName: labelTarget(item).map { "Color label for \($0)" }
-                    ?? (model.selectedItemID == nil ? "Item color label, nothing selected" : "Color label, photo still loading"),
-                isShort: !room.showsLabelWord,
-                onSelect: { label in
-                    Task.immediate { await model.chooseSelectedItemLabel(label) }
-                }
-            )
-            .frame(width: room.labelWidth)
-            .help(labelHelp(item))
+            PhotoLabelButton(model: model, isShort: !room.showsLabelWord)
+                .frame(width: room.labelWidth)
             Group {
                 if model.loupe == nil {
                     ThumbnailSizeSlider(model: model)
@@ -105,18 +92,6 @@ struct GridToolbar: View {
         .frame(height: ThumbnailGridMetrics.gridToolbarHeight)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Photo toolbar")
-    }
-
-    private func labelTarget(_ item: MediaItem?) -> String? {
-        let count = model.itemsToLabel.count
-        return count > 1 ? "\(count.formatted()) photos and videos" : item?.displayName
-    }
-
-    private func labelHelp(_ item: MediaItem?) -> String {
-        guard let target = labelTarget(item) else {
-            return "Select a photo or video to label it"
-        }
-        return "Color label for \(target)" + (model.labelText.tooltip(for: item?.colorLabel).map { ": \($0)" } ?? "")
     }
 
     /// - Parameter total: How many can be selected.
@@ -225,6 +200,41 @@ struct GridToolbar: View {
         .help(title)
         .accessibilityLabel(title)
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// The menu for the color label below the photos. With several selected, it shows the label of the active
+/// one and sets that of all. A view of its own, so that tests can make a menu of it.
+struct PhotoLabelButton: View {
+    let model: AppModel
+    let isShort: Bool
+
+    var body: some View {
+        let item = model.selectedItem
+        ColorLabelMenu(
+            text: model.labelText,
+            label: item?.colorLabel,
+            isDisabled: !model.canLabelSelectedItem,
+            accessibilityName: labelTarget(item).map { "Color label for \($0)" }
+                ?? (model.selectedItemID == nil ? "Item color label, nothing selected" : "Color label, photo still loading"),
+            isShort: isShort,
+            onSelect: { label in
+                Task.immediate { await model.chooseLabel(label, for: model.photosOfMenuItem) }
+            }
+        )
+        .help(labelHelp(item))
+    }
+
+    private func labelTarget(_ item: MediaItem?) -> String? {
+        let count = model.itemsToLabel.count
+        return count > 1 ? "\(count.formatted()) photos and videos" : item?.displayName
+    }
+
+    private func labelHelp(_ item: MediaItem?) -> String {
+        guard let target = labelTarget(item) else {
+            return "Select a photo or video to label it"
+        }
+        return "Color label for \(target)" + (model.labelText.tooltip(for: item?.colorLabel).map { ": \($0)" } ?? "")
     }
 }
 

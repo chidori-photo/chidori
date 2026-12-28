@@ -55,7 +55,7 @@ struct SelectionMenuItems: View {
     /// Return, Enter and the space bar choose an item there. macOS still has that key as the
     /// current event when the action runs, and it says nothing about where the user is. No
     /// item of chidori has one of these three as its own key.
-    private static func itemKey(_ event: NSEvent?) -> NSEvent? {
+    static func itemKey(_ event: NSEvent?) -> NSEvent? {
         let returnKey: UInt16 = 36, enter: UInt16 = 76, space: UInt16 = 49
         guard let event, event.type == .keyDown, ![returnKey, enter, space].contains(event.keyCode) else {
             return nil

@@ -202,7 +202,7 @@ func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: S
 
     // Another selection isn't what the question named, also if only its active photo is.
     model.selectItem(ids[0])
-    await model.confirmLabel(.init(label: .red, selection: question.selection))
+    await model.confirmLabel(.init(label: .red, photos: question.photos))
     #expect(model.labelError == .itemsMoved)
     #expect(try folder.labeled(.red) == [])
 }

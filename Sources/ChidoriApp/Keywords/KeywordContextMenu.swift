@@ -19,11 +19,9 @@ struct KeywordContextMenu: View {
             }
             .disabled(!model.enablesFilter)
             .help(model.hasLeftFolder ? model.whatIsOpening : "")
-            // What the title is about. A refresh can change it while the menu is open.
-            let itemIDs = model.itemsForKeywords
             let isOnAll = model.keywordList.marks?.mark(of: keywordID) == .onAll
             Button(KeywordText.change(name, isRemoving: isOnAll, of: model.keywordPhotoCount)) {
-                model.changeKeyword(keywordID, isRemoving: isOnAll, of: itemIDs)
+                model.changeKeyword(keywordID, isRemoving: isOnAll, of: model.photosOfMenuItem)
             }
             .disabled(!model.enablesKeywordMark(keywordID))
             .help(model.whyKeywordMarkIsOff(keywordID) ?? "")

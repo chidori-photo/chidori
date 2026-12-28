@@ -237,11 +237,11 @@ private struct KeywordingRows: View {
             .accessibilityAddTraits(isHighlighted ? .isSelected : [])
             if entry.count < total {
                 button("plus.circle", KeywordText.complete(entry, total), key: "Return", isAdding: true) {
-                    model.changeSelectedKeyword(.add([.existing(entry.id)]))
+                    model.changeKeyword(.add([.existing(entry.id)]), of: $0)
                 }
             }
             button("minus.circle", KeywordText.remove(entry), key: "Delete") {
-                model.changeSelectedKeyword(.remove(entry.id))
+                model.changeKeyword(.remove(entry.id), of: $0)
             }
         }
         .keywordRow(isHighlighted: isHighlighted)
@@ -258,10 +258,10 @@ private struct KeywordingRows: View {
     /// - Parameter key: What does the same in the empty field, once the arrow keys chose
     ///   the keyword.
     private func button(
-        _ symbol: String, _ name: String, key: String, isAdding: Bool = false, action: @escaping () -> Void
+        _ symbol: String, _ name: String, key: String, isAdding: Bool = false, action: @escaping (PhotosMeant) -> Void
     ) -> some View {
         let isRefused = isAdding && model.cannotGetKeywords
-        return Button(action: action) {
+        return PhotoButton(model: model, action: action) {
             Image(systemName: symbol)
                 .frame(minWidth: 20, minHeight: 20)
                 .contentShape(.rect)

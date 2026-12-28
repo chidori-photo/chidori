@@ -82,25 +82,26 @@ struct RatingToConfirm {
 /// Rating and rejecting photos (decision 0025). A rating goes only to photos that
 /// are still as the user saw or selected them, by the same rule as a label (`photosToChange`).
 extension AppModel {
-    /// Rates the selection, but in Loupe view only the photo shown. Asks first if that reaches many
-    /// photos, as for a label.
+    /// Rates these photos. Asks first if they are many, as for a label.
     ///
     /// - Parameter goesOn: Whether the next photo is selected then, without waiting until the rating
     ///   is saved.
-    func rateSelectedPhotos(_ rating: Rating, goesOn: Bool = false) {
+    func chooseRating(_ rating: Rating, for photos: PhotosMeant, goesOn: Bool = false) {
         guard canRateOrSayWhy() else {
             return
         }
-        let count = itemsForKeywords.count
-        guard count > 0 else {
+        guard photos.count > 0 else {
             setRatingError(.nothingSelected)
             return
         }
-        guard count <= Self.labelLimit else {
-            setRatingError(.tooManyItems(count))
+        guard photos.count <= Self.labelLimit else {
+            setRatingError(.tooManyItems(photos.count))
             return
         }
-        let photos = photosToChange
+        guard let photos = photosToChange(photos) else {
+            setRatingError(photos.count == 1 ? .itemMoved : .itemsMoved)
+            return
+        }
         guard !asksBeforeChanging(photos.count, hasUnseen: photos.hasUnseen) else {
             afterEarlierChanges { await $0.askAboutRating(rating, of: photos, goesOn: goesOn) }
             return
@@ -109,29 +110,6 @@ extension AppModel {
         if goesOn {
             OtherPhotoMenuItems.step(forward: true, in: self)
         }
-    }
-
-    /// What choosing a rating in a context menu or the open menu bar does. As for a label, nothing
-    /// changes if other photos are selected by now than the title named.
-    ///
-    /// - Parameter photos: Nil if the menu bar named none.
-    func chooseRating(_ rating: Rating, for photos: PhotosInMenu?, goesOn: Bool = false) {
-        guard let photos else {
-            rateSelectedPhotos(rating, goesOn: goesOn)
-            return
-        }
-        guard photos.areSelected else {
-            if canRateOrSayWhy() {
-                let photo = photosToChange(photos.selection, clicked: photos.clicked)
-                afterEarlierChanges { await $0.rate(photo, rating) }
-            }
-            return
-        }
-        guard photos.selection.itemIDs == itemsForKeywords else {
-            setRatingError(photos.count == 1 ? .itemMoved : .itemsMoved)
-            return
-        }
-        rateSelectedPhotos(rating, goesOn: goesOn)
     }
 
     /// Rates the photos that the question was about, if they are still the selected ones. Loupe

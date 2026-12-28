@@ -38,7 +38,9 @@ struct PhotoRatingMenu: View {
     }
 
     private func choose(_ rating: Rating, goesOn: Bool) {
-        AnnotationKey.perform(in: model) { model.chooseRating(rating, for: photos, goesOn: goesOn) }
+        AnnotationKey.perform(in: model) {
+            model.chooseRating(rating, for: photos?.meant ?? model.photosOfMenuItem, goesOn: goesOn)
+        }
     }
 }
 

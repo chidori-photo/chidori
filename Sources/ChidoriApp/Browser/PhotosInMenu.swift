@@ -27,6 +27,10 @@ final class PhotosInMenu {
     private var ratings: Set<Rating> = []
 
     var count: Int { selection.count }
+    /// What choosing an item is about.
+    var meant: PhotosMeant {
+        PhotosMeant(selection: selection, areSelected: areSelected, clicked: areSelected ? nil : clicked)
+    }
 
     /// Whether all of them have this label.
     func isChecked(_ label: Label?) -> Bool { labels == [label] }
@@ -79,4 +83,16 @@ final class PhotosInMenu {
         if let labels { self.labels = labels }
         if let ratings { self.ratings = ratings }
     }
+}
+
+/// What the menu that opened last is about. It knows nothing about `AppModel`, which notes both when
+/// a menu opens (`menuDidOpen`, `menuBarDidOpen`).
+@MainActor
+@Observable
+final class OpenedMenu {
+    /// The photos that were selected then, whichever menu it is. No view shows them.
+    @ObservationIgnored var photos: PhotosMeant?
+    /// The photos that the menu bar was about when it opened last. `AppModel.photosInMenuBar` says
+    /// whether it still is.
+    var inMenuBar: PhotosInMenu?
 }

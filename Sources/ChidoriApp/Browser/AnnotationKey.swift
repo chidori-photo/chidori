@@ -82,10 +82,10 @@ extension AppModel {
         }
         switch key.choice {
         case .rating(let rating):
-            rateSelectedPhotos(rating, goesOn: key.goesOn)
+            chooseRating(rating, for: photosNow, goesOn: key.goesOn)
         case .label(let label):
             // Starts now, so that the next key can't change the photo before.
-            Task.immediate { await chooseSelectedItemLabel(label, goesOn: key.goesOn) }
+            Task.immediate { await chooseLabel(label, for: photosNow, goesOn: key.goesOn) }
         }
     }
 }

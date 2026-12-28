@@ -137,34 +137,6 @@ extension AppModel {
         selectedItemID != nil && canChangePhotos
     }
 
-    /// Sets or clears the color label of all `itemsToLabel`, or of none.
-    func setSelectedItemLabel(_ label: Label?) async {
-        await setLabel(label, for: itemsToLabel)?.value
-    }
-
-    /// Labels these items and updates the loaded ones that the grid and the filmstrip
-    /// show. Whatever the user selects meanwhile gets no label.
-    ///
-    /// - Parameter clicked: See `photosToChange`.
-    /// - Returns: The change, which waits for the earlier ones, or nil if there is none.
-    private func setLabel(
-        _ label: Label?, for target: MediaSelection, clicked: MediaItem? = nil
-    ) -> Task<Void, Never>? {
-        guard let environment, canLabelOrSayWhy() else {
-            return nil
-        }
-        guard !target.isEmpty else {
-            setLabelError(.nothingSelected)
-            return nil
-        }
-        guard target.count <= Self.labelLimit else {
-            setLabelError(.tooManyItems(target.count))
-            return nil
-        }
-        let photos = photosToChange(target, clicked: clicked)
-        return afterEarlierChanges { await $0.setLabel(label, for: photos, using: environment) }
-    }
-
     private func canLabelOrSayWhy() -> Bool {
         guard canChangePhotos else {
             // While another folder opens, the photos are about to go.
@@ -179,7 +151,12 @@ extension AppModel {
         return true
     }
 
-    private func setLabel(_ label: Label?, for photos: PhotosToChange, using environment: AppEnvironment) async {
+    /// Labels these photos, or none of them, and updates the loaded ones that the grid and the filmstrip
+    /// show. Only for use inside `afterEarlierChanges`.
+    private func setLabel(_ label: Label?, for photos: PhotosToChange) async {
+        guard let environment else {
+            return
+        }
         let items = await photos.items()
         do {
             let updated = try await changePhotos(using: environment) {
@@ -212,14 +189,14 @@ extension AppModel {
     }
 
     /// A label for many photos that waits for the user's answer.
-    struct LabelToConfirm: Equatable {
+    struct LabelToConfirm {
         let label: Label?
-        let selection: MediaSelection
+        let photos: PhotosToChange
         /// Whether the next photo follows.
         var goesOn = false
 
         func title(_ labels: ColorLabelText) -> String {
-            let count = "\(selection.count.formatted()) photos and videos"
+            let count = "\(photos.count.formatted()) photos and videos"
             return label.map { "Set the color label \(labels.quoted($0)) for \(count)?" }
                 ?? "Remove the color labels of \(count)?"
         }
@@ -231,51 +208,40 @@ extension AppModel {
         count >= 100 || count > 1 && hasUnseen
     }
 
-    /// Labels the selection, but asks first if that reaches many photos, or some
-    /// that the user never scrolled to. One click on a selected photo keeps the others
-    /// selected, so it is easy to forget them.
+    /// Labels these photos, but asks first if they are many, or if the user never scrolled to some
+    /// of them. One click on a selected photo keeps the others selected, so it is easy to forget them.
     ///
     /// - Parameter goesOn: Whether the next photo is selected then, without waiting until the label
     ///   is saved.
-    func chooseSelectedItemLabel(_ label: Label?, goesOn: Bool = false) async {
+    func chooseLabel(_ label: Label?, for photos: PhotosMeant, goesOn: Bool = false) async {
         guard canLabelOrSayWhy() else {
             return
         }
-        let selection = itemsToLabel
-        let hasUnseen = selection.itemIDs.contains { folderContents?.loadedItems[$0] == nil }
-        if asksBeforeChanging(selection.count, hasUnseen: hasUnseen), selection.count <= Self.labelLimit {
-            // The question that is open already stays, because its button does what its title says.
-            if labelToConfirm == nil {
-                labelToConfirm = LabelToConfirm(label: label, selection: selection, goesOn: goesOn)
-            }
-        } else if let change = setLabel(label, for: selection) {
-            if goesOn {
-                OtherPhotoMenuItems.step(forward: true, in: self)
-            }
-            await change.value
-        }
-    }
-
-    /// What choosing a label in a context menu or the open menu bar does. If other photos are
-    /// selected by now, the title named other ones, so nothing changes. For a photo that wasn't
-    /// selected, the selection doesn't matter.
-    ///
-    /// - Parameter photos: Nil if the menu bar named none.
-    func chooseLabel(_ label: Label?, for photos: PhotosInMenu?, goesOn: Bool = false) async {
-        guard let photos else {
-            await chooseSelectedItemLabel(label, goesOn: goesOn)
+        guard photos.count > 0 else {
+            setLabelError(.nothingSelected)
             return
         }
-        guard photos.areSelected else {
-            // An item can stand for another photo by now, which the catalog then refuses.
-            await setLabel(label, for: photos.selection, clicked: photos.clicked)?.value
+        guard photos.count <= Self.labelLimit else {
+            setLabelError(.tooManyItems(photos.count))
             return
         }
-        guard photos.selection.itemIDs == itemsToLabel.itemIDs else {
+        guard let photos = photosToChange(photos) else {
             setLabelError(photos.count == 1 ? .itemMoved : .itemsMoved)
             return
         }
-        await chooseSelectedItemLabel(label, goesOn: goesOn)
+        let hasUnseen = photos.itemIDs.contains { folderContents?.loadedItems[$0] == nil }
+        guard !asksBeforeChanging(photos.count, hasUnseen: hasUnseen) else {
+            // The question that is open already stays, because its button does what its title says.
+            if labelToConfirm == nil {
+                labelToConfirm = LabelToConfirm(label: label, photos: photos, goesOn: goesOn)
+            }
+            return
+        }
+        let change = afterEarlierChanges { await $0.setLabel(label, for: photos) }
+        if goesOn {
+            OtherPhotoMenuItems.step(forward: true, in: self)
+        }
+        await change.value
     }
 
     /// Why photos can't get a label for the moment, or nil if they can.
@@ -292,13 +258,14 @@ extension AppModel {
     /// The menu bar can open Loupe view while the question is open. The answer is still
     /// about the photos that the question named, not about the one shown by then.
     func confirmLabel(_ confirmed: LabelToConfirm) async {
-        guard confirmed.selection.itemIDs == selection.itemIDs else {
+        guard confirmed.photos.itemIDs == selection.itemIDs else {
             setLabelError(.itemsMoved)
             return
         }
-        guard let change = setLabel(confirmed.label, for: confirmed.selection) else {
+        guard canLabelOrSayWhy() else {
             return
         }
+        let change = afterEarlierChanges { await $0.setLabel(confirmed.label, for: confirmed.photos) }
         if confirmed.goesOn {
             stepToPhoto(forward: true)
         }

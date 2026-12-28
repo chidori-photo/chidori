@@ -586,7 +586,7 @@ func theMenuBarKnowsTheRatingOfPhotosThatINeverSaw(haveSame: Bool) async throws 
     func checked() throws -> [String] {
         try submenu("Rating", of: menu).items.filter { $0.state == .on }.map(\.title)
     }
-    await model.photosInOpenedMenuBar?.catalogRead?.value
+    await model.openedMenu.inMenuBar?.catalogRead?.value
     await waitUntilMainThreadIsIdle()
     #expect(try checked() == (haveSame ? ["2 stars"] : []))
 }

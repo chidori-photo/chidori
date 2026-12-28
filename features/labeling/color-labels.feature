@@ -180,6 +180,7 @@ Feature: Folder and media item color labels
     When other photos are selected by the time I choose a color label
     Then no label changes, and I read that some of the photos have moved or changed
     And no menu says about these photos which label the others had
+    And so it is with a rating, and with the label menu below the photos
 
   @ui
   Scenario: Labeling from the context menu of a photo

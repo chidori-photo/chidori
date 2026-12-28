@@ -95,14 +95,13 @@ extension AppModel {
         announceKeywords(chosenKeyword.map { KeywordText.chosen($0) })
     }
 
-    /// Gives the chosen keyword to the photos that are selected now, or takes it away if
-    /// all of them have it.
-    func toggleChosenKeyword() {
+    /// Gives the chosen keyword to these photos, or takes it away if all of them have it.
+    func toggleChosenKeyword(of photos: PhotosMeant) {
         guard let chosen = chosenKeywordSetting, chosenKeyword != nil else {
             setKeywordError(.noChosenKeyword)
             return
         }
-        guard let photos = takePhotosToKeyword() else {
+        guard let photos = takePhotosToKeyword(photos, orRefuse: setKeywordError) else {
             return
         }
         // Whether it exists and all have it depends on the changes before.
@@ -171,8 +170,8 @@ struct ChosenKeywordRow: View {
                 Text(KeywordText.chooseFieldName)
                     .font(.role(.explanation))
                     .accessibilityAddTraits(.isHeader)
-                Button {
-                    model.toggleChosenKeyword()
+                PhotoButton(model: model) {
+                    model.toggleChosenKeyword(of: $0)
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         if chosen.isNew {
@@ -207,7 +206,7 @@ struct ChosenKeywordMenuItems: View {
             SelectionMenuItems.unlessTyping(in: model.panels?.window, isCharacter: true) {
                 // Holding the key down would add and remove it in turn.
                 if !NSApplication.shared.isKeyHeldDown {
-                    model.toggleChosenKeyword()
+                    model.toggleChosenKeyword(of: model.photosOfMenuItem)
                 }
             }
         }

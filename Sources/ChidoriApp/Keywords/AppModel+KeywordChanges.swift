@@ -283,7 +283,7 @@ extension AppModel {
             if keywordEntry.isChoosing {
                 chooseKeyword(.existing(entry.id))
             } else if entry.count < keywordPhotoCount {
-                changeSelectedKeyword(.add([.existing(entry.id)]))
+                changeKeyword(.add([.existing(entry.id)]), of: photosNow)
             }
         } else if goneSuggestion != nil {
             // The user meant that keyword. The text can be a part of its name, which would
@@ -294,7 +294,7 @@ extension AppModel {
                 setKeywordError(.marksNotRead)
             }
         } else {
-            addKeywordText(taking: keywordEntry.highlighted)
+            addKeywordText(taking: keywordEntry.highlighted, for: photosNow)
         }
     }
 
@@ -327,12 +327,14 @@ extension AppModel {
         }
     }
 
-    /// Adds what is in the field to the photos that are selected now, or chooses it for ⇧K,
-    /// and empties the field, so that the user can type on at once.
+    /// Adds what is in the field to these photos, or chooses it for ⇧K, and empties the field,
+    /// so that the user can type on at once.
     ///
     /// - Parameter option: Stands for the last part of the text, if the user chose it.
     ///   Until the text changes, it also does the next time.
-    func addKeywordText(taking option: KeywordOption? = nil) {
+    func addKeywordText(taking option: KeywordOption? = nil, for photos: PhotosMeant) {
+        // What the user clicked, or else what is in the field.
+        let named = option?.path ?? keywordEntry.text
         let option = option ?? keywordEntry.taken
         let typed = option == nil ? keywordEntry.text : KeywordPath.splittingLastPart(of: keywordEntry.text).before
         let paths: [KeywordPath]
@@ -353,11 +355,12 @@ extension AppModel {
         guard keywordEntry.isChoosing || canChangePhotos else {
             // After a refused change, another photo may be selected in a moment. The text stays,
             // but what is typed next replaces it.
-            sayNotChanged(added: keywordEntry.text, .stillChanging)
+            sayNotChanged(added: named, .stillChanging)
             keywordField.selectText()
             return
         }
-        let photos = keywordEntry.isChoosing ? nil : takePhotosToKeyword()
+        let photos = keywordEntry.isChoosing
+            ? nil : takePhotosToKeyword(photos) { sayNotChanged(added: named, $0) }
         guard photos != nil || keywordEntry.isChoosing else {
             return
         }
@@ -377,18 +380,22 @@ extension AppModel {
         return canChangePhotos
     }
 
-    /// The photos that the user means now, or nil after saying why there are none, or that
+    /// These photos as the user saw them, or nil after saying why there are none, or that
     /// the photos of a refused change are still being read. A key has no other sign that it did nothing.
     /// Whether they can get a keyword isn't asked here, because the window can be behind. The
     /// catalog decides that when it saves the change.
-    func takePhotosToKeyword() -> PhotosToChange? {
+    ///
+    /// - Parameter refuse: Says that others are selected by now, and what wasn't changed.
+    func takePhotosToKeyword(
+        _ photos: PhotosMeant, orRefuse refuse: (KeywordActionError) -> Void
+    ) -> PhotosToChange? {
         guard canChangePhotosOrSayWhy() else {
             return nil
         }
         // About something the user did before. Not when a change succeeds, because that can
         // be another one than the message is about.
         keywordError = nil
-        let count = itemsForKeywords.count
+        let count = photos.count
         guard count > 0 else {
             guard showsKeywording else {
                 setKeywordError(.nothingSelected)
@@ -402,7 +409,11 @@ extension AppModel {
             setKeywordError(.tooManyItems(count))
             return nil
         }
-        return photosToChange
+        guard let photos = photosToChange(photos) else {
+            refuse(.selectionChanged)
+            return nil
+        }
+        return photos
     }
 
     /// Finds out what a text means, and asks about what isn't clear.
@@ -474,10 +485,9 @@ extension AppModel {
 
     // MARK: - The keywords of the selection
 
-    /// Takes a keyword away from the photos that are selected now, or gives it to all of
-    /// them if only some have it.
-    func changeSelectedKeyword(_ edit: KeywordEdit, keepsNumbers: Bool = false) {
-        if let photos = takePhotosToKeyword() {
+    /// Takes a keyword away from these photos, or gives it to all of them if only some have it.
+    func changeKeyword(_ edit: KeywordEdit, of photos: PhotosMeant, keepsNumbers: Bool = false) {
+        if let photos = takePhotosToKeyword(photos, orRefuse: { sayNotChanged(edit, keywordNames(of: edit), $0) }) {
             afterEarlierChanges { await $0.confirmOrChange(edit, of: photos, keepsNumbers: keepsNumbers) }
         }
     }
@@ -488,24 +498,24 @@ extension AppModel {
     /// If either is different by now, nothing changes: the user meant what he saw. That is decided
     /// here and not when the change runs. The marks can be out of date until the panel has read
     /// the keywords again, so a second click can do the same again, but never the opposite.
-    func changeKeyword(_ keywordID: Int64, isRemoving: Bool, of itemIDs: Set<Int64>) {
+    func changeKeyword(_ keywordID: Int64, isRemoving: Bool, of photos: PhotosMeant) {
         let edit: KeywordEdit = isRemoving ? .remove(keywordID) : .add([.existing(keywordID)])
         func refuse(_ error: KeywordActionError) {
-            failToMake(
-                KeywordsToConfirm(edit: edit, names: keywordNames(of: edit), photos: photosToChange, text: .init()),
-                error)
+            noteThatNothingChanged()
+            sayNotChanged(edit, keywordNames(of: edit), error)
         }
-        guard itemIDs == itemsForKeywords else {
+        // Before the marks below, which are about what is selected now.
+        guard areStillMeant(photos) else {
             refuse(.selectionChanged)
             return
         }
-        guard !itemIDs.isEmpty else {
+        guard photos.count > 0 else {
             // Not below the field for adding keywords, which can be out of view.
             setKeywordError(.nothingSelected)
             return
         }
-        guard itemIDs.count <= Self.labelLimit else {
-            setKeywordError(.tooManyItems(itemIDs.count))
+        guard photos.count <= Self.labelLimit else {
+            setKeywordError(.tooManyItems(photos.count))
             return
         }
         guard let marks = keywordList.marks else {
@@ -516,7 +526,7 @@ extension AppModel {
             refuse(.keywordsChanged)
             return
         }
-        changeSelectedKeyword(edit)
+        changeKeyword(edit, of: photos)
     }
 
     /// The keyword of the selection that the arrow keys chose in the empty field.
@@ -555,7 +565,7 @@ extension AppModel {
         }
         // Another press shouldn't remove the next one as well.
         keywordEntry.highlightedKeyword = nil
-        changeSelectedKeyword(.remove(entry.id))
+        changeKeyword(.remove(entry.id), of: photosNow)
         return true
     }
 
@@ -753,8 +763,12 @@ extension AppModel {
             return
         }
         noteThatNothingChanged()
-        let name = change.names.joined(separator: ", ")
-        switch change.edit {
+        sayNotChanged(change.edit, change.names, error)
+    }
+
+    private func sayNotChanged(_ edit: KeywordEdit, _ names: [String], _ error: KeywordActionError) {
+        let name = names.joined(separator: ", ")
+        switch edit {
         case .add: sayNotChanged(added: name, error)
         case .remove: sayNotChanged(removed: name, error)
         }

@@ -102,7 +102,7 @@ extension WindowTests {
         model.addKeywordText()
         await model.newestChange?.value
         #expect(model.keywordEntry.text == "Rome", "for the photos of the other folder")
-        #expect(model.takePhotosToKeyword() == nil)
+        #expect(model.takePhotosToKeyword(model.photosNow, orRefuse: { _ in }) == nil)
         #expect(model.keywordError == nil && model.labelError == nil && model.labelToConfirm == nil)
         await model.performMediaItemAction(.revealInFinder)
         #expect(!model.canPerformMediaItemAction(.revealInFinder))
