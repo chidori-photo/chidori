@@ -64,12 +64,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// itself takes care of all others inside a node that is collapsed.
     private var awaitingExpansionIDs = Set<ID>()
     private var isExpandingAwaiting = false
-    /// Running calls of `onExpand`. Each stays until it ends, also if the user
-    /// collapses the node meanwhile, so that expanding it again doesn't start a
-    /// second one.
-    private var loadingTasks: [ID: Task<Void, Never>] = [:]
-    /// The nodes the user expanded since the main thread was last idle.
-    private var justExpandedIDs = Set<ID>()
+    let childSearch = OutlineChildSearch<ID>()
     private var lastNodes: [OutlineNodeSnapshot<ID>] = []
     /// See `setReplacedMarks`.
     private var replacedMarks: [ID: OutlineMark] = [:]
@@ -571,7 +566,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         boxesByID[box.id] = nil
         memory.expandedIDs.remove(box.id)
         awaitingExpansionIDs.remove(box.id)
-        loadingTasks.removeValue(forKey: box.id)?.cancel()
+        childSearch.cancel(for: box.id)
         box.children.forEach(forget)
     }
 
@@ -621,54 +616,25 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             count: counts?[box.id].map { OutlineCount(number: $0, spokenText: spokenCount($0)) },
             mark: replacedMarks[box.id] ?? box.mark,
             detail: box.detail.map { replacedDetails[$0] ?? $0 },
-            isLoading: loadingTasks[box.id] != nil
+            isLoading: childSearch.isRunning(for: box.id)
         )
     }
 
-    /// Asks `onExpand` for the children of a node that the user expanded, unless
-    /// it is already looking for them.
-    ///
-    /// Only the outermost node counts: AppKit also expands what was expanded
-    /// inside it before, and everything inside it after an Option-click. Asking
-    /// for all of those could read thousands of folders.
+    /// Looks for the children of a node that the user expanded.
     private func loadChildren(of box: OutlineNodeBox<ID>) {
         guard let onExpand else {
             return
         }
-        if justExpandedIDs.isEmpty {
-            // Runs once AppKit is done with the click.
-            Task { justExpandedIDs.removeAll() }
-        }
-        let isOutermost = !isInsideJustExpanded(box)
-        justExpandedIDs.insert(box.id)
-        guard isOutermost, loadingTasks[box.id] == nil else {
-            return
-        }
         let id = box.id
-        loadingTasks[id] = Task { [weak self] in
-            let succeeded = await onExpand(id)
-            // The node is gone, or the tree is no longer shown.
-            guard !Task.isCancelled else {
-                return
-            }
+        let began = childSearch.begin(for: box, find: onExpand) { [weak self] succeeded in
             self?.finishLoading(id, succeeded: succeeded)
         }
-        refreshVisibleCells()
-    }
-
-    private func isInsideJustExpanded(_ box: OutlineNodeBox<ID>) -> Bool {
-        var ancestor = box.parent
-        while let current = ancestor {
-            guard !justExpandedIDs.contains(current.id) else {
-                return true
-            }
-            ancestor = current.parent
+        if began {
+            refreshVisibleCells()
         }
-        return false
     }
 
     private func finishLoading(_ id: ID, succeeded: Bool) {
-        loadingTasks[id] = nil
         // An open triangle with nothing below it would look like an empty node.
         // Closing it also lets the user try again with one click.
         if !succeeded, let box = boxesByID[id], box.children.isEmpty {
@@ -704,12 +670,6 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             memory.expandedIDs.remove(box.id)
             awaitingExpansionIDs.remove(box.id)
         }
-    }
-
-    /// Gives up on everything `onExpand` is still looking for.
-    func cancelLoading() {
-        loadingTasks.values.forEach { $0.cancel() }
-        loadingTasks.removeAll()
     }
 
     /// Scrolls so that the row under the pointer is still there after `change`, or else the first one
@@ -1017,7 +977,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         guard let box = item as? OutlineNodeBox<ID> else {
             return false
         }
-        return !box.children.isEmpty || !isInsideJustExpanded(box)
+        return !box.children.isEmpty || !childSearch.isInsideJustOpened(box)
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {

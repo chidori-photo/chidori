@@ -95,7 +95,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
 
     /// SwiftUI calls this when the view goes away.
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
-        coordinator.controller.cancelLoading()
+        coordinator.controller.childSearch.cancelAll()
         coordinator.controller.drag.end()
     }
 
