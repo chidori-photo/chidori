@@ -368,6 +368,34 @@ Feature: Catalog backups
       | earlier, or in the future | the full date           |
 
   @ui
+  Scenario: One place is done while the Settings window is open
+    Given the backup folder and iCloud Drive are on, and the Settings window is open
+    When a backup is made on the NAS, and the copy to iCloud Drive isn't there yet
+    Then the Settings window already shows the new backup on the NAS
+    And it shows the copy in iCloud Drive as soon as that is there
+
+  @ui
+  Scenario Outline: Something goes wrong in one place while the other isn't done yet
+    Given the backup folder and iCloud Drive are on, and the Settings window is open
+    When I choose Back Up Now, and <problem>
+    Then the Settings window says so at once
+    But VoiceOver says it once, when the whole backup has ended
+
+    Examples:
+      | problem                              |
+      | the backup on the NAS fails          |
+      | the copy to iCloud Drive fails       |
+      | chidori finds the catalog damaged    |
+
+  @ui
+  Scenario: macOS uploads the copy while the Settings window is open
+    Given the newest copy in iCloud Drive isn't uploaded yet
+    And the Settings window is open
+    When macOS has uploaded it
+    Then the Settings window says so within seconds, without being closed and opened again
+    And chidori looks for that only while the window is open and a copy isn't uploaded yet
+
+  @ui
   Scenario: I look at my backups while the catalog is fine
     When I open the Settings window
     Then it offers Show Backups in Finder and How to Restore

@@ -496,6 +496,8 @@ public final class AppModel {
     let makeNewCatalog: @Sendable () throws -> Void
     let catalogBackupLaunchDelay: Duration
     let catalogBackupCheckInterval: Duration
+    /// Waits between two looks at a copy that macOS uploads (`followICloudUpload`).
+    @ObservationIgnored let pauseBetweenUploadChecks: @Sendable () async throws -> Void
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
     @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
@@ -717,6 +719,9 @@ public final class AppModel {
         makeNewCatalog: (@Sendable () throws -> Void)? = nil,
         catalogBackupLaunchDelay: Duration = .seconds(60),
         catalogBackupCheckInterval: Duration = .seconds(5 * 60),
+        pauseBetweenUploadChecks: @escaping @Sendable () async throws -> Void = {
+            try await Task.sleep(for: .seconds(5))
+        },
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }
     ) {
         self.pauseBeforeOpeningText = pauseBeforeOpeningText
@@ -755,6 +760,7 @@ public final class AppModel {
         }
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
         self.catalogBackupCheckInterval = catalogBackupCheckInterval
+        self.pauseBetweenUploadChecks = pauseBetweenUploadChecks
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.sortPreferenceStore = sortPreferenceStore
         self.shuffleSettingsStore = shuffleSettingsStore
