@@ -6,6 +6,20 @@ enum CountStyle {
     /// Digits of the same width, so that a new number doesn't shake.
     static var font: NSFont { .monospacedDigitSystemFont(ofSize: NSFont.role(.small).pointSize, weight: .regular) }
 
+    /// The widths of numbers with one digit, with two, and so on.
+    private static var widths: [CGFloat] = []
+
+    /// How wide a number is. All digits have the same width, so only their number counts.
+    static func width(of number: Int) -> CGFloat {
+        var (digits, rest) = (1, number)
+        while rest >= 10 { (digits, rest) = (digits + 1, rest / 10) }
+        while widths.count < digits {
+            let example = Int(String(repeating: "1", count: widths.count + 1)) ?? 0
+            widths.append(NameWidth.width(of: example.formatted(), font: font))
+        }
+        return widths[digits - 1]
+    }
+
     /// Whether the user turned on Increase Contrast. A function, so that a test can turn it on
     /// or off.
     static var increasesContrast: () -> Bool = {

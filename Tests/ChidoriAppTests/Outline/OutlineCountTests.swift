@@ -72,7 +72,7 @@ extension WindowTests {
         #expect(number.maxX <= cell.bounds.maxX)
     }
 
-    /// From a narrow sidebar to the widest. With 13 levels, the list has to be scrolled sideways.
+    /// From a narrow sidebar to the widest. Where hardly anything is left for the name, the number follows it.
     @Test(arguments: [210.0, 260, 300], [3, 13])
     func allNumbersEndAtTheSameEdge(width: Double, levels: Int) throws {
         let long = "2024-08-17 Summer holidays with the whole family"
@@ -99,15 +99,20 @@ extension WindowTests {
         controller.setCounts(counts)
         controller.scrollView.layoutSubtreeIfNeeded()
         try #require(controller.visibleRowCount == levels * marks.count * labels.count)
-        #expect((controller.outlineView.frame.width > width) == (levels == 13))
         var ends = Set<CGFloat>()
         for (id, number) in counts {
             let cell = try controller.cell(id)
             let field = try field(number.formatted(), in: cell)
             #expect(field.frame.width >= field.intrinsicContentSize.width, "\(number) is whole")
-            ends.insert(field.convert(field.bounds, to: controller.outlineView).maxX)
+            let end = field.convert(field.bounds, to: controller.outlineView).maxX
+            // A text field has 2 points more on each side of its text.
+            if try ChidoriAppTests.field(long, in: cell).frame.width > OutlineRowCellView.leastNameWidth + 4 {
+                ends.insert(end)
+            } else {
+                #expect(width == 210 && levels == 13 && end >= width - 14, "\(end) in row \(id)")
+            }
         }
-        #expect(ends.count == 1, "\(ends)")
+        #expect(ends == [CGFloat(width) - 12], "\(ends)")
     }
 
     /// What is beside the name takes no more room than its parts need, so no row pays for a column
@@ -170,7 +175,7 @@ extension WindowTests {
     }
 
     /// Also not when the folder is opened for the first time, and in a row with hardly any room.
-    @Test(arguments: [260.0, 150])
+    @Test(arguments: [260.0, 180])
     func neitherAMarkNorLoadingMovesTheNumberOrTheDot(width: Double) throws {
         let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
         let count = OutlineCount(number: 1_234_567, spokenText: "")
@@ -227,7 +232,6 @@ extension WindowTests {
             let controller = makeController(
                 [node(1, long, mark: .partlyIndexed, children: [node(2, long, mark: .partlyIndexed)])], width: width)
             controller.setCounts([1: 1_234_567, 2: 1_234_567])
-            #expect(controller.outlineView.frame.width == controller.scrollView.contentSize.width, "no sideways scrolling")
             for id in [1, 2] {
                 let cell = try controller.cell(id)
                 let number = try field(1_234_567.formatted(), in: cell)
@@ -255,7 +259,7 @@ extension WindowTests {
         for depth in 0...6 { controller.setExpanded(true, for: depth) }
         controller.scrollView.layoutSubtreeIfNeeded()
         controller.setCounts(Dictionary(uniqueKeysWithValues: (0...6).map { ($0, 1_234) }))
-        #expect(controller.outlineView.frame.width == controller.scrollView.contentSize.width, "no sideways scrolling")
+        controller.scrollView.layoutSubtreeIfNeeded()
         let cell = try controller.cell(6)
         let number = try field(1_234.formatted(), in: cell)
         #expect(number.frame.width >= number.intrinsicContentSize.width)

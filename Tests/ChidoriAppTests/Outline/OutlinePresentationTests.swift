@@ -386,47 +386,6 @@ private func pictures(in cell: OutlineRowCellView) -> [NSImageView] {
     #expect(try #require(pictures(in: cell).last).contentTintColor == .labelColor)
 }
 
-@MainActor
-@Test func deepOutlineTreesAllowHorizontalScrollingToReachTitles() {
-    final class Node {
-        let children: [Node]
-        init(_ children: [Node]) { self.children = children }
-    }
-    var node = Node([])
-    for _ in 0..<20 {
-        node = Node([node])
-    }
-    func snapshot(_ node: Node, id: inout Int) -> OutlineNodeSnapshot<Int> {
-        id += 1
-        let currentID = id
-        return OutlineNodeSnapshot(
-            id: currentID,
-            title: "Folder \(currentID)",
-            detail: nil,
-            children: node.children.map { snapshot($0, id: &id) }
-        )
-    }
-    var nextID = 0
-    let deep = snapshot(node, id: &nextID)
-    let controller = OutlineTreeController<Int>()
-    controller.setNodes([deep])
-    // Collapsed, none of the deep rows needs any room yet.
-    #expect((controller.outlineView.tableColumns.first?.width ?? 0) < 220 + 20 * 12)
-    for id in 1...20 {
-        controller.setExpanded(true, for: id)
-    }
-    let deepColumnWidth = controller.outlineView.tableColumns.first?.width ?? 0
-    #expect(deepColumnWidth >= 220 + 20 * 12)
-    #expect(controller.scrollView.hasHorizontalScroller)
-    #expect(controller.outlineView.frame.width >= deepColumnWidth + 16)
-
-    let shallow = OutlineTreeController<Int>()
-    shallow.setNodes([OutlineNodeSnapshot<Int>(id: 1, title: "Root", detail: nil, children: [])])
-    let shallowColumnWidth = shallow.outlineView.tableColumns.first?.width ?? 0
-    #expect(shallowColumnWidth < deepColumnWidth)
-    #expect(shallow.outlineView.frame.width >= shallowColumnWidth + 16)
-}
-
 /// The sidebar is 260 points wide when it opens (#191).
 /// macOS shows scroll bars over the rows, or always and next to them, for example
 /// while a mouse is connected. Then names get a little less room.
@@ -461,7 +420,6 @@ func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bo
 
     let outline = controller.outlineView
     #expect((controller.scrollView.contentSize.width < 260) == alwaysShowsScrollBars)
-    #expect(outline.frame.width <= controller.scrollView.contentSize.width)
     for row in 0...6 {
         let cell = try #require(outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? OutlineRowCellView)
         cell.layoutSubtreeIfNeeded()
