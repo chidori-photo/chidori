@@ -102,7 +102,7 @@ func folded() -> String {
     """
 }
 func lines(_ name: String) -> String { "\(name)\n\(name)" }
-enum Size: Int { case small = 1 }
+enum Size: Int { case small = 1, large }
 /// Like the queries in the catalog: what is put into the text also adds a value to a list.
 func query(_ least: Int) -> String {
     var values: [Int] = []
@@ -335,6 +335,11 @@ main.swift
 # alone: it isn't a whole expression or statement
 
 main.swift
+- a && b
++ a || b
+# alone: it isn't a whole expression or statement
+
+main.swift
 - c - a
 + a - c
 # alone: it isn't a whole expression or statement
@@ -405,7 +410,7 @@ if [[ $(uname) == Darwin ]]; then
       "# alone: "*) check "mutant $number has no switch" grep -q "^$number	${line#\# alone: }" "$work/notes/alone" ;;
     esac
   done < "$work/switches.txt"
-  check "the others have one" is "3 31 32 33 34 35 36 37 38 39 40 41 42" "$(cut -f 1 "$work/notes/alone" | sort -n | paste -sd " " -)"
+  check "the others have one" is "3 31 32 33 34 35 36 37 38 39 40 41 42 43" "$(cut -f 1 "$work/notes/alone" | sort -n | paste -sd " " -)"
   switches put 31
   compile alone
   check "one without a switch is put in as it is" is "size 2" "$("$work/alone" | diff "$work/without" - | sed -n 's/^> //p')"
@@ -432,6 +437,7 @@ if [[ $1 == build ]]; then
   # In the two forms that the real one has. What the compiler refuses: a raw value that isn't constant, and a name that nobody knows.
   awk -v folder="$PWD" '
     place = index($0, "case one = (") { print "error: " folder "/" FILENAME ":" FNR ":" place + 11 " raw value must be a literal"; bad = 1 }
+    /sideways/ { print folder "/" FILENAME ":" FNR ":" index($0, " : (") + 4 ": error: no type fits"; bad = 1 }
     /farAway/ { print folder "/" FILENAME ":1:1: error: this has another type"; bad = 1 }
     /unknown/ { print "error: SwiftCompile " folder "/" FILENAME " failed"; print folder "/" FILENAME ":" FNR ":" index($0, "unknown") ": error: cannot find it in scope"; bad = 1 }
     END { if (bad) print "error: Build failed"; exit bad }' $(find Sources -name '*.swift' | sort)
@@ -475,6 +481,10 @@ while read -r id numbers; do
   case $name in
     crashes*) echo "error: Exited with unexpected signal code 5"; echo "error: Process 'x' exited with unexpected signal code 5"; exit 1 ;;
     hangs*) echo $$ > "$WORK/hanging"; exec sleep 30 ;;
+    failsAndCrashes*) if [[ $CHIDORI_MUTANT == 0 ]]; then echo "error: Process 'x' exited with unexpected signal code 5"; exit 1; fi ;;
+    failsAndSkips*)
+      if [[ $CHIDORI_MUTANT == 0 ]]; then echo "➜ Test $name skipped: \"The display is asleep\""; continue; fi
+      ;;
     late*) echo "$LATE" > "$WORK/clock"; echo "✔ Test $name passed after 0.001 seconds."; continue ;;
   esac
   case $name in
@@ -508,6 +518,9 @@ git config user.email test@example.invalid
 git config commit.gpgsign false
 cp "$root/Justfile" .
 cp -R "$root/scripts" .
+# So that the time limits show.
+sed -i.old $'1a\\\necho "$*" >> "$WORK/limits"\n' scripts/slot.sh
+rm scripts/slot.sh.old
 mkdir -p Sources/ChidoriDomain
 cat > Sources/ChidoriDomain/Rule.swift <<'SWIFT'
 enum Place: Int { case one = 1 }
@@ -526,7 +539,7 @@ commit=$(git rev-parse --short=8 HEAD)
 
 # mutants — tries the list in the standard input. Sets $status and writes $work/output.
 mutants() {
-  rm -rf "$work"/{builds,runs,held} "$work"/seen.*
+  rm -rf "$work"/{builds,runs,held,limits} "$work"/seen.*
   cat > "$work/list"
   status=0
   just mutants "$work/list" > "$work/output" 2>&1 || status=$?
@@ -599,6 +612,8 @@ check "a mutant runs only the tests that get there" is \
   "$(printf '%s\n' '1 RuleTests' '2 RuleTests' '2 ^(ChidoriDomainTests)\.' '2 ^ChidoriAppTests\.' '3 ^(ChidoriDomainTests|ChidoriServicesTests)\.')" \
   "$(sed -nE 's/^([123]) .*--filter ([^ ]+) .*/\1 \2/p' "$work/runs" | sort -s -k 1,1)"
 check "what failed runs once more without the mutant" grep -Eq '^0 .*--filter \[\./\]fits\\\(\\\)/ ' "$work/runs"
+check "a run without a mutant has the limit of its stage" grep -Eq '^600 env CHIDORI_MUTANT=0 .*--skip' "$work/limits"
+check "it shows how long those with one may take" grep -Eq '^60 env CHIDORI_MUTANT=3 ' "$work/limits"
 check "it takes one slot" is 1 "$(sort -u "$work/held")"
 check "every test run has a time limit of its own" test ! -e "$work/unlimited"
 check "it leaves nothing behind" left_nothing
@@ -619,6 +634,17 @@ LIST
 check "an error elsewhere in the file is taken for that of its mutants" says "Built on its own later: 1, because with a switch: this has another type"
 check "but not for that of others" says "Built with 1 of 3 mutants"
 check "what isn't Swift has no switch" says "Built on its own later: 3, because it isn't Swift"
+
+mutants <<'LIST'
+Sources/ChidoriDomain/Rule.swift
+- a >= b
++ sideways
+
+Sources/ChidoriDomain/Rule.swift
+- rating <> 0
++ rating = 0
+LIST
+check "an error in the old text is that of the mutant around it" says "Built with 1 of 2 mutants"
 
 cat > "$work/one" <<'LIST'
 Sources/ChidoriDomain/Rule.swift
@@ -661,7 +687,8 @@ done
 # Then the run without a mutant, which takes minutes, wouldn't tell anything more.
 sed 's/ 1$//' "$work/tests.all" > "$work/tests"
 mutants < "$work/one"
-check "a single survivor" says "SURVIVED: it was tried with ChidoriDomainTests. No other test gets there"
+check "a single survivor" says "SURVIVED: it was tried with all tests but the app's. No other test gets there"
+check "has the limit of the stage" grep -Eq '^1800 env CHIDORI_MUTANT=1 ' "$work/limits"
 check "needs no run without a mutant" is 1 "$(cut -d ' ' -f 1 "$work/runs" | sort -u)"
 : > "$work/reaches"
 mutants < "$work/one"
@@ -675,8 +702,16 @@ BUILD_STATUS=124 mutants < "$work/one"
 check "a build that takes too long ends it" test "$status" -eq 124
 check "it says so" says "the build took too long; run it again"
 
-# isBroken() fails without a mutant too.
-echo "ChidoriDomainTests.BrokenTests/isBroken()/BrokenTests.swift:9:6 0 1 2" >> "$work/tests"
+# isBroken() fails without a mutant too. Another suite has a test with the same name, which passes.
+cat >> "$work/tests" <<'TESTS'
+ChidoriDomainTests.BrokenTests/isBroken()/BrokenTests.swift:9:6 0 1 2
+ChidoriDomainTests.SoundTests/isBroken()/SoundTests.swift:9:6
+ChidoriDomainTests.ManyTests/one()/ManyTests.swift:1:6 4
+ChidoriDomainTests.ManyTests/two()/ManyTests.swift:2:6 4
+ChidoriDomainTests.ManyTests/three()/ManyTests.swift:3:6 4
+ChidoriDomainTests.ManyTests/four()/ManyTests.swift:4:6 4
+ChidoriDomainTests.ManyTests/five()/ManyTests.swift:5:6 4
+TESTS
 mutants <<'LIST'
 Sources/ChidoriDomain/Rule.swift
 - a >= b
@@ -686,11 +721,28 @@ Sources/ChidoriDomain/Rule.swift
 - rating <> 0
 + rating = 0
 tests: BrokenTests
+
+Sources/ChidoriDomain/Other.swift
+- a % 2 == 1
++ a % 2 == 0
+
+Sources/ChidoriDomain/Rule.swift:5
+- selection.removeAll()
+tests: ManyTests
 LIST
-check "a test that also fails without the mutant shows nothing" says "no result: without the mutant, these fail too: isBroken()"
+check "a test that also fails without the mutant shows nothing" says "no result: without the mutant, these don't pass either: isBroken()"
 check "and that isn't a pass" test "$status" -eq 1
 check "but another test that fails does, and is the only one named" says "noticed: fits() ("
-sed -i.old '$d' "$work/tests"
+check "at most three are named" says "noticed: one(), two(), three() and 2 more ("
+for name in failsAndCrashes failsAndSkips; do
+  echo "ChidoriDomainTests.RuleTests/$name()/RuleTests.swift:9:6 0 1" > "$work/tests"
+  mutants < "$work/one"
+  case $name in
+    failsAndCrashes) check "neither does one that crashes without the mutant" says "no result: failsAndCrashes() failed, but without the mutant, the tests crashed" ;;
+    failsAndSkips) check "nor one that is skipped then" says "no result: without the mutant, these don't pass either: failsAndSkips()" ;;
+  esac
+done
+cp "$work/tests.all" "$work/tests"
 
 mutants <<'LIST'
 Sources/ChidoriDomain/Rule.swift
@@ -788,10 +840,15 @@ tests: HangTests
 
 LIST
 check "the rest is a list with those that it didn't try" diff "$work/expected" "$work/list.rest"
-status=0
-just mutants "$work/list.rest" > "$work/output" 2>&1 || status=$?
-check "which it takes" says "Of 2 mutants of commit"
-sed -i.old 's/ 2$/ 1/' "$work/tests"
+cat > "$work/tests" <<'TESTS'
+ChidoriDomainTests.LateTests/fits()/LateTests.swift:3:6 1
+ChidoriDomainTests.HangTests/late()/HangTests.swift:3:6 2
+TESTS
+LATE=3000 just mutants "$work/list.rest" > "$work/output" 2>&1 || true
+rm -f "$work/clock"
+check "which it takes" says "Of 2 mutants of commit $(git rev-parse --short=8 HEAD), 1 noticed, 0 survived, 0 without a result, 1 not tried."
+check "and shortens" is "$(tail -n 5 "$work/expected")" "$(cat "$work/list.rest")"
+echo 'ChidoriDomainTests.RuleTests/late()/RuleTests.swift:3:6 1' > "$work/tests"
 LATE=3000 mutants < "$work/three"
 rm -f "$work/clock"
 check "if it decided none, fewer may help" says "Nothing was decided. Try fewer at once"
