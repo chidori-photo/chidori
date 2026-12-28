@@ -73,6 +73,30 @@ func badgeAndLabelKeepTheirTooltips(place: CellPlace) throws {
     #expect(shown.cell.tooltip(over: shown.cell.line) == "beach.jpg\n\(missing)")
 }
 
+/// Only once the user has waited for long, as the symbol does.
+@MainActor
+@Test(arguments: CellPlace.allCases)
+func theTooltipSaysThatAPhotoIsStillLoading(place: CellPlace) throws {
+    let shown = CellOnScreen(place)
+    defer { shown.close() }
+    let names = place.layout == .grid ? "" : "beach.jpg"
+    for (item, text) in [
+        (try cellItem(), "The photo is still loading."), (try cellItem(kind: .video), "The video is still loading."),
+    ] {
+        shown.show(item, .loading)
+        #expect(shown.cell.tooltip() == names)
+        shown.cell.showsLoadingSymbol = true
+        #expect(shown.cell.tooltip() == "beach.jpg\n\(text)")
+        shown.show(item, try loadedThumbnail(.square))
+        #expect(shown.cell.tooltip() == names)
+    }
+    shown.cell.configurePlaceholder(itemID: 2, layout: place.layout)
+    shown.cell.showsLoadingSymbol = true
+    #expect(shown.cell.tooltip() == "The photo is still loading.")
+    shown.showLoading(try cellItem(isMissing: true))
+    #expect(shown.cell.tooltip() == "beach.jpg\n\(missing)", "that matters more")
+}
+
 // MARK: - What the model knows
 
 /// What a thumbnail can fail with, and what the tooltip says then.

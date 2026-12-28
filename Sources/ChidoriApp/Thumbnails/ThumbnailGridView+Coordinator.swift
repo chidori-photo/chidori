@@ -36,6 +36,10 @@ extension ThumbnailGridView {
         /// The photos whose thumbnails `updateRequests` asks for next.
         private var newRequests: Set<Int64> = []
         private var updatesRequestsSoon = false
+        /// The photos in view that aren't there yet.
+        let waiting = WaitingPhotos()
+        /// When the user scrolled last.
+        private var lastScrolled: ContinuousClock.Instant?
         /// What AppKit asked to load ahead since the last `reloadData`, by position. It says
         /// by position too what it doesn't need anymore.
         private var prefetchedItemIDs: [Int: Int64] = [:]
@@ -86,6 +90,10 @@ extension ThumbnailGridView {
             super.init()
             model.visibleItemIDsByView[ownerID] = { [weak self] in
                 self?.visibleItemIDs ?? []
+            }
+            waiting.onLongWait = { [weak self] in
+                guard let self else { return }
+                for cell in self.cells.allObjects { self.showLoadingSymbol(in: cell) }
             }
             // Whichever window it is: this one, or one that takes the keys from it.
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
@@ -175,33 +183,63 @@ extension ThumbnailGridView {
             go(to: PlaceAfterChange.place(after: change, from: before, to: placeNow), showingWhole: sideChanged)
             attemptPendingScrollRestore()
             var missingIDs: [Int64] = []
+            let fadesIn = !isScrolling
             for indexPath in collectionView.indexPathsForVisibleItems() {
                 guard indexPath.item < itemIDs.count,
                       let cell = collectionView.item(at: indexPath) as? ThumbnailCollectionItem else {
                     continue
                 }
                 let itemID = itemIDs[indexPath.item]
-                if let item = loadedItems[itemID] {
-                    let state = model.thumbnails[itemID]
-                    cell.configure(
-                        item: item,
-                        state: state,
-                        labels: labels,
-                        layout: layout
-                    )
-                    if needsRequest(itemID, in: state) {
-                        requestThumbnail(for: itemID)
-                    }
-                } else if unavailableItemIDs.contains(itemID) {
-                    cell.configureUnavailable(itemID: itemID, layout: layout)
-                } else {
-                    cell.configurePlaceholder(itemID: itemID, layout: layout)
+                if !show(itemID, in: cell, fadesIn: fadesIn) {
                     missingIDs.append(itemID)
                 }
             }
             if !missingIDs.isEmpty {
                 requestItems(for: missingIDs)
             }
+        }
+
+        /// Shows what is known about a photo, and asks for its thumbnail if there is none yet.
+        ///
+        /// - Parameter fadesIn: Whether the photo may fade in if its cell showed that it was loading.
+        /// - Returns: False if its details have to be read first.
+        private func show(_ itemID: Int64, in cell: ThumbnailCollectionItem, fadesIn: Bool) -> Bool {
+            var isKnown = true
+            if let item = loadedItems[itemID] {
+                let state = model.thumbnails[itemID]
+                cell.configure(item: item, state: state, labels: labels, layout: layout, fadesIn: fadesIn)
+                if needsRequest(itemID, in: state) {
+                    requestThumbnail(for: itemID)
+                }
+            } else if unavailableItemIDs.contains(itemID) {
+                cell.configureUnavailable(itemID: itemID, layout: layout)
+            } else {
+                cell.configurePlaceholder(itemID: itemID, layout: layout)
+                isKnown = false
+            }
+            if cell.isWaiting {
+                waiting.begin(itemID)
+                showLoadingSymbol(in: cell)
+            } else {
+                waiting.end(itemID)
+            }
+            return isKnown
+        }
+
+        /// A cell that the photo gets after a refresh has the symbol at once, if the one before had it.
+        private func showLoadingSymbol(in cell: ThumbnailCollectionItem) {
+            cell.showsLoadingSymbol = cell.representedItemID.map(waiting.isWaitingLong) ?? false
+        }
+
+        /// Whether the user is scrolling. A wheel or a held key does it in steps, and it goes on between
+        /// them.
+        private var isScrolling: Bool {
+            lastScrolled.map { waiting.now() - $0 < .milliseconds(200) } ?? false
+        }
+
+        /// The trackpad, the mouse and the scroll bar come here, also while a flick runs out.
+        @objc private func userDidScroll() {
+            lastScrolled = waiting.now()
         }
 
         /// Starts observing bounds and frame changes so user scrolling reports
@@ -216,6 +254,13 @@ extension ThumbnailGridView {
                 selector: #selector(clipViewBoundsDidChange(_:)),
                 name: NSView.boundsDidChangeNotification,
                 object: scrollView.contentView
+            )
+            // Unlike the first one, this isn't about what the app scrolls or AppKit lays out.
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(userDidScroll),
+                name: NSScrollView.didLiveScrollNotification,
+                object: scrollView
             )
             // Its width also changes without the scroll view's, for a scroll bar.
             scrollView.contentView.postsFrameChangedNotifications = true
@@ -1041,8 +1086,9 @@ extension ThumbnailGridView {
             }
             show(model.selection)
             // As little as needed. macOS leaves out what the toolbars cover.
-            if let cell = collectionView.layoutAttributesForItem(at: IndexPath(item: target, section: 0)) {
-                collectionView.scrollToVisible(cell.frame)
+            if let cell = collectionView.layoutAttributesForItem(at: IndexPath(item: target, section: 0)),
+               collectionView.scrollToVisible(cell.frame) {
+                userDidScroll()
             }
         }
 
@@ -1085,6 +1131,7 @@ extension ThumbnailGridView {
             // Where less than two rows have room, it goes on by one, but never past a photo.
             let page = max(height - grid.rowHeight, min(height, grid.rowHeight))
             let clip = scrollView.contentView
+            userDidScroll()
             clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: down ? page : -page)).origin)
             scrollView.reflectScrolledClipView(clip)
         }
@@ -1110,6 +1157,7 @@ extension ThumbnailGridView {
         func tearDown() {
             NotificationCenter.default.removeObserver(self)
             isTornDown = true
+            waiting.stop()
             let model = self.model
             let ownerID = self.ownerID
             Task { @MainActor in
@@ -1156,25 +1204,13 @@ extension ThumbnailGridView {
                 self?.click(itemID: itemID, modifiers: modifiers)
             }
             cell.model = model
-            if let item = loadedItems[itemID] {
+            let isKnown = show(itemID, in: cell, fadesIn: false)
+            if loadedItems[itemID] != nil {
                 model.noteItemShown(itemID)
-                let state = model.thumbnails[itemID]
-                cell.configure(
-                    item: item,
-                    state: state,
-                    labels: labels,
-                    layout: layout
-                )
-                if needsRequest(itemID, in: state) {
-                    requestThumbnail(for: itemID)
-                }
                 if loadedItems.needsReading(itemID) {
                     requestItems(for: [itemID])
                 }
-            } else if unavailableItemIDs.contains(itemID) {
-                cell.configureUnavailable(itemID: itemID, layout: layout)
-            } else {
-                cell.configurePlaceholder(itemID: itemID, layout: layout)
+            } else if !isKnown {
                 requestItems(for: [itemID])
             }
             return cell
@@ -1346,6 +1382,7 @@ extension ThumbnailGridView {
                     forItemID: itemID, priority: shown.contains(itemID) ? .visible : .prefetch, owner: ownerID)
             }
             newRequests.removeAll()
+            waiting.keep(only: shown)
             let unseen = model.thumbnails.requests.priorities(for: ownerID).filter { !shown.contains($0.key) }
             guard !unseen.isEmpty else {
                 return

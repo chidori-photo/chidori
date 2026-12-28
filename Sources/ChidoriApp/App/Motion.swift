@@ -13,6 +13,8 @@ enum Motion {
     static let zoom: TimeInterval = 0.18
     /// What appears by itself, such as the progress of a folder that takes a while to open.
     static let appearance: TimeInterval = 0.15
+    /// A photo in the grid or the filmstrip that the user waited for.
+    static let photo: TimeInterval = 0.1
     /// What comes out from under a toolbar, such as a message, and what goes back there.
     static let arrival: TimeInterval = 0.18
     static let departure: TimeInterval = 0.12

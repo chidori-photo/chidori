@@ -65,17 +65,24 @@ func loadedThumbnail(
     return .loaded(try #require(DecodedThumbnail(photo)))
 }
 
+/// - Parameters:
+///   - pixels: The size of the photo or video as the catalog has it. Without one, only its thumbnail
+///     says which shape it has.
+///   - orientation: How the photo is turned from there to be upright.
 func cellItem(
     named name: String = "beach.jpg",
     kind: MediaKind = .photo,
+    pixels: (width: Int, height: Int)? = nil,
+    orientation: PhotoOrientation = .up,
     isMissing: Bool = false,
     label: ChidoriDomain.Label? = nil,
     rating: Rating = .unrated,
     hasKeywords: Bool = false
 ) throws -> MediaItem {
     let metadata: TechnicalMetadata = switch kind {
-    case .photo: .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up))
-    case .video: .video(try VideoMetadata(durationMilliseconds: 1_000))
+    case .photo: .photo(try PhotoMetadata(
+        captureDate: 100, width: pixels?.width, height: pixels?.height, orientation: orientation))
+    case .video: .video(try VideoMetadata(width: pixels?.width, height: pixels?.height, durationMilliseconds: 1_000))
     case .unsupported: .unsupported
     }
     return try MediaItem(
@@ -109,6 +116,12 @@ extension ThumbnailCollectionItem {
         let part = part ?? view.subviews[0]
         return tooltip(at: view.convert(NSPoint(x: part.bounds.midX, y: part.bounds.midY), from: part))
     }
+
+    /// The view with the photo or a symbol.
+    var pictureView: NSImageView? { view.subviews.lazy.compactMap { $0 as? NSImageView }.first }
+
+    /// Whether the photo is taking the place of the plain area right now.
+    var isFadingIn: Bool { pictureView?.layer?.animation(forKey: kCATransition) != nil }
 
     /// The line below the photo, with rating, label and state.
     var line: NSTextField? { view.subviews.compactMap { $0 as? NSTextField }.last }
@@ -151,6 +164,12 @@ final class CellOnScreen {
         CGRect(
             x: 4, y: 4 + place.side + ThumbnailGridMetrics.margin,
             width: place.side, height: ThumbnailGridMetrics.nameHeight)
+    }
+
+    /// As after the user has waited for a second.
+    func showLoading(_ item: MediaItem) {
+        show(item, .loading)
+        cell.showsLoadingSymbol = true
     }
 
     func show(_ item: MediaItem, _ state: ThumbnailState? = nil, labels: ColorLabelText = .colors) {

@@ -173,19 +173,26 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
     defer { shown.close() }
     let side = place.side
     let cases: [(String, () throws -> Void)] = [
-        ("missing", { shown.show(try cellItem(isMissing: true)) }),
+        ("missing", { shown.show(try cellItem(isMissing: true), .unavailable) }),
         ("unsupported", { shown.show(try cellItem(kind: .unsupported)) }),
-        ("loading", { shown.show(try cellItem(), .loading) }),
-        ("loading video", { shown.show(try cellItem(kind: .video), .loading) }),
+        ("loading for long", { shown.showLoading(try cellItem()) }),
+        ("loading video", { shown.showLoading(try cellItem(kind: .video)) }),
         ("unavailable", { shown.show(try cellItem(), .unavailable) }),
-        ("details not read yet", { shown.cell.configurePlaceholder(itemID: 2, layout: place.layout) }),
+        ("details not read for long", {
+            shown.cell.configurePlaceholder(itemID: 2, layout: place.layout)
+            shown.cell.showsLoadingSymbol = true
+        }),
         ("details unavailable", { shown.cell.configureUnavailable(itemID: 3, layout: place.layout) }),
         // A cell that showed a photo before draws the symbol no larger.
         ("missing after a photo", {
             shown.show(try cellItem(), try loadedThumbnail(.square))
-            shown.show(try cellItem(isMissing: true))
+            shown.show(try cellItem(isMissing: true), .unavailable)
         }),
     ]
+    // How strong the text below a photo is. Not every case has one.
+    shown.show(try cellItem(isMissing: true), .unavailable)
+    let text = try shown.picture()
+    let textContrast = text.colors(in: text.captions).map { $0.contrast(to: text[0, 0]) }.max() ?? 1
     for (what, show) in cases {
         try show()
         let picture = try shown.picture()
@@ -201,11 +208,9 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
         #expect(size >= 16 && size <= side / 3, "\(what): \(symbol)")
         #expect(abs(symbol.midX - area.midX) <= 2 && abs(symbol.midY - area.midY) <= 2, "\(what): \(symbol)")
 
-        // Much quieter than the name below it.
-        func strongest(in area: CGRect, on background: CellPicture.Pixel) -> Double {
-            picture.colors(in: area).map { $0.contrast(to: background) }.max() ?? 1
-        }
-        #expect(strongest(in: symbolArea, on: square) < strongest(in: picture.captions, on: picture[0, 0]) / 2, "\(what)")
+        // Much quieter than the text below it.
+        let strongest = picture.colors(in: symbolArea).map { $0.contrast(to: square) }.max() ?? 1
+        #expect(strongest < textContrast / 2, "\(what)")
     }
 }
 
@@ -217,6 +222,7 @@ func aFailedThumbnailLooksDifferentFromOneThatIsLoading(place: CellPlace) throws
     defer { shown.close() }
     func picture(_ kind: MediaKind, _ state: ThumbnailState?, isMissing: Bool = false) throws -> CellPicture {
         shown.show(try cellItem(kind: kind, isMissing: isMissing), state)
+        shown.cell.showsLoadingSymbol = true
         return try shown.picture()
     }
     // Videos have a badge as well, which would make each picture another one.
