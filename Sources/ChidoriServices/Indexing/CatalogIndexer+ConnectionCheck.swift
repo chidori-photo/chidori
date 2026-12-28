@@ -54,6 +54,20 @@ extension CatalogIndexer {
         return RunConnection(volume: volume, mount: mount)
     }
 
+    /// Runs `work`, and forgets what matching has looked up if that loses the volume. Nobody knows what
+    /// happens on the NAS until it is back.
+    func noticingLostVolume<Result>(_ work: () async throws -> Result) async throws -> Result {
+        do {
+            return try await work()
+        } catch {
+            switch error {
+            case IndexingError.volumeDisconnected, IndexingError.volumeUnavailable: rememberedLookups.forget()
+            default: break
+            }
+            throw error
+        }
+    }
+
     /// Whether the NAS answers: the connection check without any file or folder in doubt.
     ///
     /// It has a thread of its own. However often it is repeated during a stall, only one read

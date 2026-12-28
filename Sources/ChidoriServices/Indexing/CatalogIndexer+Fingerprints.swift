@@ -31,7 +31,7 @@ extension CatalogIndexer {
         }
         // The task belongs to this actor too, so it can't end before it is stored.
         fingerprintTask = Task(priority: .utility) {
-            try? await readWaitingFingerprints()
+            try? await noticingLostVolume { try await readWaitingFingerprints() }
             writerWithoutRun.endDueReads(of: itemsToFingerprint)
             itemsToFingerprint = []
             fingerprintTask = nil
@@ -159,6 +159,7 @@ extension CatalogIndexer {
         try writerWithoutRun.upsertMediaItems([
             MediaItemDraft(listed, as: reading, owner: nil, in: folder, dateAdded: clock.nowMilliseconds())
         ])
+        rememberedLookups.notePhotoLeft()
         var changes = FoundChanges()
         changes.itemFolderIDs = [folder.id]
         sendFoundPhotos.yield(changes)

@@ -19,6 +19,10 @@ extension CatalogIndexer {
     /// throws `CancellationError`, like a rescan.
     /// - Returns: Whether anything changed.
     public func updateKnownSubfolders(from listing: SubfolderListing) async throws -> Bool {
+        try await noticingLostVolume { try await saveKnownSubfolders(from: listing) }
+    }
+
+    private func saveKnownSubfolders(from listing: SubfolderListing) async throws -> Bool {
         guard !listing.changed.isEmpty || !listing.absent.isEmpty,
               currentRun == nil,
               try store.folder(id: listing.folder.id)?.isMissing == false,
@@ -42,6 +46,7 @@ extension CatalogIndexer {
         )
         for subfolder in gone.folders {
             _ = try currentWriter(for: run).markFolderMissing(folderID: subfolder.id)
+            rememberedLookups.notePhotoLeft()
         }
         return !found.isEmpty || !gone.folders.isEmpty
     }

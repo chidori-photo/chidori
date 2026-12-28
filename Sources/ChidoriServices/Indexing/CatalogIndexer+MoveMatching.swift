@@ -12,6 +12,8 @@ extension CatalogIndexer {
     ) async throws -> MoveMatchSummary {
         var summary = MoveMatchSummary()
         while try await matchOnce(connection: connection, run: run, summary: &summary, rescan: &rescan) {}
+        // The next check looks everywhere again. Only one that was interrupted goes on with these.
+        rememberedLookups.forget()
         return summary
     }
 
@@ -32,6 +34,12 @@ extension CatalogIndexer {
     /// Nearly all photos can be provisional, and thousands can have the same size. So
     /// it reads at most `batchSize` items at once, one file size after the other, and
     /// gives way before each read.
+    ///
+    /// It looks up a few sizes and saves what that shows, and only then the next ones. So if the user
+    /// opens a folder meanwhile, that is done. Only what moves a label, rating or keyword waits until
+    /// all sizes were looked up: the place of any photo can have a second file like the new one, and
+    /// then the new one may be a copy. What an interrupted round has looked up still counts as long as
+    /// it can't be wrong for that (`RememberedLookups`).
     private func matchOnce(
         connection: RunConnection,
         run: RunToken,
@@ -39,15 +47,91 @@ extension CatalogIndexer {
         rescan: inout ScheduledRescan
     ) async throws -> Bool {
         let missingIDs = try await itemsToFollow(rescan, run: run)
-        var sizes = try await lookUpPresentItems(
-            following: missingIDs, connection: connection, run: run, rescan: &rescan
-        )
-        rescan.twins?.followedIDs.formUnion(missingIDs)
+        rememberedLookups.beginRound()
+        var sizes = MatchingSizes()
+        var present: [MediaItem] = []
+        // The sizes after those that an interrupted round was at, and then the others. So it needn't read
+        // thousands of sizes from the catalog once more before it gets on. No size is 0, because empty
+        // files are never provisional.
+        let start = rememberedLookups.lastSize
+        for (first, end) in [(start, Int64.max), (0, start)] {
+            var last = first
+            while let size = try store.nextFileSizeToMatch(after: last), size <= end {
+                last = size
+                sizes.toMatch.insert(size)
+                sizes.itemCounts[size] = try store.countOfItemsToMatch(fileSize: size)
+                present += try await itemsToLookUp(ofSize: size, run: run, rescan: rescan, sizes: &sizes)
+                guard present.count >= lookupsPerStep || sizes.toMatch.count >= batchSize else { continue }
+                rememberedLookups.lastSize = last
+                guard try await lookUpAndMatch(
+                    present, connection: connection, run: run, sizes: &sizes, summary: &summary, rescan: &rescan
+                ) else {
+                    return true
+                }
+                present = []
+            }
+        }
+        // An interrupted round may have finished with the new photos like some places. They still belong
+        // to this one: a photo whose label waits can have moved there since.
+        for batch in batches(of: rememberedLookups.placesNotLookedUpInThisRound, size: batchSize) {
+            try await giveWay(run)
+            present += try store.mediaItems(ids: batch).filter { !$0.isMissing }
+        }
+        guard try await lookUpAndMatch(
+            present, connection: connection, run: run, sizes: &sizes, summary: &summary, rescan: &rescan
+        ) else {
+            return true
+        }
+        sizes.areAllLookedUp = true
+        sizes.toMatch = sizes.withLabels
+        guard try await matchSizes(
+            connection: connection, run: run, sizes: &sizes, summary: &summary, rescan: &rescan
+        ) else {
+            return true
+        }
+        try await followMissingItems(missingIDs, connection: connection, run: run, rescan: &rescan, sizes: &sizes)
+        guard try await matchSizes(
+            connection: connection, run: run, sizes: &sizes, summary: &summary, rescan: &rescan
+        ) else {
+            return true
+        }
+        guard sizes.needsNewLookups else { return false }
+        rememberedLookups.demandNewLookups()
+        return true
+    }
 
+    /// Looks up the items that count as present and may have moved, with everything that this leads
+    /// to, and then matches the sizes in `toMatch`. Returns the same as `match`.
+    private func lookUpAndMatch(
+        _ present: [MediaItem],
+        connection: RunConnection,
+        run: RunToken,
+        sizes: inout MatchingSizes,
+        summary: inout MoveMatchSummary,
+        rescan: inout ScheduledRescan
+    ) async throws -> Bool {
+        let found = try await lookUp(present, connection: connection, run: run, rescan: &rescan, sizes: &sizes)
+        try await follow(found, connection: connection, run: run, rescan: &rescan, sizes: &sizes)
+        return try await matchSizes(
+            connection: connection, run: run, sizes: &sizes, summary: &summary, rescan: &rescan
+        )
+    }
+
+    /// Matches the new items of the sizes in `toMatch`, once everything like them was looked up. What
+    /// would move a label, rating or keyword waits (`canDecide`). Returns the same as `match`.
+    private func matchSizes(
+        connection: RunConnection,
+        run: RunToken,
+        sizes: inout MatchingSizes,
+        summary: inout MoveMatchSummary,
+        rescan: inout ScheduledRescan
+    ) async throws -> Bool {
+        let toMatch = sizes.toMatch.subtracting(sizes.blocked).sorted()
+        sizes.toMatch = []
         // Work from the catalog again after lookups may have changed items.
         var possible: [PossibleMatch] = []
         var unmatched: [MediaItem] = []
-        for size in sizes.toMatch.subtracting(sizes.blocked).sorted() {
+        for size in toMatch {
             guard let missing = try await missingItems(ofSize: size, run: run, rescan: rescan) else {
                 continue
             }
@@ -68,7 +152,8 @@ extension CatalogIndexer {
                     let group = Array(items.prefix { $0.contentFingerprint == fingerprint })
                     items.removeFirst(group.count)
                     if let candidates = missing[fingerprint] {
-                        possible.append(PossibleMatch(new: group, missing: candidates))
+                        let match = PossibleMatch(new: group, missing: candidates)
+                        if canDecide(match, like: fingerprint, sizes: &sizes) { possible.append(match) }
                     } else {
                         unmatched += group
                     }
@@ -78,7 +163,7 @@ extension CatalogIndexer {
                         possible, connection: connection, run: run, unmatched: &unmatched, sizes: &sizes,
                         summary: &summary, rescan: &rescan
                     ) else {
-                        return true
+                        return false
                     }
                     possible = []
                 }
@@ -91,17 +176,44 @@ extension CatalogIndexer {
         guard try await match(
             possible, connection: connection, run: run, unmatched: &unmatched, sizes: &sizes,
             summary: &summary, rescan: &rescan
+        ), try await matchThoseWithManyTwins(
+            connection: connection, run: run, unmatched: &unmatched, sizes: &sizes,
+            summary: &summary, rescan: &rescan
         ) else {
-            return true
+            return false
         }
         try markCompared(unmatched, run: run, sizes: &sizes)
-        return false
+        return true
+    }
+
+    /// Whether enough was looked up for this match. If it would move a label, rating or keyword, that is
+    /// every size of the round, and nothing that an interrupted round has looked up may be too old for it.
+    private func canDecide(
+        _ match: PossibleMatch, like fingerprint: ContentFingerprint, sizes: inout MatchingSizes
+    ) -> Bool {
+        guard match.isForLabel else { return true }
+        rememberedLookups.note(newItemIDs: match.new.map(\.id), like: fingerprint)
+        guard sizes.areAllLookedUp else {
+            sizes.withLabels.insert(fingerprint.fileSize)
+            return false
+        }
+        guard rememberedLookups.isRecentEnough(sizes.oldestLookup, for: fingerprint) else {
+            sizes.needsNewLookups = true
+            return false
+        }
+        return true
     }
 
     /// How many matches with a label, rating or keyword are looked up and then saved together. More
     /// would need fewer lookups of folders that are gone and fewer connection checks. But a photo that
     /// comes back meanwhile isn't noticed, and if the check makes way, these lookups are lost.
     private static let matchesPerStep = 20
+
+    /// How many places are looked up before what is gone from them is saved. If the check makes way,
+    /// no more is lost. Three steps of matches follow from it. Each photo that is gone takes a second
+    /// lookup, so a check gets on whenever it has time for 120 lookups. Smaller steps would take more
+    /// connection checks.
+    var lookupsPerStep: Int { min(batchSize, 3 * Self.matchesPerStep) }
 
     /// Makes those matches that are really moves, and adds the other new items to `unmatched`.
     /// What can't be decided stays new. This is the only way to a match, whatever started it, so the
@@ -132,9 +244,53 @@ extension CatalogIndexer {
         for start in stride(from: 0, to: labeled.count, by: Self.matchesPerStep) {
             try await giveWay(run)
             let step = Array(labeled[start..<min(start + Self.matchesPerStep, labeled.count)])
+            let twinIDs = try presentTwinIDs(of: step)
+            if twinIDs.count <= Self.maxTwinsToRead, sizes.unreadCount(of: twinIDs) <= lookupsPerStep {
+                guard try await lookUpAndSave(
+                    step, twinIDs: twinIDs, connection: connection, run: run, unmatched: &unmatched, sizes: &sizes,
+                    summary: &summary, rescan: &rescan
+                ) else {
+                    return false
+                }
+                continue
+            }
+            // One photo with very many twins would take the limit and the time of the others.
+            for match in step {
+                try await giveWay(run)
+                let twinIDs = try presentTwinIDs(of: [match])
+                let unreadCount = sizes.unreadCount(of: twinIDs)
+                guard unreadCount <= lookupsPerStep else {
+                    sizes.withManyTwins.append((match, unreadCount))
+                    continue
+                }
+                guard try await lookUpAndSave(
+                    [match], twinIDs: twinIDs, connection: connection, run: run, unmatched: &unmatched,
+                    sizes: &sizes, summary: &summary, rescan: &rescan
+                ) else {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    /// Makes the matches that `match` left for later, each alone and the shortest first.
+    /// Returns the same as `match`.
+    private func matchThoseWithManyTwins(
+        connection: RunConnection,
+        run: RunToken,
+        unmatched: inout [MediaItem],
+        sizes: inout MatchingSizes,
+        summary: inout MoveMatchSummary,
+        rescan: inout ScheduledRescan
+    ) async throws -> Bool {
+        let matches = sizes.withManyTwins.sorted { $0.unreadCount < $1.unreadCount }.map(\.match)
+        sizes.withManyTwins = []
+        for match in matches {
+            try await giveWay(run)
             guard try await lookUpAndSave(
-                step, connection: connection, run: run, unmatched: &unmatched, sizes: &sizes,
-                summary: &summary, rescan: &rescan
+                [match], twinIDs: presentTwinIDs(of: [match]), connection: connection, run: run,
+                unmatched: &unmatched, sizes: &sizes, summary: &summary, rescan: &rescan
             ) else {
                 return false
             }
@@ -142,13 +298,22 @@ extension CatalogIndexer {
         return true
     }
 
+    /// The present twins of the photos that these matches would move. One more than may be read, to
+    /// know whether some are left out.
+    private func presentTwinIDs(of matches: [PossibleMatch]) throws -> [Int64] {
+        try store.presentTwinIDs(
+            ofMissingItems: matches.compactMap { $0.move?.missing.id }, limit: Self.maxTwinsToRead + 1
+        )
+    }
+
     /// Makes a few matches that would move a label, rating or keyword, after looking everywhere where
     /// that could be wrong: in the places of twins, which the missing photo may have taken unnoticed,
     /// in the new place, and last in the old one. Nothing is read between that and saving them.
     ///
-    /// Returns the same as `match`.
+    /// `twinIDs` are what `presentTwinIDs` has just said. Returns the same as `match`.
     private func lookUpAndSave(
         _ step: [PossibleMatch],
+        twinIDs: [Int64],
         connection: RunConnection,
         run: RunToken,
         unmatched: inout [MediaItem],
@@ -157,14 +322,16 @@ extension CatalogIndexer {
         rescan: inout ScheduledRescan
     ) async throws -> Bool {
         guard try await readTwins(
-            of: step.compactMap { $0.move?.missing.id },
-            connection: connection, run: run, rescan: &rescan, sizes: &sizes
+            twinIDs, atMost: Self.maxTwinsToRead, connection: connection, run: run, rescan: &rescan, sizes: &sizes
         ).isEmpty else {
             return false
         }
         var inNewPlace: [PossibleMatch] = []
         // The name lets `continue` go on with the next match from inside the inner loop.
         matches: for match in step {
+            if let missing = match.move?.missing, isHeldUp(missing, sizes: sizes, rescan: &rescan) {
+                continue
+            }
             // All of them, because one that has moved on doesn't make the others ambiguous.
             for new in match.new {
                 switch try await lookUpNewPlace(
@@ -195,6 +362,21 @@ extension CatalogIndexer {
             }
         }
         return true
+    }
+
+    /// Whether a twin that couldn't be read may be in fact this missing photo, so that a new one
+    /// is only a copy. The photo then waits for the next check. Each twin holds up matches in one check
+    /// only, because a damaged file would do so for good. Two that fail in the same check do it together.
+    ///
+    /// Only a twin that really held up a match counts as having failed.
+    private func isHeldUp(_ missing: MediaItem, sizes: MatchingSizes, rescan: inout ScheduledRescan) -> Bool {
+        let failed = sizes.failedTwins.filter {
+            KnownFile(missing).isSameFile(size: $0.fileSize, modifiedAt: $0.modifiedAt)
+        }
+        for twin in failed where failedTwinIDs.insert(twin.id).inserted {
+            rescan.failedTwinIDs.insert(twin.id)
+        }
+        return failed.contains { rescan.failedTwinIDs.contains($0.id) }
     }
 
     /// Saves a match if it is a move and the catalog allows it. Otherwise, its new items have been
@@ -366,9 +548,26 @@ extension CatalogIndexer {
         /// The twins of missing items that this round has read. Thousands of photos can be twins of
         /// each other, and each match asks for its twins.
         var readTwinIDs: Set<Int64> = []
+        /// Those of them that couldn't be read.
+        var failedTwins: [MediaItem] = []
+        /// Matches that wait until all others of their sizes are done, and how many twins have to be
+        /// read for each.
+        var withManyTwins: [(match: PossibleMatch, unreadCount: Int)] = []
+        /// Sizes with a match that would move a label, rating or keyword, until all are looked up.
+        var withLabels: Set<Int64> = []
+        var areAllLookedUp = false
+        /// The oldest round from which this one uses a lookup, or `.max` if it uses only its own.
+        var oldestLookup = Int.max
+        /// Whether a match waits because a lookup from an earlier round is too old for it.
+        var needsNewLookups = false
+
+        func unreadCount(of twinIDs: [Int64]) -> Int {
+            twinIDs.count { !readTwinIDs.contains($0) }
+        }
     }
 
-    /// How many twins one round reads for photos that went missing. The next checks read the
+    /// How many twins are read right before a match, for each photo that it moves. Also how many
+    /// one round reads for all photos that went missing without a match; the next checks read the
     /// others with their folders (`findTwins`).
     private static let maxTwinsToRead = 1_000
 
@@ -396,7 +595,9 @@ extension CatalogIndexer {
         return value
     }
 
-    /// Looks up present items that have the same fingerprint as a new one. A moved photo
+    /// Looks up the present items with the fingerprints in `first`, which were found in places that
+    /// were looked up, and goes on with what that leads to. `itemsToLookUp` finds the present items
+    /// to begin with: those that have the same fingerprint as a new one. A moved photo
     /// whose source folder hasn't been scanned yet still counts as present, but
     /// is gone from the NAS.
     ///
@@ -410,41 +611,54 @@ extension CatalogIndexer {
     /// (issue #479). This ends, because a place leads further only once, unless its photo is
     /// replaced again meanwhile.
     ///
-    /// The photos `missingIDs` with a label or keywords left their places during this check.
-    /// Each may be in the place of a twin, where nothing seems to have changed. So their twins
-    /// are read as well. One that only turns out to have left here needs that less, because it
-    /// was looked up for a new photo with the same content.
+    /// A size that this leads to may not have had its turn in this round yet. If it has other new
+    /// items, its count is wrong until then, so nothing of it is decided before (`hasSameItems`).
     ///
-    /// Returns the sizes for which that was done. Sizes for which it can't be decided are
-    /// blocked, and so are those with a new item that has no fingerprint yet. It could get
-    /// one before its size is matched (`readFingerprints`), and nothing like it was looked up.
-    /// The counts show whether that happened to any other item.
-    private func lookUpPresentItems(
-        following missingIDs: [Int64],
+    /// Sizes for which it can't be decided are blocked, and so are those with a new item that has no
+    /// fingerprint yet. It could get one before its size is matched (`readFingerprints`), and nothing
+    /// like it was looked up. The counts show whether that happened to any other item.
+    private func follow(
+        _ first: Set<ContentFingerprint>,
         connection: RunConnection,
         run: RunToken,
-        rescan: inout ScheduledRescan
-    ) async throws -> MatchingSizes {
-        var sizes = MatchingSizes()
-        var present: [MediaItem] = []
-        var lastSize: Int64 = 0
-        // Empty files are never provisional, so no size is 0.
-        while let size = try store.nextFileSizeToMatch(after: lastSize) {
-            lastSize = size
-            sizes.toMatch.insert(size)
-            sizes.itemCounts[size] = try store.countOfItemsToMatch(fileSize: size)
-            present += try await itemsToLookUp(ofSize: size, run: run, rescan: rescan, sizes: &sizes)
-        }
-        var found = try await lookUp(present, connection: connection, run: run, rescan: &rescan, sizes: &sizes)
-        found.formUnion(try await readTwins(
-            of: missingIDs, connection: connection, run: run, rescan: &rescan, sizes: &sizes
-        ))
+        rescan: inout ScheduledRescan,
+        sizes: inout MatchingSizes
+    ) async throws {
+        var found = first
         while !found.isEmpty {
             found = try await lookUpItems(
                 like: found, connection: connection, run: run, rescan: &rescan, sizes: &sizes
             )
         }
-        return sizes
+    }
+
+    /// Reads the twins of photos with a label or keywords that left their places during this check.
+    /// Each may be in the place of a twin, where nothing seems to have changed. One that only turned
+    /// out to have left in this round needs that less, because it was looked up for a new photo with
+    /// the same content.
+    ///
+    /// It comes after the matches, which read their own twins, so that these reads hold up no label
+    /// that can move without them.
+    private func followMissingItems(
+        _ missingIDs: [Int64],
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan,
+        sizes: inout MatchingSizes
+    ) async throws {
+        var readsLeft = Self.maxTwinsToRead
+        for batch in batches(of: missingIDs, size: Self.matchesPerStep) {
+            try await giveWay(run)
+            let readCount = sizes.readTwinIDs.count
+            let found = try await readTwins(
+                store.presentTwinIDs(ofMissingItems: batch, limit: readsLeft + 1),
+                atMost: readsLeft, connection: connection, run: run, rescan: &rescan, sizes: &sizes
+            )
+            readsLeft -= sizes.readTwinIDs.count - readCount
+            try await follow(found, connection: connection, run: run, rescan: &rescan, sizes: &sizes)
+            // What was found is in the catalog as a new photo, so the next part of the check can go on here.
+            rescan.twins?.followedIDs.formUnion(batch)
+        }
     }
 
     /// Reads the twins that a check of all folders had to leave out at its limit, where their
@@ -482,28 +696,21 @@ extension CatalogIndexer {
         return goesOn
     }
 
-    /// Reads the present twins of missing items that this round hasn't read yet. Returns the
-    /// fingerprints of the photos that turned out to be in their places.
-    ///
-    /// A twin that can't be read holds up nothing, because that may be so for good.
+    /// Reads those of the first `limit` twins of missing items that this round hasn't read yet.
+    /// Returns the fingerprints of the photos that turned out to be in their places. Those that
+    /// can't be read are in `failedTwins` then.
     private func readTwins(
-        of missingIDs: [Int64],
+        _ twinIDs: [Int64],
+        atMost limit: Int,
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan,
         sizes: inout MatchingSizes
     ) async throws -> Set<ContentFingerprint> {
-        var twinIDs: Set<Int64> = []
-        for batch in batches(of: missingIDs, size: batchSize) where twinIDs.count <= Self.maxTwinsToRead {
-            try await giveWay(run)
-            // One more, to know whether some are left out.
-            twinIDs.formUnion(try store.presentTwinIDs(ofMissingItems: batch, limit: Self.maxTwinsToRead + 1))
-        }
-        if twinIDs.count > Self.maxTwinsToRead {
+        if twinIDs.count > limit {
             rescan.hasLeftOutTwins = true
         }
-        // Sorted, so that which ones are left out doesn't depend on the order of a set.
-        let idsToRead = twinIDs.sorted().prefix(Self.maxTwinsToRead).filter { !sizes.readTwinIDs.contains($0) }
+        let idsToRead = twinIDs.prefix(limit).filter { !sizes.readTwinIDs.contains($0) }
         sizes.readTwinIDs.formUnion(idsToRead)
         var found: Set<ContentFingerprint> = []
         for batch in batches(of: idsToRead, size: batchSize) {
@@ -548,6 +755,7 @@ extension CatalogIndexer {
                     // with very many copies doesn't fill the memory.
                     next.formUnion(try await lookUp(
                         itemsLikeNewOnes(in: page),
+                        mayUseRemembered: false,
                         connection: connection,
                         run: run,
                         rescan: &rescan,
@@ -577,7 +785,29 @@ extension CatalogIndexer {
             }
             present += try itemsLikeNewOnes(in: page)
         }
+        let fingerprints = Array(Set(present.compactMap(\.contentFingerprint)))
+        for start in stride(from: 0, to: fingerprints.count, by: batchSize) {
+            let some = Array(fingerprints[start..<min(start + batchSize, fingerprints.count)])
+            try await noteNewItems(like: some, ofSize: size, run: run)
+        }
         return present
+    }
+
+    /// Notes which new items have these fingerprints before anything like them is looked up.
+    private func noteNewItems(like fingerprints: [ContentFingerprint], ofSize size: Int64, run: RunToken) async throws {
+        var lastID: Int64? = 0
+        while let afterID = lastID {
+            try await giveWay(run)
+            let page = try store.presentItems(
+                fileSize: size, fingerprints: fingerprints, afterID: afterID, limit: batchSize
+            )
+            lastID = page.count < batchSize ? nil : page.last?.id
+            for item in page where item.isProvisional {
+                if let fingerprint = item.contentFingerprint {
+                    rememberedLookups.note(newItemIDs: [item.id], like: fingerprint)
+                }
+            }
+        }
     }
 
     /// Returns those of `items` that count as present and have the same fingerprint as a
@@ -595,23 +825,24 @@ extension CatalogIndexer {
         }
     }
 
-    /// Looks up these items on the NAS and saves what changed. Returns the fingerprints of
-    /// other files that are in their places now.
+    /// Looks up these items on the NAS and saves what changed, a few at a time (`lookupsPerStep`).
+    /// Returns the fingerprints of other files that are in their places now.
     ///
     /// A listing says nothing about a twin, so the fingerprint is read of each item with a
     /// label or keywords that has one, and of all if `areTwinsOfMissingItems` is true. Here
     /// copies count too: the new photo with the same fingerprint may be the item's own, and a
     /// photo that the catalog has never seen may be in its place.
     private func lookUp(
-        _ present: [MediaItem],
+        _ allPresent: [MediaItem],
         areTwinsOfMissingItems: Bool = false,
+        mayUseRemembered: Bool = true,
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan,
         sizes: inout MatchingSizes
     ) async throws -> Set<ContentFingerprint> {
+        var present = allPresent
         var found: Set<ContentFingerprint> = []
-        var goneItems: [MediaItem] = []
         var idsToRead = Set(areTwinsOfMissingItems ? present.map(\.id) : [])
         if !areTwinsOfMissingItems {
             // Nothing of a blocked size is decided in this round, so nothing is read for it.
@@ -620,54 +851,80 @@ extension CatalogIndexer {
                 try await giveWay(run)
                 idsToRead.formUnion(try store.itemIDsWithTwins(among: batch, includingCopies: true))
             }
-        }
-        var items = present.makeIterator()
-        try await lookAtPlaces(connection: connection, run: run) { _ in
-            try items.next().map { try place(of: $0, readsFingerprint: idsToRead.contains($0.id)) }
-        } use: { place, content in
-            let item = place.item
-            switch try await decide(
-                about: place, content, connection: connection, run: run, rescan: &rescan, sizes: &sizes
-            ) {
-            case .unchanged: break
-            case .changed(let newSize, let fingerprint):
-                rescan.changes.itemFolderIDs.insert(item.folderID)
-                // The other file that is there now may be a missing photo.
-                sizes.toMatch.insert(newSize)
-                if let fingerprint {
-                    found.insert(fingerprint)
-                }
-            case .gone: goneItems.append(item)
-            case .unknown:
-                // A twin of a missing photo is no candidate itself, so nothing waits for it.
-                if !areTwinsOfMissingItems {
-                    sizes.blocked.insert(item.fileSize)
+            if mayUseRemembered {
+                present.removeAll { item in
+                    guard let round = rememberedLookups.roundOfEarlierLookup(
+                        of: item, readingFingerprint: idsToRead.contains(item.id)
+                    ) else {
+                        return false
+                    }
+                    sizes.oldestLookup = min(sizes.oldestLookup, round)
+                    return true
                 }
             }
         }
-        // A missing file is only marked missing after its own lookup and a
-        // connection check before and after (decision 0016).
-        for (folderID, items) in Dictionary(grouping: goneItems, by: \.folderID).sorted(by: { $0.key < $1.key }) {
-            var confirmedIDs: Set<Int64> = []
-            if let folder = try store.folder(id: folderID) {
-                confirmedIDs = Set(try await confirm(
-                    Absence(items: items),
-                    in: folder,
-                    connection: connection,
-                    run: run
-                ).items.map(\.id))
-                try countingChanges(of: Set(items.map(\.fileSize)), in: &sizes) {
-                    try currentWriter(for: run).markMediaItemsMissing(ids: confirmedIDs.sorted())
-                }
-                if !confirmedIDs.isEmpty {
-                    rescan.changes.itemFolderIDs.insert(folderID)
-                }
-                for item in items where confirmedIDs.contains(item.id) {
-                    rescan.record(.missing(itemID: item.id, place: item.path.canonicalKey), in: folderID)
-                }
-            }
-            for item in items where !confirmedIDs.contains(item.id) {
+        /// A twin of a missing photo is no candidate itself, so it holds up only that one (`isHeldUp`).
+        func noteUndecided(_ item: MediaItem) {
+            if areTwinsOfMissingItems {
+                sizes.failedTwins.append(item)
+            } else {
                 sizes.blocked.insert(item.fileSize)
+            }
+        }
+        for start in stride(from: 0, to: present.count, by: lookupsPerStep) {
+            var items = present[start..<min(start + lookupsPerStep, present.count)].makeIterator()
+            var goneItems: [MediaItem] = []
+            try await lookAtPlaces(connection: connection, run: run) { _ in
+                try items.next().map { try place(of: $0, readsFingerprint: idsToRead.contains($0.id)) }
+            } use: { place, content in
+                let item = place.item
+                let result = try await decide(
+                    about: place, content, connection: connection, run: run, rescan: &rescan, sizes: &sizes
+                )
+                switch result {
+                case .unchanged: break
+                case .changed(let newSize, let fingerprint):
+                    rescan.changes.itemFolderIDs.insert(item.folderID)
+                    // The other file that is there now may be a missing photo.
+                    sizes.toMatch.insert(newSize)
+                    if let fingerprint {
+                        found.insert(fingerprint)
+                    }
+                case .gone: goneItems.append(item)
+                case .unknown: noteUndecided(item)
+                }
+                if case .unchanged = result {
+                    if areTwinsOfMissingItems {
+                        // If it fails again one day, that is another problem.
+                        failedTwinIDs.remove(item.id)
+                    } else {
+                        rememberedLookups.remember(item, readingFingerprint: place.readsFingerprint)
+                    }
+                }
+            }
+            // A missing file is only marked missing after its own lookup and a
+            // connection check before and after (decision 0016).
+            for (folderID, items) in Dictionary(grouping: goneItems, by: \.folderID).sorted(by: { $0.key < $1.key }) {
+                var confirmedIDs: Set<Int64> = []
+                if let folder = try store.folder(id: folderID) {
+                    confirmedIDs = Set(try await confirm(
+                        Absence(items: items),
+                        in: folder,
+                        connection: connection,
+                        run: run
+                    ).items.map(\.id))
+                    try countingChanges(of: Set(items.map(\.fileSize)), in: &sizes) {
+                        try currentWriter(for: run).markMediaItemsMissing(ids: confirmedIDs.sorted())
+                    }
+                    if !confirmedIDs.isEmpty {
+                        rememberedLookups.notePhotoLeft()
+                        rescan.changes.itemFolderIDs.insert(folderID)
+                    }
+                    for item in items where confirmedIDs.contains(item.id) {
+                        rescan.record(.missing(itemID: item.id, place: item.path.canonicalKey), in: folderID)
+                    }
+                }
+                for item in items where !confirmedIDs.contains(item.id) { noteUndecided(item) }
             }
         }
         return found
@@ -825,6 +1082,7 @@ extension CatalogIndexer {
             }
         }
         // Another file is there. The catalog may let the item go missing for it.
+        rememberedLookups.notePhotoLeft()
         let comparison = try compare([entry], with: folder)
         guard let listed = comparison.listedFiles.first else {
             return .unknown

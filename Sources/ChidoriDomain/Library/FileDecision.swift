@@ -20,6 +20,8 @@ public struct FileDecision: Sendable {
         /// The item that had this place until now, if it goes missing with its label or keywords.
         /// One without them takes over the file, or the catalog removes it.
         public let displaced: MediaItem?
+        /// Whether another file was in this place until now, whatever happens to its item.
+        public let isReplacement: Bool
         /// Whether the file is new, or another one than its owner was last seen with.
         public let isNewFile: Bool
         /// Whether anything changed that the user can see.
@@ -130,6 +132,7 @@ public struct FileDecision: Sendable {
         return Outcome(
             owner: owner,
             displaced: present.flatMap { $0.isAnnotated && $0.id != owner?.id ? $0 : nil },
+            isReplacement: present.map { $0.id != owner?.id || !file.isFile(of: $0) } ?? false,
             isNewFile: owner.map(file.isFile) != true,
             isUpdated: isUpdated,
             isSaved: isUpdated || hasNewDetails
