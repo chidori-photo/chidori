@@ -18,12 +18,20 @@ enum Shape: String, CaseIterable {
     case balanced
     /// One group with 90% of the photos; all others are alone in their group.
     case skewed
+    /// Two branches: one with 90% of the photos in 1,000 folders side by side, and one with
+    /// 1,000 folders each inside the one before. The hierarchical shuffle goes down there.
+    case branches
+
+    private static let foldersPerBranch = 1_000
 
     /// The group of photo `index`, counted from 0.
     func group(of index: Int, count: Int) -> Int {
         switch self {
         case .balanced: index % max(1, Int(Double(count).squareRoot()))
         case .skewed: max(0, index - count * 9 / 10)
+        // Groups 0 and 1 are the open folder and the large branch, without photos of their own.
+        case .branches:
+            2 + index % Self.foldersPerBranch + (index < count * 9 / 10 ? 0 : Self.foldersPerBranch)
         }
     }
 
@@ -31,7 +39,20 @@ enum Shape: String, CaseIterable {
         switch self {
         case .balanced: max(1, Int(Double(count).squareRoot()))
         case .skewed: count - count * 9 / 10
+        case .branches: 2 + 2 * Self.foldersPerBranch
         }
+    }
+
+    /// The folder that a folder is in. Folder 1 is open, and folder `g + 1` has group `g`.
+    func parent(of folder: Int) -> Int? {
+        guard folder > 1 else { return nil }
+        guard self == .branches else {
+            // Each has up to 10 subfolders, so there are about as many levels as the number
+            // of groups has digits.
+            return (folder - 2) / 10 + 1
+        }
+        let firstDeep = 3 + Self.foldersPerBranch
+        return folder == 2 || folder == firstDeep ? 1 : folder < firstDeep ? 2 : folder - 1
     }
 }
 
@@ -83,11 +104,9 @@ func measure(strategy: Int, shape: Shape, count: Int) throws {
     let (name, configuration) = strategies[strategy]
     let groupCount = shape.groupCount(count: count)
 
-    // Folder 1 is open; each folder has up to 10 subfolders, so there are about
-    // as many levels as the number of groups has digits.
     let tree = try ShuffleFolderTree(
         (1...groupCount).map { id in
-            .init(folderID: Int64(id), parentID: id == 1 ? nil : Int64((id - 2) / 10 + 1))
+            .init(folderID: Int64(id), parentID: shape.parent(of: id).map(Int64.init))
         })
     var items: [ShuffleItem] = []
     items.reserveCapacity(count)

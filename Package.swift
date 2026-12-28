@@ -152,6 +152,7 @@ let package = Package(
             name: "SmartCollectionBench",
             dependencies: [
                 "ChidoriDomain",
+                "ChidoriServices",
                 "ChidoriPersistence",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
