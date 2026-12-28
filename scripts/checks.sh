@@ -78,6 +78,25 @@ scripts_changed() {
     :/Sources/ChidoriApp/App/AppBuild.swift :/Assets/AppIcon/Chidori.icns
 }
 
+# app_tests COMMIT FOLDER — how many of the app's tests are there.
+app_tests() {
+  git grep -hwo '@Test' "$1" -- ":/Tests/ChidoriAppTests/$2" | wc -l
+}
+
+# True when `just check-affected` is enough for the commit $2, compared with $1. All tests
+# run if it changes how tests are built or run, or the areas with half of the app's tests:
+# in one process, those take as long as all of them in five. Also when git can't tell.
+few_tests_affected() {
+  local area areas chosen=0
+  git diff --quiet "$1...$2" -- :/Package.swift :/Package.resolved :/Justfile :/.swiftpm \
+    :/scripts/run-tests.sh :/scripts/quick-check.sh :/scripts/with-temporary-home.sh || return 1
+  areas=$(git diff --name-only --no-renames "$1...$2" -- :/Sources/ChidoriApp :/Tests/ChidoriAppTests) || return 1
+  for area in $(cut -s -d / -f 3 <<< "$areas" | LC_ALL=C sort -u); do
+    chosen=$((chosen + $(app_tests "$2" "$area/")))
+  done
+  ((chosen * 2 < $(app_tests "$2" "")))
+}
+
 # Some tests take pictures of the window, which macOS doesn't draw while the display
 # is off, and are skipped then. This keeps the display on until the calling script
 # ends, also if it is killed. It doesn't turn on one that is off already. "9>&-"
@@ -128,24 +147,25 @@ skipped_tests() {
 # check_commit FOLDER COMMIT MAIN — checks the commit, which is checked out in the
 # folder. `result` says what was done and how many tests were skipped, and the output
 # which ones. `complete` is the time when `just check` passed without a skipped test,
-# and empty if it didn't, or didn't run.
+# and empty if it didn't, or didn't run, also if only the affected tests did.
 check_commit() {
-  local status=0 recipe summary skipped log="$tmp/tests.log"
+  local status=0 recipe summary skipped log="$tmp/tests.log" check=(just check)
   complete=""
   if docs_only "$3" "$2"; then
     summary="docs only, no build"
   else
     works xcodebuild -version || return
     keep_display_on
+    if few_tests_affected "$3" "$2"; then check=(just check-affected "$3"); fi
     : > "$log"
     # A missing ffmpeg must fail the video tests, never skip them.
     run_in "$1" env CHIDORI_NICE=0 CHIDORI_WAITED="$tmp/waited" CHIDORI_REQUIRE_FFMPEG=1 \
-      CHIDORI_TEST_LOG="$log" just check 8>&1 || status=$?
-    judge "$status" "just check" || return
+      CHIDORI_TEST_LOG="$log" "${check[@]}" 8>&1 || status=$?
+    judge "$status" "${check[*]:0:2}" || return
     skipped=$(skipped_tests "$log") || skipped="skipped tests unknown"
     if [[ $skipped == *$'\n'* ]]; then echo "${skipped#*$'\n'}"; fi
-    if [[ $skipped == "0 tests skipped" ]]; then complete=$(date '+%Y-%m-%d %H:%M'); fi
-    summary="just check passed with Xcode $(xcodebuild -version | awk '/^Build version/ { print $3 }'), ${skipped%%$'\n'*}"
+    if [[ ${check[1]} == check && $skipped == "0 tests skipped" ]]; then complete=$(date '+%Y-%m-%d %H:%M'); fi
+    summary="${check[*]:0:2} passed with Xcode $(xcodebuild -version | awk '/^Build version/ { print $3 }'), ${skipped%%$'\n'*}"
   fi
   if scripts_changed "$3" "$2"; then
     works shellcheck --version || return

@@ -128,7 +128,7 @@ cat > "$work/bin/just" <<'SH'
 #!/usr/bin/env bash
 . "$(dirname "$0")/event"
 echo "$1${CHIDORI_REQUIRE_FFMPEG:+ ffmpeg} $(ls Sources | paste -sd ' ' -)" >> "$WORK/calls"
-if [[ $1 == check && -e "$WORK/log" ]]; then cat "$WORK/log" > "$CHIDORI_TEST_LOG"; fi
+if [[ $1 == check* && -e "$WORK/log" ]]; then cat "$WORK/log" > "$CHIDORI_TEST_LOG"; fi
 event "$1"
 # As the script tests do, in a repository of their own.
 if [[ $1 == test-scripts ]]; then
@@ -966,6 +966,17 @@ note() {
   two broken
   run 1
   not_noted "the check failed" 1 ""
+  # A release still runs all tests then.
+  fresh
+  mkdir -p Tests/ChidoriAppTests/{Undo,Loupe,Browser}
+  for area in Undo Loupe Browser; do echo "@Test" > "Tests/ChidoriAppTests/$area/Tests.swift"; done
+  git add Tests
+  git commit --quiet -m "with tests"
+  git push --quiet origin main
+  pull 1 Sources/ChidoriApp/Undo/A.swift
+  run 1
+  check "one area of the app: only the affected tests ran" grep -q "just check-affected passed with Xcode 27X1, 0 tests skipped" "$WORK/statuses"
+  not_noted "only the affected tests ran" 0 "with tests 1"
   two Sources/1
   at check-1 'push_pull 1'
   run 1

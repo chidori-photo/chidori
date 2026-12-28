@@ -31,11 +31,17 @@ build-tests:
 test *args:
     @{{slot}} {{if args == "" { "--two" } else { "" }}} 600 bash scripts/run-tests.sh "$@"
 
-# `just merge` runs the other app tests.
+# `just merge` runs more of them, and the nightly run and a release run all.
 # Build, and run all tests but the app's, plus the app tests in files that the branch changed; the check while working.
 [group('Develop')]
 quick base="origin/main":
     @{{slot}} 600 bash scripts/quick-check.sh {{quote(base)}}
+
+# What `just merge` runs for most changes. The nightly run and a release run all tests.
+# Build, and run all tests but the app's, plus the app tests of each area that the branch changed.
+[group('Develop')]
+check-affected base="origin/main":
+    @{{slot}} 900 bash scripts/quick-check.sh --areas {{quote(base)}}
 
 # The list is a text file that isn't committed; docs/CI.md says how to write one.
 # Try a list of mutants, small mistakes put into the code on purpose, and say which of them the tests that they name don't notice; with --all before the list, try all tests.
