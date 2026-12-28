@@ -85,6 +85,9 @@ public enum AnnotationChange: Equatable, Sendable {
         }
     }
 
+    /// How much this is for `CatalogWork`: its photos, or one if it is only about keywords.
+    public var workCount: Int { 0 }
+
     /// How many of them are files that can't get keywords or ratings, after a change to those.
     public var otherCount: Int {
         switch self {

@@ -218,7 +218,7 @@ struct BackupApp {
     let files: ObservedBackupFiles
     let picker: FakeFolderPicker
     let settings = EphemeralCatalogBackupSettingsStore()
-    let clock = FakeClock(value: 1_800_000_000_000)
+    let clock: any CatalogClock
     let iCloud: ObservedICloud
     /// The pauses between two looks at a copy that macOS uploads. A test ends them.
     let uploadPauses = HeldPauses()
@@ -228,8 +228,9 @@ struct BackupApp {
     /// The picker returns `picking` when a backup folder is chosen.
     init(
         hasFolder: Bool = true, picking path: String? = nil, copier: (any CatalogCopier)? = nil,
-        damagedCatalog: UInt64? = nil
+        damagedCatalog: UInt64? = nil, clock: any CatalogClock = FakeClock(value: 1_800_000_000_000)
     ) throws {
+        self.clock = clock
         directory = try makeTemporaryDirectory()
         files = ObservedBackupFiles(temporaryDirectory: directory)
         iCloud = ObservedICloud(drive: directory.appendingPathComponent("icloud"))
@@ -252,13 +253,15 @@ struct BackupApp {
         }
         var environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+            clock: clock,
             folderLocationResolver: FakeFolderLocationResolver(outcomes: [
                 "/nas/backups": try at(share, "backups/nested"),
                 "/nas/other": try at(share, "other"),
                 "/nas/Library/a": try at(library, "Library/a"),
                 "/mac": try at(disk, "backups"),
                 "/nas": .failure(.volumeRootSelected),
-            ])
+            ]),
+            catalogBackupSettings: settings
         )
         try addLibraryRoot(to: environment)
         environment.catalogBackups = CatalogBackups(
@@ -1318,7 +1321,7 @@ private func backupFolder() throws -> FolderLocation {
     #expect(store.loadHistory() == CatalogBackupHistory())
     let history = CatalogBackupHistory(
         lastBackup: Date(timeIntervalSince1970: 1_800_000_000),
-        folderChosen: Date(timeIntervalSince1970: 1_700_000_000)
+        folderChosen: Date(timeIntervalSince1970: 1_700_000_000), workAtBackup: 77
     )
 
     store.saveFolder(try backupFolder())
@@ -1327,6 +1330,10 @@ private func backupFolder() throws -> FolderLocation {
     store.saveDamagedCatalog(7)
     #expect(!store.loadHadLibrary())
     store.saveHadLibrary()
+    #expect(store.loadWork() == CatalogWork())
+    let work = CatalogWork(
+        photoCount: 1_234, lastChange: Date(timeIntervalSince1970: 1_800_000_500), catalogFileID: 12_345_678_901)
+    store.saveWork(work)
 
     let reopened = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
     #expect(try reopened.loadFolder() == backupFolder())
@@ -1334,6 +1341,7 @@ private func backupFolder() throws -> FolderLocation {
     #expect(reopened.loadHistory() == history)
     #expect(reopened.loadDamagedCatalog() == 7)
     #expect(reopened.loadHadLibrary())
+    #expect(reopened.loadWork() == work)
     reopened.saveDamagedCatalog(nil)
     #expect(store.loadDamagedCatalog() == nil)
 }
@@ -1491,7 +1499,7 @@ func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
         turnedOn: Date(timeIntervalSince1970: 1_700_000_000),
         lastCopy: Date(timeIntervalSince1970: 1_800_000_000),
         lastUploaded: Date(timeIntervalSince1970: 1_790_000_000),
-        waitingSince: Date(timeIntervalSince1970: 1_795_000_000)
+        waitingSince: Date(timeIntervalSince1970: 1_795_000_000), workAtCopy: 78
     )
 
     store.saveICloudCopies(history)

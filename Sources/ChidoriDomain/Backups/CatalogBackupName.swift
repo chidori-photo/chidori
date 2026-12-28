@@ -111,7 +111,8 @@ public struct CatalogBackupName: Hashable, Sendable {
     public static func outdated(
         among existing: [CatalogBackupName],
         after new: CatalogBackupName,
-        keeping count: Int = 5
+        in calendar: Calendar,
+        keepingDays count: Int = 5
     ) -> [CatalogBackupName] {
         let byTime = existing.filter { $0 != new }.sorted { $0.time > $1.time }
         let newestFirst = [new] + byTime.filter { $0.time <= new.time } + byTime.filter { $0.time > new.time }

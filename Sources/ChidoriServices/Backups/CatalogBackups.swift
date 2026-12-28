@@ -147,6 +147,7 @@ public actor CatalogBackups {
     private let connectionChecker: ConnectionChecker
     private let settings: any CatalogBackupSettingsStore
     private let clock: any CatalogClock
+    private let calendar: Calendar
     private let reader: NASReader
     private let partSize: Int
     /// Gives slow work on the Mac a thread of its own. It has no time limit,
@@ -205,6 +206,7 @@ public actor CatalogBackups {
         connection: any VolumeConnection,
         settings: any CatalogBackupSettingsStore,
         clock: any CatalogClock,
+        calendar: Calendar = .autoupdatingCurrent,
         isCatalogDamaged: Bool = false,
         reader: NASReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility),
         partSize: Int = 8 * 1_048_576,
@@ -218,6 +220,7 @@ public actor CatalogBackups {
         connectionChecker = ConnectionChecker(store: store, connection: connection, randomSeed: randomSeed)
         self.settings = settings
         self.clock = clock
+        self.calendar = calendar
         self.reader = reader
         self.partSize = partSize
         let fileID = copier?.catalogFileID
@@ -614,7 +617,7 @@ public actor CatalogBackups {
             try? await nas { try $0.remove(unfinished, in: folder) }
             throw error
         }
-        for old in CatalogBackupName.outdated(among: backups, after: name) {
+        for old in CatalogBackupName.outdated(among: backups, after: name, in: calendar) {
             // The new backup is complete either way, and the next one tries again.
             try? await nas { try $0.remove(old.fileName, in: folder) }
         }
@@ -821,7 +824,7 @@ public actor CatalogBackups {
         // While uploads fail, new copies must not push out the last one that is
         // really in iCloud.
         let uploaded = existing.filter { $0.upload == .done && $0.name.time <= now }.map(\.name).max { $0.time < $1.time }
-        for old in CatalogBackupName.outdated(among: backups, after: name) where old != uploaded {
+        for old in CatalogBackupName.outdated(among: backups, after: name, in: calendar) where old != uploaded {
             // The next copy tries again.
             try? await iCloud { try $0.remove(old.fileName) }
         }

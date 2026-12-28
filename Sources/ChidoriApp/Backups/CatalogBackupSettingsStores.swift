@@ -106,6 +106,9 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     func saveDamagedCatalog(_ fileID: UInt64?) { defaults.set(fileID, forKey: Self.damagedCatalogKey) }
     func loadHadLibrary() -> Bool { defaults.object(forKey: Self.hadLibraryKey) as? Bool ?? false }
     func saveHadLibrary() { defaults.set(true, forKey: Self.hadLibraryKey) }
+    // Remembered in the next commit.
+    func loadWork() -> CatalogWork { CatalogWork() }
+    func saveWork(_ work: CatalogWork) {}
 
     func loadICloudCopies() -> ICloudCopyHistory {
         let lastCopy = defaults.object(forKey: Self.iCloudLastCopyKey) as? Date
@@ -148,4 +151,6 @@ final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @un
     func saveDamagedCatalog(_ fileID: UInt64?) { lock.withLock { damagedCatalog = fileID } }
     func loadHadLibrary() -> Bool { lock.withLock { hadLibrary } }
     func saveHadLibrary() { lock.withLock { hadLibrary = true } }
+    func loadWork() -> CatalogWork { CatalogWork() }
+    func saveWork(_ work: CatalogWork) {}
 }

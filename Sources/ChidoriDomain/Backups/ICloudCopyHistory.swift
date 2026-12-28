@@ -20,10 +20,13 @@ public struct ICloudCopyHistory: Equatable, Sendable {
     public var waitingSince: Date?
     /// As in `CatalogBackupHistory`. Nil while the copies are on, or were never on.
     public var timeLeftWhileOff: TimeInterval?
+    /// As in `CatalogBackupHistory`.
+    public var workAtCopy: Int
 
     public init(
         turnedOn: Date? = nil, lastCopy: Date? = nil, copyDuration: TimeInterval? = nil,
-        lastUploaded: Date? = nil, waitingSince: Date? = nil, timeLeftWhileOff: TimeInterval? = nil
+        lastUploaded: Date? = nil, waitingSince: Date? = nil, timeLeftWhileOff: TimeInterval? = nil,
+        workAtCopy: Int = 0
     ) {
         self.turnedOn = turnedOn
         self.lastCopy = lastCopy
@@ -31,13 +34,14 @@ public struct ICloudCopyHistory: Equatable, Sendable {
         self.lastUploaded = lastUploaded
         self.waitingSince = waitingSince
         self.timeLeftWhileOff = timeLeftWhileOff
+        self.workAtCopy = workAtCopy
     }
 
     public var isOn: Bool { turnedOn != nil }
 
-    /// Whether it is time for the daily copy.
-    public func isDue(at now: Date) -> Bool {
-        isOn && CatalogBackupHistory(lastBackup: lastCopy).isDue(at: now)
+    /// Whether it is time for the daily copy, or for another one after a lot of work.
+    public func isDue(at now: Date, after work: CatalogWork = CatalogWork()) -> Bool {
+        isOn && CatalogBackupHistory(lastBackup: lastCopy, workAtBackup: workAtCopy).isDue(at: now, after: work)
     }
 
     public mutating func turnOff(at now: Date) {
@@ -60,10 +64,12 @@ public struct ICloudCopyHistory: Equatable, Sendable {
         waitingSince = past(waitingSince)
     }
 
-    /// Notes that there is a new copy, and how many seconds making it took.
-    public mutating func add(copyFrom time: Date, took duration: TimeInterval? = nil) {
+    /// Notes that there is a new copy, how many seconds making it took, and what
+    /// `CatalogWork.photoCount` was when it was begun.
+    public mutating func add(copyFrom time: Date, took duration: TimeInterval? = nil, work: Int = 0) {
         lastCopy = time
         copyDuration = duration
+        workAtCopy = work
         waitingSince = waitingSince ?? time
         if let timeLeft = timeLeftWhileOff, !isOn {
             // It was still being made then, so no copy is missing any more.

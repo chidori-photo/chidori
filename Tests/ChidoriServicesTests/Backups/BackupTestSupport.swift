@@ -190,6 +190,7 @@ final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendabl
     private var iCloudCopies = ICloudCopyHistory()
     private var damagedCatalog: UInt64?
     private var hadLibrary = false
+    private var work = CatalogWork()
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
@@ -201,6 +202,8 @@ final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendabl
     func saveDamagedCatalog(_ fileID: UInt64?) { lock.withLock { damagedCatalog = fileID } }
     func loadHadLibrary() -> Bool { lock.withLock { hadLibrary } }
     func saveHadLibrary() { lock.withLock { hadLibrary = true } }
+    func loadWork() -> CatalogWork { lock.withLock { work } }
+    func saveWork(_ work: CatalogWork) { lock.withLock { self.work = work } }
 }
 
 /// The real folder in a temporary iCloud Drive, whose uploads a test decides.
@@ -290,6 +293,13 @@ struct UserWork: Equatable {
 /// folder that stands for a share on the NAS. The library is on another share.
 final class BackupLab: Sendable {
     static let day: TimeInterval = 24 * 60 * 60
+    /// The user lives there. When the tests begin it is 3 in the morning, and in the evening it is
+    /// tomorrow already in UTC.
+    static let calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York") ?? .gmt
+        return calendar
+    }()
 
     let url: URL
     let catalog: CatalogDatabase
@@ -321,7 +331,9 @@ final class BackupLab: Sendable {
                 at: url.appendingPathComponent(name), withIntermediateDirectories: true
             )
         }
-        catalog = try CatalogDatabase(path: url.appendingPathComponent("catalog/catalog.sqlite").path)
+        catalog = try CatalogDatabase(
+            path: url.appendingPathComponent("catalog/catalog.sqlite").path,
+            noteWork: { [settings, clock] in settings.noteWork(onPhotos: $0, at: clock.date) })
         // The mount table has the real ID only for the top of a volume.
         var info = statfs()
         try #require(statfs(nas.path, &info) == 0)
@@ -414,7 +426,8 @@ final class BackupLab: Sendable {
     ) -> CatalogBackups {
         CatalogBackups(
             store: store ?? catalog, copier: copier, files: files, iCloud: iCloud, connection: connection,
-            settings: settings, clock: clock, reader: reader, partSize: partSize, randomSeed: randomSeed
+            settings: settings, clock: clock, calendar: Self.calendar, reader: reader, partSize: partSize,
+            randomSeed: randomSeed
         )
     }
 
@@ -443,12 +456,13 @@ final class BackupLab: Sendable {
         try Data(contentsOf: folder.appendingPathComponent(name)) == Data(name.utf8)
     }
 
-    /// Restores a backup as docs/RELEASING.md says and returns what it holds.
-    func restore(_ name: String) throws -> UserWork {
+    /// Restores a backup as docs/RELEASING.md says and returns what it holds. It is taken from the
+    /// folder on the NAS, unless a test names another one.
+    func restore(_ name: String, from place: URL? = nil) throws -> UserWork {
         let restored = url.appendingPathComponent("restored-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: restored, withIntermediateDirectories: false)
         let copy = restored.appendingPathComponent("catalog.sqlite")
-        try FileManager.default.copyItem(at: folder.appendingPathComponent(name), to: copy)
+        try FileManager.default.copyItem(at: (place ?? folder).appendingPathComponent(name), to: copy)
         return try UserWork(in: CatalogDatabase(path: copy.path))
     }
 

@@ -34,7 +34,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// - Throws: `CatalogError.unknownMigrations` if the catalog has
     ///   migrations this build doesn't know. Its files are then unchanged.
     public init(
-        path: String, clock: any CatalogClock = SystemCatalogClock(), willUpgrade: () -> Void = {}
+        path: String, clock: any CatalogClock = SystemCatalogClock(), willUpgrade: () -> Void = {},
+        noteWork: @escaping @Sendable (Int) -> Void = { _ in }
     ) throws {
         self.clock = clock
         try Self.refuseUnknownMigrations(inCatalogAt: path)

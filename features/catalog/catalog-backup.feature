@@ -64,7 +64,73 @@ Feature: Catalog backups
     Given a library on the NAS and a backup folder
     When I use chidori for several days without quitting it
     Then there is a new backup for each day in the backup folder
-    And only the five newest backups are kept while the catalog doesn't lose any labels or keywords
+    And only the backups of the five newest days are kept while the catalog doesn't lose any labels or keywords
+
+  @domain @services @ui
+  Scenario Outline: I change a lot
+    Given the last backup is more than an hour old
+    When I <change a lot>
+    Then no backup is made as long as I go on
+    When I have changed nothing for a few minutes
+    Then chidori makes one more backup by itself, in each place that is on
+    And the daily one comes a day after it, as after any other backup
+
+    Examples:
+      | change a lot                                                                  |
+      | give about 500 photos a label, rating or keyword, or take it away, bit by bit |
+      | do that to 10,000 photos with one command                                     |
+      | undo changes to as many photos                                                |
+      | open chidori after the takeover from LightCraft, or after its undo            |
+
+  @domain @persistence
+  Scenario Outline: What counts as a change
+    When <something changes>
+    Then it counts as <how many> of those 500
+
+    Examples:
+      | something changes                                                           | how many                             |
+      | I change the labels, ratings or keywords of photos, or undo that            | the photos that have others now      |
+      | I give red photos a green label, so that there are as many labels as before | the photos that have others now      |
+      | I delete a keyword                                                          | the photos that had it, at least one |
+      | I rename or move a keyword                                                  | one                                  |
+      | I change a smart collection, or a folder for them                           | one                                  |
+      | I label a folder, or give a label a name of my own                          | one                                  |
+      | chidori indexes folders, or follows photos that I moved on the NAS          | none                                 |
+
+  @services
+  Scenario: I change a lot all day long
+    When I change hundreds of photos again and again for a whole day, with breaks of a few minutes
+    Then there is one more backup an hour at most
+    And the last backup of each of the four days before is still there
+
+  @domain @services
+  Scenario: Several backups on one day
+    Given backups from earlier days
+    When there are several on one day, by themselves or because I choose Back Up Now
+    Then all of that day are kept until there is one from a later day, and one for each of the four days before
+    And from then on only the newest of it is kept
+    And a day begins at my midnight, although the names of the backups have the time in UTC
+    And the one with the most labels, ratings and keywords stays as well
+    But the earlier ones of a day are only removed once the new one is there and checked
+
+  @domain @services
+  Scenario: The backup after a big mistake
+    Given a backup from this morning
+    When I give hundreds of photos the wrong label, and chidori makes one more backup because of that
+    Then the one from this morning stays until tomorrow's backup, on the NAS and in iCloud Drive
+    And I can restore it
+
+  @services
+  Scenario: I quit after I have changed a lot
+    When I change a lot and quit chidori before the next backup
+    Then it is made soon after I open chidori again
+
+  @services
+  Scenario: I change a lot while the NAS is away
+    Given the backup folder and iCloud Drive are on, and the NAS isn't connected
+    When I change a lot
+    Then there is one more copy in iCloud Drive
+    And the backup on the NAS is made within minutes after the NAS is back
 
   @services
   Scenario: The NAS was away when a backup was due
@@ -77,7 +143,7 @@ Feature: Catalog backups
     Given older backups of a catalog with <before> labels and keywords
     And the catalog has <now> of them now, for example because I started with an empty one
     When chidori makes more than five new backups, on the NAS and in iCloud Drive
-    Then besides the five newest, <what stays>
+    Then besides those of the five newest days, <what stays>
 
     Examples:
       | before | now | what stays                              |
@@ -90,14 +156,14 @@ Feature: Catalog backups
   @domain
   Scenario: The catalog loses labels and keywords again and again
     When I remove many at once several times, or a few are lost every day
-    Then besides the five newest backups, only the newest of those with the most is kept
+    Then besides those of the five newest days, only the newest of those with the most is kept
 
   @domain @services
   Scenario: A backup from before chidori counted labels and keywords
     Given backups whose names don't say how many labels, ratings and keywords they have
     When chidori makes more than five new backups
     Then the newest of those without the number stays until I delete it
-    And there are never more than seven backups in the folder
+    And there are never more than seven backups in the folder, besides the earlier ones of today
 
   @domain @persistence
   Scenario: I see how much is in a backup
@@ -604,7 +670,7 @@ Feature: Catalog backups
     Then the Settings window still shows the folder, when its last backup was made and how long that took
     And no backup there is removed
     When I switch it on again
-    Then the next backup is due once the last one is a day old
+    Then the next backup is due once the last one is a day old, or after I have changed a lot
     And chidori doesn't call it overdue because of the days while it was off
 
   @domain @services

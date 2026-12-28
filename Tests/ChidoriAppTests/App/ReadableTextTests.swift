@@ -244,7 +244,7 @@ extension WindowTests {
         var backups = PreviewFixtures.overdueCatalogBackupStatus
         backups.iCloud = ICloudCopyStatus(isOn: true, lastCopy: .now)
         settings.catalogBackupStatus = backups
-        try await check(SettingsView(model: settings), width: 420, height: 1_200, expecting: "The five newest copies")
+        try await check(SettingsView(model: settings), width: 420, height: 1_200, expecting: "All copies from today")
         try await check(
             SettingsView(model: PreviewFixtures.makeModelWithoutThumbnailCache()),
             width: 420, height: 1_100, expecting: "chidori can't use its cache")

@@ -168,7 +168,7 @@ struct CatalogBackupsTests {
             try lab.requireNoHarm(to: earlier, "quit after step \(last)")
 
             lab.files.intercept(nil)
-            lab.clock.advance(by: 60)
+            lab.clock.advance(by: BackupLab.day)
             let reopened = lab.makeBackups(partSize: partSize)
             await reopened.backUp()
 
@@ -290,7 +290,7 @@ struct CatalogBackupsTests {
         #expect(try lab.fileNames().count == 6)
 
         lab.files.intercept(nil)
-        lab.clock.advance(by: 60)
+        lab.clock.advance(by: BackupLab.day)
         await backups.backUp()
         #expect(try lab.fileNames().count == 5)
     }

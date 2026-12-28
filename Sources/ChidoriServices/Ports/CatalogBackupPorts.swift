@@ -106,8 +106,8 @@ public protocol BackupFileStore: Sendable {
 }
 
 /// Port for what chidori remembers about backups on the Mac: the folder the user
-/// chose, whether it is switched off, and when the last backup was made. That must
-/// be known while the NAS is away too.
+/// chose, whether it is switched off, when the last backup was made, and how much was
+/// changed since. That must be known while the NAS is away too.
 public protocol CatalogBackupSettingsStore: Sendable {
     /// Nil until the user has chosen a folder.
     func loadFolder() -> FolderLocation?
@@ -126,6 +126,11 @@ public protocol CatalogBackupSettingsStore: Sendable {
     /// Whether there was ever a catalog with a library.
     func loadHadLibrary() -> Bool
     func saveHadLibrary()
+    /// How much the user has changed so far. The catalog doesn't know that, and neither do the
+    /// names of the backups: they say how many labels, ratings and keywords there are, which is
+    /// the same after 500 photos got another label.
+    func loadWork() -> CatalogWork
+    func saveWork(_ work: CatalogWork)
 }
 
 extension CatalogBackupSettingsStore {
@@ -137,5 +142,21 @@ extension CatalogBackupSettingsStore {
     public var rememberCatalog: Bool {
         loadHadLibrary() || loadFolder() != nil || loadHistory().lastBackup != nil
             || loadICloudCopies().isOn || loadICloudCopies().lastCopy != nil
+    }
+
+    /// Adds a change by the user that is saved in the catalog. It is remembered at once, because
+    /// chidori can quit at any moment. The catalog calls this for one change after the other
+    /// (`CatalogDatabase.noteWork`), so none is lost between loading and saving.
+    public func noteWork(onPhotos count: Int, at now: Date) {
+        var work = loadWork()
+        work.add(photos: count, at: now)
+        saveWork(work)
+    }
+
+    /// Notes which catalog was opened (`CatalogWork.open`). Call this before anything in it can be changed.
+    func noteOpenCatalog(_ fileID: UInt64, at now: Date) {
+        var work = loadWork()
+        work.open(catalog: fileID, at: now)
+        saveWork(work)
     }
 }
