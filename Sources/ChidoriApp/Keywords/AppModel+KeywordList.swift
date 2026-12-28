@@ -41,9 +41,9 @@ extension AppModel {
     ///
     /// - Returns: What to do when the press ends.
     func startPress(on keywordID: Int64) -> () -> Void {
-        let itemIDs = itemsForKeywords
+        let photos = photosNow
         let isRemoving = keywordList.boxMarks?.mark(of: keywordID) == .onAll
-        return { [self] in changeKeyword(keywordID, isRemoving: isRemoving, of: itemIDs) }
+        return { [self] in changeKeyword(keywordID, isRemoving: isRemoving, of: photos) }
     }
 
     /// Whether the item in the menu that adds or removes a keyword is enabled.

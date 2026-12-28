@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import Testing
+@testable import ChidoriApp
 
 /// Context menus without opening them. An open one would hold up the main thread until
 /// somebody closes it.
@@ -20,6 +21,8 @@ extension HostedApp {
         guard let (view, menu) = found else {
             return nil
         }
+        // As `LibraryAppDelegate` does.
+        model.menuDidOpen()
         menu.update()
         if let whileOpen {
             // AppKit tells the view whose menu it is.
@@ -37,6 +40,7 @@ extension HostedApp {
         var opened: NSMenu?
         func open(_ menu: NSMenu, in view: NSView?) {
             opened = menu
+            model.menuDidOpen()
             // AppKit tells the view that the menu is opened for.
             if let whileOpen, let event = NSEvent.mouseEvent(
                 with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,

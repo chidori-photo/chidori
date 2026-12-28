@@ -31,6 +31,8 @@ public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func menuDidOpen(_ notification: Notification) {
         if let menu = notification.object as? NSMenu, menu === menuBar() {
             model?.menuBarDidOpen()
+        } else {
+            model?.menuDidOpen()
         }
     }
 

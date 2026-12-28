@@ -165,6 +165,31 @@ extension AppModel {
     /// A press on the box of a keyword that ends at once, as Return does.
     func pressBox(of keywordID: Int64) { startPress(on: keywordID)() }
 
+    // These begin and end at once as well, so they are about the photos that are selected now.
+    func changeSelectedKeyword(_ edit: KeywordEdit) { changeKeyword(edit, of: photosNow) }
+    func addKeywordText(taking option: KeywordOption? = nil) { addKeywordText(taking: option, for: photosNow) }
+    func addRecentKeyword(_ option: KeywordOption) { addRecentKeyword(option, to: photosNow) }
+    func toggleChosenKeyword() { toggleChosenKeyword(of: photosNow) }
+    func rateSelectedPhotos(_ rating: Rating, goesOn: Bool = false) {
+        chooseRating(rating, for: photosNow, goesOn: goesOn)
+    }
+    func chooseSelectedItemLabel(_ label: ChidoriDomain.Label?, goesOn: Bool = false) async {
+        await chooseLabel(label, for: photosNow, goesOn: goesOn)
+    }
+    /// Without the question about many photos.
+    func setSelectedItemLabel(_ label: ChidoriDomain.Label?) async {
+        await chooseLabel(label, for: photosNow)
+        if let question = labelToConfirm {
+            labelToConfirm = nil
+            await confirmLabel(question)
+        }
+    }
+    var photosToChange: PhotosToChange { photosToChange(photosNow)! }
+    /// Also if they aren't selected.
+    func photosToChange(_ photos: MediaSelection) -> PhotosToChange {
+        photosToChange(PhotosMeant(selection: photos, areSelected: false))!
+    }
+
     /// Types into the field and presses Return.
     func addKeywords(_ typed: String) async {
         keywordEntry.text = typed

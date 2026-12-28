@@ -26,8 +26,8 @@ extension AppModel {
 
     /// The numbers stay as they are, so that the same key means the same keyword from photo to
     /// photo.
-    func addRecentKeyword(_ option: KeywordOption) {
-        changeSelectedKeyword(.add([option.choice]), keepsNumbers: true)
+    func addRecentKeyword(_ option: KeywordOption, to photos: PhotosMeant) {
+        changeKeyword(.add([option.choice]), of: photos, keepsNumbers: true)
     }
 
     /// Notes that the user typed or ticked these keywords. The last one is the newest.
@@ -103,8 +103,8 @@ private struct RecentKeywordRow: View {
         let isOnAll = marks?.mark(of: id) == .onAll
         let help = isOnAll
             ? KeywordText.alreadyThere([option.path], on: marks?.photoCount ?? 0) : "Add \(option.path)"
-        Button {
-            model.addRecentKeyword(option)
+        PhotoButton(model: model) {
+            model.addRecentKeyword(option, to: $0)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 KeywordPlaceText(option.path)
@@ -142,7 +142,7 @@ struct RecentKeywordMenuItems: View {
                 ForEach(Array(recent.enumerated()), id: \.element.id) { index, option in
                     Button(option.path) {
                         SelectionMenuItems.unlessTyping(in: model.panels?.window, isCharacter: true) {
-                            model.addRecentKeyword(option)
+                            model.addRecentKeyword(option, to: model.photosOfMenuItem)
                         }
                     }
                     .keyboardShortcut(model.keyInWindow(KeyEquivalent(Character("\(index + 1)")), .option))

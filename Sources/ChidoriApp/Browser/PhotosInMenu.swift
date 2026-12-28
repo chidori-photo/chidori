@@ -27,6 +27,10 @@ final class PhotosInMenu {
     private var ratings: Set<Rating> = []
 
     var count: Int { selection.count }
+    /// What choosing an item is about.
+    var meant: PhotosMeant {
+        PhotosMeant(selection: selection, areSelected: areSelected, clicked: areSelected ? nil : clicked)
+    }
 
     /// Whether all of them have this label.
     func isChecked(_ label: Label?) -> Bool { labels == [label] }

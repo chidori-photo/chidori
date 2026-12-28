@@ -637,11 +637,16 @@ struct Bench {
                 format: "%.0f | %.0f | %.1f | %.1f |",
                 waits.sorted()[1], waits.max() ?? 0, blocks.max() ?? 0, reads.max() ?? 0))
         }
-        measure("Label", [ChidoriDomain.Label.red, .green, nil]) { await model.setSelectedItemLabel($0) }
-        guard model.labelError == nil else { fatalError("not labeled") }
         // Including the question for so many photos, which is answered at once.
+        measure("Label", [ChidoriDomain.Label.red, .green, nil]) { label in
+            await model.chooseLabel(label, for: model.photosNow)
+            guard let question = model.labelToConfirm else { fatalError("not asked") }
+            model.labelToConfirm = nil
+            await model.confirmLabel(question)
+        }
+        guard model.labelError == nil else { fatalError("not labeled") }
         measure("Rating", [Rating.rejected, .stars(.three), .rejected]) { rating in
-            model.rateSelectedPhotos(rating)
+            model.chooseRating(rating, for: model.photosNow)
             await model.newestChange?.value
             guard let question = model.ratingToConfirm else { fatalError("not asked") }
             model.ratingToConfirm = nil

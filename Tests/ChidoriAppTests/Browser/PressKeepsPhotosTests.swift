@@ -146,6 +146,15 @@ extension WindowTests {
                 #expect(changed == [])
                 #expect(model.keywordReason == .selectionChanged, "comes back: \(comesBack)")
             }
+            // It names what wasn't changed, if the button is still where I let go. The plus button isn't: its
+            // row goes and comes back.
+            switch (button, event) {
+            case (.suggestion, .otherPhotos): #expect(model.keywordError == .notAdded(["Boats"], .selectionChanged))
+            case (.minus, .otherPhotos): #expect(model.keywordError == .notRemoved(["Family"], .selectionChanged))
+            case (.recent, .photosWithoutTheButton):
+                #expect(model.keywordError == .notAdded(["Boats"], .selectionChanged))
+            default: break
+            }
         }
     }
 
@@ -173,6 +182,118 @@ extension WindowTests {
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: photos) == [["Family", "Italy > Rome"], ["Family"], ["Family"], ["Boats"]])
         #expect(model.keywordError == nil)
+    }
+
+    /// The button is off for a moment, as after a refused change.
+    @Test(arguments: [false, true], [false, true])
+    func aPressWhileTheButtonGoesOffIsForgotten(comesBackBefore: Bool, usesMouse: Bool) async throws {
+        let app = try await openPanel(.recent)
+        defer { app.close() }
+        let model = app.model
+        let before = try model.marks()
+        let point = try app.buttonPoint(PhotoButtonInPanel.recent.name)
+        try await app.mouse(.leftMouseDown, at: point)
+        model.refusedReadCount += 1
+        await app.settle()
+        if comesBackBefore {
+            model.refusedReadCount -= 1
+            try model.select(["harbor.jpg"])
+            await app.showKeywords()
+            try await app.mouse(.leftMouseDragged, at: NSPoint(x: point.x + 1, y: point.y))
+        }
+        try await app.mouse(.leftMouseUp, at: point)
+        await model.newestChange?.value
+        #expect(try model.marks() == before, "the first press")
+        if !comesBackBefore {
+            model.refusedReadCount -= 1
+            try model.select(["harbor.jpg"])
+            await app.showKeywords()
+        }
+        #expect(model.keywordReason == (comesBackBefore ? .selectionChanged : .stillChanging))
+        model.keywordError = nil
+
+        if usesMouse {
+            try await app.mouse(.leftMouseDown, at: point)
+            try await app.mouse(.leftMouseUp, at: point)
+        } else {
+            try app.pressPanelButton(PhotoButtonInPanel.recent.name)
+        }
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: photos) == [["Family", "Italy > Rome"], ["Family"], ["Family"], ["Boats"]])
+        #expect(model.keywordError == nil)
+    }
+
+    /// Other photos turn it off, such as one that can't get keywords, or another folder.
+    @Test func aPressSaysSoIfOtherPhotosTurnedTheButtonOff() async throws {
+        let app = try await openPanel(.recent)
+        defer { app.close() }
+        let model = app.model
+        let point = try app.buttonPoint(PhotoButtonInPanel.recent.name)
+        try await app.mouse(.leftMouseDown, at: point)
+        model.refusedReadCount += 1
+        try model.select(["harbor.jpg"])
+        await app.showKeywords()
+        try await app.mouse(.leftMouseUp, at: point)
+        await model.newestChange?.value
+        #expect(model.keywordReason != nil)
+        #expect(try model.savedKeywords(of: ["sunset.jpg", "harbor.jpg"]) == [["Family"], []])
+        await app.settle()
+        let button = try #require(try app.panelElements().first {
+            $0.value(forKey: "accessibilityLabel") as? String == PhotoButtonInPanel.recent.name
+        })
+        #expect(button.value(forKey: "accessibilityEnabled") as? Bool == false, "it is off once I let go")
+    }
+
+    /// So fast that nothing else ran between the two.
+    @Test(arguments: [false, true])
+    func aPressRightAfterAnotherIsForThePhotosSelectedWhenItBegan(changesSelection: Bool) async throws {
+        let app = try await openPanel(.recent)
+        defer { app.close() }
+        let model = app.model
+        let before = try model.marks()
+        let point = try app.buttonPoint(PhotoButtonInPanel.recent.name)
+        let beside = NSPoint(x: point.x, y: point.y - 60)
+        for (type, place) in [(NSEvent.EventType.leftMouseDown, point), (.leftMouseDragged, beside), (.leftMouseUp, beside)] {
+            app.window.sendEvent(try app.keywordMouseEvent(type, at: place))
+        }
+        try model.select(["harbor.jpg"])
+        app.window.sendEvent(try app.keywordMouseEvent(.leftMouseDown, at: point))
+        await app.showKeywords()
+        model.keywordError = nil
+        if changesSelection {
+            try model.select(["sunset.jpg"])
+            await app.showKeywords()
+        }
+        try await app.mouse(.leftMouseUp, at: point)
+        await model.newestChange?.value
+        #expect(try model.marks()[0...2] == before[0...2])
+        #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [changesSelection ? [] : ["Boats"]])
+        #expect(model.keywordReason == (changesSelection ? .selectionChanged : nil))
+    }
+
+    @Test(arguments: [false, true])
+    func theLabelMenuBelowThePhotosIsOnlyForThoseSelectedWhenItOpened(changesSelection: Bool) async throws {
+        _ = NSApplication.shared
+        let model = try await makeModel()
+        try model.select(["sunset.jpg"])
+        // SwiftUI fills the real one only when it opens, so this makes a menu of the same view.
+        let bar = NSHostingMenu(rootView: PhotoLabelButton(model: model, isShort: false))
+        bar.update()
+        let menu = try #require(bar.items.first?.submenu)
+        model.open(menu, isMenuBar: false)
+        menu.update()
+        if changesSelection {
+            try model.select(["beach.jpg"])
+            await waitUntilMainThreadIsIdle()
+            menu.update()
+        }
+        let before = try model.savedLabels()
+        let item = try #require(menu.items.first { $0.title == "Purple label" }, "\(menu.items.map(\.title))")
+        #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
+        withExtendedLifetime(bar) {}
+        await model.newestChange?.value
+        #expect(try model.savedLabels() == (changesSelection ? before : before.merging(["sunset.jpg": .purple]) { $1 }))
+        #expect(model.labelError == (changesSelection ? .itemMoved : nil))
     }
 
     /// Nobody opened a menu for a key, so it never matters what one was about before.

@@ -31,6 +31,11 @@ private extension AppModel {
 // MARK: - Words
 
 @MainActor
+private func many() -> PhotosToChange {
+    PreviewFixtures.makeModel().photosToChange(MediaSelection(Set(1...200), activeID: 1))
+}
+
+@MainActor
 @Test func everyTextUsesTheUsersNameOfALabel() throws {
     let text = try labels([(.blue, "To print")])
     #expect(text.name(for: .blue) == "To print")
@@ -40,7 +45,7 @@ private extension AppModel {
     #expect(text.menuText(for: .blue, isShort: false) == "To print")
     #expect(text.changed(.blue, "3 photos") == "To print (blue label) set for 3 photos")
     #expect(text.accessibilityLabel(parts: ["a.jpg"], label: .blue) == "a.jpg, To print (blue label)")
-    let question = AppModel.LabelToConfirm(label: .blue, selection: MediaSelection(Set(1...200), activeID: 1))
+    let question = AppModel.LabelToConfirm(label: .blue, photos: many())
     #expect(question.title(text) == "Set the color label “To print” for 200 photos and videos?")
     #expect(UndoText.name(.setLabel(.blue), labels: text) == "Set Label “To print”")
     #expect(UndoText.name(.setLabel(.blue), namesPhotos: true, labels: text) == "Set Label “To print” on Photos")
@@ -63,7 +68,7 @@ private extension AppModel {
     #expect(text.menuText(for: .red, isShort: false) == "Red label")
     #expect(UndoText.name(.setLabel(.red), labels: text) == "Set Red Label")
     #expect(UndoText.alreadyLabeled(.red, 1, labels: text) == "Nothing changed, because it already has a red label")
-    #expect(AppModel.LabelToConfirm(label: .red, selection: MediaSelection(Set(1...200), activeID: 1)).title(text)
+    #expect(AppModel.LabelToConfirm(label: .red, photos: many()).title(text)
         == "Set the color label Red for 200 photos and videos?")
 }
 

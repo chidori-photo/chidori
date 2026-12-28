@@ -407,6 +407,29 @@ Feature: The Keywording panel
       And the button is gone, because no photo lacks it
 
     @ui
+    Scenario Outline: Other photos are selected while I press a button
+      Given a selected photo
+      When I press the mouse button on <button>
+      And another photo is selected before I let go
+      Then no photo changes, and I read that the selection changed
+      And that is also so if the button is gone, off or somewhere else by then, or if I leave it and come back
+      But if I let go beside the button and the same photo is selected, nothing happens
+      And the next press is about the photos that are selected then
+
+      Examples:
+        | button                                |
+        | a suggestion                          |
+        | the plus or minus button of a keyword |
+        | a recent keyword                      |
+        | the keyword for Shift-K               |
+
+    @ui
+    Scenario: Other photos are selected while the Keywords menu is open
+      When I choose a recent keyword, the one for Shift-K or Add Keywords of Active Photo
+      Then no photo changes, and I read why
+      But a key of the menu is always about the photos that are selected when I press it
+
+    @ui
     Scenario: Removing a keyword without the mouse
       Given the empty field for adding keywords has the keyboard
       When I go to a keyword of the selection with the arrow keys and press Delete

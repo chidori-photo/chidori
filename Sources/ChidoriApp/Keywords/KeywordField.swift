@@ -83,9 +83,11 @@ struct KeywordField: View {
                         .font(.role(.explanation))
                 }
                 if !suggestions.options.isEmpty {
-                    KeywordOptionList(options: suggestions.options, highlighted: model.keywordEntry.highlighted) {
+                    KeywordOptionList(
+                        model: model, options: suggestions.options, highlighted: model.keywordEntry.highlighted
+                    ) {
                         let isChoosing = isChoosing
-                        model.addKeywordText(taking: $0)
+                        model.addKeywordText(taking: $0, for: $1)
                         if !isChoosing {
                             model.keywordField.takeKeyboard()
                         }
@@ -149,29 +151,32 @@ struct KeywordPlaceText: View {
     }
 }
 
-/// Keywords to choose from, with the mouse or with the arrow keys of a field above.
-struct KeywordOptionList: View {
+/// Keywords for the selected photos, to choose with the mouse or with the arrow keys of the field above.
+private struct KeywordOptionList: View {
+    let model: AppModel
     let options: [KeywordOption]
     /// The one that Return takes.
     let highlighted: KeywordOption?
-    let onChoose: (KeywordOption) -> Void
+    let onChoose: (KeywordOption, PhotosMeant) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(options) { option in
-                KeywordChoiceButton(
-                    path: option.path, isNew: option.isNew, isHighlighted: option == highlighted,
-                    takesReturn: option == highlighted, spoken: KeywordText.spoken(option)
-                ) { onChoose(option) }
+                let isHighlighted = option == highlighted
+                PhotoButton(model: model) {
+                    onChoose(option, $0)
+                } label: {
+                    KeywordChoiceLabel(path: option.path, isNew: option.isNew, takesReturn: isHighlighted)
+                }
+                .keywordChoice(isHighlighted: isHighlighted, spoken: KeywordText.spoken(option))
             }
         }
     }
 }
 
-/// One keyword to choose.
+/// One keyword to choose for something else than the selected photos.
 struct KeywordChoiceButton: View {
     let path: String
-    var isNew = false
     let isHighlighted: Bool
     /// Whether Return chooses it.
     let takesReturn: Bool
@@ -180,22 +185,29 @@ struct KeywordChoiceButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if isNew {
-                    NewKeywordMark()
-                }
-                KeywordPlaceText(path)
-                Spacer(minLength: 0)
-                if takesReturn {
-                    // Not only the color shows which one it is.
-                    Image(systemName: "return")
-                }
+            KeywordChoiceLabel(path: path, isNew: false, takesReturn: takesReturn)
+        }
+        .keywordChoice(isHighlighted: isHighlighted, spoken: spoken)
+    }
+}
+
+private struct KeywordChoiceLabel: View {
+    let path: String
+    let isNew: Bool
+    let takesReturn: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if isNew {
+                NewKeywordMark()
+            }
+            KeywordPlaceText(path)
+            Spacer(minLength: 0)
+            if takesReturn {
+                // Not only the color shows which one it is.
+                Image(systemName: "return")
             }
         }
-        .buttonStyle(KeywordChoiceStyle(isHighlighted: isHighlighted))
-        .scrollsIntoView(isHighlighted)
-        .accessibilityLabel(spoken)
-        .accessibilityAddTraits(isHighlighted ? .isSelected : [])
     }
 }
 
@@ -233,6 +245,13 @@ private struct KeywordChoiceStyle: ButtonStyle {
 }
 
 extension View {
+    fileprivate func keywordChoice(isHighlighted: Bool, spoken: String) -> some View {
+        buttonStyle(KeywordChoiceStyle(isHighlighted: isHighlighted))
+            .scrollsIntoView(isHighlighted)
+            .accessibilityLabel(spoken)
+            .accessibilityAddTraits(isHighlighted ? .isSelected : [])
+    }
+
     /// The look of a row that the arrow keys can choose. Its text begins at the left edge of the
     /// panel's texts, and its background a little before that.
     ///
@@ -504,7 +523,7 @@ extension View {
 #Preview("A question") {
     let model = PreviewFixtures.makeModel()
     model.keywordEntry.text = "Travel > Rome, Travel > Family"
-    model.addKeywordText()
+    model.addKeywordText(for: model.photosNow)
     return RightPanel(model: model)
         .frame(width: 240, height: 500)
 }
@@ -512,7 +531,7 @@ extension View {
 #Preview("A problem") {
     let model = PreviewFixtures.makeModel()
     model.keywordEntry.text = "Italy >"
-    model.addKeywordText()
+    model.addKeywordText(for: model.photosNow)
     return RightPanel(model: model)
         .frame(width: 240, height: 400)
 }

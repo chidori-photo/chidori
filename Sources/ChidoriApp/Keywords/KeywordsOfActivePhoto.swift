@@ -29,15 +29,14 @@ extension AppModel {
 
     /// Adds the keywords of the active photo to the other selected ones that lack them.
     ///
-    /// - Parameter photos: What the menu was about, or nil if the menu bar didn't know it. If others
-    ///   are selected by now, or another one is active, the title meant something else, so nothing
-    ///   changes.
-    func addKeywordsOfActivePhoto(to photos: PhotosInMenu?) {
-        guard photos.map({ $0.selection == itemsToLabel }) ?? true else {
+    /// - Parameter photos: What the menu was about. If others are selected by now, or another one is
+    ///   active, the title meant something else, so nothing changes.
+    func addKeywordsOfActivePhoto(to photos: PhotosMeant) {
+        guard photos.selection == itemsToLabel else {
             setKeywordError(.itemsMoved)
             return
         }
-        guard let chosen = takePhotosToKeyword() else {
+        guard let chosen = takePhotosToKeyword(photos, orRefuse: setKeywordError) else {
             return
         }
         guard chosen.count > 1, let activeID = selection.activeID else {
@@ -83,7 +82,7 @@ struct KeywordsOfActivePhotoItem: View {
         let reason = model.whyKeywordsOfActivePhotoAreOff(photos)
         let count = reason == nil ? photos.flatMap(model.countOfOthers) : nil
         Button(KeywordText.ofActivePhotoTitle(others: count)) {
-            model.addKeywordsOfActivePhoto(to: photos)
+            model.addKeywordsOfActivePhoto(to: photos?.meant ?? model.photosOfMenuItem)
         }
         .off(because: reason)
     }

@@ -168,6 +168,8 @@ public final class AppModel {
     /// Set while only another one of the selected items becomes active. Going through all of
     /// them for that would hold up each right-click.
     @ObservationIgnored var keepsSelectedItems = false
+    /// The photos that were selected when a menu opened last (`photosOfMenuItem`).
+    @ObservationIgnored var photosOfOpenedMenu: PhotosMeant?
     /// The photos that the menu bar was about when it opened last. `photosInMenuBar` says
     /// whether it still is.
     var photosInOpenedMenuBar: PhotosInMenu?

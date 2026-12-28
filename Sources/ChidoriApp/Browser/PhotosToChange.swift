@@ -63,6 +63,22 @@ struct UnseenSelection: Sendable {
     }
 }
 
+/// The photos that a key, a press or an open menu is about: those that were selected when it began.
+///
+/// Whatever changes photos asks for them, and `AppModel.photosToChange` refuses if others are selected
+/// by then. `PhotoButton` has them for a press, and `AppModel.photosOfMenuItem` for a menu. So only what
+/// begins and ends at once, such as a key, may take `AppModel.photosNow`.
+struct PhotosMeant {
+    let selection: MediaSelection
+    /// Whether the user selected them. If not, it is one photo whose menu he opened, and it doesn't matter
+    /// what is selected.
+    var areSelected = true
+    /// That photo as it was then. Nil while its details are loading.
+    var clicked: MediaItem?
+
+    var count: Int { selection.count }
+}
+
 /// The photos that a change of labels, ratings or keywords goes to, as the user saw or selected
 /// them. Made the moment the user acts: whatever is selected afterwards isn't changed.
 ///
@@ -214,10 +230,17 @@ extension AppModel {
         })
     }
 
-    /// The photos that a change is for if the user makes it now.
-    var photosToChange: PhotosToChange { photosToChange(itemsToLabel) }
+    /// What a change is about that begins now.
+    var photosNow: PhotosMeant { PhotosMeant(selection: itemsToLabel) }
 
-    /// These photos as the user saw them, and the others as they were on selecting them.
+    /// Whether the user can still mean them, because no others are selected by now.
+    func areStillMeant(_ photos: PhotosMeant) -> Bool {
+        // Takes no time as long as nobody changed the selection.
+        !photos.areSelected || photos.selection.itemIDs == itemsToLabel.itemIDs
+    }
+
+    /// These photos as the user saw them, and the others as they were on selecting them. Nil if others
+    /// are selected by now.
     ///
     /// Of some, neither is known: the photo in Loupe view if too many are selected to read them
     /// all, and one that isn't selected and whose menu opened while it was loading. The window
@@ -226,13 +249,14 @@ extension AppModel {
     /// The first one may have been shown before and released since. If it became another photo
     /// meanwhile, the label goes to that one, which Loupe view shows a moment later. Remembering
     /// each photo shown would refuse labels for photos that were only moved.
-    ///
-    /// - Parameter clicked: The only one, as it was when the user opened its menu.
-    func photosToChange(_ target: MediaSelection, clicked: MediaItem? = nil) -> PhotosToChange {
-        let itemIDs = target.itemIDs
+    func photosToChange(_ photos: PhotosMeant) -> PhotosToChange? {
+        guard areStillMeant(photos) else {
+            return nil
+        }
+        let itemIDs = photos.selection.itemIDs
         // What was read when a photo was selected counts, even if it is loaded by now: its item can
         // stand for another photo since, and nobody saw the first one.
-        let seen = clicked.map { [$0] }
+        let seen = photos.clicked.map { [$0] }
             ?? itemIDs.compactMap { unseenSelection.contains($0) ? nil : folderContents?.loadedItems[$0] }
         let others = itemIDs.subtracting(seen.map(\.id))
         var unseen = unseenSelection.batches.compactMap { batch in

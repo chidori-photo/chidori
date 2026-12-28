@@ -250,7 +250,7 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
 
     /// Those for what is selected, but not those that need several photos.
     static let inLoupe = (labels + ratings + keywords)
-        .filter { $0.target == .selected && $0.given != .activeHasIt }
+        .filter { $0.target != .clicked && $0.given != .activeHasIt && !$0.asks }
         .map { command in
             var command = command
             command.testDescription += ", in Loupe view"
@@ -262,14 +262,17 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
         PhotoCommand("key for a label") { try $0.press(.six) },
         PhotoCommand("key for no label", given: .allHaveIt) { try $0.press(.u) },
         PhotoCommand("key for a label, then next photo") { try $0.press(.six, .shift) },
-        PhotoCommand("label menu below the photos") { await $0.model.chooseSelectedItemLabel(.red) },
+        PhotoCommand("label menu below the photos", .named) { scene in
+            let photos = scene.model.photosNow
+            return { await scene.model.chooseLabel(.red, for: photos) }
+        },
         PhotoCommand("label in a menu of the selected photos", .named) { scene in
             let photos = scene.menuOfSelection()
-            return { await scene.model.chooseLabel(.red, for: photos) }
+            return { await scene.model.chooseLabel(.red, for: photos.meant) }
         },
         PhotoCommand("label in the menu of another photo", .clicked) { scene in
             let photos = try scene.menuOfClicked()
-            return { await scene.model.chooseLabel(.red, for: photos) }
+            return { await scene.model.chooseLabel(.red, for: photos.meant) }
         },
         PhotoCommand("label after a question", .named, asks: true) { scene in
             await scene.model.chooseSelectedItemLabel(.red)
@@ -286,11 +289,11 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
         PhotoCommand("key to reject, then next photo") { try $0.press(.x, .shift) },
         PhotoCommand("rating in a menu of the selected photos", .named) { scene in
             let photos = scene.menuOfSelection()
-            return { scene.model.chooseRating(.rejected, for: photos) }
+            return { scene.model.chooseRating(.rejected, for: photos.meant) }
         },
         PhotoCommand("rating in the menu of another photo", .clicked) { scene in
             let photos = try scene.menuOfClicked()
-            return { scene.model.chooseRating(.rejected, for: photos) }
+            return { scene.model.chooseRating(.rejected, for: photos.meant) }
         },
         PhotoCommand("rating after a question", .named, asks: true, ifOthersAreSelected: .selectionChanged) { scene in
             scene.model.rateSelectedPhotos(.rejected)
@@ -301,16 +304,15 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
         },
     ]
 
-    // The buttons in Keywording, the recent keywords and the label menu above are for what is selected
-    // at the end of the press. That the selection can change during it is #1027.
     static let keywords = [
         PhotoCommand("typed keyword") { scene in
             scene.model.keywordEntry.text = "Rome"
             scene.model.takeKeywordText()
         },
-        PhotoCommand("suggested keyword") { scene in
+        PhotoCommand("suggested keyword", .named, ifOthersAreSelected: .selectionChanged) { scene in
             scene.model.keywordEntry.text = "Ro"
-            scene.model.addKeywordText(taking: try scene.romeAsOption())
+            let (option, photos) = (try scene.romeAsOption(), scene.model.photosNow)
+            return { scene.model.addKeywordText(taking: option, for: photos) }
         },
         PhotoCommand("typed keyword after a question", .named, ifOthersAreSelected: .notPicked) { scene in
             let model = scene.model
@@ -321,11 +323,17 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
             let option = try #require(question.options.first)
             return { model.pickKeyword(option, for: question.id) }
         },
-        PhotoCommand("plus button in Keywording", given: .activeHasIt) {
-            $0.model.changeSelectedKeyword(.add([.existing($0.rome)]))
+        PhotoCommand(
+            "plus button in Keywording", .named, given: .activeHasIt, ifOthersAreSelected: .selectionChanged
+        ) { scene in
+            let photos = scene.model.photosNow
+            return { scene.model.changeKeyword(.add([.existing(scene.rome)]), of: photos) }
         },
-        PhotoCommand("minus button in Keywording", given: .allHaveIt) {
-            $0.model.changeSelectedKeyword(.remove($0.rome))
+        PhotoCommand(
+            "minus button in Keywording", .named, given: .allHaveIt, ifOthersAreSelected: .selectionChanged
+        ) { scene in
+            let photos = scene.model.photosNow
+            return { scene.model.changeKeyword(.remove(scene.rome), of: photos) }
         },
         PhotoCommand("Return on a keyword in Keywording", given: .activeHasIt) { scene in
             try #require(scene.model.moveInKeywordOptions(forward: true) && scene.model.highlightedKeyword != nil)
@@ -335,7 +343,11 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
             try #require(scene.model.moveInKeywordOptions(forward: true))
             try #require(scene.model.removeHighlightedKeyword())
         },
-        PhotoCommand("recent keyword") { $0.model.addRecentKeyword(try $0.romeAsOption()) },
+        PhotoCommand("recent keyword", .named, ifOthersAreSelected: .selectionChanged) { scene in
+            let (option, photos) = (try scene.romeAsOption(), scene.model.photosNow)
+            return { scene.model.addRecentKeyword(option, to: photos) }
+        },
+        PhotoCommand("key for a recent keyword") { $0.model.addRecentKeyword(try $0.romeAsOption()) },
         PhotoCommand("box in the Keyword List", .named, ifOthersAreSelected: .selectionChanged) { scene in
             let endPress = scene.model.startPress(on: scene.rome)
             return { endPress() }
@@ -348,14 +360,14 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
         },
         PhotoCommand("Return in the Keyword List") { $0.model.startPress(on: $0.rome)() },
         PhotoCommand("Add in the menu of a keyword", .named, ifOthersAreSelected: .selectionChanged) { scene in
-            let itemIDs = scene.model.itemsForKeywords
-            return { scene.model.changeKeyword(scene.rome, isRemoving: false, of: itemIDs) }
+            let photos = scene.model.photosNow
+            return { scene.model.changeKeyword(scene.rome, isRemoving: false, of: photos) }
         },
         PhotoCommand(
             "Remove in the menu of a keyword", .named, given: .allHaveIt, ifOthersAreSelected: .selectionChanged
         ) { scene in
-            let itemIDs = scene.model.itemsForKeywords
-            return { scene.model.changeKeyword(scene.rome, isRemoving: true, of: itemIDs) }
+            let photos = scene.model.photosNow
+            return { scene.model.changeKeyword(scene.rome, isRemoving: true, of: photos) }
         },
         PhotoCommand("keyword for Shift-K") { scene in
             scene.model.chooseKeyword(.existing(scene.rome))
@@ -365,12 +377,17 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
             scene.model.chooseKeyword(.existing(scene.rome))
             scene.model.toggleChosenKeyword()
         },
+        PhotoCommand("button with the keyword for Shift-K", .named, ifOthersAreSelected: .selectionChanged) { scene in
+            scene.model.chooseKeyword(.existing(scene.rome))
+            let photos = scene.model.photosNow
+            return { scene.model.toggleChosenKeyword(of: photos) }
+        },
         PhotoCommand("keywords of the active photo", .named, given: .activeHasIt) { scene in
-            let photos = scene.menuOfSelection()
+            let photos = scene.menuOfSelection().meant
             return { scene.model.addKeywordsOfActivePhoto(to: photos) }
         },
-        PhotoCommand("keywords of the active photo, in the closed menu bar", given: .activeHasIt) {
-            $0.model.addKeywordsOfActivePhoto(to: nil)
+        PhotoCommand("key for the keywords of the active photo", given: .activeHasIt) {
+            $0.model.addKeywordsOfActivePhoto(to: $0.model.photosNow)
         },
         PhotoCommand(
             "removed keyword after a question", .named, given: .allHaveIt, asks: true,
@@ -440,6 +457,7 @@ private func expectedChanges(_ command: PhotoCommand, _ event: Event) -> Set<Int
     case (.newOrder, _): targets
     case (.fileReplaced, _) where keepsItem, (.refresh, _) where keepsItem: targets
     case (.refresh, .selected) where command.isInLoupe: [1_005] // It shows the next one by then.
+    case (.deselected, _) where command.isInLoupe: targets // That was another one.
     case (.fileReplaced, .gotBack), (.refresh, .gotBack), (.refresh, .selected): targets.subtracting([1_004])
     case (.fileReplaced, _), (.refresh, _), (.deselected, .named): []
     case (.deselected, .selected): targets.subtracting([1_005])
@@ -485,11 +503,19 @@ private func aCommandChangesOnlyThePhotosThatIChose(command: PhotoCommand, event
 /// How often buttons, menus and keys call the commands that change photos. `PhotoCommand` has each of them.
 private let knownCalls = [
     "performPhotoKey": 2, "perform(key)": 1, "perform(in: model)": 2,
-    "chooseSelectedItemLabel": 1, "setSelectedItemLabel": 0, "chooseLabel": 1, "confirmLabel": 1,
-    "rateSelectedPhotos": 0, "chooseRating": 1, "confirmRating": 1,
+    "chooseLabel": 2, "confirmLabel": 1, "chooseRating": 1, "confirmRating": 1,
     "takeKeywordText": 1, "addKeywordText": 1, "pickKeyword": 1, "removeHighlightedKeyword": 1,
-    "changeSelectedKeyword": 2, "confirmKeywords": 1, "addRecentKeyword": 2, "startPress": 2, "changeKeyword": 1,
+    "changeKeyword": 3, "confirmKeywords": 1, "addRecentKeyword": 2, "startPress": 2,
     "toggleChosenKeyword": 2, "addKeywordsOfActivePhoto": 1, "takeBack": 1, "undoKeywords": 1,
+]
+
+/// Where the code says that a change is for what is selected now. That is only right where something begins:
+/// a press, a menu that opens, or a key, which ends at once. A button or a menu item that says so when it is
+/// chosen would change photos that were selected after the press began. `PhotoButton` and `photosOfMenuItem`
+/// have the right ones for them.
+private let knownBeginnings = [
+    "AnnotationKey.swift": 2, "AppModel+KeywordChanges.swift": 3, "AppModel+KeywordList.swift": 1,
+    "MediaItemMenuItems.swift": 3, "PhotoButton.swift": 2, "PhotosInMenu.swift": 1, "PhotosToChange.swift": 2,
 ]
 
 /// No test can press a button that it doesn't know, so this one counts them in the code. If it fails because
@@ -502,17 +528,22 @@ func everyButtonThatChangesPhotosIsKnown() throws {
     let names = knownCalls.keys.map(NSRegularExpression.escapedPattern).joined(separator: "|")
     // Inside `AppModel`, one command calls another without `model`.
     let call = try Regex(#"(?:model\??|\$0|AnnotationKey)\.("# + names + #")(?!\w)"#)
+    let beginning = try Regex(#"photosNow\b|PhotosMeant\("#)
     var calls = knownCalls.mapValues { _ in 0 }
+    var beginnings: [String: Int] = [:]
     for path in try FileManager.default.subpathsOfDirectory(atPath: app.path)
     where path.hasSuffix(".swift") && !path.hasPrefix("PreviewSupport/") {
         let text = try String(contentsOf: app.appending(path: path), encoding: .utf8)
         let code = text.split(separator: "\n").prefix { !$0.hasPrefix("#Preview") }
-        for line in code where line.contains(".") && !line.drop(while: { $0 == " " }).hasPrefix("//") {
+        for line in code where !line.drop(while: { $0 == " " }).hasPrefix("//") {
+            let count = line.matches(of: beginning).count
+            if count > 0 { beginnings[URL(filePath: path).lastPathComponent, default: 0] += count }
             for match in line.matches(of: call) {
                 calls[String(try #require(match.output[1].substring)), default: 0] += 1
             }
         }
     }
     #expect(calls == knownCalls)
+    #expect(beginnings == knownBeginnings)
 }
 #endif

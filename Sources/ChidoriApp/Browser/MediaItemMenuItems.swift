@@ -102,7 +102,9 @@ struct PhotoLabelMenu: View {
     private func choose(_ label: ChidoriDomain.Label?, goesOn: Bool) {
         AnnotationKey.perform(in: model) {
             // Starts now, so that no key can change the photo before.
-            Task.immediate { await model.chooseLabel(label, for: photos, goesOn: goesOn) }
+            Task.immediate {
+                await model.chooseLabel(label, for: photos?.meant ?? model.photosOfMenuItem, goesOn: goesOn)
+            }
         }
     }
 }
@@ -162,10 +164,23 @@ extension AppModel {
         return photos
     }
 
+    /// The photos that a chosen menu item is about: those that were selected when the menu opened. SwiftUI
+    /// works out the items again while it is open, so they can't know that themselves.
+    ///
+    /// For a key of the menu bar, nobody opened a menu, so it is about those that are selected now.
+    var photosOfMenuItem: PhotosMeant {
+        let isKey = SelectionMenuItems.itemKey(NSApplication.shared.currentEvent) != nil
+        return isKey ? photosNow : photosOfOpenedMenu ?? photosNow
+    }
+
+    /// Notes what the menu that opens now is about, whichever it is.
+    func menuDidOpen() { photosOfOpenedMenu = photosNow }
+
     /// Finds out what the menu bar says about the selected photos. Only now: SwiftUI works out
     /// its items after every change, and going through 100,000 photos each time would hold up
     /// the arrow keys.
     func menuBarDidOpen() {
+        menuDidOpen()
         photosInOpenedMenuBar = photosInMenu(itemsToLabel, areSelected: true, clicked: selectedItem)
     }
 

@@ -36,7 +36,7 @@ private extension AppModel {
     /// As in the menu bar, once it is open.
     func giveKeywordsOfActivePhoto() async {
         menuBarDidOpen()
-        addKeywordsOfActivePhoto(to: photosInMenuBar)
+        addKeywordsOfActivePhoto(to: photosOfMenuItem)
         await newestChange?.value
     }
 
@@ -93,7 +93,7 @@ private extension AppModel {
     model.keywordEntry.text = "Boats"
     model.takeKeywordText()
     try model.selectSeries(all)
-    model.addKeywordsOfActivePhoto(to: nil)
+    model.addKeywordsOfActivePhoto(to: model.photosNow)
     await model.newestChange?.value
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats", "Family", "Italy > Rome"]])
 }
@@ -157,7 +157,7 @@ func aPhotoThatTookThePlaceOfASelectedOneGetsNothing(replaced: String) async thr
     let beach = try #require(model.selectedItem)
     let keywords = try #require(model.environment).photoKeywords
     for path in ["Family", "Italy > Rome"] { _ = try keywords.remove(model.keywordID(path), from: [beach]) }
-    model.addKeywordsOfActivePhoto(to: nil)
+    model.addKeywordsOfActivePhoto(to: model.photosNow)
     await model.takeBack(.undo).value
     #expect(model.keywordError?.userMessage == "The active photo has no keywords.")
     #expect(try model.savedKeywords(of: all) == [[], ["Boats", "Family"], []], "⌘Z was meant for this")
@@ -201,7 +201,7 @@ func aPhotoThatTookThePlaceOfASelectedOneGetsNothing(replaced: String) async thr
 func nothingChangesIfTheMenuWasAboutSomethingElse(isActiveOnly: Bool) async throws {
     let model = try await makeSeries()
     model.menuBarDidOpen()
-    let photos = try #require(model.photosInMenuBar)
+    let photos = model.photosOfMenuItem
     if isActiveOnly {
         let sunset = try #require(model.folderContents?.items.first { $0.displayName == "sunset.jpg" })
         model.selection = MediaSelection(model.selection.itemIDs, activeID: sunset.id)

@@ -296,7 +296,7 @@ private func hold(_ gate: ReadGate, afterReading ids: [Int64], in store: Browser
     // The selection changed while the question was open.
     model.selectItem(ids[1])
     model.extendSelection(to: ids[3])
-    await model.confirmLabel(.init(label: nil, selection: question.selection))
+    await model.confirmLabel(.init(label: nil, photos: question.photos))
     #expect(model.labelError == .itemsMoved)
     #expect(try labeled() == 8)
 }
