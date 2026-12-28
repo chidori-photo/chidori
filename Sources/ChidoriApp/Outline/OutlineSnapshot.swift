@@ -26,34 +26,18 @@ final class OutlineMark: Equatable, Sendable {
     }
 }
 
-/// A number at the end of a node's row, after its mark and its detail.
+/// A number at the end of a node's row, after its mark and its dot.
 struct OutlineCount: Equatable, Sendable {
     let number: Int
     /// What VoiceOver and the tooltip say, which also names what is counted.
     let spokenText: String
 }
 
-/// A short text near the end of a node's row, before its number, with an optional dot before it.
-///
-/// `ExpressibleByStringLiteral` lets callers write a plain text in quotes instead.
-struct OutlineDetail: Hashable, Sendable, ExpressibleByStringLiteral {
+/// A dot near the end of a node's row, before its number.
+struct OutlineDetail: Hashable, Sendable {
+    /// What it stands for. Only the tooltip and VoiceOver say it.
     let text: String
-    /// What VoiceOver reads, where the shown text relies on the dot.
-    let spokenText: String
-    /// What the row's tooltip says about it, if the row may have to cut the text off.
-    let tooltip: String?
-    let dotColor: NSColor?
-
-    init(text: String, spokenText: String? = nil, tooltip: String? = nil, dotColor: NSColor? = nil) {
-        self.text = text
-        self.spokenText = spokenText ?? text
-        self.tooltip = tooltip
-        self.dotColor = dotColor
-    }
-
-    init(stringLiteral text: String) {
-        self.init(text: text)
-    }
+    let dotColor: NSColor
 }
 
 /// One presentation node in a shared outline tree.
@@ -93,7 +77,7 @@ struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
 
     /// Plain VoiceOver text for one row: title plus optional mark and detail.
     var accessibilityLabel: String {
-        Self.accessibilityLabel(of: [title, mark?.text, detail?.spokenText])
+        Self.accessibilityLabel(of: [title, mark?.text, detail?.text])
     }
 
     static func accessibilityLabel(of parts: [String?]) -> String {
@@ -247,10 +231,12 @@ enum OutlinePresentationMetrics {
     static let rowHeight: CGFloat = 24
     /// What a list in the look of a sidebar leaves free below its last row.
     static let spaceBelowRows: CGFloat = 10
-    /// The dot before a row's detail.
     static let dotSize: CGFloat = 8
-    /// A detail that is longer than this gives the title room first. "Purple" needs less.
-    static let detailWidth: CGFloat = 44
+    /// The ring around the dot in a highlighted row.
+    static let dotRingWidth: CGFloat = 1.5
+    /// Between what is near the end of a row: “Loading…”, the mark, the dot and the number. The ring
+    /// has room in it.
+    static let gapBeforeNumber: CGFloat = 4
     /// The space for the folder symbol, and for the mark.
     static let symbolSize: CGFloat = 16
 }

@@ -132,10 +132,11 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
 }
 
 /// One node of the outline: its symbol, which is the same for all of its kind but can be filled,
-/// a truncating title, and then an optional mark, detail and number.
+/// a truncating title, and then an optional mark, dot and number.
 ///
 /// The number is last, so that all of them end at the same edge, whatever else a row has. Without
-/// one, the mark or the detail is at that edge.
+/// one, the dot or else the mark is at that edge. "Loading…" comes right after the title, so that
+/// only the title makes room for it.
 @MainActor
 final class OutlineRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("OutlineRowCell")
@@ -155,19 +156,16 @@ final class OutlineRowCellView: NSTableCellView {
     /// and most of them don't change.
     private var content: Content?
     private let titleField = NSTextField(labelWithString: "")
-    private let detailField = NSTextField(labelWithString: "")
+    private let loadingField = NSTextField(labelWithString: "")
     private let countField = NSTextField(labelWithString: "")
-    private let dotView = NSImageView()
-    // Both are 0 without a dot, so that the title gets the space.
-    private lazy var dotWidth = dotView.widthAnchor.constraint(equalToConstant: 0)
-    private lazy var dotGap = detailField.leadingAnchor.constraint(equalTo: dotView.trailingAnchor)
-    // The same for the mark.
+    private let dotView = OutlineDotView()
+    // All of these are 0 for what a row doesn't have, so that the title gets the space. A field
+    // without a text takes none by itself.
+    private lazy var loadingGap = markView.leadingAnchor.constraint(equalTo: loadingField.trailingAnchor)
     private lazy var markWidth = markView.widthAnchor.constraint(equalToConstant: 0)
     private lazy var markGap = dotView.leadingAnchor.constraint(equalTo: markView.trailingAnchor)
-    // A long detail can shrink down to this.
-    private lazy var detailWidth = detailField.widthAnchor.constraint(greaterThanOrEqualToConstant: 0)
-    // Without a number, the empty field takes no room by itself.
-    private lazy var countGap = countField.leadingAnchor.constraint(equalTo: detailField.trailingAnchor)
+    private lazy var dotWidth = dotView.widthAnchor.constraint(equalToConstant: 0)
+    private lazy var countGap = countField.leadingAnchor.constraint(equalTo: dotView.trailingAnchor)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -185,17 +183,15 @@ final class OutlineRowCellView: NSTableCellView {
         titleField.lineBreakMode = .byTruncatingMiddle
         titleField.maximumNumberOfLines = 1
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        detailField.translatesAutoresizingMaskIntoConstraints = false
-        detailField.font = .role(.small)
+        loadingField.translatesAutoresizingMaskIntoConstraints = false
+        loadingField.font = .role(.small)
         // The secondary color would be too pale for small text on the sidebar's gray.
-        detailField.textColor = .labelColor
-        // The field is only as wide as its text. One that is cut off begins right after the dot.
-        detailField.alignment = .left
-        detailField.maximumNumberOfLines = 1
-        detailField.lineBreakMode = .byTruncatingTail
-        // Lower than that of the title, so a long detail is cut off first.
-        detailField.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
-        detailField.setContentHuggingPriority(.required, for: .horizontal)
+        loadingField.textColor = .labelColor
+        loadingField.maximumNumberOfLines = 1
+        loadingField.lineBreakMode = .byTruncatingTail
+        // The title is cut off first, and this before the number.
+        loadingField.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)
+        loadingField.setContentHuggingPriority(.required, for: .horizontal)
         countField.translatesAutoresizingMaskIntoConstraints = false
         countField.font = CountStyle.font
         countField.alignment = .right
@@ -205,24 +201,21 @@ final class OutlineRowCellView: NSTableCellView {
         countField.setContentHuggingPriority(.required, for: .horizontal)
 
         dotView.translatesAutoresizingMaskIntoConstraints = false
-        dotView.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
-        dotView.imageScaling = .scaleProportionallyUpOrDown
-
         for symbolView in [iconView, markView] {
             symbolView.translatesAutoresizingMaskIntoConstraints = false
             symbolView.symbolConfiguration = .init(textStyle: .body, scale: .small)
         }
         // The row's own label says all of it in words, "Red label" instead of "Red".
         // VoiceOver doesn't read these views but the cell inside each.
-        for part in [iconView, titleField, markView, dotView, detailField, countField] {
+        for part in [iconView, titleField, loadingField, markView, countField] {
             part.cell?.setAccessibilityElement(false)
         }
 
         addSubview(iconView)
         addSubview(titleField)
+        addSubview(loadingField)
         addSubview(markView)
         addSubview(dotView)
-        addSubview(detailField)
         addSubview(countField)
         NSLayoutConstraint.activate([
             iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
@@ -231,12 +224,11 @@ final class OutlineRowCellView: NSTableCellView {
             iconView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
             titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 4),
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
-            detailWidth,
-            detailField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            loadingField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            loadingGap,
             dotWidth,
             dotView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.dotSize),
             dotView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            dotGap,
             markWidth,
             markView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
             markView.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -244,7 +236,7 @@ final class OutlineRowCellView: NSTableCellView {
             countField.centerYAnchor.constraint(equalTo: centerYAnchor),
             countGap,
             countField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            titleField.trailingAnchor.constraint(lessThanOrEqualTo: markView.leadingAnchor, constant: -6),
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: loadingField.leadingAnchor, constant: -6),
         ])
     }
 
@@ -254,10 +246,6 @@ final class OutlineRowCellView: NSTableCellView {
 
     /// The name of the shown symbol, or nil if there is none.
     private(set) var symbolName: String?
-
-    var detailText: String? {
-        detailField.isHidden ? nil : detailField.stringValue
-    }
 
     var countText: String? {
         countField.isHidden ? nil : countField.stringValue
@@ -282,35 +270,26 @@ final class OutlineRowCellView: NSTableCellView {
         }
         self.content = content
         titleField.stringValue = title
-        let shownDetail = isLoading ? "Loading…" : detail?.text ?? ""
-        show(mark, besideDetail: !shownDetail.isEmpty)
+        symbolName = mark?.symbolName
+        markView.image = symbolName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        loadingField.stringValue = isLoading ? "Loading…" : ""
         countField.stringValue = count.map { $0.number.formatted() } ?? ""
         countField.isHidden = count == nil
-        countGap.constant = count != nil && (symbolName != nil || !shownDetail.isEmpty) ? 4 : 0
-        let dotColor = isLoading ? nil : detail?.dotColor
-        dotView.contentTintColor = dotColor
-        dotView.isHidden = dotColor == nil
-        dotWidth.constant = dotColor == nil ? 0 : OutlinePresentationMetrics.dotSize
-        dotGap.constant = dotColor == nil ? 0 : 3
-        detailField.stringValue = shownDetail
-        detailField.isHidden = shownDetail.isEmpty
-        let whole = shownDetail.isEmpty ? 0 : detailField.intrinsicContentSize.width
-        detailWidth.constant = isLoading ? whole : min(whole, OutlinePresentationMetrics.detailWidth)
-        // The whole name too, because a narrow row cuts it off.
-        toolTip = [title, count?.spokenText, mark?.text, detail?.tooltip].compactMap { $0 }.joined(separator: "\n")
-        setAccessibilityLabel(OutlineNodeSnapshot<Int>.accessibilityLabel(of: [
-            title, count?.spokenText, mark?.text, detail?.spokenText, isLoading ? "loading subfolders" : nil,
-        ]))
-    }
-
-    private func show(_ mark: OutlineMark?, besideDetail: Bool) {
-        symbolName = mark?.symbolName
-        markView.image = symbolName.flatMap {
-            NSImage(systemSymbolName: $0, accessibilityDescription: nil)
-        }
-        markWidth.constant = symbolName == nil ? 0 : OutlinePresentationMetrics.symbolSize
-        markGap.constant = symbolName != nil && besideDetail ? 2 : 0
+        dotView.color = detail?.dotColor
         updateColors()
+
+        let (hasMark, hasDot) = (symbolName != nil, detail != nil)
+        markWidth.constant = hasMark ? OutlinePresentationMetrics.symbolSize : 0
+        dotWidth.constant = hasDot ? OutlinePresentationMetrics.dotSize : 0
+        let gap = OutlinePresentationMetrics.gapBeforeNumber
+        loadingGap.constant = isLoading && (hasMark || hasDot) ? gap : 0
+        markGap.constant = hasMark && hasDot ? gap : 0
+        countGap.constant = count != nil && (isLoading || hasMark || hasDot) ? gap : 0
+        // The whole name too, because a narrow row cuts it off.
+        toolTip = [title, count?.spokenText, mark?.text, detail?.text].compactMap { $0 }.joined(separator: "\n")
+        setAccessibilityLabel(OutlineNodeSnapshot<Int>.accessibilityLabel(of: [
+            title, count?.spokenText, mark?.text, detail?.text, isLoading ? "loading subfolders" : nil,
+        ]))
     }
 
     /// AppKit sets it when the row is selected or not anymore. It changes the colors of texts
@@ -326,6 +305,7 @@ final class OutlineRowCellView: NSTableCellView {
     }
 
     private func updateColors() {
+        dotView.hasRing = backgroundStyle == .emphasized
         countField.textColor = CountStyle.color(isHighlighted: backgroundStyle == .emphasized)
         // Without a color, macOS draws a symbol in gray.
         markView.contentTintColor = if content?.mark?.isProblem == true {
@@ -333,6 +313,41 @@ final class OutlineRowCellView: NSTableCellView {
         } else {
             nil
         }
+    }
+}
+
+/// The dot in the color of a label, or nothing without one.
+///
+/// Not a symbol in an `NSImageView` like the mark: macOS draws those in white in a highlighted row,
+/// and the dot has nothing but its color to say which label it is.
+@MainActor
+private final class OutlineDotView: NSView {
+    var color: NSColor? {
+        didSet { needsDisplay = true }
+    }
+    /// Whether a white ring keeps it apart from what is behind it, which can have the same color.
+    var hasRing = false {
+        didSet { needsDisplay = true }
+    }
+
+    private static let ringWidth = OutlinePresentationMetrics.dotRingWidth
+
+    /// The part of the view that the layout doesn't count, so that a ring moves nothing.
+    override var alignmentRectInsets: NSEdgeInsets {
+        NSEdgeInsets(top: Self.ringWidth, left: Self.ringWidth, bottom: Self.ringWidth, right: Self.ringWidth)
+    }
+
+    /// AppKit calls it again when light changes to dark or back, for which the colors differ.
+    override func draw(_ dirtyRect: NSRect) {
+        guard let color else {
+            return
+        }
+        if hasRing {
+            NSColor.alternateSelectedControlTextColor.setFill()
+            NSBezierPath(ovalIn: bounds).fill()
+        }
+        color.setFill()
+        NSBezierPath(ovalIn: bounds.insetBy(dx: Self.ringWidth, dy: Self.ringWidth)).fill()
     }
 }
 
@@ -718,7 +733,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         // selection.
         let overhang: CGFloat = 16 + 10
         // Scroll sideways only if the deepest title would get too short next to
-        // the longest color label. In a sidebar of 260 points, that is at more
+        // “Loading…”. In a sidebar of 260 points, that is at more
         // than six levels below the root, also next to a scroll bar.
         let fits = columnWidth(forDeepestRow: 140) + overhang <= viewport
         let documentWidth = fits ? viewport : max(viewport, scrollingColumnWidth + overhang)
@@ -832,8 +847,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         refreshVisibleCells()
     }
 
-    /// Shows other details instead of these, such as the user's names for the color labels. Like
-    /// marks, they only change the rows in view.
+    /// Shows other details instead of these, such as those with the user's names for the color
+    /// labels. Like marks, they only change the rows in view.
     func setReplacedDetails(_ details: [OutlineDetail: OutlineDetail]) {
         guard replacedDetails != details else {
             return
@@ -1706,9 +1721,10 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
 #Preview("Outline: folder that takes long") {
     OutlineTreeView(
         nodes: [
-            OutlineNodeSnapshot(id: 1, title: "Library", detail: "Not indexed", children: [
+            OutlineNodeSnapshot(id: 1, title: "Library", detail: nil, children: [
                 OutlineNodeSnapshot(
-                    id: 2, title: "Trips", detail: "Not indexed", mayHaveChildren: true, children: []
+                    id: 2, title: "Trips", detail: ColorLabelText.colors.outlineDetail(for: .green),
+                    mayHaveChildren: true, children: []
                 ),
             ]),
         ],

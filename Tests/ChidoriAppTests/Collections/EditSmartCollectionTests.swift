@@ -131,7 +131,7 @@ private final class FolderWindow {
 
     init(_ list: FolderList, chosen: Int64?) {
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: FolderChoiceTree(list: list, chosen: chosen) { [weak self] in
+        window.contentView = NSHostingView(rootView: FolderChoiceTree(list: list, labels: .colors, chosen: chosen) { [weak self] in
             self?.chosen.append($0?.id)
         })
     }

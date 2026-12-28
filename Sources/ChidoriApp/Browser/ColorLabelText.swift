@@ -8,9 +8,9 @@ import ChidoriDomain
 /// by mistake: whoever says a label's name needs one of these, and `AppModel.labelText` is the one
 /// with the user's names.
 ///
-/// Labels are always shown by name as well as color (domain invariant D8). No two are called the
-/// same (`LabelNames`), so the short name is enough beside a dot. The whole text says the color as
-/// well, for whoever knows a label by that or can't see the dot.
+/// Labels are shown by name as well as color, but for the folder tree, where the name is in the
+/// tooltip. No two are called the same (`LabelNames`), so the short name is enough beside a dot. The
+/// whole text says the color as well, for whoever knows a label by that or can't see the dot.
 struct ColorLabelText: Equatable, Sendable {
     let names: LabelNames
 
@@ -88,14 +88,13 @@ struct ColorLabelText: Equatable, Sendable {
         label.map { "\(labelText(for: $0)) set for \(target)" } ?? "Label removed from \(target)"
     }
 
-    /// The label near the end of a folder's row, before its number: a dot and the name.
+    /// The label near the end of a folder's row, before its number: a dot, and the name for the
+    /// tooltip. The names of folders need the room.
     func outlineDetail(for label: ChidoriDomain.Label) -> OutlineDetail {
-        OutlineDetail(
-            text: name(for: label), spokenText: labelText(for: label), tooltip: tooltip(for: label),
-            dotColor: label.nsColor)
+        OutlineDetail(text: labelText(for: label), dotColor: label.nsColor)
     }
 
-    /// What replaces the details of the folder tree, which is made without the user's names
+    /// What replaces the labels in the folder tree, which is made without the user's names
     /// (`OutlineTreeController.setReplacedDetails`).
     var replacedOutlineDetails: [OutlineDetail: OutlineDetail] {
         Dictionary(uniqueKeysWithValues: ChidoriDomain.Label.allCases.filter { names[$0] != nil }.map {
