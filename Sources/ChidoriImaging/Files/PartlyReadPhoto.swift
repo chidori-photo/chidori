@@ -23,9 +23,9 @@ final class PartlyReadPhoto {
     static let firstPart = 128 << 10
     /// The most that is ever read of one file, as for the large photo.
     static let maxBytesRead = ImageIOLargePhotoLoader.maxFileSize
-    /// Larger files aren't tried, as ImageIO may also use memory where nothing was read yet. A PSD
-    /// can't be larger either.
-    static let maxFileSize = 2 << 30
+    /// ImageIO opens no larger file, by its path either. This also limits the memory, because
+    /// ImageIO may use some where nothing was read yet.
+    static let maxFileSize = Int(Int32.max)
     /// Memory that nobody has used for longer than this may be taken back when the Mac is short of
     /// it, and then its pages don't tell anymore that ImageIO saw zeros. No answer that took so
     /// long counts, unless all of the file is there.
@@ -39,6 +39,7 @@ final class PartlyReadPhoto {
 
     private let file: OriginalFile
     private let memory: ReservedMemory
+    private let maxBytesRead: Int
     private let longestLook: Duration
     private let isCanceled: () -> Bool
     /// For each page, whether it has what the file has there.
@@ -52,8 +53,11 @@ final class PartlyReadPhoto {
     var fileSize: Int { file.size }
 
     /// Opens the file and reads its first part.
+    ///
+    /// Only tests set another limit or another time.
     init(
-        path: String, longestLook: Duration = PartlyReadPhoto.longestLook, isCanceled: @escaping () -> Bool = { false }
+        path: String, maxBytesRead: Int = PartlyReadPhoto.maxBytesRead,
+        longestLook: Duration = PartlyReadPhoto.longestLook, isCanceled: @escaping () -> Bool = { false }
     ) throws {
         guard !isCanceled() else {
             throw CancellationError()
@@ -66,6 +70,7 @@ final class PartlyReadPhoto {
             throw Failure.noMemory
         }
         self.memory = memory
+        self.maxBytesRead = maxBytesRead
         self.longestLook = longestLook
         self.isCanceled = isCanceled
         isRead = Array(repeating: false, count: memory.pageCount)
@@ -123,11 +128,11 @@ final class PartlyReadPhoto {
         }
         let ahead = readAhead / ReservedMemory.pageSize
         for pages in missed {
-            let left = max(0, Self.maxBytesRead - bytesRead) / ReservedMemory.pageSize
+            let left = (maxBytesRead - bytesRead) / ReservedMemory.pageSize
             let end = min(isRead.count, pages.upperBound + min(ahead, left))
             try read(pages: pages.upperBound..<end)
         }
-        readAhead = min(readAhead * 4, OriginalFile.partSize)
+        readAhead *= 4
     }
 
     /// Reads those of the pages that aren't there yet.
@@ -135,7 +140,7 @@ final class PartlyReadPhoto {
         for pages in missing(in: pages, where: { _ in true }) {
             let start = pages.lowerBound * ReservedMemory.pageSize
             let count = min(pages.upperBound * ReservedMemory.pageSize, file.size) - start
-            guard bytesRead + count <= Self.maxBytesRead else {
+            guard bytesRead + count <= maxBytesRead else {
                 throw Failure.wrongSize
             }
             let part = UnsafeMutableRawBufferPointer(start: memory.start + start, count: count)

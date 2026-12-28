@@ -10,7 +10,7 @@ struct ImageIOThumbnailGenerator: Sendable {
     /// Without a small preview at its start, a photo is needed completely. Up to this size it is
     /// then read in one go. For a larger one it is worth finding out step by step what ImageIO
     /// looks at: of a PSD, that is only the picture that shows all layers together.
-    static let largestReadInOneGo = 16 << 20
+    static let largestReadInOneGo = 64 << 20
 
     /// Throws `CancellationError` once `cancellation` says so: before each part that is read, and
     /// before ImageIO starts anew. ImageIO itself can't be stopped.
@@ -18,6 +18,9 @@ struct ImageIOThumbnailGenerator: Sendable {
         let result: Data?
         do {
             let photo = try PartlyReadPhoto(path: path) { cancellation.isCanceled }
+            if photo.fileSize <= Self.largestReadInOneGo, try !photo.look(Self.mayHavePreview) {
+                try photo.readAll()
+            }
             result = try photo.look(readingAllUpTo: Self.largestReadInOneGo) {
                 Self.thumbnailJPEG(from: $0, spec: spec)
             }
@@ -31,6 +34,27 @@ struct ImageIOThumbnailGenerator: Sendable {
             throw ImageDecodingError.unreadable
         }
         return result
+    }
+
+    /// Whether it is worth trying the first part alone. A wrong answer only costs time: ImageIO
+    /// would decode half a photo for nothing, or more is read than needed.
+    private static func mayHavePreview(_ source: CGImageSource?) -> Bool {
+        guard let source, let type = CGImageSourceGetType(source) as String? else {
+            return false
+        }
+        if type == UTType.jpeg.identifier {
+            // Most have one, and ImageIO doesn't say so. Half a JPEG is decoded quickly.
+            return true
+        }
+        // The other formats have none that ImageIO would use, or say so.
+        guard type.hasPrefix(UTType.heic.identifier) || type == UTType.heif.identifier,
+              let properties = CGImageSourceCopyProperties(source, nil) as? [CFString: Any],
+              let contents = properties[kCGImagePropertyFileContentsDictionary] as? [CFString: Any],
+              let images = contents[kCGImagePropertyImages] as? [[CFString: Any]],
+              let previews = images.first?[kCGImagePropertyThumbnailImages] as? [Any] else {
+            return false
+        }
+        return !previews.isEmpty
     }
 
     /// Returns nil if ImageIO can't make one.

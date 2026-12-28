@@ -52,6 +52,20 @@ struct PartlyReadPhotoTests {
         }
     }
 
+    /// GIF needs all of the file for its details, because ImageIO counts the pictures in it.
+    @Test func photoThatIsNeededCompletelyTakesFewRounds() throws {
+        let gif = try #require(PhotoFile.all.first { $0.testDescription == "animated GIF" })
+        try withFile(gif.content()) { file in
+            let photo = try PartlyReadPhoto(path: file.path)
+            var looks = 0
+            // ImageIO turned its pixels when it wrote it.
+            #expect(try photo.look { looks += 1; return width($0) } == 800)
+            #expect(photo.isComplete)
+            // 128 KB more at first, and then four times as much each time.
+            #expect((2...5).contains(looks), "\(looks) for \(photo.fileSize) bytes")
+        }
+    }
+
     /// After such a long time, macOS may have taken pages back, and doesn't say so.
     @Test func longLookOnlyCountsWithTheWholeFile() throws {
         try withFile(PhotoFile.jpeg.content()) { file in
@@ -68,16 +82,30 @@ struct PartlyReadPhotoTests {
     /// The file takes no room on the disk: nothing was ever written behind its start.
     @Test func hugeFileHasDetailsButIsNeverReadCompletely() throws {
         try withFile(PhotoFile.jpegWithPreview.content().prefix(firstPart)) { file in
-            try #require(truncate(file.path, off_t(PartlyReadPhoto.maxBytesRead + 1)) == 0)
+            try #require(truncate(file.path, off_t(PartlyReadPhoto.maxFileSize)) == 0)
             let photo = try PartlyReadPhoto(path: file.path)
             #expect(try photo.look(width) == 1_000)
             #expect(photo.bytesRead == firstPart)
             #expect(throws: PartlyReadPhoto.Failure.wrongSize) { try photo.readAll() }
-            #expect(photo.bytesRead <= PartlyReadPhoto.maxBytesRead)
+            #expect(photo.bytesRead == firstPart)
 
             try #require(truncate(file.path, off_t(PartlyReadPhoto.maxFileSize + 1)) == 0)
             #expect(throws: PartlyReadPhoto.Failure.wrongSize) { try PartlyReadPhoto(path: file.path) }
             expectUnreadable(file.path)
+        }
+    }
+
+    /// What ImageIO needs comes first. Reading ahead only uses what the limit leaves.
+    @Test func limitCountsAllThatIsRead() throws {
+        try withFile(PhotoFile.webP.content()) { file in
+            let limit = firstPart + 40_000
+            let photo = try PartlyReadPhoto(path: file.path, maxBytesRead: limit)
+            #expect(try photo.look(orientation) == 6)
+            #expect(photo.bytesRead <= limit)
+            #expect(throws: PartlyReadPhoto.Failure.wrongSize) { try photo.readAll() }
+
+            let other = try PartlyReadPhoto(path: file.path, maxBytesRead: firstPart)
+            #expect(throws: PartlyReadPhoto.Failure.wrongSize) { try other.look(orientation) }
         }
     }
 
@@ -106,21 +134,24 @@ struct PartlyReadPhotoTests {
         }
     }
 
-    @Test func fileThatIsWrittenToWhileItIsReadIsNoPhoto() throws {
+    /// Each of them alone gives a change away.
+    @Test(arguments: [(0, 1, 0), (0, 0, 1), (1, 0, 0)])
+    func fileThatIsWrittenToWhileItIsReadIsNoPhoto(bytes: Int, seconds: Int, nanoseconds: Int) throws {
         try withFile(PhotoFile.jpeg.content()) { file in
-            let photo = try PartlyReadPhoto(path: file.path)
-            // The same size, but another time.
-            var times = [timeval(tv_sec: 1, tv_usec: 0), timeval(tv_sec: 1, tv_usec: 0)]
-            #expect(throws: OriginalFile.Failure.changed) {
-                try photo.look { _ in utimes(file.path, &times) }
+            func setTime(seconds: Int, nanoseconds: Int) {
+                let time = timespec(tv_sec: 1_000 + seconds, tv_nsec: 5_000 + nanoseconds)
+                #expect(utimensat(AT_FDCWD, file.path, [time, time], 0) == 0)
             }
-        }
-        try withFile(PhotoFile.jpeg.content()) { file in
+            setTime(seconds: 0, nanoseconds: 0)
             let photo = try PartlyReadPhoto(path: file.path)
             try photo.readAll()
-            // Everything was read, but something may have come after it.
-            try #require(truncate(file.path, off_t(photo.fileSize + 1)) == 0)
-            #expect(throws: OriginalFile.Failure.changed) { try photo.look(width) }
+            #expect(try photo.look(width) == 1_000)
+            #expect(throws: OriginalFile.Failure.changed) {
+                try photo.look { _ in
+                    #expect(truncate(file.path, off_t(photo.fileSize + bytes)) == 0)
+                    setTime(seconds: seconds, nanoseconds: nanoseconds)
+                }
+            }
         }
     }
 
