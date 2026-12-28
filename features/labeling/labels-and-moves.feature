@@ -64,6 +64,86 @@ Feature: Labels and keywords follow photos that I move soon
     And the copy has none
 
   @services
+  Scenario Outline: A copy never takes the label of a photo that is still in its place
+    Given a labeled photo, and a check that found <what> missing
+    When it is back in its old place, and nothing has looked there since
+    And a copy of the photo appears in another folder
+    And <discovery>
+    Then the photo has its label in its old place and isn't missing anymore
+    And the copy has none
+
+    Examples:
+      | what              | discovery                                     |
+      | the photo         | I open the folder of the copy                 |
+      | its folder        | I open the folder of the copy                 |
+      | a folder above it | I open the folder of the copy                 |
+      | its folder        | I open it, and the daily check starts         |
+      | its folder        | only that folder is checked                   |
+      | its folder        | the folder of the copy is indexed             |
+
+  @services
+  Scenario Outline: The label stays where it is until chidori knows whether the photo is back
+    Given a labeled photo that is missing, and a new photo with the same content in another folder
+    When chidori looks for the missing photo in its old place, and <problem>
+    Then no photo gets the label, and nothing changes for either of them
+    And the next check looks there again
+
+    Examples:
+      | problem                              |
+      | the NAS doesn't say what is there    |
+      | the file there can't be read         |
+      | the NAS disconnects                  |
+      | I open a folder or stop the check    |
+
+  @services
+  Scenario: Another photo in the old place doesn't keep the label from following
+    Given a labeled photo that I moved to another folder
+    And another photo in its old place, also one with the same size and time
+    When I open the new folder
+    Then the photo has its label there soon
+
+  @services
+  Scenario: Labels follow a renamed folder with many photos without looking for each of them
+    Given a folder with many photos that I renamed
+    When chidori recognizes them
+    Then it looks for the old folder only a few times, and never for its photos
+
+  @services
+  Scenario: Twins change places while their folder is away
+    Given a labeled photo and a twin of it in a folder that is missing
+    When the folder is back, and the two have changed places
+    And a scheduled rescan runs
+    Then the photo has its label in its new place
+
+  @services
+  Scenario: Twins change places while their folder is away, and a copy appears elsewhere
+    Given a labeled photo and a twin of it in a folder that is missing
+    When the folder is back, and the two have changed places
+    And a copy of the labeled photo appears in another folder, however chidori finds it
+    Then neither the copy nor the twin gets the label
+    And the label stays with the missing photo
+
+  @services
+  Scenario: Matching goes on where it was although I keep opening folders
+    Given many labeled photos that I moved to another folder
+    When I open a folder again and again while chidori recognizes them
+    Then some more of them have their labels in the new place each time
+
+  @services
+  Scenario: Photos without a label, rating or keywords are recognized without looking for them
+    Given moved photos of which only some have a label
+    When chidori recognizes them
+    Then it looks only for the labeled ones in their old place
+
+  @services
+  Scenario: I label a photo right before chidori takes a copy for it
+    Given a photo without a label that was missing and is back in its place
+    And a copy of it in another folder
+    When I give one of the two a label right before chidori matches them
+    Then the label stays where I gave it
+    And the next check finds the original in its place
+
+  @services
   Scenario: Labeling a moved photo before it was recognized
     Given a photo that I moved to another folder, which no check has compared yet
     When I label it there

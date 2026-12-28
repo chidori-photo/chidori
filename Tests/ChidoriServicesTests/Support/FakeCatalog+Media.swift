@@ -132,6 +132,7 @@ extension FakeCatalog {
         guard let adopted = try applyAdoption(
             item,
             removingProvisionalID: nil,
+            mayMoveAnnotations: true,
             items: &updatedItems,
             keywords: &updatedKeywords
         ) else {
@@ -163,6 +164,7 @@ extension FakeCatalog {
             if let adopted = try applyAdoption(
                 adoption.item,
                 removingProvisionalID: adoption.removeProvisionalID,
+                mayMoveAnnotations: adoption.mayMoveAnnotations,
                 items: &updatedItems,
                 keywords: &updatedKeywords
             ) {
@@ -179,6 +181,7 @@ extension FakeCatalog {
     private func applyAdoption(
         _ item: MediaItem,
         removingProvisionalID: Int64?,
+        mayMoveAnnotations: Bool,
         items: inout [Int64: MediaItem],
         keywords: inout [Int64: Set<Int64>]
     ) throws -> MediaItem? {
@@ -237,6 +240,9 @@ extension FakeCatalog {
                   provisional.contentFingerprint == item.contentFingerprint else {
                 return nil
             }
+        }
+        guard mayMoveAnnotations || !existing.isAnnotated && provisional?.isAnnotated != true else {
+            return nil
         }
         guard let adopted = existing.takingOver(item.withAnnotations(of: provisional)) else {
             return nil

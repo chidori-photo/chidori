@@ -333,8 +333,8 @@ Feature: Folder rescan for external changes
   Scenario: The original is put back next to a copy
     Given a labeled photo that another photo replaced under the same name
     When the original is put back and a copy of it appears in another folder
-    Then the original has its label again if its folder is checked first
-    And otherwise the copy has it
+    Then the original has its label again, whichever folder is checked first
+    And the copy has none
 
   @services
   Scenario Outline: A photo that is replaced while it is checked doesn't pass its label on

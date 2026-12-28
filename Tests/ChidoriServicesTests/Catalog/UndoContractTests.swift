@@ -355,6 +355,33 @@ func whatAMatchBroughtStays(kind: CatalogKind) async throws {
     #expect(try Array(test.state().prefix(2)) == ["red, Rome", "none"])
 }
 
+/// The caller saw neither with a label, rating or keyword, and didn't look for what matters then.
+@Test(arguments: CatalogKind.allCases, ["label", "rating", "keyword", "nothing"])
+func aMatchThatMayMoveNothingIsRefusedOnceThereIsSomething(kind: CatalogKind, gift: String) async throws {
+    for receiver: Int64 in [1, 5] {
+        let test = try UndoTest(kind)
+        try test.catalog.upsertMediaItems([MediaItemDraft(
+            volumeID: test.root.volumeID, folderID: test.root.id, kind: .photo, path: RelativePath("Library/new.jpg"),
+            metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1,
+            isProvisional: true
+        )])
+        let moved = try #require(try test.items(1).first).copy(path: RelativePath("Library/new.jpg"))
+        try test.catalog.markMediaItemsMissing(ids: [1])
+        switch gift {
+        case "label": try await test.label(.red, receiver)
+        case "rating": _ = try test.catalog.setMediaItemRatings(test.items(receiver), rating: .rejected)
+        case "keyword": try await test.add("Rome", to: receiver)
+        default: break
+        }
+        let before = try test.items(1, 5)
+        let adopted = try test.catalog.applyRenameMoveAdoptions(markingMissingIDs: [], adoptions: [
+            RenameMoveAdoption(item: moved, removeProvisionalID: 5, mayMoveAnnotations: false),
+        ])
+        #expect(adopted.map(\.id) == (gift == "nothing" ? [1] : []))
+        if gift != "nothing" { #expect(try test.items(1, 5) == before) }
+    }
+}
+
 /// The match of photo 1 is saved together with another one, which fails.
 @Test(arguments: CatalogKind.allCases)
 func aMatchThatWasNotSavedBroughtNothing(kind: CatalogKind) async throws {
