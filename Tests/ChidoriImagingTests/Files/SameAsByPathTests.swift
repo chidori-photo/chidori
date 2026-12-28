@@ -48,8 +48,26 @@ struct SameAsByPathTests {
                 try decoder.thumbnailJPEG(
                     atPath: file.path, kind: .photo, spec: .current, cancellation: ReadCancellation())
             }
-            #expect(thumbnail == ByPath.thumbnail(of: file))
+            let before = ByPath.thumbnail(of: file)
+            // Half of the file still has the preview.
+            let hasPicture = !["heic", "heif"].contains(photo.ending) || photo.hasPreview && part >= 0.5
+            if #unavailable(macOS 27.4), !hasPicture {
+                // ImageIO of macOS 27.0 makes a picture all the same, one by path and another by
+                // descriptor, whether 2% of the file are left or 95%. So neither comes from the file.
+                // In macOS 27.4 it says that there is none. Until then, only whether there is one can
+                // be compared, and its size.
+                #expect(try thumbnail.map(size) == before.map(size))
+            } else {
+                #expect(thumbnail == before)
+            }
         }
+    }
+
+    /// The width and height of a JPEG.
+    private func size(_ jpeg: Data) throws -> [Int] {
+        let source = try #require(CGImageSourceCreateWithData(jpeg as CFData, nil))
+        let picture = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        return [picture.width, picture.height]
     }
 
     private func orNil<Value>(_ read: () throws -> Value) throws -> Value? {
