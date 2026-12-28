@@ -523,6 +523,46 @@ import Testing
         #expect(!failed.passed && failed.text.contains("(number \(id)): its rules in chidori are wrong for "), "\(failed.text)")
     }
 
+    /// The check works out each comparison itself, so it finds a rule with another number or comparison.
+    @Test func aWrongNumberOfKeywordsIsFound() throws {
+        let test = try TestTakeover()
+        for count in 0...3 {
+            test.add("library/\(count).jpg", keywords: Array(["Places|Rome", "Family", "Food"].prefix(count)))
+            try test.addItem("library/\(count).jpg")
+        }
+        let rules: [(String, Any, wrong: [String])] = [
+            ("is", 2, [#"{"keywordCount":1}"#, #"{"keywordCountTo":2}"#]), ("isNot", 2, [#"{"not":{"keywordCount":1}}"#]),
+            ("gte", 2, [#"{"keywordCountFrom":1}"#, #"{"keywordCountAbove":2}"#]), ("lte", 2, [#"{"keywordCountTo":1}"#, #"{"keywordCountBelow":2}"#]),
+            ("gt", 1, [#"{"keywordCountAbove":0}"#, #"{"keywordCountFrom":1}"#]), ("lt", 2, [#"{"keywordCountBelow":3}"#, #"{"keywordCountTo":2}"#]),
+            ("between", [1, 2], [#"{"keywordCountFrom":1,"keywordCountTo":3}"#, #"{"keywordCountFrom":2,"keywordCountTo":2}"#]),
+            ("gt", 1.5, [#"{"keywordCountAbove":2}"#]), ("lte", 1.5, [#"{"keywordCountTo":2}"#]),
+        ]
+        let albums = rules.enumerated().map { test.addSmartAlbum("Rule \($0)", [rule("keywordCount", $1.0, $1.1)]) }
+        let run = try test.run()
+        let answer = try test.check(run)
+        expectPassed(answer)
+        #expect(answer.checks.flatMap(\.notChecked).isEmpty, "\(answer.text)")
+        let after = try Data(contentsOf: run.after)
+        for ((comparison, value, wrong), album) in zip(rules, albums) {
+            let id = try #require(try run.collection(album).id)
+            for wrong in wrong {
+                try change(run, "UPDATE smart_collections SET rules = '\(wrong)' WHERE id = \(id)")
+                let answer = try test.check(run)
+                #expect(
+                    !answer.passed && answer.text.contains("(number \(id)): its rules in chidori are wrong for "),
+                    "\(comparison) \(value) as \(wrong): \(answer.text)")
+                try after.write(to: run.after)
+            }
+        }
+        // chidori can't open these, so they aren't right either.
+        let id = try #require(try run.collection(albums[0]).id)
+        for wrong in [#"{"keywordCount":2.5}"#, #"{"keywordCount":true}"#] {
+            try change(run, "UPDATE smart_collections SET rules = '\(wrong)' WHERE id = \(id)")
+            #expect(try !test.check(run).passed, "\(wrong)")
+            try after.write(to: run.after)
+        }
+    }
+
     /// He decides by these numbers whether a collection is right.
     @Test func theCheckCountsTheDifferencesOfSmartCollectionsItself() throws {
         let (test, _) = try makeTest()

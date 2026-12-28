@@ -240,7 +240,7 @@ class LightCraftRules:
             return self.any(f"{prefix}label IS {quoted(label)}" for label in ([value] if name == "label" else value))
         if name == "keyword":
             wanted = value.lower()
-            return self.keywords(prefix, lambda texts: any((text + "|").startswith(wanted + "|") for text in texts if text is not None))
+            return self.keywords(prefix, lambda texts, _: any((text + "|").startswith(wanted + "|") for text in texts))
         if name == "album":
             return self.album(value, prefix, way)
         raise Unknown(f"it has a filter “{name}”")
@@ -269,9 +269,7 @@ class LightCraftRules:
         if field == "rating":
             return f"({prefix}stars IN ({', '.join(str(stars) for stars in range(6) if self.compares(comparison, stars, value))}))"
         if field == "keywordCount":
-            # A keyword with all its levels is one, and one that only chidori has counts too.
-            return self.keywords(prefix, lambda texts: self.compares(
-                comparison, len({None if text is None else text.strip() for text in texts} - {""}), value))
+            return self.keywords(prefix, lambda _, count: self.compares(comparison, count, value))
         if field == "keywords":
             return self.keyword_rule(comparison, value, prefix)
         if field == "filePath" and comparison in ("contains", "notContains"):
@@ -299,7 +297,7 @@ class LightCraftRules:
 
     def keyword_rule(self, comparison, value, prefix):
         if comparison in ("isEmpty", "isNotEmpty"):
-            return self.keywords(prefix, lambda texts: any(text is None or text.strip() for text in texts) == (comparison == "isNotEmpty"))
+            return self.keywords(prefix, lambda _, count: (count > 0) == (comparison == "isNotEmpty"))
         wanted = self.text(value)
 
         def fits(text):
@@ -311,11 +309,18 @@ class LightCraftRules:
 
         if comparison not in ("is", "startsWith", "contains", "notContains"):
             raise Unknown(f"it has a rule “keywords {comparison}”")
-        return self.keywords(prefix, lambda texts: any(fits(text) for text in texts if text is not None) == (comparison != "notContains"))
+        return self.keywords(prefix, lambda texts, _: any(map(fits, texts)) == (comparison != "notContains"))
 
     def keywords(self, prefix, fits):
         """Millions of photos share some thousand sets of keywords, so each set is only asked once."""
-        return f"({prefix}keywords IN ({', '.join(str(number) for texts, number in self.sets.items() if fits(texts))}))"
+        return f"({prefix}keywords IN ({', '.join(str(number) for (texts, count), number in self.sets.items() if fits(texts, count))}))"
+
+    def keyword_set(self, texts, count=None):
+        """The number of a set of keywords, in lower case, together with how many they are. LightCraft takes one with all its
+        levels for one, and doesn't mind spaces around it. chidori can have others too, or one for several texts."""
+        if count is None:
+            count = len({text.strip() for text in texts} - {""})
+        return self.sets.setdefault((tuple(sorted(texts)), count), len(self.sets))
 
     @staticmethod
     def number(value):
@@ -340,6 +345,9 @@ class LightCraftRules:
 
 class ChidoriRules:
     """The rules of a smart collection in the catalog (`StoredRule.swift`) as a condition for an item `i` in a folder `f`."""
+
+    # How each key compares the number of keywords.
+    NUMBERS = {"keywordCount": "=", "keywordCountBelow": "<", "keywordCountTo": "<=", "keywordCountFrom": ">=", "keywordCountAbove": ">"}
 
     def __init__(self, check):
         self.rules = dict(check.query("SELECT id, rules FROM after.smart_collections"))
@@ -385,6 +393,12 @@ class ChidoriRules:
         if kinds == {"keyword", "nested"}:
             numbers = self.with_inside("keywords", rule["keyword"]) if rule["nested"] else str(int(rule["keyword"]))
             return f"(i.id IN (SELECT item_id FROM after.media_item_keywords WHERE keyword_id IN ({numbers})))"
+        if len(kinds) == 1 and kinds <= self.NUMBERS.keys() or kinds == {"keywordCountFrom", "keywordCountTo"}:
+            # chidori can't open a collection with another number, such as 2.5 or true.
+            if any(type(number) is not int for number in rule.values()):
+                raise ValueError(f"a number of keywords that chidori can't read: {rule}")
+            count = "(SELECT count(*) FROM after.media_item_keywords k WHERE k.item_id = i.id)"
+            return f"({' AND '.join(f'{count} {self.NUMBERS[kind]} {int(number)}' for kind, number in rule.items())})"
         if kinds == {"folder", "subfolders"}:
             return f"(i.folder_id IN ({self.with_inside('folders', rule['folder']) if rule['subfolders'] else int(rule['folder'])}))"
         if kinds == {"pathContains"}:
@@ -531,7 +545,7 @@ class Check:
             return placed[path]
 
         self.place = place
-        sets, keyword_levels = self.rules.sets, {}
+        keyword_levels = {}
 
         def keyword_set(photo):
             """As LightCraft stores them, and in lower case as its rules compare them."""
@@ -539,8 +553,7 @@ class Check:
             for text in stored:
                 if text not in keyword_levels:
                     keyword_levels[text] = levels(text)
-            texts = tuple(sorted({text.lower() for text in stored}))
-            return sets.setdefault(texts, len(sets)), any(keyword_levels[text] for text in stored)
+            return self.rules.keyword_set({text.lower() for text in stored}), any(keyword_levels[text] for text in stored)
 
         def imported(photo):
             """In milliseconds. Nothing if it was only browsed, or if it is no time of the camera's clock."""
@@ -712,7 +725,7 @@ class Check:
         self.expected_keywords = {**{text(key): number for key, number in self.keyword_ids.items() if number is not None}, **earlier}
         self.db.execute("CREATE TEMP TABLE set_keywords (keywords INTEGER, keyword_id INTEGER, PRIMARY KEY (keywords, keyword_id)) WITHOUT ROWID")
         self.db.executemany("INSERT OR IGNORE INTO set_keywords VALUES (?, ?)", (
-            (number, self.keyword_ids[key]) for texts, number in self.rules.sets.items() for key in map(levels, texts)
+            (number, self.keyword_ids[key]) for (texts, _), number in self.rules.sets.items() for key in map(levels, texts)
             if self.keyword_ids.get(key) is not None))
         self.db.executescript(f"""
             CREATE TEMP TABLE wanted_links (item_id INTEGER, keyword_id INTEGER, PRIMARY KEY (item_id, keyword_id)) WITHOUT ROWID;
@@ -848,7 +861,6 @@ class Check:
         for key, number in self.keyword_ids.items():
             if number is not None:
                 texts.setdefault(number, set()).add("|".join(key))
-        sets = self.rules.sets
 
         def item_sets():
             item, numbers = None, set()
@@ -864,14 +876,12 @@ class Check:
 
         def rows():
             for item, numbers in item_sets():
-                own = set().union(*(texts.get(number, {None}) for number in numbers))
-                # `None` is for those that only chidori has, however many.
-                key = tuple(sorted(own - {None})) + ((None,) if None in own else ())
-                yield item, sets.setdefault(key, len(sets))
+                # LightCraft has no text for those that only chidori has, but they count.
+                yield item, self.rules.keyword_set(set().union(*(texts.get(number, ()) for number in numbers)), len(numbers))
 
         self.db.execute("CREATE TEMP TABLE item_sets (item_id INTEGER PRIMARY KEY, keywords INTEGER)")
         self.db.executemany("INSERT INTO item_sets VALUES (?, ?)", list(rows()))
-        none = sets.setdefault((), len(sets))
+        none = self.rules.keyword_set(())
         self.db.executescript(f"""
             CREATE TEMP TABLE compared (item_id INTEGER, photo_id INTEGER, lc_label, lc_rejected, lc_stars, lc_keywords, lc_texts, is_hidden,
                 label, rejected, stars, keywords, texts, PRIMARY KEY (item_id, photo_id)) WITHOUT ROWID;

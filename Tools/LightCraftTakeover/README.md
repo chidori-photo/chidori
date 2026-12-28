@@ -38,7 +38,7 @@ runs=~/Takeover
    just take-over-check "$runs/run-1"
    ```
 
-   It works out rules of smart collections about labels, rejected photos, keywords, paths and other collections once more. Others, such as those about dates, only the first program has compared. The first line says how many that are, and the list below names each with the reason. Look at those in chidori.
+   It works out rules of smart collections about labels, rejected photos, keywords and their number, paths and other collections once more. Others, such as those about dates, only the first program has compared. The first line says how many that are, and the list below names each with the reason. Look at those in chidori.
 
 4. Read `run-1/report.txt`: what was taken, what wasn't and why, and what you have to decide. `report-complete.txt` has the whole lists.
 

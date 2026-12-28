@@ -194,26 +194,50 @@ struct RuleTranslator {
         }
     }
 
-    /// chidori can say "none" and "at least one", and LightCraft has many ways to say either.
+    /// The comparison stays, and the number becomes the whole one that finds the same: no photo has 2.5
+    /// keywords, so "more than 2.5" is "more than 2", and "at least 2.5" is "at least 3". Where there is
+    /// none, as for "is 2.5", the rule is refused.
+    ///
+    /// LightCraft allows a tiny difference for some comparisons and not for others (`num_op` in its
+    /// `rules.rs`). So these are the same calculations as there, and only then the number is rounded.
     private mutating func keywordCount(_ comparison: String, _ value: JSONValue) -> CollectionRule? {
-        let hasNone: Bool?
-        if comparison == "between" {
-            guard case .array(let both) = value, both.count == 2, let one = both[0].wholeNumber, let other = both[1].wholeNumber else {
-                return refuse(.value(field: "keywordCount", value.text))
+        /// Nil for one that `NumberOfKeywords` can't hold.
+        func whole(_ number: Double?) -> NumberOfKeywords? { number.flatMap(Int.init(exactly:)).flatMap { NumberOfKeywords($0) } }
+        // For "at least" and "less than", 0 finds the same as every number below it.
+        func up(_ number: Double) -> NumberOfKeywords? { whole(max(0, number.rounded(.up))) }
+        func down(_ number: Double) -> NumberOfKeywords? { whole(number.rounded(.down)) }
+        func nearest(_ number: Double) -> NumberOfKeywords? { whole(abs(number.rounded() - number) < 1e-6 ? number.rounded() : nil) }
+
+        let number = value.plainNumber
+        let condition: NumberOfKeywords.Condition?
+        switch comparison {
+        case "is", "isNot": condition = number.flatMap(nearest).map { .exactly($0) }
+        case "gte": condition = number.flatMap { up($0 - 1e-9) }.map { .atLeast($0) }
+        case "lte": condition = number.flatMap { down($0 + 1e-9) }.map { .atMost($0) }
+        case "gt": condition = number.flatMap(down).map { .moreThan($0) }
+        case "lt": condition = number.flatMap(up).map { .lessThan($0) }
+        case "between":
+            if case .array(let both) = value, both.count == 2, let one = both[0].plainNumber, let other = both[1].plainNumber,
+               let first = up(min(one, other)), let last = down(max(one, other)), first <= last {
+                condition = .between(first...last)
+            } else {
+                condition = nil
             }
-            hasNone = max(one, other) == 0 ? true : nil
-        } else {
-            guard ["is", "isNot", "gte", "lte", "gt", "lt"].contains(comparison) else {
-                return refuse(.comparison(field: "keywordCount", comparison))
-            }
-            guard let number = value.wholeNumber else { return refuse(.value(field: "keywordCount", value.text)) }
-            hasNone = switch comparison {
-            case "is" where number == 0, "lte" where number == 0, "lt" where number == 1: true
-            case "isNot" where number == 0, "gt" where number == 0, "gte" where number == 1: false
-            default: nil
-            }
+        default: return refuse(.comparison(field: "keywordCount", comparison))
         }
-        return hasNone.map { $0 ? .noKeyword : .not(.noKeyword) } ?? refuse(.keywordCount(comparison, value.text))
+        guard let condition else { return refuse(.value(field: "keywordCount", value.text)) }
+        return comparison == "isNot" ? .not(Self.rule(condition)) : Self.rule(condition)
+    }
+
+    /// "None" and "at least one" are rules of their own, which chidori shows as "has none" and "has any".
+    private static func rule(_ condition: NumberOfKeywords.Condition) -> CollectionRule {
+        switch condition {
+        case .exactly(let number) where number.value == 0, .atMost(let number) where number.value == 0,
+             .lessThan(let number) where number.value == 1: .noKeyword
+        case .between(let numbers) where numbers.upperBound.value == 0: .noKeyword
+        case .atLeast(let number) where number.value == 1, .moreThan(let number) where number.value == 0: .not(.noKeyword)
+        default: .numberOfKeywords(condition)
+        }
     }
 
     /// The keywords that fit now, by their IDs. If all those inside one fit too, only that one is

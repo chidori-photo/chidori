@@ -148,36 +148,84 @@ import Testing
     ])
     func keywords(_ row: Row) async throws { try await check(row) }
 
-    /// chidori only knows whether a photo has any keyword, however the rule says that.
+    /// `a` to `f` have 1, 1, 2, 1, 0 and 1 keyword.
     @Test(arguments: [
-        Row(rule("keywordCount", "is", 0), "e"), Row(rule("keywordCount", "lte", 0), "e"), Row(rule("keywordCount", "lt", 1), "e"),
-        Row(rule("keywordCount", "lt", " 1 "), "e"), Row(rule("keywordCount", "between", [0, 0]), "e"),
-        Row(rule("keywordCount", "between", [0, -1]), "e"),
-        Row(rule("keywordCount", "gte", 1), "abcdf"), Row(rule("keywordCount", "gt", 0), "abcdf"), Row(rule("keywordCount", "isNot", 0), "abcdf"),
-        Row(rule("keywordCount", "gte", "1.0"), "abcdf"),
-        Row([rule("keywordCount", "is", 1)], refused: .keywordCount("is", "1")), Row([rule("keywordCount", "isNot", 2)], refused: .keywordCount("isNot", "2")),
-        Row([rule("keywordCount", "gte", 2)], refused: .keywordCount("gte", "2")), Row([rule("keywordCount", "gt", 1)], refused: .keywordCount("gt", "1")),
-        Row([rule("keywordCount", "lte", 1)], refused: .keywordCount("lte", "1")), Row([rule("keywordCount", "lt", 2)], refused: .keywordCount("lt", "2")),
-        Row([rule("keywordCount", "between", [1, 3])], refused: .keywordCount("between", "[1, 3]")),
-        Row([rule("keywordCount", "between", [1, 0])], refused: .keywordCount("between", "[1, 0]")),
-        // LightCraft allows a little more or less (`num_op`): the first finds photos without any too, the second those with one.
-        Row([rule("keywordCount", "gte", 1e-10)], refused: .value(field: "keywordCount", "1e-10")),
-        Row([rule("keywordCount", "lte", 0.9999999999)], refused: .value(field: "keywordCount", "0.9999999999")),
-        Row([rule("keywordCount", "lte", 0.5)], refused: .value(field: "keywordCount", "0.5")),
-        Row([rule("keywordCount", "between", [0, "0.5"])], refused: .value(field: "keywordCount", "[0, 0.5]")),
-        // These find everything or nothing in LightCraft.
-        Row([rule("keywordCount", "gte", 0)], refused: .keywordCount("gte", "0")), Row([rule("keywordCount", "lt", 0)], refused: .keywordCount("lt", "0")),
-        Row([rule("keywordCount", "is")], refused: .value(field: "keywordCount", "null")),
-        Row([rule("keywordCount", "is", "none")], refused: .value(field: "keywordCount", "none")),
-        Row([rule("keywordCount", "between", [0])], refused: .value(field: "keywordCount", "[0]")),
-        Row([rule("keywordCount", "contains", 0)], refused: .comparison(field: "keywordCount", "contains")),
+        Row(rule("keywordCount", "is", 0), "e"), Row(rule("keywordCount", "is", 1), "abdf"), Row(rule("keywordCount", "is", " 2 "), "c"),
+        Row(rule("keywordCount", "is", 3), ""),
+        Row(rule("keywordCount", "isNot", 0), "abcdf"), Row(rule("keywordCount", "isNot", 1), "ce"), Row(rule("keywordCount", "isNot", 3), "abcdef"),
+        Row(rule("keywordCount", "gte", 0), "abcdef"), Row(rule("keywordCount", "gte", "1.0"), "abcdf"), Row(rule("keywordCount", "gte", 2), "c"),
+        Row(rule("keywordCount", "lte", 0), "e"), Row(rule("keywordCount", "lte", 1), "abdef"), Row(rule("keywordCount", "lte", 2), "abcdef"),
+        Row(rule("keywordCount", "gt", 0), "abcdf"), Row(rule("keywordCount", "gt", 1), "c"), Row(rule("keywordCount", "gt", 2), ""),
+        Row(rule("keywordCount", "lt", 0), ""), Row(rule("keywordCount", "lt", " 1 "), "e"), Row(rule("keywordCount", "lt", 2), "abdef"),
+        Row(rule("keywordCount", "between", [0, 0]), "e"), Row(rule("keywordCount", "between", [1, 3]), "abcdf"),
+        Row(rule("keywordCount", "between", [1, 0]), "abdef"), Row(rule("keywordCount", "between", [2, "2"]), "c"),
     ])
     func numbersOfKeywords(_ row: Row) async throws { try await check(row) }
 
-    @Test func theReportSaysThatKeywordsAreNotCounted() throws {
+    /// The number becomes a whole one that finds the same. LightCraft also allows a little more or less for some
+    /// comparisons, and not for others (`num_op`).
+    @Test(arguments: [
+        Row(rule("keywordCount", "gte", 1.5), "c"), Row(rule("keywordCount", "gt", 1.5), "c"),
+        Row(rule("keywordCount", "lte", 1.5), "abdef"), Row(rule("keywordCount", "lt", 1.5), "abdef"),
+        Row(rule("keywordCount", "gte", 0.5), "abcdf"), Row(rule("keywordCount", "lt", 0.5), "e"),
+        Row(rule("keywordCount", "between", [0.5, 1.5]), "abdf"), Row(rule("keywordCount", "between", [0, "0.5"]), "e"),
+        Row(rule("keywordCount", "is", 1.0000005), "abdf"), Row(rule("keywordCount", "isNot", 0.9999995), "ce"),
+        Row(rule("keywordCount", "gte", 1.0000000005), "abcdf"), Row(rule("keywordCount", "gte", 1.00000001), "c"),
+        Row(rule("keywordCount", "gte", 1e-10), "abcdef"),
+        Row(rule("keywordCount", "lte", 0.9999999995), "abdef"), Row(rule("keywordCount", "lte", 0.99999999), "e"),
+        Row(rule("keywordCount", "gt", 0.9999999995), "abcdf"), Row(rule("keywordCount", "gt", 1.0000000005), "c"),
+        Row(rule("keywordCount", "lt", 0.9999999995), "e"), Row(rule("keywordCount", "lt", 1.0000000005), "abdef"),
+        Row(rule("keywordCount", "between", [1.0000000005, 2]), "c"), Row(rule("keywordCount", "between", [0, 0.9999999995]), "e"),
+        // Below 0, where chidori has no numbers.
+        Row(rule("keywordCount", "gte", -1.5), "abcdef"), Row(rule("keywordCount", "lt", -1), ""), Row(rule("keywordCount", "between", [0, -1]), "e"),
+        Row(rule("keywordCount", "gt", 9_999), ""), Row(rule("keywordCount", "lt", 9_998.5), "abcdef"),
+    ])
+    func oddNumbersOfKeywords(_ row: Row) async throws { try await check(row) }
+
+    /// No whole number from 0 to 9,999 finds the same with the same comparison.
+    @Test func aNumberOfKeywordsWithoutACounterpartIsRefused() throws {
         let (test, _) = try makeTest()
-        test.addSmartAlbum([rule("keywordCount", "gte", 3)])
-        #expect(try test.run().report.text.contains("Smart: chidori doesn't count keywords, so it has nothing for “keywordCount gte 3”. It only knows whether a photo has any"))
+        let rules: [(String, Any)] = [
+            ("is", 1.5), ("isNot", 1.5), ("is", 1.000002), ("is", -1), ("isNot", -1), ("gt", -1), ("lte", -1), ("gte", 10_000), ("is", 1e300),
+            ("lt", "9999.5"), ("between", [1.2, 1.8]), ("between", [-3, -1]), ("between", [0, 10_000]), ("between", [0]), ("between", 1),
+            ("is", NSNull()), ("is", "none"), ("is", [1, 2]),
+        ]
+        let albums = rules.enumerated().map { test.addSmartAlbum("\($0)", [rule("keywordCount", $1.0, $1.1)]) }
+        let run = try test.run()
+        for ((comparison, value), album) in zip(rules, albums) {
+            let reasons = try run.collection(album).reasons
+            guard case .value(field: "keywordCount", _)? = reasons.first, reasons.count == 1 else {
+                Issue.record("\(comparison) \(value): \(reasons)")
+                continue
+            }
+        }
+        #expect(run.report.text.contains("0: chidori has nothing for “1.5” in “keywordCount”"), "\(run.report.text)")
+    }
+
+    @Test func anotherComparisonOfTheNumberOfKeywordsIsRefused() async throws {
+        try await check(Row([rule("keywordCount", "contains", 0)], refused: .comparison(field: "keywordCount", "contains")))
+    }
+
+    /// He finds his rules in chidori as he made them. "None" and "at least one" stay the rule that chidori had before.
+    @Test func theNumberOfKeywordsKeepsItsComparison() throws {
+        let (test, _) = try makeTest()
+        func number(_ value: Int) throws -> NumberOfKeywords { try #require(NumberOfKeywords(value)) }
+        let rules: [(String, Any, CollectionRule)] = [
+            ("is", 2, .numberOfKeywords(.exactly(try number(2)))), ("isNot", 2, .not(.numberOfKeywords(.exactly(try number(2))))),
+            ("gte", 2, .numberOfKeywords(.atLeast(try number(2)))), ("lte", 2, .numberOfKeywords(.atMost(try number(2)))),
+            ("gt", 2, .numberOfKeywords(.moreThan(try number(2)))), ("lt", 2, .numberOfKeywords(.lessThan(try number(2)))),
+            ("between", [3, 1], .numberOfKeywords(.between(try number(1), and: try number(3)))),
+            ("gt", 2.5, .numberOfKeywords(.moreThan(try number(2)))), ("lt", 2.5, .numberOfKeywords(.lessThan(try number(3)))),
+            ("is", 0, .noKeyword), ("lte", 0, .noKeyword), ("lt", 1, .noKeyword), ("between", [0, 0], .noKeyword),
+            ("isNot", 0, .not(.noKeyword)), ("gte", 1, .not(.noKeyword)), ("gt", 0, .not(.noKeyword)),
+        ]
+        let albums = rules.enumerated().map { test.addSmartAlbum("\($0)", [rule("keywordCount", $1.0, $1.1)]) }
+        let run = try test.run(), catalog = try CatalogDatabase(path: run.after.path)
+        for ((comparison, value, expected), album) in zip(rules, albums) {
+            let id = try #require(try run.collection(album).id, "\(comparison) \(value)")
+            // The takeover puts every rule of an album into a group.
+            #expect(try catalog.smartCollection(id: id).rules.root == .all([expected]), "\(comparison) \(value)")
+        }
     }
 
     /// `Photo::keyword_count` in LightCraft's `model.rs`: without spaces around them, each once in any
@@ -187,9 +235,9 @@ import Testing
         let lists: [([String], count: Int)] = [
             ([], 0), ([" ", ""], 0), (["Places|Italy|Rome", "Food"], 2), (["Food", " food ", "FOOD"], 1), (["a|b", "a | b"], 2),
         ]
-        let sets = lists.map { list, _ in keywords.position(of: .init(texts: Set(list.map { keywords.position(ofText: $0) }).sorted())) }
+        let sets = lists.map { list, _ in keywords.position(ofTexts: Set(list.map { keywords.position(ofText: $0) }).sorted()) }
         // chidori has another one here, which LightCraft doesn't know.
-        let other = keywords.position(of: .init(texts: [], hasOthers: true))
+        let other = keywords.position(of: .init(texts: [], count: 1))
         func found(_ op: String, _ value: Any) throws -> [Int32] {
             let filter = MadeUpAlbum.filter(["ruleSet": ["match": "all", "rules": [rule("keywordCount", op, value)]]])
             var rules = LightCraftRules([1: try AlbumFilter(JSONSerialization.data(withJSONObject: filter))], labelNames: [:], keywords)
