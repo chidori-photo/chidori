@@ -1,6 +1,6 @@
 // Scenarios: features/browsing/library-window.feature, "Messages and the filter row don't move the photos",
-// with "A permanent scroll bar that appears with a message" and "Another width of the window below
-// messages", and "New photos don't move the ones at the start either" in
+// with "A permanent scroll bar that appears with a message", "Another width of the window below
+// messages" and "The sidebar below messages", and "New photos don't move the ones at the start either" in
 // features/browsing/folder-refresh.feature
 #if DEBUG
 import AppKit
@@ -279,8 +279,13 @@ extension WindowTests {
     }
 
     /// The sidebar gives the photos another width, and the messages fewer lines.
-    @Test func hidingTheSidebarBelowAMessageEndsWhereItBegan() async throws {
-        let app = try await HostedApp.open(WindowKind(testDescription: "", size: NSSize(width: 1_440, height: 850)))
+    ///
+    /// - Parameter inSteps: Whether it comes back as macOS shows it on a display, a little farther
+    ///   at a time. Otherwise it is there after the first step.
+    @Test(arguments: PreferredScrollBars.all, [false, true])
+    func hidingTheSidebarBelowAMessageEndsWhereItBegan(scrollBars: NSScroller.Style, inSteps: Bool) async throws {
+        let app = try await HostedApp.open(
+            WindowKind(testDescription: "", size: NSSize(width: 1_440, height: 850), scrollBars: scrollBars))
         defer { app.close() }
         try await app.go(to: .middle)
         BarChange.longMessage.apply(to: app.model)
@@ -288,7 +293,19 @@ extension WindowTests {
         let photos = try app.photosInArea()
         let before = try app.places(of: photos)
         try await app.toggleSidebar(photosStartAt: 0)
-        try await app.toggleSidebar(photosStartAt: 260)
+        if inSteps {
+            try #require(try app.splitView().delegate as? NSSplitViewController).toggleSidebar(nil)
+            await waitUntil { (try? app.splitView().inLiveResize) == true || (try? app.gridFrame().minX) == 260 }
+            // A busy Mac can be done with its own steps by now.
+            if try app.splitView().inLiveResize {
+                for width in stride(from: 1, to: 260, by: 7) { try app.slideSidebar(to: CGFloat(width)) }
+            }
+            try app.finishSliding()
+            await waitUntil { (try? app.gridFrame().minX) == 260 }
+            await app.settle()
+        } else {
+            try await app.toggleSidebar(photosStartAt: 260)
+        }
         #expect(try app.places(of: photos) == before)
     }
 
