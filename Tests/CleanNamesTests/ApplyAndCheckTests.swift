@@ -218,13 +218,15 @@ import Testing
          "Trip  1/Day: 1/12:30.jpg isn't there anymore with its new name"),
         ("listing-after.jsonl", #""inode":103"#, #""inode":903"#, "Trip  1/Day: 1/12:30.jpg isn't the file that has its new name"),
         ("listing-after.jsonl", #""name":"stays.jpg""#, #""name":"went.jpg""#, "Trip  1/Day: 1/deep/stays.jpg isn't there anymore"),
-        ("listing-after.jsonl", #""name":"deep""#, #""name":"12:30.jpg""#, "Trip  1/Day: 1/12:30.jpg is new there"),
+        ("listing-after.jsonl", #"{"hash":"#, #"{"inode":103,"kind":"file","name":"12:30.jpg","size":1,"time":1},{"hash":"#,
+         "Trip  1/Day: 1/12:30.jpg still has its old name too"),
         // The files don't belong together, or aren't complete.
         ("listing-after.jsonl", #"{"end":"#, #"{"end":1"#, "listing-after.jsonl isn't complete"),
         ("listing-after.jsonl", "/nas/library", "/nas/other", "the files are about different folders on the NAS"),
         ("renames.log", #"{"state":"all renamed"}"#, "", "the log isn't complete"),
         ("renames.jsonl", #"{"end":3}"#, #"{"end":3 }"#, "the log is about another list"),
         ("renames.log", "12-30.jpg", "12-31.jpg", "12:30.jpg was renamed in another way than planned"),
+        ("renames.log", "12-30.jpg", ".12.jpg", "Trip  1/Day: 1/12:30.jpg was renamed to .12.jpg, which chidori never shows"),
         ("renames.log", "12:30.jpg", "12:31.jpg", "Trip  1/Day: 1/12:31.jpg was renamed, but wasn't in the first list"),
     ]) func theCheckFindsWhatIsWrongOnTheNAS(file: String, old: String, new: String, problem: String) throws {
         let world = try makeWorld()
@@ -242,10 +244,31 @@ import Testing
         let text = try world.run.text("listing-after.jsonl")
         let changed = text.replacing(#""name":"12-30.jpg","size":1000"#, with: #""name":"12-30.jpg","size":1001"#)
             .replacing(#"{"inode":105,"#, with: #"{"inode":999,"kind":"file","name":"new.jpg","size":1,"time":1},{"inode":105,"#)
+            .replacing(#"{"hash":"#, with: #"{"inode":998,"kind":"file","name":"12:30.jpg","size":1,"time":1},{"hash":"#)
         try Data(changed.utf8).write(to: world.run.file("listing-after.jsonl"))
         let answer = try world.run.check()
         #expect(answer.passed)
-        #expect(Set(answer.checks.flatMap(\.notes)) == ["Trip  1/Day: 1/12:30.jpg was changed by somebody meanwhile", "new.jpg is new there"])
+        #expect(Set(answer.checks.flatMap(\.notes)) == [
+            "Trip  1/Day: 1/12:30.jpg was changed by somebody meanwhile", "new.jpg is new there",
+            // Another file than the one that had this name.
+            "Trip  1/Day: 1/12:30.jpg is new there",
+        ])
+    }
+
+    /// chidori looks for the file by exactly this name.
+    @Test func theCheckFindsAnotherCharacterThanTheShareShows() throws {
+        let nas = try MadeUpNAS()
+        try nas.folder(RealName("Dogs | Cats  1"), shown: "Dogs \u{F027} Cats  1")
+        try nas.want("Dogs | Cats  1", "Dogs | Cats 1", isFolder: true)
+        let run = try nas.prepare()
+        try run.renameOnTheNAS()
+        try run.apply()
+        #expect(try run.check().passed)
+        let found = try problems(World(nas: nas, run: run, photo: 0, inside: 0), """
+            UPDATE folders SET display_name = 'Dogs \u{F022} Cats 1', display_path = 'library/Dogs \u{F022} Cats 1',
+                canonical_key = 'library/dogs \u{F022} cats 1' WHERE id = 2
+            """)
+        #expect(found == ["Dogs \u{F027} Cats  1 is called Dogs \u{F022} Cats 1 now, but Dogs \u{F027} Cats 1 on the NAS"])
     }
 
     /// It finds out itself what is sure, and doesn't believe the first program.
@@ -265,11 +288,23 @@ import Testing
             NamesRefusal.programsOpen(["chidori"]), NamesRefusal.noRootFolder, NamesRefusal.folderOfTheTakeover, NamesRefusal.wrongFile("a"),
             NamesRefusal.incompleteFile("a"), NamesRefusal.nothingToRename, NamesRefusal.notARun, NamesRefusal.logUnfinished,
             NamesRefusal.logOfAnotherRun, NamesRefusal.nothingWasRenamed, NamesRefusal.catalogDiffers, SwapRefusal.notChecked,
-            TakeoverRefusal.interruptedMove("place", run: "run-1"),
+            TakeoverRefusal.interruptedMove("place", run: "run-1"), NamesRefusal.notAWholePath("a"), NamesRefusal.checkDisagrees,
+            SwapRefusal.checkFailed, SwapRefusal.catalogChanged, SwapRefusal.oldBackup("chidori-1", hours: 30), SwapRefusal.noBackup(folder: "/x"),
         ]
         for refusal in refusals {
             let text = explanationOfNames(refusal)
             #expect(!text.contains("take-over") && !text.contains("mistake") && text.hasSuffix(".") || text.contains("just clean-names"), "\(text)")
         }
+    }
+    /// The takeover's advice is to open chidori for a new backup, and to make a new run. That would be a trap once the NAS
+    /// has the new names: the catalog isn't the one of the run anymore, and a new run knows nothing of them.
+    @Test func noAdviceLeadsBackToChidoriOnceTheNASHasTheNewNames() {
+        for refusal in [
+            SwapRefusal.checkFailed, .catalogChanged, .oldBackup("chidori-1", hours: 30), .noBackup(folder: "/x"),
+        ] {
+            let text = explanationOfNames(refusal)
+            #expect(!text.contains("new run") && !text.contains(". Open chidori") && !text.contains(", open chidori"), "\(text)")
+        }
+        #expect(explanationOfNames(SwapRefusal.oldBackup("chidori-1", hours: 30)).contains("--without-backup"))
     }
 }

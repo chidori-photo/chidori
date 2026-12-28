@@ -23,6 +23,8 @@ public enum NamesRun {
         static let listingAfter = "listing-after.jsonl"
         static let report = "report.txt"
         static let finalReport = "report-after.txt"
+        /// In the folder for the runs, because the run itself is removed then.
+        static let disagreement = "disagreement.txt"
     }
 
     /// `check.py` has to have seen all of these.
@@ -44,11 +46,20 @@ public enum NamesRun {
         CatalogSwap(kind, catalog: catalog, run: run, backups: backups, say: say, openPrograms: openPrograms)
     }
 
+    /// A file or folder that was named in Terminal.
+    public static func file(_ path: String, isFolder: Bool = false) throws -> URL {
+        guard path.hasPrefix("/") else { throw NamesRefusal.notAWholePath(path) }
+        return URL(filePath: path, directoryHint: isFolder ? .isDirectory : .notDirectory)
+    }
+
     // MARK: - Before anything is renamed
 
     /// Finds out what can be renamed, and writes the list for the NAS into a new run.
+    ///
+    /// - Parameter beforeCheck: Test hook: gets the folder of the run right before `check.py` looks at it.
     public static func prepare(
-        catalog: URL, listing: URL, folder: URL, openPrograms: () -> [String], mark: Int32 = .random(in: 1...Int32.max)
+        catalog: URL, listing: URL, folder: URL, openPrograms: () -> [String], mark: Int32 = .random(in: 1...Int32.max),
+        beforeCheck: (URL) throws -> Void = { _ in }
     ) throws -> Prepared {
         let open = openPrograms()
         guard open.isEmpty else { throw NamesRefusal.programsOpen(open) }
@@ -57,6 +68,8 @@ public enum NamesRun {
             throw NamesRefusal.folderOfTheTakeover
         }
         return try RunFolder.use(folder) { run in
+            let disagreement = folder.appending(path: File.disagreement)
+            if FileManager.default.fileExists(atPath: disagreement.path) { try FileManager.default.removeItem(at: disagreement) }
             func file(_ name: String) -> URL { run.work.appending(path: name) }
             try FileManager.default.copyItem(at: listing, to: file(File.listing))
             let listing = try Listing(file(File.listing))
@@ -67,10 +80,15 @@ public enum NamesRun {
             }
             // The report goes with the refusal otherwise, so say it here.
             guard !plan.renames.isEmpty else { throw NamesRefusal.nothingToRename }
-            let changed = try rehearse(plan.changes, on: file(File.before), in: file("rehearsal.sqlite"))
-
             try LineFile.write(
                 RenameHeader(format: Rename.format, root: listing.root, run: String(mark)), plan.renames, to: file(File.renames))
+            let changed = try rehearse(plan.changes, in: run.work) {
+                try beforeCheck(run.work)
+                if let text = try problemsOfTheCheck(run.work) {
+                    try Data("Nothing was renamed. If everything in this plan had been, the second check would say this:\n\n\(text)".utf8).write(to: disagreement)
+                    throw NamesRefusal.checkDisagrees
+                }
+            }
             try JSONEncoder().encode(plan.changes).write(to: file(File.changes))
             // It says which run is in place (`CatalogSwap`). The catalog's own number stays, because it belongs to the takeover.
             try withDatabase(file(File.taken)) { queue in try queue.write { try $0.execute(sql: "PRAGMA user_version = \(mark)") } }
@@ -87,19 +105,41 @@ public enum NamesRun {
         let run: String
     }
 
-    /// Does everything to a copy that is thrown away. If the catalog can't have these names, nothing on the NAS has them yet.
-    private static func rehearse(_ changes: [CatalogChange], on before: URL, in copy: URL) throws -> ChangedCatalog {
+    /// Does everything to a copy that is thrown away. If the catalog can't have these names, or the second check doesn't
+    /// agree, nothing on the NAS has them yet.
+    private static func rehearse(_ changes: [CatalogChange], in run: URL, _ check: () throws -> Void) throws -> ChangedCatalog {
+        let copy = run.appending(path: File.after)
         defer {
             try? FileManager.default.removeItem(at: copy)
             try? removeCatalogLogs(copy)
         }
-        let changed = try write(changes, before, to: copy)
+        let changed = try write(changes, run.appending(path: File.before), to: copy)
+        // Before chidori's code opens the copy, which makes other files beside it.
+        try check()
         // chidori's own code reads them, and refuses what doesn't fit together.
         let catalog = try CatalogDatabase(path: copy.path)
         _ = try catalog.folders()
         let ids = changes.compactMap { if case .item(let id) = $0.target { id } else { nil } }
         for start in stride(from: 0, to: ids.count, by: 10_000) { _ = try catalog.mediaItems(ids: Array(ids[start..<min(start + 10_000, ids.count)])) }
         return changed
+    }
+
+    /// What `check.py` would say about this run once everything in it is renamed. Nil if that is fine.
+    ///
+    /// It has its own way to find out which photo a file is. If it found another one only afterwards, everything on the
+    /// NAS would have to be taken back.
+    private static func problemsOfTheCheck(_ run: URL) throws -> String? {
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(filePath: "/usr/bin/python3")
+        // It is beside this folder. `just clean-names` builds this program from the same files that it runs beside.
+        let program = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "check.py")
+        process.arguments = ["-B", program.path, "--planned", run.path]
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        let text = String(decoding: try output.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        process.waitUntilExit()
+        return process.terminationStatus == 0 ? nil : text
     }
 
     // MARK: - Afterwards

@@ -3,7 +3,7 @@ import Foundation
 
 /// Why a file or folder keeps its name.
 enum KeptName: String, CaseIterable, Codable {
-    case folderIsGone, isGone, isAnotherKind, invalidName, twice, sameNewName, taken, takenInCatalog, unsure, changed, twoSpellings, unknownCharacter
+    case folderIsGone, isGone, isAnotherKind, invalidName, hiddenName, twice, sameNewName, taken, takenInCatalog, unsure, changed, twoSpellings, unknownCharacter
 
     var text: String {
         switch self {
@@ -11,11 +11,12 @@ enum KeptName: String, CaseIterable, Codable {
         case .isGone: "It isn't there anymore"
         case .isAnotherKind: "It is a link, or a folder instead of a file or the other way round"
         case .invalidName: "The new name is the old one, or the share couldn't show it as it is"
+        case .hiddenName: "chidori never shows anything with the new name, such as .name or @eaDir, and would take it for missing"
         case .twice: "The plan has two new names for it"
         case .sameNewName: "Another one in this folder would get the same name, apart from case and accents"
         case .taken: "Something in this folder has the new name already, apart from case and accents"
         case .takenInCatalog: "chidori still knows something else by the new name. Let it check this folder first"
-        case .unsure: "Nobody can say for sure what chidori calls it. Let chidori check the folder first. If that doesn't help, it has no fingerprint of it"
+        case .unsure: "Nobody can say for sure what chidori calls it, or that it doesn't know it. Let chidori check the folder first. If that doesn't help, it has no fingerprint of a file there, or never shows this one"
         case .changed: "It was changed since chidori has seen it. Let chidori check this folder first"
         case .twoSpellings: "chidori knows two files or folders whose names differ only by case or accents as this one"
         case .unknownCharacter: "The new name has a character that the share shows as another one, and no other name says as which"
@@ -156,12 +157,16 @@ struct RenamePlan {
             guard let entry = entries[wanted.old] else { return .failure(.init(reason: .isGone)) }
             guard entry.kind == (wanted.folder ? .folder : .file) else { return .failure(.init(reason: .isAnotherKind)) }
             guard wanted.new != wanted.old, isClean(wanted.new) else { return .failure(.init(reason: .invalidName)) }
+            // What is hidden already isn't in chidori, and can stay so.
+            guard !isHidden(wanted.new) || isHidden(wanted.old) else { return .failure(.init(reason: .hiddenName)) }
             guard old[wanted.old] == 1 else { return .failure(.init(reason: .twice)) }
             let name = Self.compared(wanted.new)
             guard new[name] == 1 else { return .failure(.init(reason: .sameNewName)) }
             guard there[name, default: 0] == (Self.compared(wanted.old) == name ? 1 : 0) else { return .failure(.init(reason: .taken)) }
             return .success(entry)
         }
+
+        private func isHidden(_ name: RealName) -> Bool { EntryClassifier.isJunk(name: String(decoding: name.bytes, as: UTF8.self)) }
 
         /// Whether it is a name, and one that the share shows as it is. For characters that it replaces, `NameMatcher.shown` decides.
         private func isClean(_ name: RealName) -> Bool {

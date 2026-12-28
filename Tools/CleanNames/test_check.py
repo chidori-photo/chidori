@@ -6,7 +6,7 @@ What it says about whole runs is tested in Tests/CleanNamesTests.
 import sqlite3
 import unittest
 
-from check import Before, Unsure
+from check import Before, Unsure, is_hidden
 
 A, B, C = (letter * 32 for letter in (b"a", b"b", b"c"))
 
@@ -54,6 +54,32 @@ class FindingItems(unittest.TestCase):
         before = Before(self.db, {b"": [file("a.jpg"), file("b.jpg")]})
         self.expect_unsure(before.item, b"", b"a.jpg")
         self.expect_unsure(before.item, b"", b"b.jpg")
+
+    def test_a_name_with_other_contents(self):
+        first = self.add_item("a.jpg", digest=A)
+        self.add_item("b.jpg", digest=A)
+        before = Before(self.db, {b"": [file("a.jpg", digest=A), file("b.jpg", digest=B)]})
+        self.assertEqual(before.item(b"", b"a.jpg"), first)
+        self.expect_unsure(before.item, b"", b"b.jpg")
+
+    def test_what_the_share_shows(self):
+        inside = self.add_folder("in\uf022it")
+        self.add_item("a\uf027.jpg", parent=inside)
+        # This one was replaced meanwhile, so nobody knows whether its name is the same.
+        self.add_item("b\uf021.jpg", size=2, parent=inside)
+        listed = {b"": [folder("in:it"), folder("lost")], b"in:it": [file("a|.jpg"), file("b?.jpg")], b"elsewhere": []}
+        before = Before(self.db, listed)
+        self.assertEqual([before.shown(name) for name in ("plain", "1:2|3")], ["plain", "1\uf0222\uf0273"])
+        self.expect_unsure(before.shown, "b?")
+        self.expect_unsure(before.shown, 'b"')
+        # It can't be both.
+        self.add_item("c\uf020.jpg", parent=inside)
+        listed[b"in:it"].append(file("c|.jpg"))
+        self.expect_unsure(Before(self.db, listed).shown, "a|")
+
+    def test_what_chidori_never_shows(self):
+        self.assertTrue(all(map(is_hidden, (b".a.jpg", b"._a.jpg", b"@eaDir", b"Thumbs.db", b"#recycle", b"lost+found"))))
+        self.assertFalse(any(map(is_hidden, (b"a.jpg", b" .a.jpg", b"eaDir", b"\xff"))))
 
     def test_by_size_and_second(self):
         first, second = self.add_item("A~1.JPG", ms=5400), self.add_item("B~1.JPG", ms=6000)

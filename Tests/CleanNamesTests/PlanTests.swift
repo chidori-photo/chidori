@@ -235,7 +235,101 @@ import Testing
         #expect(try run.check().passed)
     }
 
+    /// chidori knows something here by a made-up name, so it may be this one too. The second check says so, and would
+    /// refuse the whole run once everything is renamed.
+    @Test func whatIsBesideAMadeUpNameIsntCalledUnknown() throws {
+        let nas = try MadeUpNAS()
+        try nas.file(RealName("12:30.jpg"), shown: "A1B2C~1.JPG")
+        try nas.file(RealName("new:1.jpg"), shown: nil, size: 7)
+        try nas.folder(RealName("Day: 1"), shown: "DAY1~1")
+        try nas.file("Day: 1/1.jpg")
+        try nas.folder(RealName("Day: 2"), shown: nil)
+        try nas.file(RealName("Day: 2/2 .jpg"), shown: nil)
+        try nas.want("12:30.jpg", "12-30.jpg")
+        try nas.want("new:1.jpg", "new-1.jpg")
+        try nas.want("Day: 1", "Day 1", isFolder: true)
+        try nas.want("Day: 2", "Day 2", isFolder: true)
+        try nas.want("Day: 2/2 .jpg", "2.jpg")
+        let run = try nas.prepare()
+        #expect(try run.names() == ["12:30.jpg → 12-30.jpg", "Day: 1 → Day 1"])
+        #expect(try run.kept(.unsure) == ["new:1.jpg", "Day: 2", "Day: 2/2 .jpg"])
+        try run.renameOnTheNAS()
+        try run.apply()
+        let answer = try run.check()
+        #expect(answer.passed, "\(answer.text)")
+    }
+
+    /// Whatever the reason is, it stops everything while the NAS is as it was.
+    @Test func aDisagreementOfTheCheckStopsEverythingBeforeTheNASIsTouched() throws {
+        let nas = try MadeUpNAS()
+        try nas.file(RealName("12:30.jpg"), shown: "A1B2C~1.JPG")
+        try nas.file("b .jpg")
+        try nas.want("12:30.jpg", "12-30.jpg")
+        try nas.want("b .jpg", "b.jpg")
+        let disagreement = nas.runs.appending(path: "disagreement.txt")
+        _ = try nas.prepare()
+        #expect(throws: NamesRefusal.checkDisagrees) {
+            try NamesRun.prepare(catalog: nas.catalog, listing: nas.listing, folder: nas.runs, openPrograms: { [] }) { run in
+                // As if the first program had missed that chidori knows two that fit.
+                for name in ["before.sqlite", "after.sqlite"] {
+                    let queue = try DatabaseQueue(path: run.appending(path: name).path)
+                    try queue.write { try $0.execute(sql: """
+                        INSERT INTO media_items (folder_id, kind, display_name, canonical_name, file_size, modified_at, date_added)
+                        SELECT folder_id, kind, 'B~1.JPG', 'b~1.jpg', file_size, modified_at, 1 FROM media_items WHERE id = 1
+                        """) }
+                    try queue.close()
+                }
+            }
+        }
+        let text = try String(contentsOf: disagreement, encoding: .utf8)
+        #expect(text.contains("\n12:30.jpg was renamed, but nobody can say for sure what chidori calls it\n") && !text.contains("b .jpg"), "\(text)")
+        // There is no list that somebody could take to the NAS.
+        func runs() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: nas.runs.path).filter { $0.hasPrefix("run") }.sorted() }
+        #expect(try runs() == ["run-1"])
+        let run = try nas.prepare()
+        #expect(try runs() == ["run-1", "run-2"] && !FileManager.default.fileExists(atPath: disagreement.path))
+        // What it was tried with isn't taken for the new catalog.
+        #expect(!FileManager.default.fileExists(atPath: run.file("after.sqlite").path))
+    }
+
     // MARK: - What is refused
+
+    /// Such as once spaces at the start are gone. chidori would never show them again, with everything in the folder.
+    @Test func aNameThatChidoriHidesIsRefused() throws {
+        let nas = try MadeUpNAS()
+        for name in [" .hidden.jpg", " Thumbs.db", "good .jpg"] { try nas.file(name) }
+        try nas.folder(" @eaDir")
+        // It was hidden before, so nothing changes.
+        try nas.file(RealName("._good .jpg"), shown: nil)
+        try nas.want(" .hidden.jpg", ".hidden.jpg")
+        try nas.want(" Thumbs.db", "Thumbs.db")
+        try nas.want(" @eaDir", "@eaDir", isFolder: true)
+        try nas.want("good .jpg", "good.jpg")
+        try nas.want("._good .jpg", "._good.jpg")
+        let run = try nas.prepare()
+        #expect(try run.kept(.hiddenName) == [" .hidden.jpg", " Thumbs.db", " @eaDir"])
+        #expect(try run.names() == ["good .jpg → good.jpg", "._good .jpg → ._good.jpg"])
+    }
+
+    /// Somebody has put another file there, with the time of the first one.
+    @Test func theSameNameWithOtherContentsIsRefused() throws {
+        let nas = try MadeUpNAS()
+        try nas.file(RealName("a .jpg"), shown: "a .jpg", hash: "a", known: "b")
+        try nas.file(RealName("b .jpg"), shown: "b .jpg", hash: "b")
+        try nas.want("a .jpg", "a.jpg")
+        try nas.want("b .jpg", "b.jpg")
+        let run = try nas.prepare()
+        #expect(try run.kept(.changed) == ["a .jpg"])
+        #expect(try run.names() == ["b .jpg → b.jpg"])
+    }
+
+    /// `just` starts the programs in the repository, where nobody wants these files.
+    @Test(arguments: ["listing.jsonl", "./runs", "~/runs", ""]) func onlyWholePathsAreTaken(path: String) throws {
+        #expect(throws: NamesRefusal.notAWholePath(path)) { try NamesRun.file(path) }
+        #expect(try NamesRun.file("/x/listing.jsonl").path == "/x/listing.jsonl")
+        let (status, text) = try runPython("check.py", "runs/run-1")
+        #expect(status == 2 && text.contains("isn't a whole path"), "\(text)")
+    }
 
     @Test func aNameThatIsTakenIsRefused() throws {
         for (new, there) in [("b.jpg", "b.jpg"), ("b.jpg", "B.JPG"), ("\(composed).jpg", "\(decomposed).jpg"), ("\(decomposed).jpg", "\(composed).jpg")] {

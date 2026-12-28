@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Checks in a second way what clean names have changed, on the NAS and in the copy of the catalog (#970).
 
-usage: check.py FOLDER_OF_THE_RUN
+usage: check.py FOLDER_OF_THE_RUN            check it after `just clean-names apply`
+       check.py --planned FOLDER_OF_THE_RUN  what `just clean-names prepare` calls before anything is renamed
 
 It shares no code with the program that made the copy, and doesn't read what that one has worked out. From the two
 lists and the log of the NAS and the catalog from before, it finds out itself which item each file is, and which
 names have to be another one now. Everything else has to be as before. It changes none of these files, and writes
 only `check.txt` and `check.json` into the run's folder. It doesn't need the NAS.
+
+With --planned, it does the same as if everything in the list for the NAS had its new name already, and writes nothing.
+Which item a file is depends only on the list and the catalog from before. So what isn't sure is known before the NAS
+is touched, and not only when everything there would have to be taken back.
 """
 import collections
 import hashlib
@@ -22,6 +27,8 @@ FILES = ("before.sqlite", "after.sqlite", "taken.sqlite", "listing.jsonl", "rena
 NAME_COLUMNS = {"media_items": ("display_name", "canonical_name"), "folders": ("display_name", "display_path", "canonical_key")}
 # What the share can't have in a name, and what it can show instead.
 SPECIAL = re.compile('["*:<>?\\\\|\x01-\x1f\uf000-\uf0ff]')
+# chidori never shows these, nor what begins with a dot.
+HIDDEN = {"@eadir", "#recycle", "thumbs.db", "lost+found"}
 
 
 def raw(value):
@@ -57,6 +64,11 @@ def key(name):
     return None if name is None else canonical(masked(name))
 
 
+def is_hidden(name):
+    name = name.decode("utf-8", "replace")
+    return name.startswith(".") or canonical(name) in HIDDEN
+
+
 def stamp(entry):
     """Size and second. chidori rounds to milliseconds first."""
     return entry["size"], (entry["time"] + 500_000) // 1_000_000 // 1000
@@ -85,6 +97,7 @@ class Before:
         self.db, self.listed = db, folders
         self.root, = db.execute("SELECT id FROM before.folders WHERE parent_id IS NULL").fetchone()
         self.children, self.items_of, self.folder_ids = collections.defaultdict(list), {}, {b"": self.root}
+        self.shown_as = None
         for number, parent, name in db.execute("SELECT id, parent_id, display_name FROM before.folders WHERE NOT is_missing AND parent_id IS NOT NULL"):
             self.children[parent].append((number, name))
 
@@ -146,7 +159,7 @@ class Before:
         keys = alone(map(file_key, files)) & alone(key(item["name"]) for item in items)
         if file_key(file) in keys:
             item, = (item for item in items if key(item["name"]) == file_key(file))
-            if item["stamp"] != stamp(file):
+            if item["stamp"] != stamp(file) or not self.can_be(file, item):
                 raise Unsure()
             return item["id"]
         items = [item for item in items if key(item["name"]) not in keys]
@@ -171,6 +184,35 @@ class Before:
     @staticmethod
     def can_be(entry, item):
         return entry.get("hash") is None or item["hash"] is None or entry["hash"] == item["hash"]
+
+    def shown(self, name):
+        """What the share shows for a new name. The names that were found by their names say which other characters it uses."""
+        if self.shown_as is None:
+            self.shown_as = collections.defaultdict(set)
+            for path in self.listed:
+                try:
+                    number = self.folder(path)
+                except Unsure:
+                    continue
+                if number is not None:
+                    self.learn(self.entries(path, "folder"), [{"name": name} for _, name in self.children[number]])
+                    self.learn(self.entries(path, "file"), self.items(number))
+
+        def replaced(match):
+            found = self.shown_as[match[0]]
+            if len(found) != 1:
+                raise Unsure()
+            return min(found)
+
+        return SPECIAL.sub(replaced, name)
+
+    def learn(self, there, known):
+        names, items = [decoded(raw(entry["name"])) for entry in there], {key(item["name"]): item for item in known}
+        both = alone(map(key, names)) & alone(key(item["name"]) for item in known)
+        for entry, name in zip(there, names):
+            if key(name) in both and items[key(name)].get("stamp") in (None, stamp(entry)):
+                for character, instead in zip(SPECIAL.findall(name), SPECIAL.findall(items[key(name)]["name"])):
+                    self.shown_as[character].add(instead)
 
 
 class Check:
@@ -215,6 +257,17 @@ class Check:
         self.now = {raw(line["in"]): line.get("entries") for line in after if "in" in line}
         self.add("The files of this run belong together and are complete", problems)
 
+    def read_planned(self):
+        """As if everything in the list for the NAS had its new name already."""
+        listing, renames = read_lines(self.run / "listing.jsonl", "clean names listing 1"), read_lines(self.run / "renames.jsonl", "clean names renames 1")
+        self.add("The files of this run are complete", [
+            f"{name} isn't complete" for name, lines in (("listing.jsonl", listing), ("renames.jsonl", renames)) if lines[-1] != {"end": len(lines) - 2}])
+        self.renamed = renames[1:-1]
+        self.listed = {raw(line["in"]): line.get("entries") for line in listing if "in" in line}
+        new = {(raw(entry["in"]), raw(entry["old"])): entry["new"] for entry in self.renamed}
+        self.now = {path: [dict(entry, name=new.get((path, raw(entry["name"])), entry["name"])) for entry in entries or ()]
+                    for path, entries in self.listed.items()}
+
     def check_nas(self):
         new_names = {(raw(entry["in"]), raw(entry["old"])): entry for entry in self.renamed}
         problems, notes = [], []
@@ -233,9 +286,13 @@ class Check:
                     problems.append(f"{visible(join(path, name))} isn't the file that has its new name")
                 elif renamed and entry["kind"] == "file" and stamp(found) != stamp(entry):
                     notes.append(f"{visible(join(path, name))} was changed by somebody meanwhile")
-            for name in there:
-                # An old name that is there again would be a file that nobody has asked for.
-                (problems if (path, name) in new_names else notes).append(f"{visible(join(path, name))} is new there")
+            for name, entry in there.items():
+                renamed = new_names.get((path, name))
+                # Its old name may lead to a file that somebody has made since. But not to the renamed one itself.
+                if renamed and renamed["inode"] == entry["inode"]:
+                    problems.append(f"{visible(join(path, name))} still has its old name too")
+                else:
+                    notes.append(f"{visible(join(path, name))} is new there")
         self.add("On the NAS, each file and folder has the name that it should have, and nothing is lost", problems, notes)
 
     # The catalog
@@ -281,10 +338,15 @@ class Check:
             except Unsure:
                 problems.append(f"{visible(join(path, name))} was renamed, but nobody can say for sure what chidori calls it")
                 continue
+            if is_hidden(raw(entry["new"])) and not is_hidden(name):
+                problems.append(f"{visible(join(path, name))} was renamed to {visible(raw(entry['new']))}, which chidori never shows")
             if number is None:
                 self.unknown += 1
-            else:
-                expected["folders" if entry["folder"] else "media_items"][number] = raw(entry["new"]).decode()
+                continue
+            try:
+                expected["folders" if entry["folder"] else "media_items"][number] = before.shown(raw(entry["new"]).decode())
+            except Unsure:
+                problems.append(f"{visible(join(path, name))} was renamed, but nobody can say for sure how the share shows {visible(raw(entry['new']))}")
         for table, wanted in expected.items():
             changed = {number: (old, new, compared) for number, old, new, compared in self.rows(f"""
                 SELECT b.id, b.display_name, a.display_name, {"a.canonical_name" if table == "media_items" else "NULL"}
@@ -293,8 +355,7 @@ class Check:
             for number, (old, new, compared) in changed.items():
                 if number not in wanted:
                     problems.append(f"{visible(old)} is called {visible(new)} now, but wasn't renamed on the NAS")
-                # Where the share shows another character, only that it is one of those can be said.
-                elif masked(new) != masked(wanted[number]) or not SPECIAL.search(wanted[number]) and new != wanted[number]:
+                elif new != wanted[number]:
                     problems.append(f"{visible(old)} is called {visible(new)} now, but {visible(wanted[number])} on the NAS")
                 elif compared is not None and compared != canonical(new):
                     problems.append(f"{visible(new)} would be sorted and found by another name")
@@ -320,7 +381,6 @@ class Check:
         self.add("The paths of all folders fit their names", problems)
 
     def all(self):
-        self.read()
         self.check_nas()
         self.check_file()
         self.check_rest()
@@ -352,10 +412,24 @@ def text_of(check, passed):
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
+    arguments = sys.argv[1:]
+    is_planned = arguments[:1] == ["--planned"]
+    if len(arguments) != 1 + is_planned or arguments[-1].startswith("-"):
         print(__doc__)
         return 2
-    run = pathlib.Path(sys.argv[1])
+    run = pathlib.Path(arguments[-1])
+    if not run.is_absolute():
+        # `just` would look for it in the repository.
+        print(f"Nothing was checked: “{run}” isn't a whole path. Write one that begins with a slash or with ~/.")
+        return 2
+    if is_planned:
+        check = Check(run)
+        check.read_planned()
+        passed = check.all()
+        for result in check.results:
+            for problem in result["problems"]:
+                print(problem)
+        return 0 if passed else 1
     needed = [name for name in FILES if not (run / name).is_file()]
     if needed:
         print(f"Nothing was checked: {', '.join(needed)} isn't in {run}. Name the folder of a run, such as run-1, after `just clean-names apply`.")
@@ -365,6 +439,7 @@ def main():
     answer.unlink(missing_ok=True)
     files = {name: checksum(run / name) for name in FILES}
     check = Check(run)
+    check.read()
     passed = check.all()
     text = text_of(check, passed)
     (run / "check.txt").write_text(text, "utf-8")

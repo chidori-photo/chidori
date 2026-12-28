@@ -21,15 +21,16 @@ func showUsage() -> Never {
         FOLDER         for all runs, outside of the repository, and not the one of the takeover from LightCraft
         BACKUP_FOLDER  where chidori keeps its backups. The newest one must not be older than a day.
                        With --without-backup instead, nobody looks
+
+        All are whole paths, which begin with a slash or with ~/.
         """)
     exit(2)
 }
-func folder(_ path: String) -> URL { URL(filePath: path, directoryHint: .isDirectory) }
 
 var hasSaid = false
-@MainActor func swap(backups: URL?) -> CatalogSwap {
-    NamesRun.swap(
-        catalog: URL(filePath: arguments[1]), run: folder(arguments[2]), backups: backups,
+@MainActor func swap(backups: URL?) throws -> CatalogSwap {
+    try NamesRun.swap(
+        catalog: NamesRun.file(arguments[1]), run: NamesRun.file(arguments[2], isFolder: true), backups: backups,
         say: { text in
             print(text)
             hasSaid = true
@@ -41,7 +42,8 @@ do {
     switch (arguments.first, arguments.count) {
     case ("prepare", 4):
         let prepared = try NamesRun.prepare(
-            catalog: URL(filePath: arguments[1]), listing: URL(filePath: arguments[2]), folder: folder(arguments[3]), openPrograms: openPrograms)
+            catalog: NamesRun.file(arguments[1]), listing: NamesRun.file(arguments[2]), folder: NamesRun.file(arguments[3], isFolder: true),
+            openPrograms: openPrograms)
         print("""
             \(prepared.renames) can be renamed, and \(prepared.kept) keep their names.
             \(prepared.itemsWithNewPath) photos and videos get another path. \(prepared.changedCollections) smart collections would find other photos.
@@ -49,7 +51,8 @@ do {
             Don't open chidori until the new catalog is in place.
             """)
     case ("apply", 4):
-        let (items, folders, kept) = try NamesRun.apply(run: folder(arguments[1]), log: URL(filePath: arguments[2]), listingAfter: URL(filePath: arguments[3]))
+        let (items, folders, kept) = try NamesRun.apply(
+            run: NamesRun.file(arguments[1], isFolder: true), log: NamesRun.file(arguments[2]), listingAfter: NamesRun.file(arguments[3]))
         print("""
             \(items) photos and videos and \(folders) folders have their new names in the copy of the catalog. \(kept) weren't renamed on the NAS.
             chidori's catalog is unchanged. Read report-after.txt in the folder of the run, and let it be checked: just clean-names-check \(arguments[1])
@@ -57,7 +60,7 @@ do {
     case ("place", 5) where arguments[3] == "--backups", ("place", 4) where arguments[3] == "--without-backup":
         print("""
             The new catalog is in place. The one from before is in:
-            \(try swap(backups: arguments.count == 5 ? folder(arguments[4]) : nil).putInPlace().path)
+            \(try swap(backups: arguments.count == 5 ? NamesRun.file(arguments[4], isFolder: true) : nil).putInPlace().path)
             Start chidori and look at it. Keep that folder until you are sure.
             """)
     case ("back", 3):

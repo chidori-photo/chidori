@@ -9,10 +9,11 @@ final class NameMatcher {
     enum Match<Known> {
         case known(Known)
         /// chidori doesn't know it, such as in a folder that wasn't indexed. So a new name changes nothing in the catalog.
+        /// That is only sure if everything that it knows there was found by its name, as `check.py` has it too.
         case unknown
         /// It may be one that chidori knows, but nobody can say which.
         case unsure
-        /// chidori knows this name with another size or time.
+        /// chidori knows this name with another size, time or contents.
         case changed
     }
 
@@ -60,18 +61,16 @@ final class NameMatcher {
             real.removeAll { $0.name == one.name }
             known.removeAll { $0.id == other.id }
         }
+        let isAllKnown = known.isEmpty
         // By what is in them. Those that the share shows as they are aren't listed, and can't be one of these.
         let fitting = try real.map { one in
             try known.filter { try fits($0, listing.entries(in: path.appending(one.name)) ?? []) }
         }
-        var found: Set<Int64> = []
         for (one, folders) in zip(real, fitting) {
             guard let folder = folders.first, folders.count == 1,
                   fitting.count(where: { $0.contains { $0.id == folder.id } }) == 1 else { continue }
             self.folders[path.appending(one.name)] = .known(folder)
-            found.insert(folder.id)
         }
-        let isAllKnown = known.allSatisfy { found.contains($0.id) }
         let missing = Set(all.filter(\.isMissing).map { ShareNames.key($0.name) })
         for one in real where folders[path.appending(one.name)] == nil {
             let isBack = one.name.text.map { missing.contains(ShareNames.key($0)) } ?? false
@@ -117,10 +116,11 @@ final class NameMatcher {
 
         // The share has shown this name, so chidori means this file, or what was there before it.
         take(pairs(real, known, { $0.name.text.map(ShareNames.key) }, { ShareNames.key($0.name) })) { one, other in
-            guard Stamp(one) == Stamp(other) else { return .changed }
+            guard Stamp(one) == Stamp(other), canBeSame(one, other) else { return .changed }
             learn(one.name, other.name)
             return .known(other)
         }
+        let isAllKnown = known.isEmpty
         // To the millisecond, if that tells apart all that have the same size and second.
         let items = Dictionary(grouping: known, by: Stamp.init)
         for (stamp, group) in Dictionary(grouping: real, by: Stamp.init) {
@@ -134,7 +134,7 @@ final class NameMatcher {
         let missing = Set(all.filter(\.isMissing).map { ShareNames.key($0.name) })
         for one in real {
             let isBack = one.name.text.map { missing.contains(ShareNames.key($0)) } ?? false
-            result[one.name] = known.isEmpty && !isBack ? .unknown : .unsure
+            result[one.name] = isAllKnown && !isBack ? .unknown : .unsure
         }
         return result
     }
