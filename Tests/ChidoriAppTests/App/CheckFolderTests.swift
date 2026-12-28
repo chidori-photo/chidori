@@ -350,3 +350,22 @@ func checkForChangesTakesTheResultAway() async throws {
     #expect(await model.rescanIndexedFolders())
     #expect(model.shownCheck.result == nil)
 }
+
+/// The scenario is "Check for Changes begins with the folder I see" in
+/// features/app/scheduled-rescans.feature.
+@MainActor
+@Test(.timeLimit(.minutes(5)), arguments: [false, true])
+func checkForChangesBeginsWithTheOpenFolder(showsSubfolders: Bool) async throws {
+    let library = try await Library()
+    defer { library.remove() }
+    let model = library.model
+    // Italy and Rome in it were checked last, so without this it would be their turn after Spain.
+    await model.checkFolders([try library.id("Library/Italy")])
+    await model.selectFolder(try library.id("Library/Italy"))
+    await model.setShowsSubfolders(showsSubfolders)
+    library.fileSystem.resetCalls()
+    #expect(await model.rescanIndexedFolders())
+    #expect(library.listed == (showsSubfolders
+        ? ["Library/Italy", "Library/Italy/Rome", "Library/Spain"]
+        : ["Library/Italy", "Library/Spain", "Library/Italy/Rome"]))
+}

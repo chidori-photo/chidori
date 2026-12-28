@@ -119,10 +119,11 @@ public struct ScheduledRescan: Sendable {
     /// If `start` isn't nil, it goes on with a check that began then: it leaves out the folders
     /// that were checked since. `previous` is what is still known about that one. What it
     /// couldn't hash isn't tried again. But it looks for twins again: a photo that went missing
-    /// since can be in the place of one that was read before.
+    /// since can be in the place of one that was read before. It ignores `firstFolder` so far.
     public init(
         goingOnSince start: Int64? = nil,
         with previous: ScheduledRescan? = nil,
+        beginningWith firstFolder: FirstFolder? = nil,
         hashingLimit: Int = Self.defaultHashingLimit
     ) {
         looksForChanges = true
@@ -363,6 +364,18 @@ public struct RescanReport: Equatable, Sendable {
         updatedSubfolderCount = 0
         missingSubfolderCount = 0
         isFolderMissing = true
+    }
+}
+
+/// The folder that a check of the whole library begins with.
+public struct FirstFolder: Equatable, Sendable {
+    let id: Int64
+    /// Whether everything inside it comes before the other folders, too.
+    let includesSubfolders: Bool
+
+    public init(id: Int64, includesSubfolders: Bool) {
+        self.id = id
+        self.includesSubfolders = includesSubfolders
     }
 }
 

@@ -593,3 +593,24 @@ func aCopyInTheFolderGetsTheLabelOfAPhotoThatMovedElsewhere(areAllChecked: Bool)
     try await trip.library.indexer.rescanScheduledFolders(&rescan)
     report(try #require(rescan.folderReport), has: [\.missingCount: 1])
 }
+
+// MARK: - The folder that a check of all folders begins with
+
+@Test(arguments: [false, true])
+func aCheckOfAllFoldersBeginsWithTheFolderThatIsOpen(includesSubfolders: Bool) async throws {
+    let trip = try await Trip()
+    // They were checked last, so it would be their turn at the end.
+    trip.library.clock.advance(by: 1)
+    try await trip.check()
+    let open = try trip.library.folder("Library/Trip")
+    var rescan = ScheduledRescan(
+        beginningWith: FirstFolder(id: open.id, includesSubfolders: includesSubfolders)
+    )
+    let count = trip.nas.listings.count
+    try await trip.library.indexer.rescanScheduledFolders(&rescan)
+    let listed = Array(trip.nas.listings.dropFirst(count))
+    #expect(listed.count == 6)
+    #expect(listed.first == "Library/Trip")
+    let inside = Set(["Library/Trip/A", "Library/Trip/B"])
+    #expect(Set(includesSubfolders ? listed[1...2] : listed.suffix(2)) == inside)
+}

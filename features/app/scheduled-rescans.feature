@@ -559,3 +559,16 @@ Feature: Scheduled rescans
     When a check of all folders finds out that it is the moved photo
     Then the photo is still selected
     And it has the color label it had before
+
+  @services @ui
+  Scenario Outline: Check for Changes begins with the folder I see
+    Given an open folder that was checked last
+    And Show Photos in Subfolders is <switch>
+    When I choose Check for Changes
+    Then the open folder is looked at first
+    And its subfolders come <when>
+
+    Examples:
+      | switch | when                              |
+      | on     | right after it                    |
+      | off    | in their turn with all the others |
