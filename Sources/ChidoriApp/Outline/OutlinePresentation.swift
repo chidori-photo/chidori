@@ -6,7 +6,11 @@ import SwiftUI
 final class OutlineNodeBox<ID: Hashable & Sendable> {
     let id: ID
     fileprivate(set) var symbolName: String
-    fileprivate(set) var title: String
+    fileprivate(set) var title: String {
+        didSet { if title != oldValue { nameWidth = nil } }
+    }
+    /// How wide the title is, once somebody needed to know.
+    fileprivate var nameWidth: CGFloat?
     fileprivate(set) var mark: OutlineMark?
     fileprivate(set) var detail: OutlineDetail?
     /// Whether it can be expanded although it has no children yet.
@@ -137,6 +141,8 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
 /// The number is last, so that all of them end at the same edge, whatever else a row has. Without
 /// one, the dot or else the mark is at that edge. "Loading…" comes right after the title, so that
 /// only the title makes room for it.
+///
+/// The title keeps room for three letters. With less than that, what is after it follows it out of view.
 @MainActor
 final class OutlineRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("OutlineRowCell")
@@ -166,6 +172,15 @@ final class OutlineRowCellView: NSTableCellView {
     private lazy var markGap = dotView.leadingAnchor.constraint(equalTo: markView.trailingAnchor)
     private lazy var dotWidth = dotView.widthAnchor.constraint(equalToConstant: 0)
     private lazy var countGap = countField.leadingAnchor.constraint(equalTo: dotView.trailingAnchor)
+    private lazy var iconStart = iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.spaceBeforeIcon)
+
+    private static let spaceBeforeIcon: CGFloat = 2
+    /// Enough for three letters, or for two Japanese ones and the dots between them.
+    static let leastNameWidth: CGFloat = 40
+    /// Everything in a row but the title and `OutlinePresentationMetrics.roomAtEnd`: the space before the
+    /// symbol, the symbol, the gaps before and after the title, and the space after the number. And 2
+    /// points more, because the widths of names are only added up.
+    static let spaceBesideName: CGFloat = spaceBeforeIcon + OutlinePresentationMetrics.symbolSize + 4 + 6 + 4 + 2
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -179,6 +194,8 @@ final class OutlineRowCellView: NSTableCellView {
 
     private func configureSubviews() {
         identifier = Self.reuseIdentifier
+        // What is scrolled out of view at either side must not lie beside the highlight.
+        clipsToBounds = true
         titleField.translatesAutoresizingMaskIntoConstraints = false
         titleField.lineBreakMode = .byTruncatingMiddle
         titleField.maximumNumberOfLines = 1
@@ -217,8 +234,11 @@ final class OutlineRowCellView: NSTableCellView {
         addSubview(markView)
         addSubview(dotView)
         addSubview(countField)
+        // Weaker than the least width of the title, and stronger than all texts that can be cut off.
+        let end = countField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
+        end.priority = .init(499)
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            iconStart,
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
             iconView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
@@ -235,9 +255,26 @@ final class OutlineRowCellView: NSTableCellView {
             markGap,
             countField.centerYAnchor.constraint(equalTo: centerYAnchor),
             countGap,
-            countField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            end,
+            titleField.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.leastNameWidth),
             titleField.trailingAnchor.constraint(lessThanOrEqualTo: loadingField.leadingAnchor, constant: -6),
         ])
+    }
+
+    /// Shows what is left of the row while the list is scrolled sideways.
+    ///
+    /// - Parameters:
+    ///   - covered: How much of its start is out of view.
+    ///   - isScrolled: Whether the list is scrolled at all. Then a name is cut off at its end, because
+    ///     letters would jump around with a gap in the middle that gets smaller.
+    func scrollSideways(covered: CGFloat, isScrolled: Bool) {
+        if iconStart.constant != Self.spaceBeforeIcon - covered {
+            iconStart.constant = Self.spaceBeforeIcon - covered
+        }
+        let lineBreakMode: NSLineBreakMode = isScrolled ? .byTruncatingTail : .byTruncatingMiddle
+        if titleField.lineBreakMode != lineBreakMode {
+            titleField.lineBreakMode = lineBreakMode
+        }
     }
 
     var titleText: String {
@@ -404,8 +441,7 @@ private final class ClosureMenuItem: NSMenuItem {
     }
 }
 
-/// Scroll view that reports layout changes so the outline column can fill the
-/// pane or widen for deep trees while horizontal scrolling stays available.
+/// Scroll view that reports layout changes, so that the list always has its width.
 @MainActor
 final class OutlineScrollView: NSScrollView {
     var onLayout: (() -> Void)?
@@ -414,6 +450,10 @@ final class OutlineScrollView: NSScrollView {
     /// The part of the content that was in view before the height changed, until the next layout. By
     /// then, AppKit may have scrolled.
     fileprivate var inViewBefore: NSRect?
+
+    /// Otherwise macOS scrolls without waiting for the main thread, and what stays at the edge of the
+    /// view would come after it, a moment later.
+    override class var isCompatibleWithResponsiveScrolling: Bool { false }
 
     override func setFrameSize(_ newSize: NSSize) {
         if inViewBefore == nil, newSize.height != frame.height { inViewBefore = contentView.bounds }
@@ -433,6 +473,9 @@ final class OutlineScrollView: NSScrollView {
 
 /// What scrolls, with a place for a heading above the first row.
 ///
+/// Sideways, only the names scroll. The list has the width of the view and is moved along, so that it
+/// stays where it is on the screen, with its highlights and what stands at the end of its rows.
+///
 /// Its insets stay as they are, because macOS fades all rows in them, as it does under the toolbar.
 @MainActor
 private final class OutlineClipView: NSClipView {
@@ -441,6 +484,8 @@ private final class OutlineClipView: NSClipView {
     var start: CGFloat { -contentInsets.top - headingHeight }
     /// The place that shows the last row, or the start if all rows fit.
     var end: CGFloat { max(start, documentRect.maxY - bounds.height) }
+    /// What the longest name needs, or the width of the view if that is more.
+    var contentWidth: CGFloat = 0
 
     override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
         var allowed = super.constrainBoundsRect(proposedBounds)
@@ -451,6 +496,10 @@ private final class OutlineClipView: NSClipView {
             allowed.origin.y = goesToFirstRow ? start : max(proposedBounds.minY, start)
         }
         allowed.origin.y = min(allowed.minY, end)
+        // `super` knows only the width of the list.
+        let pixels = window?.backingScaleFactor ?? 2
+        let x = min(max(proposedBounds.minX, 0), max(0, contentWidth - proposedBounds.width))
+        allowed.origin.x = (x * pixels).rounded() / pixels
         return allowed
     }
 
@@ -463,13 +512,15 @@ private final class OutlineClipView: NSClipView {
     /// by the toolbar, so that one whose rows all fit could be scrolled.
     override var documentRect: NSRect {
         var content = super.documentRect
-        content.origin.y = -headingHeight
+        content.origin = NSPoint(x: 0, y: -headingHeight)
+        content.size.width = max(contentWidth, bounds.width)
         content.size.height = contentHeight()
         return content
     }
 }
 
-/// Tells about the keys that a list doesn't use by itself, and when it gets the keyboard.
+/// Tells about the keys that a list doesn't use by itself, and when it gets the keyboard. It also draws
+/// the names and triangles where they are scrolled to.
 @MainActor
 private final class OutlineListView: NSOutlineView {
     /// Returns false if nobody wants it.
@@ -478,6 +529,35 @@ private final class OutlineListView: NSOutlineView {
     var onCommandDelete: (() -> Void)?
     var onKeyboard: ((Bool) -> Void)?
     var takesKeyboard = false
+    /// Gets the row that a key has highlighted.
+    var onKeyRow: ((Int) -> Void)?
+
+    /// How far the names are scrolled to the left.
+    var sideways: CGFloat = 0
+    /// What a sidebar leaves free on each side of a highlight.
+    static let margin: CGFloat = 10
+    /// How far to the left a scrolled name can be seen: as far from the edge of the highlight as the
+    /// number at the other end.
+    static let firstLetter = margin + 4
+
+    /// Where the space of a row's symbol and name begins while the list isn't scrolled sideways.
+    func start(ofRow row: Int) -> CGFloat { super.frameOfCell(atColumn: 0, row: row).minX }
+
+    /// How much of that is scrolled out of view.
+    func covered(ofRow row: Int) -> CGFloat { max(0, Self.firstLetter - (start(ofRow: row) - sideways)) }
+
+    /// AppKit asks this wherever it puts a cell.
+    override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
+        var frame = super.frameOfCell(atColumn: column, row: row)
+        frame.origin.x = max(Self.firstLetter, frame.minX - sideways)
+        frame.size.width = max(0, bounds.width - Self.margin - frame.minX)
+        return frame
+    }
+
+    /// The same for a triangle.
+    override func frameOfOutlineCell(atRow row: Int) -> NSRect {
+        super.frameOfOutlineCell(atRow: row).offsetBy(dx: -sideways, dy: 0)
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -513,7 +593,9 @@ private final class OutlineListView: NSOutlineView {
             onCommandDelete()
             return
         }
+        let before = selectedRowIndexes
         super.keyDown(with: event)
+        selectedRowIndexes.subtracting(before).last.map { onKeyRow?($0) }
     }
 }
 
@@ -536,7 +618,8 @@ struct OutlineDragging<ID> {
 final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     private let outlineScrollView = OutlineScrollView()
     private let clipView = OutlineClipView()
-    let outlineView: NSOutlineView = OutlineListView()
+    private let list = OutlineListView()
+    var outlineView: NSOutlineView { list }
 
     var scrollView: NSScrollView {
         outlineScrollView
@@ -553,20 +636,20 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     var onDoubleClick: ((ID) -> Void)?
     /// What the Escape key does, if anything.
     var onEscape: (() -> Void)? {
-        didSet { (outlineView as? OutlineListView)?.onEscape = onEscape }
+        didSet { list.onEscape = onEscape }
     }
     /// What ⌘⌫ does, if anything. The menu bar can have this key too, but may learn later than the
     /// list who has the keyboard.
     var onCommandDelete: (() -> Void)? {
-        didSet { (outlineView as? OutlineListView)?.onCommandDelete = onCommandDelete }
+        didSet { list.onCommandDelete = onCommandDelete }
     }
     /// Tells when the list gets the keyboard, and when it loses it.
     var onKeyboard: ((Bool) -> Void)? {
-        didSet { (outlineView as? OutlineListView)?.onKeyboard = onKeyboard }
+        didSet { list.onKeyboard = onKeyboard }
     }
     /// Whether the list gets the keyboard as soon as it is in a window.
     var takesKeyboard = false {
-        didSet { (outlineView as? OutlineListView)?.takesKeyboard = takesKeyboard }
+        didSet { list.takesKeyboard = takesKeyboard }
     }
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
@@ -602,16 +685,16 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// See `setReplacedDetails`.
     private var replacedDetails: [OutlineDetail: OutlineDetail] = [:]
     /// See `setCounts`.
-    private var counts: [ID: Int] = [:]
-    /// How deep the rows reach that were shown since the last reload, for their
-    /// width. Folders inside a collapsed one don't count until it is expanded.
-    private var maxDepth = 0 {
-        didSet {
-            if maxDepth > oldValue {
-                fitColumnWidth()
-            }
-        }
-    }
+    private var counts: [ID: Int]?
+    /// What the longest name of each level needs, with what stands at the end of its row. Only rows
+    /// count that have one: what is inside a collapsed node doesn't.
+    private var longestNames: [CGFloat] = []
+    /// Whether `longestNames` is out of date. The next layout brings it up to date, once for all changes
+    /// since the last one, and not while the user drags the edge of the list.
+    private var needsMeasuring = false
+    /// Whether rows are gone, so that the names may need less than before. A mark or a number that is
+    /// gone isn't enough: a list that is scrolled to its end would move.
+    private var mayNeedLess = false
     private var hasAppliedInitialNodes = false
     /// A node to scroll to as soon as the view has a height.
     private var awaitingScrollID: ID?
@@ -631,14 +714,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// because nothing but this tree can do anything with it.
     private var draggedID: ID?
     private static var draggedNode: NSPasteboard.PasteboardType { .init("org.chidori.outline-node") }
-    /// The column width for a tree that is too deep for the pane.
-    private var scrollingColumnWidth: CGFloat { columnWidth(forDeepestRow: 220) }
-
-    /// - Parameter content: The space for the triangle, the folder symbol, the title, the
-    ///   mark and the detail of the deepest row.
-    private func columnWidth(forDeepestRow content: CGFloat) -> CGFloat {
-        content + CGFloat(maxDepth) * OutlinePresentationMetrics.indentationPerLevel
-    }
+    /// A name counts only up to this width, about 90 letters, so that a single one can't make the list endless.
+    private static var longestName: CGFloat { 600 }
 
     override init() {
         super.init()
@@ -670,11 +747,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         outlineView.delegate = self
         outlineView.target = self
         outlineView.action = #selector(choose)
-        (outlineView as? OutlineListView)?.onReturn = { [weak self] in
+        list.onReturn = { [weak self] in
             guard let self, let action = onReturn ?? onChoose else { return false }
             if let id = selectedIDs.first, selectedIDs.count == 1 { action(id) }
             return true
         }
+        list.onKeyRow = { [weak self] in self?.showName(ofRow: $0) }
         outlineView.doubleAction = #selector(doubleClick)
         outlineView.registerForDraggedTypes([Self.draggedNode])
         outlineView.setDraggingSourceOperationMask(.move, forLocal: true)
@@ -688,9 +766,19 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         outlineScrollView.drawsBackground = false
         outlineScrollView.borderType = .noBorder
         outlineScrollView.onLayout = { [weak self] in
-            self?.fitColumnWidth()
+            self?.fitWidth()
             self?.keepRowsOnScreen()
             self?.keepAtStart()
+        }
+        // AppKit tells this at once, whatever has scrolled, so all of it is drawn together.
+        clipView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(boundsChanged), name: NSView.boundsDidChangeNotification, object: clipView)
+    }
+
+    @objc private func boundsChanged() {
+        if clipView.bounds.minX != list.sideways {
+            placeNames()
         }
     }
 
@@ -725,40 +813,149 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
     }
 
-    private func fitColumnWidth() {
+    /// Gives the list the width of the view, all rows the same indentation, and the names as much room to
+    /// scroll sideways as the longest one needs.
+    private func fitWidth() {
+        measureNames()
         let viewport = outlineScrollView.contentSize.width
         // NSOutlineView extends its cell views 16 pt past the column width, and
         // a sidebar draws the selection 10 pt narrower than the row on each side.
         // Without room for both, a right-aligned detail would stand outside the
         // selection.
-        let overhang: CGFloat = 16 + 10
-        // Scroll sideways only if the deepest title would get too short next to
-        // “Loading…”. In a sidebar of 260 points, that is at more
-        // than six levels below the root, also next to a scroll bar.
-        let fits = columnWidth(forDeepestRow: 140) + overhang <= viewport
-        let documentWidth = fits ? viewport : max(viewport, scrollingColumnWidth + overhang)
-        let columnWidth = max(0, documentWidth - overhang)
-        // Deep untrusted folder trees can outgrow the pane width; keep the title reachable with
-        // horizontal scrolling instead of clipping it. Not always, or a Mac that always shows
-        // scroll bars would show one here for nothing.
-        if outlineScrollView.hasHorizontalScroller == fits {
-            outlineScrollView.hasHorizontalScroller = !fits
-        }
+        let columnWidth = max(0, viewport - 16 - OutlineListView.margin)
         if abs(outlineColumn.width - columnWidth) > 0.5 {
             outlineColumn.width = columnWidth
         }
-        if abs(outlineView.frame.width - documentWidth) > 0.5 {
-            outlineView.setFrameSize(
-                NSSize(width: documentWidth, height: outlineView.frame.height)
-            )
+        if abs(list.frame.width - viewport) > 0.5 {
+            list.setFrameSize(NSSize(width: viewport, height: list.frame.height))
+        }
+        var width: CGFloat = 0
+        if list.numberOfRows > 0 {
+            let besideNames = list.start(ofRow: 0) + OutlineRowCellView.spaceBesideName + OutlineListView.margin
+            let step = OutlineIndentation.step(
+                width: viewport - besideNames, depth: longestNames.count - 1, roomAtEnd: usualRoomAtEnd)
+            if list.indentationPerLevel != step {
+                list.indentationPerLevel = step
+            }
+            for (level, name) in longestNames.enumerated() {
+                width = max(width, (besideNames + CGFloat(level) * step + name).rounded(.up))
+            }
+        }
+        // Only if there is something to see, or a Mac that always shows scroll bars would have one here
+        // for nothing.
+        let scrolls = width > viewport
+        if outlineScrollView.hasHorizontalScroller != scrolls {
+            outlineScrollView.hasHorizontalScroller = scrolls
+            outlineScrollView.invalidateIntrinsicContentSize()
+        }
+        if clipView.contentWidth != width {
+            clipView.contentWidth = width
+            scrollSideways(to: clipView.bounds.minX)
+            outlineScrollView.reflectScrolledClipView(clipView)
+        }
+        placeNames()
+    }
+
+    /// What the end of a row usually needs. Always the same for a list, so that no number and no mark
+    /// changes the indentation.
+    private var usualRoomAtEnd: CGFloat {
+        OutlinePresentationMetrics.roomAtEnd(hasMark: true, hasDot: counts == nil, count: counts == nil ? nil : 1_000)
+    }
+
+    private func measureNames() {
+        guard needsMeasuring else {
+            return
+        }
+        needsMeasuring = false
+        var longest: [CGFloat] = []
+        measure(rootBoxes, level: 0, into: &longest)
+        if !mayNeedLess {
+            for (level, name) in longestNames.enumerated() where longest.indices.contains(level) {
+                longest[level] = max(longest[level], name)
+            }
+        }
+        mayNeedLess = false
+        longestNames = longest
+    }
+
+    private func measure(_ boxes: [OutlineNodeBox<ID>], level: Int, into longest: inout [CGFloat]) {
+        if longest.count == level {
+            longest.append(0)
+        }
+        for box in boxes {
+            let name = box.nameWidth ?? NameWidth.of(box.title)
+            box.nameWidth = name
+            let atEnd = OutlinePresentationMetrics.roomAtEnd(
+                hasMark: (replacedMarks[box.id] ?? box.mark)?.symbolName != nil, hasDot: box.detail != nil,
+                count: counts?[box.id])
+            longest[level] = max(longest[level], min(name, Self.longestName) + atEnd)
+            // Our own set first, because asking AppKit takes longer.
+            if !box.children.isEmpty, memory.expandedIDs.contains(box.id), list.isItemExpanded(box) {
+                measure(box.children, level: level + 1, into: &longest)
+            }
         }
     }
 
-    /// Makes room for the rows inside a box that is expanded.
-    private func makeRoomForChildren(of box: OutlineNodeBox<ID>) {
-        // Every box knows the one it is in, so this counts the levels above.
-        let depth = sequence(first: box, next: \.parent).reduce(0) { count, _ in count + 1 }
-        maxDepth = max(maxDepth, depth)
+    /// Has the next layout look for the longest names again.
+    private func namesChanged() {
+        needsMeasuring = true
+        outlineScrollView.needsLayout = true
+    }
+
+    /// Puts the names and triangles where they are scrolled to, and the list and its heading back into view.
+    private func placeNames() {
+        list.sideways = clipView.bounds.minX
+        for view in [list, outlineScrollView.heading].compactMap(\.self) where view.frame.minX != list.sideways {
+            view.setFrameOrigin(NSPoint(x: list.sideways, y: view.frame.minY))
+        }
+        list.enumerateAvailableRowViews { rowView, row in
+            self.placeName(in: rowView, row: row)
+        }
+    }
+
+    private func placeName(in rowView: NSTableRowView, row: Int) {
+        guard row >= 0, rowView.numberOfColumns > 0, let cell = rowView.view(atColumn: 0) as? OutlineRowCellView else {
+            return
+        }
+        cell.frame = rowView.convert(list.frameOfCell(atColumn: 0, row: row), from: list)
+        cell.scrollSideways(covered: list.covered(ofRow: row), isScrolled: list.sideways > 0)
+        if let triangle = rowView.subviews.first(where: { $0.identifier == NSOutlineView.disclosureButtonIdentifier }) {
+            triangle.frame = rowView.convert(list.frameOfOutlineCell(atRow: row), from: list)
+            // It would stick out of the highlight.
+            triangle.isHidden = triangle.frame.midX < OutlineListView.firstLetter
+        }
+    }
+
+    /// Rows that come into view while the list is scrolled sideways.
+    func outlineView(_ outlineView: NSOutlineView, didAdd rowView: NSTableRowView, forRow row: Int) {
+        placeName(in: rowView, row: row)
+    }
+
+    private func scrollSideways(to x: CGFloat) {
+        var place = clipView.bounds
+        place.origin.x = x
+        place.origin.x = clipView.constrainBoundsRect(place).minX
+        if place.minX != clipView.bounds.minX {
+            clipView.scroll(to: place.origin)
+            outlineScrollView.reflectScrolledClipView(clipView)
+        }
+    }
+
+    /// Scrolls to a row, and sideways if the start of its name isn't in view.
+    private func bringIntoView(_ row: Int) {
+        list.scrollRowToVisible(row)
+        showName(ofRow: row)
+    }
+
+    private func showName(ofRow row: Int) {
+        // The row may be new, in a folder that was opened for it.
+        fitWidth()
+        let start = list.start(ofRow: row)
+        // How far the list has to be scrolled at least for three letters, and at most for the first one.
+        let least = start + OutlineRowCellView.spaceBesideName + OutlineRowCellView.leastNameWidth
+            - (list.bounds.width - OutlineListView.margin)
+        let most = max(0, start - OutlineListView.firstLetter)
+        scrollSideways(to: min(max(clipView.bounds.minX, least), most))
     }
 
     /// The selected nodes from top to bottom.
@@ -779,7 +976,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private func rowsChanged() {
         outlineScrollView.invalidateIntrinsicContentSize()
         // AppKit has made the list a few points wider than the view, and with it the highlight.
-        outlineScrollView.needsLayout = true
+        namesChanged()
+    }
+
+    /// How much a permanent scroll bar below the rows takes, if there is one.
+    var scrollBarHeight: CGFloat {
+        outlineScrollView.frame.height - outlineScrollView.contentSize.height
     }
 
     var visibleRowCount: Int {
@@ -828,13 +1030,15 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     /// Shows these numbers in the rows. They aren't part of the nodes, because they change on
     /// their own: a new one only changes the text of a row in view, however many nodes there are.
-    func setCounts(_ counts: [ID: Int]) {
+    /// Nil for a list that never has any.
+    func setCounts(_ counts: [ID: Int]?) {
         // Takes no time for the same dictionary as before, which SwiftUI often passes.
         guard self.counts != counts else {
             return
         }
         self.counts = counts
         refreshVisibleCells()
+        namesChanged()
     }
 
     /// Shows other marks than those of the nodes, for the few that change more often than
@@ -845,6 +1049,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
         replacedMarks = marks
         refreshVisibleCells()
+        namesChanged()
     }
 
     /// Shows other details instead of these, such as those with the user's names for the color
@@ -865,11 +1070,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         rootBoxes.forEach(register)
         memory.expandedIDs.formIntersection(boxesByID.keys)
         awaitingExpansionIDs = memory.expandedIDs
-        maxDepth = 0
+        mayNeedLess = true
 
         outlineView.reloadData()
         expandAwaiting(rootBoxes)
-        fitColumnWidth()
+        needsMeasuring = true
+        fitWidth()
 
         // Reloading keeps the highlight without forcing a scroll: a user who
         // scrolled the tree away stays where they were.
@@ -935,6 +1141,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             }
         }
         if !change.removed.isEmpty {
+            mayNeedLess = true
             for index in change.removed {
                 forget(children[index])
             }
@@ -966,9 +1173,6 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
                 inParent: change.parent,
                 withAnimation: []
             )
-            if let parent = change.parent, outlineView.isItemExpanded(parent) {
-                makeRoomForChildren(of: parent)
-            }
         }
     }
 
@@ -1028,7 +1232,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         cell.configure(
             symbolName: box.symbolName,
             title: box.title,
-            count: counts[box.id].map { OutlineCount(number: $0, spokenText: spokenCount($0)) },
+            count: counts?[box.id].map { OutlineCount(number: $0, spokenText: spokenCount($0)) },
             mark: replacedMarks[box.id] ?? box.mark,
             detail: box.detail.map { replacedDetails[$0] ?? $0 },
             isLoading: loadingTasks[box.id] != nil
@@ -1154,7 +1358,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
         let point = outlineView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
         var inView = clipView.bounds
-        inView.origin.y += clipView.contentInsets.top
+        // The list isn't scrolled sideways, only what is in it.
+        inView.origin = NSPoint(x: 0, y: inView.minY + clipView.contentInsets.top)
         inView.size.height -= clipView.contentInsets.top
         let row = inView.contains(point) ? outlineView.row(at: point) : -1
         return row < 0 ? nil : row
@@ -1207,7 +1412,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         if laidOutStart == nil {
             awaitingScrollID = id
         } else {
-            row(for: id).map(outlineView.scrollRowToVisible)
+            row(for: id).map(bringIntoView)
         }
     }
 
@@ -1256,7 +1461,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
         // The toolbar covers the rest.
         let covered = clipView.contentInsets.top
-        before.origin.y += covered
+        before.origin = NSPoint(x: 0, y: before.minY + covered)
         before.size.height -= covered
         // Where the list can begin. Each row that stays in view leaves less of it, unless there is no
         // room for that one too.
@@ -1293,7 +1498,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         laidOutStart = start
         if let id = awaitingScrollID, outlineScrollView.window != nil {
             awaitingScrollID = nil
-            row(for: id).map(outlineView.scrollRowToVisible)
+            row(for: id).map(bringIntoView)
         }
     }
 
@@ -1554,7 +1759,6 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         rowsChanged()
         memory.expandedIDs.insert(box.id)
         awaitingExpansionIDs.remove(box.id)
-        makeRoomForChildren(of: box)
         // Expanding those that wait isn't the user's doing.
         let isUsers = !isApplyingState && !isExpandingAwaiting
         expandAwaiting(box.children)
@@ -1573,6 +1777,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// really collapses them all but looks the same here, so a later reload
     /// expands them again.
     func outlineViewItemDidCollapse(_ notification: Notification) {
+        mayNeedLess = true
         rowsChanged()
         guard let box = notification.userInfo?["NSObject"] as? OutlineNodeBox<ID>,
               box.parent.map(outlineView.isItemExpanded) ?? true else {
@@ -1592,7 +1797,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     /// See `OutlineTreeController.setReplacedDetails`.
     var replacedDetails: [OutlineDetail: OutlineDetail] = [:]
     /// See `OutlineTreeController.setCounts`.
-    var counts: [ID: Int] = [:]
+    var counts: [ID: Int]?
     var spokenCount: (Int) -> String = { $0.formatted() }
     /// The selected nodes from top to bottom.
     let selection: Binding<[ID]>
@@ -1671,7 +1876,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         guard let width = proposal.width, proposal.height == .infinity else {
             return nil
         }
-        return CGSize(width: width, height: context.coordinator.controller.rowsHeight)
+        let controller = context.coordinator.controller
+        return CGSize(width: width, height: controller.rowsHeight + controller.scrollBarHeight)
     }
 
     /// SwiftUI calls this when the view goes away.
@@ -1715,6 +1921,27 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         accessibilityLabel: "Folders"
     )
     .frame(width: 280, height: 320)
+}
+
+/// Scroll sideways to read the long names.
+#Preview("Outline: many levels") {
+    let names = ["Photos", "2019–2024 Travel and Family", "日本の旅行アルバム", "Kansai", "京都の秋の旅行と紅葉のお寺めぐり"]
+    let nodes = (0..<13).reversed().reduce([OutlineNodeSnapshot<Int>]()) { children, level in
+        [OutlineNodeSnapshot(
+            id: level, title: names[level % names.count], mark: OutlineMark(symbolName: "circle", text: "Not indexed"), detail: nil,
+            children: children)]
+    }
+    let memory = OutlineMemory<Int>()
+    memory.expandedIDs = Set(0..<13)
+    memory.isInUse = true
+    return OutlineTreeView(
+        nodes: nodes,
+        counts: Dictionary(uniqueKeysWithValues: (0..<13).map { ($0, 3_482_141 >> (2 * $0)) }),
+        selection: .constant([3]),
+        accessibilityLabel: "Folders",
+        memory: memory
+    )
+    .frame(width: 260, height: 340)
 }
 
 /// Expand "Trips" to see its row while it is loading.

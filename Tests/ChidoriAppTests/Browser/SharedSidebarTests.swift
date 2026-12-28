@@ -711,7 +711,8 @@ extension WindowTests {
         let before = area.contentView.bounds.minY
         let point = NSPoint(x: 100, y: try app.line() + 2)
         try #require(try app.view(atHeight: point.y) as? PaneEdgeView).scrollWheel(with: try app.scroll(at: point))
-        #expect(area.contentView.bounds.minY > before)
+        // A wheel that counts lines scrolls smoothly, so not at once.
+        await waitUntil { area.contentView.bounds.minY > before }
 
         app.model.sidebar.showsCollections = false
         await app.settle()

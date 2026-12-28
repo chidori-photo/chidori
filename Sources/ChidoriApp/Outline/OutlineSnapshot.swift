@@ -239,4 +239,14 @@ enum OutlinePresentationMetrics {
     static let gapBeforeNumber: CGFloat = 4
     /// The space for the folder symbol, and for the mark.
     static let symbolSize: CGFloat = 16
+
+    /// What stands at the end of a row takes this much, with the gaps between its parts.
+    @MainActor
+    static func roomAtEnd(hasMark: Bool, hasDot: Bool, count: Int?) -> CGFloat {
+        var room: CGFloat = 0
+        if hasMark { room = symbolSize }
+        if hasDot { room += (room > 0 ? gapBeforeNumber : 0) + dotSize }
+        if let count { room += (room > 0 ? gapBeforeNumber : 0) + CountStyle.width(of: count) }
+        return room
+    }
 }
