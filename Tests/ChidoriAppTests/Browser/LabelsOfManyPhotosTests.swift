@@ -188,7 +188,7 @@ func theMenuBarChecksALabelOnlyIfAllSelectedPhotosHaveIt(
     await photo.open()
     #expect(checkedItems(in: title, of: photo.menu) == [], "the catalog hasn't answered")
     gate.release()
-    await folder.model.photosInOpenedMenuBar?.catalogRead?.value
+    await folder.model.openedMenu.inMenuBar?.catalogRead?.value
     await waitUntilMainThreadIsIdle()
     #expect(checkedItems(in: title, of: photo.menu) == checked)
     #expect(probe.labelReadsOnMainThread == [false])

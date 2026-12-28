@@ -32,7 +32,7 @@ These are the parts that `AppModel` holds, as of 2026-12-27, by the code and its
 | `DockProgress` | Yes | |
 | `NewPhotosAbove` | Yes | |
 | `PlaceChanges` | Yes | |
-| `PhotosInMenu` | Yes | |
+| `PhotosInMenu`, `OpenedMenu` | Yes | |
 | `ReplacedItems` | Yes | |
 | `ShownCheck` | Yes | |
 | `ProblemState` | No | When a failure is news for VoiceOver, and that asking for the details again opens them again. Dismissing messages is tested without it |
