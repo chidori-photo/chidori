@@ -261,7 +261,7 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
 
 // MARK: - Golden orders
 
-/// The exact orders of algorithm version 1. A saved seed promises them, so if one
+/// The exact orders of algorithm version 1. A seed promises them, so if one
 /// changes, `ShuffleConfiguration.algorithmVersion` must go up. They come from a
 /// separate model of the decision in Python, not from this code.
 ///

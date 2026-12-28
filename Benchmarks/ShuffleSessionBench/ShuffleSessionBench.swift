@@ -86,7 +86,7 @@ struct Bench {
     let clock = ContinuousClock()
 
     func sessions(_ catalog: CatalogDatabase) -> OrderingSessions {
-        OrderingSessions(catalog: catalog, seed: ShuffleSeed(rawValue: 1), saveSeed: { _ in }) {
+        OrderingSessions(catalog: catalog, seed: ShuffleSeed(rawValue: 1)) {
             ShuffleSeed(rawValue: 1)
         }
     }
@@ -184,7 +184,7 @@ struct Bench {
         let indexer = try SyntheticCatalog(path: path)
         let benchClock = BenchClock()
         let sessions = OrderingSessions(
-            catalog: catalog, seed: ShuffleSeed(rawValue: 1), saveSeed: { _ in },
+            catalog: catalog, seed: ShuffleSeed(rawValue: 1),
             makeSeed: { ShuffleSeed(rawValue: 1) },
             now: { benchClock.now })
         let population = Population(folderID: folderID, includesSubfolders: true)

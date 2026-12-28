@@ -116,7 +116,7 @@ enum ShuffleText {
     static let balancingTurnsOnSubfolders = "Balancing folders turns on Show Photos in Subfolders"
 
     static let seedExplanation =
-        "The same seed and settings repeat an order while the photos stay the same. There is one seed for all folders. A new one also changes the others the next time you open them."
+        "The same seed and settings repeat an order while the photos stay the same. One seed counts for all folders and smart collections, until you quit chidori. To see an order again later, copy the seed and enter it again."
 
     /// Without separators in the number, so that it looks like what can be typed.
     static let seedProblem = "Enter a whole number from \(UInt64.min) to \(UInt64.max)."

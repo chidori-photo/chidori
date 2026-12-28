@@ -11,11 +11,6 @@ import ChidoriServices
 
 @MainActor
 private extension ShuffledBrowser {
-    /// The one that all folders and smart collections are shuffled with now.
-    var seedInUse: ShuffleSeed {
-        get async { await environment.shuffle.sessions.seed }
-    }
-
     /// The order of a folder with its subfolders for a seed, worked out without the app.
     func order(of folder: Folder, _ settings: ShuffleSettings, _ seed: ShuffleSeed) async throws -> [Int64] {
         let population = Population(folderID: folder.id, includesSubfolders: true)

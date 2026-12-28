@@ -68,18 +68,18 @@ final class LockedList<Element: Sendable>: @unchecked Sendable {
 /// A library with the folders Trip, Trip/Day and Other, and its ordering
 /// sessions. New seeds are 1,000, 1,001 and so on.
 ///
-/// Making another one with the same catalog and the `savedSeed` is like a restart.
+/// Making another one with the same catalog is like a restart, after which the user can
+/// enter the seed from before.
 struct ShuffledLibrary {
     let catalog: CatalogDatabase
     let sessions: OrderingSessions
     let gated: GatedShuffleCatalog
-    private let savedSeeds = LockedList<ShuffleSeed>()
     let trip: Folder
     let day: Folder
     let other: Folder
 
     /// - Parameters:
-    ///   - seed: The one that was saved before.
+    ///   - seed: The one to begin with.
     ///   - isGated: Whether reads wait for `gated.gate`.
     ///   - orderIsComplete: Called when an order is complete, just before it counts.
     init(
@@ -100,10 +100,8 @@ struct ShuffledLibrary {
         other = try folder("Library/Other", in: root.id)
         gated = GatedShuffleCatalog(base: catalog)
         let seeds = LockedList<Void>()
-        savedSeeds.append(seed)
         sessions = OrderingSessions(
             catalog: isGated ? gated : catalog, seed: seed,
-            saveSeed: { [savedSeeds] in savedSeeds.append($0) },
             makeSeed: {
                 seeds.append(())
                 return ShuffleSeed(rawValue: UInt64(999 + seeds.values.count))
@@ -111,8 +109,10 @@ struct ShuffledLibrary {
             orderIsComplete: orderIsComplete)
     }
 
-    /// The seed that a restart would find.
-    var savedSeed: ShuffleSeed { savedSeeds.values.last! }
+    /// The app's seed, which counts for all folders.
+    var seed: ShuffleSeed {
+        get async { await sessions.seed }
+    }
 
     var own: Population { Population(folderID: trip.id) }
     var whole: Population { Population(folderID: trip.id, includesSubfolders: true) }
@@ -182,7 +182,7 @@ struct ShuffledLibrary {
     func freshOrder(
         _ population: Population, _ configuration: ShuffleConfiguration
     ) async throws -> [Int64] {
-        try await ShuffledLibrary(catalog, seed: savedSeed).sessions
+        try await ShuffledLibrary(catalog, seed: seed).sessions
             .start(population, configuration: configuration).itemIDs
     }
 }

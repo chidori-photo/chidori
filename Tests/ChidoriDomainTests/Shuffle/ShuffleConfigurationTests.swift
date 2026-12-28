@@ -1,5 +1,5 @@
 // Covers features/browsing/shuffle.feature: the options of the strategies, and
-// how they and the seed are saved.
+// how they are saved.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -92,13 +92,6 @@ private func configuration(_ json: String) throws -> ShuffleConfiguration {
 ])
 func savedConfigurationsWithoutAMeaningAreRefused(text: String) {
     #expect(throws: DecodingError.self) { try configuration(text) }
-}
-
-@Test func seedsAreSavedAsPlainNumbers() throws {
-    let seed = ShuffleSeed(rawValue: .max)
-    #expect(try json([seed]) == "[18446744073709551615]")
-    let read = try JSONDecoder().decode([ShuffleSeed].self, from: Data("[18446744073709551615]".utf8))
-    #expect(read == [seed])
 }
 
 @Test func configurationsNameTheGroupingTheyNeed() throws {

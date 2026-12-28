@@ -153,7 +153,6 @@ final class ShuffledBrowser {
     var readGates: [ReadGate] = []
     let mount = MutableMountResolver("/Volumes/Test")
     let sortStore: FolderSortPreferenceStore
-    /// Its first seed is 500.
     let settingsStore: ShuffleSettingsStore
     private let seeds = SeedCounter()
     let stateStore = BrowserStateStore.ephemeral()
@@ -186,8 +185,8 @@ final class ShuffledBrowser {
             "\(library)/Other": Self.photos("o", 6),
         ])
         sortStore = .ephemeral(initial: order, showsSubfolders: showsSubfolders)
-        settingsStore = .ephemeral(settings: settings, seed: ShuffleSeed(rawValue: 500))
-        let opened = try Self.open(directory, fileSystem, lateGate, mount, settingsStore, seeds)
+        settingsStore = .ephemeral(settings: settings)
+        let opened = try Self.open(directory, fileSystem, lateGate, mount, ShuffleSeed(rawValue: 500), seeds)
         try addLibraryRoot(to: opened.environment)
         _ = try opened.environment.chooseIndexScope.execute(.everything)
         _ = try await opened.environment.indexer.runNextJob()
@@ -224,7 +223,7 @@ final class ShuffledBrowser {
 
     private static func open(
         _ directory: URL, _ fileSystem: FakeFileSystem, _ gate: AppTestGate,
-        _ mount: MutableMountResolver, _ settingsStore: ShuffleSettingsStore, _ seeds: SeedCounter
+        _ mount: MutableMountResolver, _ seed: ShuffleSeed, _ seeds: SeedCounter
     ) throws -> Opened {
         var environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
@@ -232,7 +231,7 @@ final class ShuffledBrowser {
         let database = try #require(
             environment.catalogStore as? any CatalogStore & CatalogWriter & ShuffleCatalog & KeywordCatalog)
         let catalog = GatedShuffleCatalog(base: database)
-        environment.shuffle = ShuffleServices(catalog: catalog, settings: settingsStore) { seeds.next() }
+        environment.shuffle = ShuffleServices(catalog: catalog, seed: seed) { seeds.next() }
         let store = BrowserReadProbe(base: database)
         environment.catalogStore = store
         let pages = BrowserReadProbe(base: database)
@@ -268,7 +267,7 @@ final class ShuffledBrowser {
     ) throws {
         model.flushBrowserStateSave()
         (environment, catalog, store, pages, items) = try Self.open(
-            directory, fileSystem, lateGate, mount, settingsStore, seeds)
+            directory, fileSystem, lateGate, mount, seeds.next(), seeds)
         model = Self.makeModel(
             environment, sortStore, settingsStore, stateStore, progressDelay,
             connectionCheckInterval: connectionCheckInterval)
@@ -291,11 +290,14 @@ final class ShuffledBrowser {
         try #require(try environment.catalogStore.mediaItems(ids: [id]).first)
     }
 
-    /// The seed that the next launch would find, or 0 if none is saved.
-    var savedSeed: ShuffleSeed { settingsStore.seed { ShuffleSeed(rawValue: 0) } }
+    /// The one that all folders and smart collections are shuffled with now. It is 500 at first,
+    /// and each reshuffle and each launch takes the next one from 1,000 on.
+    var seedInUse: ShuffleSeed {
+        get async { await environment.shuffle.sessions.seed }
+    }
 
-    /// The random order that the catalog as it is now gives for a folder with the saved
-    /// seed, with subfolders if the switch is on.
+    /// The random order that the catalog as it is now gives for a folder with the
+    /// seed in use, with subfolders if the switch is on.
     func freshOrder(of folder: Folder, _ settings: ShuffleSettings) async throws -> [Int64] {
         let population = Population(
             folderID: folder.id, includesSubfolders: model.showsSubfolders)
@@ -303,7 +305,7 @@ final class ShuffledBrowser {
             of: population, for: settings.configuration, checkCancellation: {})
         return try OrderingSession(
             of: population, read: read, configuration: settings.configuration,
-            seed: savedSeed).snapshot.itemIDs
+            seed: await seedInUse).snapshot.itemIDs
     }
 
     /// The order that the catalog has now for the photos of a folder.
