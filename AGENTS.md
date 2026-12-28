@@ -15,7 +15,7 @@ Guidance for coding agents working on chidori, a macOS app for browsing, labelin
 
 ## One user
 
-- **Choose the simplest thing that works there.** No compatibility, settings or error handling for anybody else.
+- **Choose the simplest thing that works for one user, one Mac, one NAS and one catalog.** No compatibility, settings or error handling for anybody else.
 - **Never lose the maintainer's work.** The catalog is the only place for his labels, ratings and keywords. A change to it keeps the data: add a migration or, if that is too awkward, a one-off script ([decision 0018](docs/decisions/0018-versions-and-releases.md)).
 - The thumbnail cache can always be rebuilt.
 
