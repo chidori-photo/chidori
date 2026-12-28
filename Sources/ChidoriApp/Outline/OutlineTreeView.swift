@@ -51,12 +51,11 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var memory: OutlineMemory<ID>?
 
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(memory: memory ?? OutlineMemory())
     }
 
     func makeNSView(context: Context) -> NSScrollView {
         let controller = context.coordinator.controller
-        if let memory { controller.memory = memory }
         controller.takesKeyboard = takesKeyboard
         controller.expandsOnlyKnown = expandsOnlyKnown
         if let heading { controller.setHeading(NSHostingView(rootView: heading)) }
@@ -122,7 +121,11 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
 
     @MainActor
     final class Coordinator {
-        let controller = OutlineTreeController<ID>()
+        let controller: OutlineTreeController<ID>
+
+        init(memory: OutlineMemory<ID>) {
+            controller = OutlineTreeController(memory: memory)
+        }
     }
 }
 

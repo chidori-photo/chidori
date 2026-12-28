@@ -55,15 +55,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private let outlineColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("outline"))
     private var rootBoxes: [OutlineNodeBox<ID>] = []
     private var boxesByID: [ID: OutlineNodeBox<ID>] = [:]
-    /// Which nodes are expanded, and what else a new view for the same tree has to know. Set it before
-    /// the first nodes. `outlineViewItemDidExpand` and `outlineViewItemDidCollapse` keep it current,
-    /// because asking AppKit about tens of thousands of rows on every update is slow.
-    var memory = OutlineMemory<ID>()
-    /// The ones among them that AppKit doesn't know about, after a reload or
-    /// because they have no children. They expand as soon as they can. AppKit
-    /// itself takes care of all others inside a node that is collapsed.
-    private var awaitingExpansionIDs = Set<ID>()
-    private var isExpandingAwaiting = false
+    /// What another view for the same tree has to know.
+    private let memory: OutlineMemory<ID>
+    private let openNodes: OutlineOpenNodes<ID>
     let childSearch = OutlineChildSearch<ID>()
     private var lastNodes: [OutlineNodeSnapshot<ID>] = []
     /// See `setReplacedMarks`.
@@ -98,7 +92,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// A name counts only up to this width, about 90 letters, so that a single one can't make the list endless.
     private static var longestName: CGFloat { 600 }
 
-    override init() {
+    /// - Parameter memory: Knows which nodes are open, if an earlier view has shown this tree.
+    init(memory: OutlineMemory<ID> = OutlineMemory()) {
+        self.memory = memory
+        openNodes = OutlineOpenNodes(memory: memory)
         super.init()
         configureViews()
     }
@@ -271,7 +268,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
                 count: counts?[box.id])
             longest[level] = max(longest[level], min(name, Self.longestName) + atEnd)
             // Our own set first, because asking AppKit takes longer.
-            if !box.children.isEmpty, memory.expandedIDs.contains(box.id), list.isItemExpanded(box) {
+            if !box.children.isEmpty, openNodes.contains(box.id), list.isItemExpanded(box) {
                 measure(box.children, level: level + 1, into: &longest)
             }
         }
@@ -394,8 +391,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
                ) {
                 apply(update)
             } else {
-                if !hasAppliedInitialNodes, !memory.isInUse, initiallyExpandsRoot {
-                    memory.expandedIDs = Set(nodes.map(\.id))
+                if !hasAppliedInitialNodes, initiallyExpandsRoot {
+                    openNodes.begin(with: nodes.map(\.id))
                 }
                 reload(nodes)
             }
@@ -449,12 +446,11 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         rootBoxes = nodes.map { OutlineNodeBox(node: $0) }
         boxesByID.removeAll(keepingCapacity: true)
         rootBoxes.forEach(register)
-        memory.expandedIDs.formIntersection(boxesByID.keys)
-        awaitingExpansionIDs = memory.expandedIDs
+        openNodes.reset(keeping: boxesByID.keys)
         mayNeedLess = true
 
         outlineView.reloadData()
-        expandAwaiting(rootBoxes)
+        openNodes.openWaiting(rootBoxes, in: outlineView)
         needsMeasuring = true
         fitWidth()
 
@@ -498,13 +494,13 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             outlineView.beginUpdates()
             changedTriangles.forEach { outlineView.reloadItem($0) }
             outlineView.endUpdates()
-            for box in changedTriangles where !box.isExpandable && memory.expandedIDs.contains(box.id) {
-                awaitingExpansionIDs.insert(box.id)
+            for box in changedTriangles where !box.isExpandable && openNodes.contains(box.id) {
+                openNodes.wait(for: box.id)
             }
         }
         // Also those that had a triangle before: the root folder could be expanded all
         // along, but waits for its first subfolders.
-        expandAwaiting(triangles.map(\.box))
+        openNodes.openWaiting(triangles.map(\.box), in: outlineView)
         if !update.changedNodes.isEmpty {
             refreshVisibleCells()
         }
@@ -564,36 +560,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     private func forget(_ box: OutlineNodeBox<ID>) {
         boxesByID[box.id] = nil
-        memory.expandedIDs.remove(box.id)
-        awaitingExpansionIDs.remove(box.id)
+        openNodes.remove(box.id)
         childSearch.cancel(for: box.id)
         box.children.forEach(forget)
-    }
-
-    /// Expands the boxes that wait for it and have a row, and then those inside
-    /// them. AppKit can only expand rows that are there already, so what is
-    /// inside a collapsed box waits for `outlineViewItemDidExpand`.
-    private func expandAwaiting(_ boxes: [OutlineNodeBox<ID>]) {
-        // `expandItem` calls `outlineViewItemDidExpand`, which calls this again.
-        // Expanding thousands of boxes inside one another is much slower than
-        // one after another.
-        guard !isExpandingAwaiting, !awaitingExpansionIDs.isEmpty else {
-            return
-        }
-        isExpandingAwaiting = true
-        defer { isExpandingAwaiting = false }
-        func isAwaiting(_ box: OutlineNodeBox<ID>) -> Bool {
-            awaitingExpansionIDs.contains(box.id) && !box.children.isEmpty
-        }
-        // Reversed, because `popLast` takes from the end: AppKit is also much
-        // faster when the rows appear from top to bottom.
-        var next = Array(
-            boxes.filter { isAwaiting($0) && outlineView.row(forItem: $0) >= 0 }.reversed()
-        )
-        while let box = next.popLast() {
-            outlineView.expandItem(box)
-            next += box.children.reversed().filter(isAwaiting)
-        }
     }
 
     /// Updates the cells that exist. All other rows get their text from the data
@@ -646,7 +615,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// Closes a box without children. Only a root still opens once it has some, unless the
     /// user closed it.
     private func close(_ box: OutlineNodeBox<ID>) {
-        let opensLater = box.parent == nil && memory.expandedIDs.contains(box.id)
+        let opensLater = box.parent == nil && openNodes.contains(box.id)
         if let parent = box.parent, outlineView.row(forItem: box) < 0,
            let index = parent.children.firstIndex(where: { $0 === box }) {
             // Inside a collapsed box, AppKit can't collapse it and would expand it again
@@ -664,11 +633,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         // `outlineViewItemDidCollapse` isn't called if AppKit didn't show it as expanded,
         // for example because the tree was reloaded meanwhile.
         if opensLater {
-            memory.expandedIDs.insert(box.id)
-            awaitingExpansionIDs.insert(box.id)
+            openNodes.wait(for: box.id)
         } else {
-            memory.expandedIDs.remove(box.id)
-            awaitingExpansionIDs.remove(box.id)
+            openNodes.remove(box.id)
         }
     }
 
@@ -1079,11 +1046,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             return
         }
         rowsChanged()
-        memory.expandedIDs.insert(box.id)
-        awaitingExpansionIDs.remove(box.id)
+        openNodes.didOpen(box.id)
         // Expanding those that wait isn't the user's doing.
-        let isUsers = !isApplyingState && !isExpandingAwaiting
-        expandAwaiting(box.children)
+        let isUsers = !isApplyingState && !openNodes.isOpeningWaiting
+        openNodes.openWaiting(box.children, in: outlineView)
         if isUsers {
             loadChildren(of: box)
         }
@@ -1105,7 +1071,6 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
               box.parent.map(outlineView.isItemExpanded) ?? true else {
             return
         }
-        memory.expandedIDs.remove(box.id)
-        awaitingExpansionIDs.remove(box.id)
+        openNodes.remove(box.id)
     }
 }
