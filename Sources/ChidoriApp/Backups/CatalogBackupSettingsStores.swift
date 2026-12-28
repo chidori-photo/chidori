@@ -27,6 +27,9 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     static let iCloudOffKey = "catalogBackupICloudOff"
     static let damagedCatalogKey = "damagedCatalogFile"
     static let hadLibraryKey = "catalogHadLibrary"
+    static let workKey = "catalogWork"
+    static let workAtBackupKey = "catalogBackupLastWork"
+    static let workAtICloudCopyKey = "catalogBackupICloudLastWork"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -90,7 +93,8 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
             duration: times.duration,
             stepTimes: times.steps,
             folderChosen: defaults.object(forKey: Self.folderChosenKey) as? Date,
-            timeLeftWhileOff: defaults.object(forKey: Self.folderOffKey) as? TimeInterval
+            timeLeftWhileOff: defaults.object(forKey: Self.folderOffKey) as? TimeInterval,
+            workAtBackup: defaults.integer(forKey: Self.workAtBackupKey)
         )
     }
 
@@ -100,12 +104,28 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         saveTimes(history.duration, steps: history.stepTimes, Self.durationKey, of: history.lastBackup)
         defaults.set(history.folderChosen, forKey: Self.folderChosenKey)
         defaults.set(history.timeLeftWhileOff, forKey: Self.folderOffKey)
+        defaults.set(history.workAtBackup, forKey: Self.workAtBackupKey)
     }
 
     func loadDamagedCatalog() -> UInt64? { defaults.object(forKey: Self.damagedCatalogKey) as? UInt64 }
     func saveDamagedCatalog(_ fileID: UInt64?) { defaults.set(fileID, forKey: Self.damagedCatalogKey) }
     func loadHadLibrary() -> Bool { defaults.object(forKey: Self.hadLibraryKey) as? Bool ?? false }
     func saveHadLibrary() { defaults.set(true, forKey: Self.hadLibraryKey) }
+
+    // One value, so that it is always from the same moment.
+    func loadWork() -> CatalogWork {
+        let stored = defaults.object(forKey: Self.workKey) as? [String: Any]
+        return CatalogWork(
+            photoCount: stored?["photos"] as? Int ?? 0, lastChange: stored?["changed"] as? Date,
+            catalogFileID: stored?["catalog"] as? UInt64)
+    }
+
+    func saveWork(_ work: CatalogWork) {
+        var stored: [String: Any] = ["photos": work.photoCount]
+        stored["changed"] = work.lastChange
+        stored["catalog"] = work.catalogFileID
+        defaults.set(stored, forKey: Self.workKey)
+    }
 
     func loadICloudCopies() -> ICloudCopyHistory {
         let lastCopy = defaults.object(forKey: Self.iCloudLastCopyKey) as? Date
@@ -115,7 +135,8 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
             copyDuration: loadTimes(Self.iCloudDurationKey, of: lastCopy).duration,
             lastUploaded: defaults.object(forKey: Self.iCloudLastUploadedKey) as? Date,
             waitingSince: defaults.object(forKey: Self.iCloudWaitingSinceKey) as? Date,
-            timeLeftWhileOff: defaults.object(forKey: Self.iCloudOffKey) as? TimeInterval
+            timeLeftWhileOff: defaults.object(forKey: Self.iCloudOffKey) as? TimeInterval,
+            workAtCopy: defaults.integer(forKey: Self.workAtICloudCopyKey)
         )
     }
 
@@ -126,6 +147,7 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         defaults.set(history.lastUploaded, forKey: Self.iCloudLastUploadedKey)
         defaults.set(history.waitingSince, forKey: Self.iCloudWaitingSinceKey)
         defaults.set(history.timeLeftWhileOff, forKey: Self.iCloudOffKey)
+        defaults.set(history.workAtCopy, forKey: Self.workAtICloudCopyKey)
     }
 }
 
@@ -137,6 +159,7 @@ final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @un
     private var iCloudCopies = ICloudCopyHistory()
     private var damagedCatalog: UInt64?
     private var hadLibrary = false
+    private var work = CatalogWork()
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
@@ -148,4 +171,6 @@ final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @un
     func saveDamagedCatalog(_ fileID: UInt64?) { lock.withLock { damagedCatalog = fileID } }
     func loadHadLibrary() -> Bool { lock.withLock { hadLibrary } }
     func saveHadLibrary() { lock.withLock { hadLibrary = true } }
+    func loadWork() -> CatalogWork { lock.withLock { work } }
+    func saveWork(_ work: CatalogWork) { lock.withLock { self.work = work } }
 }

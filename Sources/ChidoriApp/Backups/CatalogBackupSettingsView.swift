@@ -62,7 +62,7 @@ struct CatalogBackupSettingsView: View {
             Text("Catalog Backup")
         } footer: {
             if let status, status.hasPlace, !status.isCatalogDamaged {
-                explanation("chidori backs up your keywords, color labels and everything else in the catalog once a day.")
+                explanation("chidori backs up your keywords, color labels and everything else in the catalog once a day, and again after a lot of work.")
             }
         }
         // Only on this section, because each one would do it.
@@ -139,7 +139,7 @@ struct CatalogBackupSettingsView: View {
             }
         } footer: {
             if status.folder != nil {
-                explanation("The five newest backups and the one with the most labels, ratings and keywords are kept in this folder. Other files in it stay as they are. Turning this off keeps the folder and its backups.")
+                explanation("All backups from today, the newest of each of the four days before and the one with the most labels, ratings and keywords are kept in this folder. Other files in it stay as they are. Turning this off keeps the folder and its backups.")
             }
         }
     }
@@ -156,7 +156,7 @@ struct CatalogBackupSettingsView: View {
                 timeTaken(CatalogBackupText.iCloudDuration(duration))
             }
         } footer: {
-            explanation("The five newest copies and the one with the most labels, ratings and keywords are kept in the folder “Chidori Backups”, in case the Mac and the volume are lost together. macOS uploads them afterwards, which can take longer. Turning this off keeps the existing copies.")
+            explanation("All copies from today, the newest of each of the four days before and the one with the most labels, ratings and keywords are kept in the folder “Chidori Backups”, in case the Mac and the volume are lost together. macOS uploads them afterwards, which can take longer. Turning this off keeps the existing copies.")
         }
     }
 

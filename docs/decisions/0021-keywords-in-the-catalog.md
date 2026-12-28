@@ -300,7 +300,7 @@ As decision 0018 asks, it comes with the recorded catalog 6 and a test that upgr
 
 **Tried** on the recorded catalog 4 after the migration of decision 0017: every row stayed the same, and `integrity_check` and `foreign_key_check` found nothing. SQLite refused cycles, equal names under one parent, and deleting anything still linked. With 3.5 million photos it took 0.1 s.
 
-- **Backups** need no change. They copy the whole catalog, so keywords are in them, on the NAS and in iCloud Drive. 5,000,000 links add 130 MB. Checking the 1.2 GB copy took 2.7 s. After quitting, a deleted keyword is only in a backup, for as long as the five newest reach back.
+- **Backups** need no change. They copy the whole catalog, so keywords are in them, on the NAS and in iCloud Drive. 5,000,000 links add 130 MB. Checking the 1.2 GB copy took 2.7 s. After quitting, a deleted keyword is only in a backup, for as long as those of the last five days reach back.
 - **The shuffle** needs no change. Its index stays, and keywords aren't a grouping criterion yet; [decision 0019](0019-shuffle-strategies.md) already says how overlapping groups would work. A filter hides photos in the finished order, so clearing it brings the same order back.
 - **Invariants:** D10 has no closure table and a trigger against cycles, D11 no links to folders, and D17 covers keywords.
 

@@ -20,6 +20,11 @@ public protocol CatalogClock: Sendable {
     func awakeTime() -> Duration
 }
 
+extension CatalogClock {
+    /// The same moment as `nowMilliseconds`, for comparing with other dates.
+    public var now: Date { Date(timeIntervalSince1970: Double(nowMilliseconds()) / 1_000) }
+}
+
 /// The system's clocks: Foundation's `Date`, with overflow guards, and the time since the Mac
 /// started without the time it slept.
 public struct SystemCatalogClock: CatalogClock {

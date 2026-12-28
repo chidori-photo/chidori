@@ -20,18 +20,21 @@ public struct CatalogBackupHistory: Equatable, Sendable {
     /// How long there still was until the user should have known about missing backups when they
     /// were switched off, at most a day. Nil while they are on.
     public var timeLeftWhileOff: TimeInterval?
+    /// What `CatalogWork.photoCount` was when the last backup was begun.
+    public var workAtBackup: Int
 
     static let day: TimeInterval = 24 * 60 * 60
 
     public init(
         lastBackup: Date? = nil, duration: TimeInterval? = nil, stepTimes: [CatalogBackupStep: TimeInterval] = [:],
-        folderChosen: Date? = nil, timeLeftWhileOff: TimeInterval? = nil
+        folderChosen: Date? = nil, timeLeftWhileOff: TimeInterval? = nil, workAtBackup: Int = 0
     ) {
         self.lastBackup = lastBackup
         self.duration = duration
         self.stepTimes = stepTimes
         self.folderChosen = folderChosen
         self.timeLeftWhileOff = timeLeftWhileOff
+        self.workAtBackup = workAtBackup
     }
 
     public var isOff: Bool { timeLeftWhileOff != nil }
@@ -50,23 +53,26 @@ public struct CatalogBackupHistory: Equatable, Sendable {
         timeLeftWhileOff = nil
     }
 
-    /// Notes that there is a new backup, and how many seconds making it and its steps on the NAS
-    /// took.
+    /// Notes that there is a new backup, how many seconds making it and its steps on the NAS took,
+    /// and what `CatalogWork.photoCount` was when it was begun.
     public mutating func add(
-        backupFrom time: Date, took duration: TimeInterval? = nil, stepTimes: [CatalogBackupStep: TimeInterval] = [:]
+        backupFrom time: Date, took duration: TimeInterval? = nil,
+        stepTimes: [CatalogBackupStep: TimeInterval] = [:], work: Int = 0
     ) {
         lastBackup = time
         self.duration = duration
         self.stepTimes = stepTimes
+        workAtBackup = work
         if isOff {
             // It was still being made then, so none is missing any more.
             switchOff(at: time)
         }
     }
 
-    /// Whether it is time for the daily backup.
-    public func isDue(at now: Date) -> Bool {
+    /// Whether it is time for the daily backup, or for another one after a lot of work.
+    public func isDue(at now: Date, after work: CatalogWork = CatalogWork()) -> Bool {
         Self.timeLeft(of: Self.day, since: lastBackup, at: now) == 0
+            || work.needsBackup(at: now, after: lastBackup, with: workAtBackup)
     }
 
     /// Whether backups have been missing for so long that the user should know:
