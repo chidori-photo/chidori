@@ -410,7 +410,7 @@ extension CatalogIndexer {
         let oldestFirst = policy == .scheduled
         var worklist = folders
         if oldestFirst {
-            Self.sortOldestCheckLast(&worklist)
+            Self.sortOldestCheckLast(&worklist, ranks: rescan.ranks)
         } else {
             // The catalog adds a parent before its subfolders, so its ID is
             // lower. `removeLast` takes folders from the end, which is why that
@@ -439,7 +439,7 @@ extension CatalogIndexer {
                 if !new.isEmpty {
                     worklist += new
                     if oldestFirst {
-                        Self.sortOldestCheckLast(&worklist)
+                        Self.sortOldestCheckLast(&worklist, ranks: rescan.ranks)
                     }
                     waiting = try store.foldersWaitingForActiveJob()
                 }
@@ -474,7 +474,7 @@ extension CatalogIndexer {
                 if !new.isEmpty {
                     worklist += new
                     if oldestFirst {
-                        Self.sortOldestCheckLast(&worklist)
+                        Self.sortOldestCheckLast(&worklist, ranks: rescan.ranks)
                     }
                     waiting = try store.foldersWaitingForActiveJob()
                 }
@@ -495,9 +495,14 @@ extension CatalogIndexer {
         }
     }
 
-    /// Sorts so that `removeLast()` takes the folder checked longest ago first.
-    private static func sortOldestCheckLast(_ folders: inout [Folder]) {
+    /// Sorts so that `removeLast()` takes the folder checked longest ago first, after those that
+    /// the check begins with (`ScheduledRescan.ranks`).
+    private static func sortOldestCheckLast(_ folders: inout [Folder], ranks: [Int64: Int]) {
         folders.sort { lhs, rhs in
+            let (leftRank, rightRank) = (ranks[lhs.id, default: 0], ranks[rhs.id, default: 0])
+            if leftRank != rightRank {
+                return leftRank < rightRank
+            }
             let left = lhs.lastCheckedAt ?? Int64.min
             let right = rhs.lastCheckedAt ?? Int64.min
             if left != right {

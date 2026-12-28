@@ -217,6 +217,8 @@ Decided and built on 2026-12-27 ([#637](https://github.com/chidori-photo/chidori
   - A chosen folder that is gone itself doesn't count as looked at either: “Italy” is missing. That is said again each time that it is checked. Folders inside the chosen ones are only counted, when they go missing.
   - It suggests to check another folder only if that can help: if photos went missing during this check, or are missing in a folder that did or that was chosen, and weren't recognized elsewhere.
 
+**Check for Changes begins with the open folder,** followed by its subfolders if they are shown. The others come in the order of their last check.
+
 #### When checks start by themselves
 
 While chidori is open, it looks 30 seconds after launch and then every 5 minutes whether a scheduled rescan is due. None starts while an index job runs or the volume is away; it stays due, so it starts within minutes afterwards. It is due:

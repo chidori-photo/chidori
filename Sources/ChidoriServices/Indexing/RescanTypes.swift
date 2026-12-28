@@ -53,6 +53,8 @@ public struct ScheduledRescan: Sendable {
     public let looksForChanges: Bool
     /// The folders that it is about, with everything inside them, or nil for the whole library.
     public let folderIDs: [Int64]?
+    /// The folder that a check of the whole library begins with, or nil if it doesn't matter.
+    let firstFolder: FirstFolder?
     /// How many files it may hash, counting failed attempts (decision 0017).
     let hashingLimit: Int
     private(set) var hashAttempts = 0
@@ -102,6 +104,8 @@ public struct ScheduledRescan: Sendable {
     var checkedFolderIDs: Set<Int64> = []
     /// `folderIDs` and all known folders inside them. Empty for a check of the whole library.
     private(set) var scope: Set<Int64> = []
+    /// Which place the folders have that a check begins with. All others have none.
+    private(set) var ranks: [Int64: Int] = [:]
     /// The sizes of the files that were new or changed in the folders that a check of chosen ones
     /// looked at. Unread photos of these sizes can be the same ones, wherever they are.
     var newFileSizes: Set<Int64> = []
@@ -119,7 +123,7 @@ public struct ScheduledRescan: Sendable {
     /// If `start` isn't nil, it goes on with a check that began then: it leaves out the folders
     /// that were checked since. `previous` is what is still known about that one. What it
     /// couldn't hash isn't tried again. But it looks for twins again: a photo that went missing
-    /// since can be in the place of one that was read before. It ignores `firstFolder` so far.
+    /// since can be in the place of one that was read before. It begins with `firstFolder`.
     public init(
         goingOnSince start: Int64? = nil,
         with previous: ScheduledRescan? = nil,
@@ -128,6 +132,7 @@ public struct ScheduledRescan: Sendable {
     ) {
         looksForChanges = true
         folderIDs = nil
+        self.firstFolder = firstFolder
         self.hashingLimit = hashingLimit
         goingOnSince = start
         readsUntil = nil
@@ -139,6 +144,7 @@ public struct ScheduledRescan: Sendable {
     public init(ofFolders folderIDs: [Int64], hashingLimit: Int = Self.defaultHashingLimit) {
         looksForChanges = true
         self.folderIDs = folderIDs
+        firstFolder = nil
         self.hashingLimit = hashingLimit
         goingOnSince = nil
         readsUntil = nil
@@ -155,6 +161,7 @@ public struct ScheduledRescan: Sendable {
     ) {
         looksForChanges = false
         folderIDs = nil
+        firstFolder = nil
         self.hashingLimit = hashingLimit
         goingOnSince = nil
         readsUntil = end
@@ -225,14 +232,25 @@ public struct ScheduledRescan: Sendable {
         twins?.toRead.remove(itemID)
     }
 
-    /// Finds the folders that it is about among all known ones, which have to be in the order of their
-    /// IDs. Each part of a check does it, because there can be new ones.
+    /// Finds the folders that it is about, or that it begins with, among all known ones, which
+    /// have to be in the order of their IDs. Each part of a check does it, because there can be
+    /// new ones.
     mutating func findFolders(among folders: [Folder]) {
-        guard let folderIDs else { return }
-        scope = Set(folderIDs)
-        // The catalog adds a parent before its subfolders, so one pass is enough.
-        for folder in folders where folder.parentID.map(scope.contains) == true {
-            scope.insert(folder.id)
+        func withAllInside(_ chosen: [Int64]) -> Set<Int64> {
+            var found = Set(chosen)
+            // The catalog adds a parent before its subfolders, so one pass is enough.
+            for folder in folders where folder.parentID.map(found.contains) == true {
+                found.insert(folder.id)
+            }
+            return found
+        }
+        if let folderIDs {
+            scope = withAllInside(folderIDs)
+        }
+        if let firstFolder {
+            let inside = firstFolder.includesSubfolders ? withAllInside([firstFolder.id]) : []
+            ranks = Dictionary(uniqueKeysWithValues: inside.map { ($0, 1) })
+            ranks[firstFolder.id] = 2
         }
     }
 
