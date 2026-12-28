@@ -450,4 +450,39 @@ struct GivenUpSessionTests {
         #expect(try await !browser.hasSession(includesSubfolders: true))
         try await browser.expectTripIsUpToDate()
     }
+
+    /// Its result can reach the window while the session closes, or after that. It has the IDs of
+    /// all photos, which can be millions.
+    @Test func aRefreshThatEndsAsTheOrderIsClosedDoesNotKeepIt() async throws {
+        let browser = try await ShuffledBrowser()
+        defer { browser.remove() }
+        let model = browser.model
+        let refreshed = try #require(await browser.environment.shuffle.sessions.refresh(
+            .afterChanges, of: Population(folderID: browser.trip.id)))
+        // Runs until it waits for the sessions.
+        let closing = Task.immediate { await model.closeOrder() }
+        model.noteOrder(refreshed, readAfter: .unknown)
+        await closing.value
+        #expect(model.newestOrder == nil)
+        model.noteOrder(refreshed, readAfter: .unknown)
+        #expect(model.newestOrder == nil)
+
+        // The next one counts.
+        await model.selectFolder(browser.other.id)
+        #expect(model.newestOrder != nil)
+        #expect(try await browser.shown == browser.freshOrder(of: browser.other, .uniform))
+    }
+
+    /// The user can already have chosen another order by the time the session is closed.
+    @Test func closingAnOrderLeavesTheNextOneAlone() async throws {
+        let browser = try await ShuffledBrowser()
+        defer { browser.remove() }
+        let model = browser.model
+        let closing = Task.immediate { await model.closeOrder() }
+        let next = try await browser.environment.shuffle.sessions.start(
+            Population(folderID: browser.trip.id), configuration: .uniform)
+        model.noteOrder(next, readAfter: .unknown)
+        await closing.value
+        #expect(model.newestOrder?.revision == next.revision)
+    }
 }

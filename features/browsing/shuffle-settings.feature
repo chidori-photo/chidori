@@ -26,6 +26,11 @@ Feature: Shuffle settings
       Then it says that large groups still fill most of the view, as with Uniform
 
     @ui
+    Scenario: What the ends of the strength mean
+      When I read about the strength of Weighted
+      Then it says that 0% is like Uniform, and 100% nearly like Stratified
+
+    @ui
     Scenario Outline: What a top-level folder is
       Given <what> is open
       When I choose to balance by top-level folder in the shuffle settings
@@ -76,7 +81,8 @@ Feature: Shuffle settings
     Scenario: A limit on runs promises no more than it can hold
       Given a strategy that can limit how many photos of one group come in a row
       When I turn the limit on
-      Then I read that it can have no effect if one group is much larger than the others
+      Then I read that small groups can come up less often at first if one is much larger than the others
+      And that the limit can also have no effect then
 
   Rule: Balancing folders needs the photos of subfolders
 
