@@ -200,7 +200,7 @@ Feature: Rating photos with one key
   @ui
   Scenario: Loupe view shows the rating
     Given a photo with a rating or a rejected one is shown large
-    Then the rating is beside its name, and nothing covers or dims the large photo
+    Then the rating is in the menu below it, and nothing covers or dims the large photo
     And VoiceOver says it with the photo
 
   @ui

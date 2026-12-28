@@ -106,7 +106,7 @@ Feature: The toolbar below the photos
     Scenario: With the keyboard
       Given Keyboard Navigation is on in the settings of macOS
       When I press Tab again and again
-      Then I get to the switch, the sort menu, the shuffle menu, Reshuffle, the color label and the thumbnail size, in this order
+      Then I get to the switch, the sort menu, the shuffle menu, Reshuffle, the rating, the color label and the thumbnail size, in this order
       And I see a frame around the control that has it, also around Reshuffle
 
     @ui
@@ -117,10 +117,10 @@ Feature: The toolbar below the photos
   Rule: Everything fits, and nothing jumps
 
     @ui
-    Scenario Outline: Whatever I do, the label and the thumbnail size stay where they are
+    Scenario Outline: Whatever I do, the rating, the label and the thumbnail size stay where they are
       Given a window of any width
       When <I do something>
-      Then the color label and the thumbnail size are in the same place as before
+      Then the rating, the color label and the thumbnail size are in the same place as before
       And no control covers another one or ends outside the toolbar
 
       Examples:
@@ -134,7 +134,8 @@ Feature: The toolbar below the photos
     Scenario: Less room
       Given the photos are in random order, in a wide window
       When I make the window narrower, or show the right panel
-      Then first the word "Sort:" goes, and then the name of the strategy, which leaves its symbol
+      Then first the stars become one with their number, then the word "Sort:" goes, and then the name of the strategy, which leaves its symbol
+      And in the smallest window with the right panel, "Random" is only the symbol for sorting
       And in the smallest window, between the widest sidebar and the right panel, a color label is only its name, without the word "label"
       But without a color it is still "No label"
       And VoiceOver still says all of it

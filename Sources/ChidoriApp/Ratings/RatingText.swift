@@ -1,4 +1,3 @@
-import SwiftUI
 import ChidoriDomain
 
 /// What the menus, the cells, the messages and VoiceOver say about ratings.
@@ -58,51 +57,3 @@ enum RatingText {
         return change.leftOutCount == 0 ? done : "\(done). \(KeywordText.leftOut(change.leftOutCount))"
     }
 }
-
-/// The rating of a photo beside its name: stars, or a symbol for a rejected one. Nothing if it
-/// has none.
-struct RatingMark: View {
-    let rating: Rating
-    /// Whether there is only room for the number of stars.
-    var isShort = false
-
-    var body: some View {
-        if let name = RatingText.spoken(rating) {
-            Group {
-                switch rating {
-                case .stars(let stars):
-                    Text(isShort ? RatingText.short(stars) : RatingText.stars(stars))
-                        .monospacedDigit()
-                case .rejected:
-                    if isShort {
-                        Image(systemName: RatingText.rejectedSymbol)
-                    } else {
-                        SwiftUI.Label(name, systemImage: RatingText.rejectedSymbol)
-                    }
-                case .unrated:
-                    EmptyView()
-                }
-            }
-            .font(.role(.explanation))
-            .fixedSize()
-            .help(name)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(name)
-            .accessibilityAddTraits(.isStaticText)
-        }
-    }
-}
-
-#if DEBUG
-#Preview("Ratings") {
-    VStack(alignment: .leading, spacing: 8) {
-        ForEach(RatingText.choices, id: \.self) { rating in
-            HStack {
-                RatingMark(rating: rating)
-                RatingMark(rating: rating, isShort: true)
-            }
-        }
-    }
-    .padding(24)
-}
-#endif

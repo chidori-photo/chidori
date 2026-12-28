@@ -95,7 +95,7 @@ extension WindowTests {
 
     /// In a wide window, on both sides of the width from which the subfolder has a symbol, and in
     /// the narrowest place, where the number leaves only a part of the subfolder's name.
-    @Test(arguments: [1_140, 700, 699, HostedApp.narrowestPhotos])
+    @Test(arguments: [1_140, 780, 779, HostedApp.narrowestPhotos])
     func nothingInTheToolbarMovesWhenASelectionComesGrowsOrGoes(width: CGFloat) async throws {
         let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
         defer { browser.remove() }
@@ -145,7 +145,7 @@ extension WindowTests {
         let model = browser.model
         let app = await HostedApp(model)
         defer { app.close() }
-        try await app.resizePhotos(to: 700)
+        try await app.resizePhotos(to: 780)
         let active = try #require(browser.ids(in: browser.day).first)
         model.selectItem(active)
         await waitUntil { model.selectedItem != nil }

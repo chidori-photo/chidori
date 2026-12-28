@@ -697,7 +697,7 @@ func theMenusRateOnlyThePhotosTheyNamed(isMenuBar: Bool) async throws {
 
 extension WindowTests {
     @Test(arguments: [HostedApp.smallest, NSSize(width: 1_440, height: 850)])
-    func loupeViewShowsTheRatingBesideTheName(size: NSSize) async throws {
+    func loupeViewShowsTheRatingInItsMenuBelowThePhoto(size: NSSize) async throws {
         let app = try await openApp(size)
         defer { app.close() }
         let model = app.model
@@ -705,20 +705,18 @@ extension WindowTests {
         try await app.select("beach.jpg")
         model.openLoupe()
         await app.settle()
-        func shown() throws -> [String: NSRect] {
-            try app.controls(["AXStaticText"], inside: "Photo toolbar") { text in
-                ["accessibilityValue", "accessibilityLabel"].lazy
-                    .compactMap { text.value(forKey: $0) as? String }.first { !$0.isEmpty } ?? ""
-            }.filter { choices.contains($0.key) }
+        let menuName = "Rating for beach.jpg"
+        func shown() throws -> String? {
+            try app.element("AXMenuButton", menuName)?.value(forKey: "accessibilityValue") as? String
         }
-        #expect(try shown().isEmpty)
-        let toolbar = try app.photoToolbar()
+        func others() throws -> [String: NSRect] { try app.photoToolbar().filter { $0.key != menuName } }
+        #expect(try shown() == "No rating")
+        let toolbar = try others()
         for (rating, name) in [(Rating.stars(.five), "5 stars"), (.stars(.one), "1 star"), (.rejected, "Rejected")] {
             await model.rate(rating)
             await app.settle()
-            let frame = try #require(try shown()[name], "\(name)")
-            #expect(frame.width >= 10, "\(name): \(frame)")
-            #expect(try app.photoToolbar() == toolbar, "no control moves")
+            #expect(try shown() == name)
+            #expect(try others() == toolbar, "no other control moves")
             #expect(app.largePhoto?.accessibilityLabel()?.contains(", \(name), Red label") == true)
         }
     }

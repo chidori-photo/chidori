@@ -58,6 +58,8 @@ Feature: Browse photos in a small window
     When I look at the buttons of the toolbars
     Then no title is cut off, also with the longest color label and sort order
     But the words "Sort:" and "label" are gone, which the symbols beside them say too
+    And the rating is a star with its number, or a symbol
+    And the sort order is only its name, or in random order only its symbol
     And neither is the progress of indexing below the window's title
     And I can still do everything that I can do in a wide window
 

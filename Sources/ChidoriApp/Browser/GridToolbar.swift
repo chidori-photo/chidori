@@ -3,8 +3,8 @@ import ChidoriDomain
 import ChidoriServices
 
 /// The toolbar below the grid, as in Lightroom Classic's Library: whether the photos of
-/// subfolders are shown, or in a smart collection Update, how the photos are sorted and shuffled, how many are selected, the color label
-/// of the active one, and the thumbnail size.
+/// subfolders are shown, or in a smart collection Update, how the photos are sorted and shuffled, how many are selected, the rating
+/// and the color label of the active one, and the thumbnail size.
 ///
 /// It is one floating piece of glass, so the menus inside it have none of their
 /// own. Everything is there without a selection too, and nothing moves when that
@@ -33,7 +33,7 @@ struct GridToolbar: View {
             } else {
                 UpdatePhotosButton(model: model)
             }
-            FolderSortMenu(model: model, showsWord: room.showsSortWord)
+            FolderSortMenu(model: model, title: room.sortTitle)
                 .fixedSize()
             if model.folderSortOrder == .random {
                 ShuffleMenu(model: model, showsName: room.showsStrategy)
@@ -46,9 +46,9 @@ struct GridToolbar: View {
                     .padding(-RoomyIconLabelStyle.room)
                     .fixedSize()
             }
-            HStack(spacing: 12) {
+            HStack(spacing: room.textGap) {
                 HStack(spacing: 12) {
-                    // In Loupe view, the label is for this photo alone, so it is named instead of
+                    // In Loupe view, both menus are for this photo alone, so it is named instead of
                     // how many are selected.
                     if model.loupe != nil, let item {
                         Text(item.displayName)
@@ -57,7 +57,6 @@ struct GridToolbar: View {
                             .truncationMode(.middle)
                             .layoutPriority(1)
                             .help(item.displayName)
-                        RatingMark(rating: item.rating, isShort: !room.showsLabelWord)
                     }
                     subfolderText(item, showsSymbol: room.showsSubfolderSymbol)
                 }
@@ -68,8 +67,11 @@ struct GridToolbar: View {
                     selectionCount(of: model.shownContents?.snapshot.count ?? model.selection.count)
                 }
             }
-            // Otherwise the text would look as if it belonged to the button before it.
-            .padding(.leading, 12 - room.spacing)
+            // Otherwise the texts would look as if they belonged to the controls beside them.
+            .padding(.horizontal, room.textGap - room.spacing)
+            // In the order of the line below a photo.
+            PhotoRatingButton(model: model, isShort: !room.showsStars)
+                .frame(width: room.ratingWidth)
             PhotoLabelButton(model: model, isShort: !room.showsLabelWord)
                 .frame(width: room.labelWidth)
             Group {
@@ -137,6 +139,9 @@ struct GridToolbar: View {
                     showsSymbol: showsSymbol
                 )
                 .truncationMode(.middle)
+                .frame(idealWidth: 30)
+                // With less, a sliver of it would be left.
+                Color.clear.frame(width: 0, height: 0)
             }
             .font(.role(.explanation))
             .lineLimit(1)
@@ -215,7 +220,7 @@ struct PhotoLabelButton: View {
             text: model.labelText,
             label: item?.colorLabel,
             isDisabled: !model.canLabelSelectedItem,
-            accessibilityName: labelTarget(item).map { "Color label for \($0)" }
+            accessibilityName: model.nameOfPhotosToLabel.map { "Color label for \($0)" }
                 ?? (model.selectedItemID == nil ? "Item color label, nothing selected" : "Color label, photo still loading"),
             isShort: isShort,
             onSelect: { label in
@@ -225,16 +230,20 @@ struct PhotoLabelButton: View {
         .help(labelHelp(item))
     }
 
-    private func labelTarget(_ item: MediaItem?) -> String? {
-        let count = model.itemsToLabel.count
-        return count > 1 ? "\(count.formatted()) photos and videos" : item?.displayName
-    }
-
     private func labelHelp(_ item: MediaItem?) -> String {
-        guard let target = labelTarget(item) else {
+        guard let target = model.nameOfPhotosToLabel else {
             return "Select a photo or video to label it"
         }
         return "Color label for \(target)" + (model.labelText.tooltip(for: item?.colorLabel).map { ": \($0)" } ?? "")
+    }
+}
+
+extension AppModel {
+    /// What the menus for the color label and the rating below the photos are for. Nil if nothing is
+    /// selected or the photo is still loading.
+    var nameOfPhotosToLabel: String? {
+        let count = itemsToLabel.count
+        return count > 1 ? "\(count.formatted()) photos and videos" : selectedItem?.displayName
     }
 }
 
@@ -263,18 +272,24 @@ extension View {
 
 /// What the width of the grid leaves room for in its toolbar.
 ///
-/// The color label and the thumbnail size follow from the width alone, so they stay in
-/// place whatever is chosen or selected. Only the word "Sort:" also depends on the order,
+/// The rating, the color label and the thumbnail size follow from the width alone, so they stay in
+/// place whatever is chosen or selected. Only the title of the sort menu also depends on the order,
 /// because in random order the shuffle needs its room.
 struct GridToolbarRoom: Equatable {
     let spacing: CGFloat
+    /// Room for five stars or "No rating".
+    let ratingWidth: CGFloat
+    /// Whether the rating is "★★★" and not only "★3".
+    let showsStars: Bool
     /// Room for the widest label, so that a longer name moves nothing.
     let labelWidth: CGFloat
     /// Whether the label is "Red label" and not only "Red".
     let showsLabelWord: Bool
     /// The slider for the thumbnail size, or what takes its place in Loupe view.
     let sizeWidth: CGFloat
-    let showsSortWord: Bool
+    let sortTitle: FolderSortMenu.Title
+    /// The space around the texts in the middle and between them.
+    let textGap: CGFloat
     /// Whether the shuffle menu has the name of the strategy, or only its symbol.
     let showsStrategy: Bool
     /// Whether the name of the active photo's subfolder has a symbol. It follows from the room
@@ -289,14 +304,22 @@ struct GridToolbarRoom: Equatable {
         let width = width / scale
         // The narrowest grid has 419 points: in the smallest window, between the widest
         // sidebar and the right panel.
-        showsLabelWord = width >= 520
+        showsLabelWord = width >= 600
         spacing = showsLabelWord ? 8 : 4
         labelWidth = (showsLabelWord ? 110 : 76) * scale
+        showsStars = width >= 850
+        ratingWidth = (showsStars ? 96 : 44) * scale
         sizeWidth = min(max(60 + (width - 420) * 0.3, 60), 160)
-        showsSortWord = width >= (isShuffled ? 730 : 520)
-        showsStrategy = width >= 680
+        sortTitle = if isShuffled {
+            width >= 790 ? .full : width >= 490 ? .withoutWord : .onlySymbol
+        } else {
+            width >= 600 ? .full : width >= 450 ? .withoutWord : .onlyName
+        }
+        // Beside "Date Modified" in the narrowest place, a number such as 12,345 needs every point.
+        textGap = sortTitle == .onlyName ? 6 : 12
+        showsStrategy = width >= 750
         // With less, the symbol would take the room of the number of selected photos.
-        showsSubfolderSymbol = width >= (isShuffled ? 900 : 700)
+        showsSubfolderSymbol = width >= (isShuffled ? 1_010 : 780)
     }
 }
 

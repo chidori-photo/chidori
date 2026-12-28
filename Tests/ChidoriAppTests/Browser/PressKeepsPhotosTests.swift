@@ -73,6 +73,10 @@ enum PhotoButtonInPanel: CaseIterable {
     var withoutButton: [String] { self == .plus ? ["sunset.jpg"] : ["harbor.jpg"] }
 }
 
+enum MenuBelowPhotos: CaseIterable {
+    case label, rating
+}
+
 enum DuringPress: CaseIterable {
     case nothing, otherPhotos, photosWithoutTheButton, noPhoto
 }
@@ -271,13 +275,18 @@ extension WindowTests {
         #expect(model.keywordReason == (changesSelection ? .selectionChanged : nil))
     }
 
-    @Test(arguments: [false, true])
-    func theLabelMenuBelowThePhotosIsOnlyForThoseSelectedWhenItOpened(changesSelection: Bool) async throws {
+    @Test(arguments: MenuBelowPhotos.allCases, [false, true])
+    func aMenuBelowThePhotosIsOnlyForThoseSelectedWhenItOpened(
+        kind: MenuBelowPhotos, changesSelection: Bool
+    ) async throws {
         _ = NSApplication.shared
         let model = try await makeModel()
         try model.select(["sunset.jpg"])
         // SwiftUI fills the real one only when it opens, so this makes a menu of the same view.
-        let bar = NSHostingMenu(rootView: PhotoLabelButton(model: model, isShort: false))
+        let bar = switch kind {
+        case .label: NSHostingMenu(rootView: AnyView(PhotoLabelButton(model: model, isShort: false)))
+        case .rating: NSHostingMenu(rootView: AnyView(PhotoRatingButton(model: model, isShort: false)))
+        }
         bar.update()
         let menu = try #require(bar.items.first?.submenu)
         model.open(menu, isMenuBar: false)
@@ -287,13 +296,17 @@ extension WindowTests {
             await waitUntilMainThreadIsIdle()
             menu.update()
         }
-        let before = try model.savedLabels()
-        let item = try #require(menu.items.first { $0.title == "Purple label" }, "\(menu.items.map(\.title))")
+        let (labels, ratings) = (try model.savedLabels(), try model.savedRatings())
+        let title = kind == .label ? "Purple label" : "Rejected"
+        let item = try #require(menu.items.first { $0.title == title }, "\(menu.items.map(\.title))")
         #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
         withExtendedLifetime(bar) {}
         await model.newestChange?.value
-        #expect(try model.savedLabels() == (changesSelection ? before : before.merging(["sunset.jpg": .purple]) { $1 }))
-        #expect(model.labelError == (changesSelection ? .itemMoved : nil))
+        let (isLabeled, isRated) = (kind == .label && !changesSelection, kind == .rating && !changesSelection)
+        #expect(try model.savedLabels() == (isLabeled ? labels.merging(["sunset.jpg": .purple]) { $1 } : labels))
+        #expect(try model.savedRatings() == (isRated ? ratings.merging(["sunset.jpg": .rejected]) { $1 } : ratings))
+        #expect(model.labelError == (kind == .label && changesSelection ? .itemMoved : nil))
+        #expect(model.ratingError == (kind == .rating && changesSelection ? .itemMoved : nil))
     }
 
     /// Nobody opened a menu for a key, so it never matters what one was about before.
