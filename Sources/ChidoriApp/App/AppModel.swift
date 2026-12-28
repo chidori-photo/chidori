@@ -233,14 +233,12 @@ public final class AppModel {
     var isBackingUpCatalog = false {
         didSet { updateWorkActivity() }
     }
-    /// What was shown when the newest backup began (`spokenBackupStatus`).
-    @ObservationIgnored var statusBeforeBackup: CatalogBackupStatus?
     /// Tells macOS that chidori is at work, for as long as it is here (`updateWorkActivity`).
     @ObservationIgnored var workActivity: (any Sendable)?
     /// Shows index jobs in the Dock (`updateDockProgress`). Nil in tests and previews.
     @ObservationIgnored let dockProgress: DockProgress?
     /// The backup that is running, or else the last one that ran.
-    @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
+    @ObservationIgnored var newestCatalogBackup: CatalogBackupRun?
     /// The check of the catalog after the launch. Tests wait for its end.
     @ObservationIgnored var catalogCheck: Task<Void, Never>?
     /// Why the user didn't see the newest backup in Finder, after asking for it.
@@ -496,10 +494,7 @@ public final class AppModel {
     let makeBackupsWithoutCatalog: @Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?
     /// Puts a new catalog in the place of one that is missing or empty.
     let makeNewCatalog: @Sendable () throws -> Void
-    let catalogBackupLaunchDelay: Duration
-    let catalogBackupCheckInterval: Duration
-    /// Waits between two looks at a copy that macOS uploads (`followICloudUpload`).
-    @ObservationIgnored let pauseBetweenUploadChecks: @Sendable () async throws -> Void
+    let catalogBackupPauses: CatalogBackupPauses
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
     @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
@@ -760,9 +755,9 @@ public final class AppModel {
             try AppEnvironment.startAnew(
                 at: AppCatalogLocation.defaultDatabaseURL(build: .current, fileManager: makeFileManager()))
         }
-        self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
-        self.catalogBackupCheckInterval = catalogBackupCheckInterval
-        self.pauseBetweenUploadChecks = pauseBetweenUploadChecks
+        catalogBackupPauses = CatalogBackupPauses(
+            afterLaunch: catalogBackupLaunchDelay, betweenChecks: catalogBackupCheckInterval,
+            betweenUploadChecks: pauseBetweenUploadChecks)
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.sortPreferenceStore = sortPreferenceStore
         self.shuffleSettingsStore = shuffleSettingsStore

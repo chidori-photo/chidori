@@ -101,7 +101,7 @@ extension AppModel {
     /// windows show at once how each place ends, and VoiceOver says the result at the end. It
     /// would say a problem twice otherwise.
     var spokenBackupStatus: CatalogBackupStatus? {
-        isBackingUpCatalog ? statusBeforeBackup : catalogBackupStatus
+        isBackingUpCatalog ? newestCatalogBackup?.statusBefore : catalogBackupStatus
     }
 
     private func problems(in status: CatalogBackupStatus?) -> [String] {
@@ -196,7 +196,7 @@ extension AppModel {
     }
 
     private func backUpWhatIsDueAfterTheRunningBackup(_ backups: CatalogBackups) async {
-        _ = await newestCatalogBackup?.value
+        _ = await newestCatalogBackup?.task.value
         if await backups.isBackupDue() {
             await backUpCatalog(onlyWhereDue: true)
         } else {
@@ -212,14 +212,14 @@ extension AppModel {
     /// The checks are frequent because each one is cheap, and because a missed
     /// backup should be made soon after the NAS is back.
     func runScheduledCatalogBackups() async {
-        var delay = catalogBackupLaunchDelay
+        var delay = catalogBackupPauses.afterLaunch
         while true {
             do {
                 try await Task.sleep(for: delay)
             } catch {
                 return // The task was canceled.
             }
-            delay = catalogBackupCheckInterval
+            delay = catalogBackupPauses.betweenChecks
             if let backups = environment?.catalogBackups, await backups.isBackupDue() {
                 await backUpCatalog(onlyWhereDue: true)
             }
@@ -257,7 +257,6 @@ extension AppModel {
         guard !isBackingUpCatalog, let backups = environment?.catalogBackups else {
             return false
         }
-        statusBeforeBackup = catalogBackupStatus
         isBackingUpCatalog = true
         // A task of its own, so that choosing another folder can wait for it.
         let backup = Task {
@@ -268,7 +267,7 @@ extension AppModel {
             isBackingUpCatalog = false
             return isBackedUp
         }
-        newestCatalogBackup = backup
+        newestCatalogBackup = CatalogBackupRun(task: backup, statusBefore: catalogBackupStatus)
         return await backup.value
     }
 
@@ -339,7 +338,7 @@ extension AppModel {
     func followICloudUpload() async {
         while catalogBackupStatus?.iCloud.isWaitingForUpload == true {
             do {
-                try await pauseBetweenUploadChecks()
+                try await catalogBackupPauses.betweenUploadChecks()
             } catch {
                 return // The task was canceled.
             }

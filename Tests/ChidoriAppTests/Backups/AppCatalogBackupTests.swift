@@ -1191,9 +1191,9 @@ extension WindowTests {
         defer { settings.close() }
 
         Announcement.post("Sorted by capture date")
-        let before = model.newestCatalogBackup
+        let before = model.newestCatalogBackup?.task
         try #require(settings.pressCheckBox("Back up to iCloud Drive"))
-        await waitUntil { model.newestCatalogBackup != before && !model.isBackingUpCatalog }
+        await waitUntil { model.newestCatalogBackup?.task != before && !model.isBackingUpCatalog }
         let status = try #require(model.catalogBackupStatus)
         let expected = trouble == .iCloudIsOff
             ? "Problem: \(try #require(CatalogBackupText.iCloudProblem(status.iCloud)))"
