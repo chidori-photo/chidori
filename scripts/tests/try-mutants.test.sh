@@ -419,7 +419,7 @@ if [[ $(uname) == Darwin ]]; then
   check "a file that stays the same isn't written, and so not built again" test "$work/without" -nt "$work/program/main.swift"
   mkdir "$work/noted"
   CHIDORI_MUTANTS_REACHED="$work/noted" "$work/switched" > /dev/null
-  check "it notes which places run" test -e "$work/noted/1."
+  check "it notes which places run" test -e "$work/noted/1"
 else
   echo "skipped: the switches in a real program, which need macOS"
 fi
@@ -467,7 +467,7 @@ tests=$(grep -E "${filters[@]:-.}" "$WORK/tests")
 if ((${#skips[@]})); then tests=$(grep -Ev "${skips[@]}" <<< "$tests"); fi
 if [[ -n ${CHIDORI_MUTANTS_REACHED:-} ]]; then
   while read -r number target; do
-    if [[ -z $target ]] || grep -q "^$target\." <<< "$tests"; then touch "$CHIDORI_MUTANTS_REACHED/$number.$target"; fi
+    if grep -q "^$target\." <<< "$tests"; then touch "$CHIDORI_MUTANTS_REACHED/$number"; fi
   done < "$WORK/reaches"
 fi
 echo "◇ Test run started."
@@ -501,7 +501,7 @@ SH
 # Hosted Linux has none; with-temporary-home.test.sh tests the real one.
 printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
 # The display may sleep.
-printf '#!/usr/bin/env bash\n' > "$work/bin/caffeinate"
+printf '#!/usr/bin/env bash\ntouch "$WORK/awake"\n' > "$work/bin/caffeinate"
 # $WORK/clock has the seconds that it is ahead.
 cat > "$work/bin/date" <<'SH'
 #!/usr/bin/env bash
@@ -537,12 +537,12 @@ git add .
 git commit --quiet -m base
 commit=$(git rev-parse --short=8 HEAD)
 
-# mutants — tries the list in the standard input. Sets $status and writes $work/output.
+# mutants [--all] — tries the list in the standard input. Sets $status and writes $work/output.
 mutants() {
-  rm -rf "$work"/{builds,runs,held,limits} "$work"/seen.*
+  rm -rf "$work"/{builds,runs,held,limits,awake} "$work"/seen.*
   cat > "$work/list"
   status=0
-  just mutants "$work/list" > "$work/output" 2>&1 || status=$?
+  just mutants "$@" "$work/list" > "$work/output" 2>&1 || status=$?
 }
 left_nothing() { [[ $(git worktree list | wc -l) -eq 1 && -z "$(git status --porcelain)" ]]; }
 
@@ -562,7 +562,7 @@ cat > "$work/reaches" <<'REACHES'
 3 ChidoriServicesTests
 7 ChidoriDomainTests
 REACHES
-mutants <<'LIST'
+mutants --all <<'LIST'
 # A comment.
 Sources/ChidoriDomain/Rule.swift
 - a >= b
@@ -596,29 +596,30 @@ LIST
 check "a survivor fails it" test "$status" -eq 1
 check "a test that fails is named" grep -Eq 'noticed: fits\(\) \([0-9]+ s\)' "$work/output"
 check "in SQL, and noticed only by the app's tests" grep -Fq 'noticed: finds()' "$work/output"
-check "a survivor names the tests that ran" says "SURVIVED: it was tried with ChidoriDomainTests, ChidoriServicesTests. No other test gets there"
+check "a survivor names the tests that ran" says "SURVIVED: it was tried with all tests but the app's"
 check "a survivor that no test gets to" says "SURVIVED: no test gets there"
 check "one that doesn't build leaves the others at its place in the build" says "Built with 5 of 7 mutants behind switches"
 check "a constant is built on its own, and says why" says "Built on its own later: 5, because with a switch: raw value must be a literal"
 check "and noticed" says "noticed: isConstant()"
 check "as it is, without a switch" grep -Fxq "enum Place: Int { case one = 2 }" "$work/seen.5/ChidoriDomain/Rule.swift"
 check "one that doesn't build is no result" says "no result: it doesn't build: cannot find it in scope"
-check "neither is a crash" says "no result: with ChidoriDomainTests, the tests crashed"
+check "neither is a crash" says "no result: with all tests but the app's, the tests crashed"
 check "the sum names the commit" says "Of 7 mutants of commit $commit, 3 noticed, 2 survived, 2 without a result."
 # One that fails, one with the switches, and one each for 5 and 6 with the switches between
 # them, because the app's tests run last.
 check "the mutants with a switch share one build" is 6 "$(wc -l < "$work/builds" | tr -d " ")"
-check "a mutant runs only the tests that get there" is \
-  "$(printf '%s\n' '1 RuleTests' '2 RuleTests' '2 ^(ChidoriDomainTests)\.' '2 ^ChidoriAppTests\.' '3 ^(ChidoriDomainTests|ChidoriServicesTests)\.')" \
-  "$(sed -nE 's/^([123]) .*--filter ([^ ]+) .*/\1 \2/p' "$work/runs" | sort -s -k 1,1)"
+check "with --all, the named tests run first, then the others, and then the app's, until one fails" is \
+  "$(printf '%s\n' '1 --filter RuleTests' '2 --filter RuleTests' '2 --skip ^ChidoriAppTests\.' '2 --filter ^ChidoriAppTests\.' \
+    '3 --skip ^ChidoriAppTests\.' '3 --filter ^ChidoriAppTests\.')" \
+  "$(sed -nE 's/^([123]) .*(--(filter|skip) [^ ]+) .*/\1 \2/p' "$work/runs" | sort -s -k 1,1)"
 check "what failed runs once more without the mutant" grep -Eq '^0 .*--filter \[\./\]fits\\\(\\\)/ ' "$work/runs"
-check "a run without a mutant has the limit of its stage" grep -Eq '^600 env CHIDORI_MUTANT=0 .*--skip' "$work/limits"
-check "it shows how long those with one may take" grep -Eq '^60 env CHIDORI_MUTANT=3 ' "$work/limits"
+check "the app's tests may take longer" is "600 1800" \
+  "$(sed -nE 's/^([0-9]+) env CHIDORI_MUTANT=3 .*/\1/p' "$work/limits" | paste -sd ' ' -)"
 check "it takes one slot" is 1 "$(sort -u "$work/held")"
 check "every test run has a time limit of its own" test ! -e "$work/unlimited"
 check "it leaves nothing behind" left_nothing
 
-mutants <<'LIST'
+mutants --all <<'LIST'
 Sources/ChidoriDomain/Rule.swift
 - a >= b
 + farAway
@@ -635,7 +636,7 @@ check "an error elsewhere in the file is taken for that of its mutants" says "Bu
 check "but not for that of others" says "Built with 1 of 3 mutants"
 check "what isn't Swift has no switch" says "Built on its own later: 3, because it isn't Swift"
 
-mutants <<'LIST'
+mutants --all <<'LIST'
 Sources/ChidoriDomain/Rule.swift
 - a >= b
 + sideways
@@ -650,8 +651,9 @@ cat > "$work/one" <<'LIST'
 Sources/ChidoriDomain/Rule.swift
 - a >= b
 + a > b
+tests: RuleTests
 LIST
-READ_ONLY=Sources/ChidoriDomain/Names.json mutants <<'LIST'
+READ_ONLY=Sources/ChidoriDomain/Names.json mutants --all <<'LIST'
 Sources/ChidoriDomain/Names.json
 - 1
 + 2
@@ -661,43 +663,48 @@ check "a change that can't be written is no result" says "no result: the change 
 mutants < "$work/one"
 check "it passes if every mutant is noticed" test "$status" -eq 0
 
-# Nobody knows which target started a program that gets there.
-cp "$work/reaches" "$work/reaches.all"
-printf '1 \n1 ChidoriDomainTests\n' > "$work/reaches"
+# Each mutant names its tests, and only those run. OtherTests don't get to the second one, but
+# the tests of the first do.
+sed 's/ 1$//' "$work/tests.all" > "$work/tests"
 mutants <<'LIST'
 Sources/ChidoriDomain/Rule.swift
 - a >= b
 + a > b
+tests: RuleTests
 
 Sources/ChidoriDomain/Rule.swift
 - rating <> 0
 + rating = 0
+tests: OtherTests
 LIST
-check "for a place that a started program gets to, all targets run" grep -Fq -- "--skip ^ChidoriAppTests\. " <(grep "^1 " "$work/runs")
-mv "$work/reaches.all" "$work/reaches"
+check "one that its tests don't notice names them" says "SURVIVED: it was tried with RuleTests"
+check "one that they don't get to says so" says "SURVIVED: none of its tests gets there (OtherTests)"
+check "the other tests don't run" is "1 RuleTests,2 OtherTests" \
+  "$(sed -E 's/^([0-9]+) .*--filter ([^ ]+) .*/\1 \2/' "$work/runs" | paste -sd , -)"
+check "it says how to try those" says "just mutants --all"
+check "that fails it too" test "$status" -eq 1
+check "the display stays on, for tests that take pictures" test -e "$work/awake"
+cp "$work/tests.all" "$work/tests"
 
 for name in stops quits; do
   echo "ChidoriDomainTests.RuleTests/$name()/RuleTests.swift:9:6 1" > "$work/tests"
   mutants < "$work/one"
   case $name in
-    stops) check "a time limit is no result" says "no result: with all tests but the app's, the test run took too long; run it again" ;;
+    stops) check "a time limit is no result" says "no result: with RuleTests, the test run took too long; run it again" ;;
     quits) check "neither is a run that fails without a failed test" says "the test run failed without a failed test: error: The helper is missing" ;;
   esac
 done
-# Then the run without a mutant, which takes minutes, wouldn't tell anything more.
 sed 's/ 1$//' "$work/tests.all" > "$work/tests"
-mutants < "$work/one"
-check "a single survivor" says "SURVIVED: it was tried with all tests but the app's. No other test gets there"
-check "has the limit of the stage" grep -Eq '^1800 env CHIDORI_MUTANT=1 ' "$work/limits"
-check "needs no run without a mutant" is 1 "$(cut -d ' ' -f 1 "$work/runs" | sort -u)"
+mutants --all < "$work/one"
+check "a survivor names all tests that got there" says "SURVIVED: it was tried with RuleTests; all tests but the app's"
 : > "$work/reaches"
-mutants < "$work/one"
-check "nor does one that no test gets to" says "SURVIVED: no test gets there"
+mutants --all < "$work/one"
+check "or says that none did" says "SURVIVED: no test gets there"
 printf '1 ChidoriDomainTests\n' > "$work/reaches"
 cp "$work/tests.all" "$work/tests"
 mutants < "$work/one"
 check "one that is noticed names the test" says "noticed: fits() ("
-check "and needs one, which has to pass" is "0 1" "$(cut -d ' ' -f 1 "$work/runs" | sort -u | paste -sd ' ' -)"
+check "which has to pass without it" is "0 1" "$(cut -d ' ' -f 1 "$work/runs" | sort -u | paste -sd ' ' -)"
 BUILD_STATUS=124 mutants < "$work/one"
 check "a build that takes too long ends it" test "$status" -eq 124
 check "it says so" says "the build took too long; run it again"
@@ -712,7 +719,7 @@ ChidoriDomainTests.ManyTests/three()/ManyTests.swift:3:6 4
 ChidoriDomainTests.ManyTests/four()/ManyTests.swift:4:6 4
 ChidoriDomainTests.ManyTests/five()/ManyTests.swift:5:6 4
 TESTS
-mutants <<'LIST'
+mutants --all <<'LIST'
 Sources/ChidoriDomain/Rule.swift
 - a >= b
 + a > b
@@ -777,6 +784,20 @@ check "a file that isn't there" says "mutant 3: the commit has no file Sources/C
 check "a change that is none" says "mutant 4: it changes nothing"
 check "it leaves nothing behind then" left_nothing
 
+# many COUNT — a list with this many mutants, which name no tests.
+many() { for ((i = 0; i < $1; i++)); do printf 'Sources/ChidoriDomain/Rule.swift\n- a >= b\n+ a > b\n\n'; done; }
+mutants < <(many 16)
+check "a list that is too long is refused" test "$status" -eq 2
+check "it says how many are too many" says "the list has 16 mutants, and at most 15 are tried"
+check "and what to do" says "Leave out simple cases"
+mutants --all < <(many 16)
+check "with --all too" test "$status" -eq 2
+mutants < <(many 15)
+check "a mutant without tests is refused" test "$status" -eq 2
+check "it says which one" says "mutant 15: it names no tests"
+check "15 aren't too many" is 0 "$(grep -c "at most 15" "$work/output")"
+check "these too are refused before it takes a slot" test ! -e "$work/slots"
+
 # Stopped while a test runs.
 echo "ChidoriDomainTests.RuleTests/hangs()/RuleTests.swift:9:6 1" >> "$work/tests"
 has_ended() { ! kill -0 "$(cat "$work/hanging")" 2>/dev/null; }
@@ -821,11 +842,11 @@ tests: HangTests
 LIST
 for late in 3000 2996; do
   rm -f "$work/list.rest"
-  LATE=$late mutants < "$work/three"
+  LATE=$late mutants --all < "$work/three"
   rm -f "$work/clock"
   check "after 50 minutes it ends" test "$status" -eq 124
   check "what it has tried by then counts" says ", 1 noticed, 0 survived, 0 without a result, 2 not tried."
-  check "it says how to go on" says "just mutants $work/list.rest"
+  check "it says how to go on" says "just mutants --all $work/list.rest"
 done
 cat > "$work/expected" <<'LIST'
 Sources/ChidoriDomain/Rule.swift:3
@@ -840,16 +861,23 @@ tests: HangTests
 
 LIST
 check "the rest is a list with those that it didn't try" diff "$work/expected" "$work/list.rest"
+rm "$work/list.rest"
+LATE=3000 mutants < "$work/three"
+rm -f "$work/clock"
+check "without --all, one whose tests passed is decided at once" says ", 1 noticed, 1 survived, 0 without a result, 1 not tried."
+check "and going on needs no --all" says "just mutants $work/list.rest"
+LATE=3000 mutants --all < "$work/three"
+rm -f "$work/clock"
 cat > "$work/tests" <<'TESTS'
 ChidoriDomainTests.LateTests/fits()/LateTests.swift:3:6 1
 ChidoriDomainTests.HangTests/late()/HangTests.swift:3:6 2
 TESTS
-LATE=3000 just mutants "$work/list.rest" > "$work/output" 2>&1 || true
+LATE=3000 just mutants --all "$work/list.rest" > "$work/output" 2>&1 || true
 rm -f "$work/clock"
 check "which it takes" says "Of 2 mutants of commit $(git rev-parse --short=8 HEAD), 1 noticed, 0 survived, 0 without a result, 1 not tried."
 check "and shortens" is "$(tail -n 5 "$work/expected")" "$(cat "$work/list.rest")"
 echo 'ChidoriDomainTests.RuleTests/late()/RuleTests.swift:3:6 1' > "$work/tests"
-LATE=3000 mutants < "$work/three"
+LATE=3000 mutants --all < "$work/three"
 rm -f "$work/clock"
 check "if it decided none, fewer may help" says "Nothing was decided. Try fewer at once"
 
@@ -875,6 +903,55 @@ rm -f "$work/clock"
 check "waiting for a slot is part of the 50 minutes" test "$status" -eq 124
 check "so nothing is built after them" test ! -e "$work/builds"
 check "it leaves nothing behind after them" left_nothing
+
+# One list at a time. The second waits without a slot, and goes on once the first has ended,
+# also if that one was killed.
+wait_until() { for ((i = 0; i < 300; i++)); do if "$@"; then return; fi; sleep 0.1; done; return 1; }
+slots_held() {
+  local i held=0
+  for i in 1 2 3; do
+    if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 15; else flock -n 15; fi 15>>"$work/slots/$i" || held=$((held + 1))
+  done
+  echo "$held"
+}
+echo 'ChidoriDomainTests.RuleTests/hangs()/RuleTests.swift:9:6 1' > "$work/tests"
+rm -f "$work/hanging"
+bash scripts/try-mutants.sh "$work/one" > "$work/first" 2>&1 &
+first=$!
+wait_until test -s "$work/hanging"
+first_tree=$(git worktree list --porcelain | sed -n 's/^worktree //p' | tail -n 1)
+bash scripts/try-mutants.sh "$work/one" > "$work/output" 2>&1 &
+script=$!
+check "a second list waits, and says for whom" wait_until says "Waiting for the list of mutants that is tried in $PWD"
+check "it takes no slot meanwhile" is 1 "$(slots_held)"
+echo 3000 > "$work/clock"
+status=0
+wait "$script" || status=$?
+rm -f "$work/clock"
+check "this waiting is part of the 50 minutes too" test "$status" -eq 124
+check "it says that it did nothing" says "The 50 minutes are over, and nothing was tried."
+bash scripts/try-mutants.sh "$work/one" > "$work/output" 2>&1 &
+script=$!
+wait_until says "Waiting for the list of mutants"
+kill "$script"
+status=0
+wait "$script" || status=$?
+check "one that waits can be stopped" test "$status" -eq 143
+check "both leave nothing behind but what the first one has" is 2 "$(git worktree list | wc -l | tr -d ' ')"
+bash scripts/try-mutants.sh "$work/one" > "$work/output" 2>&1 &
+script=$!
+wait_until says "Waiting for the list of mutants"
+in_slot=$(pgrep -P "$first")
+kill -9 "$first"
+wait "$first" 2>/dev/null || true
+cp "$work/tests.all" "$work/tests"
+# What it had started goes on for a while. slot.sh ends all of it.
+kill "$in_slot"
+status=0
+wait "$script" || status=$?
+check "it goes on after the first one crashed" test "$status" -eq 0
+git worktree remove --force "$first_tree"
+rm -rf "$(dirname "$first_tree")"
 
 echo 'let broken = unknown' >> Sources/ChidoriDomain/Rule.swift
 git commit --quiet --all -m broken
