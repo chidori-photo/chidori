@@ -121,7 +121,9 @@ That Mac differs from the maintainer's: it has three cores, macOS 27.0.1, one pi
 
 ## Several processes
 
-The tests that open windows need the main thread of their process, one after another. So on a Mac with at least eight cores, `just test` without arguments runs five `swift test` at once: one for all targets but the app's, three for the files named in `own_process` in `scripts/run-tests.sh`, and one for all other app tests ([#763](https://github.com/chidori-photo/chidori/issues/763), [times](benchmarks/window-tests.md)). With fewer cores, as on GitHub's Mac, it runs three: two for the app's tests, and one for all others.
+The tests that open windows need the main thread of their process, one after another. So `just test` without arguments runs five `swift test` at once: one for all targets but the app's, three for the files named in `own_process` in `scripts/run-tests.sh`, and one for all other app tests ([#763](https://github.com/chidori-photo/chidori/issues/763), [times](benchmarks/window-tests.md)).
+
+GitHub's Mac runs the same five, although it has only three cores ([#1078](https://github.com/chidori-photo/chidori/issues/1078)). They share the cores, so each is slower, but none goes on alone for minutes at the end, as with three. What counts there is how much work all tests are together, so a test that keeps several cores busy makes all others wait too.
 
 - **A new test or file needs no entry.** It runs with the other app tests. The last lines of a run say how long each process took. Move files between the lists only when one takes much longer than the others, and compare the times of a few runs.
 - **Each test runs in exactly one process,** or the run fails. It compares the tests that ended or were skipped, by their whole IDs, with SwiftPM's list of all tests, so a wrong pattern in a list can't leave out a test. Neither can a process that quits early.

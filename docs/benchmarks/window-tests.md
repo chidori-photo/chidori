@@ -54,3 +54,20 @@ So no single cause is left that would bring one process near three minutes.
 - **Earlier runs with other lists** took 195 to 269 s with three and 196 to 279 s with four. There, one process with four took about 70 s longer than the others.
 - **More processes make each test slower.** In the same two runs, the app's processes together took 490 s with three and 520 s with four, against 474 s for one process alone.
 - **The lists** in `scripts/run-tests.sh` come from the seconds that each file took. In the last two runs, the four processes for the app ended within 7 s of each other.
+
+## The nightly run
+
+On 2026-12-28 the tests didn't end within the 25 minutes that they have on GitHub's Mac (three cores, macOS 27.0.1), one day after they took 23 ([#1078](https://github.com/chidori-photo/chidori/issues/1078)). Seconds in the logs of both runs, where each process runs one test after another:
+
+| Process | December 27, passed | December 28, stopped |
+|---|---:|---:|
+| The tests of the other targets | 873 | 1,300 |
+| The first two lists of app tests | 1,088 | 1,210 |
+| The other app tests | 1,374 | 1,492, with about a third of these tests still to run |
+
+- **New tests** were most of it: 378 of the other targets with 310 s, and 200 of the app with 426 s until it was stopped.
+- **One test took the cores from all others.** `randomChangesNeverMisplaceOrLoseALabelRatingOrKeyword` tries its 150 seeds side by side. It took 320 s, and the app tests that ran meanwhile took 2.1 to 2.8 times as long as the day before. A third of its time went into decoding photos that hadn't changed. Without that it takes 27 s instead of 40 on the maintainer's Mac.
+- **Waiting:** `waitUntil` looked every 5 ms. It now looks sooner at first. 17 tests that wait a lot took 78 s instead of 95.
+- **The lists** no longer matched: on the maintainer's Mac, the four processes for the app took 246, 217, 185 and 515 s, and with new lists 298, 303, 325 and 299 s, both with the changes above. The Mac was busy with other work in both runs.
+- **Five processes** instead of three on GitHub's Mac, and 14 of the 42 seeds of the random window tests each night, follow from these numbers. They aren't measured there yet.
+- **Optimized code** (`-O`) isn't the answer: the build needed 28 minutes of processor time, and the tests of the takeover from LightCraft weren't faster.
