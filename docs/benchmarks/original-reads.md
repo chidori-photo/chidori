@@ -10,9 +10,9 @@ ImageIO maps a file into memory when it gets its path. On the NAS, that sets the
 
 ImageIO can't say which bytes it needs. With a data provider instead of a path, it asked for the whole file in each of 22 made-up files, also for the details. Giving it only the first 128 KB isn't enough either: the details came out different for some JPEG, GIF, WebP, PSD, TIFF and AVIF files, without an error.
 
-So `PartlyReadPhoto` gives ImageIO memory as large as the file, with only the first 128 KB in it, and then asks macOS which other pages were used. It reads those and asks ImageIO again, until ImageIO saw nothing that wasn't read. The result is the one for the whole file, whatever the format.
+So `PartlyReadPhoto` gives ImageIO memory as large as the file, with only the first 128 KB in it, and then asks macOS which other pages were used. It reads those and asks ImageIO again, until ImageIO saw nothing that wasn't read. The result is the one for the whole file, whatever the format. `SameAsByPathTests` compares 15 made-up photos in all formats that chidori reads, whole and cut off, with ImageIO by path. Once, 30 larger ones of up to 156 MB from ffmpeg, ImageMagick, `cwebp` and exiftool were compared too, and all details and thumbnails were the same.
 
-- **Limits:** at most 256 MB are read of one file, as for the large photo. ImageIO opens no file of 2 GB or more, by its path either.
+- **Limits:** at most 256 MB are read of one file, as for the large photo. ImageIO opens no file of 2 GB or more, by its path either. A thumbnail that nobody waits for anymore stops before the next part of up to 4 MB. Reading details can't be canceled, as before: that is one read for nearly every photo.
 - **Without a preview** a photo is needed completely for its thumbnail. Up to 64 MB it is read in one go. HEIC says whether it has a preview. For JPEG chidori has to try, which is the difference below: ImageIO decodes a photo of which only the start is there.
 
 ## Does the status time stay?
