@@ -2,6 +2,7 @@
 // features/catalog/catalog-backup.feature.
 #if DEBUG
 import Foundation
+import SQLite3
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -189,6 +190,28 @@ func settingsNoticeByThemselvesWhenACopyIsUploaded(before: ICloudUpload) async t
     defer { window.close() }
     await waitUntil { app.uploadPauses.startedCount == 4 }
     #expect(app.uploadPauses.startedCount == 4, "it goes on in the next window")
+}
+
+/// Then no place is even tried.
+@MainActor
+@Test func backUpNowSaysThatTheCatalogCannotBeRead() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    let model = app.model
+    await app.startWithICloud()
+    #expect(model.catalogBackupNotice == nil)
+    var catalog: OpaquePointer?
+    let path = app.directory.appendingPathComponent("Chidori/catalog.sqlite").path
+    try #require(sqlite3_open(path, &catalog) == SQLITE_OK)
+    defer { sqlite3_close(catalog) }
+    try #require(sqlite3_exec(catalog, "UPDATE folders SET display_path = '../x'", nil, nil, nil) == SQLITE_OK)
+
+    let news = await model.backUpCatalogNow()
+
+    let reason = "The catalog couldn't be copied on this Mac."
+    #expect(news?.contains(reason) == true)
+    #expect(model.catalogBackupNotice?.contains(reason) == true)
+    #expect(app.files.callCount == 0)
 }
 
 /// macOS can take long to say what is uploaded.

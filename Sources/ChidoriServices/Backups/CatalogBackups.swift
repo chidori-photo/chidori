@@ -82,6 +82,10 @@ public struct ICloudCopyStatus: Equatable, Sendable {
         self.isOverdue = isOverdue
         self.failure = failure
     }
+
+    /// Whether macOS still has to upload the newest copy. It also tries again by itself after an
+    /// error, or once iCloud has space.
+    public var isWaitingForUpload: Bool { upload != nil && upload != .done }
 }
 
 /// The newest backup that can be reached now.
@@ -337,10 +341,12 @@ public actor CatalogBackups {
     /// switched on, unless one is already being made or there is no library yet.
     /// `status()` tells what went wrong.
     /// - Parameter onlyWhereDue: Leaves out a place that already has the daily one.
+    /// - Parameter whenNew: Called when `status()` has something new and the backup isn't over,
+    ///   which is whenever a place is done. The backup waits for it, so it must be short.
     /// - Returns: Whether every place it was meant for has a new backup and is
     ///   still chosen and switched on.
     @discardableResult
-    public func backUp(onlyWhereDue: Bool = false) async -> Bool {
+    public func backUp(onlyWhereDue: Bool = false, whenNew: @Sendable () async -> Void = {}) async -> Bool {
         let iCloud = settings.loadICloudCopies()
         let folder = folderInUse.flatMap { folder in
             let isDue = settings.loadHistory().isDue(at: now) && !isWaitingToRetry(at: now)
@@ -356,8 +362,15 @@ public actor CatalogBackups {
         isRunning = true
         defer { isRunning = false }
         // The NAS first, so that nothing about iCloud can hold it up.
-        let isInFolder = if let folder { await backUp(library, to: folder, isAskedFor: !onlyWhereDue) } else { true }
-        let isInICloud = toICloud ? await copyToICloud() : true
+        var (isInFolder, isInICloud) = (true, true)
+        if let folder {
+            isInFolder = await backUp(library, to: folder, isAskedFor: !onlyWhereDue)
+            await whenNew()
+        }
+        if toICloud {
+            isInICloud = await copyToICloud()
+            await whenNew()
+        }
         await removePreparedCopy()
         return isInICloud && isInFolder
     }

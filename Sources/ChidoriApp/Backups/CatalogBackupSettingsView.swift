@@ -55,6 +55,8 @@ struct CatalogBackupSettingsView: View {
         .modifier(DamageAnnouncement(model: model))
         // Runs whenever the section appears, and again once the catalog is open.
         .task(id: model.isCatalogOpen) { await model.refreshCatalogBackupStatus() }
+        // Ends with the window, and does nothing unless a copy is still to be uploaded.
+        .task(id: status?.iCloud.isWaitingForUpload) { await model.followICloudUpload() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             dayChanges += 1
         }

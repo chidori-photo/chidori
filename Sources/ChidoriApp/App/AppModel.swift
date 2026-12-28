@@ -233,6 +233,8 @@ public final class AppModel {
     var isBackingUpCatalog = false {
         didSet { updateWorkActivity() }
     }
+    /// What was shown when the newest backup began (`spokenBackupStatus`).
+    @ObservationIgnored var statusBeforeBackup: CatalogBackupStatus?
     /// Tells macOS that chidori is at work, for as long as it is here (`updateWorkActivity`).
     @ObservationIgnored var workActivity: (any Sendable)?
     /// Shows index jobs in the Dock (`updateDockProgress`). Nil in tests and previews.
