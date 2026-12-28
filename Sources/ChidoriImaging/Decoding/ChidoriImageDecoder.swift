@@ -51,8 +51,9 @@ public struct ChidoriImageDecoder: ImageDecoder, ThumbnailGenerator, Sendable {
         case .unsupported:
             throw ImageDecodingError.unsupported
         case .photo:
-            // ImageIO can't be stopped, so its result is dropped after a cancellation.
-            return try stillThumbnailGenerator.thumbnailJPEG(atPath: path, spec: spec)
+            return try stillThumbnailGenerator.thumbnailJPEG(
+                atPath: path, spec: spec, cancellation: cancellation
+            )
         case .video:
             return try videoPosterGenerator.thumbnailJPEG(
                 atPath: path, spec: spec, cancellation: cancellation
