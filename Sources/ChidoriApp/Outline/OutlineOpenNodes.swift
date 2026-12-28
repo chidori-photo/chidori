@@ -79,4 +79,17 @@ final class OutlineOpenNodes<ID: Hashable & Sendable> {
             next += box.children.reversed().filter(isWaiting)
         }
     }
+
+    /// Opens everything that a box is in, from the outside.
+    func openWay(to box: OutlineNodeBox<ID>, in outlineView: NSOutlineView) {
+        var ancestors: [OutlineNodeBox<ID>] = []
+        var current = box.parent
+        while let ancestor = current {
+            ancestors.append(ancestor)
+            current = ancestor.parent
+        }
+        for ancestor in ancestors.reversed() where !outlineView.isItemExpanded(ancestor) {
+            outlineView.expandItem(ancestor)
+        }
+    }
 }

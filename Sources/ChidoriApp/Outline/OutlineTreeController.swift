@@ -1,6 +1,11 @@
 import AppKit
 
-/// Owns an `NSOutlineView` and maps stable-ID snapshots to its data source.
+/// Shows the nodes of a tree in an `NSOutlineView`, and tells its owner what the user selects, chooses and
+/// opens there.
+///
+/// It is AppKit's data source and delegate, so everything passes through it. What has rules or a state of
+/// its own is in a part that doesn't know it: the rows, what is open, what is being looked for, the drag,
+/// the names, and the place where the list is scrolled to.
 ///
 /// Keeping this controller outside the SwiftUI wrapper makes expansion,
 /// selection and cell behavior testable without rendering a window.
@@ -450,7 +455,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         memory.lastReveal = request.number
         let previousState = isApplyingState
         isApplyingState = true
-        expandAncestors(of: box)
+        openNodes.openWay(to: box, in: outlineView)
         isApplyingState = previousState
         restoreBindingSelectionIfNeeded()
         show(request.id)
@@ -471,7 +476,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         isApplyingState = true
         defer { isApplyingState = previousState }
         for id in ids {
-            boxes[id].map(expandAncestors)
+            boxes[id].map { openNodes.openWay(to: $0, in: outlineView) }
         }
         let rows = rows(of: ids)
         guard outlineView.selectedRowIndexes != rows else {
@@ -561,18 +566,6 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
         let row = outlineView.row(forItem: box)
         return row >= 0 ? row : nil
-    }
-
-    private func expandAncestors(of box: OutlineNodeBox<ID>) {
-        var ancestors: [OutlineNodeBox<ID>] = []
-        var current = box.parent
-        while let ancestor = current {
-            ancestors.append(ancestor)
-            current = ancestor.parent
-        }
-        for ancestor in ancestors.reversed() where !outlineView.isItemExpanded(ancestor) {
-            outlineView.expandItem(ancestor)
-        }
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
