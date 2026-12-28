@@ -277,7 +277,8 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
         return try await group.reduce(Events(), +)
     }
     print("Reading several at once:", total)
-    #expect(total.mostAtOnce == 8)
+    // On a busy Mac maybe never all eight. ReadingTogetherTests holds up reads to see that limit.
+    #expect((2...8).contains(total.mostAtOnce))
     // Otherwise the comparison shows nothing.
     #expect(total.failures > 100)
     #expect(total.changedFiles > 25)
