@@ -145,10 +145,11 @@ check-status-time folder *look:
     @{{slot}} 900 swift build -c release --force-resolved-versions --product OriginalReads
     @.build/release/OriginalReads status-time "$@"
 
+# Not named bench-…, because those run without the NAS (scripts/run-bench.sh).
 # Measure bytes and time per photo with made-up files in a folder, by path and as chidori reads them (release).
 [positional-arguments]
 [group('Benchmarks')]
-bench-original-reads folder *copies:
+measure-original-reads folder *copies:
     @{{slot}} 900 swift build -c release --force-resolved-versions --product OriginalReads
     @{{slot}} --all 1800 .build/release/OriginalReads measure "$@"
 
