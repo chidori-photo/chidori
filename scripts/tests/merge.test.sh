@@ -15,7 +15,7 @@ trap 'rm -rf "$work"' EXIT
 export CHIDORI_SLOT=held LC_ALL=C
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
-unset CHIDORI_REQUIRE_FFMPEG
+unset CHIDORI_REQUIRE_FFMPEG CHIDORI_WAITED
 
 # --- Fakes ------------------------------------------------------------------
 
@@ -840,6 +840,54 @@ called_twice() {
   expect "afterwards the second one runs" 0 "1 2" "check ffmpeg 0 1 2"
 }
 
+# --- Waiting for a build slot -------------------------------------------------
+
+# hold NAME SLOT... — another process has these slots, until let_go NAME.
+hold() {
+  local slot
+  (
+    for slot in "${@:2}"; do
+      exec 16>>"$CHIDORI_SLOT_DIR/$slot"
+      if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 16; else flock -n 16; fi
+      # The next one needs a descriptor of its own.
+      case $slot in 1) exec 17>&16 ;; 2) exec 18>&16 ;; esac
+    done
+    touch "$WORK/holds.$1"
+    exec /bin/sleep 600
+  ) &
+  echo $! > "$WORK/holder.$1"
+  while [[ ! -e "$WORK/holds.$1" ]]; do /bin/sleep 0.1; done
+}
+# With the real slot.sh, in slots of this test's own. The fake sleep takes no time.
+# The slot for red-first gets free first, and those for the check SECONDS later.
+slots() {
+  unset CHIDORI_SLOT GITHUB_ACTIONS
+  export CHIDORI_SLOT_DIR="$WORK/slots"
+  fresh
+  mkdir "$WORK/slots"
+  pull 1 Sources/1
+  echo "$behavior" > "$WORK/pulls/1/labels"
+  hold red 3
+  hold check 1 2
+  at sleep-3 'kill "$(cat "$WORK/holder.red")" 2>/dev/null || true'
+  at "sleep-$1" 'kill "$(cat "$WORK/holder.check")"'
+  at check-1 'echo 3 > "$WORK/count.sleep"; cp "$CHIDORI_WAITED" "$WORK/waited"; cp "$WORK/output" "$WORK/before"; bash scripts/slot.sh --two 60 true || exit'
+}
+waiting() {
+  slots 1000
+  run 1
+  expect "it waits for a slot for more than 15 minutes" 0 "1" "red-first 0 1 against base;check ffmpeg 0 1" "#1 merged"
+  check "and says so once a minute" test "$(grep -c '^Waiting for a build slot' "$WORK/output")" -ge 17
+  check "also for red-first" grep -q '^Waiting for a build slot' "$WORK/before"
+  check "whose wait counts too" test "$(cat "$WORK/waited")" -ge 2
+  slots 100
+  at view-1 'echo 3590 > "$(echo "$WORK"/merge/run.*)/waited"'
+  run 1
+  expect "it gives up after an hour, red-first and the check together" 75 "" "red-first 0 1 against base;check ffmpeg 0 1" \
+    "No build slot was free for 60 minutes." "1: error just check got no build slot"
+  kill "$(cat "$WORK/holder.check")" 2>/dev/null || true
+}
+
 # --- Called by git -----------------------------------------------------------
 
 # Git sets GIT_DIR and more for what it calls.
@@ -948,7 +996,7 @@ for signal in TERM KILL; do
   done
   wait
 done
-for group in together before left_out nightly skipped note changes hesitation unanswered hanging called_twice called_by_git; do
+for group in together before left_out nightly skipped note changes hesitation unanswered hanging called_twice waiting called_by_git; do
   in_background "$group" "$group"
 done
 wait

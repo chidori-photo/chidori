@@ -5,7 +5,9 @@
 # the variables that git sets (below).
 #
 # The first two set `tmp` (a temporary folder) and define `run_in FOLDER COMMAND...`,
-# which runs a command there and returns its status. A part that doesn't pass sets
+# which runs a command there and returns its status. What waits for a build slot says so
+# on descriptor 8, which is their standard output, whatever run_in does with its own.
+# All of them together wait for an hour at most (slot.sh). A part that doesn't pass sets
 # `result`, and returns 1 only if that is the commit's fault: any other status says
 # nothing about the commit.
 # shellcheck disable=SC2034,SC2154  # Those variables cross the files.
@@ -137,7 +139,8 @@ check_commit() {
     keep_display_on
     : > "$log"
     # A missing ffmpeg must fail the video tests, never skip them.
-    run_in "$1" env CHIDORI_NICE=0 CHIDORI_REQUIRE_FFMPEG=1 CHIDORI_TEST_LOG="$log" just check || status=$?
+    run_in "$1" env CHIDORI_NICE=0 CHIDORI_WAITED="$tmp/waited" CHIDORI_REQUIRE_FFMPEG=1 \
+      CHIDORI_TEST_LOG="$log" just check 8>&1 || status=$?
     judge "$status" "just check" || return
     skipped=$(skipped_tests "$log") || skipped="skipped tests unknown"
     if [[ $skipped == *$'\n'* ]]; then echo "${skipped#*$'\n'}"; fi
@@ -161,6 +164,7 @@ red_first() {
   local status=0
   works xcodebuild -version || return
   keep_display_on
-  run_in "$1" env CHIDORI_NICE=0 bash "$slot" 900 bash "$tmp/red-first.sh" "$2" || status=$?
+  run_in "$1" env CHIDORI_NICE=0 CHIDORI_WAITED="$tmp/waited" \
+    bash "$slot" 900 bash "$tmp/red-first.sh" "$2" 8>&1 || status=$?
   judge "$status" red-first
 }
