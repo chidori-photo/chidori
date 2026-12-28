@@ -85,6 +85,20 @@ extension CatalogIndexer {
         }
     }
 
+    /// Reads an item's file, if it is still the one the catalog knows. Returns nil if
+    /// it isn't or can't be read, and throws if the volume is gone.
+    private func readFingerprint(
+        of item: MediaItem,
+        connection: RunConnection
+    ) async throws -> ContentFingerprint? {
+        guard let folder = try store.folder(id: item.folderID) else {
+            return nil
+        }
+        return try await read(
+            ListedFile(of: item), in: folder, connection: connection, readsMedia: false, readsFingerprint: true
+        ).fingerprint
+    }
+
     /// How many waiting items to look through at once. `findTwins` takes twice as many, but it doesn't
     /// read their details, too. With 2,000, a step took 0.18 s in a debug build, and 0.3 s on a
     /// busy Mac. Nobody should wait for longer than 0.2 s.
@@ -123,9 +137,7 @@ extension CatalogIndexer {
         guard let folder = try store.folder(id: item.folderID) else {
             return
         }
-        let listed = ListedFile(
-            path: item.path, otherName: item.otherName, fileSize: item.fileSize, modifiedAt: item.modifiedAt
-        )
+        let listed = ListedFile(of: item)
         // Its details have to be of the same file, so the fingerprint is read once more after them.
         let reading = try await read(
             listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
@@ -309,8 +321,9 @@ extension CatalogIndexer {
         rescan.readsUntil.map { clock.nowMilliseconds() < $0 } ?? true
     }
 
-    /// Reads those of the items that are in `folderIDs` and weren't tried yet. Returns false once
-    /// the limit is used up, or the daily check is due.
+    /// Reads those of the items that are in `folderIDs` and weren't tried yet, several at once, and
+    /// saves their fingerprints in the order of `ids`. Returns false once the limit is used up, or
+    /// the daily check is due.
     func fingerprint(
         _ ids: [Int64],
         in folderIDs: Set<Int64>,
@@ -319,40 +332,34 @@ extension CatalogIndexer {
         rescan: inout ScheduledRescan
     ) async throws -> Bool {
         for batch in batches(of: ids, size: batchSize) {
-            for item in try store.mediaItems(ids: batch)
-            where folderIDs.contains(item.folderID) && !rescan.hasFailed(item) {
-                try checkCanContinue(run)
-                guard hasTimeToRead(rescan), rescan.takeHashAttempt() else { return false }
-                if let fingerprint = try await readFingerprint(of: item, connection: connection) {
-                    _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: item)
+            var items = try store.mediaItems(ids: batch).makeIterator()
+            var goesOn = true
+            try await readFiles(atMost: { reader.maxReadsOfACheck }, connection: connection, run: run) { _ in
+                while goesOn, let item = items.next() {
+                    guard folderIDs.contains(item.folderID), !rescan.hasFailed(item) else { continue }
+                    guard hasTimeToRead(rescan), rescan.takeHashAttempt() else {
+                        goesOn = false
+                        break
+                    }
+                    return FileToRead(
+                        listed: ListedFile(of: item), folder: try folder(of: item),
+                        readsMedia: false, readsFingerprint: true, context: item
+                    )
+                }
+                return nil
+            } use: { file, reading in
+                // While one photo takes long, many others can be read. Saving them all in one go would
+                // hold up calls that wait for this actor. No test misses this line: with today's
+                // compiler, those get in before each use anyway. But nothing promises that.
+                try await giveWay(run)
+                if let fingerprint = reading.fingerprint {
+                    _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: file.context)
                 } else {
-                    rescan.recordHashFailure(of: item)
+                    rescan.recordHashFailure(of: file.context)
                 }
             }
+            guard goesOn else { return false }
         }
         return true
-    }
-
-    // MARK: - Both
-
-    /// Reads an item's file, if it is still the one the catalog knows. Returns nil if
-    /// it isn't or can't be read, and throws if the volume is gone.
-    private func readFingerprint(
-        of item: MediaItem,
-        connection: RunConnection
-    ) async throws -> ContentFingerprint? {
-        guard let folder = try store.folder(id: item.folderID) else {
-            return nil
-        }
-        return try await read(
-            ListedFile(
-                path: item.path, otherName: item.otherName,
-                fileSize: item.fileSize, modifiedAt: item.modifiedAt
-            ),
-            in: folder,
-            connection: connection,
-            readsMedia: false,
-            readsFingerprint: true
-        ).fingerprint
     }
 }

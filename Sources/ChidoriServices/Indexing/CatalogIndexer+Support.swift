@@ -42,6 +42,7 @@ extension CatalogIndexer {
         in folder: Folder,
         readsMedia: Bool,
         readsFingerprint: Bool,
+        ffprobe: FFprobeUse,
         decoder: any ImageDecoder,
         contentHasher: any ContentHasher,
         reader: NASReader
@@ -54,14 +55,22 @@ extension CatalogIndexer {
                     reading.media = ResolvedMedia(kind: .photo, metadata: .photo(try await reader.read {
                         try decoder.photoMetadata(atPath: absolutePath)
                     }))
+                case .video where ffprobe == .isMissing:
+                    reading.media = .unsupported
+                    reading.lacksFFprobe = true
                 case .video:
                     // `reader` stops waiting for a read, but can't end it. This ends
                     // the video's process, however the wait ended.
                     let cancellation = ReadCancellation()
                     defer { cancellation.cancel() }
-                    reading.media = ResolvedMedia(kind: .video, metadata: .video(try await reader.read {
-                        try decoder.videoMetadata(atPath: absolutePath, cancellation: cancellation)
-                    }))
+                    do {
+                        reading.media = ResolvedMedia(kind: .video, metadata: .video(try await reader.read {
+                            try decoder.videoMetadata(atPath: absolutePath, cancellation: cancellation)
+                        }))
+                    } catch ImageDecodingError.toolUnavailable where ffprobe == .optional {
+                        reading.media = .unsupported
+                        reading.lacksFFprobe = true
+                    }
                 case .unsupported:
                     reading.media = .unsupported
                 }
@@ -97,7 +106,8 @@ extension CatalogIndexer {
         in folder: Folder,
         connection: RunConnection,
         readsMedia: Bool,
-        readsFingerprint: Bool
+        readsFingerprint: Bool,
+        ffprobe: FFprobeUse = .required
     ) async throws -> FileReading {
         let reading = try await Self.read(
             listed,
@@ -105,6 +115,7 @@ extension CatalogIndexer {
             in: folder,
             readsMedia: readsMedia,
             readsFingerprint: readsFingerprint,
+            ffprobe: ffprobe,
             decoder: decoder,
             contentHasher: contentHasher,
             reader: reader
@@ -129,23 +140,13 @@ extension CatalogIndexer {
         readsFingerprint: Bool,
         rescan: inout ScheduledRescan
     ) async throws -> FileReading {
-        let needsFFprobe = readsMedia
-            && EntryClassifier.mediaKind(forFileName: listed.path.lastComponent) == .video
-        if !needsFFprobe || !rescan.lacksFFprobe {
-            do {
-                return try await read(
-                    listed, in: folder, connection: connection,
-                    readsMedia: readsMedia, readsFingerprint: readsFingerprint
-                )
-            } catch IndexingError.imageDecoderUnavailable where needsFFprobe {
-                rescan.lacksFFprobe = true
-            }
-        }
-        var reading = try await read(
-            listed, in: folder, connection: connection, readsMedia: false, readsFingerprint: readsFingerprint
+        let reading = try await read(
+            listed, in: folder, connection: connection, readsMedia: readsMedia, readsFingerprint: readsFingerprint,
+            ffprobe: rescan.ffprobe
         )
-        reading.media = .unsupported
-        reading.lacksFFprobe = true
+        if reading.lacksFFprobe {
+            rescan.lacksFFprobe = true
+        }
         return reading
     }
 

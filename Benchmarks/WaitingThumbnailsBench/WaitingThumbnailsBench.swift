@@ -20,6 +20,9 @@ struct WaitingThumbnailsBench {
     static let window = 100
 
     static func main() async throws {
+        guard !FingerprintBench.isWanted else {
+            return try await FingerprintBench.main()
+        }
         try measureDecoding()
         for decoding in [0.05, 0.13] {
             print("\n\(window) new photos in view, \(Int(decoding * 1_000)) ms to decode each, "
@@ -188,18 +191,38 @@ struct Setting {
 /// A NAS that serves all reads one after another, each after a few round trips. One read alone
 /// takes 40 ms, and 16 at once get 75 a second, as measured (docs/benchmarks/index-reads.md).
 final class SlowNAS: Sendable {
-    private static let roundTrips = 0.0267
-    private static let transfer = 0.0133
     private let lock = NSLock()
     nonisolated(unsafe) private var freeAt = 0.0
+    nonisolated(unsafe) private var answersAtOnce = false
 
-    func read() {
+    /// While this is on, nothing takes any time.
+    var isInstant: Bool {
+        get { lock.withLock { answersAtOnce } }
+        set { lock.withLock { answersAtOnce = newValue } }
+    }
+
+    func read(transfer: Double = 0.0133, roundTrips: Double = 0.0267) {
+        guard !isInstant else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let end = lock.withLock {
-            freeAt = max(now, freeAt) + Self.transfer
-            return freeAt + Self.roundTrips
+            freeAt = max(now, freeAt) + transfer
+            return freeAt + roundTrips
         }
-        Thread.sleep(forTimeInterval: end - now)
+        Self.sleep(end - now)
+    }
+
+    private static let timers = DispatchQueue(
+        label: "bench.slow-nas", qos: .userInteractive, attributes: .concurrent)
+
+    /// `Thread.sleep` took twice as long on threads for work in the background, because macOS puts
+    /// off their timers. A `strict` timer elsewhere wakes them in time.
+    private static func sleep(_ seconds: Double) {
+        let isOver = DispatchSemaphore(value: 0)
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: timers)
+        timer.schedule(deadline: .now() + seconds, leeway: .nanoseconds(0))
+        timer.setEventHandler { isOver.signal() }
+        timer.activate()
+        isOver.wait()
     }
 }
 

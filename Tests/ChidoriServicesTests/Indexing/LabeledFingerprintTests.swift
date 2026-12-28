@@ -372,7 +372,10 @@ func readingWhatIsLeftBeginsWithLabeledPhotos() async throws {
 func anInterruptedCheckGoesOnWithTheOtherLabeledPhotos() async throws {
     let hasher = StalledReads { $0.hasSuffix("3.jpg") }
     defer { hasher.open() }
-    let library = try await makeInbox(["1.jpg", "2.jpg", "3.jpg", "4.jpg"], hasher: hasher)
+    // Several at once are in `stoppingACheckEndsAllOfItsReadsAtOnce`.
+    let library = try await makeInbox(
+        ["1.jpg", "2.jpg", "3.jpg", "4.jpg"], hasher: hasher, reader: NASReader(maxReads: 1)
+    )
     for name in ["2.jpg", "3.jpg", "4.jpg"] { try library.label("Library/Inbox/" + name) }
     let check = Task {
         var rescan = ScheduledRescan(hashingLimit: 4)
@@ -431,7 +434,7 @@ func anInterruptedCheckDoesNotTryAnUnreadableLabeledPhotoAgain() async throws {
     let hasher = StalledReads()
     defer { hasher.open() }
     let names = ["1.jpg", "2.jpg"]
-    let library = try await makeInbox(names, hasher: hasher)
+    let library = try await makeInbox(names, hasher: hasher, reader: NASReader(maxReads: 1))
     for name in names { try library.label("Library/Inbox/" + name) }
     let check = Task {
         var rescan = ScheduledRescan()

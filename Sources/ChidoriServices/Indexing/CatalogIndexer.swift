@@ -94,6 +94,13 @@ public actor CatalogIndexer {
             self.init(path: path, otherName: otherName, fileSize: fileSize, modifiedAt: modifiedAt)
         }
 
+        /// The file that `item` was last seen with.
+        init(of item: MediaItem) {
+            self.init(
+                path: item.path, otherName: item.otherName, fileSize: item.fileSize, modifiedAt: item.modifiedAt
+            )
+        }
+
         init(path: RelativePath, otherName: String?, fileSize: Int64, modifiedAt: Int64) {
             self.path = path
             self.otherName = otherName
@@ -109,18 +116,14 @@ public actor CatalogIndexer {
         }
     }
 
-    struct MediaIndexWork: Sendable {
-        let listed: ListedFile
-        let absolutePath: String
-        /// Whether the file may be another photo than a labeled one that was there.
-        let readsFingerprint: Bool
-    }
-
-    /// How reading the file `index` of a folder ended.
-    struct FinishedRead: Sendable {
-        let index: Int
-        let result: Result<FileReading, any Error>
-        let endedAt: ContinuousClock.Instant
+    /// What to do with a video, whose details only ffprobe can read.
+    enum FFprobeUse: Sendable {
+        /// Without ffprobe, the read fails.
+        case required
+        /// Without it, the video counts as one that can't be read (`FileReading.lacksFFprobe`).
+        case optional
+        /// It is known to be missing, so nobody tries it again.
+        case isMissing
     }
 
     /// What was read from a file, of what the caller asked for.
@@ -161,8 +164,8 @@ public actor CatalogIndexer {
     let connection: any VolumeConnection
     let contentHasher: any ContentHasher
     let clock: any CatalogClock
-    /// Shared by index jobs and rescans. Its `maxReads` is also how many files
-    /// of a folder an index job reads at once.
+    /// Shared by index jobs and rescans. It also says how many files each of them
+    /// reads at once (`readTogether`).
     let reader: NASReader
     /// For `nasAnswers` alone.
     let repeatedCheckReader: NASReader

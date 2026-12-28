@@ -375,7 +375,10 @@ private final class RandomLibrary: @unchecked Sendable {
         twinRandom = SplitMix64(seed: seed &+ 5_000_000)
         ratingRandom = SplitMix64(seed: seed &+ 6_000_000)
         checkRandom = SplitMix64(seed: seed &+ 7_000_000)
-        library = try MoveLibrary()
+        // One read at a time, or chance decides what happens during which read. Then a failure couldn't be
+        // repeated, and `reads` could note a photo that was put there right after the read.
+        // `readingSeveralPhotosAtOnceHasTheResultOfOneAfterTheOther` compares 8 at once with this.
+        library = try MoveLibrary(reader: NASReader(maxReads: 1))
         library.nas.addFolders(spelled("library/a"))
         for folder in folders {
             library.nas.addFolders(spelled(folder))
@@ -1199,7 +1202,7 @@ private final class RandomLibrary: @unchecked Sendable {
             for id in pending.keys.sorted() { settle(id, .notRead) }
             unread = [:]
             refusedMatchesBefore = refusedMatches
-            library = try library.reopened()
+            library = try library.reopened(reader: NASReader(maxReads: 1))
             writesSeen = -1
             check = nil
             lostCheck = nil

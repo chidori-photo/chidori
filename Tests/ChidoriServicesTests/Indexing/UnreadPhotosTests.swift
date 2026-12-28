@@ -36,7 +36,7 @@ private func makeLibrary(_ reason: UnreadReason, content: Character) async throw
     )
     _ = try queueFolders(library.catalog, [folder.id])
     if reason != .folderFailedLater {
-        // The user pauses the job while it reads the second photo.
+        // The user pauses the job once the first photo is saved, and while it reads the second one.
         let gate = TestGate()
         let reads = ReadLog()
         nas.setBeforeMetadata { path in
@@ -45,7 +45,7 @@ private func makeLibrary(_ reason: UnreadReason, content: Character) async throw
             gate.wait()
         }
         let job = Task { try await library.indexer.runNextJob() }
-        try await waitUntil { !reads.paths.isEmpty }
+        try await waitUntil { !reads.paths.isEmpty && (try? library.items(unread).count) == 1 }
         job.cancel()
         gate.open()
         await #expect(throws: CancellationError.self) { _ = try await job.value }

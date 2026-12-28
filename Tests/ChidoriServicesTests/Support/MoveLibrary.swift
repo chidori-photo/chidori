@@ -11,8 +11,8 @@ struct MoveLibrary {
     let indexer: CatalogIndexer
 
     /// The same library after quitting and opening chidori (`TestCatalog.reopened`).
-    func reopened(path: String? = nil) throws -> MoveLibrary {
-        try MoveLibrary(catalog: catalog.reopened(path: path), nas: nas, clock: clock)
+    func reopened(path: String? = nil, reader: NASReader = NASReader()) throws -> MoveLibrary {
+        try MoveLibrary(catalog: catalog.reopened(path: path), nas: nas, clock: clock, reader: reader)
     }
 
     /// `hasher` reads the fingerprints instead of `nas`.
@@ -22,7 +22,7 @@ struct MoveLibrary {
         clock: AdjustableClock = AdjustableClock(),
         batchSize: Int = 200,
         hasher: (any ContentHasher)? = nil,
-        reader: NASReader = NASReader(maxReads: 1)
+        reader: NASReader = NASReader()
     ) throws {
         self.nas = nas
         self.clock = clock

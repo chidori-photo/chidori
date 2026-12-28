@@ -177,6 +177,11 @@ measure-original-reads folder *copies:
 bench-waiting-thumbnails:
     @{{slot}} --all 3600 bash scripts/run-bench.sh WaitingThumbnailsBench
 
+# Time how fast a check reads fingerprints on a made-up slow NAS, and thumbnails in view beside it (release; synthetic).
+[group('Benchmarks')]
+bench-fingerprints:
+    @CHIDORI_FINGERPRINTS=1 {{slot}} --all 3600 bash scripts/run-bench.sh WaitingThumbnailsBench
+
 # Time the shuffle strategies with up to 1,000,000 photos (release; synthetic).
 [group('Benchmarks')]
 bench-shuffle:

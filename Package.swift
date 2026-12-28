@@ -183,11 +183,11 @@ let package = Package(
             dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriImaging"],
             path: "Benchmarks/OriginalReads"
         ),
-        // Standalone benchmark of thumbnails in view beside indexing (#901); not imported by
-        // production modules.
+        // Standalone benchmark of thumbnails in view beside indexing (#901), and of reading
+        // fingerprints (#147); not imported by production modules.
         .executableTarget(
             name: "WaitingThumbnailsBench",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging"],
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriImaging"],
             path: "Benchmarks/WaitingThumbnailsBench"
         ),
         // Takes over keywords, labels and collections from LightCraft once (#470). Not part of

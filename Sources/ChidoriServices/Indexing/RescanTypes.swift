@@ -90,6 +90,7 @@ public struct ScheduledRescan: Sendable {
     /// Whether a video couldn't be read because ffprobe is missing. The check then tries
     /// no other one, and says so at its end.
     var lacksFFprobe = false
+    var ffprobe: CatalogIndexer.FFprobeUse { lacksFFprobe ? .isMissing : .optional }
     /// The missing folders it has looked for already.
     var lookedUpFolderIDs: Set<Int64> = []
     /// The folders it has checked, or couldn't read.
@@ -155,6 +156,13 @@ public struct ScheduledRescan: Sendable {
         }
         hashAttempts += 1
         return true
+    }
+
+    /// Whether `takeHashAttempt` already has the answer that it would have after `count` other files
+    /// were read and used. Each of them can still count up to two more reads (`countRead`). Before the
+    /// limit is reached with that many files, the next one has to wait for them.
+    func isLimitDecided(before count: Int) -> Bool {
+        count == 0 || hashAttempts >= hashingLimit || hashAttempts + 2 * count < hashingLimit
     }
 
     /// Counts a read that the limit doesn't stop: of a file that may be another photo than the

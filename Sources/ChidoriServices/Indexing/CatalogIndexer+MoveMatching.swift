@@ -341,23 +341,33 @@ extension CatalogIndexer {
     func readLeftOutTwins(
         connection: RunConnection, run: RunToken, rescan: inout ScheduledRescan
     ) async throws -> Bool {
-        for id in rescan.twins?.toRead.sorted() ?? [] {
-            try await giveWay(run)
-            guard hasTimeToRead(rescan) else { return false }
-            // `probePresentItem` counts the read.
-            guard rescan.hashAttempts < rescan.hashingLimit else { return rescan.takeHashAttempt() }
-            if let item = try store.mediaItems(ids: [id]).first, !item.isMissing {
-                var sizes = MatchingSizes()
-                if case .changed = try await probePresentItem(
-                    item, readsFingerprint: true, connection: connection, run: run,
-                    rescan: &rescan, sizes: &sizes
-                ) {
-                    rescan.changes.itemFolderIDs.insert(item.folderID)
+        var ids = (rescan.twins?.toRead.sorted() ?? []).makeIterator()
+        var goesOn = true
+        try await lookAtPlaces(connection: connection, run: run) { unusedCount in
+            while goesOn, rescan.isLimitDecided(before: unusedCount), let id = ids.next() {
+                try await giveWay(run)
+                // `decide` counts the read. At the limit, `takeHashAttempt` only notes that.
+                guard hasTimeToRead(rescan),
+                      rescan.hashAttempts < rescan.hashingLimit || rescan.takeHashAttempt() else {
+                    goesOn = false
+                    break
                 }
+                if let item = try store.mediaItems(ids: [id]).first, !item.isMissing {
+                    return try place(of: item, readsFingerprint: true)
+                }
+                rescan.recordRead(ofTwin: id)
             }
-            rescan.recordRead(ofTwin: id)
+            return nil
+        } use: { place, content in
+            var sizes = MatchingSizes()
+            if case .changed = try await decide(
+                about: place, content, connection: connection, run: run, rescan: &rescan, sizes: &sizes
+            ) {
+                rescan.changes.itemFolderIDs.insert(place.item.folderID)
+            }
+            rescan.recordRead(ofTwin: place.item.id)
         }
-        return true
+        return goesOn
     }
 
     /// Reads the present twins of missing items. Returns the fingerprints of the photos that
@@ -495,11 +505,13 @@ extension CatalogIndexer {
                 idsToRead.formUnion(try store.itemIDsWithTwins(among: batch, includingCopies: true))
             }
         }
-        for item in present {
-            try checkCanContinue(run)
-            switch try await probePresentItem(
-                item, readsFingerprint: idsToRead.contains(item.id), connection: connection, run: run,
-                rescan: &rescan, sizes: &sizes
+        var items = present.makeIterator()
+        try await lookAtPlaces(connection: connection, run: run) { _ in
+            try items.next().map { try place(of: $0, readsFingerprint: idsToRead.contains($0.id)) }
+        } use: { place, content in
+            let item = place.item
+            switch try await decide(
+                about: place, content, connection: connection, run: run, rescan: &rescan, sizes: &sizes
             ) {
             case .unchanged: break
             case .changed(let newSize, let fingerprint):
@@ -551,6 +563,26 @@ extension CatalogIndexer {
         case unknown
     }
 
+    /// An item that still counts as present, whose place is looked up on the NAS.
+    private struct Place: Sendable {
+        let item: MediaItem
+        let folder: Folder
+        /// Whether to read its file, also if nothing seems to have changed.
+        let readsFingerprint: Bool
+    }
+
+    /// What the NAS says about a place.
+    private enum PlaceContent: Sendable {
+        /// Nothing, or something else than a file.
+        case nothing
+        /// It doesn't say how large the file is or when it was changed.
+        case unknownFile
+        /// The lookup failed. That may be an outage.
+        case failure
+        /// `reading` is nil if there was no reason to read it.
+        case file(FileEntry, ListedFile, reading: FileReading?)
+    }
+
     /// Looks up an item that still counts as present on the NAS.
     private func probePresentItem(
         _ item: MediaItem,
@@ -560,84 +592,143 @@ extension CatalogIndexer {
         rescan: inout ScheduledRescan,
         sizes: inout MatchingSizes
     ) async throws -> PresentItemLookup {
-        guard let folder = try store.folder(id: item.folderID) else {
-            return .unknown
+        var items = [item].makeIterator()
+        var result = PresentItemLookup.unknown
+        try await lookAtPlaces(connection: connection, run: run) { _ in
+            try items.next().map { try place(of: $0, readsFingerprint: readsFingerprint) }
+        } use: { place, content in
+            result = try await decide(
+                about: place, content, connection: connection, run: run, rescan: &rescan, sizes: &sizes
+            )
         }
-        let absolutePath = Self.absolutePath(mountPath: connection.mount.path, relative: item.path)
-        do {
-            let fileSystem = self.fileSystem
-            let entry = try await reader.read {
-                try fileSystem.entry(atPath: absolutePath)
+        return result
+    }
+
+    private func place(of item: MediaItem, readsFingerprint: Bool) throws -> Place {
+        Place(item: item, folder: try folder(of: item), readsFingerprint: readsFingerprint)
+    }
+
+    /// Looks up places on the NAS and reads what is there if that is needed, several at once
+    /// (`readTogether`).
+    private func lookAtPlaces(
+        connection: RunConnection,
+        run: RunToken,
+        next: (_ unusedCount: Int) async throws -> Place?,
+        use: (Place, PlaceContent) async throws -> Void
+    ) async throws {
+        let (fileSystem, decoder, contentHasher, reader) = (fileSystem, decoder, contentHasher, reader)
+        let mountPath = connection.mount.path
+        try await readTogether(atMost: { reader.maxReadsOfACheck }, connection: connection, run: run) { unusedCount in
+            try await next(unusedCount).map { .read($0) }
+        } read: { place in
+            let (item, folder) = (place.item, place.folder)
+            let absolutePath = Self.absolutePath(mountPath: mountPath, relative: item.path)
+            let entry: FileEntry?
+            do {
+                entry = try await reader.read { try fileSystem.entry(atPath: absolutePath) }
+            } catch FileSystemError.unavailable {
+                throw IndexingError.volumeDisconnected(folderID: folder.id)
+            } catch where error is FileSystemError || error is NASReadError {
+                return PlaceContent.failure
             }
-            guard let entry else {
-                return .gone
-            }
-            guard entry.kind == .regularFile else {
-                return .gone
+            guard let entry, entry.kind == .regularFile else {
+                return .nothing
             }
             guard let file = ListedFile(entry, path: item.path, otherName: item.otherName) else {
-                return .unknown
+                return .unknownFile
             }
-            let looksUnchanged = file.isFile(of: item)
-            if looksUnchanged {
-                guard readsFingerprint
-                        || KnownFile(item).needsProof(ofFileModifiedAt: file.modifiedAt, hasTwin: false) else {
-                    return .unchanged
-                }
-                rescan.countRead()
-                let fingerprint = try await read(
-                    file, in: folder, connection: connection, readsMedia: false, readsFingerprint: true
-                ).fingerprint
-                guard let fingerprint else {
-                    return .unknown
-                }
-                guard item.contentFingerprint != nil else {
-                    try countingChanges(of: [item.fileSize], in: &sizes) {
-                        _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: item)
-                    }
-                    return .changed(fileSize: item.fileSize, fingerprint: fingerprint)
-                }
-                if fingerprint == item.contentFingerprint {
-                    return .unchanged
-                }
+            guard file.isFile(of: item), place.readsFingerprint
+                    || KnownFile(item).needsProof(ofFileModifiedAt: file.modifiedAt, hasTwin: false) else {
+                return .file(entry, file, reading: nil)
             }
-            // Another file is there. The catalog may let the item go missing for it.
-            let comparison = try compare([entry], with: folder)
-            guard let listed = comparison.listedFiles.first else {
-                return .unknown
+            return .file(entry, file, reading: try await Self.read(
+                file, atPath: absolutePath, in: folder, readsMedia: false, readsFingerprint: true,
+                ffprobe: .required, decoder: decoder, contentHasher: contentHasher, reader: reader
+            ))
+        } folderInDoubt: { place, content in
+            if case .file(_, _, reading: let reading?) = content, reading.needsConnectionCheck {
+                place.folder
+            } else {
+                nil
             }
-            rescan.countRead()
-            if looksUnchanged { await forgetPictures(item) }
-            let reading = try await read(
-                listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true,
-                rescan: &rescan
-            )
-            if reading.fingerprint == nil,
-               looksUnchanged || comparison.isInDoubt(listed, as: comparison.item(for: listed)) {
-                return .unknown
+        } isCheckedByUse: { _, content in
+            // `decide` does that. Other files of the folder will do then, such as one that was just read.
+            if case .failure = content { true } else { false }
+        } use: { place, content in
+            if case .file(_, let file, reading: let reading?) = content, reading.showsThatNASAnswers(file) {
+                connection.readFiles.add(file.path)
             }
-            let draft = try draft(
-                for: listed,
-                as: reading,
-                owner: comparison.item(for: listed, fingerprint: reading.fingerprint),
-                in: folder
-            )
-            try countingChanges(of: [item.fileSize, listed.fileSize], in: &sizes) {
-                try currentWriter(for: run).upsertMediaItems([draft])
-            }
-            return .changed(fileSize: listed.fileSize, fingerprint: reading.fingerprint)
-        } catch FileSystemError.unavailable {
-            throw IndexingError.volumeDisconnected(folderID: folder.id)
-        } catch where error is FileSystemError || error is NASReadError {
+            try await use(place, content)
+        }
+    }
+
+    /// Compares an item with what the NAS says about its place, and saves what changed.
+    private func decide(
+        about place: Place,
+        _ content: PlaceContent,
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan,
+        sizes: inout MatchingSizes
+    ) async throws -> PresentItemLookup {
+        let (item, folder) = (place.item, place.folder)
+        let entry: FileEntry
+        let looksUnchanged: Bool
+        switch content {
+        case .nothing:
+            return .gone
+        case .unknownFile:
+            return .unknown
+        case .failure:
             // One slow or unreadable file doesn't mean that the NAS is gone. If
             // another file can be read, only this one stays undecided.
             try await requireConnection(connection, after: folder, absence: Absence(items: [item]))
             return .unknown
-        } catch {
-            if FolderFailure(indexingError: error) != nil {
+        case .file(let found, let file, let reading):
+            entry = found
+            looksUnchanged = file.isFile(of: item)
+            guard looksUnchanged else { break }
+            guard let reading else {
+                return .unchanged
+            }
+            rescan.countRead()
+            guard let fingerprint = reading.fingerprint else {
                 return .unknown
             }
-            throw error
+            guard item.contentFingerprint != nil else {
+                try countingChanges(of: [item.fileSize], in: &sizes) {
+                    _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: item)
+                }
+                return .changed(fileSize: item.fileSize, fingerprint: fingerprint)
+            }
+            if fingerprint == item.contentFingerprint {
+                return .unchanged
+            }
         }
+        // Another file is there. The catalog may let the item go missing for it.
+        let comparison = try compare([entry], with: folder)
+        guard let listed = comparison.listedFiles.first else {
+            return .unknown
+        }
+        rescan.countRead()
+        if looksUnchanged { await forgetPictures(item) }
+        let reading = try await read(
+            listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true,
+            rescan: &rescan
+        )
+        if reading.fingerprint == nil,
+           looksUnchanged || comparison.isInDoubt(listed, as: comparison.item(for: listed)) {
+            return .unknown
+        }
+        let draft = try draft(
+            for: listed,
+            as: reading,
+            owner: comparison.item(for: listed, fingerprint: reading.fingerprint),
+            in: folder
+        )
+        try countingChanges(of: [item.fileSize, listed.fileSize], in: &sizes) {
+            try currentWriter(for: run).upsertMediaItems([draft])
+        }
+        return .changed(fileSize: listed.fileSize, fingerprint: reading.fingerprint)
     }
 }

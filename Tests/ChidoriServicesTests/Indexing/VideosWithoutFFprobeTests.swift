@@ -16,7 +16,8 @@ struct VideosWithoutFFprobeTests {
 
     /// Every check comes to `Library/Videos` before `Library/Zoo`.
     init() throws {
-        library = try MoveLibrary()
+        // The tests compare the order of the reads, and count how often ffprobe is started.
+        library = try MoveLibrary(reader: NASReader(maxReads: 1))
         nas.addFolders("Library/Videos", "Library/Zoo")
         nas.addPhoto("Library/Zoo/1.jpg", "e")
         nas.addPhoto("Library/Zoo/2.jpg", "f")

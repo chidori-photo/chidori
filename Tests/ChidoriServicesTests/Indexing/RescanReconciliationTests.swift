@@ -28,7 +28,9 @@ import ChidoriServices
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: RescanDecoder(),
-        hasher: hasher
+        hasher: hasher,
+        // The order of the reads is compared below.
+        reader: NASReader(maxReads: 1)
     )
 
     let report = try await indexer.rescanFolder(catalog.folder.id, policy: .scheduled)
@@ -79,7 +81,9 @@ import ChidoriServices
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: RescanDecoder(),
-        hasher: hasher
+        hasher: hasher,
+        // The order of the reads is compared below.
+        reader: NASReader(maxReads: 1)
     )
 
     let report = try await indexer.rescanFolder(catalog.folder.id, policy: .scheduled)
