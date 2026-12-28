@@ -111,6 +111,64 @@ Feature: Scheduled rescans
     But the daily check of all folders comes first
 
   @services
+  Scenario Outline: A check reads several photos at once
+    Given many <photos>
+    When a check reads them
+    Then it reads 8 at once, and the next one as soon as one is done
+
+    Examples:
+      | photos                                      |
+      | labeled photos without a fingerprint        |
+      | other photos without a fingerprint          |
+      | new photos in a folder                      |
+      | new photos once the limit is used up        |
+      | labeled twins in a folder                   |
+      | labeled twins that an earlier check left    |
+      | twins of a labeled photo that is gone       |
+
+  @services
+  Scenario: Reading several photos at once changes nothing about the result
+    Given a library with moved, replaced, copied and new photos, some with labels
+    And some of them can't be read, change while they are read, or are the last before the NAS goes away
+    When a check reads 8 photos at once
+    Then it has read the same photos and saved the same as if it had read one after the other
+    And it hashed exactly as many files as its limit allows, if there were enough
+
+  @services
+  Scenario Outline: A check that reads several photos at once ends early
+    Given a check that is reading 8 labeled photos
+    When <something ends it>
+    Then the check ends, and no photo is missing or counts as unreadable
+    And the fingerprints that it has saved are kept
+    And the next check reads the other photos
+
+    Examples:
+      | something ends it         |
+      | I stop it                 |
+      | the NAS goes away         |
+      | the NAS stops answering   |
+
+  @services
+  Scenario: A photo that takes long to read wastes few other reads
+    Given a check that waits for a photo that takes long to read
+    When it reads others meanwhile
+    Then it reads no more than 64, counting that one, before it has saved the first
+    And if I stop it, no more than these are read again
+
+  @services
+  Scenario: A check doesn't look for more photos while the NAS may be gone
+    Given a check that is looking up 8 labeled twins
+    When some of them can't be looked up
+    Then it looks up no others until the NAS is known to answer
+    But if the NAS answers, it goes on, and only those photos stay undecided
+
+  @services
+  Scenario: A photo that takes long to read doesn't hold up the folder I open
+    Given a check that has read many photos, but still waits for the one before them
+    When that one is there, and I open a folder while the check saves all of them
+    Then the folder doesn't wait until all are saved
+
+  @services
   Scenario: Fingerprints that a label waits for are read first
     Given many photos without fingerprints
     And one of them has the same size as a labeled photo that is missing

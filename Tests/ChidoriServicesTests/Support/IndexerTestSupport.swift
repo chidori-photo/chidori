@@ -334,6 +334,16 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var refusals = 0
     private var beforeMatch: (@Sendable () -> Void)?
     private var afterFolderFailure: (@Sendable () -> Void)?
+    private var fingerprintedIDs: [Int64] = []
+    private var afterFingerprint: (@Sendable () -> Void)?
+
+    /// The items whose fingerprints were saved alone, in that order.
+    var itemsWithSavedFingerprint: [Int64] { lock.withLock { fingerprintedIDs } }
+
+    /// Runs `action` after each of these, while the indexer waits for the catalog.
+    func setAfterFingerprint(_ action: (@Sendable () -> Void)?) {
+        lock.withLock { afterFingerprint = action }
+    }
 
     /// Runs `action` as soon as the catalog has the failure of a folder.
     func setAfterFolderFailure(_ action: @escaping @Sendable () -> Void) {
@@ -617,7 +627,13 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
             throw failure
         }
         try countWrite()
-        return try base.saveFingerprint(fingerprint, of: item)
+        let isSaved = try base.saveFingerprint(fingerprint, of: item)
+        let action = lock.withLock {
+            if isSaved { fingerprintedIDs.append(item.id) }
+            return afterFingerprint
+        }
+        action?()
+        return isSaved
     }
 
     func endDueReads(of itemIDs: Set<Int64>) { base.endDueReads(of: itemIDs) }
