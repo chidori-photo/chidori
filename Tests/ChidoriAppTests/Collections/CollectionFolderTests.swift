@@ -35,7 +35,7 @@ private extension AppModel {
 
 @MainActor
 @Test(arguments: ["Library menu", "plus", "context menu"])
-func aNewFolderIsMadeAndHighlighted(way: String) async throws {
+func aNewFolderIsMadeAndShown(way: String) async throws {
     let model = PreviewFixtures.makeModel()
     let trips = try model.addCollectionFolder("Trips")
     try model.addCollection("Italy", in: trips)
@@ -61,10 +61,11 @@ func aNewFolderIsMadeAndHighlighted(way: String) async throws {
     #expect(model.collections.naming == nil)
     #expect(model.collectionRows == (way == "context menu"
         ? ["Trips(Family photos, Italy)", "Best"] : ["Family photos", "Trips(Italy)", "Best"]))
-    let made = try #require(model.collections.highlightedFolder)
-    #expect(made.name?.text == "Family photos" && model.collections.revealed?.id == .folder(made.id))
+    let made = try #require(model.collections.tree?.folders.first { $0.name?.text == "Family photos" })
+    #expect(model.collections.revealed?.id == .folder(made.id))
+    #expect(model.collections.highlighted == nil, "the user didn't choose it")
     #expect(model.sidebar.showsCollections)
-    #expect(model.spokenText?.text == "Made the collection folder “Family photos”")
+    #expect(model.spokenText?.text == "Made the collection folder “Family photos” \(place)")
     #expect(model.folderContents?.snapshot == shown, "the photos stay")
 }
 
@@ -117,8 +118,10 @@ func aNewFolderIsMadeAndHighlighted(way: String) async throws {
     model.saveEditedCollection()
     await model.newestChange?.value
     #expect(model.collectionRows == ["Trips(Europe(Italy), Italy)"])
-    let made = try #require(model.collections.highlightedCollection)
-    #expect(made.folderID == trips && model.collections.revealed?.id == .collection(made.id))
+    let made = try #require(model.collections.tree?.collections.first { $0.folderID == trips })
+    #expect(model.collections.revealed?.id == .collection(made.id))
+    #expect(model.collections.highlighted == nil)
+    #expect(model.spokenText?.text == "Saved the smart collection “Italy” in “Trips”")
 }
 
 /// The sheet says where, and a name only has to be free there.
@@ -157,8 +160,12 @@ func theFilterIsSavedWhereTheHighlightIs(isPlaceGone: Bool) async throws {
     model.saveFilter(filter, as: "Best")
     await model.newestChange?.value
     #expect(model.collectionRows == ["Trips(Europe(Best, Italy))", "Best"])
-    let saved = try #require(model.collections.highlightedCollection)
-    #expect(saved.folderID == europe && model.collections.revealed?.id == .collection(saved.id))
+    let saved = try #require(model.collections.tree?.collections.first {
+        $0.name?.text == "Best" && $0.folderID == europe
+    })
+    #expect(model.collections.revealed?.id == .collection(saved.id))
+    #expect(model.collections.highlighted == nil)
+    #expect(model.spokenText?.text == "Saved the smart collection “Best” in “Trips/Europe”")
 }
 
 /// Its folder can be gone by the time that it is saved.
@@ -719,7 +726,7 @@ extension WindowTests {
         list = try await hideAndShow()
         #expect(list.numberOfRows == 3, "Europe, Trips and Asia")
 
-        // Something new is still shown, wherever it is.
+        // What was moved or renamed meanwhile is still shown, wherever it is.
         list = try await hideAndShow { model.collections.show(.collection(japan)) }
         #expect(list.numberOfRows == 4 && list.selectedRow == 3)
     }
@@ -754,7 +761,94 @@ extension WindowTests {
         await waitUntil { app.window.attachedSheet == nil }
         await app.settle()
         #expect(model.collectionRows == ["Trips(Italy, To Print)", "To Print"])
-        #expect(list.numberOfRows == 4 && list.selectedRow == 2)
+        #expect(list.numberOfRows == 4 && list.selectedRowIndexes == [0], "Trips, which the user chose")
+        #expect(list.visibleRect.contains(list.rect(ofRow: 2)))
+    }
+
+    /// The list is long, and the user has closed the folder with the open smart collection or hidden
+    /// everything.
+    @Test(arguments: ["a smart collection", "a filter", "a copy", "a collection folder"], ["closed", "hidden", "scrolled"])
+    func somethingNewIsInViewWithoutAHighlight(what: String, before: String) async throws {
+        let model = PreviewFixtures.makeModel()
+        let trips = try model.addCollectionFolder("Trips")
+        for number in 1...60 { try model.addCollection("Trip \(100 + number)", in: trips) }
+        let italy = try model.addCollection("Italy", in: trips)
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 700))
+        defer { app.close() }
+        app.window.openForSheets()
+        await waitUntil { model.collections.tree?.collections.count == 61 }
+        // A filter is about a folder, so that one stays open.
+        let isFilter = what == "a filter"
+        if isFilter {
+            await model.filter(labels: [.red])
+        } else {
+            model.chooseCollectionRow(.collection(italy))
+            await waitUntil { model.openName == "Italy" }
+        }
+        let openName = model.openName
+        await app.settle()
+        var list = try app.collectionList()
+        switch before {
+        case "closed": list.collapseItem(list.item(atRow: 0))
+        case "hidden": model.sidebar.showsCollections = false
+        // To the end that the new row isn't at.
+        default:
+            list.expandItem(list.item(atRow: 0))
+            list.scrollRowToVisible(what == "a smart collection" ? 0 : list.numberOfRows - 1)
+        }
+        await app.settle()
+        if before != "hidden" { try #require(app.window.makeFirstResponder(list)) }
+        await app.settle()
+
+        let folderID = isFilter ? nil : trips
+        let row: CollectionRowID
+        func made(_ name: String) throws -> CollectionRowID {
+            .collection(try #require(model.collections.tree?.collections.first {
+                $0.name?.text == name && $0.folderID == folderID
+            }).id)
+        }
+        switch what {
+        case "a smart collection":
+            await model.newSmartCollection()
+            await waitUntil { app.window.attachedSheet != nil }
+            try #require(model.collections.editor).name = "Zoo"
+            model.saveEditedCollection()
+            await model.newestChange?.value
+            row = try made("Zoo")
+        case "a filter":
+            model.askToSaveFilter()
+            await waitUntil { app.window.attachedSheet != nil }
+            model.saveFilter(try #require(model.collections.filterToSave), as: "Aachen")
+            await model.newestChange?.value
+            row = try made("Aachen")
+        case "a copy":
+            model.duplicate(try #require(model.collections.collection(italy)))
+            await model.newestChange?.value
+            row = try made("Italy copy")
+        default:
+            model.newCollectionFolder()
+            await waitUntil { app.window.attachedSheet != nil }
+            try await model.enterFolderName("Asia")
+            row = .folder(try #require(model.collections.tree?.folders.first { $0.parentID == trips }).id)
+        }
+        await waitUntil { app.window.attachedSheet == nil }
+        await app.settle()
+
+        list = try app.collectionList()
+        func index(of id: CollectionRowID) -> Int? {
+            (0..<list.numberOfRows).first { (list.item(atRow: $0) as? OutlineNodeBox<CollectionRowID>)?.id == id }
+        }
+        let place = try #require(index(of: row), "its folder is open")
+        #expect(list.visibleRect.contains(list.rect(ofRow: place)), "\(list.visibleRect) \(list.rect(ofRow: place))")
+        #expect(model.openName == openName)
+        #expect(list.selectedRowIndexes == (isFilter ? [] : [try #require(index(of: .collection(italy)))]))
+        #expect(try app.folderTree().selectedRowIndexes.isEmpty == !isFilter)
+        if before != "hidden" { #expect(app.window.firstResponder === list) }
+
+        // The next one goes there too.
+        model.newCollectionFolder()
+        #expect(model.collections.naming?.folderID == folderID)
+        model.collections.naming = nil
     }
 }
 

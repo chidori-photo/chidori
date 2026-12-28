@@ -9,7 +9,7 @@ import ChidoriServices
 
 @MainActor
 @Test(arguments: [false, true])
-func aCopyIsBesideTheOldOneAndHighlighted(fromMenuBar: Bool) async throws {
+func aCopyIsBesideTheOldOne(fromMenuBar: Bool) async throws {
     let browser = try await ShuffledBrowser(order: .random)
     defer { browser.remove() }
     let model = browser.model
@@ -29,12 +29,13 @@ func aCopyIsBesideTheOldOneAndHighlighted(fromMenuBar: Bool) async throws {
     }
     await model.newestChange?.value
     #expect(model.collectionRows == ["Trips(Italy, Italy copy)"])
-    let copy = try #require(model.collections.highlightedCollection)
-    #expect(copy.name?.text == "Italy copy" && copy.id != id)
+    let copy = try #require(model.collections.tree?.collections.first { $0.name?.text == "Italy copy" })
+    #expect(model.collections.revealed?.id == .collection(copy.id))
+    #expect(model.collections.highlighted == .collection(id), "the open one")
     #expect(model.sidebar.showsCollections)
     let service = try #require(model.environment?.smartCollections)
     #expect(try service.collection(copy.id).rules.root == rule)
-    #expect(model.spokenText?.text == "Duplicated “Italy” as “Italy copy”")
+    #expect(model.spokenText?.text == "Duplicated “Italy” as “Italy copy” in “Trips”")
     #expect(model.openName == "Italy" && browser.shown == shown && model.selectedItemID == shown[3])
     #expect(browser.comparison.changeCount == changes, "its photos aren't compared again")
 }

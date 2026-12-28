@@ -5,8 +5,8 @@ Feature: Duplicating a smart collection
   Scenario: A copy
     Given a smart collection "Italy" in "Trips"
     When I choose Duplicate in its context menu, or Duplicate Smart Collection in the Library menu
-    Then "Italy copy" is in "Trips" too, with the same rules, and is highlighted
-    And VoiceOver says both names
+    Then "Italy copy" is in "Trips" too, with the same rules, and in view
+    And VoiceOver says both names and where the copy is
     And the photos and my selection stay
 
   @domain
