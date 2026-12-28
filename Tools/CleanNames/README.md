@@ -27,7 +27,7 @@ The one for the NAS is in Python, with nothing but its standard library: a shell
 
 ### The folders
 
-Everything about one attempt is in one folder on the Mac, and its files for the NAS in one there. Take new, empty ones for each attempt, such as `trial` and later `real`. The one on the Mac has to be outside of this repository, because the files have names of your photos in them, and not the one of the takeover. The one on the NAS has to be outside of the photo library.
+Everything about one attempt is in one folder on the Mac, and its files for the NAS in one there. Take new, empty ones for each attempt, such as `trial` and later `real`, and don't rename them afterwards: the name is also in those of the catalogs that are moved aside, so that attempts are told apart. The one on the Mac has to be outside of this repository, because the files have names of your photos in them, and not the one of the takeover. The one on the NAS has to be outside of the photo library.
 
 All commands name whole paths. `just` starts programs in the repository, and would look for `listing.jsonl` there. So set these in each new window:
 
@@ -51,7 +51,7 @@ library=/path/to/library
 | `clean_names.py` | This folder | The NAS |
 | `plan.json` | You | The NAS |
 | `listing.jsonl` | `list`, on the NAS | Both |
-| `run-1/renames.jsonl` | `prepare`, on the Mac | The NAS |
+| `renames.jsonl` in the folder of the run | `prepare`, on the Mac | The NAS |
 | `names.log` | `rename`, on the NAS | Both |
 | `listing-after.jsonl` | `look`, on the NAS | The Mac |
 
@@ -102,7 +102,14 @@ Those on the NAS need a session that goes on without the connection, such as `tm
    just clean-names prepare "$catalog" "$names/listing.jsonl" "$names"
    ```
 
-   Read `run-1/report.txt`: which names stay and why, and which smart collections would find other photos, because they look for a text in the path. Change those afterwards in chidori, or take the entries out of the plan and begin again.
+   It prints the folder of this run. Set this too, and also in each new window from now on:
+
+   ```sh
+   # On the Mac
+   run=<the folder that prepare has printed>
+   ```
+
+   Read `report.txt` in that folder: which names stay and why, and which smart collections would find other photos, because they look for a text in the path. Change those afterwards in chidori, or take the entries out of the plan and begin again.
 
    The second check looks at all of it here already, as if everything were renamed. If it comes to another result, there is no run, and `disagreement.txt` has the names. Take them out of the plan and begin again.
 
@@ -110,7 +117,7 @@ Those on the NAS need a session that goes on without the connection, such as `tm
 
    ```sh
    # On the Mac
-   scp "$names/run-1/renames.jsonl" "$nas/"
+   scp "$run/renames.jsonl" "$nas/"
    ```
 
    The first command only says what it would do:
@@ -135,24 +142,24 @@ Those on the NAS need a session that goes on without the connection, such as `tm
    ```sh
    # On the Mac
    scp "$nas/names.log" "$nas/listing-after.jsonl" "$names/"
-   just clean-names apply "$names/run-1" "$names/names.log" "$names/listing-after.jsonl"
-   just clean-names-check "$names/run-1"
+   just clean-names apply "$run" "$names/names.log" "$names/listing-after.jsonl"
+   just clean-names-check "$run"
    ```
 
 6. **Put it in place.** Name the folder with chidori's backups, which Settings shows.
 
    ```sh
    # On the Mac
-   just clean-names place "$catalog" "$names/run-1" --backups "/Volumes/<share>/<backup folder>"
+   just clean-names place "$catalog" "$run" --backups "/Volumes/<share>/<backup folder>"
    ```
 
    It refuses if the newest backup is older than a day, or if the NAS can't be reached. **Don't open chidori then to make another one:** that changes the catalog, and this run would be useless. Look at that folder yourself. If the newest backup there is the one from before step 1, write `--without-backup` instead of `--backups` and the folder.
 
-   The folder `Chidori` in `Application Support` is now called `Chidori before clean names run-1`, and a new one has the new catalog.
+   The folder `Chidori` in `Application Support` is now called `Chidori before clean names trial run-1`, with the names of your folder and run, and a new one has the new catalog.
 
 7. **Open chidori,** look at some of the renamed photos, and choose Check for Changes. It should find nothing new and nothing missing, but for what others have written since. A file whose ending only counts now, such as `x.jpg` that had a space at the end, isn't shown as a photo until this check has read it.
 
-Keep both folders and `Chidori before clean names run-1` until you are sure. chidori's backups from before have the old names.
+Keep both folders and `Chidori before clean names trial run-1` until you are sure. chidori's backups from before have the old names.
 
 ## Try it in a validation folder first
 
@@ -176,7 +183,7 @@ python3 "$names/clean_names.py" undo "$names/names.log" --really
 
 ```sh
 # On the Mac, after step 6
-just clean-names back "$catalog" "$names/run-1"
+just clean-names back "$catalog" "$run"
 ```
 
 | After step | Do |
@@ -185,7 +192,7 @@ just clean-names back "$catalog" "$names/run-1"
 | 3, 4 or 5, also when interrupted | `undo` on the NAS. The catalog is still the old one |
 | 6 or 7 | Quit chidori. `back` on the Mac, then `undo` on the NAS. Open chidori only after both |
 
-What you did in chidori after step 6 is only in the other catalog then, in `Chidori with clean names run-1`. Nothing is deleted.
+What you did in chidori after step 6 is only in the other catalog then, in `Chidori with clean names trial run-1`. Nothing is deleted.
 
 **After step 6, don't use `just take-over back` anymore.** It doesn't know about the new names, and would put a catalog with the old ones in place, which finds none of the renamed photos. If you have to, go back here first, with `back` and `undo`.
 

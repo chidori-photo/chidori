@@ -116,6 +116,8 @@ final class MadeUpNAS {
 
     func want(_ path: String, _ new: String, isFolder: Bool = false) throws { try want(RealName(path), new, isFolder: isFolder) }
 
+    func forgetWhatIsWanted() { wanted = [] }
+
     // MARK: - What `clean_names.py` writes
 
     private struct Header: Encodable {
@@ -141,9 +143,10 @@ final class MadeUpNAS {
         try LineFile.write(Header(format: Listing.format, root: Self.root), lines, to: file)
     }
 
-    func prepare(openPrograms: [String] = []) throws -> Run {
+    /// - Parameter attempt: The folder for the runs, if it isn't `runs`.
+    func prepare(openPrograms: [String] = [], attempt: URL? = nil) throws -> Run {
         try write(things.map { ($0, $0.path) }, to: listing)
-        let prepared = try NamesRun.prepare(catalog: catalog, listing: listing, folder: runs, openPrograms: { openPrograms })
+        let prepared = try NamesRun.prepare(catalog: catalog, listing: listing, folder: attempt ?? runs, openPrograms: { openPrograms })
         return Run(prepared: prepared, nas: self)
     }
 

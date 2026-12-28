@@ -16,6 +16,9 @@ package struct RunFolder {
     static let move = "moving.json"
     private static let unfinished = "-unfinished"
 
+    /// Beside a catalog that was put in place: the mark of the run that it is from (`CatalogSwap.Kind.hasAttempts`).
+    static let inPlace = "run-in-place.txt"
+
     let base: URL
     /// Has this name until everything is in it. So nobody takes half a run for a whole one.
     package let work: URL

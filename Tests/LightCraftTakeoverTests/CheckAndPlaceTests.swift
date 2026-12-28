@@ -119,6 +119,23 @@ import Testing
         #expect(try swap(test, run).goBack().lastPathComponent == "chidori with LightCraft run-1 2")
     }
 
+    /// As the maintainer's Mac has them since the takeover. The names of these folders must not change.
+    @Test func whatWasPutInPlaceBeforeCanStillBeTakenBack() throws {
+        let (test, _) = try makeTest()
+        let original = try files(test)["chidori/catalog.sqlite"]
+        let run = try test.run()
+        let files = FileManager.default, folder = test.catalog.deletingLastPathComponent()
+        // By hand, so that this doesn't follow the program if that changes.
+        let before = test.base.appending(path: "chidori before LightCraft run-1")
+        try files.moveItem(at: folder, to: before)
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        try files.copyItem(at: run.folder.appending(path: "after.sqlite"), to: test.catalog)
+        try files.copyItem(at: run.folder.appending(path: "taken.sqlite"), to: test.folder.appending(path: "taken.sqlite"))
+        #expect(refusal { try swap(test, run).putInPlace() } == .alreadyInPlace)
+        #expect(try swap(test, run).goBack().lastPathComponent == "chidori with LightCraft run-1")
+        #expect(try self.files(test)["chidori/catalog.sqlite"] == original && !files.fileExists(atPath: before.path))
+    }
+
     /// The folder of the catalog is moved aside, and the runs would go along, with the note of how to finish.
     @Test func theFolderForTheRunsCannotBeBesideTheCatalog() throws {
         let (test, _) = try makeTest()

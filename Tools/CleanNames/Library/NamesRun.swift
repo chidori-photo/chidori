@@ -30,7 +30,7 @@ public enum NamesRun {
     /// `check.py` has to have seen all of these.
     static let kind = CatalogSwap.Kind(
         name: "clean names",
-        checkedFiles: [File.before, File.after, File.taken, File.listing, File.renames, File.log, File.listingAfter])
+        checkedFiles: [File.before, File.after, File.taken, File.listing, File.renames, File.log, File.listingAfter], hasAttempts: true)
 
     public struct Prepared {
         public let folder: URL

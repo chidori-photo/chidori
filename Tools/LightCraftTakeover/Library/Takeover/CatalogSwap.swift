@@ -93,12 +93,17 @@ public struct CatalogSwap {
         let name: String
         /// The files that the run's check has to have seen.
         let checkedFiles: [String]
+        /// Whether each attempt has its own folder for runs, which starts with `run-1` again. Then the name of that folder
+        /// is in those names too, and the catalog has a note beside it of which run it is from.
+        let hasAttempts: Bool
 
-        package init(name: String, checkedFiles: [String]) {
+        package init(name: String, checkedFiles: [String], hasAttempts: Bool = false) {
             self.name = name
             self.checkedFiles = checkedFiles
+            self.hasAttempts = hasAttempts
         }
 
+        /// The maintainer's Mac has folders with these names already, so they must stay.
         package static let takeover = Kind(
             name: "LightCraft", checkedFiles: [Takeover.File.before, Takeover.File.after, Takeover.File.taken, Takeover.File.leaveOut])
     }
@@ -145,7 +150,12 @@ public struct CatalogSwap {
     /// Where the catalog from before is as long as this run's is in place.
     public var before: URL { before(run.lastPathComponent) }
 
-    private func before(_ run: String) -> URL { sibling("before \(kind.name) \(run)") }
+    private func before(_ run: String) -> URL { sibling("before \(name(of: run))") }
+
+    /// Such as `LightCraft run-3`.
+    private func name(of run: String) -> String {
+        ([kind.name] + (kind.hasAttempts ? [base.lastPathComponent] : []) + [run]).joined(separator: " ")
+    }
 
     private func sibling(_ text: String) -> URL {
         folder.deletingLastPathComponent().appending(path: "\(folder.lastPathComponent) \(text)", directoryHint: .isDirectory)
@@ -172,6 +182,11 @@ public struct CatalogSwap {
                 afterStep(.madeFolder)
                 let copy = new.appending(path: catalog.lastPathComponent)
                 try files.copyItem(at: run.appending(path: Takeover.File.after), to: copy)
+                if kind.hasAttempts, let mark = try mark(of: run.appending(path: RunFolder.taken)) {
+                    let note = new.appending(path: RunFolder.inPlace)
+                    try Data(String(mark).utf8).write(to: note)
+                    try flush(note)
+                }
                 try flush(copy, new)
                 afterStep(.copied)
                 // Last, because the copy can have taken a while.
@@ -191,9 +206,11 @@ public struct CatalogSwap {
             if let finished = try settle(), finished.command == .back, finished.run == run.lastPathComponent { return URL(filePath: finished.other) }
             guard exists(before), exists(catalog) else { throw SwapRefusal.notInPlace }
             guard exists(taken), try mark(of: taken) == mark(of: run.appending(path: RunFolder.taken)) else { throw SwapRefusal.anotherRunInPlace }
+            // `taken.sqlite` knows nothing of the runs in other folders.
+            guard try !kind.hasAttempts || markInPlace() == mark(of: taken) else { throw SwapRefusal.anotherRunInPlace }
             if try isOpenElsewhere(catalog) { throw TakeoverRefusal.catalogOpen }
             // He can put the same run in place and take it back more than once.
-            let names = sequence(first: 1) { $0 + 1 }.lazy.map { sibling("with \(kind.name) \(run.lastPathComponent)" + ($0 == 1 ? "" : " \($0)")) }
+            let names = sequence(first: 1) { $0 + 1 }.lazy.map { sibling("with \(name(of: run.lastPathComponent))" + ($0 == 1 ? "" : " \($0)")) }
             guard let after = names.first(where: { !exists($0) }) else { throw SwapRefusal.notInPlace }
             try make(.back, other: after) { try requireClosed() }
             return after
@@ -415,6 +432,11 @@ public struct CatalogSwap {
             return true
         }) {}
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Of the run that chidori's catalog is from. Nil if it is from none that notes this.
+    private func markInPlace() -> Int32? {
+        files.contents(atPath: folder.appending(path: RunFolder.inPlace).path).flatMap { Int32(String(decoding: $0, as: UTF8.self)) }
     }
 
     private func mark(of file: URL) throws -> Int32? {

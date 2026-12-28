@@ -122,11 +122,52 @@ import Testing
         #expect(throws: SwapRefusal.notChecked) { try world.run.swap().putInPlace() }
         #expect(try world.run.check().passed)
         let aside = try world.run.swap().putInPlace()
-        #expect(aside.lastPathComponent == "chidori before clean names run-1")
+        #expect(aside.lastPathComponent == "chidori before clean names runs run-1")
         #expect(try MadeUpNAS.paths(world.nas.catalog)[world.photo] == "library/Trip 1/Day 1/12-30.jpg")
         #expect(try Data(contentsOf: aside.appending(path: "catalog.sqlite")) == original)
-        #expect(try world.run.swap().goBack().lastPathComponent == "chidori with clean names run-1")
+        #expect(try world.run.swap().goBack().lastPathComponent == "chidori with clean names runs run-1")
         #expect(try Data(contentsOf: world.nas.catalog) == original)
+    }
+
+    /// Each attempt has a folder of its own, so the first run in each is `run-1`. The folders can even have the same name.
+    @Test(arguments: ["real 2", "more/runs"]) func attemptsAreToldApart(second: String) throws {
+        let nas = try MadeUpNAS()
+        let photo = try #require(try nas.file("a .jpg"))
+        try nas.file("b .jpg")
+        try nas.want("a .jpg", "a.jpg")
+        func place(_ attempt: URL) throws -> (MadeUpNAS.Run, aside: URL) {
+            let run = try nas.prepare(attempt: attempt)
+            #expect(run.folder.lastPathComponent == "run-1")
+            try run.renameOnTheNAS()
+            try run.apply()
+            #expect(try run.check().passed)
+            return (run, try run.swap().putInPlace())
+        }
+        let (first, before) = try place(nas.runs)
+        let label = "UPDATE media_items SET rating = 5 WHERE id = \(photo)"
+        try nas.change { try $0.execute(sql: label) }
+        // The second attempt is about what the first one has left.
+        nas.things[0].path = RealName("a.jpg")
+        nas.forgetWhatIsWanted()
+        try nas.want("b .jpg", "b.jpg")
+        let attempt = nas.base.appending(path: second, directoryHint: .isDirectory)
+        // The folder of the first can only be in the way if it has the same name.
+        let aside = nas.base.appending(path: "aside", directoryHint: .isDirectory)
+        if attempt.lastPathComponent == "runs" { try FileManager.default.moveItem(at: before, to: aside) }
+        let (other, otherBefore) = try place(attempt)
+        #expect(otherBefore.lastPathComponent == "chidori before clean names \(attempt.lastPathComponent) run-1")
+        let placed = try MadeUpNAS.paths(nas.catalog)
+        #expect(Set(placed.values) == ["library/a.jpg", "library/b.jpg"])
+
+        #expect(throws: SwapRefusal.anotherRunInPlace) { try first.swap().goBack() }
+        #expect(try MadeUpNAS.paths(nas.catalog) == placed)
+        #expect(try other.swap().goBack().lastPathComponent == "chidori with clean names \(attempt.lastPathComponent) run-1")
+        #expect(try Set(MadeUpNAS.paths(nas.catalog).values) == ["library/a.jpg", "library/b .jpg"])
+        #expect(try MadeUpNAS.rows(nas.catalog, "SELECT rating FROM media_items WHERE id = \(photo)") == ["5"])
+        // Then it is the turn of the first one.
+        if attempt.lastPathComponent == "runs" { try FileManager.default.moveItem(at: aside, to: before) }
+        _ = try first.swap().goBack()
+        #expect(try Set(MadeUpNAS.paths(nas.catalog).values) == ["library/a .jpg", "library/b .jpg"])
     }
 
     @Test func aCatalogThatWasChangedSinceIsntReplaced() throws {

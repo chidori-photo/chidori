@@ -447,7 +447,7 @@ def main():
         return 0 if passed else 1
     needed = [name for name in FILES if not (run / name).is_file()]
     if needed:
-        print(f"Nothing was checked: {', '.join(needed)} isn't in {run}. Name the folder of a run, such as run-1, after `just clean-names apply`.")
+        print(f"Nothing was checked: {', '.join(needed)} isn't in {run}. Name the folder that prepare has printed, after `just clean-names apply`.")
         return 2
     # First, so that an answer from before never counts for other files.
     answer = run / "check.json"

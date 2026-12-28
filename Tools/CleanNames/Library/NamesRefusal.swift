@@ -31,7 +31,7 @@ public func explanationOfNames(_ error: any Error) -> String {
     switch error {
     case let refusal as NamesRefusal: refusal.text
     // These two name commands of the takeover.
-    case SwapRefusal.notChecked: "This run wasn't checked yet. Do that first: just clean-names-check FOLDER/run-1"
+    case SwapRefusal.notChecked: "This run wasn't checked yet. Do that first: just clean-names-check RUN, with the folder that prepare has printed."
     // For the takeover, a new run is the way out of these. Here, the NAS has the new names already, and a run made after chidori
     // was opened again knows nothing about them.
     case SwapRefusal.checkFailed:
@@ -64,7 +64,7 @@ private extension NamesRefusal {
             "The second check comes to another result than this program. So this run was removed again, and nothing may be renamed. "
                 + "disagreement.txt in the folder for the runs says for which names. Take those out of the plan, and begin again with a new list."
         case .nothingToRename: "Nothing in the plan can get a new name."
-        case .notARun: "That isn't the folder of a run. Name one such as run-1, in the folder for the runs."
+        case .notARun: "That isn't the folder of a run. Name the one that prepare has printed."
         case .logUnfinished: "The log isn't complete. Start the last command on the NAS once more, which goes on with it, and copy the log again."
         case .logOfAnotherRun: "This log is about the names of another run. Name the run that the list on the NAS came from."
         case .nothingWasRenamed: "By this log, nothing has a new name now. So the catalog can stay as it is."

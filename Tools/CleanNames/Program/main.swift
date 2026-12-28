@@ -12,13 +12,14 @@ func openPrograms() -> [String] {
 func showUsage() -> Never {
     print("""
         usage: just clean-names prepare CATALOG LISTING FOLDER
-               just clean-names apply FOLDER/run-1 LOG LISTING_AFTER
-               just clean-names-check FOLDER/run-1
-               just clean-names place CATALOG FOLDER/run-1 --backups BACKUP_FOLDER
-               just clean-names back CATALOG FOLDER/run-1
+               just clean-names apply RUN LOG LISTING_AFTER
+               just clean-names-check RUN
+               just clean-names place CATALOG RUN --backups BACKUP_FOLDER
+               just clean-names back CATALOG RUN
 
         LISTING, LOG, LISTING_AFTER  from clean_names.py on the NAS
         FOLDER         for all runs, outside of the repository, and not the one of the takeover from LightCraft
+        RUN            the folder that prepare has printed
         BACKUP_FOLDER  where chidori keeps its backups. The newest one must not be older than a day.
                        With --without-backup instead, nobody looks
 
@@ -47,7 +48,9 @@ do {
         print("""
             \(prepared.renames) can be renamed, and \(prepared.kept) keep their names.
             \(prepared.itemsWithNewPath) photos and videos get another path. \(prepared.changedCollections) smart collections would find other photos.
-            Nothing was changed. Read \(prepared.folder.lastPathComponent)/report.txt, and take renames.jsonl from there to the NAS.
+            Nothing was changed. The folder of this run is:
+            \(prepared.folder.path)
+            Read report.txt there, and take renames.jsonl from there to the NAS.
             Don't open chidori until the new catalog is in place.
             """)
     case ("apply", 4):
