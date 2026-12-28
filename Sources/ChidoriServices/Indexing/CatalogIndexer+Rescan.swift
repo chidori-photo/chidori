@@ -401,70 +401,70 @@ extension CatalogIndexer {
             guard let folder = try store.folder(id: next.id), !folder.isMissing else {
                 continue
             }
-            guard let lastCheckedAt = folder.lastCheckedAt, !waiting.contains(folder.id) else {
+            let returned: [Folder]
+            if let lastCheckedAt = folder.lastCheckedAt, !waiting.contains(folder.id) {
+                returned = try await bringUpToDate(
+                    folder, lastCheckedAt: lastCheckedAt, connection: connection, policy: policy, run: run,
+                    rescan: &rescan
+                )
+            } else {
                 // Only an index job may index it, but folders inside it may have
                 // been indexed.
                 let missing = try store.childFolders(parentID: folder.id).filter(\.isMissing)
-                let returned = try await findAgain(
-                    missing, connection: connection, run: run, rescan: &rescan
-                )
-                let new = returned.filter { queuedIDs.insert($0.id).inserted }
-                if !new.isEmpty {
-                    worklist += new
-                    if oldestFirst {
-                        Self.sortOldestCheckLast(&worklist, ranks: rescan.ranks)
-                    }
-                    waiting = try store.foldersWaitingForActiveJob()
-                }
-                continue
+                returned = try await findAgain(missing, connection: connection, run: run, rescan: &rescan)
             }
-            do {
-                let result = try await rescanFolderContents(
-                    folder: folder,
-                    connection: connection,
-                    policy: policy,
-                    run: run,
-                    rescan: &rescan
+            let new = returned.filter { queuedIDs.insert($0.id).inserted }
+            if !new.isEmpty {
+                worklist += new
+                if oldestFirst {
+                    Self.sortOldestCheckLast(&worklist, ranks: rescan.ranks)
+                }
+                waiting = try store.foldersWaitingForActiveJob()
+            }
+        }
+    }
+
+    /// Rescans one of these folders, and returns those inside it that came back.
+    private func bringUpToDate(
+        _ folder: Folder, lastCheckedAt: Int64, connection: RunConnection, policy: RescanPolicy, run: RunToken,
+        rescan: inout ScheduledRescan
+    ) async throws -> [Folder] {
+        do {
+            let result = try await rescanFolderContents(
+                folder: folder, connection: connection, policy: policy, run: run, rescan: &rescan
+            )
+            try checkCanContinue(run)
+            if !result.isMissing {
+                _ = try currentWriter(for: run).recordFolderCheck(
+                    folderID: folder.id,
+                    // Opening a folder doesn't count as a complete check. Nor does it if twins
+                    // are left, so the next check begins with them, also after quitting.
+                    checkedAt: policy == .scheduled && !result.hasUnreadTwins
+                        ? clock.nowMilliseconds() : lastCheckedAt
                 )
-                try checkCanContinue(run)
-                if !result.report.isFolderMissing {
-                    _ = try currentWriter(for: run).recordFolderCheck(
-                        folderID: folder.id,
-                        // Opening a folder doesn't count as a complete check. Nor does it if twins
-                        // are left, so the next check begins with them, also after quitting.
-                        checkedAt: policy == .scheduled && !result.hasUnreadTwins
-                            ? clock.nowMilliseconds() : lastCheckedAt
-                    )
-                }
-                rescan.checkedFolderIDs.insert(folder.id)
-                if result.report.itemsChanged {
-                    rescan.changes.itemFolderIDs.insert(folder.id)
-                }
-                if folder.indexState != .indexed {
-                    rescan.changes.hasFolderChanges = true
-                }
-                let new = result.returnedFolders.filter { queuedIDs.insert($0.id).inserted }
-                if !new.isEmpty {
-                    worklist += new
-                    if oldestFirst {
-                        Self.sortOldestCheckLast(&worklist, ranks: rescan.ranks)
-                    }
-                    waiting = try store.foldersWaitingForActiveJob()
-                }
-            } catch {
-                // Without a report, some of its changes may still be saved.
+            }
+            rescan.checkedFolderIDs.insert(folder.id)
+            if result.report.itemsChanged {
                 rescan.changes.itemFolderIDs.insert(folder.id)
-                guard FolderFailure(indexingError: error) != nil else {
-                    // An outage, for example, which says nothing about the folder.
-                    throw error
-                }
-                if folder.indexState == .indexed {
-                    _ = try? currentWriter(for: run).markFolderStale(folderID: folder.id)
-                    rescan.changes.hasFolderChanges = true
-                }
-                rescan.checkedFolderIDs.insert(folder.id)
-                rescan.record(.unreadableFolder(folder.id), in: folder.id)
             }
+            if folder.indexState != .indexed {
+                rescan.changes.hasFolderChanges = true
+            }
+            return result.returnedFolders
+        } catch {
+            // Without a report, some of its changes may still be saved.
+            rescan.changes.itemFolderIDs.insert(folder.id)
+            guard FolderFailure(indexingError: error) != nil else {
+                // An outage, for example, which says nothing about the folder.
+                throw error
+            }
+            if folder.indexState == .indexed {
+                _ = try? currentWriter(for: run).markFolderStale(folderID: folder.id)
+                rescan.changes.hasFolderChanges = true
+            }
+            rescan.checkedFolderIDs.insert(folder.id)
+            rescan.record(.unreadableFolder(folder.id), in: folder.id)
+            return []
         }
     }
 
