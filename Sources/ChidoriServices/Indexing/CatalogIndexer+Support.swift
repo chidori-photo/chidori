@@ -52,9 +52,9 @@ extension CatalogIndexer {
             do {
                 switch EntryClassifier.mediaKind(forFileName: listed.path.lastComponent) {
                 case .photo:
-                    reading.media = ResolvedMedia(kind: .photo, metadata: .photo(try await reader.read {
+                    reading.media = .photo(try await reader.read {
                         try decoder.photoMetadata(atPath: absolutePath)
-                    }))
+                    })
                 case .video where ffprobe == .isMissing:
                     reading.media = .unsupported
                     reading.lacksFFprobe = true
@@ -64,9 +64,9 @@ extension CatalogIndexer {
                     let cancellation = ReadCancellation()
                     defer { cancellation.cancel() }
                     do {
-                        reading.media = ResolvedMedia(kind: .video, metadata: .video(try await reader.read {
+                        reading.media = .video(try await reader.read {
                             try decoder.videoMetadata(atPath: absolutePath, cancellation: cancellation)
-                        }))
+                        })
                     } catch ImageDecodingError.toolUnavailable where ffprobe == .optional {
                         reading.media = .unsupported
                         reading.lacksFFprobe = true
@@ -176,13 +176,13 @@ extension CatalogIndexer {
         let isSamePhoto = isUnchanged || owner?.isAnnotated == true
         // What is known about the same file is still true. For a changed one it isn't, and
         // the video would count as read.
-        let media = reading.lacksFFprobe && isUnchanged ? nil : reading.media
+        let media = (reading.lacksFFprobe && isUnchanged ? nil : reading.media) ?? owner?.metadata ?? .unsupported
         return try MediaItemDraft(
             volumeID: folder.volumeID,
             folderID: folder.id,
-            kind: media?.kind ?? owner?.kind ?? .unsupported,
+            kind: media.kind,
             path: listed.path,
-            metadata: media?.metadata ?? owner?.metadata ?? .unsupported,
+            metadata: media,
             fileSize: listed.fileSize,
             modifiedAt: isUnchanged && !isProven ? owner?.modifiedAt ?? listed.modifiedAt : listed.modifiedAt,
             dateAdded: clock.nowMilliseconds(),

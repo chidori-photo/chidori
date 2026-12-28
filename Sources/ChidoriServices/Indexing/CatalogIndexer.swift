@@ -128,8 +128,9 @@ public actor CatalogIndexer {
 
     /// What was read from a file, of what the caller asked for.
     struct FileReading: Sendable {
-        /// Nil if it wasn't read, and `.unsupported` if it can't be decoded.
-        var media: ResolvedMedia?
+        /// Nil if it wasn't read. An unknown format or a file that can't be decoded is
+        /// `.unsupported`, and stays visible in the catalog instead of disappearing.
+        var media: TechnicalMetadata?
         /// Nil if it wasn't read, or if that failed.
         var fingerprint: ContentFingerprint?
         /// Whether something failed that also fails when the NAS is gone.
@@ -143,15 +144,6 @@ public actor CatalogIndexer {
             let isMediaRead = media.map { $0.kind != .unsupported } ?? false
             return file.fileSize > 0 && (isMediaRead || fingerprint != nil)
         }
-    }
-
-    struct ResolvedMedia: Sendable {
-        let kind: MediaKind
-        let metadata: TechnicalMetadata
-
-        /// An unknown format or a file that can't be decoded. It stays visible
-        /// in the catalog instead of disappearing.
-        static let unsupported = ResolvedMedia(kind: .unsupported, metadata: .unsupported)
     }
 
     // Internal so the focused extension files can share actor state; the
