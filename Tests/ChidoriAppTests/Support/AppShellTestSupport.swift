@@ -467,6 +467,8 @@ func waitUntil(
     let isHanging = Test.current.map { hangingTests.contains($0.id) } ?? false
     // This clock stops while the Mac sleeps.
     let deadline = SuspendingClock.now + (isHanging ? .zero : hangLimit)
+    // Most conditions are true within a millisecond or two, and there are thousands of waits.
+    var pause = Duration.milliseconds(1)
     while !condition() {
         // In a canceled task the sleep below would return at once.
         guard SuspendingClock.now < deadline, !Task.isCancelled else {
@@ -477,7 +479,8 @@ func waitUntil(
             Issue.record("Gave up waiting: \(code)", sourceLocation: sourceLocation)
             return
         }
-        try? await Task.sleep(for: .milliseconds(5))
+        try? await Task.sleep(for: pause)
+        pause = min(pause * 2, .milliseconds(5))
     }
 }
 
