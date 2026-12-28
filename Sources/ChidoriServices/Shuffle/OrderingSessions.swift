@@ -40,6 +40,9 @@ public struct OrderingUpdate: Sendable {
     /// other on the main actor may have been overtaken on the way, so show one
     /// only if its revision is higher than the one shown.
     public let revision: Int
+    /// Whether all photos were read for it. While photos are being indexed, a refresh may only look
+    /// for new ones, and the order can still have others that are gone.
+    public let hasReadAll: Bool
 }
 
 /// Keeps the ordering session of the open view, shuffled (decision 0019, section 6)
@@ -87,6 +90,8 @@ public actor OrderingSessions {
     private struct Outcome {
         var session: OrderingSession
         var isChanged = true
+        /// See `OrderingUpdate`.
+        var hasReadAll = true
         /// Nil for a shuffled session.
         var lastSorting: Sorting?
     }
@@ -345,7 +350,8 @@ public actor OrderingSessions {
 
     private func publish(_ outcome: Outcome) -> OrderingUpdate {
         if outcome.isChanged { lastRevision += 1 }
-        let update = OrderingUpdate(session: outcome.session, revision: lastRevision)
+        let update = OrderingUpdate(
+            session: outcome.session, revision: lastRevision, hasReadAll: outcome.hasReadAll)
         current = update
         lastSorting = outcome.lastSorting
         return update
@@ -412,7 +418,10 @@ public actor OrderingSessions {
                 // Only remembers how far it read, and with new items not even that.
                 _ = try result.session.append(newer)
                 let isTooEarly = lastSorting.map { !$0.isLongAgo(at: now()) } ?? false
-                if newer.itemIDs.isEmpty || isTooEarly { return result }
+                if newer.itemIDs.isEmpty || isTooEarly {
+                    result.hasReadAll = false
+                    return result
+                }
             }
             let (all, sorting) = try await sortedItemIDs(of: session.population, by: order, catalog, now)
             result.isChanged = try result.session.match(all, afterIndexing: reason != .afterChanges)
@@ -420,6 +429,7 @@ public actor OrderingSessions {
         case .shuffled where reason == .whileIndexing:
             result.isChanged = try result.session.append(
                 read(newerThan: session.lastItemID), checkCancellation: Task.checkCancellation)
+            result.hasReadAll = false
         case .shuffled where reason == .update:
             // `itemIDs` can't be interrupted before it finds the first item, which can take a
             // second. In which order they come doesn't matter.

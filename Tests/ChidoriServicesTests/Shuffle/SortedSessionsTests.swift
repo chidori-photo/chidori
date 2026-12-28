@@ -178,8 +178,10 @@ func aPhotoThatMovesInWithAnOlderIDAppearsInItsPlace(reason: OrderingRefresh) as
 
     // Nothing is new, so nothing is sorted, however much time has passed.
     timed.pass(.seconds(100))
-    #expect(try await sessions.refresh(.whileIndexing, of: library.whole)?.revision == shown.revision)
+    let unchanged = try #require(try await sessions.refresh(.whileIndexing, of: library.whole))
+    #expect(unchanged.revision == shown.revision)
     #expect(timed.sortCount == 1)
+    #expect(shown.hasReadAll && !unchanged.hasReadAll, "photos can be gone that are still in it")
 
     // The first sort is long ago.
     try library.put("e.jpg", in: library.day)
@@ -187,6 +189,7 @@ func aPhotoThatMovesInWithAnOlderIDAppearsInItsPlace(reason: OrderingRefresh) as
     #expect(timed.sortCount == 2)
     #expect(second.revision == shown.revision + 1)
     #expect(second.itemIDs == (try library.sorted(library.whole, by: .filename)))
+    #expect(second.hasReadAll)
 
     // It took 2 seconds, so the next one waits for 20.
     try library.put("0.jpg", in: library.trip)
@@ -195,6 +198,7 @@ func aPhotoThatMovesInWithAnOlderIDAppearsInItsPlace(reason: OrderingRefresh) as
         let skipped = try #require(try await sessions.refresh(.whileIndexing, of: library.whole))
         #expect(skipped.revision == second.revision)
         #expect(skipped.itemIDs == second.itemIDs)
+        #expect(!skipped.hasReadAll)
     }
     #expect(timed.sortCount == 2)
 

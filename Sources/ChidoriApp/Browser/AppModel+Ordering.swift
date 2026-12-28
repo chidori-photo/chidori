@@ -726,6 +726,7 @@ extension AppModel {
     /// - Parameter moment: `ReplacedItems.now` from before it was asked for.
     func noteOrder(_ update: OrderingUpdate, readAfter moment: ReplacedItems.Moment) {
         let revision = newestOrder?.revision ?? 0
+        let moment = update.hasReadAll ? moment : .unknown
         if update.revision >= revision {
             let newestMoment = max(moment, newestOrder?.moment ?? moment)
             newestOrder = NotedOrder(update: update, moment: newestMoment)

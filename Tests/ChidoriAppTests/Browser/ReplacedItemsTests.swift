@@ -346,6 +346,26 @@ func anItemThatISelectMyselfCountsAsISawIt(isFiltered: Bool) async throws {
     #expect(browser.model.selection == MediaSelection(photos[9]))
 }
 
+/// While photos are indexed, a refresh only looks for new ones. So the order still has the one that is
+/// gone, although it was asked for after the check.
+@MainActor
+@Test(arguments: [FolderSortOrder.filename, .random], [false, true])
+func aRecognizedPhotoStaysSelectedWhileOthersAreIndexed(order: FolderSortOrder, isFiltered: Bool) async throws {
+    let browser = try await open(ViewDuringACheck(order: order, showsSubfolders: true, isFiltered: isFiltered))
+    defer { browser.remove() }
+    let model = browser.model
+    let photos = try browser.ids(in: browser.trip)
+    model.selectItem(photos[4])
+    try browser.move(photos[4], to: browser.other)
+    try browser.report(photos[9], for: photos[4])
+    await model.refreshOrder(.whileIndexing)?.value
+    await model.waitForFilter()
+    try #require(browser.shown.contains(photos[4]))
+    await browser.refresh()
+    #expect(!browser.shown.contains(photos[4]))
+    #expect(model.selection == MediaSelection(photos[9]))
+}
+
 /// The order that comes first has read its photos before the check, so it still has the old one.
 @MainActor
 @Test(arguments: OrderDuringACheck.allCases, [false, true])

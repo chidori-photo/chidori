@@ -143,11 +143,13 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
         #expect(update.itemIDs.dropFirst(shown.itemIDs.count).sorted() == added)
         // Without new photos, there is nothing to show.
         #expect((update.revision > shown.revision) == !added.isEmpty)
+        #expect(!update.hasReadAll, "photos can be gone that are still in it")
         shown = update
     }
 
     let end = try #require(try await library.sessions.refresh(.indexingEnded, of: library.whole))
     #expect(end.revision > shown.revision)
+    #expect(first.hasReadAll && end.hasReadAll)
     #expect(end.itemIDs.sorted() == shown.itemIDs.sorted())
     #expect(end.itemIDs == (try await library.freshOrder(library.whole, byFolder)))
     // Balanced: the 4 photos of Day are in the first 4 rounds of 2 folders.
