@@ -364,40 +364,6 @@ public struct RescanReport: Equatable, Sendable {
             || missingSubfolderCount > 0
             || isFolderMissing
     }
-
-    public init(
-        folderID: Int64,
-        addedItemCount: Int,
-        updatedItemCount: Int,
-        newlyMissingItemCount: Int,
-        adoptedRenameMoveCount: Int,
-        addedSubfolderCount: Int,
-        updatedSubfolderCount: Int,
-        missingSubfolderCount: Int
-    ) {
-        self.folderID = folderID
-        self.addedItemCount = addedItemCount
-        self.updatedItemCount = updatedItemCount
-        self.newlyMissingItemCount = newlyMissingItemCount
-        self.adoptedRenameMoveCount = adoptedRenameMoveCount
-        self.addedSubfolderCount = addedSubfolderCount
-        self.updatedSubfolderCount = updatedSubfolderCount
-        self.missingSubfolderCount = missingSubfolderCount
-        isFolderMissing = false
-    }
-
-    /// The report of a folder that is gone.
-    public init(missingFolderID: Int64) {
-        folderID = missingFolderID
-        addedItemCount = 0
-        updatedItemCount = 0
-        newlyMissingItemCount = 0
-        adoptedRenameMoveCount = 0
-        addedSubfolderCount = 0
-        updatedSubfolderCount = 0
-        missingSubfolderCount = 0
-        isFolderMissing = true
-    }
 }
 
 /// The folder that a check of the whole library begins with.
