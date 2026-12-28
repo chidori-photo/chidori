@@ -417,7 +417,10 @@ enum KeywordText {
         return "\(isRemoving ? "Remove" : "Add") “\(name)”\(photos)"
     }
 
-    // Why an item of a keyword's context menu is off for the moment.
+    /// What VoiceOver reads instead of the state of a box in the Keyword List while nobody knows it.
+    static let notKnown = "not known"
+
+    // Why a box in the Keyword List and an item of a keyword's context menu are off for the moment.
     static let stillReading = "chidori is still reading the keywords of the selected photos."
     static let stillChanging = "An earlier change to the photos isn't finished yet."
 

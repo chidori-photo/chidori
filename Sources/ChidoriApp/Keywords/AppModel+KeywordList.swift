@@ -4,61 +4,60 @@ import ChidoriServices
 /// What the user does in the Keyword List. The keyboard stays in its field, as in the
 /// field for adding keywords.
 extension AppModel {
-    /// Shows what the photos have that the panel is about now, or no marks until that is
-    /// read. Only called when one of the two or the tree changes, because comparing a large
-    /// selection for each row would take long.
+    /// Shows what the photos have that the panel is about now, or why that isn't known. Only
+    /// called when one of the two or the tree changes, because comparing a large selection for
+    /// each row would take long.
     func updateKeywordMarks() {
         let photoCount = itemsForKeywords.count
-        var marks: KeywordMarks?
+        guard photoCount > 0 else {
+            keywordList.hideMarks(because: KeywordText.selectFirst, isReading: false)
+            return
+        }
         // Of more photos, the keywords aren't read.
-        if photoCount > 0, photoCount <= Self.labelLimit, let shown = shownKeywords, let entries = shown.entries {
-            marks = KeywordMarks(
-                photoCount: shown.total,
-                canAdd: shown.canAdd,
-                counts: Dictionary(uniqueKeysWithValues: entries.filter { $0.count > 0 }.map { ($0.id, $0.count) }),
-                tree: keywordTree)
+        guard photoCount <= Self.labelLimit else {
+            keywordList.hideMarks(because: KeywordText.tooMany, isReading: false)
+            return
         }
-        if marks != keywordList.marks {
-            keywordList.marks = marks
+        guard let shown = shownKeywords else {
+            keywordList.hideMarks(because: KeywordText.stillReading, isReading: true)
+            return
         }
+        guard let entries = shown.entries else {
+            keywordList.hideMarks(because: KeywordText.notRead, isReading: false)
+            return
+        }
+        keywordList.showMarks(KeywordMarks(
+            photoCount: shown.total,
+            canAdd: shown.canAdd,
+            counts: Dictionary(uniqueKeysWithValues: entries.filter { $0.count > 0 }.map { ($0.id, $0.count) }),
+            tree: keywordTree))
     }
 
-    /// Not there yet: a press is about what is selected when it ends.
-    func startPress(on keywordID: Int64) -> () -> Void {
-        { [self] in toggleKeyword(keywordID) }
-    }
-
-    /// What a click on the mark and Return do: take the keyword away if the mark says that all
-    /// photos have it, and else give it to all of them.
+    /// What a press on the box of a keyword does, and Return: take the keyword away if the box says
+    /// that all photos have it, and else give it to all of them.
     ///
-    /// That is decided now and not when the change runs. The mark can be out of date until
-    /// the panel has read the keywords again. A click then changes nothing, but never does
-    /// the opposite of what the user saw.
-    func toggleKeyword(_ keywordID: Int64) {
-        let count = itemsForKeywords.count
-        guard count > 0 else {
-            // Not below the field for adding keywords, which can be out of view.
-            setKeywordError(.nothingSelected)
-            return
-        }
-        guard count <= Self.labelLimit else {
-            setKeywordError(.tooManyItems(count))
-            return
-        }
-        guard let marks = keywordList.marks else {
-            setKeywordError(shownKeywords == nil ? .marksNotRead : .failed)
-            return
-        }
-        changeSelectedKeyword(marks.mark(of: keywordID) == .onAll ? .remove(keywordID) : .add([.existing(keywordID)]))
+    /// That and the photos are decided now, because it is what the user sees. The press can end
+    /// much later, with other photos selected or another state in the box. Then nothing changes.
+    ///
+    /// - Returns: What to do when the press ends.
+    func startPress(on keywordID: Int64) -> () -> Void {
+        let itemIDs = itemsForKeywords
+        let isRemoving = keywordList.boxMarks?.mark(of: keywordID) == .onAll
+        return { [self] in changeKeyword(keywordID, isRemoving: isRemoving, of: itemIDs) }
     }
 
-    /// Whether the mark of a keyword and its entry in the menu are enabled.
+    /// Whether the item in the menu that adds or removes a keyword is enabled.
     func enablesKeywordMark(_ keywordID: Int64) -> Bool {
         keywordList.marks?.canChange(keywordID) == true && enablesPhotoChanges
     }
 
-    /// Why that is off, or nil if it isn't. Apart from it, because this reads the selection: all
-    /// marks in view would be drawn again for each photo that is selected.
+    /// The same for its box, which keeps its look for a moment. A click changes nothing then.
+    func enablesKeywordBox(_ keywordID: Int64) -> Bool {
+        keywordList.boxMarks?.canChange(keywordID) == true && enablesPhotoChanges
+    }
+
+    /// Why they are off, or nil if they aren't. It doesn't read the selection: all boxes in view
+    /// would be drawn again for each photo that is selected.
     func whyKeywordMarkIsOff(_ keywordID: Int64) -> String? {
         guard !enablesKeywordMark(keywordID) else {
             return nil
@@ -66,14 +65,8 @@ extension AppModel {
         if hasLeftFolder {
             return whatIsOpening
         }
-        if itemsForKeywords.isEmpty {
-            return KeywordText.selectFirst
-        }
-        if itemsForKeywords.count > Self.labelLimit {
-            return KeywordText.tooMany
-        }
         guard let marks = keywordList.marks else {
-            return shownKeywords == nil ? KeywordText.stillReading : KeywordText.notRead
+            return keywordList.whyNoMarks
         }
         return marks.canChange(keywordID) ? KeywordText.stillChanging : KeywordText.cantGetKeywords
     }
@@ -140,7 +133,7 @@ extension AppModel {
 
     /// Highlights a keyword as the arrow keys do, and gives the keyboard to the field above
     /// the list. The list doesn't scroll, or the second click of a double-click could be on
-    /// the mark of another keyword.
+    /// the box of another keyword.
     func clickOnKeyword(_ keywordID: Int64) {
         // A moment later, because the list takes the keyboard itself at the end of a click.
         Task {

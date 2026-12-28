@@ -347,10 +347,10 @@ private let paths = [
 ]
 
 private extension DrawnView {
-    /// The right end of a row between its mark and its arrow, as wide as this many points.
+    /// The right end of a row, as wide as this many points. A row ends 16 points before the panel.
     func endOfRow(_ path: String, width: CGFloat) throws -> NSRect {
-        let arrow = try frameInPanel("Filter by \(path)")
-        return NSRect(x: arrow.minX - width, y: arrow.minY, width: width, height: arrow.height)
+        let box = try keywordBox(path)
+        return NSRect(x: RightPanel.width - 16 - width, y: box.minY, width: width, height: box.height)
     }
 
     /// Where the letters in a part of the view begin and end.
@@ -371,7 +371,7 @@ extension WindowTests {
         try await DrawnView(RightPanel(model: model), width: RightPanel.width, height: 400, appearance)
     }
 
-    @Test func numbersMoveNeitherMarksNorArrows() async throws {
+    @Test func numbersMoveNoBoxes() async throws {
         let model = try await makeModel()
         let before = try await draw(model)
         defer { before.close() }
@@ -379,17 +379,15 @@ extension WindowTests {
         let after = try await draw(model)
         defer { after.close() }
         for path in paths {
-            for name in [path, "Filter by \(path)"] {
-                #expect(try after.frameInPanel(name) == before.frameInPanel(name), "\(name)")
-            }
+            #expect(try after.keywordBox(path) == before.keywordBox(path), "\(path)")
             // The name begins where it did.
-            let mark = try before.frameInPanel(path)
+            let mark = try before.keywordBox(path)
             let name = NSRect(x: mark.maxX, y: mark.minY, width: 24, height: mark.height)
             #expect(after.text(in: name).start == before.text(in: name).start, "\(path)")
         }
     }
 
-    @Test func theNumbersEndInOneLineBeforeTheArrows() async throws {
+    @Test func theNumbersEndInOneLine() async throws {
         let numbers = ["Family": 1, "Italy": 21, "Italy > Rome": 0, "Places": 1_234_561, "Places > Portugal": 12_341]
         let drawn = try await draw(try await makeModel(numbers))
         defer { drawn.close() }
@@ -406,7 +404,7 @@ extension WindowTests {
         defer { drawn.close() }
         // The rows before and after it are as far away as from any other.
         let places = try ["Places > Portugal > Lisbon", "Places > Portugal > Lisbon > Alfama", longPath, "Places > Portugal > Porto"]
-            .map { try drawn.frameInPanel("Filter by \($0)").minY }
+            .map { try drawn.keywordBox($0).minY }
         #expect(places[3] - places[2] == places[1] - places[0] && places[2] - places[1] == places[1] - places[0])
         // The same number looks the same, whatever is before it.
         let (short, cut) = (try drawn.endOfRow("Family", width: 56), try drawn.endOfRow(longPath, width: 56))
@@ -414,7 +412,7 @@ extension WindowTests {
         #expect(drawn.text(in: cut).pixels == drawn.text(in: short).pixels)
         #expect(drawn.ends(in: cut) == drawn.ends(in: short))
         // A part of the name is left.
-        let mark = try drawn.frameInPanel(longPath)
+        let mark = try drawn.keywordBox(longPath)
         #expect(drawn.text(in: NSRect(x: mark.maxX, y: mark.minY, width: 24, height: mark.height)).pixels > 0)
     }
 
@@ -428,7 +426,7 @@ extension WindowTests {
         let drawn = try await draw(model)
         defer { drawn.close() }
         let pixels = try names.map { name in
-            let mark = try drawn.frameInPanel(name)
+            let mark = try drawn.keywordBox(name)
             let end = try drawn.endOfRow(name, width: 56).minX
             return drawn.text(in: NSRect(x: mark.maxX, y: mark.minY, width: end - mark.maxX, height: mark.height)).pixels
         }
@@ -446,7 +444,7 @@ extension WindowTests {
         func contrasts(_ path: String) async throws -> (name: Double, number: Double) {
             let drawn = try await draw(model, appearance)
             defer { drawn.close() }
-            let mark = try drawn.frameInPanel(path)
+            let mark = try drawn.keywordBox(path)
             return (
                 drawn.contrast(in: NSRect(x: mark.maxX, y: mark.minY, width: 30, height: mark.height)),
                 drawn.contrast(in: try drawn.endOfRow(path, width: 30))
@@ -492,11 +490,11 @@ extension WindowTests {
         var counts = Dictionary(uniqueKeysWithValues: names.map { ($0, 1) })
         try model.show(counts)
         await app.settle()
-        try #require(app.markValue("K250")?.contains("1 photo or video") == true)
+        try #require(app.keywordBox("K250").label.contains("1 photo or video"))
         counts["K250"] = 1_234_567
         try model.show(counts)
         await app.settle()
-        #expect(try app.markValue("K250")?.contains(1_234_567.formatted()) == true)
+        #expect(try app.keywordBox("K250").label.contains(1_234_567.formatted()))
 
         let moved = abs(list.visibleRect.minY - place.minY) * app.window.backingScaleFactor
         #expect(moved < 0.5, "\(place) \(list.visibleRect)")
@@ -511,9 +509,9 @@ extension WindowTests {
         defer { app.close() }
         try model.select(["beach.jpg", "sunset.jpg"])
         let number = "\(348_141.formatted()) photos and videos in the whole library"
-        await waitUntil { (try? app.markValue("Family"))?.contains("On all 2") == true }
-        #expect(try app.markValue("Family") == "\(number), On all 2 photos and videos")
-        #expect(try app.markValue("Places > Portugal > Porto") == "On none of 2 photos and videos", "not counted yet")
+        await waitUntil { (try? app.keywordBox("Family").label.contains("On all 2")) == true }
+        #expect(try app.keywordBox("Family").label == "Family, On all 2 photos and videos, \(number)")
+        #expect(try app.keywordBox("Places > Portugal > Porto").label == "Places > Portugal > Porto, On none of 2 photos and videos", "not counted yet")
         // The arrow keys say the same.
         #expect(model.moveInKeywordList(forward: true))
         #expect(model.spokenText?.text == "Family, \(number), On all 2 photos and videos, 1 of \(paths.count)")

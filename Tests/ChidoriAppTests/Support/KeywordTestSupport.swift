@@ -193,7 +193,7 @@ struct KeywordBox {
     /// a text of the app.
     var state: String {
         switch element.value(forKey: "accessibilityValue") {
-        case let number as Int: ["unchecked", "checked", "mixed"][number]
+        case let number as Int: [0: "unchecked", 1: "checked", 2: "mixed"][number] ?? "\(number)"
         case let value: value as? String ?? "none"
         }
     }

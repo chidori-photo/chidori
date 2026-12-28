@@ -613,13 +613,13 @@ extension WindowTests {
         (model.showsRightPanel, model.expandsKeywordList) = (true, true)
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         defer { app.close() }
-        await waitUntil { (try? app.panelTexts().contains("Filter by Italy > Rome")) == true }
+        await waitUntil { app.hasKeywordBox("Italy > Rome") }
         await model.addKeywords("Travel > Rome")
         try await model.answer(0)
         await waitUntil { model.keywordList.rows.map(\.path) == ["Family", "Italy", "Travel", "Travel > Boats", "Travel > Rome"] }
         await app.settle()
         #expect(model.keywordList.rows.last?.path == "Travel > Rome")
-        #expect(try app.panelTexts().contains("Filter by Travel > Rome"))
+        #expect(app.hasKeywordBox("Travel > Rome"))
     }
 
     @Test func iSeeHowManyPlacesAreNotOffered() async throws {

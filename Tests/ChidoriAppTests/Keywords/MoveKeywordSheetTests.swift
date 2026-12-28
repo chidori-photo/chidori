@@ -363,9 +363,8 @@ private extension HostedApp {
     /// Whether the whole row of a keyword is in view.
     func showsRow(of path: String) throws -> Bool {
         let list = try panelList()
-        let box = try panelElements().filter { $0.value(forKey: "accessibilityLabel") as? String == path }
-            .compactMap { $0.value(forKey: "accessibilityFrame") as? NSRect }.map(window.convertFromScreen)
-        return box.contains { list.convert(list.visibleRect, to: nil).contains($0) }
+        let boxes = try panelElements().compactMap { KeywordBox($0, of: path) }.map { window.convertFromScreen($0.frame) }
+        return boxes.contains { list.convert(list.visibleRect, to: nil).contains($0) }
     }
 
     /// The names of the elements in the sheet with this role, and whether each is on.

@@ -37,7 +37,7 @@ private func recent(_ model: AppModel) -> [String] { model.recentKeywords.map(\.
     try model.select(["harbor.jpg"])
     #expect(recent(model) == ["Italy > Rome", "Family", "Boats"])
     // So does one that I tick.
-    model.toggleKeyword(try model.keywordID("Family"))
+    model.pressBox(of: try model.keywordID("Family"))
     await model.newestChange?.value
     model.changeSelectedKeyword(.add([.existing(try model.keywordID("Family"))]))
     await model.newestChange?.value

@@ -60,13 +60,13 @@ private extension AppModel {
     await model.readMarks()
     let family = try model.keywordID("Family")
     #expect(model.keywordList.marks?.text(of: family) == "On 1 of 2 photos and videos")
-    model.toggleKeyword(family)
+    model.pressBox(of: family)
     await model.newestChange?.value
     await model.readMarks()
     #expect(try model.savedKeywords(of: selected) == [["Family"], ["Family"], ["Family"]])
     #expect(try model.mark(of: "Family") == .onAll)
     // Also from the file that couldn't have got it.
-    model.toggleKeyword(family)
+    model.pressBox(of: family)
     await model.newestChange?.value
     #expect(try model.savedKeywords(of: selected) == [[], [], []])
     #expect(model.spokenText?.text == "Removed “Family” from 3 files")
@@ -128,7 +128,7 @@ func noKeyAddsAKeywordToAnUnsupportedFile(showsPanel: Bool) async throws {
         { model.toggleChosenKeyword() },
         { model.changeSelectedKeyword(.add([.existing(family)])) },
         { model.keywordEntry.text = "Italy > Boats"; model.takeKeywordText() },
-        { if showsPanel { model.toggleKeyword(family) } else { model.toggleChosenKeyword() } },
+        { if showsPanel { model.pressBox(of: family) } else { model.toggleChosenKeyword() } },
     ] {
         model.keywordError = nil
         change()
@@ -152,7 +152,7 @@ func noKeyAddsAKeywordToAnUnsupportedFile(showsPanel: Bool) async throws {
     try model.select([unsupportedFile])
     await model.readMarks()
     #expect(try model.mark(of: "Family") == .onAll)
-    model.toggleKeyword(family)
+    model.pressBox(of: family)
     await model.newestChange?.value
     #expect(try model.savedKeywords(of: [unsupportedFile]) == [[]])
     #expect(model.spokenText?.text == "Removed “Family” from 1 file")
@@ -283,7 +283,7 @@ func everyKeyAsksTheCatalogWhetherAFileCanGetAKeyword(showsPanel: Bool) async th
         switch number {
         case 0: model.toggleChosenKeyword()
         case 1: model.addRecentKeyword(try #require(model.recentKeywords.first))
-        case 2: model.toggleKeyword(family)
+        case 2: model.pressBox(of: family)
         default:
             model.keywordEntry.text = "Family"
             model.takeKeywordText()

@@ -12,7 +12,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case cantGetKeywords
     /// The keywords of the active photo were to go to the others, but there are none of either.
     case activeHasNoKeywords, onlyActiveSelected
-    /// The Keyword List has no marks yet.
+    /// The boxes in the Keyword List are off until then.
     case marksNotRead
     case itemMoved
     /// The same for one or more of several photos.
@@ -25,9 +25,9 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case notPicked([String])
     /// These need a question of their own, but another one was still open.
     case questionWasOpen([String])
-    /// chidori asks before changing so many photos, but others are selected by now.
+    /// The user saw a box, a menu or a question about other photos than are selected by now.
     case selectionChanged
-    /// What the user was asked about is different by now, and there is nothing left to ask.
+    /// What he saw there about the keywords is different by now, and there is nothing left to ask.
     case keywordsChanged
     /// After a refused change, the photos are read again first (`canChangePhotos`).
     case stillChanging
@@ -81,9 +81,9 @@ enum KeywordActionError: Error, Equatable, Sendable {
         case .questionWasOpen(let names):
             "The question before was still open, so nothing happened with \(KeywordText.list(names)). Do it again."
         case .selectionChanged:
-            "The selection changed before you confirmed. Check it and try again."
+            "The selection changed in the meantime. Check it and try again."
         case .keywordsChanged:
-            "The keywords changed before you answered. Check them and try again."
+            "The keywords changed in the meantime. Check them and try again."
         case .stillChanging:
             "chidori was still looking for the photos that fit the filter. Try again."
         case .noChosenKeyword:
@@ -482,16 +482,38 @@ extension AppModel {
         }
     }
 
-    /// What a menu item does whose title named these photos, and whether it adds the keyword or
-    /// takes it away. If either is different by now, nothing changes: the user meant what the
-    /// title said.
+    /// What the box of a keyword, Return and the context menu do: add the keyword or take it away,
+    /// as the box or the title of the menu item said, to the photos that it was about.
+    ///
+    /// If either is different by now, nothing changes: the user meant what he saw. That is decided
+    /// here and not when the change runs. The marks can be out of date until the panel has read
+    /// the keywords again, so a second click can do the same again, but never the opposite.
     func changeKeyword(_ keywordID: Int64, isRemoving: Bool, of itemIDs: Set<Int64>) {
         let edit: KeywordEdit = isRemoving ? .remove(keywordID) : .add([.existing(keywordID)])
-        let isSelectionSame = itemIDs == itemsForKeywords
-        guard isSelectionSame, isRemoving == (keywordList.marks?.mark(of: keywordID) == .onAll) else {
+        func refuse(_ error: KeywordActionError) {
             failToMake(
                 KeywordsToConfirm(edit: edit, names: keywordNames(of: edit), photos: photosToChange, text: .init()),
-                isSelectionSame ? .keywordsChanged : .selectionChanged)
+                error)
+        }
+        guard itemIDs == itemsForKeywords else {
+            refuse(.selectionChanged)
+            return
+        }
+        guard !itemIDs.isEmpty else {
+            // Not below the field for adding keywords, which can be out of view.
+            setKeywordError(.nothingSelected)
+            return
+        }
+        guard itemIDs.count <= Self.labelLimit else {
+            setKeywordError(.tooManyItems(itemIDs.count))
+            return
+        }
+        guard let marks = keywordList.marks else {
+            setKeywordError(shownKeywords == nil ? .marksNotRead : .failed)
+            return
+        }
+        guard isRemoving == (marks.mark(of: keywordID) == .onAll) else {
+            refuse(.keywordsChanged)
             return
         }
         changeSelectedKeyword(edit)

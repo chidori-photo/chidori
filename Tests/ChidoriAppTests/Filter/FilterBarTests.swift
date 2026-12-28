@@ -305,7 +305,7 @@ extension WindowTests {
         #expect((app.largePhoto != nil) == isLoupe)
     }
 
-    /// The row in its place names the filter, as after a click on the arrow of a keyword.
+    /// The row in its place names the filter, as after Show Only Photos with a keyword.
     @Test func aLabelFromTheMenuLeavesTheBarHiddenAndTheKeywordsChosen() async throws {
         let app = try await openApp()
         defer { app.close() }

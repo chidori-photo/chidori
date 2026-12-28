@@ -39,6 +39,14 @@ private extension HostedApp {
         await settle()
     }
 
+    /// What draws the box.
+    func checkbox(of path: String) throws -> NSButton {
+        let frame = try keywordBox(path).frame
+        return try #require(views(NSButton.self, in: try panelList()).first {
+            window.convertToScreen($0.convert($0.bounds, to: nil)) == frame
+        })
+    }
+
     func mouse(_ type: NSEvent.EventType, at point: NSPoint) async throws {
         window.sendEvent(try keywordMouseEvent(type, at: point))
         await settle()
@@ -108,6 +116,7 @@ extension WindowTests {
         app.expectKeyboard(in: try app.largePhoto ?? app.grid())
         let isChecked = event != .onePhotoMore && event != .loupe
         #expect(try app.keywordBox("Italy > Rome").state == (isChecked ? "checked" : "unchecked"))
+        #expect(try app.checkbox(of: "Italy > Rome").state == (isChecked ? .on : .off), "and it looks like that")
     }
 
     @Test func aPressThatEndsBesideTheBoxDoesNothing() async throws {
@@ -180,10 +189,7 @@ extension WindowTests {
         let app = try await openList(selecting: ["harbor.jpg"])
         defer { app.close() }
         let model = app.model
-        let frame = try app.keywordBox("Boats").frame
-        let box = try #require(app.views(NSButton.self, in: try app.panelList()).first {
-            app.window.convertToScreen($0.convert($0.bounds, to: nil)) == frame
-        })
+        let box = try app.checkbox(of: "Boats")
         try #require(app.window.makeFirstResponder(box))
         for keywords in [["Boats"], []] {
             for isRepeat in [false, true, true] { try await app.send(.keyDown, " ", 49, isRepeat: isRepeat) }

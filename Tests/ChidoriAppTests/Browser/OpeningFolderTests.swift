@@ -902,7 +902,7 @@ extension WindowTests {
         model.filtering.showsBar = true
         let app = await HostedApp(model, size: NSSize(width: 1_300, height: 1_000))
         defer { app.close() }
-        let names = ["Add Boats", "Add or Remove Family", "Remove Rome", "Boats", "Filter by Boats", "Clear Filter"]
+        let names = ["Add Boats", "Add or Remove Family", "Remove Rome", "Boats", "Clear Filter"]
         func enabled() throws -> [String: Bool] {
             var found: [String: Bool] = [:]
             let clear = try app.element("AXButton", "Clear Filter")
@@ -911,6 +911,7 @@ extension WindowTests {
                    button.value(forKey: "accessibilityRole") as? String == "AXButton" {
                     found[name] = button.value(forKey: "accessibilityEnabled") as? Bool
                 }
+                if let box = KeywordBox(button, of: "Boats") { found["Boats"] = box.isOn }
             }
             return found
         }
