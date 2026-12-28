@@ -134,6 +134,8 @@ Get an independent adversarial review from a fresh subagent or session for the d
 
 Subagents don't start subagents: one that needs help or a review says so in its report. They run checks in the foreground and never call a tool to wait for a message, because nobody sends one: they decide what they can, and put open questions and their choice into the report.
 
+**Who gets a free place,** in this order: fixes for what a review found, a review of finished work, then the top of "Next", with one task from each lane side by side. Start nothing new while three or more finished changes wait for a review or a merge. What takes the main session a few minutes needs no agent.
+
 Each one that edits code gets its own worktree, the files it owns and these rules in its task. Give work on the same files to one agent, or in sequence. Whoever starts them merges their branches, one pull request per behavior, and runs the checks that prove it.
 
 ## Keeping this file short
