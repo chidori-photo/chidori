@@ -61,9 +61,11 @@ extension AppModel {
         return probe
     }
 
-    /// Waits until the view shows what the chosen filter finds.
+    /// Waits until the view shows what the chosen filter finds. An update says so a moment after that.
     func waitForFilter() async {
-        await waitUntil { !self.isLookingForPhotos && self.filtering.search == nil }
+        await waitUntil {
+            !self.isLookingForPhotos && self.filtering.search == nil && !self.collections.comparison.isUpdating
+        }
     }
 
     /// Looks at once for what fits now, as after a change that the user made, and chooses Update.
