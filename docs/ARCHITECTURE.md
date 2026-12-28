@@ -27,7 +27,7 @@ Milestone tags refer to [docs/ROADMAP.md](ROADMAP.md); components for later rele
 | Component | Responsibility |
 |---|---|
 | Grid and filmstrip | `NSCollectionView` over an ID snapshot; recycled cells, thumbnail size slider. `PlaceAfterChange`, which knows no views, decides which photos stay where they are after a change, and `ScrollLimits` how far the grid may be scrolled |
-| Folder tree, list of collections | AppKit outline presentation kit (`OutlineTreeView`, `OutlineTreeController`, `OutlineRowCellView`, `OutlineNodeSnapshot`) over stable-ID presentation snapshots. Every node says which symbol its row has; what the symbols, marks and labels mean stays with whoever makes the nodes |
+| Folder tree, list of collections | AppKit outline presentation kit (`OutlineTreeView`, `OutlineTreeController` and its [parts](swift-guide/trees-and-lists.md#nsoutlineview), `OutlineRowCellView`, `OutlineNodeSnapshot`) over stable-ID presentation snapshots. Every node says which symbol its row has; what the symbols, marks and labels mean stays with whoever makes the nodes |
 | Keyword List | A SwiftUI `List` of its own in the lower half of the right panel, so that no row above moves its rows (`PanelDivision`); `KeywordListState` works them out from `KeywordTree`, and has apart from them the marks for the selection and the photo counts |
 | Inspector panels | SwiftUI with `@Observable` view models; Lightroom-style single Library workspace |
 
