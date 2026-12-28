@@ -43,6 +43,10 @@ class NotSupported(Exception):
     """The system or the disk can't rename and refuse to replace something in one step."""
 
 
+def says(error):
+    return "the system says: %s" % error.strerror
+
+
 # Names
 
 
@@ -315,6 +319,8 @@ class Log:
         """- header: What the log is about, if it may be a new one.
         - really: Whether something is noted. Otherwise, this only reads."""
         self.files, self.entries, self.states, self.last, self.descriptor = files, {}, {}, None, None
+        # Those that something can have happened to, whatever was noted about them later.
+        self.begun = set()
         if header is None and not os.path.exists(path):
             raise Stop("There is no log at %s." % path)
         if really:
@@ -363,6 +369,8 @@ class Log:
         self.last = line["state"]
         if "n" in line:
             self.states[line["n"]] = line["state"]
+            if line["state"] == "renaming":
+                self.begun.add(line["n"])
             if "old" in line:
                 self.entries[line["n"]] = read_entry(line)
 
@@ -419,69 +427,120 @@ class Renamer:
         self.present.add(new)
         self.keys.setdefault(alike(new), set()).add(new)
 
+    def has(self, entry, folder, name):
+        """Whether this name leads to the entry. Its inode says so, because anybody can use a name at any moment."""
+        seen = self.files.look(join(folder, name))
+        return seen is not None and seen.inode == entry.inode
+
+    def is_ours(self, entry, name):
+        """The same by this exact name. A disk that ignores case also finds it by another one."""
+        folder = self.current(entry.parent)
+        try:
+            return self.has(entry, folder, name) and name in self.files.names(folder)
+        except PermissionError:
+            # `problem` says so.
+            return False
+
     def problem(self, entry, old, new, is_undo):
         """Why it can't be renamed now, or None."""
         if not is_name(old) or not is_name(new) or old == new:
             return "a name isn't valid"
         folder = self.current(entry.parent)
-        names = self.names(folder)
-        if names is None:
-            return "the folder that it is in isn't there"
-        if old not in names:
+        try:
+            names = self.names(folder)
+            if names is None:
+                return "the folder that it is in isn't there"
+            seen = self.files.look(join(folder, old))
+        except OSError as error:
+            return says(error)
+        if old not in names or seen is None:
             return "it isn't there"
-        seen = self.files.look(join(folder, old))
-        if seen is None or seen.kind != (FOLDER if entry.is_folder else FILE):
+        if seen.kind != (FOLDER if entry.is_folder else FILE):
             return "it is something else now"
         if seen.inode != entry.inode:
             return "another one has its name now"
-        # Its contents don't matter for going back.
-        if not is_undo and not entry.is_folder and (seen.size, seen.time) != (entry.size, entry.time):
+        if is_undo:
+            # Its contents don't matter for going back. And its old name was there before, so others that are only alike
+            # may be beside it.
+            return "something else has its old name now" if new in names else None
+        if not entry.is_folder and (seen.size, seen.time) != (entry.size, entry.time):
             return "it was changed since it was listed"
-        # An old name was there before, so others that are only alike may be beside it.
-        if new in names if is_undo else self.keys.get(alike(new), set()) - {old}:
+        if self.keys.get(alike(new), set()) - {old}:
             return "the new name is taken"
         return None
 
-    def move(self, entry, folder, old, new):
+    def give(self, entry, old, new, is_undo=False):
+        """Gives an entry the name `new`. Returns None, or why it doesn't have it.
+
+        That never ends the program, so that a run and its way back always come to their end. Whatever others do
+        meanwhile, only names that lead to the entry itself are renamed or removed."""
+        begun, done = ("undoing", "undone") if is_undo else ("renaming", "renamed")
+        state, folder = self.log.states.get(entry.number), self.current(entry.parent)
+        if (is_undo or state == begun) and self.is_ours(entry, new):
+            # Such as after an interruption. It can still have the other name too.
+            if not self.really:
+                self.set_folder_name(entry, new)
+                return None
+            if state != begun:
+                self.log.note(begun, entry)
+            return self.finish(entry, done, old, new, "before an interruption")
+        problem = self.problem(entry, old, new, is_undo)
+        if problem is None and self.really:
+            self.log.note(begun, entry)
+            problem = self.move(entry, folder, old, new, done)
+        if problem is None:
+            self.take_names(old, new)
+        return problem
+
+    def move(self, entry, folder, old, new, state):
         """Never replaces anything."""
+        # The note took a while.
+        if not self.has(entry, folder, old):
+            return "another one has its name now"
         source, target = join(folder, old), join(folder, new)
+        try:
+            how = self.rename(entry, folder, source, target)
+        except OSError as error:
+            # Each way is one call that does all or nothing.
+            return says(error)
+        return self.finish(entry, state, old, new, how)
+
+    def rename(self, entry, folder, source, target):
         try:
             self.files.rename_if_free(source, target)
             return "in one step"
         except NotSupported:
             pass
         if not entry.is_folder:
-            # A second name for the same file. The system refuses that if the name is taken. Then the old one goes.
+            # A second name for the same file. The system refuses that if the name is taken. `finish` takes the old one away.
             self.files.link(source, target)
-            self.remove_old_name(entry, folder, old, new)
             return "with a link"
         # A folder can't have two names. But the system never lets a folder replace a file or a folder that has
         # something in it. So if someone made the new name at this very moment, only an empty folder could be lost.
-        if new in self.files.names(folder):
+        if os.path.basename(target) in self.files.names(folder):
             raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target)
         self.files.rename_folder(source, target)
         return "after a look"
 
-    def remove_old_name(self, entry, folder, old, new):
-        for name in (old, new):
-            seen = self.files.look(join(folder, name))
-            if seen is None or seen.inode != entry.inode:
-                raise Stop("%s changed while it was renamed. Look at both names, %s and %s, yourself." % (
-                    text(folder), text(old), text(new)))
-        self.files.unlink(join(folder, old))
-
     def finish(self, entry, state, old, new, how):
-        """After it was renamed: looks whether all is as before, and notes it."""
+        """Once it has the new name: takes the old one away if it still leads to it, and notes that all is done.
+
+        Whatever else has the old name by now belongs to someone else, and stays."""
         folder = self.current(entry.parent)
         seen = self.files.look(join(folder, new))
-        # On a disk that ignores case, the old name can still find the file.
-        if seen is None or seen.inode != entry.inode or self.files.look(join(folder, old)) and old in self.files.names(folder):
-            raise Stop("%s isn't as expected after renaming %s to %s. Look at it yourself." % (text(folder), text(old), text(new)))
+        if seen is None or seen.inode != entry.inode:
+            return "somebody has moved or replaced it at this very moment"
+        if self.is_ours(entry, old):
+            try:
+                self.files.unlink(join(folder, old))
+            except OSError as error:
+                return "it has both names now, %s and %s, because %s" % (text(entry.old), text(entry.new), says(error))
         # First the name, then the note about it. Otherwise a power cut could leave only the note.
         self.files.flush(folder)
         more = {} if entry.is_folder or (seen.size, seen.time) == (entry.size, entry.time) else {"changed": True}
         self.log.note(state, entry, how=how, **more)
         self.set_folder_name(entry, new)
+        return None
 
     def set_folder_name(self, entry, new):
         if entry.is_folder:
@@ -489,30 +548,6 @@ class Renamer:
             self.renamed.pop(path, None)
             if new != entry.old:
                 self.renamed[path] = new
-
-    def settle(self, entry, state, old, new):
-        """Goes on with one that was interrupted. Returns False if nothing had happened yet."""
-        folder = self.current(entry.parent)
-        names = self.files.names(folder)
-        if names is None:
-            raise Stop("%s isn't there anymore." % text(folder))
-        # Someone else can have made something with the new name meanwhile. `problem` says so then.
-        if new not in names or self.files.look(join(folder, new)).inode != entry.inode:
-            return False
-        if self.really:
-            # Between the link and the end, the file has both names.
-            if old in names:
-                self.remove_old_name(entry, folder, old, new)
-            self.finish(entry, state, old, new, "before an interruption")
-        self.set_folder_name(entry, new)
-        return True
-
-    def rename(self, entry, state, old, new):
-        folder = self.current(entry.parent)
-        if self.really:
-            how = self.move(entry, folder, old, new)
-            self.finish(entry, state, old, new, how)
-        self.take_names(old, new)
 
 
 def in_order(entries):
@@ -535,22 +570,14 @@ def run_renames(files, renames, log_path, really):
         renamer = Renamer(files, log, really)
         for entry in in_order(entries):
             state = log.states.get(entry.number)
-            if state is None or state == "renaming":
-                if state == "renaming" and renamer.settle(entry, "renamed", entry.old, entry.new):
-                    done += 1
-                    continue
-                problem = renamer.problem(entry, entry.old, entry.new, False)
-                if problem is None:
-                    if really:
-                        log.note("renaming", entry)
-                    renamer.rename(entry, "renamed", entry.old, entry.new)
-                else:
-                    print("not renamed, because %s: %s" % (problem, text(join(entry.parent, entry.old))))
-                    if really:
-                        log.note("refused", entry, why=problem)
-                    refused += 1
-                    continue
-            elif state == "refused":
+            if state == "refused":
+                refused += 1
+                continue
+            problem = None if state == "renamed" else renamer.give(entry, entry.old, entry.new)
+            if problem is not None:
+                print("not renamed, because %s: %s" % (problem, text(join(entry.parent, entry.old))))
+                if really:
+                    log.note("refused", entry, why=problem)
                 refused += 1
                 continue
             done += 1
@@ -571,30 +598,21 @@ def undo(files, log_path, really):
         renamer = Renamer(files, log, really)
         for entry in reversed(in_order(log.entries.values())):
             state = log.states[entry.number]
-            if state == "renaming":
-                # First to its end, so that there is only one way back.
-                if not renamer.settle(entry, "renamed", entry.old, entry.new):
-                    if really:
-                        log.note("undone", entry)
-                    continue
-                if not really:
-                    done += 1
-                    continue
-            elif state in ("refused", "undone"):
+            if state == "undone":
                 continue
-            elif state == "undoing" and renamer.settle(entry, "undone", entry.new, entry.old):
-                done += 1
+            # The new name can be there all the same: beside an old one that the system has kept, or since an interruption
+            # after which nobody could look into the folder.
+            if state == "refused" and not (entry.number in log.begun and renamer.is_ours(entry, entry.new)):
                 continue
-            problem = renamer.problem(entry, entry.new, entry.old, True)
+            # Also if it was interrupted before the note about it, so that what is in it is found.
+            renamer.set_folder_name(entry, entry.new)
+            problem = renamer.give(entry, entry.new, entry.old, is_undo=True)
             if problem is not None:
                 print("not taken back, because %s: %s" % (problem, text(join(entry.parent, entry.new))))
                 left += 1
-                if really and state == "undoing":
-                    log.note("renamed", entry)
+                if really and log.states[entry.number] != "renamed":
+                    log.note("refused" if state == "refused" else "renamed", entry, **({"why": problem} if state == "refused" else {}))
                 continue
-            if really:
-                log.note("undoing", entry)
-            renamer.rename(entry, "undone", entry.new, entry.old)
             done += 1
         if really and log.last != "all undone":
             log.note("all undone")

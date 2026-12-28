@@ -416,12 +416,12 @@ class Rules(Case):
                         self.make(b"new", b"there")
 
                 self.files.after = someone
-                with self.assertRaises(OSError):
-                    self.rename(renames)
+                self.assertEqual(self.rename(renames), 1)
                 self.files.after = lambda change: None
                 self.assertEqual({**self.tree(), b"new": None}, {**before, b"new": None})
                 self.assertEqual(self.tree()[b"new"][2][0], 5)
                 self.assertEqual(self.rename(renames), 1)
+                self.assertEqual(self.undo(), 0)
                 self.assertEqual(self.tree()[b"new"][2][0], 5)
 
     def test_going_back_replaces_nothing_and_does_the_rest(self):
@@ -493,24 +493,213 @@ class Rules(Case):
         paths = [raw(line["in"]) for line in self.noted() if line.get("state") == "renaming"]
         self.assertEqual(paths, [b"a  b/c .", b"a  b", b"a  b", b"", b""])
 
-    def test_a_file_that_is_replaced_at_the_very_moment_is_not_lost(self):
+    def one_and_others(self):
+        """A file and a folder that somebody or the system is in the way of, and one of each beside them."""
+        self.make(b"f ")
+        self.make(b"f /a .jpg", b"old")
+        self.make(b"f /b .jpg", b"other")
+        self.make(b"g ")
+        self.make(b"g /c .jpg", b"deep")
+        return self.renames((b"", b"f ", b"f"), (b"f ", b"a .jpg", b"a.jpg"), (b"f ", b"b .jpg", b"b.jpg"), (b"", b"g ", b"g"),
+                            (b"g ", b"c .jpg", b"c.jpg"))
+
+    def once(self, moment, action):
+        """Somebody does something right after a step."""
+        def after(change):
+            if moment(change):
+                self.files.after = lambda change: None
+                action()
+
+        self.files.after = after
+
+    def write_as_someone(self, path):
+        """As a program that saves a file does it: a new file takes the place of what is there."""
+        self.make(b"someone's", b"someone's")
+        if self.files.look(join(self.root, path)):
+            self.files.unlink(join(self.root, path))
+        self.files.link(join(self.root, b"someone's"), join(self.root, path))
+        self.files.unlink(join(self.root, b"someone's"))
+
+    def is_someones(self, path):
+        seen = self.files.look(join(self.root, path))
+        return seen is not None and seen.size == 9
+
+    def test_what_takes_the_old_name_right_after_stays_and_both_ways_end(self):
+        last = "unlinked" if "Links" in type(self).__name__ else "renamed"
+        for step in {"linked", "unlinked", "renamed"} if last == "unlinked" else {last}:
+            # The first change is about the first file.
+            for is_interrupted in (False, True):
+                with self.subTest(step=step, is_interrupted=is_interrupted):
+                    self.new_disk()
+                    renames = self.one_and_others()
+                    old = b"g " if step == "renamed" and last == "unlinked" else b"f /a .jpg"
+                    before = self.tree()
+
+                    def someone():
+                        self.write_as_someone(old)
+                        if is_interrupted:
+                            raise Interrupted()
+
+                    self.once(lambda change: change == step and (old != b"g " or self.files.look(join(self.root, b"g"))), someone)
+                    if is_interrupted:
+                        with self.assertRaises(Interrupted):
+                            self.rename(renames)
+                    self.assertEqual(self.rename(renames), 0)
+                    self.assertEqual(self.noted()[-1], {"state": "all renamed"})
+                    self.assertTrue(self.is_someones(old.replace(b"f ", b"f")))
+                    self.assertEqual(sorted(path for path in self.tree() if path not in (b"f/a .jpg", b"g ")),
+                                     [b"f", b"f/a.jpg", b"f/b.jpg", b"g", b"g/c.jpg"])
+                    # Only this one can't go back, as long as the other is there.
+                    self.assertEqual(self.undo(really=False), 1)
+                    self.assertEqual(self.undo(), 1)
+                    self.assertEqual(self.noted()[-1], {"state": "all undone"})
+                    self.assertTrue(self.is_someones(old))
+                    self.files.unlink(join(self.root, old))
+                    self.assertEqual(self.undo(), 0)
+                    self.assertEqual(self.tree(), before)
+
+    def test_what_takes_the_new_name_right_after_stays_and_both_ways_end(self):
+        renames = self.one_and_others()
+        before = self.tree()
+        with_links = "Links" in type(self).__name__
+        self.once(lambda change: change == ("linked" if with_links else "renamed"), lambda: self.write_as_someone(b"f /a.jpg"))
+        self.assertEqual(self.rename(renames), 1)
+        self.assertIn("somebody has moved or replaced it", self.output)
+        self.assertEqual(self.noted()[-1], {"state": "all renamed"})
+        self.assertEqual(self.rename(renames), 1)
+        self.assertEqual(self.undo(), 0)
+        self.assertTrue(self.is_someones(b"f /a.jpg"))
+        if not with_links:
+            # The other program has replaced the file itself.
+            del before[b"f /a .jpg"]
+        self.assertEqual({path: seen for path, seen in self.tree().items() if path != b"f /a.jpg"}, before)
+
+    def test_what_takes_the_old_name_right_before_isnt_renamed(self):
+        renames = self.one_and_others()
+        self.once(lambda change: change == "noted" and self.noted()[-1].get("state") == "renaming", lambda: self.write_as_someone(b"f /a .jpg"))
+        self.assertEqual(self.rename(renames), 1)
+        self.assertIn("another one has its name now", self.output)
+        self.assertTrue(self.is_someones(b"f/a .jpg"))
+        self.assertEqual(self.undo(), 0)
+        self.assertTrue(self.is_someones(b"f /a .jpg"))
+
+    def test_going_back_removes_nothing_of_someone(self):
+        renames = self.one_and_others()
+        self.rename(renames)
+        self.assertTrue(self.interrupt(3, self.undo))
+        self.assertEqual(self.noted()[-1]["state"], "undoing")
+        self.write_as_someone(b"g")
+        self.assertEqual(self.undo(), 0)
+        self.assertTrue(self.is_someones(b"g"))
+        self.assertEqual(self.noted()[-1], {"state": "all undone"})
+
+    def test_a_folder_that_goes_away_doesnt_stop_either_way(self):
+        for step in (2, 4):
+            with self.subTest(step=step):
+                self.new_disk()
+                renames = self.one_and_others()
+                self.interrupt(step, self.rename, renames)
+                self.files.rename_folder(join(self.root, b"f "), join(self.root, b"away"))
+                if step == 2:
+                    self.rename(renames)
+                    self.assertEqual(self.noted()[-1], {"state": "all renamed"})
+                self.undo(really=False)
+                self.undo()
+                self.assertEqual(self.noted()[-1], {"state": "all undone"})
+                self.assertIn(b"g /c .jpg", self.tree())
+
+    def test_a_folder_that_nobody_may_read_doesnt_stop_either_way(self):
+        # Before and after the first file in it has its new name, which nobody can see then.
+        for step in (3, 4):
+            with self.subTest(step=step):
+                self.new_disk()
+                renames = self.one_and_others()
+                before = self.tree()
+                self.interrupt(step, self.rename, renames)
+                folder = join(self.root, b"f ")
+                for function in ("names", "look"):
+                    def refusing(path, call=getattr(self.files, function), closed=folder + (b"/" if function == "look" else b"")):
+                        if path.startswith(closed):
+                            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
+                        return call(path)
+
+                    setattr(self.files, function, refusing)
+                self.assertEqual(self.rename(renames), 2)
+                self.assertIn("because the system says: " + os.strerror(errno.EACCES), self.output)
+                self.assertEqual(self.noted()[-1], {"state": "all renamed"})
+                del self.files.names, self.files.look
+                self.assertEqual(self.undo(), 0)
+                self.assertEqual(self.tree(), before)
+
+    def test_an_old_name_that_leads_to_the_file_again_is_enough_for_going_back(self):
+        self.make(b"a .jpg", b"old")
+        self.make(b"b .jpg", b"other")
+        before = self.tree()
+        self.rename(self.renames((b"", b"a .jpg", b"a.jpg"), (b"", b"b .jpg", b"b.jpg")))
+        self.files.link(join(self.root, b"a.jpg"), join(self.root, b"a .jpg"))
+        # What is about to happen is in the log before it happens, here too.
+        self.files.after = lambda change: change != "unlinked" or self.assertEqual(self.noted()[-1]["state"], "undoing")
+        self.assertEqual(self.undo(), 0)
+        self.assertEqual(self.tree(), before)
+
+    def test_a_second_name_that_somebody_has_made_stays(self):
         self.make(b"a .jpg", b"old")
         renames = self.renames((b"", b"a .jpg", b"a.jpg"))
+        self.files.link(join(self.root, b"a .jpg"), join(self.root, b"a.jpg"))
+        before = self.tree()
+        self.assertEqual(self.rename(renames), 1)
+        self.assertEqual(self.undo(), 0)
+        self.assertEqual(self.tree(), before)
 
-        def someone(change):
-            name = {"renamed": b"a.jpg", "linked": b"a .jpg"}.get(change)
-            if name:
-                self.files.after = lambda change: None
-                self.make(b"another", b"someone's")
-                self.files.unlink(join(self.root, name))
-                self.files.link(join(self.root, b"another"), join(self.root, name))
-                self.replaced = name
+    def test_only_the_case_changes_also_after_an_interruption(self):
+        # On a disk that ignores case, both names find the file at any time.
+        if type(self).__name__ == "OnDiskWithLinks" and os.path.exists(self.base.upper()):
+            self.skipTest("this disk ignores case, so a file can't have both names")
+        for function in (self.rename, self.undo):
+            for step in range(1, 9):
+                with self.subTest(function=function.__name__, step=step):
+                    self.new_disk()
+                    self.make(b"B.jpg", b"old")
+                    renames, before = self.renames((b"", b"B.jpg", b"b.jpg")), self.tree()
+                    if function == self.undo:
+                        self.rename(renames)
+                    self.interrupt(step, *(self.rename, renames) if function == self.rename else (self.undo,))
+                    if function == self.rename:
+                        self.assertEqual(self.rename(renames), 0)
+                        self.assertEqual(self.tree(), {b"b.jpg": before[b"B.jpg"]})
+                    self.assertEqual(self.undo(), 0)
+                    self.assertEqual(self.tree(), before)
 
-        self.files.after = someone
-        with self.assertRaises(Stop):
-            self.rename(renames)
-        self.assertEqual(self.tree()[self.replaced][2][0], 9)
-        self.assertEqual(self.noted()[-1]["state"], "renaming")
+    def refuse(self, code, *names):
+        """The system refuses to rename these."""
+        for way in ("link", "rename_folder") if "Links" in type(self).__name__ else ("rename_if_free",):
+            def refusing(old, new, call=getattr(self.files, way)):
+                if os.path.basename(old) in names:
+                    raise OSError(code, os.strerror(code), old)
+                call(old, new)
+
+            setattr(self.files, way, refusing)
+
+    def test_what_the_system_refuses_stays_and_the_rest_goes_on(self):
+        for code in (errno.EACCES, errno.EPERM, errno.EBUSY, errno.EXDEV):
+            with self.subTest(code=errno.errorcode[code]):
+                self.new_disk()
+                renames = self.one_and_others()
+                before = self.tree()
+                self.refuse(code, b"a .jpg", b"g ", b"b.jpg")
+                self.assertEqual(self.rename(renames), 2)
+                self.assertIn("not renamed, because the system says: %s: f /a .jpg" % os.strerror(code), self.output)
+                self.assertEqual(self.noted()[-1], {"state": "all renamed"})
+                self.assertEqual([line["why"] for line in self.noted() if line.get("state") == "refused"], ["the system says: " + os.strerror(code)] * 2)
+                self.assertEqual(sorted(self.tree()), [b"f", b"f/a .jpg", b"f/b.jpg", b"g ", b"g /c.jpg"])
+                self.assertEqual(self.undo(), 1)
+                self.assertIn("not taken back, because the system says: %s: f /b.jpg" % os.strerror(code), self.output)
+                self.assertEqual(sorted(self.tree()), [b"f ", b"f /a .jpg", b"f /b.jpg", b"g ", b"g /c .jpg"])
+                # Once it lets go, the rest goes back too.
+                for way in ("link", "rename_folder", "rename_if_free"):
+                    self.files.__dict__.pop(way, None)
+                self.assertEqual(self.undo(), 0)
+                self.assertEqual(self.tree(), before)
 
     def test_an_interrupted_way_back_that_is_blocked_leaves_the_new_name(self):
         self.make(b"a .jpg", b"old")
@@ -615,10 +804,31 @@ class InMemoryWithLinks(Rules):
             return result
 
         self.files.names = names
-        with self.assertRaises(OSError):
-            self.rename(renames)
+        self.assertEqual(self.rename(renames), 1)
         self.files.names = look
         self.assertEqual(sorted(self.tree()), [b"new", b"new/1.jpg", b"old"])
+
+    def test_an_old_name_that_the_system_keeps_is_reported(self):
+        renames = self.one_and_others()
+        before = self.tree()
+        unlink = self.files.unlink
+
+        def refusing(path):
+            if path.endswith((b"a .jpg", b"a.jpg")):
+                raise OSError(errno.EACCES, os.strerror(errno.EACCES), path)
+            unlink(path)
+
+        self.files.unlink = refusing
+        self.assertEqual(self.rename(renames), 1)
+        self.assertIn("it has both names now, a .jpg and a.jpg, because the system says: ", self.output)
+        self.assertEqual(self.tree()[b"f/a .jpg"], self.tree()[b"f/a.jpg"])
+        self.assertEqual(self.undo(really=False), 0)
+        self.assertEqual(self.undo(), 1)
+        self.assertIn("not taken back, because it has both names now", self.output)
+        self.assertEqual(clean_names.Log(self.files, self.log).states[2], "refused")
+        self.files.unlink = unlink
+        self.assertEqual(self.undo(), 0)
+        self.assertEqual(self.tree(), before)
 
     def noted_state(self):
         return self.noted()[-1].get("state") if os.path.exists(self.log) else None
@@ -691,13 +901,13 @@ class OnDiskWithLinks(OnDisk):
     """The system has the call, but the disk refuses it."""
 
     @staticmethod
-    def refuse(old, new):
+    def is_unknown(old, new):
         ctypes.set_errno(errno.EINVAL)
         return -1
 
     def new_disk(self):
         self.files = DiskFiles()
-        self.files.exclusive = self.refuse
+        self.files.exclusive = self.is_unknown
         self.new_folder()
 
     def test_a_system_without_the_call(self):
