@@ -54,6 +54,7 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 | `just test [--filter <regex>]` | Run the tests, or some of them |
 | `just quick` | The check while working: build, and run all tests but the app's, plus the app tests in files that the branch changed |
 | `just check` | Build, and run all Swift tests |
+| `just check-affected` | What `just merge` runs for most changes: like `just quick`, plus all app tests of each area that the branch changed ([docs/CI.md](docs/CI.md#affected-tests)) |
 | `just mutants <list>` | Try mistakes put into the code on purpose, all in one build, and say which ones their tests don't notice ([docs/CI.md](docs/CI.md#mutants)) |
 | `just test-scripts` | Test the scripts in `scripts/` |
 | `just local-check` | Try a commit before asking for a merge: the check of `just merge` in a clean worktree. It only prints the result. Includes `just red-first` if the commit's open pull request has the `behavior` label |
@@ -78,6 +79,14 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 
 New ideas and findings become issues first; they enter "Next" only if the maintainer wants them there. Subagents leave the queue to whoever started them.
 
+**Two lanes until 1.0** ([decision 0029](docs/decisions/0029-two-lanes-until-1-0.md)):
+
+- **Data lane:** the catalog, backups, finding changes on the NAS, whatever sets labels, ratings or keywords or decides which photos they reach, file operations, and scripts that merge, release or touch real data. All rules below count.
+- **Fast lane:** what is only looked at, such as layout, messages, zoom and motion. Pull requests get the label `fast-lane` instead of `behavior`. No scenario, failing test first, mutants or separate review; the main session reads the diff and looks at pictures in light and dark. Logic in the core still gets tests; new window tests come once a feature has settled.
+- In doubt, or if a change belongs to both: data lane.
+
+In the data lane:
+
 1. **Scenario first.** A user-visible behavior starts as Given/When/Then in `features/<area>/*.feature`, in the glossary's words. Say what the user sees ("my selection stays"), not how the code does it. New terms go into the glossary first.
 2. **Failing test next.** No behavior without a test that requires it; a bug fix starts with a test that reproduces the bug.
 3. **Then the code,** in the module and folder that [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#swiftpm-module-map) names.
@@ -86,13 +95,13 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 
 - Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter.
 - Wait for a signal or a condition, never for a fixed time, and for exactly what the next line looks at: something near it, such as the end of a search, can come a moment earlier. A test that fails only while the Mac is busy has a timing assumption: fix that, not the number.
-- Remove each new rule once, with `just mutants` and one list of at most 15: first the rules that protect labels, ratings, keywords and files, then others and forgotten clean-up. A test that the mutant names must fail; `no result` shows nothing. For scripts, remove the rules by hand; there too, a crash, a time limit or no free slot shows nothing. A rule that no test misses gets a test, or goes, or its reason is noted. Put the numbers into the pull request, such as "12 rules removed, 11 noticed, 1 without a test because …".
+- **In the data lane,** remove each new rule once, with `just mutants` and one list of at most 15: first the rules that protect labels, ratings, keywords and files, then others and forgotten clean-up. A test that the mutant names must fail; `no result` shows nothing. For scripts, remove the rules by hand; there too, a crash, a time limit or no free slot shows nothing. A rule that no test misses gets a test, or goes, or its reason is noted. Put the numbers into the pull request, such as "12 rules removed, 11 noticed, 1 without a test because …".
 - Removing rules never finds one that is missing. So where code decides which photos a change reaches ([S9](docs/ARCHITECTURE.md#system-invariants)), add a random test that goes through every way that leads there, also those that happen while something else is under way, and have the review look for a way that was forgotten.
 - In the app tests, hold up a thread only with `AppTestGate` or `ReadGate`, never with a semaphore of your own: [too many blocked threads stop the whole run](docs/CI.md#few-tests-at-once).
 - A test that can't run here is skipped with its reason, never passed silently. One that fails is never skipped.
 - UI tests find controls by accessibility role and label, so a control without text gets a short label. That is what labels are for here.
 - A window that a test puts on the screen is a `PretendWindow`, which nobody sees: the maintainer works on the same Mac.
-- A test file names its feature file at the top; add that when you change it.
+- A test file names its feature file at the top, if it has one; add that when you change it.
 
 **Code**
 
@@ -109,7 +118,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 ## Commits and pull requests
 
 - **Commits:** Conventional Commits, one coherent change each, with a body that says why. Each builds and passes its tests, except the leading `test:` commit below. Keep unrelated changes, local settings and generated files out of the branch, and don't leave finished work uncommitted.
-- **Behavior changes,** bug fixes included, get the `behavior` label before `just local-check` or `just merge` runs, and start with a `test:` commit whose tests compile and fail at run time. Stub with a wrong value or a thrown error; a crash doesn't count. For behavior of scripts, make `just test-scripts` fail first, quote that in the pull request and leave the label off. Renames, formatting, wording, dependency updates and CI tooling are exempt; say so in the pull request.
+- **Behavior changes in the data lane,** bug fixes included, get the `behavior` label before `just local-check` or `just merge` runs, and start with a `test:` commit whose tests compile and fail at run time. Stub with a wrong value or a thrown error; a crash doesn't count. For behavior of scripts, make `just test-scripts` fail first, quote that in the pull request and leave the label off. Renames, formatting, wording, dependency updates and CI tooling are exempt; say so in the pull request.
 - **Before the first push of a behavior change,** run `git fetch origin && just red-first`. If it fails, or the `test:` commit isn't on a recent `origin/main`, redo the branch now, while it is only on this Mac. Once pushed, its first commit can't be corrected without a force-push, and a second pull request has to replace the first. Open the pull request only after that check passed.
 - **Title:** a Conventional Commit that names one behavior in one sentence. If it needs "and", make it two pull requests.
 - **What needs approval:** once the maintainer has approved a piece of work, you may push its branch, open and update its pull request and, once all checks and reviews pass, merge it. Ask each time before closing a pull request, releasing (except a `0.x.0`, as the [roadmap](docs/ROADMAP.md#summary) says), deleting data, force-pushing, changing GitHub settings, or touching someone else's branch or pull request. Subagents leave pushing to whoever started them.
@@ -119,11 +128,13 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 
 ## Review
 
-Get an independent adversarial review from a fresh subagent or session for product code, invariants, the catalog's schema, file operations, concurrency, backups (including `scripts/release.sh`), checks that guard merging, and design decisions. Not for renames, formatting or wording. Give it the diff, the documents it touches and the acceptance criteria, and ask for evidence: file and line, failing input, counterexample. Fix every real finding, and note rejected ones with the reason.
+Get an independent adversarial review from a fresh subagent or session for the data lane, invariants, the catalog's schema, file operations, concurrency, backups (including `scripts/release.sh`), checks that guard merging, and design decisions. Not for the fast lane, renames, formatting or wording. Give it the diff, the documents it touches and the acceptance criteria, and ask for evidence: file and line, failing input, counterexample. Fix every real finding, and note rejected ones with the reason.
 
 ## Subagents
 
 Subagents don't start subagents: one that needs help or a review says so in its report. They run checks in the foreground and never call a tool to wait for a message, because nobody sends one: they decide what they can, and put open questions and their choice into the report.
+
+**Who gets a free place,** in this order: fixes for what a review found, a review of finished work, then the top of "Next", with one task from each lane side by side. Start nothing new while three or more finished changes wait for a review or a merge. What takes the main session a few minutes needs no agent.
 
 Each one that edits code gets its own worktree, the files it owns and these rules in its task. Give work on the same files to one agent, or in sequence. Whoever starts them merges their branches, one pull request per behavior, and runs the checks that prove it.
 

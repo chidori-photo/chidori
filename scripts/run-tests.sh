@@ -6,7 +6,7 @@
 #
 # `swift test` reports success when a test process ends with status 0 partway
 # through, for example because the code under test calls exit(0). `just test`
-# calls this, and with it `just check`, the local check, a release and CI.
+# calls this, and with it `just check`, `just check-affected`, a release and CI.
 #
 # Without arguments, the tests run in several processes at once, because those that
 # open windows wait for the main thread of their process: five on a Mac with enough
