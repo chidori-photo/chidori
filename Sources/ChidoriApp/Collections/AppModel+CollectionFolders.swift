@@ -108,13 +108,13 @@ extension AppModel {
                     model.collections.naming = nil
                 }
                 model.sidebar.showsCollections = true
-                model.collections.show(row)
+                if renamed == nil { model.collections.showNew(row) } else { model.collections.show(row) }
                 if case .collection(let id) = row {
                     // It couldn't be opened while its name couldn't be read.
                     model.collections.unopenable.remove(id)
                 }
                 model.say(renamed.map { CollectionText.renamed(CollectionText.name($0.name), to: name.text) }
-                    ?? CollectionText.folderCreated(name.text))
+                    ?? CollectionText.folderCreated(name.text, inFolder: parentID, in: model.collections.tree))
             } catch {
                 model.quitting?.hasOtherFailure = true
                 await model.readCollections()

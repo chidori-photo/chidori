@@ -22,7 +22,7 @@ Feature: Smart collections in the sidebar
       Given a filter hides some photos of the open folder
       When I choose Save Filter as Smart Collection… and type a name
       Then I read which folder and which filter the smart collection is made of
-      And after saving, it is highlighted in the sidebar, and VoiceOver says that it is saved
+      And after saving, I see it in the sidebar, and VoiceOver says that it is saved and where
       And the filter, the photos and my selection stay as they were
 
     @ui

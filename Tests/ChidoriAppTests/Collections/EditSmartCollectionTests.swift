@@ -170,7 +170,7 @@ private func click(_ button: NSControl?) {
 // MARK: - Making and changing one
 
 @MainActor
-@Test func aNewSmartCollectionIsSavedAndHighlighted() async throws {
+@Test func aNewSmartCollectionIsSaved() async throws {
     let model = PreviewFixtures.makeModel()
     await model.readCollections()
     let shown = model.folderContents?.snapshot
@@ -189,8 +189,8 @@ private func click(_ button: NSControl?) {
     await model.save()
     #expect(model.collections.editor == nil)
     #expect(try model.rules("Best") == .all([.not(.label(.blue)), .any([red])]))
-    #expect(model.collections.highlightedCollection?.name?.text == "Best")
-    #expect(model.spokenText?.text == "Saved the smart collection “Best”")
+    #expect(model.collections.highlighted == nil)
+    #expect(model.spokenText?.text == "Saved the smart collection “Best” at the top level")
     #expect(model.folderContents?.snapshot == shown && model.openName == "Photos")
 }
 

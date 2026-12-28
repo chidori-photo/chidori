@@ -186,9 +186,9 @@ extension WindowTests {
         #expect(app.readTexts.contains("No photo fits the rules of this collection."))
     }
 
-    /// A click on a highlighted row changes no selection, so AppKit doesn't say anything.
+    /// Such as after it was renamed. A click on it changes no selection, so AppKit doesn't say anything.
     @Test(arguments: [false, true])
-    func theSmartCollectionThatIJustSavedOpens(withReturn: Bool) async throws {
+    func aSmartCollectionThatIsOnlyHighlightedOpens(withReturn: Bool) async throws {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
         let model = browser.model
@@ -204,7 +204,10 @@ extension WindowTests {
         await app.settle()
         #expect(model.openName == "Trip")
         let list = try #require(app.views(NSOutlineView.self).first { $0.accessibilityLabel() == "Collections" })
-        try #require(list.selectedRowIndexes == [0])
+        #expect(list.selectedRowIndexes == [], "a new one isn't highlighted")
+        model.collections.show(.collection(try #require(model.collections.tree?.collections.first).id))
+        await app.settle()
+        try #require(list.selectedRowIndexes == [0] && model.openName == "Trip")
         if withReturn {
             app.window.makeFirstResponder(list)
             try app.pressAnywhere("\r")

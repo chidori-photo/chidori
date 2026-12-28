@@ -136,9 +136,9 @@ private func choose(_ title: String, in items: some View) {
 
     #expect(model.collections.filterToSave == nil)
     #expect(model.rows == ["To Print"])
-    let saved = try #require(model.collections.highlightedCollection)
-    #expect(saved.name?.text == "To Print")
-    #expect(model.spokenText?.text == "Saved the smart collection “To Print”")
+    let saved = try #require(model.collections.tree?.collections.first)
+    #expect(model.collections.highlighted == nil && model.collections.revealed?.id == .collection(saved.id))
+    #expect(model.spokenText?.text == "Saved the smart collection “To Print” at the top level")
     #expect(try model.catalog.smartCollection(id: saved.id).rules.root == .all([
         .folder(#require(shown.population.source.folderID), includesSubfolders: false),
         .keyword(rome, includesNested: true),
@@ -198,7 +198,7 @@ private func choose(_ title: String, in items: some View) {
     #expect(grayItems(menu())[title] != nil)
     model.saveFilter(asked, as: "Red")
     await model.newestChange?.value
-    let id = try #require(model.collections.highlightedCollection).id
+    let id = try #require(model.collections.tree?.collections.first).id
     #expect(try model.catalog.smartCollection(id: id).rules == asked.rules)
 }
 
@@ -487,9 +487,11 @@ extension WindowTests {
         await app.settle()
         #expect(try app.folderTree() === tree)
         #expect(tree.numberOfRows == 1)
-        #expect(app.collectionList()?.selectedRowIndexes == [0])
+        #expect(app.collectionList()?.numberOfRows == 1)
+        #expect(app.collectionList()?.selectedRowIndexes == [])
+        #expect(tree.selectedRowIndexes == [], "the open folder is in one that the user closed")
 
-        try await model.deleteCollection(try #require(model.collections.highlightedCollection).id)
+        try await model.deleteCollection(try #require(model.collections.tree?.collections.first).id)
         await app.settle()
         #expect(app.collectionList()?.numberOfRows == 0)
     }

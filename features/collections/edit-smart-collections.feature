@@ -8,7 +8,7 @@ Feature: Editing smart collections
     Scenario: A new smart collection
       When I choose New Smart Collection… in the Library menu, press ⌘N or press + beside the heading
       Then a sheet asks for a name and has one rule to begin with
-      And after saving, the smart collection is highlighted in the sidebar, and the photos stay
+      And after saving, I see the smart collection in the sidebar, and the photos stay
 
     @ui
     Scenario: No smart collections yet

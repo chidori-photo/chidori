@@ -57,8 +57,9 @@ final class CollectionListState {
     var couldNotRead = false
     /// The number of the newest read, so that an older one that ends later changes nothing.
     @ObservationIgnored var lastRead = 0
-    /// The row that the user clicked or went to with the arrow keys. A smart collection opens
-    /// then, but one that was just saved, or a collection folder, is only highlighted.
+    /// The row that the user clicked, went to with the arrow keys, moved or renamed. A smart
+    /// collection opens after a click or an arrow key, and a collection folder is only highlighted.
+    /// Something new isn't: the user didn't choose it.
     var highlighted: CollectionRowID?
     /// The row that the list was asked to show last.
     private(set) var revealed: OutlineReveal<CollectionRowID>?
@@ -131,6 +132,12 @@ final class CollectionListState {
     func show(_ row: CollectionRowID) {
         highlighted = row
         revealed = OutlineReveal(id: row, number: (revealed?.number ?? 0) + 1)
+    }
+
+    /// The same for something new, but what is highlighted stays so. Then the next new one goes to
+    /// the same place (`folderForNew`).
+    func showNew(_ row: CollectionRowID) {
+        revealed = OutlineReveal(id: row, number: (revealed?.number ?? 0) + 1, needsSelection: false)
     }
 
     /// The smart collection that the Library menu is about.
