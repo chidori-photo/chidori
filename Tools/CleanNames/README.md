@@ -189,14 +189,14 @@ What you did in chidori after step 6 is only in the other catalog then, in `Chid
 
 **After step 6, don't use `just take-over back` anymore.** It doesn't know about the new names, and would put a catalog with the old ones in place, which finds none of the renamed photos. If you have to, go back here first, with `back` and `undo`.
 
-`undo` leaves out what can't go back, such as when something else has the old name by now, does all the rest, and says so. Change that, and start it again. If something has to keep its new name, do `look`, `apply` and the check again with this log, and put that copy in place. `look` needs a new file then, such as `listing-after-2.jsonl`.
+`undo` leaves out what can't go back, such as when something else has the old name by now, does all the rest, and says so. Change that, and start it again. A file that has both names then counts as one with its old name, in the catalog too. If something has to keep its new name, do `look`, `apply` and the check again with this log, and put that copy in place. `look` needs a new file then, such as `listing-after-2.jsonl`.
 
 After `undo`, the log can't be used for renaming anymore. Begin again, with new folders.
 
 ## When something stops
 
 - **A command on the NAS was interrupted:** start the same one again. The log knows how far it was.
-- **Some weren't renamed:** `rename` says why, and `report-after.txt` has the list. They keep their names in the catalog too, so you can go on. If somebody else has replaced a file at that moment, look at both names.
+- **Some weren't renamed:** `rename` says why, and `report-after.txt` has the list. They keep their names in the catalog too, so you can go on. Only if it says that the system couldn't confirm one, the disk had an error right after that rename: `rename` tried it twice, and the check fails if the file has its new name. Then `undo` brings back everything. If somebody else has replaced a file at that moment, look at both names.
 - **The check says FAILED:** don't put the copy in place. `check.txt` in the folder of the run says why. The catalog is still the old one, so `undo` on the NAS brings back everything.
 - **The catalog was changed since:** chidori was opened. Take back the names on the NAS, and begin again.
 - **`place` or `back` was interrupted:** start the same command again, as [after the takeover](../LightCraftTakeover/README.md#if-place-or-back-was-interrupted).

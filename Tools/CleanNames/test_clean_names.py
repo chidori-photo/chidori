@@ -701,6 +701,86 @@ class Rules(Case):
                 self.assertEqual(self.undo(), 0)
                 self.assertEqual(self.tree(), before)
 
+    def fail(self, function, *paths, times=None):
+        """The system says that the disk has an error there, always or so many times. Returns how often it did."""
+        call, count = getattr(self.files, function), [0]
+
+        def failing(path):
+            if path in [join(self.root, one) for one in paths] and (times is None or count[0] < times):
+                count[0] += 1
+                raise OSError(errno.EIO, os.strerror(errno.EIO), path)
+            return call(path)
+
+        setattr(self.files, function, failing)
+        return count
+
+    def test_an_error_after_a_rename_is_tried_once_more(self):
+        renames = self.one_and_others()
+        before = self.tree()
+        self.fail("flush", b"f ", times=1)
+        self.assertEqual(self.rename(renames), 0)
+        self.fail("flush", b"g ", times=1)
+        self.assertEqual(self.undo(), 0)
+        self.assertEqual(self.tree(), before)
+
+    def test_an_error_after_a_rename_that_stays_doesnt_stop_either_way(self):
+        # Of files, and of folders that have others in them.
+        for folder, names in ((b"f ", [b"a .jpg", b"b .jpg"]), (b"", [b"f ", b"g "])):
+            with self.subTest(folder=folder):
+                self.new_disk()
+                renames = self.one_and_others()
+                before = self.tree()
+                count = self.fail("flush", folder)
+                self.assertEqual(self.rename(renames), 2)
+                self.assertEqual(count, [4])
+                refused = [line for line in self.noted() if line.get("state") == "refused"]
+                self.assertEqual([raw(line["old"]) for line in refused], names)
+                self.assertEqual({line["why"] for line in refused}, {"the system couldn't confirm it, and says: " + os.strerror(errno.EIO)})
+                self.assertEqual(self.noted()[-1], {"state": "all renamed"})
+                # A second time, nothing is left to do.
+                self.assertEqual(self.rename(renames), 2)
+                self.assertEqual(self.undo(), 2)
+                self.assertEqual(self.noted()[-1], {"state": "all undone"})
+                self.assertEqual(self.tree(), before)
+                self.assertEqual(self.states(names), {"refused"})
+                self.assertEqual(self.undo(), 0)
+                self.assertEqual(self.tree(), before)
+
+    def states(self, names):
+        log = clean_names.Log(self.files, self.log)
+        return {log.states[number] for number, entry in log.entries.items() if entry.old in names}
+
+    def test_an_error_right_before_a_rename_doesnt_stop_it(self):
+        renames = self.one_and_others()
+        before, look = self.tree(), self.files.look
+        self.once(lambda change: change == "noted" and self.noted()[-1].get("state") == "renaming", lambda: self.fail("look", b"f /a .jpg"))
+        self.assertEqual(self.rename(renames), 1)
+        self.assertIn("not renamed, because the system says: %s: f /a .jpg" % os.strerror(errno.EIO), self.output)
+        self.assertEqual(self.noted()[-1], {"state": "all renamed"})
+        self.files.look = look
+        self.assertEqual(self.undo(), 0)
+        self.assertEqual(self.tree(), before)
+
+    def test_what_nobody_can_look_at_isnt_forgotten(self):
+        for name in (b"a.jpg", b"a .jpg"):
+            with self.subTest(name=name):
+                self.new_disk()
+                renames = self.one_and_others()
+                before = self.tree()
+                if name == b"a .jpg":
+                    self.assertEqual(self.rename(renames), 0)
+                look = self.files.look
+                self.fail("look", b"f /" + name, b"f/" + name)
+                if name == b"a.jpg":
+                    self.assertEqual(self.rename(renames), 1)
+                    self.assertEqual(self.noted()[-1], {"state": "all renamed"})
+                self.assertEqual(self.undo(), 1)
+                self.assertIn("says: " + os.strerror(errno.EIO), self.output)
+                self.assertEqual(self.noted()[-1], {"state": "all undone"})
+                self.files.look = look
+                self.assertEqual(self.undo(), 0)
+                self.assertEqual(self.tree(), before)
+
     def test_an_interrupted_way_back_that_is_blocked_leaves_the_new_name(self):
         self.make(b"a .jpg", b"old")
         self.rename(self.renames((b"", b"a .jpg", b"a.jpg")))
@@ -826,6 +906,27 @@ class InMemoryWithLinks(Rules):
         self.assertEqual(self.undo(), 1)
         self.assertIn("not taken back, because it has both names now", self.output)
         self.assertEqual(clean_names.Log(self.files, self.log).states[2], "refused")
+        self.files.unlink = unlink
+        self.assertEqual(self.undo(), 0)
+        self.assertEqual(self.tree(), before)
+
+    def test_what_keeps_both_names_on_the_way_back_has_its_old_one(self):
+        renames = self.one_and_others()
+        before = self.tree()
+        self.assertEqual(self.rename(renames), 0)
+        unlink = self.files.unlink
+
+        def refusing(path):
+            if path.endswith(b"/a.jpg"):
+                raise OSError(errno.EACCES, os.strerror(errno.EACCES), path)
+            unlink(path)
+
+        self.files.unlink = refusing
+        for _ in range(2):
+            self.assertEqual(self.undo(), 1)
+            self.assertEqual(self.states([b"a .jpg"]), {"refused"})
+            why = [line["why"] for line in self.noted() if line.get("state") == "refused"][-1]
+            self.assertEqual(why, "it has both names now, a .jpg and a.jpg, because the system says: " + os.strerror(errno.EACCES))
         self.files.unlink = unlink
         self.assertEqual(self.undo(), 0)
         self.assertEqual(self.tree(), before)
