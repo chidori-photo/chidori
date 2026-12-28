@@ -1,6 +1,7 @@
 // Covers system invariant S9 in docs/ARCHITECTURE.md: a change reaches only the photos that the user
 // chose. Scenarios: features/labeling/color-labels.feature, features/labeling/ratings.feature,
 // features/labeling/edit-keywords.feature, features/labeling/undo.feature
+// just quick always runs this file.
 #if DEBUG
 import AppKit
 import Testing

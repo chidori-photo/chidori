@@ -31,7 +31,8 @@ The status is only as honest as whoever posts it, because anyone with write acce
 Until 1.0, a merge doesn't run every test ([decision 0029](decisions/0029-two-lanes-until-1-0.md)). `just check-affected` builds and runs all tests but the app's, and those of the app that
 
 - are in a folder of `Tests/ChidoriAppTests` that the change touches, or
-- are in the folder of the same name for each folder of `Sources/ChidoriApp` that it touches: `Tests/ChidoriAppTests/Loupe` for `Sources/ChidoriApp/Loupe`.
+- are in the folder of the same name for each folder of `Sources/ChidoriApp` that it touches: `Tests/ChidoriAppTests/Loupe` for `Sources/ChidoriApp/Loupe`, or
+- are in a file with the line `// just quick always runs this file.`, because they are about the whole app.
 
 It is `just check`, with all tests, if
 
@@ -210,7 +211,7 @@ These come from the tested commit, so a pull request can loosen the check that j
 
 ## Local commands
 
-[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. While working, use `just quick`: it leaves out the app's tests, which take most of the time, except those in files that the branch changed. `just merge` runs more of them ([Affected tests](#affected-tests)). These check single parts of the merge gate:
+[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. While working, use `just quick`: it leaves out the app's tests, which take most of the time, except those in files that the branch changed and two that are about the whole app (13 seconds). `just merge` runs more of them ([Affected tests](#affected-tests)). These check single parts of the merge gate:
 
 | Command | Does |
 |---|---|

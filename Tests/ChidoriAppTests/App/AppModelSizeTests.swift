@@ -1,4 +1,5 @@
 // No feature file: this is about how the code is built (docs/decisions/0028-state-in-small-parts.md).
+// just quick always runs this file.
 import Testing
 @testable import ChidoriApp
 

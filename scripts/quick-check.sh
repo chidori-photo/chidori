@@ -5,7 +5,7 @@
 #
 # Fast are all tests except the app's, which open windows and take minutes. Of those
 # it runs only the test files that differ from where the branch left BASE_REF,
-# committed or not.
+# committed or not, and two that are about the whole app: a change anywhere can break them.
 #
 # With --areas, as `just merge` calls it, also all app tests of each area whose code or
 # tests changed: those in Tests/ChidoriAppTests/Loupe for Sources/ChidoriApp/Loupe. The nightly
@@ -25,12 +25,15 @@ if [[ $areas == yes ]]; then
     git ls-files -z -- "Tests/ChidoriAppTests/$area/" >> "$files"
   done < <(git -c core.quotePath=false diff --name-only --no-renames "$base" -- Sources/ChidoriApp Tests/ChidoriAppTests |
     cut -s -d / -f 3 | LC_ALL=C sort -u)
-  LC_ALL=C sort -z -u -o "$files" "$files"
 fi
+# Those about the whole app say so in a line of their own, which stays when a file is renamed.
+# Status 1 means that there is none.
+git grep -lz '^// just quick always runs this file\.$' -- Tests/ChidoriAppTests >> "$files" || [[ $? == 1 ]]
+LC_ALL=C sort -z -u -o "$files" "$files"
 
 # Not a list of the other targets, which would leave out a new one.
 filters=(--filter '^(?!ChidoriAppTests\.)')
-echo "Of the app's tests, this runs only those in these files; the nightly run and a release run all:"
+echo "Of the app's tests, this runs those in these files; the nightly run and a release run all:"
 while IFS= read -r -d '' file; do
   if [[ $file != *.swift ]] || ! grep -Eq '@Test([^[:alnum:]_]|$)' "$file"; then continue; fi
   echo "  $file"
