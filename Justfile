@@ -148,7 +148,7 @@ check-status-time folder *look:
 # Measure bytes and time per photo with made-up files in a folder, by path and as chidori reads them (release).
 [positional-arguments]
 [group('Benchmarks')]
-measure-original-reads folder *copies:
+bench-original-reads folder *copies:
     @{{slot}} 900 swift build -c release --force-resolved-versions --product OriginalReads
     @{{slot}} --all 1800 .build/release/OriginalReads measure "$@"
 

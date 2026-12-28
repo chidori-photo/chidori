@@ -1,6 +1,6 @@
 # Original read benchmark record
 
-How chidori reads the details and thumbnails of photos without changing their status time on the NAS, and what that costs (#1004). Measured on 2026-12-27 on the maintainer's Mac, with made-up photos on its own disk. **The runs on the NAS are still to be added.** The harness is `Benchmarks/OriginalReads`.
+How chidori reads the details and thumbnails of photos without changing their status time on the NAS, and what that costs (#1004). Measured on 2026-12-27 on the maintainer's Mac, with made-up photos on its own disk, and the status time on 2026-12-28 on the NAS. The harness is `Benchmarks/OriginalReads`.
 
 ## Why
 
@@ -12,7 +12,7 @@ ImageIO can't say which bytes it needs. With a data provider instead of a path, 
 
 So `PartlyReadPhoto` gives ImageIO memory as large as the file, with only the first 128 KB in it, and then asks macOS which other pages were used. It reads those and asks ImageIO again, until ImageIO saw nothing that wasn't read. The result is the one for the whole file, whatever the format. `SameAsByPathTests` compares 15 made-up photos in all formats that chidori reads, whole and cut off, with ImageIO by path. Once, 30 larger ones of up to 156 MB from ffmpeg, ImageMagick, `cwebp` and exiftool were compared too, and all details and thumbnails were the same.
 
-- **Limits:** at most 256 MB are read of one file, as for the large photo. ImageIO opens no file of 2 GB or more, by its path either. A thumbnail that nobody waits for anymore stops before the next part of up to 4 MB. Reading details can't be canceled, as before: that is one read for nearly every photo.
+- **Limits:** ImageIO opens no file of 2 GB or more, by its path either, and there is no smaller limit: the library has photos above 256 MB, and they keep their thumbnails. Two made-up ones of 300 MB, a TIFF and a PSD, got the same thumbnails as by path. A thumbnail that nobody waits for anymore stops before the next part of up to 4 MB. Reading details can't be canceled, as before: that is one read for nearly every photo.
 - **Without a preview** a photo is needed completely for its thumbnail. Up to 64 MB it is read in one go. HEIC says whether it has a preview. For JPEG chidori has to try, which is the difference below: ImageIO decodes a photo of which only the start is there.
 
 ## Does the status time stay?
@@ -29,14 +29,14 @@ just check-status-time /Volumes/share/scratch "stat -f '%Fc %N' /Volumes/share-1
 
 | Way of reading | Mac's own disk | NAS |
 |---|---|---|
-| Listing, lookup, connection check, fingerprint | same | to be measured |
-| Details and thumbnail of a photo, large photo | same | to be measured |
-| Details and thumbnail of a video (ffprobe, ffmpeg) | same | to be measured |
-| Control: ImageIO by path, `mmap` | same, so it can't be seen there | to be measured |
+| Listing, lookup, connection check, fingerprint | same | same |
+| Details and thumbnail of a photo, large photo | same | same |
+| Details and thumbnail of a video (ffprobe, ffmpeg) | same | same |
+| Control: ImageIO by path, `mmap` | same, so it can't be seen there | changed, for each file |
 
 ## What it costs
 
-Command: `just measure-original-reads <folder> [copies]`. 64 copies of each photo in each way, 16 at once, in 8 rounds with another way first in each. No file is read twice, and the Mac doesn't keep them in memory. "From the disk" is what macOS counts for the process. On the NAS, the last column of the output counts what the Mac received instead.
+Command: `just bench-original-reads <folder> [copies]`. 64 copies of each photo in each way, 16 at once, in 8 rounds with another way first in each. No file is read twice, and the Mac doesn't keep them in memory. "From the disk" is what macOS counts for the process. On the NAS, the last column of the output counts what the Mac received instead.
 
 | Photo | Size | Way | Photos per second | One read, median | From the disk |
 |---|---:|---|---:|---:|---:|
@@ -74,4 +74,7 @@ All photos have 12 megapixels; `preview.jpg` has a small preview in its details,
 - **Details** take one read of 128 KB instead of 16 to 32 KB in several small ones. A GIF is needed completely either way, because ImageIO counts its pictures, and a TIFF needs its end too.
 - **Thumbnails** of photos without a preview read the same amount. A JPEG takes about 5 ms longer, 9% fewer per second here, and nearly all of that is work of the processor, not of the disk. The other formats aren't slower.
 
-Not measured: a file from a real camera, and the NAS.
+- **A large PNG without a preview,** 121 MB, took 7 rounds and 0.58 s instead of 0.25 s by path. Such files are rare.
+
+Not measured: a file from a real camera, and the speed on the NAS. There the 128 KB for the details are 4 to 8 times what ImageIO reads by path, but in one round trip instead of several.
+

@@ -80,18 +80,26 @@ struct PartlyReadPhotoTests {
     // MARK: - Limits
 
     /// The file takes no room on the disk: nothing was ever written behind its start.
-    @Test func hugeFileHasDetailsButIsNeverReadCompletely() throws {
+    @Test func onlyWhatIsNeededIsReadOfAHugeFile() throws {
         try withFile(PhotoFile.jpegWithPreview.content().prefix(firstPart)) { file in
             try #require(truncate(file.path, off_t(PartlyReadPhoto.maxFileSize)) == 0)
             let photo = try PartlyReadPhoto(path: file.path)
             #expect(try photo.look(width) == 1_000)
             #expect(photo.bytesRead == firstPart)
-            #expect(throws: PartlyReadPhoto.Failure.tooLarge) { try photo.readAll() }
-            #expect(photo.bytesRead == firstPart)
 
             try #require(truncate(file.path, off_t(PartlyReadPhoto.maxFileSize + 1)) == 0)
             #expect(throws: PartlyReadPhoto.Failure.tooLarge) { try PartlyReadPhoto(path: file.path) }
             expectUnreadable(file.path)
+        }
+    }
+
+    /// Loupe view stops at 256 MB, but a scan or a layered file above that has a thumbnail.
+    @Test func aPhotoAboveTheLimitOfLoupeViewIsReadCompletelyIfNeeded() throws {
+        try withFile(PhotoFile.jpeg.content()) { file in
+            try #require(truncate(file.path, off_t(ImageIOLargePhotoLoader.maxFileSize + 1)) == 0)
+            let photo = try PartlyReadPhoto(path: file.path)
+            try photo.readAll()
+            #expect(photo.isComplete)
         }
     }
 

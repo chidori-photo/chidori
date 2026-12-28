@@ -21,18 +21,17 @@ import ImageIO
 final class PartlyReadPhoto {
     /// Indexing reads this much of each photo at once (docs/benchmarks/index-reads.md).
     static let firstPart = 128 << 10
-    /// The most that is ever read of one file, as for the large photo.
-    static let maxBytesRead = ImageIOLargePhotoLoader.maxFileSize
-    /// ImageIO opens no larger file, by its path either. This also limits the memory, because
-    /// ImageIO may use some where nothing was read yet.
+    /// ImageIO opens no larger file, by its path either. So no photo that it can show is refused
+    /// for its size, and the few huge ones take as much memory as ImageIO needs of them.
     static let maxFileSize = Int(Int32.max)
-    /// Memory that nobody has used for longer than this may be taken back when the Mac is short of
-    /// it, and then its pages don't tell anymore that ImageIO saw zeros. No answer that took so
-    /// long counts, unless all of the file is there.
+    /// When the Mac is short of memory, macOS may take pages back, and those that ImageIO only
+    /// read would then look as if nobody had used them. That was never seen, and all missed pages
+    /// would have to go within one look. The longer a look takes, the likelier it is, so no
+    /// answer that took longer than this counts, unless all of the file is there.
     static let longestLook = Duration.seconds(2)
 
     enum Failure: Error {
-        /// The file is larger than the limits above.
+        /// The file is larger than the limit.
         case tooLarge
         /// Also for an empty file, as macOS reserves no memory without a size.
         case noMemory
@@ -57,7 +56,7 @@ final class PartlyReadPhoto {
     ///
     /// Only tests set another limit or another time.
     init(
-        path: String, maxBytesRead: Int = PartlyReadPhoto.maxBytesRead,
+        path: String, maxBytesRead: Int = PartlyReadPhoto.maxFileSize,
         longestLook: Duration = PartlyReadPhoto.longestLook, isCanceled: @escaping () -> Bool = { false }
     ) throws {
         guard !isCanceled() else {
