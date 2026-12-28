@@ -31,7 +31,8 @@ extension CatalogDatabase {
                 guard let adopted = try applyMissingMediaItemAdoption(
                     db: db,
                     item: item,
-                    removingProvisionalID: nil
+                    removingProvisionalID: nil,
+                    mayMoveAnnotations: true
                 ) else {
                     throw CatalogError.invalidMediaItem
                 }
@@ -49,7 +50,8 @@ extension CatalogDatabase {
     /// back every change in the call.
     ///
     /// Labels and ratings are compared as they are now, because the user can change them
-    /// after the caller found the match. If the two can't be merged anymore, or
+    /// after the caller found the match. If the two can't be merged anymore, one of them got
+    /// something and the caller didn't look for that (`mayMoveAnnotations`), or
     /// the provisional item has another file by now, both items stay as they are,
     /// and the result leaves that adoption out. An adopted item gets the keywords of
     /// both.
@@ -66,7 +68,8 @@ extension CatalogDatabase {
                     if let adopted = try applyMissingMediaItemAdoption(
                         db: db,
                         item: adoption.item,
-                        removingProvisionalID: adoption.removeProvisionalID
+                        removingProvisionalID: adoption.removeProvisionalID,
+                        mayMoveAnnotations: adoption.mayMoveAnnotations
                     ) {
                         results.append(adopted)
                     }
@@ -84,7 +87,8 @@ extension CatalogDatabase {
     private func applyMissingMediaItemAdoption(
         db: Database,
         item: MediaItem,
-        removingProvisionalID: Int64?
+        removingProvisionalID: Int64?,
+        mayMoveAnnotations: Bool
     ) throws -> MediaItem? {
         guard !item.isMissing, !item.isProvisional else {
             throw CatalogError.invalidMediaItem
@@ -154,6 +158,9 @@ extension CatalogDatabase {
                   provisional.contentFingerprint == item.contentFingerprint else {
                 return nil
             }
+        }
+        guard mayMoveAnnotations || !existing.isAnnotated && provisional?.isAnnotated != true else {
+            return nil
         }
         // What the user added comes from the two items in the catalog, never from `item`.
         guard let adopted = existing.takingOver(item.withAnnotations(of: provisional)) else {

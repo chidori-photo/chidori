@@ -322,7 +322,7 @@ extension CatalogIndexer {
     /// Parents come before what is inside them, so no folder is rescanned twice:
     /// only the listing of its parent can still bring a folder back, and that
     /// happens before its own turn.
-    private func bringUpToDate(
+    func bringUpToDate(
         _ folders: [Folder],
         connection: RunConnection,
         policy: RescanPolicy,
@@ -654,6 +654,11 @@ extension CatalogIndexer {
                     return
                 }
                 let owner = comparison.item(for: disk, fingerprint: reading.fingerprint)
+                if owner?.isMissing == true {
+                    // It may be a twin in the place of a missing photo, whose twins were looked for
+                    // before this one was back. So matching reads them once more.
+                    rescan.twins?.followedIDs = []
+                }
                 if let present = comparison.presentItem(named: disk), present.id != owner?.id,
                    present.isAnnotated {
                     newlyMissingIDs.insert(present.id)

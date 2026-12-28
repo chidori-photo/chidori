@@ -330,7 +330,8 @@ public protocol CatalogWriter: Sendable {
     ///
     /// Color labels, ratings and keywords come from the catalog, never from the given items.
     /// The adopted item gets the keywords of both. If the labels or ratings
-    /// of the two items can't be merged (`MediaItem.takingOver(_:)`), or
+    /// of the two items can't be merged (`MediaItem.takingOver(_:)`), one of them has any although
+    /// the caller didn't expect that (`RenameMoveAdoption.mayMoveAnnotations`), or
     /// the provisional item no longer has the given file, both stay as they are,
     /// and the result leaves that adoption out.
     func applyRenameMoveAdoptions(
@@ -534,10 +535,14 @@ public extension CatalogWriter {
 public struct RenameMoveAdoption: Hashable, Sendable {
     public let item: MediaItem
     public let removeProvisionalID: Int64?
+    /// Whether the two items may have a label, rating or keywords. False if the caller saw none and
+    /// left out the lookups that such a match needs. The user can have given them one since.
+    public let mayMoveAnnotations: Bool
 
-    public init(item: MediaItem, removeProvisionalID: Int64? = nil) {
+    public init(item: MediaItem, removeProvisionalID: Int64? = nil, mayMoveAnnotations: Bool = true) {
         self.item = item
         self.removeProvisionalID = removeProvisionalID
+        self.mayMoveAnnotations = mayMoveAnnotations
     }
 }
 
