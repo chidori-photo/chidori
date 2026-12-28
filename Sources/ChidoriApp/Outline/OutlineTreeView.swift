@@ -58,7 +58,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         let controller = context.coordinator.controller
         controller.takesKeyboard = takesKeyboard
         controller.expandsOnlyKnown = expandsOnlyKnown
-        if let heading { controller.setHeading(NSHostingView(rootView: heading)) }
+        if let heading { controller.scrollView.setHeading(NSHostingView(rootView: heading)) }
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
         controller.setReplacedMarks(replacedMarks)
@@ -88,8 +88,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         guard let width = proposal.width, proposal.height == .infinity else {
             return nil
         }
-        let controller = context.coordinator.controller
-        return CGSize(width: width, height: controller.rowsHeight + controller.scrollBarHeight)
+        let scrollView = context.coordinator.controller.scrollView
+        return CGSize(width: width, height: scrollView.rowsHeight + scrollView.scrollBarHeight)
     }
 
     /// SwiftUI calls this when the view goes away.
