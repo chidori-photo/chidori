@@ -92,8 +92,20 @@ extension AppModel {
     }
 
     /// What the window says about backups while the catalog is fine, one text for each place.
-    var catalogBackupProblems: [String] {
-        guard hasLibrary, let status = catalogBackupStatus, !status.isCatalogDamaged else {
+    var catalogBackupProblems: [String] { problems(in: catalogBackupStatus) }
+
+    /// The same for VoiceOver (`spokenBackupStatus`).
+    var spokenBackupProblems: [String] { problems(in: spokenBackupStatus) }
+
+    /// What VoiceOver knows. While a backup is being made, that is the status from before it: the
+    /// windows show at once how each place ends, and VoiceOver says the result at the end. It
+    /// would say a problem twice otherwise.
+    var spokenBackupStatus: CatalogBackupStatus? {
+        isBackingUpCatalog ? newestCatalogBackup?.statusBefore : catalogBackupStatus
+    }
+
+    private func problems(in status: CatalogBackupStatus?) -> [String] {
+        guard hasLibrary, let status, !status.isCatalogDamaged else {
             return []
         }
         return CatalogBackupText.problems(status)
@@ -184,7 +196,7 @@ extension AppModel {
     }
 
     private func backUpWhatIsDueAfterTheRunningBackup(_ backups: CatalogBackups) async {
-        _ = await newestCatalogBackup?.value
+        _ = await newestCatalogBackup?.task.value
         if await backups.isBackupDue() {
             await backUpCatalog(onlyWhereDue: true)
         } else {
@@ -200,14 +212,14 @@ extension AppModel {
     /// The checks are frequent because each one is cheap, and because a missed
     /// backup should be made soon after the NAS is back.
     func runScheduledCatalogBackups() async {
-        var delay = catalogBackupLaunchDelay
+        var delay = catalogBackupPauses.afterLaunch
         while true {
             do {
                 try await Task.sleep(for: delay)
             } catch {
                 return // The task was canceled.
             }
-            delay = catalogBackupCheckInterval
+            delay = catalogBackupPauses.betweenChecks
             if let backups = environment?.catalogBackups, await backups.isBackupDue() {
                 await backUpCatalog(onlyWhereDue: true)
             }
@@ -236,7 +248,8 @@ extension AppModel {
         }
     }
 
-    /// Makes a backup now, unless one is already being made.
+    /// Makes a backup now, unless one is already being made. Shows how each place ends as soon
+    /// as that is known, while the other one can take minutes.
     /// - Parameter onlyWhereDue: Leaves out a place that already has the daily one.
     /// - Returns: Whether every place that is on has a new backup.
     @discardableResult
@@ -248,18 +261,25 @@ extension AppModel {
         // A task of its own, so that choosing another folder can wait for it.
         let backup = Task {
             let before = await backups.status().newestBackup
-            let isBackedUp = await backups.backUp(onlyWhereDue: onlyWhereDue)
-            let status = await backups.status()
-            if status.newestBackup != before {
-                // That was before there was this one.
-                backupsNotShown = nil
-            }
-            catalogBackupStatus = status
+            let isBackedUp = await backups.backUp(onlyWhereDue: onlyWhereDue) { await self.showNews(of: backups, since: before) }
+            // Also why no place was tried.
+            await showNews(of: backups, since: before)
             isBackingUpCatalog = false
             return isBackedUp
         }
-        newestCatalogBackup = backup
+        newestCatalogBackup = CatalogBackupRun(task: backup, statusBefore: catalogBackupStatus)
         return await backup.value
+    }
+
+    /// Shows how far the running backup is.
+    /// - Parameter newest: When the newest backup was made as this one began.
+    private func showNews(of backups: CatalogBackups, since newest: Date?) async {
+        let status = await backups.status()
+        if status.newestBackup != newest {
+            // That was before there was this one.
+            backupsNotShown = nil
+        }
+        show(status)
     }
 
     /// Back Up Now. Returns what VoiceOver says afterwards, because its user
@@ -301,12 +321,28 @@ extension AppModel {
         await show(backups.status())
         await backups.refreshICloudUploads()
         await show(backups.status())
+    }
 
-        func show(_ status: CatalogBackupStatus) {
-            // Assigning an equal value would still update the views.
-            if status != catalogBackupStatus {
-                catalogBackupStatus = status
+    /// Call it with a status that was just read, without waiting for anything in between. Then an
+    /// older one never replaces a newer one.
+    private func show(_ status: CatalogBackupStatus) {
+        // Assigning an equal value would still update the views.
+        if status != catalogBackupStatus {
+            catalogBackupStatus = status
+        }
+    }
+
+    /// Looks every few seconds whether macOS has uploaded the newest copy, until it has or the
+    /// task is canceled. The settings do this while they are open. chidori looks because it can't
+    /// be sure to be told (decision 0014).
+    func followICloudUpload() async {
+        while catalogBackupStatus?.iCloud.isWaitingForUpload == true {
+            do {
+                try await catalogBackupPauses.betweenUploadChecks()
+            } catch {
+                return // The task was canceled.
             }
+            await refreshCatalogBackupStatus()
         }
     }
 }

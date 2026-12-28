@@ -238,7 +238,7 @@ public final class AppModel {
     /// Shows index jobs in the Dock (`updateDockProgress`). Nil in tests and previews.
     @ObservationIgnored let dockProgress: DockProgress?
     /// The backup that is running, or else the last one that ran.
-    @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
+    @ObservationIgnored var newestCatalogBackup: CatalogBackupRun?
     /// The check of the catalog after the launch. Tests wait for its end.
     @ObservationIgnored var catalogCheck: Task<Void, Never>?
     /// Why the user didn't see the newest backup in Finder, after asking for it.
@@ -494,8 +494,7 @@ public final class AppModel {
     let makeBackupsWithoutCatalog: @Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?
     /// Puts a new catalog in the place of one that is missing or empty.
     let makeNewCatalog: @Sendable () throws -> Void
-    let catalogBackupLaunchDelay: Duration
-    let catalogBackupCheckInterval: Duration
+    let catalogBackupPauses: CatalogBackupPauses
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
     @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
@@ -717,6 +716,9 @@ public final class AppModel {
         makeNewCatalog: (@Sendable () throws -> Void)? = nil,
         catalogBackupLaunchDelay: Duration = .seconds(60),
         catalogBackupCheckInterval: Duration = .seconds(5 * 60),
+        pauseBetweenUploadChecks: @escaping @Sendable () async throws -> Void = {
+            try await Task.sleep(for: .seconds(5))
+        },
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }
     ) {
         self.pauseBeforeOpeningText = pauseBeforeOpeningText
@@ -753,8 +755,9 @@ public final class AppModel {
             try AppEnvironment.startAnew(
                 at: AppCatalogLocation.defaultDatabaseURL(build: .current, fileManager: makeFileManager()))
         }
-        self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
-        self.catalogBackupCheckInterval = catalogBackupCheckInterval
+        catalogBackupPauses = CatalogBackupPauses(
+            afterLaunch: catalogBackupLaunchDelay, betweenChecks: catalogBackupCheckInterval,
+            betweenUploadChecks: pauseBetweenUploadChecks)
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.sortPreferenceStore = sortPreferenceStore
         self.shuffleSettingsStore = shuffleSettingsStore

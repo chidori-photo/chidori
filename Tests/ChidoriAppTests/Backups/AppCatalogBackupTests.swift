@@ -18,13 +18,21 @@ private final class MemoryDefaults: UserDefaults, @unchecked Sendable {
 }
 
 /// The real files, which also notes whether the main thread was used.
-private final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
+final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
+    /// Where a test can hold up a backup.
+    enum Step {
+        /// The last step on the NAS.
+        case renaming
+        /// The last one of all, once every place is done.
+        case cleaningUp
+    }
+
     private let files: SystemBackupFileStore
     private let lock = NSLock()
     private var calls = 0
     private var onMainThread = false
     private var failure: CatalogBackupError?
-    private var gate: AppTestGate?
+    private var gate: (step: Step, gate: AppTestGate)?
     private var waiting = false
 
     init(temporaryDirectory: URL) {
@@ -35,14 +43,24 @@ private final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
     var usedMainThread: Bool { lock.withLock { onMainThread } }
     func setFailure(_ error: CatalogBackupError?) { lock.withLock { failure = error } }
 
-    /// Whether a backup waits in front of its last step since `hold()`.
+    /// Whether a backup waits in front of the step since `hold()`.
     var isWaiting: Bool { lock.withLock { waiting } }
-    func hold() { lock.withLock { gate = AppTestGate() } }
+    func hold(_ step: Step = .renaming) { lock.withLock { gate = (step, AppTestGate()) } }
     func letGo() {
         lock.withLock {
-            gate?.open()
+            gate?.gate.open()
             gate = nil
+            waiting = false
         }
+    }
+
+    private func waitIfHeld(at step: Step) {
+        let gate = lock.withLock { () -> AppTestGate? in
+            let gate = self.gate?.step == step ? self.gate?.gate : nil
+            waiting = gate != nil
+            return gate
+        }
+        gate?.blockUntilOpen()
     }
 
     private func observed(failing: Bool = false) throws -> SystemBackupFileStore {
@@ -56,6 +74,7 @@ private final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
 
     func makeTemporaryFolder() throws -> String { try observed().makeTemporaryFolder() }
     func removeTemporaryFolder(atPath path: String) throws {
+        waitIfHeld(at: .cleaningUp)
         try observed().removeTemporaryFolder(atPath: path)
     }
     func readTemporaryFile(atPath path: String, from offset: Int64, count: Int) throws -> Data {
@@ -71,11 +90,7 @@ private final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
         try observed().read(name, from: offset, count: count, in: folder)
     }
     func rename(_ name: String, to newName: String, in folder: MountedBackupFolder) throws {
-        let gate = lock.withLock {
-            waiting = self.gate != nil
-            return self.gate
-        }
-        gate?.blockUntilOpen()
+        waitIfHeld(at: .renaming)
         try observed().rename(name, to: newName, in: folder)
     }
     func remove(_ name: String, in folder: MountedBackupFolder) throws {
@@ -97,17 +112,59 @@ struct TemporaryVolume: VolumeConnection {
     func readFirstBytes(atPath path: String) -> UncachedReadResult { .succeeded }
 }
 
-private final class ICloudAccount: @unchecked Sendable {
+/// The real folder in a temporary iCloud Drive, whose uploads a test decides.
+final class ObservedICloud: ICloudCopyStore, @unchecked Sendable {
+    private let drive: URL
     private let lock = NSLock()
     private var signedIn = true
+    private var upload: ICloudUpload?
+    private var asks = 0
+    private var gate: AppTestGate?
+    private var waiting = false
+
+    init(drive: URL) { self.drive = drive }
+
     var isSignedIn: Bool {
         get { lock.withLock { signedIn } }
         set { lock.withLock { signedIn = newValue } }
     }
+    /// What macOS says about each copy. It uploads none from a temporary folder by itself.
+    func setUpload(_ upload: ICloudUpload?) { lock.withLock { self.upload = upload } }
+
+    /// How often chidori has looked at the copies.
+    var askCount: Int { lock.withLock { asks } }
+    /// Whether somebody waits for that answer since `hold()`.
+    var isWaiting: Bool { lock.withLock { waiting } }
+    func hold() { lock.withLock { gate = AppTestGate() } }
+    func letGo() {
+        lock.withLock {
+            gate?.open()
+            gate = nil
+            waiting = false
+        }
+    }
+
+    private var store: SystemICloudCopyStore {
+        SystemICloudCopyStore(drive: drive, isSignedIn: { [isSignedIn] in isSignedIn })
+    }
+
+    func files() throws -> [ICloudFile] {
+        let gate = lock.withLock {
+            asks += 1
+            waiting = self.gate != nil
+            return self.gate
+        }
+        gate?.blockUntilOpen()
+        let upload = lock.withLock { self.upload }
+        return try store.files().map { ICloudFile(name: $0.name, upload: upload ?? $0.upload) }
+    }
+    func add(fileAtPath path: String, as name: String) throws { try store.add(fileAtPath: path, as: name) }
+    func path(of name: String) -> String { store.path(of: name) }
+    func remove(_ name: String) throws { try store.remove(name) }
 }
 
 /// Can't copy the catalog, usually because it is damaged.
-private struct DamagedCatalogCopier: CatalogCopier {
+struct DamagedCatalogCopier: CatalogCopier {
     /// What the check after the launch finds, once the gate is open.
     var check: CatalogBackupError?
     var gate: AppTestGate?
@@ -121,16 +178,36 @@ private struct DamagedCatalogCopier: CatalogCopier {
     }
 }
 
+/// Pauses that a test ends. On the main actor, so that one has started, or never will, once the
+/// main thread is idle.
+@MainActor
+final class UploadPauses {
+    private(set) var startedCount = 0
+    private var current: AsyncStream<Void>.Continuation?
+
+    func pause() async throws {
+        let (stream, continuation) = AsyncStream<Void>.makeStream()
+        startedCount += 1
+        current = continuation
+        for await _ in stream {}
+        try Task.checkCancellation()
+    }
+
+    func end() { current?.finish() }
+}
+
 /// A model that backs up a real catalog to a temporary folder.
 @MainActor
-private struct BackupApp {
+struct BackupApp {
     let directory: URL
     let model: AppModel
     let files: ObservedBackupFiles
     let picker: FakeFolderPicker
     let settings = EphemeralCatalogBackupSettingsStore()
     let clock = FakeClock(value: 1_800_000_000_000)
-    let iCloud = ICloudAccount()
+    let iCloud: ObservedICloud
+    /// The pauses between two looks at a copy that macOS uploads. A test ends them.
+    let uploadPauses = UploadPauses()
 
     /// The picker returns `picking` when a backup folder is chosen.
     init(
@@ -139,6 +216,7 @@ private struct BackupApp {
     ) throws {
         directory = try makeTemporaryDirectory()
         files = ObservedBackupFiles(temporaryDirectory: directory)
+        iCloud = ObservedICloud(drive: directory.appendingPathComponent("icloud"))
         picker = FakeFolderPicker()
         picker.backupFolder = path.map { URL(fileURLWithPath: $0, isDirectory: true) }
         for name in ["backups/nested", "other", "icloud"] {
@@ -171,9 +249,7 @@ private struct BackupApp {
             store: environment.catalogStore,
             copier: try copier ?? #require(environment.catalogStore as? any CatalogCopier),
             files: files,
-            iCloud: SystemICloudCopyStore(
-                drive: directory.appendingPathComponent("icloud"), isSignedIn: { [iCloud] in iCloud.isSignedIn }
-            ),
+            iCloud: iCloud,
             connection: TemporaryVolume(url: directory),
             settings: settings,
             clock: clock,
@@ -182,12 +258,14 @@ private struct BackupApp {
             randomSeed: 1
         )
         let opened = environment
+        let pauses = uploadPauses
         model = AppModel(
             openEnvironment: { opened },
             folderPicker: picker,
             scheduledRescansEnabled: false,
             catalogBackupLaunchDelay: .milliseconds(2),
-            catalogBackupCheckInterval: .milliseconds(2)
+            catalogBackupCheckInterval: .milliseconds(2),
+            pauseBetweenUploadChecks: { try await pauses.pause() }
         )
     }
 
@@ -1113,9 +1191,9 @@ extension WindowTests {
         defer { settings.close() }
 
         Announcement.post("Sorted by capture date")
-        let before = model.newestCatalogBackup
+        let before = model.newestCatalogBackup?.task
         try #require(settings.pressCheckBox("Back up to iCloud Drive"))
-        await waitUntil { model.newestCatalogBackup != before && !model.isBackingUpCatalog }
+        await waitUntil { model.newestCatalogBackup?.task != before && !model.isBackingUpCatalog }
         let status = try #require(model.catalogBackupStatus)
         let expected = trouble == .iCloudIsOff
             ? "Problem: \(try #require(CatalogBackupText.iCloudProblem(status.iCloud)))"

@@ -92,6 +92,14 @@ Added on 2026-12-27 with [#960](https://github.com/chidori-photo/chidori/issues/
 - **An earlier version of chidori** has no switch for the folder, so after going back it finds the folder and backs up there again.
 - **Rejected:** forgetting the folder instead of a switch. It would have to be chosen again each time, and would start a new history.
 
+### What Settings show while they are open
+
+Added on 2026-12-27 with [#961](https://github.com/chidori-photo/chidori/issues/961): a backup had finished, but Settings showed it only after they were closed and opened again.
+
+- **Each place shows how it ended as soon as that is known.** Before, both waited for the slower one. The first line goes by the older of both as always, so it changes only once both are done. VoiceOver says the result once, at the end. Until then it also holds back what else changes about backups, such as that both places were just switched off: the windows show that at once, and it takes minutes at most.
+- **An upload shows by itself.** While Settings are open and macOS hasn't uploaded the newest copy yet, chidori asks it about the files in its folder every five seconds. That reads a few names on the Mac and nothing from iCloud. When the copy is uploaded, iCloud is full, the upload failed, or Settings are closed, it stops. In all cases it still asks every five minutes, which also shows that macOS tries again.
+- **Rejected:** waiting until macOS tells. It can tell an app that the state of a file's upload has changed (`NSFilePresenter`), but only for a file in a real iCloud Drive. So no test here can show that this arrives, and if it doesn't, Settings are wrong again without a sign. The search that Apple has for this (`NSMetadataQuery`) covers an app's own iCloud folder, which takes an entitlement.
+
 Five versions are five days, or fewer if the folder is chosen again or Back Up Now is used. After that, a mistake is in all of them, and the sixth has the labels and keywords from before it only if the mistake left fewer. So copy a backup you need to another folder first ([how to restore](../RELEASING.md#restore-a-backup-from-the-nas)).
 
 ## Why

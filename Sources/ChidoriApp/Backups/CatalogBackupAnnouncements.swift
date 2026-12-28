@@ -48,7 +48,7 @@ struct DamageAnnouncement: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: model.isCatalogDamaged) { Self.announce(model) }
+            .onChange(of: model.spokenBackupStatus?.isCatalogDamaged == true) { Self.announce(model) }
             .onChange(of: model.backupFolderError) { _, error in
                 // Otherwise the main window says it.
                 if model.isWindowClosed, let error {
@@ -76,10 +76,10 @@ private struct CatalogBackupAnnouncements: ViewModifier {
                     Announcement.post(MessageKind.problem.spoken(error.userMessage))
                 }
             }
-            .onNews(of: model.isCatalogDamaged, in: model, as: BackupNews.damage) { _, _ in
+            .onNews(of: model.spokenBackupStatus?.isCatalogDamaged == true, in: model, as: BackupNews.damage) { _, _ in
                 DamageAnnouncement.announce(model)
             }
-            .onNews(of: model.catalogBackupProblems, in: model, as: BackupNews.problems) { old, new in
+            .onNews(of: model.spokenBackupProblems, in: model, as: BackupNews.problems) { old, new in
                 // One can be about the backup folder and one about iCloud Drive.
                 let news = new.filter { !old.contains($0) }
                 if !news.isEmpty {
