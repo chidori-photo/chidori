@@ -190,7 +190,7 @@ extension WindowTests {
             let column = try app.photoColumn()
             #expect(!showsPanel || column.end < HostedApp.smallest.width)
             let toolbar = try app.photoToolbar()
-            #expect(toolbar.count == 3, "both menus and the slider: \(toolbar.keys)")
+            #expect(toolbar.count == 4, "three menus and the slider: \(toolbar.keys)")
             for (name, frame) in toolbar {
                 #expect(frame.minX >= column.start && frame.maxX <= column.end, "\(name) \(moment): \(frame) in \(column)")
             }
@@ -289,6 +289,9 @@ extension WindowTests {
 
         // Wide enough for every title.
         await app.resize(to: NSSize(width: 1_440, height: 500))
+        // A menu whose title is of another kind now has its own name again after an update.
+        try await app.select(nil)
+        try await app.select("clip.mkv")
         let wide = try app.buttons()
 
         #expect(narrowest.count == narrow.count)
@@ -300,13 +303,17 @@ extension WindowTests {
         #expect(besidePhotos.count >= 5)
         for (label, frame) in besidePhotos {
             var full = try #require(wide[label], "\(label) is missing in a wide window")
-            // Only these words go. The order and the name of the color label stay whole.
+            // Only these words go, and next to the widest sidebar the symbol for sorting. The order
+            // and the name of the color label stay whole.
             let word = label == "Sort order" ? "Sort: " : label.hasPrefix("Color label") ? " label" : ""
             let text = NSAttributedString(
                 string: word, attributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)])
             full.size.width -= text.size().width.rounded(.up)
+            // Of the rating, a symbol is left, or a star with the number.
+            if label.hasPrefix("Rating") { full.size.width = 20 }
             let smallest = try #require(narrowest[label])
             #expect(frame.width >= full.width, "\(label)")
+            if label == "Sort order" { full.size.width -= 25 }
             #expect(smallest.width >= full.width, "\(label) next to the widest sidebar")
             #expect(smallest.maxX <= app.window.frame.minX + HostedApp.smallest.width, "\(label) ends in the window")
             // The button that hides the sidebar is above it.

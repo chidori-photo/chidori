@@ -10,6 +10,8 @@ enum FilterText {
         "Couldn't filter the photos again after a change, so some may not fit the filter. Try again."
     static let mayLackPhotos =
         "Not everything here is completely indexed, so the filter may miss photos."
+    /// The tooltip of the button for the bar while a smart collection is open.
+    static let onlyFolders = "Only the photos of a folder can be filtered"
     static let nothingFound = "No photo here fits the filter."
 
     /// `formatted()` groups digits the way this Mac's region does.

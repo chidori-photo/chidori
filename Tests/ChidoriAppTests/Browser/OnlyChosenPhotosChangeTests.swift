@@ -288,6 +288,10 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
         PhotoCommand("key to reject") { try $0.press(.x) },
         PhotoCommand("key for no rating", given: .allHaveIt) { try $0.press(.zero) },
         PhotoCommand("key to reject, then next photo") { try $0.press(.x, .shift) },
+        PhotoCommand("rating menu below the photos", .named) { scene in
+            let photos = scene.model.photosNow
+            return { scene.model.chooseRating(.rejected, for: photos) }
+        },
         PhotoCommand("rating in a menu of the selected photos", .named) { scene in
             let photos = scene.menuOfSelection()
             return { scene.model.chooseRating(.rejected, for: photos.meant) }
@@ -504,7 +508,7 @@ private func aCommandChangesOnlyThePhotosThatIChose(command: PhotoCommand, event
 /// How often buttons, menus and keys call the commands that change photos. `PhotoCommand` has each of them.
 private let knownCalls = [
     "performPhotoKey": 2, "perform(key)": 1, "perform(in: model)": 2,
-    "chooseLabel": 2, "confirmLabel": 1, "chooseRating": 1, "confirmRating": 1,
+    "chooseLabel": 2, "confirmLabel": 1, "chooseRating": 2, "confirmRating": 1,
     "takeKeywordText": 1, "addKeywordText": 1, "pickKeyword": 1, "removeHighlightedKeyword": 1,
     "changeKeyword": 3, "confirmKeywords": 1, "addRecentKeyword": 2, "startPress": 2,
     "toggleChosenKeyword": 2, "addKeywordsOfActivePhoto": 1, "takeBack": 1, "undoKeywords": 1,

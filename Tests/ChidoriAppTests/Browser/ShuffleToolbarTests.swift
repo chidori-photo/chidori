@@ -335,8 +335,8 @@ extension WindowTests {
         try await app.select("beach.jpg")
         let stops = try await app.keyboardStops()
         #expect(stops.map(\.name) == [
-            "Show Photos in Subfolders", "Sort order", "Shuffle", "Reshuffle", "Color label for beach.jpg",
-            "Thumbnail size",
+            "Show Photos in Subfolders", "Sort order", "Shuffle", "Reshuffle", "Rating for beach.jpg",
+            "Color label for beach.jpg", "Thumbnail size",
         ])
         for stop in stops {
             #expect(app.window.makeFirstResponder(stop.view), "\(stop.name)")
@@ -444,6 +444,7 @@ extension WindowTests {
         #expect(try tooltip("AXMenuButton", "Shuffle") == "Shuffle: Stratified by folder")
         #expect(try tooltip("AXButton", "Reshuffle") == "Reshuffle: show the photos in a new random order")
         #expect(try tooltip("AXMenuButton", "Color label for beach.jpg") == "Color label for beach.jpg")
+        #expect(try tooltip("AXMenuButton", "Rating for beach.jpg") == "Rating for beach.jpg: No rating")
         #expect(try tooltip("AXSlider", "Thumbnail size") == "Thumbnail size")
     }
 
@@ -468,7 +469,7 @@ extension WindowTests {
 
     /// In the narrowest place, on both sides of each limit in `GridToolbarRoom`, and in a wide
     /// window.
-    @Test(arguments: [HostedApp.narrowestPhotos, 519, 520, 679, 680, 729, 730, 1_139])
+    @Test(arguments: [HostedApp.narrowestPhotos, 449, 450, 489, 490, 599, 600, 749, 750, 789, 790, 849, 850, 1_139])
     func nothingInTheToolbarOverlapsOrMovesTheLabel(width: CGFloat) async throws {
         let model = PreviewFixtures.makeShuffledModel()
         let app = await HostedApp(model)
@@ -528,14 +529,18 @@ extension WindowTests {
         let app = await HostedApp(model)
         defer { app.close() }
         for (width, titles) in [
-            (900, ["Sort: Random", "Stratified", "Red label"]),
-            (730, ["Sort: Random", "Stratified", "Red label"]),
-            (729, ["Random", "Stratified", "Red label"]),
-            (680, ["Random", "Stratified", "Red label"]),
-            (679, ["Random", "", "Red label"]),
-            (520, ["Random", "", "Red label"]),
-            (519, ["Random", "", "Red"]),
-            (HostedApp.narrowestPhotos, ["Random", "", "Red"]),
+            (900, ["Sort: Random", "Stratified", "No rating", "Red label"]),
+            (850, ["Sort: Random", "Stratified", "No rating", "Red label"]),
+            (849, ["Sort: Random", "Stratified", "", "Red label"]),
+            (790, ["Sort: Random", "Stratified", "", "Red label"]),
+            (789, ["Random", "Stratified", "", "Red label"]),
+            (750, ["Random", "Stratified", "", "Red label"]),
+            (749, ["Random", "", "", "Red label"]),
+            (600, ["Random", "", "", "Red label"]),
+            (599, ["Random", "", "", "Red"]),
+            (490, ["Random", "", "", "Red"]),
+            (489, ["", "", "", "Red"]),
+            (HostedApp.narrowestPhotos, ["", "", "", "Red"]),
         ] as [(CGFloat, [String])] {
             try await app.resizePhotos(to: width)
             try await app.select("beach.jpg")
@@ -545,9 +550,9 @@ extension WindowTests {
         // Without the shuffle, there is room for the word longer.
         model.folderSortOrder = .captureDate
         for (width, titles) in [
-            (520, ["Sort: Capture Date", "Red label"]),
-            (519, ["Capture Date", "Red"]),
-            (HostedApp.narrowestPhotos, ["Capture Date", "Red"]),
+            (600, ["Sort: Capture Date", "", "Red label"]),
+            (599, ["Capture Date", "", "Red"]),
+            (HostedApp.narrowestPhotos, ["Capture Date", "", "Red"]),
         ] as [(CGFloat, [String])] {
             try await app.resizePhotos(to: width)
             #expect(try app.menuTitles() == titles, "\(width) points")

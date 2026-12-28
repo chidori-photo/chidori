@@ -106,6 +106,12 @@ extension AppModel {
             inCollection: (shownContents?.source ?? selectedSource)?.collectionID != nil)
     }
 
+    /// What the button and the menu item for the bar do next.
+    var filterBarTitle: String { filtering.showsBar ? "Hide Filter Bar" : "Show Filter Bar" }
+
+    /// Whether a filter hides photos, as the row above them says too.
+    var isFiltered: Bool { enablesFilter && !namedFilter.isEmpty }
+
     /// Whether the photos in view are the answer to another filter than the chosen one.
     var isLookingForPhotos: Bool {
         shownContents.map { $0.filter != filtering.chosen } ?? false

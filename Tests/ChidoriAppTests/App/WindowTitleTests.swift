@@ -132,7 +132,7 @@ extension WindowTests {
             #expect(title.minX == status.minX && title.minY >= status.maxY)
             #expect(try (0...20).contains(title.minX - app.folderPaneWidth()), "beside the sidebar")
             let buttons = try app.toolbarButtons()
-            #expect(buttons.count == 4)
+            #expect(buttons.count == 5)
             #expect(buttons.values.allSatisfy { $0.minX > max(title.maxX, status.maxX) })
             #expect(try #require(buttons["Show Right Panel"]).maxX == size.width - 8, "\(size)")
         }
@@ -296,7 +296,7 @@ extension WindowTests {
                 await app.settle()
                 #expect(app.window.title.hasPrefix(name))
                 #expect(try app.toolbarButtons() == buttons, "no button moves or goes away")
-                #expect(buttons.count == 4)
+                #expect(buttons.count == 5)
                 for text in [app.window.title, app.window.subtitle] {
                     let field = try app.titleField(text)
                     let frame = try app.titleFrame(text)

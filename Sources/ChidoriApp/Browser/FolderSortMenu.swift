@@ -3,13 +3,20 @@ import ChidoriDomain
 
 /// Chooses the order of the photos in the grid's toolbar. `ShuffleMenu` is beside it in
 /// random order.
-///
-/// The menu label always names the current order as text, so the setting is
-/// never conveyed by an icon alone.
 struct FolderSortMenu: View {
     let model: AppModel
-    /// Whether the title begins with "Sort:". The symbol says it too.
-    var showsWord = true
+    var title = Title.full
+
+    /// What there is room for. The tooltip always has all of it.
+    enum Title {
+        /// "Sort: Filename" after the symbol.
+        case full
+        /// The symbol and the name. The symbol says "Sort:" too.
+        case withoutWord
+        case onlyName
+        /// In random order, the shuffle menu beside it says that as well.
+        case onlySymbol
+    }
 
     /// VoiceOver takes a menu's name from the picture in its title. Without a
     /// description, that would be the symbol's, "sort".
@@ -21,10 +28,15 @@ struct FolderSortMenu: View {
         Menu {
             SortOrderItems(model: model)
         } label: {
-            Label {
-                Text(showsWord ? "Sort: \(name)" : name)
-            } icon: {
-                Image(nsImage: Self.icon)
+            switch title {
+            case .full, .withoutWord:
+                Label {
+                    Text(title == .full ? "Sort: \(name)" : name)
+                } icon: {
+                    Image(nsImage: Self.icon)
+                }
+            case .onlyName: Text(name)
+            case .onlySymbol: Image(nsImage: Self.icon)
             }
         }
         .disabled(model.isUpdatingSort)

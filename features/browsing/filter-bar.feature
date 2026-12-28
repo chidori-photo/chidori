@@ -4,7 +4,7 @@ Feature: Filter the photos in the window
   photos fit a filter is in filter.feature, and what becomes of them when I change them in
   filtered-photos-stay.feature.
 
-  Rule: The bar appears and disappears with one key
+  Rule: The bar appears and disappears with one key or click
 
     @ui
     Scenario Outline: The key of Lightroom Classic
@@ -19,6 +19,13 @@ Feature: Filter the photos in the window
         | view          |
         | the grid      |
         | a large photo |
+
+    @ui
+    Scenario: The button in the window's toolbar
+      When I click the button left of the switch between Grid and Loupe
+      Then the filter bar is there or gone, as with \
+      And the button is filled while a filter is on, also while the bar is hidden
+      But in a smart collection, it is gray
 
     @ui
     Scenario: A backslash in a text
