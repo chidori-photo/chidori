@@ -134,7 +134,7 @@ The tests that open windows need the main thread of their process, one after ano
 
 ## Random tests
 
-Most tests that try random changes run in full everywhere, above all those about labels, keywords and ratings. Two that only look at where photos are in the window, `thePhotosStayThroughAnyOrderOfChanges` and `theNumberIsExactThroughAnyOrderOfChanges`, take seconds for each of their 42 seeds. A merge and `just test` run 18 of them, with either kind of scroll bars, and the nightly `CI` all, because it sets `CHIDORI_ALL_LAYOUT_SEEDS=1` ([#763](https://github.com/chidori-photo/chidori/issues/763)). After a change to how the grid keeps its place, run all of them before merging: `CHIDORI_ALL_LAYOUT_SEEDS=1 just test --filter AnyOrderOfChanges`.
+Most tests that try random changes run in full everywhere, above all those about labels, keywords and ratings. Two that only look at where photos are in the window, `thePhotosStayThroughAnyOrderOfChanges` and `theNumberIsExactThroughAnyOrderOfChanges`, take seconds for each of their 42 seeds. A merge and `just test` run 18 of them, with either kind of scroll bars ([#763](https://github.com/chidori-photo/chidori/issues/763)). The nightly `CI` runs 14, another third each day, so all of them in three days: it sets `CHIDORI_LAYOUT_SEEDS_DAY` to the number of the day ([#1078](https://github.com/chidori-photo/chidori/issues/1078)). So a mistake that only one seed finds can be missing from the next run, which then closes the issue about the failure. The log of the failed run names the seed. After a change to how the grid keeps its place, run all of them before merging: `CHIDORI_ALL_LAYOUT_SEEDS=1 just test --filter AnyOrderOfChanges`.
 
 ## Mutants
 

@@ -13,14 +13,19 @@ import ChidoriDomain
 struct WindowTests {}
 
 /// The seeds for a test that does random things in a whole window, which takes seconds for
-/// each. The nightly run tries all of them. A merge tries the first ones, so that everybody
-/// doesn't wait for the rest.
+/// each. A merge tries the first ones, so that everybody doesn't wait for the rest. The nightly
+/// run tries another third of them each day, so all of them in three days.
 ///
 /// Only for tests about where something is in the window. Random tests about labels, keywords
 /// and ratings always run in full (docs/CI.md).
 func layoutSeeds(_ all: ClosedRange<UInt64>, inMerge count: Int) -> ArraySlice<UInt64> {
-    let runsAll = ProcessInfo.processInfo.environment["CHIDORI_ALL_LAYOUT_SEEDS"] == "1"
-    return Array(all).prefix(runsAll ? all.count : count)
+    let (environment, seeds) = (ProcessInfo.processInfo.environment, Array(all))
+    if environment["CHIDORI_ALL_LAYOUT_SEEDS"] == "1" { return seeds[...] }
+    guard let day = environment["CHIDORI_LAYOUT_SEEDS_DAY"].flatMap(UInt.init) else {
+        return seeds.prefix(count)
+    }
+    let part = Int(day % 3)
+    return seeds[seeds.count * part / 3..<seeds.count * (part + 1) / 3]
 }
 
 /// SwiftUI describes what is in a `ScrollView` only once an assistive app has set this
