@@ -150,8 +150,8 @@ git add Tests
 git commit --quiet -m "test: the whole app"
 git checkout --quiet -b whole
 quick "the tests about the whole app always run" 0 main <<'IDS'
-ChidoriAppTests.Suite/works()/ChosenTests.swift:3:6
 ChidoriAppTests.Suite/works()/SizeTests.swift:3:6
+ChidoriAppTests.Suite/works()/ChosenTests.swift:3:6
 ChidoriDomainTests.Suite/works()/UndoTests.swift:3:6
 ChidoriNewTests.Suite/works()/NewTests.swift:3:6
 IDS
