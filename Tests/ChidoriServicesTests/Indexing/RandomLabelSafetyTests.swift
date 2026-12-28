@@ -35,6 +35,14 @@ import ChidoriDomain
 /// test compares both, and decision 0017 says which differences are allowed: only those in
 /// `AcceptedTwinCase` and `Limit`. Each is counted.
 private final class RandomLibrary: @unchecked Sendable {
+    /// An item, and all that decides what it is decoded to.
+    private struct DecodedItem {
+        /// The values of its row as one text.
+        let row: String
+        let folder: Folder?
+        let item: MediaItem
+    }
+
     /// What the user gives to photos.
     private enum Mark: Hashable {
         case label(Label)
@@ -241,6 +249,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var writesSeen = 0
     /// The items at the last look.
     private var known: [Int64: MediaItem] = [:] { didSet { expectsChange = true } }
+    /// The same with what they were decoded from (`readItems`).
+    private var decodedItems: [Int64: DecodedItem] = [:]
     /// The IDs of each item's keywords at the last look.
     private var knownKeywords: [Int64: Set<Int64>] = [:] { didSet { expectsChange = true } }
     /// The keywords that there must be, by ID, and the newest ID.
@@ -2117,12 +2127,29 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
-    /// Reads all items at once. Reading them folder by folder took most of the test's time.
+    /// Reads all items at once, and decodes only those whose row or folder is another one than at
+    /// the last look. Decoding all of them took a third of the test's time.
     private func readItems() throws -> [MediaItem] {
         try library.catalog.database.read { db in
-            var folders = Dictionary(uniqueKeysWithValues: try CatalogDatabase.fetchFolders(db).map { ($0.id, $0) })
-            return try Row.fetchAll(db, sql: "SELECT \(CatalogDatabase.mediaItemColumns) FROM media_items")
-                .map { try CatalogDatabase.decodeMediaItem($0, db, folders: &folders) }
+            let folders = Dictionary(uniqueKeysWithValues: try CatalogDatabase.fetchFolders(db).map { ($0.id, $0) })
+            let items = "SELECT \(CatalogDatabase.mediaItemColumns) FROM media_items"
+            // Whatever columns there are, so that a new one can't be forgotten here. `quote` tells
+            // NULL from an empty text, and a text from a number.
+            let row = try db.makeStatement(sql: items).columnNames.map { "quote(\($0))" }.joined(separator: " || ',' || ")
+            let before = decodedItems
+            decodedItems = [:]
+            for stored in try Row.fetchAll(db, sql: "SELECT id, folder_id, \(row) FROM (\(items))") {
+                let (id, folder, text): (Int64, Folder?, String) = (stored[0], folders[stored[1]], stored[2])
+                if let same = before[id], same.row == text, same.folder == folder {
+                    decodedItems[id] = same
+                    continue
+                }
+                var known = folders
+                let item = try Row.fetchOne(db, sql: "\(items) WHERE id = ?", arguments: [id])
+                    .map { try CatalogDatabase.decodeMediaItem($0, db, folders: &known) }
+                decodedItems[id] = DecodedItem(row: text, folder: folder, item: try #require(item))
+            }
+            return decodedItems.values.map(\.item)
         }
     }
 
