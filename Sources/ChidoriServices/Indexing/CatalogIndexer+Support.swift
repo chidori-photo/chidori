@@ -281,13 +281,37 @@ extension CatalogIndexer {
         }
     }
 
+    /// Saves the listed subfolders, except those for which `finder` returns nil. New ones are added,
+    /// known ones take over a new spelling, and missing ones come back. Second names that aren't
+    /// listed anymore are forgotten.
+    ///
+    /// `use` gets each folder right after it was saved, and what was known of it before.
+    /// Returns how many other folders lost their second name.
+    func saveSubfolders(
+        in comparison: Comparison, of folder: Folder, run: RunToken,
+        foundBy finder: (ListedEntry, _ known: Folder?) -> FolderFinder?,
+        use: (_ saved: Folder, _ known: Folder?) -> Void
+    ) throws -> Int {
+        for listed in comparison.listedFolders {
+            try Task.checkCancellation()
+            let known = comparison.subfolders[listed.path.canonicalKey]
+            if let finder = finder(listed, known) {
+                use(try currentWriter(for: run).upsertFolder(
+                    volumeID: folder.volumeID, parentID: folder.id, path: listed.path, otherName: listed.otherName,
+                    foundBy: finder
+                ), known)
+            }
+        }
+        return try forgetSecondNames(notIn: comparison, run: run)
+    }
+
     /// Forgets the second names of folders and files that the listing no longer
     /// shows at all. Those it still shows are saved with their current names.
     ///
     /// Missing folders are left out, because saving a folder's names also brings
     /// it back.
     /// Returns how many folders changed.
-    func forgetSecondNames(notIn comparison: Comparison, run: RunToken) throws -> Int {
+    private func forgetSecondNames(notIn comparison: Comparison, run: RunToken) throws -> Int {
         let pairedFolders = comparison.subfolders.filter { $0.value.otherName != nil && !$0.value.isMissing }
         let pairedItems = comparison.items.filter { $0.otherName != nil && !$0.isMissing }
         guard !pairedFolders.isEmpty || !pairedItems.isEmpty else {

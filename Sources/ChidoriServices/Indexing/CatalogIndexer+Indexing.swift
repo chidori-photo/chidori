@@ -9,30 +9,20 @@ extension CatalogIndexer {
         connection: RunConnection,
         run: RunToken
     ) async throws -> FolderIndexResult {
-        let volume = connection.volume
         let comparison = try compare(entries, with: folder)
         if !comparison.unreadableFiles.isEmpty {
             try await requireConnection(connection, after: folder)
         }
 
         var discoveredFolders: [Folder] = []
-        for listed in comparison.listedFolders {
-            try Task.checkCancellation()
+        _ = try saveSubfolders(in: comparison, of: folder, run: run) { _, known in
             // Newly discovered descendants are immediately part of this job's
             // scope and must start as indexing so completion can succeed. Only
             // an automatic job leaves out known folders that aren't chosen.
-            let known = comparison.subfolders[listed.path.canonicalKey]
-            let isInScope = !job.isAutomatic || known?.isChosen ?? true
-            let child = try currentWriter(for: run).upsertFolder(
-                volumeID: volume.id,
-                parentID: folder.id,
-                path: listed.path,
-                otherName: listed.otherName,
-                foundBy: isInScope ? .indexJob : .other
-            )
-            discoveredFolders.append(child)
+            !job.isAutomatic || known?.isChosen ?? true ? .indexJob : .other
+        } use: { subfolder, _ in
+            discoveredFolders.append(subfolder)
         }
-        _ = try forgetSecondNames(notIn: comparison, run: run)
 
         var files = comparison.listedFiles.makeIterator()
         var drafts: [MediaItemDraft] = []

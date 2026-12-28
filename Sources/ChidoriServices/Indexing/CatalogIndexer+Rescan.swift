@@ -554,11 +554,9 @@ extension CatalogIndexer {
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws -> FolderRescan {
-        let volume = connection.volume
-        let mountPath = connection.mount.path
         let listed: [FileEntry]
         do {
-            listed = try await listEntries(of: folder, mountPath: mountPath)
+            listed = try await listEntries(of: folder, mountPath: connection.mount.path)
         } catch where FolderFailure(indexingError: error) != nil {
             guard try await isGone(
                 folder,
@@ -579,41 +577,28 @@ extension CatalogIndexer {
             try await requireConnection(connection, after: folder)
         }
 
-        // Register newly discovered direct child folders as notIndexed so they
+        // New direct child folders are registered as notIndexed so they
         // stay honestly unindexed until a job covers them: the user's, or an
-        // automatic one if this folder is chosen.
-        // Known ones keep their state and take over a new spelling. Missing ones
-        // come back.
+        // automatic one if this folder is chosen. Known ones keep their state.
         var returnedFolders: [Folder] = []
         var addedSubfolders = 0
         var updatedSubfolders = 0
-        for entry in comparison.listedFolders {
-            try Task.checkCancellation()
-            let existing = comparison.subfolders[entry.path.canonicalKey]
-            if let existing, !existing.isMissing,
-               existing.isListed(as: entry.path, otherName: entry.otherName) {
-                continue
-            }
-            let subfolder = try currentWriter(for: run).upsertFolder(
-                volumeID: volume.id,
-                parentID: folder.id,
-                path: entry.path,
-                otherName: entry.otherName,
-                foundBy: .other
-            )
+        let forgottenNames = try saveSubfolders(in: comparison, of: folder, run: run) { listed, known in
+            known?.isMissing == false && known?.isListed(as: listed.path, otherName: listed.otherName) == true
+                ? nil : .other
+        } use: { subfolder, known in
             rescan.changes.hasFolderChanges = true
-            if existing == nil {
+            if known == nil {
                 addedSubfolders += 1
                 rescan.record(.newFolder(subfolder.id), in: folder.id)
             } else {
                 updatedSubfolders += 1
             }
-            if existing?.isMissing == true {
+            if known?.isMissing == true {
                 returnedFolders.append(subfolder)
                 rescan.record(.returnedFolder(subfolder.id), in: folder.id)
             }
         }
-        let forgottenNames = try forgetSecondNames(notIn: comparison, run: run)
         if forgottenNames > 0 {
             rescan.changes.hasFolderChanges = true
             updatedSubfolders += forgottenNames
