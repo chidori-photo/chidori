@@ -4,7 +4,7 @@ import Testing
 @testable import ChidoriDomain
 
 /// The expected numbers come from a separate model of the algorithm in Python,
-/// not from this code. If they change, every saved seed gives another order,
+/// not from this code. If they change, every seed gives another order,
 /// and `ShuffleConfiguration.algorithmVersion` must go up.
 @Test(arguments: [
     (1, [0, 0, 0, 0, 0, 0]),

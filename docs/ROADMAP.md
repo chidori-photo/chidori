@@ -152,6 +152,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 ## Decisions
 
 ### Made
+- Until 1.0, changes that can lose or misplace what the user added get the full rigor, and what is only looked at doesn't; merges test what a change affects, by the maintainer on 2026-12-28: [decision 0029](decisions/0029-two-lanes-until-1-0.md).
 - chidori needs no accessibility features, because it has one user, by the maintainer on 2026-12-28: [PRODUCT.md](../PRODUCT.md#readable-and-quick).
 - One promise for each version from 0.2 to 0.8, and a standing permission to release each `0.x.0`, by the maintainer on 2026-12-27: [Summary](#summary). It replaces the plan with three large versions and the permission for 0.2.0 alone.
 - Swift, with AppKit for the grid, filmstrip and trees and SwiftUI for panels.
@@ -162,7 +163,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 - Unsandboxed app; no security-scoped bookmarks.
 - Versions, local releases, and a separate catalog for development builds: [decision 0018](decisions/0018-versions-and-releases.md). The MVP is version 0.1.0.
 - Liquid Glass for the toolbar, the sidebar and floating controls, with matte content below, requested by the maintainer: [decision 0020](decisions/0020-liquid-glass.md).
-- Shuffle strategies that balance folders, dates, labels or kinds, requested by the maintainer ahead of the milestone order: [decision 0019](decisions/0019-shuffle-strategies.md), [plan](plans/shuffle.md). Its section 8, subfolders only in random order, is replaced by [decision 0022](decisions/0022-photos-in-subfolders.md). Since 2026-12-24 there is one shuffle seed for the whole app, so a reshuffle changes every folder. Since 2026-12-27 the toolbar offers the five strategies themselves, and there are no presets.
+- Shuffle strategies that balance folders, dates, labels or kinds, requested by the maintainer ahead of the milestone order: [decision 0019](decisions/0019-shuffle-strategies.md), [plan](plans/shuffle.md). Its section 8, subfolders only in random order, is replaced by [decision 0022](decisions/0022-photos-in-subfolders.md). Since 2026-12-24 there is one shuffle seed for the whole app, so a reshuffle changes every folder, and since 2026-12-28 each launch makes a new one. Since 2026-12-27 the toolbar offers the five strategies themselves, and there are no presets.
 - Photos of all subfolders in every sort order, with one switch for the whole app in the toolbar and the View menu, requested by the maintainer: [decision 0022](decisions/0022-photos-in-subfolders.md).
 - Photos without a capture date get a separate Date Modified sort order instead of mixing file dates into Capture Date: [decision 0024](decisions/0024-date-modified-sort.md).
 - Photo files are never modified or deleted ([S1](ARCHITECTURE.md#system-invariants)); no XMP; no user metadata imported from files (technical EXIF only: capture date, dimensions, orientation).

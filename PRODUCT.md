@@ -89,7 +89,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - On-demand thumbnails with a user-set cache size cap (e.g. 2 GB), visible cells first, prefetching, and cancellation
 - Videos with grid thumbnails that open in an external player (e.g. IINA); unsupported non-junk files shown as generic tiles
 - Grid showing photos and videos, thumbnail size slider, filmstrip
-- Sort by filename, capture date, date modified, date added, and stable random order; in random order, the shuffle and Reshuffle are beside the sort order
+- Sort by filename, capture date, date modified, date added, and random order, which is new each time chidori opens and then stays until the user asks for another; in random order, the shuffle and Reshuffle are beside the sort order
 - Show Photos in Subfolders: one switch for every folder and sort order that mixes in the photos of all folders below the open one
 - Loupe view: one photo large, with zoom, the filmstrip and the keywords panel, one key away from the grid
 - Reveal in Finder, remember last folder, selection and scroll position
@@ -121,7 +121,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - The grid shows subfolders as tiles before photos, like Finder.
 - Quick Develop has automatic fixes, rotating, flipping and cropping, but no sliders (0.7 and 0.8).
 - "Add root folder" plus an explicit index scope replaces the Import dialog. No files are copied, moved, renamed or converted.
-- Stable random order is a built-in sort option.
+- Random order is a built-in sort option. It stays the same while chidori is open.
 - No XMP read or write.
 
 ## Boundaries

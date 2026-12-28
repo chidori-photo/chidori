@@ -723,7 +723,6 @@ public final class AppModel {
             self.openEnvironment = { willUpgradeCatalog in
                 try AppEnvironment.openDefault(
                     thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
-                    shuffleSettingsStore: shuffleSettingsStore,
                     slowFolderStore: slowFolderStore,
                     catalogBackupSettings: catalogBackupSettings,
                     fileManager: makeFileManager(),

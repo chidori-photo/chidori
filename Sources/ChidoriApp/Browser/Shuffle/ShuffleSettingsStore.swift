@@ -1,16 +1,14 @@
 import Foundation
 import ChidoriDomain
 
-/// Keeps the shuffle settings, what was chosen last for each option, and the seed in the
-/// app's settings as JSON, or in memory for previews and tests.
+/// Keeps the shuffle settings and what was chosen last for each option in the app's settings
+/// as JSON, or in memory for previews and tests. The seed isn't saved (decision 0019).
 ///
-/// Each has a key of its own, so one that can't be read leaves the others alone. Reading
-/// settings and options never writes, so what can't be read stays until the user changes
-/// something.
+/// Each has a key of its own, so if one can't be read, the other still can. Reading never
+/// writes, so what can't be read stays until the user changes something.
 struct ShuffleSettingsStore: Sendable {
     static let settingsKey = "shuffleSettings"
     static let optionsKey = "shuffleOptions"
-    static let seedKey = "shuffleSeed"
 
     private let read: @Sendable (_ key: String) -> Any?
     private let write: @Sendable (_ key: String, _ value: Any) -> Void
@@ -29,9 +27,7 @@ struct ShuffleSettingsStore: Sendable {
     }
 
     /// A store that forgets everything when the app quits.
-    static func ephemeral(
-        settings: ShuffleSettings = .uniform, seed: ShuffleSeed? = nil
-    ) -> Self {
+    static func ephemeral(settings: ShuffleSettings = .uniform) -> Self {
         /// `@unchecked` because the compiler can't see that the lock protects `values`.
         final class Memory: @unchecked Sendable {
             private let lock = NSLock()
@@ -49,7 +45,6 @@ struct ShuffleSettingsStore: Sendable {
         let store = ShuffleSettingsStore(
             read: { memory.value($0) }, write: { memory.set($1, for: $0) })
         store.save(settings)
-        if let seed { store.save(seed) }
         return store
     }
 
@@ -102,23 +97,6 @@ struct ShuffleSettingsStore: Sendable {
     func save(_ options: ShuffleOptions) {
         guard let data = Self.json(options) else { return }
         write(Self.optionsKey, data)
-    }
-
-    /// The seed for all folders. If none is saved that can be read, this makes one and
-    /// saves it at once. Otherwise each launch would show the photos in another order.
-    func seed(orSaving makeSeed: () -> ShuffleSeed) -> ShuffleSeed {
-        if let data = read(Self.seedKey) as? Data,
-           let seed = try? JSONDecoder().decode(ShuffleSeed.self, from: data) {
-            return seed
-        }
-        let seed = makeSeed()
-        save(seed)
-        return seed
-    }
-
-    func save(_ seed: ShuffleSeed) {
-        guard let data = Self.json(seed) else { return }
-        write(Self.seedKey, data)
     }
 
     /// Never nil for what is saved here, because JSON can hold all its values.

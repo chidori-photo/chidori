@@ -23,7 +23,7 @@ Feature: Opening a smart collection
     Scenario: Random order
       When I open a smart collection in random order, with any shuffle settings
       Then all its photos are there, balanced from the root folder down
-      And it has the same order each time, also after I open chidori again
+      And it has the same order each time, until I quit chidori or reshuffle
       And a folder with the same photos has another order
 
     @ui

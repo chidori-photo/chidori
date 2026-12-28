@@ -66,7 +66,7 @@ quick() {
   local name=$1 want=$2 got=0
   shift 2
   rm -f "$work/ran"
-  just quick "$@" > "$work/output" 2>&1 || got=$?
+  just "${recipe:-quick}" "$@" > "$work/output" 2>&1 || got=$?
   if [[ $got == "$want" ]] && diff - "$work/ran"; then
     echo "ok: $name"
   else
@@ -88,7 +88,7 @@ quick "without a changed app test, everything but the app's tests" 0 main <<'IDS
 ChidoriDomainTests.Suite/works()/UndoTests.swift:3:6
 ChidoriNewTests.Suite/works()/NewTests.swift:3:6
 IDS
-says "just merge"
+says "a release run all"
 says "  none"
 
 with_tests Tests/ChidoriAppTests/Undo/UndoTests.swift
@@ -103,6 +103,29 @@ ChidoriDomainTests.Suite/works()/UndoTests.swift:3:6
 ChidoriNewTests.Suite/works()/NewTests.swift:3:6
 IDS
 says "Tests/ChidoriAppTests/Undo/Undo+LabelsTests.swift"
+
+# With --areas, as just merge runs it, the area counts, however small the change to its code.
+git reset --quiet --hard
+git clean --quiet --force
+mkdir -p Sources/ChidoriApp/Undo Sources/ChidoriServices/Loupe
+echo "struct Undo {}" > Sources/ChidoriApp/Undo/Undo.swift
+echo "struct Service {}" > Sources/ChidoriServices/Loupe/Service.swift
+echo "struct Root {}" > Sources/ChidoriApp/Root.swift
+git add Sources
+git commit --quiet -m "feat: undo"
+recipe=check-affected quick "all app tests of an area whose code changed" 0 main <<'IDS'
+ChidoriAppTests.Suite/works()/ManyUndoTests.swift:3:6
+ChidoriAppTests.Suite/works()/Undo+LabelsTests.swift:3:6
+ChidoriAppTests.Suite/works()/UndoTests.swift:3:6
+ChidoriDomainTests.Suite/works()/UndoTests.swift:3:6
+ChidoriNewTests.Suite/works()/NewTests.swift:3:6
+IDS
+quick "just quick leaves them out" 0 main <<'IDS'
+ChidoriAppTests.Suite/works()/UndoTests.swift:3:6
+ChidoriDomainTests.Suite/works()/UndoTests.swift:3:6
+ChidoriNewTests.Suite/works()/NewTests.swift:3:6
+IDS
+git reset --quiet --hard HEAD~
 
 # What main got since doesn't count.
 git reset --quiet --hard

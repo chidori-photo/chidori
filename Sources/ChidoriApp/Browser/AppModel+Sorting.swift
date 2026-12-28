@@ -173,7 +173,7 @@ extension AppModel {
 
     /// A random seed for the shuffle settings. It counts once it is applied.
     func makeShuffleSeed() -> ShuffleSeed {
-        environment?.shuffle.makeSeed() ?? ShuffleSeed(rawValue: .random(in: 0 ... .max))
+        environment?.shuffle.makeSeed() ?? .random()
     }
 
     /// What the shuffle settings start with: the settings and the seed chosen last, even if

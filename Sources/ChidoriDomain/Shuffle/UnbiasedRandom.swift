@@ -2,7 +2,7 @@
 ///
 /// Swift has `Int.random(in:using:)` and `shuffled(using:)`, but doesn't promise
 /// that they turn the same random bits into the same result in every version.
-/// A saved seed must keep its order, so both are written out here.
+/// A seed must keep its order, so both are written out here.
 extension SplitMix64 {
     /// A random number in `0..<bound`, each equally likely.
     ///

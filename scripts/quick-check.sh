@@ -1,22 +1,36 @@
 #!/usr/bin/env bash
 # Build everything, and run the tests that are fast plus those that this branch changed.
 #
-# Usage: scripts/quick-check.sh [BASE_REF]    (default: origin/main)
+# Usage: scripts/quick-check.sh [--areas] [BASE_REF]    (default: origin/main)
 #
 # Fast are all tests except the app's, which open windows and take minutes. Of those
 # it runs only the test files that differ from where the branch left BASE_REF,
-# committed or not. `just merge` still runs everything.
+# committed or not.
+#
+# With --areas, as `just merge` calls it, also all app tests of each area whose code or
+# tests changed: those in Tests/ChidoriAppTests/Loupe for Sources/ChidoriApp/Loupe. The nightly
+# run and a release run everything.
 set -euo pipefail
 
+areas=no
+if [[ "${1:-}" == --areas ]]; then areas=yes; shift; fi
 base=$(git merge-base "${1:-origin/main}" HEAD)
 files=$(mktemp)
 trap 'rm -f "$files"' EXIT
 git diff -z --name-only --no-renames --diff-filter=d "$base" -- Tests/ChidoriAppTests > "$files"
 git ls-files -z --others --exclude-standard -- Tests/ChidoriAppTests >> "$files"
+if [[ $areas == yes ]]; then
+  # Also a file that was removed, whose area has changed too.
+  while IFS= read -r area; do
+    git ls-files -z -- "Tests/ChidoriAppTests/$area/" >> "$files"
+  done < <(git -c core.quotePath=false diff --name-only --no-renames "$base" -- Sources/ChidoriApp Tests/ChidoriAppTests |
+    cut -s -d / -f 3 | LC_ALL=C sort -u)
+  LC_ALL=C sort -z -u -o "$files" "$files"
+fi
 
 # Not a list of the other targets, which would leave out a new one.
 filters=(--filter '^(?!ChidoriAppTests\.)')
-echo "Of the app's tests, this runs only those in files that the branch changed; just merge runs the rest:"
+echo "Of the app's tests, this runs only those in these files; the nightly run and a release run all:"
 while IFS= read -r -d '' file; do
   if [[ $file != *.swift ]] || ! grep -Eq '@Test([^[:alnum:]_]|$)' "$file"; then continue; fi
   echo "  $file"

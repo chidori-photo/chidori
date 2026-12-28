@@ -213,7 +213,7 @@ struct GivenUpSessionTests {
         try #require(browser.shown == before)
         let changes = model.placeChanges.count
         await cancel()
-        #expect(browser.savedSeed == ShuffleSeed(rawValue: 1_000))
+        #expect(await browser.seedInUse == ShuffleSeed(rawValue: 1_000))
         #expect(try await browser.shown == browser.freshOrder(of: browser.trip, .uniform))
         try #require(browser.shown != before)
         #expect(model.spokenText?.text == "New random order")

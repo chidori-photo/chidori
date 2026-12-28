@@ -221,7 +221,8 @@ struct AppLaunchFolderCheckTests {
         if isLaunchLast {
             // Trip was opened and checked, and nothing was opened since.
             model.unfinishedLaunch = UnfinishedLaunch(
-                savedState: nil, savedFolder: .unknown, selectionGeneration: model.selectionGeneration)
+                savedState: nil, wasInRandomOrder: false, savedFolder: .unknown,
+                selectionGeneration: model.selectionGeneration)
             await model.finishLaunch(using: browser.environment)
             await model.launchCheck?.value
         } else {

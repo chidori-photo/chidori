@@ -215,7 +215,7 @@ struct AppEnvironment: Sendable {
         thumbnailCacheDirectoryURL cacheDirectory: URL?,
         thumbnailBudget: ThumbnailCacheBudget? = nil,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
-        shuffleSettingsStore: ShuffleSettingsStore = .ephemeral(),
+        shuffleSeed: ShuffleSeed = .random(),
         thumbnailSpec: ThumbnailSpec = .current,
         thumbnailAccessBatchSize: Int = 32,
         largePhotoLoader: any LargePhotoLoader = ImageIOLargePhotoLoader(),
@@ -334,7 +334,7 @@ struct AppEnvironment: Sendable {
             ),
             photoKeywords: PhotoKeywords(catalog: database, writer: database),
             filterMediaItems: FilterMediaItems(catalog: database),
-            shuffle: ShuffleServices(catalog: database, settings: shuffleSettingsStore),
+            shuffle: ShuffleServices(catalog: database, seed: shuffleSeed),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,
                 mountResolver: mountResolver,
@@ -465,7 +465,6 @@ struct AppEnvironment: Sendable {
     static func openDefault(
         build: AppBuild = .current,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
-        shuffleSettingsStore: ShuffleSettingsStore,
         slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         fileManager: FileManager,
@@ -479,7 +478,6 @@ struct AppEnvironment: Sendable {
                 fileManager: fileManager
             ),
             thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
-            shuffleSettingsStore: shuffleSettingsStore,
             backsUpCatalog: build.backsUpCatalog,
             catalogBackupSettings: catalogBackupSettings,
             fileManager: fileManager,

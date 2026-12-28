@@ -58,7 +58,9 @@ extension WindowTests {
         try await browser.relaunch()
         await browser.model.readCollections()
         await browser.model.openCollection(id)
-        #expect(browser.shown == shown)
+        #expect(Set(browser.shown) == all)
+        // Random order is a new one then.
+        #expect((browser.shown == shown) == (order != .random))
     }
 
     @Test func theWindowSaysWhichSmartCollectionIsOpen() async throws {

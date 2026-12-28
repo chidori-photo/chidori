@@ -153,7 +153,7 @@ extension WindowTests {
             try choose(try shuffleItem(title, model))
             #expect(try checked(shuffleItems(model)) == [title])
         }
-        #expect(browser.savedSeed == ShuffleSeed(rawValue: 500), "the seed stays")
+        #expect(await browser.seedInUse == ShuffleSeed(rawValue: 500), "the seed stays")
 
         try choose(try shuffleItem("Shuffle Settings…", model))
         await waitUntil { model.shuffleSettingsSheet != nil }
@@ -184,7 +184,7 @@ extension WindowTests {
         #expect(try checked(groupings(model)) == ["Kind"])
         #expect(model.shuffleSettings.configuration
             == .weighted(by: .kind, strength: try strength(0.3), runLimit: try runLimit(3)))
-        #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
+        #expect(await browser.seedInUse == ShuffleSeed(rawValue: 500))
     }
 
     @Test(arguments: [

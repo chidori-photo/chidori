@@ -21,7 +21,7 @@ private struct Library {
         }
         self.catalog = catalog
         sessions = OrderingSessions(
-            catalog: catalog, seed: ShuffleSeed(rawValue: 500), saveSeed: { _ in },
+            catalog: catalog, seed: ShuffleSeed(rawValue: 500),
             makeSeed: { ShuffleSeed(rawValue: 1) })
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),

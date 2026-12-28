@@ -32,7 +32,7 @@ extension ShuffledBrowser {
                 checkCancellation: {})
             return try OrderingSession(
                 of: Population(folderID: trip.id, includesSubfolders: includesSubfolders), read: read,
-                configuration: .uniform, seed: savedSeed).snapshot.itemIDs
+                configuration: .uniform, seed: await seedInUse).snapshot.itemIDs
         }
         return try await sortedOrder(of: trip, stored, includesSubfolders: includesSubfolders)
     }

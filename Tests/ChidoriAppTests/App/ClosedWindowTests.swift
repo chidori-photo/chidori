@@ -131,6 +131,28 @@ extension WindowTests {
         #expect(model.thumbnails.byteCount == 0)
     }
 
+    /// SwiftUI keeps the views of a closed window and shows them again. Nothing that the grid and
+    /// the filmstrip show has changed then, so they wouldn't ask for their thumbnails. In a whole
+    /// window, something else often happens to update them, so this shows only the photos.
+    @Test func thumbnailsComeBackAlsoIfNothingElseUpdatesTheViews() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let window = OffscreenWindow(FolderContentsView(model: model, snapshot: try #require(model.currentSnapshot)))
+        defer { window.close() }
+        func loadedCount() -> Int {
+            model.thumbnails.states.values.count { if case .loaded = $0 { true } else { false } }
+        }
+        await waitUntil { loadedCount() == 12 && model.thumbnails.requests.running.isEmpty }
+
+        model.windowDidClose()
+        await waitUntilMainThreadIsIdle()
+        await waitUntilMainThreadIsIdle()
+        try #require(model.thumbnails.states.isEmpty)
+        model.windowDidOpen()
+        await waitUntil { loadedCount() == 12 }
+    }
+
     @Test(arguments: [false, true])
     func thePhotosAreWhereILeftThem(hasNewMessage: Bool) async throws {
         let model = try makeLoupeModel(NumberedPhotoLoader())

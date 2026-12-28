@@ -11,6 +11,9 @@ extension AppModel {
             return
         }
         isWindowClosed = false
+        // `windowDidClose` let go of the thumbnails. SwiftUI shows the same views as before, and
+        // updates them only if something has changed for them.
+        thumbnails.letViewsAskAgain()
         if problems.detailsRequest != nil {
             // Asked for while the window was closed. Later, once its toolbar is there.
             Task { showDetails() }

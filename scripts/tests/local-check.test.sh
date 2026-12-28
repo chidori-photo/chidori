@@ -26,8 +26,10 @@ jq -r "$2" "$WORK/pulls.json"
 GH
 cat > "$work/bin/just" <<'JUST'
 #!/usr/bin/env bash
+# The commit instead of the name that it has for a moment.
+if [[ $1 == check-affected ]]; then set -- "$1" "$(git rev-parse "$2")"; fi
 echo "just $* ffmpeg=${CHIDORI_REQUIRE_FFMPEG:-} nice=${CHIDORI_NICE:-}" >> "$WORK/calls"
-if [[ $1 == check ]]; then cat "$WORK/log" > "$CHIDORI_TEST_LOG"; fi
+if [[ $1 == check* ]]; then cat "$WORK/log" > "$CHIDORI_TEST_LOG"; fi
 # As the script tests do, in a repository of their own.
 if [[ $1 == test-scripts ]]; then
   git init --quiet "$WORK/own"
@@ -164,6 +166,59 @@ expect 0 "just check passed" "$check;$tests;$lint" "the classifier comes from ma
 
 commit lower docs/a.md
 expect 0 "just check passed" "$check" "docs stacked on unmerged code"
+
+# Only the affected app tests run, unless those are half of them or more.
+git checkout --quiet -B with-tests main
+for area in Undo Loupe Browser; do
+  mkdir -p "Tests/ChidoriAppTests/$area"
+  echo "@Test func $area() {}" > "Tests/ChidoriAppTests/$area/${area}Tests.swift"
+done
+printf '@Test func more() {}\n@Test func most() {}\n@Test func all() {}\n' > Tests/ChidoriAppTests/Browser/MoreTests.swift
+mkdir -p Tests/ChidoriAppTests/Support "Tests/ChidoriAppTests/Größe 2"
+echo "struct HostedApp {}" > Tests/ChidoriAppTests/Support/HostedApp.swift
+echo "@Test func home() {}" > Tests/ChidoriAppTests/Support/HomeTests.swift
+echo "@Test func size() {}" > "Tests/ChidoriAppTests/Größe 2/SizeTests.swift"
+cp "$scripts/"{quick-check,with-temporary-home}.sh scripts/
+echo "check-affected:" > Justfile
+git add Justfile scripts
+git add Tests
+git commit --quiet -m "with tests"
+git push --quiet origin with-tests:main
+git fetch --quiet
+affected="just check-affected $(git rev-parse with-tests) ffmpeg=1 nice=0"
+commit with-tests Sources/ChidoriApp/Undo/A.swift
+expect 0 ": passed (just check-affected passed with Xcode 27X1, 0 tests skipped" "$affected" "one area of the app"
+commit with-tests Sources/ChidoriDomain/A.swift
+expect 0 "just check-affected passed" "$affected" "nothing of the app"
+commit with-tests Sources/ChidoriApp/Browser/A.swift
+expect 0 "just check passed" "$check" "an area with half of the app's tests"
+commit with-tests Sources/ChidoriApp/Undo/A.swift "Sources/ChidoriApp/Größe 2/A.swift" Tests/ChidoriAppTests/Loupe/LoupeTests.swift=@Test \
+  Tests/ChidoriAppTests/Support/New.swift
+expect 0 "just check passed" "$check" "four areas with half of them together, two only by their tests"
+commit with-tests Tests/ChidoriAppTests/Support/New.swift
+expect 0 "just check-affected passed" "$affected" "a new helper for tests"
+commit with-tests "Sources/ChidoriApp/Größe 2/A.swift"
+expect 0 "just check-affected passed" "$affected" "an area with a space and an umlaut"
+commit with-tests Tests/ChidoriAppTests/Loupe/NewTests.swift=@Test
+expect 0 "just check-affected passed" "$affected" "a new test file"
+commit with-tests Sources/ChidoriApp/Onboarding/A.swift
+expect 0 "just check passed" "$check" "an area without tests of its own"
+git checkout --quiet -B topic with-tests
+git mv Tests/ChidoriAppTests/Loupe/LoupeTests.swift Tests/ChidoriAppTests/Loupe/LoupeViewTests.swift
+git commit --quiet -m change
+expect 0 "just check passed" "$check" "a renamed test file"
+for file in Package.swift Package.resolved .swiftpm/a Tests/TestHome/a.c Tests/ChidoriAppTests/Support/HostedApp.swift; do
+  commit with-tests "$file"
+  expect 0 "just check passed" "$check" "what decides how tests are built or run: $file"
+done
+for file in Justfile scripts/run-tests.sh scripts/quick-check.sh scripts/with-temporary-home.sh; do
+  commit with-tests "$file"
+  expect 0 "just check passed" "$check;$tests;$lint" "what decides how tests are built or run: $file"
+done
+commit with-tests Sources/ChidoriApp/Undo/A.swift broken
+expect 1 ": failed (just check-affected failed)" "$affected" "a failing check of the affected tests"
+git push --quiet --force origin main:main
+git fetch --quiet
 
 commit main scripts/new.sh
 expect 0 "just check passed with Xcode 27X1, 0 tests skipped; scripts tested and linted" "$check;$tests;$lint" "a changed script"

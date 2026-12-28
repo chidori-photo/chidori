@@ -6,7 +6,6 @@ import ChidoriDomain
 @testable import ChidoriApp
 
 private let settingsKey = ShuffleSettingsStore.settingsKey
-private let seedKey = ShuffleSettingsStore.seedKey
 
 @Test func withoutSavedSettingsPhotosAreShuffledUniformly() throws {
     try withTemporaryDefaults { defaults in
@@ -68,51 +67,9 @@ func unreadableSettingsStayUntilOthersAreApplied(text: String) throws {
     }
 }
 
-// MARK: - The seed
+// MARK: - Earlier versions and previews
 
-private let otherSeed = ShuffleSeed(rawValue: 7)
-
-/// The highest number doesn't fit in a signed one, and JSON must not round it.
-@Test(arguments: [0, 42, UInt64.max])
-func aSeedIsMadeOnceAndIsThereAfterARestart(number: UInt64) throws {
-    try withTemporaryDefaults { defaults in
-        let seed = ShuffleSeed(rawValue: number)
-        #expect(ShuffleSettingsStore(defaults: defaults).seed { seed } == seed)
-        // The saved form is a contract, as for the settings.
-        let saved = try #require(defaults.data(forKey: seedKey))
-        #expect(String(decoding: saved, as: UTF8.self) == String(number))
-
-        #expect(ShuffleSettingsStore(defaults: defaults).seed { otherSeed } == seed)
-    }
-}
-
-@Test func aNewSeedReplacesTheSavedOne() throws {
-    try withTemporaryDefaults { defaults in
-        let store = ShuffleSettingsStore(defaults: defaults)
-        store.save(ShuffleSeed(rawValue: 1))
-        store.save(ShuffleSeed(rawValue: 2))
-        #expect(ShuffleSettingsStore(defaults: defaults).seed { otherSeed }.rawValue == 2)
-    }
-}
-
-@Test(arguments: ["not json", "", "{}", "-1", "1.5", "18446744073709551616", #""42""#, "null"])
-func aSeedThatCannotBeReadIsReplacedForGood(text: String) throws {
-    try withTemporaryDefaults { defaults in
-        defaults.set(Data(text.utf8), forKey: seedKey)
-        #expect(ShuffleSettingsStore(defaults: defaults).seed { otherSeed } == otherSeed)
-        #expect(ShuffleSettingsStore(defaults: defaults).seed { ShuffleSeed(rawValue: 8) } == otherSeed)
-    }
-}
-
-@Test func aSeedOfAnotherTypeIsReplacedForGood() throws {
-    try withTemporaryDefaults { defaults in
-        defaults.set("42", forKey: seedKey)
-        #expect(ShuffleSettingsStore(defaults: defaults).seed { otherSeed } == otherSeed)
-        #expect(ShuffleSettingsStore(defaults: defaults).seed { ShuffleSeed(rawValue: 8) } == otherSeed)
-    }
-}
-
-/// Up to version 0.1.3, chidori kept the seeds in the catalog, and a choice of subfolders in the settings.
+/// Up to version 0.1.3, chidori kept a choice of subfolders in the settings.
 @Test func settingsUpToVersion013StayReadable() throws {
     let settings = #"{"configuration":{"algorithmVersion":1,"grouping":"colorLabel","runLimit":3,"strategy":"weighted","strength":0.3},"includesSubfolders":true}"#
     let weighted = try weightedSettings()
@@ -120,22 +77,8 @@ func aSeedThatCannotBeReadIsReplacedForGood(text: String) throws {
         defaults.set(Data(settings.utf8), forKey: settingsKey)
         let store = ShuffleSettingsStore(defaults: defaults)
 
-        #expect(store.seed { otherSeed } == otherSeed)
-        store.save(ShuffleSeed(rawValue: 8))
-
         #expect(store.loadSettings() == weighted)
         #expect(defaults.data(forKey: settingsKey) == Data(settings.utf8))
-        #expect(store.seed { otherSeed }.rawValue == 8)
-    }
-}
-
-@Test func applyingSettingsKeepsTheSeed() throws {
-    try withTemporaryDefaults { defaults in
-        let store = ShuffleSettingsStore(defaults: defaults)
-        store.save(ShuffleSeed(rawValue: 8))
-        store.save(try weightedSettings())
-        store.save(ShuffleOptions())
-        #expect(store.seed { otherSeed }.rawValue == 8)
     }
 }
 
@@ -189,11 +132,9 @@ func settingsUpToVersion0126StayAsTheyAre(
     try withTemporaryDefaults { defaults in
         defaults.set(settings, forKey: settingsKey)
         defaults.set([preset], forKey: "shufflePresets")
-        defaults.set(Data("42".utf8), forKey: seedKey)
         let store = ShuffleSettingsStore(defaults: defaults)
 
         #expect(store.loadSettings().configuration == configuration)
-        #expect(store.seed { otherSeed }.rawValue == 42)
         let options = store.loadOptions()
         #expect(options.grouping == grouping)
         #expect(options.settings(for: ShuffleStrategy(configuration)).configuration == configuration)

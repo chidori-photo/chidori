@@ -117,7 +117,6 @@ public actor OrderingSessions {
     /// The seed that the next order starts from, unless it gets another one: the app's, or
     /// the new one of a reshuffle that isn't complete yet.
     public var requestedSeed: ShuffleSeed { unfinishedReshuffle?.seed ?? seed }
-    private let saveSeed: @Sendable (ShuffleSeed) -> Void
     private let makeSeed: @Sendable () -> ShuffleSeed
     private let now: @Sendable () -> ContinuousClock.Instant
     private let orderIsComplete: @Sendable () -> Void
@@ -137,8 +136,7 @@ public actor OrderingSessions {
     private var lastRevision = 0
 
     /// - Parameters:
-    ///   - seed: The saved seed.
-    ///   - saveSeed: Saves a new seed. Called once the order with it is complete.
+    ///   - seed: The one to begin with.
     ///   - makeSeed: Returns a random seed for `SeedChoice.new`.
     ///   - now: The time, by which sorting is measured. Not the time of day, because
     ///     that can be set back.
@@ -148,14 +146,12 @@ public actor OrderingSessions {
     public init(
         catalog: any ShuffleCatalog,
         seed: ShuffleSeed,
-        saveSeed: @escaping @Sendable (ShuffleSeed) -> Void,
         makeSeed: @escaping @Sendable () -> ShuffleSeed,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
         orderIsComplete: @escaping @Sendable () -> Void = {}
     ) {
         self.catalog = catalog
         self.seed = seed
-        self.saveSeed = saveSeed
         self.makeSeed = makeSeed
         self.now = now
         self.orderIsComplete = orderIsComplete
@@ -286,9 +282,7 @@ public actor OrderingSessions {
     /// Makes a seed the app's at once. Only for a time when no folder is open: with an
     /// open one, `start` replaces the seed together with the order.
     public func use(_ newSeed: ShuffleSeed) {
-        guard newSeed != seed else { return }
         seed = newSeed
-        saveSeed(newSeed)
     }
 
     /// Ends the session, because nothing shows its order anymore. An unfinished request
