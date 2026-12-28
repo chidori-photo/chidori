@@ -116,24 +116,6 @@ if [[ -z "${CHIDORI_TEST_LOG:-}" ]]; then
   trap 'rm -f "$own_log"' EXIT
   export CHIDORI_TEST_LOG=$own_log
 fi
-# failed_tests — names the tests in the log that failed so far. One that goes on
-# after its first problem has failed too. The C locale, because a test may print
-# bytes that aren't valid text.
-failed_tests() {
-  LC_ALL=C awk '
-    /exited with unexpected signal code/ { name = "a test process crashed" }
-    /^[^ ]+ Test run with / || /^[^ ]+ Test case passing / { next }
-    /^[^ ]+ Test .* (recorded an issue |failed after [0-9])/ {
-      name = $0
-      sub(/^[^ ]+ Test /, "", name)
-      sub(/ (recorded an issue |failed after [0-9]).*$/, "", name)
-      sub(/ with [0-9]+ test cases?$/, "", name)
-    }
-    name != "" && !(name in seen) { seen[name] = 1; names = (names == "" ? "" : names ", ") name }
-    { name = "" }
-    END { if (names != "") print names }
-  ' "$CHIDORI_TEST_LOG"
-}
 
 export CHIDORI_SLOT=held
 if ((need == 3)); then "$@" & else nice -n "${CHIDORI_NICE:-10}" "$@" & fi
@@ -162,7 +144,7 @@ for ((seconds = 0; seconds < limit * 5; seconds++)); do
 done
 echo "Stopped after $limit seconds: $*" >&2
 # Read before anything is stopped, because that makes tests fail too.
-failed=$(failed_tests)
+failed=$(LC_ALL=C awk -f "$(dirname "$0")/failed-tests.awk" "$CHIDORI_TEST_LOG" | LC_ALL=C awk '{ printf "%s%s", separator, $0; separator = ", " }')
 if [[ -n "$failed" ]]; then echo "Failed before that: $failed" >&2; fi
 LC_ALL=C awk -f "$(dirname "$0")/unfinished-tests.awk" "$CHIDORI_TEST_LOG" >&2
 stop
