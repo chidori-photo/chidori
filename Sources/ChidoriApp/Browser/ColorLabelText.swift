@@ -88,7 +88,7 @@ struct ColorLabelText: Equatable, Sendable {
         label.map { "\(labelText(for: $0)) set for \(target)" } ?? "Label removed from \(target)"
     }
 
-    /// The label at the end of a folder's row: a dot and the name.
+    /// The label near the end of a folder's row, before its number: a dot and the name.
     func outlineDetail(for label: ChidoriDomain.Label) -> OutlineDetail {
         OutlineDetail(
             text: name(for: label), spokenText: labelText(for: label), tooltip: tooltip(for: label),
