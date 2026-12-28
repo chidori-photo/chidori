@@ -100,6 +100,21 @@ Added on 2026-12-27 with [#961](https://github.com/chidori-photo/chidori/issues/
 - **An upload shows by itself.** While Settings are open and macOS hasn't uploaded the newest copy yet, chidori asks it about the files in its folder every five seconds. That reads a few names on the Mac and nothing from iCloud. When the copy is uploaded, iCloud is full, the upload failed, or Settings are closed, it stops. In all cases it still asks every five minutes, which also shows that macOS tries again.
 - **Rejected:** waiting until macOS tells. It can tell an app that the state of a file's upload has changed (`NSFilePresenter`), but only for a file in a real iCloud Drive. So no test here can show that this arrives, and if it doesn't, Settings are wrong again without a sign. The search that Apple has for this (`NSMetadataQuery`) covers an app's own iCloud folder, which takes an entitlement.
 
+### How far a backup is
+
+Added on 2026-12-28 with [#963](https://github.com/chidori-photo/chidori/issues/963), at the maintainer's request: over Wi-Fi, a backup to the NAS takes minutes.
+
+- **One bar for the whole backup,** in both places, because they share the copy on the Mac and the NAS comes first. The copy in iCloud Drive then takes a moment. The bar is in Settings, also for the daily backup, and nowhere else.
+- **Its row is there for as long as the backup is being made,** so that nothing moves up or down in between. While nobody can say how far it is, macOS's bar moves without a number: at first, until chidori has reached the folder on the NAS, and after a problem. Back Up Now has no spinner in Settings, because Apple advises against changing from one to a bar.
+- **Counted, not guessed:** the bytes sent and read back. Copying the catalog on the Mac and checking the copy are one step without a number, "Preparing the backup". It takes a few seconds, about 2% of the bar, which stands still meanwhile. SQLite can copy in steps and say how far it is, but that isn't worth a change where the backup has to be right.
+- **Sending and reading back have the shares of the bar that they took last time,** which chidori remembers with the backup. In a new folder, they have about half each. The other steps always have the same small share. If the NAS fails, the rest of the bar belongs to the steps for iCloud Drive, so the bar never goes back.
+- **The time left** comes from the speed of the last 30 seconds, and only while something is sent or read back: the steps on the Mac are over before it could be known. It assumes that reading back is as much faster or slower than last time as sending is. In the first backup in a folder it can therefore be wrong until the reading begins.
+- **Settings ask twice a second while they are open.** The backup only notes its numbers and waits for nobody. Its steps, checks and clean-up are as before.
+- **An error, another folder and the switch end the number and the time at once,** also while chidori still looks for the reason, cleans up, or ends a backup that nobody wants anymore. Until that is done, the bar moves without a number.
+- **An outage does so once chidori notices it, within a minute.** If macOS reports it, that is at once. If the NAS just stops answering, chidori gives up on the part that it sends or reads after 60 seconds ([decision 0016](0016-nas-connection-checks.md)), and until then the bar stands still. The time goes away sooner: after 10 seconds without a new part, or on a slow NAS after three times as long as a part usually takes.
+- **The upload has neither a bar nor a time.** macOS has a percentage (`NSMetadataUbiquitousItemPercentUploadedKey`), but as part of its search, which Apple offers for an app's own iCloud folder, with an entitlement. Whether it also works without one wasn't tried, because only a real iCloud Drive can show it.
+- **Rejected:** a bar for each place. Most of the time one of them would stand still, and the copy on the Mac would be in both.
+
 Five versions are five days, or fewer if the folder is chosen again or Back Up Now is used. After that, a mistake is in all of them, and the sixth has the labels and keywords from before it only if the mistake left fewer. So copy a backup you need to another folder first ([how to restore](../RELEASING.md#restore-a-backup-from-the-nas)).
 
 ## Why

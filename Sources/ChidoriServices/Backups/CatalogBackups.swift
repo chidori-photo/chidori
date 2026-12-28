@@ -160,6 +160,10 @@ public actor CatalogBackups {
     private let iCloudReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility)
 
     private var isRunning = false
+    /// How far the running backup is.
+    private var meter = CatalogBackupMeter()
+    /// The folder that is getting a backup now. Nil while none does.
+    private var folderInWork: FolderLocation?
     /// Whether the catalog didn't pass its last check, maybe before chidori was opened again.
     /// Apart from `failure`, which the next attempt replaces, for example because the
     /// volume isn't mounted. That doesn't repair the catalog.
@@ -246,8 +250,21 @@ public actor CatalogBackups {
         )
     }
 
-    /// How far the running backup is now, or nil if nobody can say.
-    public func progress() -> CatalogBackupProgress? { nil }
+    /// How far the running backup is now, or nil if nobody can say: none is running, chidori still
+    /// waits for the NAS, the place whose turn it is didn't work out, or the user has switched it
+    /// off meanwhile. This never waits, and the backup doesn't notice it. Ask as often as somebody
+    /// looks.
+    public func progress() -> CatalogBackupProgress? {
+        let isWanted = folderInWork.map { $0 == folderInUse } ?? settings.loadICloudCopies().isOn
+        guard isRunning, isWanted else {
+            return nil
+        }
+        return meter.progress(at: clock.awakeTime())
+    }
+
+    private func note(_ step: CatalogBackupStep) {
+        meter.begin(step, at: clock.awakeTime())
+    }
 
     /// Remembers that there is a library, so that chidori never takes a catalog that is gone
     /// for a new installation. Call this as soon as there is one.
@@ -364,6 +381,10 @@ public actor CatalogBackups {
         }
         isRunning = true
         defer { isRunning = false }
+        var steps: Set<CatalogBackupStep> = [.preparing]
+        if folder != nil { steps.formUnion([.sending, .readingBack]) }
+        if toICloud { steps.insert(.copyingToICloud) }
+        meter = CatalogBackupMeter(steps: steps, lastTimes: settings.loadHistory().stepTimes)
         // The NAS first, so that nothing about iCloud can hold it up.
         var (isInFolder, isInICloud) = (true, true)
         if let folder {
@@ -380,10 +401,13 @@ public actor CatalogBackups {
 
     private func backUp(_ library: Library, to folder: FolderLocation, isAskedFor: Bool) async -> Bool {
         let start = clock.awakeTime()
+        folderInWork = folder
+        defer { folderInWork = nil }
         let result: Result<Date, CatalogBackupError>
         do {
             result = .success(try await makeBackup(of: library, in: folder))
         } catch {
+            meter.giveUpNAS()
             result = .failure(error as? CatalogBackupError ?? .nasFailed)
         }
         // The user may have chosen another folder meanwhile. This says nothing
@@ -395,7 +419,8 @@ public actor CatalogBackups {
         var history = settings.loadHistory()
         switch result {
         case .success(let time):
-            history.add(backupFrom: time, took: seconds(since: start))
+            history.add(
+                backupFrom: time, took: seconds(since: start), stepTimes: meter.timesOnNAS(at: clock.awakeTime()))
             settings.saveHistory(history)
             failure = nil
             return !history.isOff
@@ -538,6 +563,8 @@ public actor CatalogBackups {
 
             return try await send(preparedCopy(), to: target, besides: backups)
         } catch {
+            // At once, because finding the reason can take a while.
+            meter.giveUpNAS()
             throw await reason(for: error, volume: volume, folder: target, library: library)
         }
     }
@@ -560,7 +587,9 @@ public actor CatalogBackups {
         let name = copy.name(notUsedIn: backups)
         let unfinished = name.unfinishedFileName(id: UUID())
         do {
-            let sent = try await checksum { offset, count in
+            let byteCount = try await onMac { try $0.temporaryFileSize(atPath: copy.path) }
+            note(.sending)
+            let sent = try await checksum(ofByteCount: byteCount) { offset, count in
                 let part = try await self.onMac {
                     try $0.readTemporaryFile(atPath: copy.path, from: offset, count: count)
                 }
@@ -569,7 +598,8 @@ public actor CatalogBackups {
                 }
                 return part
             }
-            let arrived = try await checksum { offset, count in
+            note(.readingBack)
+            let arrived = try await checksum(ofByteCount: byteCount) { offset, count in
                 try await self.nas { try $0.read(unfinished, from: offset, count: count, in: folder) }
             }
             guard arrived == sent else {
@@ -577,6 +607,8 @@ public actor CatalogBackups {
             }
             try await nas { try $0.rename(unfinished, to: name.fileName, in: folder) }
         } catch let error as CatalogBackupError where error != .notConnected {
+            // Cleaning up can take a while too.
+            meter.giveUpNAS()
             // Otherwise the next backup removes it. A NAS that doesn't answer
             // would only make this one wait longer.
             try? await nas { try $0.remove(unfinished, in: folder) }
@@ -590,8 +622,9 @@ public actor CatalogBackups {
     }
 
     /// The SHA-256 checksum of a file that is read part by part until its end.
+    /// - Parameter byteCount: How large it should be. That is only for the progress.
     private func checksum(
-        ofParts nextPart: (_ offset: Int64, _ count: Int) async throws -> Data
+        ofByteCount byteCount: Int64, parts nextPart: (_ offset: Int64, _ count: Int) async throws -> Data
     ) async throws -> SHA256.Digest {
         var hash = SHA256()
         var offset: Int64 = 0
@@ -602,6 +635,7 @@ public actor CatalogBackups {
             }
             hash.update(data: part)
             offset += Int64(part.count)
+            meter.advance(to: Double(offset) / Double(byteCount), at: clock.awakeTime())
         }
     }
 
@@ -697,6 +731,8 @@ public actor CatalogBackups {
             temporaryFolder = folder
             let path = folder + "/catalog.sqlite"
             let (time, start) = (now, clock.awakeTime())
+            // Not earlier, or waiting for the NAS would look like a part of this.
+            note(.preparing)
             let content = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
             let copy = PreparedCopy(path: path, time: time, duration: seconds(since: start), content: content)
             prepared = .success(copy)
@@ -740,6 +776,9 @@ public actor CatalogBackups {
         // The NAS may have needed the copy on the Mac first. That time counts here too, or the
         // two places couldn't be compared.
         let start = clock.awakeTime() - .seconds((try? prepared?.get())?.duration ?? 0)
+        if prepared != nil {
+            note(.copyingToICloud)
+        }
         let result: Result<Date, ICloudCopyError>
         do {
             result = .success(try await makeICloudCopy())
@@ -776,6 +815,7 @@ public actor CatalogBackups {
         let existing = Self.copies(among: try await iCloud { try $0.files() })
         let backups = existing.map(\.name)
         let copy = try await preparedCopy()
+        note(.copyingToICloud)
         let name = copy.name(notUsedIn: backups)
         try await iCloud { try $0.add(fileAtPath: copy.path, as: name.fileName) }
         // While uploads fail, new copies must not push out the last one that is

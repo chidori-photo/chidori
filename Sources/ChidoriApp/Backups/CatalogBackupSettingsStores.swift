@@ -75,6 +75,9 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         var stored: [String: Any]?
         if let duration, let backup {
             stored = ["backup": backup, "seconds": duration]
+            if !steps.isEmpty {
+                stored?["steps"] = Dictionary(uniqueKeysWithValues: steps.map { ($0.rawValue, $1) })
+            }
         }
         defaults.set(stored, forKey: key)
     }

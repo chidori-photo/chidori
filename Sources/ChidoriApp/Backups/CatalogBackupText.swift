@@ -39,12 +39,32 @@ enum CatalogBackupText {
 
     /// What the running backup does now, and about how long it still takes.
     static func progress(_ progress: CatalogBackupProgress) -> String {
-        ""
+        [step(progress.step), progress.timeLeft.map(timeLeft)].compactMap(\.self).joined(separator: " · ")
     }
 
     /// The same for VoiceOver, for which the bar is a number.
     static func spokenProgress(_ progress: CatalogBackupProgress) -> String {
-        ""
+        [step(progress.step), "\(progress.percent) percent", progress.timeLeft.map(timeLeft)]
+            .compactMap(\.self).joined(separator: ", ")
+    }
+
+    private static func step(_ step: CatalogBackupStep) -> String {
+        switch step {
+        case .preparing: "Preparing the backup"
+        case .sending: "Sending to the NAS"
+        case .readingBack: "Checking the backup"
+        case .copyingToICloud: "Copying to iCloud Drive"
+        }
+    }
+
+    private static func timeLeft(_ time: TimeLeft) -> String {
+        switch time.minutes {
+        case 0: "Less than a minute left"
+        case 1: "About 1 minute left"
+        case ..<60: "About \(time.minutes) minutes left"
+        case ..<120: "About 1 hour left"
+        default: "About \(time.minutes / 60) hours left"
+        }
     }
 
     /// The day of a backup in the words of the last days, or nil if it is too long ago for them.

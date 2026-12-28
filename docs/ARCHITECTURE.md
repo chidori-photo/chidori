@@ -47,7 +47,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `UndoableChanges` | Changes the labels, ratings and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
-| `CatalogBackups` | Copies the catalog to the NAS and to iCloud Drive, each if it is switched on, once a day or on request, checks what arrived on the NAS and keeps the five newest and the one with the most labels, ratings and keywords. Finds the newest one for restoring, also if the catalog can't be opened. Checks the catalog itself for damage after each launch (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
+| `CatalogBackups` | Copies the catalog to the NAS and to iCloud Drive, each if it is switched on, once a day or on request, checks what arrived on the NAS and keeps the five newest and the one with the most labels, ratings and keywords. Says how far a running backup is, to whoever asks. Finds the newest one for restoring, also if the catalog can't be opened. Checks the catalog itself for damage after each launch (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
 | `Editing` | Automatic fixes, crop, rotate and flip stored non-destructively | 0.7 |
 
 ### Domain — pure, no I/O
@@ -93,7 +93,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `CatalogCopier` | A checked copy of the open catalog in one file | GRDB + SQLite's backup function |
 | `BackupFileStore` | The temporary copy on the Mac and the files in the backup folder on the NAS | `SystemBackupFileStore` |
 | `ICloudCopyStore` | chidori's folder in iCloud Drive, and what macOS has uploaded from it | `SystemICloudCopyStore` |
-| `CatalogBackupSettingsStore` | The backup folder, whether it and iCloud copies are on, when the last backup and iCloud copy were made and how long that took, and whether there was ever a library | `UserDefaults`, in the app target |
+| `CatalogBackupSettingsStore` | The backup folder, whether it and iCloud copies are on, when the last backup and iCloud copy were made and how long that took, also sending the backup and reading it back, and whether there was ever a library | `UserDefaults`, in the app target |
 | `SlowFolderStore` | The [slow folders](#glossary) of the unfinished index job | `UserDefaults`, in the app target |
 | `VolumeMonitor` | Reports that macOS mounted or unmounted a volume, as a hint to look at the volume status again (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeMonitor` |
 | `WorkActivity` | Tells macOS that chidori is at work, so that it isn't slowed down while nobody can see it (decision [0026](decisions/0026-running-without-a-window.md)) | `SystemWorkActivity`, in the app target |

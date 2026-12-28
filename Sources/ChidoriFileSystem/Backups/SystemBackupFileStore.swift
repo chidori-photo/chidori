@@ -60,7 +60,10 @@ public struct SystemBackupFileStore: BackupFileStore {
     }
 
     public func temporaryFileSize(atPath path: String) throws -> Int64 {
-        0
+        guard let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64 else {
+            throw CatalogBackupError.catalogNotCopied
+        }
+        return size
     }
 
     // MARK: - On the NAS

@@ -44,13 +44,14 @@ struct CatalogBackupSettingsView: View {
             if !model.isCatalogDamaged, offersRestoring {
                 HStack(spacing: 8) {
                     if status?.hasPlace == true {
-                        CatalogBackupButton(model: model, hasProgressBar: progress != nil)
+                        CatalogBackupButton(model: model, hasProgressBar: true)
                     }
                     RestoreBackupButtons(model: model)
                 }
                 // As in messages. All three have no room in one row otherwise.
                 .controlSize(.small)
-                if model.isBackingUpCatalog, let progress {
+                // Always there meanwhile, so that nothing below moves in the middle of a backup.
+                if model.isBackingUpCatalog {
                     CatalogBackupProgressBar(progress: progress)
                 }
                 if let reason = model.backupsNotShown {
@@ -214,6 +215,9 @@ struct CatalogBackupProgressBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             bar
+                // AppKit lets its bar grow, also with Reduce Motion. A new bar for each percent
+                // is there at once, as in the Dock.
+                .id(progress?.percent)
             Text(progress.map(CatalogBackupText.progress) ?? CatalogBackupText.backingUp)
                 .font(.role(.explanation))
                 .monospacedDigit()
@@ -231,11 +235,7 @@ struct CatalogBackupProgressBar: View {
 
     /// Without a value, macOS moves its bar all the time, and decides what that looks like with
     /// Reduce Motion.
-    private var bar: some View {
-        ProgressView(value: progress.map { Double($0.percent) }, total: 100)
-            // Or it would be round without a value.
-            .progressViewStyle(.linear)
-    }
+    private var bar: some View { ProgressView(value: progress.map { Double($0.percent) }, total: 100) }
 }
 
 /// What helps with the message about backups, in the details or, about a damaged catalog, above the
