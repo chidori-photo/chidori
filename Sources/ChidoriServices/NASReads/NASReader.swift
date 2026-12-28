@@ -93,6 +93,13 @@ public final class NASReader: @unchecked Sendable {
     var stuckCount: Int { lock.withLock { stuck } }
     var waitingCount: Int { lock.withLock { waiting.count } }
 
+    /// How many files a check for changes may read at once. Ask again before each read.
+    ///
+    /// 8 at once were fastest for fingerprints (docs/benchmarks/fingerprint-reads.md). While the
+    /// user waits for something, it is one. Otherwise 8 would line up, make way for two seconds
+    /// together, and then go ahead one right after the other.
+    var maxReadsOfACheck: Int { isMakingWay ? 1 : min(8, maxReads) }
+
     /// Runs blocking `work` on a thread of its own and waits for its result.
     ///
     /// Throws what `work` throws, `NASReadError.timedOut` when the time limit

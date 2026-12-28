@@ -443,6 +443,27 @@ extension CatalogIndexer {
         var hasUnreadTwins = false
     }
 
+    /// What is known about a listed file before it is read.
+    private struct BeforeReading: Sendable {
+        /// The item it seems to belong to.
+        let known: MediaItem?
+        let isUnchanged: Bool
+        let isInDoubt: Bool
+        /// The item's ID if it is a twin that has to be read again.
+        let twinID: Int64?
+    }
+
+    /// What a rescan has read in a folder and hasn't saved yet.
+    private struct UnsavedFiles {
+        var drafts: [MediaItemDraft] = []
+        /// The sizes of those among `drafts` whose files are new or changed, if the user opened
+        /// the folder.
+        var newSizes: Set<Int64> = []
+        /// Twins that are done once `drafts` are saved. If the check ends before that, the next
+        /// part has to read them again.
+        var readTwinIDs: [Int64] = []
+    }
+
     /// How whole-library matching changed identities, for rescan reports.
     struct MoveMatchSummary {
         /// Folder that received an adopted identity.
@@ -541,29 +562,26 @@ extension CatalogIndexer {
         var addedKeys: Set<String> = []
         var newlyMissingIDs = Set(gone.items.map(\.id))
         var updatedKeys: Set<String> = []
-        var drafts: [MediaItemDraft] = []
-        drafts.reserveCapacity(min(batchSize, 1024))
-        // The sizes of those among `drafts` whose files are new or changed, if the user opened
-        // the folder.
-        var newSizes: Set<Int64> = []
-        // Twins that are done once `drafts` are saved. If the check ends before that, the next
-        // part has to read them again.
-        var readTwinIDs: [Int64] = []
-        func saveDrafts() throws {
-            let batch = drafts
-            let twinIDs = readTwinIDs
-            drafts.removeAll(keepingCapacity: true)
-            readTwinIDs = []
+        var unsaved = UnsavedFiles()
+        unsaved.drafts.reserveCapacity(min(batchSize, 1024))
+        // `unsaved` is a parameter, because the compiler can't follow a variable that two closures share.
+        func saveDrafts(_ unsaved: inout UnsavedFiles) throws {
+            let batch = unsaved.drafts
+            let twinIDs = unsaved.readTwinIDs
+            unsaved.drafts.removeAll(keepingCapacity: true)
+            unsaved.readTwinIDs = []
             if !batch.isEmpty {
                 try currentWriter(for: run).upsertMediaItems(batch)
             }
-            openedFileSizes.formUnion(newSizes)
+            openedFileSizes.formUnion(unsaved.newSizes)
             twinIDs.forEach { rescan.recordRead(ofTwin: $0) }
         }
         do {
-            for disk in comparison.listedFiles {
-                try checkCanContinue(run)
-                let key = disk.path.canonicalKey
+            var files = comparison.listedFiles.makeIterator()
+            try await readFiles(
+                atMost: { reader.maxReadsOfACheck }, connection: connection, run: run
+            ) { unusedCount -> FileToRead<BeforeReading>? in
+                guard rescan.isLimitDecided(before: unusedCount), let disk = files.next() else { return nil }
                 let known = comparison.item(for: disk)
                 let isUnchanged = known.map { !$0.isMissing && disk.isFile(of: $0) } ?? false
                 // A photo or video stored as unsupported may only have failed to
@@ -593,14 +611,22 @@ extension CatalogIndexer {
                     readsFingerprint = isHashing && isUrgent && lacksFingerprint && !hasFailed
                         && rescan.takeHashAttempt()
                 }
-                var reading = try await read(
-                    disk,
-                    in: folder,
-                    connection: connection,
+                return FileToRead(
+                    listed: disk,
+                    folder: folder,
                     readsMedia: !isUnchanged || failedBefore,
                     readsFingerprint: readsFingerprint,
-                    rescan: &rescan
+                    ffprobe: rescan.ffprobe,
+                    context: BeforeReading(
+                        known: known, isUnchanged: isUnchanged, isInDoubt: isInDoubt, twinID: twinID
+                    )
                 )
+            } use: { file, firstReading in
+                let (disk, readsFingerprint) = (file.listed, file.readsFingerprint)
+                let (known, isUnchanged) = (file.context.known, file.context.isUnchanged)
+                let key = disk.path.canonicalKey
+                var reading = firstReading
+                if reading.lacksFFprobe { rescan.lacksFFprobe = true }
                 if readsFingerprint, reading.fingerprint == nil {
                     rescan.recordHashFailure(of: disk.path, size: disk.fileSize, modifiedAt: disk.modifiedAt)
                 }
@@ -615,7 +641,7 @@ extension CatalogIndexer {
                         rescan: &rescan
                     )
                 }
-                let doneTwinID: Int64? = if let twinID {
+                let doneTwinID: Int64? = if let twinID = file.context.twinID {
                     readsFingerprint ? twinID : nil
                 } else if isHashing, let present = comparison.presentItem(named: disk), !disk.isFile(of: present) {
                     // Another file is there, which is read because it is new.
@@ -623,9 +649,9 @@ extension CatalogIndexer {
                 } else {
                     nil
                 }
-                if reading.fingerprint == nil, isInDoubt {
-                    if let doneTwinID { readTwinIDs.append(doneTwinID) }
-                    continue
+                if reading.fingerprint == nil, file.context.isInDoubt {
+                    if let doneTwinID { unsaved.readTwinIDs.append(doneTwinID) }
+                    return
                 }
                 let owner = comparison.item(for: disk, fingerprint: reading.fingerprint)
                 if let present = comparison.presentItem(named: disk), present.id != owner?.id,
@@ -638,25 +664,25 @@ extension CatalogIndexer {
                 let hasNewDetails = reading.fingerprint != nil
                     && (owner?.contentFingerprint != reading.fingerprint || owner?.modifiedAt != disk.modifiedAt)
                 if isUpdated || hasNewDetails {
-                    drafts.append(try draft(for: disk, as: reading, owner: owner, in: folder))
+                    unsaved.drafts.append(try draft(for: disk, as: reading, owner: owner, in: folder))
                     if policy == .folderOpen, !(owner.map(disk.isFile) ?? false) {
-                        newSizes.insert(disk.fileSize)
+                        unsaved.newSizes.insert(disk.fileSize)
                     }
                 }
-                if let doneTwinID { readTwinIDs.append(doneTwinID) }
+                if let doneTwinID { unsaved.readTwinIDs.append(doneTwinID) }
                 if owner == nil {
                     addedKeys.insert(key)
                 } else if isUpdated {
                     updatedKeys.insert(key)
                 }
-                if drafts.count >= batchSize {
-                    try saveDrafts()
+                if unsaved.drafts.count >= batchSize {
+                    try saveDrafts(&unsaved)
                 }
             }
-            try saveDrafts()
+            try saveDrafts(&unsaved)
         } catch {
             // What was already read is kept, while the run still owns the catalog.
-            try? saveDrafts()
+            try? saveDrafts(&unsaved)
             throw error
         }
         // Absent items are marked missing in one transaction.

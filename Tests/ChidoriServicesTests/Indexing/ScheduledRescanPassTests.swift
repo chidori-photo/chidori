@@ -125,7 +125,9 @@ func stoppedScheduledRescanKeepsNewFileHashAndContinuesNextPass() async throws {
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: RescanDecoder(),
-        hasher: hasher
+        hasher: hasher,
+        // Then `new.jpg` is done once `slow.jpg` is being read.
+        reader: NASReader(maxReads: 1)
     )
 
     let rescan = Task {

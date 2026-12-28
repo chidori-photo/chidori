@@ -34,110 +34,38 @@ extension CatalogIndexer {
         }
         _ = try forgetSecondNames(notIn: comparison, run: run)
 
-        let mediaWork = comparison.listedFiles.map { listed in
-            MediaIndexWork(
-                listed: listed,
-                absolutePath: Self.absolutePath(
-                    mountPath: connection.mount.path,
-                    relative: listed.path
-                ),
-                readsFingerprint: comparison.needsFingerprint(listed)
-            )
-        }
-
+        var files = comparison.listedFiles.makeIterator()
         var drafts: [MediaItemDraft] = []
         drafts.reserveCapacity(min(batchSize, 1024))
         var mediaCount = 0
-        let decoder = self.decoder
-        let contentHasher = self.contentHasher
-        let reader = self.reader
-        // Reads end in any order. `finished` keeps those that ended before an
-        // earlier file, so that files are stored in entry order: batches and
-        // IDs don't depend on which read was fastest.
-        var finished: [Int: Result<FileReading, any Error>] = [:]
-        var nextToRead = 0
-        var nextToStore = 0
-        // When the last connection check started.
-        var checkedAt: ContinuousClock.Instant?
-        // Throwing out of the group cancels the reads still in progress, and
-        // canceled reads return at once.
-        try await withThrowingTaskGroup(of: FinishedRead.self) { group in
-            func startNextRead() {
-                guard nextToRead < mediaWork.count else {
-                    return
-                }
-                let index = nextToRead
-                let work = mediaWork[index]
-                nextToRead += 1
-                // The task returns a failure instead of throwing it, so that
-                // the files before it can still be stored.
-                group.addTask {
-                    let result: Result<FileReading, any Error>
-                    do {
-                        result = .success(try await Self.read(
-                            work.listed,
-                            atPath: work.absolutePath,
-                            in: folder,
-                            readsMedia: true,
-                            readsFingerprint: work.readsFingerprint,
-                            decoder: decoder,
-                            contentHasher: contentHasher,
-                            reader: reader
-                        ))
-                    } catch {
-                        result = .failure(error)
-                    }
-                    return FinishedRead(index: index, result: result, endedAt: .now)
-                }
+        // Files are stored in entry order: batches and IDs don't depend on
+        // which read was fastest.
+        try await readFiles(atMost: { reader.maxReads }, connection: connection, run: run) { _ in
+            files.next().map { listed in
+                FileToRead(
+                    listed: listed,
+                    folder: folder,
+                    readsMedia: true,
+                    readsFingerprint: comparison.needsFingerprint(listed),
+                    context: ()
+                )
             }
-
-            for _ in 0..<reader.maxReads {
-                startNextRead()
+        } use: { file, reading in
+            if reading.fingerprint == nil,
+               comparison.isInDoubt(file.listed, as: comparison.item(for: file.listed)) {
+                return
             }
-            while let read = try await group.next() {
-                // A newer run may have taken over during the read.
-                try checkCanContinue(run)
-                finished[read.index] = read.result
-                switch read.result {
-                case .success(let reading) where reading.needsConnectionCheck:
-                    // Start nothing new until the NAS is known to answer. One
-                    // check covers every read that ended before it started.
-                    if checkedAt.map({ read.endedAt >= $0 }) ?? true {
-                        checkedAt = .now
-                        try await requireConnection(connection, after: folder)
-                    }
-                    startNextRead()
-                case .success:
-                    startNextRead()
-                case .failure:
-                    // Ends the job below, once the files before it are stored.
-                    break
-                }
-
-                while let result = finished.removeValue(forKey: nextToStore) {
-                    let work = mediaWork[nextToStore]
-                    nextToStore += 1
-                    let reading = try result.get()
-                    if reading.showsThatNASAnswers(work.listed) {
-                        connection.readFiles.add(work.listed.path)
-                    }
-                    if reading.fingerprint == nil,
-                       comparison.isInDoubt(work.listed, as: comparison.item(for: work.listed)) {
-                        continue
-                    }
-                    drafts.append(try draft(
-                        for: work.listed,
-                        as: reading,
-                        owner: comparison.item(for: work.listed, fingerprint: reading.fingerprint),
-                        in: folder
-                    ))
-                    if drafts.count >= batchSize {
-                        try currentWriter(for: run).upsertMediaItems(drafts)
-                        reportStored(drafts, run: run)
-                        mediaCount += drafts.count
-                        drafts.removeAll(keepingCapacity: true)
-                    }
-                }
+            drafts.append(try draft(
+                for: file.listed,
+                as: reading,
+                owner: comparison.item(for: file.listed, fingerprint: reading.fingerprint),
+                in: folder
+            ))
+            if drafts.count >= batchSize {
+                try currentWriter(for: run).upsertMediaItems(drafts)
+                reportStored(drafts, run: run)
+                mediaCount += drafts.count
+                drafts.removeAll(keepingCapacity: true)
             }
         }
         if !drafts.isEmpty {

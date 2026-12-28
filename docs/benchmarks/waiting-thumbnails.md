@@ -13,6 +13,8 @@ Command: `just bench-waiting-thumbnails`. The production `ThumbnailService`, `NA
 
 **All of this was measured before the grace period.** Since later that day, indexing makes way for 200 ms longer than something is awaited ([decision 0016](../decisions/0016-nas-connection-checks.md)). Nothing was measured again. What the harness leaves out is [below](#not-measured).
 
+**Index reads slept longer than meant here.** macOS puts off the timers of threads in the background, which was noticed only [later](fingerprint-reads.md#sleeping-in-the-background). So the made-up NAS was slower for index reads than for thumbnails. The harness has been corrected since, and these numbers weren't measured again.
+
 ## A new window
 
 | Decoding | Way | | Alone | While indexing | Index reads started meanwhile |
@@ -71,7 +73,7 @@ The user goes to another 100 photos every 0.5 s for 20 s, so that something is a
 
 In the harness, the requests of two windows overlap by 20 ms, so something really is awaited all the time. In the app it wasn't then, so indexing could get more than this ([why](#not-measured)).
 
-Each read makes way for two seconds at most, then goes ahead, one at a time. That is about a twentieth of what indexing gets when nobody waits (75). Work that reads one file after another gets one every two seconds.
+Each read makes way for two seconds at most, then goes ahead, one at a time. That is about a twentieth of what indexing gets when nobody waits (75). Work that reads one file after another gets one every two seconds, and so does a check that otherwise reads 8 at once ([fingerprint-reads.md](fingerprint-reads.md)).
 
 ## Not measured
 

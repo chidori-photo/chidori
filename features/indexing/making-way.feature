@@ -39,6 +39,15 @@ Feature: Indexing makes way for what I am waiting for
     And indexing ends, with the same result as without me
 
   @services
+  Scenario: A check that reads several photos at once gets no larger share while I wait
+    Given a check that is reading 8 photos at once
+    When I wait for thumbnails in view for a long time
+    Then these 8 just end
+    And after that, the check reads one photo every two seconds, as if it never read more than one
+    When I have all thumbnails
+    Then it reads 8 at once again
+
+  @services
   Scenario: Making way isn't an outage
     Given a read of an index job makes way for longer than a read may take
     Then no folder or photo is shown as too slow, unavailable or missing
