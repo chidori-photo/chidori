@@ -51,7 +51,7 @@ These came from the inventory attempts and should be counted as early M0 benchma
 - **Share:** an SMB 3.1.1 file share.
 - **Directory listing (cold, serial):** about **305 files/s** and ~5 directories/s over 23 minutes; 7,107 directories and 425,715 files processed before stopping. Projecting 3.5M files at that rate gives roughly **3.2 hours** for a full listing-only walk, before reading any EXIF or thumbnails.
 - **Per-file `stat`:** about **47 files/s** (28 seconds for 1,316 files). Full per-file metadata over SMB is not viable as a single-threaded pass.
-- **Parallelism:** 16 concurrent directory readers degraded to ~59 files/s and stalled on early directories; parallel reads on one SMB session did not help.
+- **Parallelism:** 16 concurrent directory readers degraded to ~59 files/s and stalled on early directories. That was code which has been replaced since. Several listings at once are faster ([m0.md](../benchmarks/m0.md#directory-walk-and-stat-throughput-preliminary-sampling-decision-0001)).
 - **Volume identity:** `diskutil info` does not see the network volume. The approved remount test showed `f_fsid` and `URLResourceValues.volumeIdentifierKey` change on every mount, while the SMB server + share name stay stable; see [decision 0013](0013-volume-identity-on-smb.md) and [docs/benchmarks/m0.md](../benchmarks/m0.md).
 - **Implication for M1:** indexing design must be benchmarked against these numbers before committing to the roadmap's 3–5 week M1 estimate. A single-threaded full index plus EXIF reads will be much slower than the schedule assumes.
 
