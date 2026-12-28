@@ -1,5 +1,5 @@
 // Scenarios: "What I see stays up to date" and "Sorting fails" in
-// features/browsing/subfolders.feature.
+// features/browsing/subfolders.feature, and features/browsing/filtered-photos-stay.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -140,6 +140,47 @@ struct GivenUpSessionTests {
         // Indexing asks only the sessions for new photos.
         #expect(try await browser.hasSession(includesSubfolders: false))
         try await browser.expectTripIsUpToDate()
+    }
+
+    /// The order of Trip starts again, although I didn't ask for another one. Nor is it one to choose
+    /// the order that I see.
+    @Test(arguments: [false, true])
+    func photosThatNoLongerFitStayIfTheSameOrderStartsAgain(isChosenAgain: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: isChosenAgain ? .filename : .random, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        browser.comparison.wait = { _ in }
+        await model.filter(labels: [nil])
+        let before = browser.shown
+        model.selectItem(before[4])
+        await model.setSelectedItemLabel(.red)
+        await browser.finishComparing()
+        try #require(browser.shown == before && browser.changes == [1, 0])
+        let finish = try await browser.startUntilComplete {
+            if isChosenAgain {
+                await $0.setFolderSortOrder(.captureDate)
+            } else {
+                await $0.selectFolder(browser.other.id)
+            }
+        }
+        let orders = browser.catalog.orderReads
+        let next = try await browser.startHeld {
+            if isChosenAgain {
+                await $0.setFolderSortOrder(.filename)
+            } else {
+                await $0.selectFolder(browser.trip.id)
+            }
+        }
+        await finish()
+        if !isChosenAgain { await model.cancelOrder() }
+        browser.catalog.release()
+        await next.value
+        await model.waitForFilter()
+        await browser.finishComparing()
+        try #require(browser.catalog.orderReads > orders)
+        #expect(browser.shown == before)
+        #expect(browser.changes == [1, 0] && model.canUpdatePhotos)
+        #expect(model.selection == MediaSelection(before[4]))
     }
 
     /// Leaves Trip in the order from before a reshuffle, while the sessions have the

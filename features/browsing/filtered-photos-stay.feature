@@ -108,6 +108,17 @@ Feature: Photos stay in a filtered folder until I update it
         | turn Show Photos in Subfolders on or off  |
 
     @ui
+    Scenario Outline: The same order again
+      Given photos in view no longer fit
+      When I <choose>, and then go back to what I still see
+      Then those photos stay, and Update Photos can be chosen
+
+      Examples:
+        | choose                    |
+        | open another folder       |
+        | choose another sort order |
+
+    @ui
     Scenario: A filter right after a change
       Given a rating is still being saved
       When I filter by "no rating"

@@ -421,6 +421,11 @@ extension AppModel {
     func use(_ choice: OrderChoice, isReshuffled: Bool = false) {
         // Tells library loads that are running that they read the order from before.
         sortRevision += 1
+        if choice == orderChoice, !isReshuffled {
+            // The session only started again. So the photos in a filtered view stay
+            // (`showRefreshedFolder`).
+            filtering.sortRevision = sortRevision
+        }
         var onlySwitched = orderChoice
         onlySwitched.showsSubfolders = choice.showsSubfolders
         if isReshuffled || choice != onlySwitched {
