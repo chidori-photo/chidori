@@ -31,20 +31,26 @@ public struct CatalogWork: Equatable, Sendable {
     }
 
     public mutating func add(photos count: Int, at now: Date) {
-        // Counted in the next commit.
+        photoCount += count
+        lastChange = now
     }
 
     /// Notes which file chidori has opened. Another one than before counts as a lot of work,
     /// because nobody knows how much is different in it. The takeover from LightCraft puts one
     /// there, and so does restoring a backup.
     public mutating func open(catalog fileID: UInt64, at now: Date) {
-        // Compared in the next commit.
+        if let catalogFileID, catalogFileID != fileID {
+            add(photos: Self.photosPerBackup, at: now)
+        }
+        catalogFileID = fileID
     }
 
     /// Whether so much is missing in the last backup that there should be another one now.
     ///
     /// A time later than now is from before the clock was set back, so nothing waits for it.
     func needsBackup(at now: Date, after lastBackup: Date?, with photoCountThen: Int) -> Bool {
-        false
+        photoCount - photoCountThen >= Self.photosPerBackup
+            && CatalogBackupHistory.timeLeft(of: Self.quietTime, since: lastChange, at: now) == 0
+            && CatalogBackupHistory.timeLeft(of: Self.timeBetweenBackups, since: lastBackup, at: now) == 0
     }
 }

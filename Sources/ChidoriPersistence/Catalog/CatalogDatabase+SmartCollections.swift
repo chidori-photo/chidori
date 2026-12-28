@@ -178,10 +178,13 @@ extension CatalogDatabase: SmartCollectionCatalog {
         }
     }
 
-    /// Runs one change. If it throws, GRDB undoes everything it wrote.
+    /// Runs one change by the user. If it throws, GRDB undoes everything it wrote.
     func writeSmartCollections<Value>(_ body: (Database) throws -> Value) throws -> Value {
         do {
-            return try dbQueue.write(body)
+            return try dbQueue.write { db in
+                noteWork(db)
+                return try body(db)
+            }
         } catch let error as CatalogError {
             throw error
         } catch {

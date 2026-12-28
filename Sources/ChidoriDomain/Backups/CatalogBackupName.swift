@@ -95,9 +95,12 @@ public struct CatalogBackupName: Hashable, Sendable {
         return name.unfinishedFileName(id: id).utf8.elementsEqual(fileName.utf8)
     }
 
-    /// The backups to remove now that `new` is complete. The five newest are left, and besides
-    /// them at most two:
+    /// The backups to remove now that `new` is complete. Of each day only the newest one counts, so
+    /// that several on one day don't push out those of earlier days. Those of the five newest days
+    /// are left, and besides them:
     ///
+    /// - All others from the day of `new`. A mistake that changes many photos soon leads to another
+    ///   backup, and the ones from before it would otherwise go with that.
     /// - The one with the most labels, ratings and keywords; the newest of them if several have as many.
     ///   Otherwise the backups of a catalog that lost some would push out the last good one.
     ///   While the catalog grows, that is `new` itself.
@@ -108,6 +111,10 @@ public struct CatalogBackupName: Hashable, Sendable {
     /// made before the Mac's clock was set back. How old it really is can't be
     /// known, so those go first. Otherwise they would count as the newest until
     /// the clock catches up, and push out every backup made since.
+    ///
+    /// - Parameter calendar: The user's, which knows when a day begins for him. A day in UTC, as in
+    ///   the names, can begin in his evening. The last backup of that evening would then count as
+    ///   an earlier one of the next day, and go.
     public static func outdated(
         among existing: [CatalogBackupName],
         after new: CatalogBackupName,
@@ -120,6 +127,12 @@ public struct CatalogBackupName: Hashable, Sendable {
         let fullest = newestFirst.first { $0.annotationCount != nil && $0.annotationCount == most }
         // By time alone, so that it stays the same one whatever happens to the clock.
         let uncounted = byTime.first { $0.annotationCount == nil }
-        return newestFirst.dropFirst(count).filter { $0 != fullest && $0 != uncounted }
+        var days: Set<Date> = []
+        let newestOfEachDay = newestFirst.filter { days.insert(calendar.startOfDay(for: $0.time)).inserted }
+        let ofTheSameDay = byTime.filter {
+            $0.time <= new.time && calendar.isDate($0.time, inSameDayAs: new.time)
+        }
+        let kept = newestOfEachDay.prefix(count) + ofTheSameDay + [fullest, uncounted].compactMap(\.self)
+        return newestFirst.filter { !kept.contains($0) }
     }
 }

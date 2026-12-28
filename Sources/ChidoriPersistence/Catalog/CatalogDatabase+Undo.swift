@@ -7,12 +7,14 @@ extension CatalogDatabase {
     public func undo(_ change: AnnotationChange) throws -> UndoneChange {
         do {
             return try dbQueue.write { db in
-                switch change {
+                let undone = switch change {
                 case .colorLabels(let change): try undo(db, change)
                 case .ratings(let change): try undo(db, change)
                 case .keywords(let change): try undo(db, change)
                 case .rename(let rename): try Self.undo(db, rename)
                 }
+                noteWork(db, undone.change.workCount)
+                return undone
             }
         } catch let error as CatalogError {
             throw error

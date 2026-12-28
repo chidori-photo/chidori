@@ -23,21 +23,29 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// transactions, so it has the same order.
     let dueReads = Mutex(DueReads())
     let clock: any CatalogClock
+    /// Gets how many photos the user has changed (`noteWork`).
+    private let workNoted: @Sendable (Int) -> Void
 
     /// Opens the catalog at `path` and applies pending migrations.
     ///
     /// Use `":memory:"` for an ephemeral test catalog. Opening an existing
     /// file again is idempotent because GRDB records applied migrations.
     ///
-    /// - Parameter willUpgrade: Called before the migrations of a catalog from an older
-    ///   version, which can take seconds. Not for a new catalog.
+    /// - Parameters:
+    ///   - willUpgrade: Called before the migrations of a catalog from an older
+    ///     version, which can take seconds. Not for a new catalog.
+    ///   - noteWork: Called after each change by the user to labels, ratings, keywords or
+    ///     collections, with the number of photos it was about, or 1 if it was about none
+    ///     (`CatalogWork`). The changes that chidori makes itself, such as in an index job, aren't
+    ///     work. It is called on the thread that writes the catalog, one change after the other.
     /// - Throws: `CatalogError.unknownMigrations` if the catalog has
     ///   migrations this build doesn't know. Its files are then unchanged.
     public init(
-        path: String, clock: any CatalogClock = SystemCatalogClock(), willUpgrade: () -> Void = {},
-        noteWork: @escaping @Sendable (Int) -> Void = { _ in }
+        path: String, clock: any CatalogClock = SystemCatalogClock(),
+        willUpgrade: () -> Void = {}, noteWork: @escaping @Sendable (Int) -> Void = { _ in }
     ) throws {
         self.clock = clock
+        workNoted = noteWork
         try Self.refuseUnknownMigrations(inCatalogAt: path)
         var configuration = Configuration()
         // Foreign keys are enabled explicitly so constraint failures are
@@ -66,6 +74,15 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
             willUpgrade()
         }
         try Self.migrator.migrate(dbQueue)
+    }
+
+    /// Counts a change by the user once it is saved. Call it inside the transaction: if that
+    /// fails, GRDB forgets this too.
+    func noteWork(_ db: Database, _ photoCount: Int = 1) {
+        guard photoCount > 0 else {
+            return
+        }
+        db.afterNextTransaction { [workNoted] _ in workNoted(photoCount) }
     }
 
     /// Throws `CatalogError.unknownMigrations` if the catalog at `path` has

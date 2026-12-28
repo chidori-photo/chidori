@@ -44,6 +44,8 @@ extension CatalogDatabase {
                 }
                 var folder = try Self.decodeFolder(row)
                 folder.setColorLabel(label)
+                // Also if it had that label. One too many does no harm.
+                noteWork(db)
                 try db.execute(
                     sql: "UPDATE folders SET color_label = ? WHERE id = ?",
                     arguments: [label?.rawValue, folder.id]
@@ -85,6 +87,7 @@ extension CatalogDatabase {
                         before: $0.colorLabel, after: label
                     )
                 }
+                noteWork(db, photos.count)
                 return (items.map { $0.withColorLabel(label) }, ColorLabelChange(photos: photos, matchCount: matchCount))
             }
         } catch let error as CatalogError {

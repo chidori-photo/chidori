@@ -29,6 +29,7 @@ extension CatalogDatabase: LabelNameCatalog {
                         sql: "INSERT OR REPLACE INTO label_names (label, name, canonical_name) VALUES (?, ?, ?)",
                         arguments: [label.rawValue, own.text, own.canonicalText])
                 }
+                noteWork(db)
                 return names
             }
         } catch let error as CatalogError {

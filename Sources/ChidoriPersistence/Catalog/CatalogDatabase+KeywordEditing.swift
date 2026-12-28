@@ -23,7 +23,7 @@ extension CatalogDatabase {
     }
 
     public func renameKeyword(_ keywordID: Int64, to name: KeywordName) throws -> KeywordRename {
-        try writeKeywords { db in
+        try writeKeywords(AnnotationChange.rename) { db in
             let keyword = try Self.fetchKeyword(db, id: keywordID)
             if let refusal = try Self.rename(db, keyword, to: name) { throw refusal }
             return KeywordRename(keywordID: keywordID, before: keyword.name, after: name)
@@ -31,7 +31,7 @@ extension CatalogDatabase {
     }
 
     public func moveKeyword(_ keywordID: Int64, into parentID: Int64?) throws -> KeywordChange {
-        try writeKeywords { db in
+        try writeKeywords(AnnotationChange.keywords) { db in
             let keyword = try Self.fetchKeyword(db, id: keywordID)
             if let parentID { try Self.requireKeyword(db, parentID) }
             guard keyword.parentID != parentID else { return KeywordChange(.added) }
@@ -43,7 +43,7 @@ extension CatalogDatabase {
     }
 
     public func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange {
-        try writeKeywords { db in
+        try writeKeywords(AnnotationChange.keywords) { db in
             _ = try Self.fetchKeyword(db, id: keywordID)
             // `branch` lists each keyword after its parent, and reading them by their
             // place in it keeps that order.

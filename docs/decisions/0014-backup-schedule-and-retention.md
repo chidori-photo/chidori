@@ -6,9 +6,9 @@
 
 ## Decision
 
-- **Schedule:** run one automatic catalog backup per day. Each successful backup creates a new version.
+- **Schedule:** run one automatic catalog backup per day, and [another one after a lot of work](#another-backup-after-a-lot-of-work). Each successful backup creates a new version.
 - **Missed backups:** if the NAS is unreachable at the scheduled time, the backup runs once when the NAS becomes reachable again (consistent with [decision 0005](0005-backup-destination.md)).
-- **Retention:** keep the five most recent backup versions. After a new version is successfully written, remove chidori-managed backup versions older than the newest five, except [the one with the most labels, ratings and keywords](#the-backup-with-the-most-labels-ratings-and-keywords).
+- **Retention:** keep the backups of the five most recent days: all of the current day, and of each earlier day only the newest. After a new version is successfully written and checked, remove the other chidori-managed backup versions, except [the one with the most labels, ratings and keywords](#the-backup-with-the-most-labels-ratings-and-keywords).
 - **Scope:** backups go to the NAS ([decision 0005](0005-backup-destination.md)) and exclude thumbnails and caches ([decision 0010](0010-thumbnail-storage.md)). Pruning only touches backup versions managed by chidori inside its backup area, never other files on the NAS.
 - **Restore:** the backup must be restorable, and the restore path is tested by hand once ([#70](https://github.com/chidori-photo/chidori/issues/70)).
 
@@ -23,9 +23,9 @@ Added on 2026-12-22 with [#210](https://github.com/chidori-photo/chidori/issues/
 - **Connection check** ([decision 0016](0016-nas-connection-checks.md)): on a share without the library there is no known photo to read, so chidori reads the start of the newest backup instead. It is the only file there that chidori knows. Before the first backup only the mount is checked. A wrong answer changes just the reason shown and when chidori tries again; nothing is marked or removed because of it.
 - **A backup is complete or doesn't look like one.** chidori copies the open catalog with SQLite's backup function to a temporary file on the Mac, checks it with `PRAGMA quick_check` and compares its migrations. It sends the copy under a name ending in `.unfinished`, reads it back from the NAS past the Mac's cache, compares SHA-256 checksums and only then renames it.
 - **Names** hold the time in UTC, the catalog number, and how many labels, ratings and keywords are in the backup: `chidori-20270105T190000Z-catalog-v1-1234-annotations.sqlite`. Before 2026-12-26 they ended after the catalog number. The time comes first, so they sort by time. chidori only removes files with exactly such names.
-- **When:** a minute after launch and then every five minutes, chidori checks whether the last backup is a day old. So a missed one is made within minutes after the NAS is back. A missing folder is looked for just as often. After any other failure chidori waits an hour, because each attempt copies the whole catalog.
+- **When:** a minute after launch and then every five minutes, chidori checks whether the last backup is a day old, or whether [a lot was changed](#another-backup-after-a-lot-of-work) since. So a missed one is made within minutes after the NAS is back. A missing folder is looked for just as often. After any other failure chidori waits an hour, because each attempt copies the whole catalog.
 - **The time of the last backup is remembered on the Mac**, because it matters most while the NAS is away. If the backups are deleted from the NAS, chidori notices nothing and makes the next one a day after the last.
-- **A clock that was set back** leaves backups with a time in the future. They count as the oldest, or they would push out every new one.
+- **A clock that was set back** leaves backups with a time in the future. They count as the oldest, also those from later the same day, or they would push out every new one.
 - **Only a release backs up** ([decision 0018](0018-versions-and-releases.md)).
 
 ### Damage
@@ -58,10 +58,25 @@ Added on 2026-12-26 with [#684](https://github.com/chidori-photo/chidori/issues/
 - **It goes once a newer backup has at least as many,** and is then removed like any other. Whoever doesn't need it, for example after a big clean-up, can delete it: the next one with the most takes its place.
 - **What counts:** labels of photos and folders, keywords, and each keyword of each photo. Only the number: a catalog with other labels, but as many, counts as much.
 - **The number is in the file name.** So it needs no settings, which can be lost together with the catalog, holds for a folder that is chosen again, and doesn't make chidori read files from the NAS or from iCloud. It also helps with choosing a backup in Finder.
-- **The newest backup from before the names had the number stays until it is deleted by hand.** Nobody knows how much is in it, so no number shows that it is no longer needed. That is at most one more file, so seven in all.
+- **The newest backup from before the names had the number stays until it is deleted by hand.** Nobody knows how much is in it, so no number shows that it is no longer needed. That is at most one more file, so seven in all, besides the earlier ones of the current day.
 - **An earlier version of chidori** doesn't recognize the new names, so after going back it leaves those files alone.
 - **Rejected:** keeping every backup with at least twice as many as the newest. Each clean-up would leave five files for good, and a slow loss would still push out every good one.
 - **Rejected:** always keeping the newest backup with any labels or keywords. One label in the new catalog would be enough to lose the old ones.
+
+### Another backup after a lot of work
+
+Added on 2026-12-28 with [#915](https://github.com/chidori-photo/chidori/issues/915). The maintainer decided on 2026-12-27 to try it, and to adjust the number if needed.
+
+- **When:** once about 500 photos were given or lost a label, rating or keyword since the last backup, nothing was changed for 3 minutes, and the last backup is at least an hour old. chidori looks every five minutes, so it comes 3 to 8 minutes after the last change. The numbers are in `CatalogWork`, and in no setting. The daily backup is still due a day after the last one, whatever caused that.
+- **Each place has its own count,** as it has its own last backup. With the NAS away, iCloud Drive gets its copy, and the NAS its backup once it is back.
+- **What counts:** each photo that a command, an undo or a redo really changed, once for each of them. So a photo that gets a label and then a keyword counts twice, and a command on 10,000 photos is 10,000, but one backup. A change that is about no photo counts as one: to a keyword itself, a smart collection, a folder for them, the label of a folder, or the name of a label. What chidori changes by itself, such as in an index job or when it follows a moved photo, isn't work.
+- **Another catalog counts as a lot of work.** chidori remembers the number that macOS gave the file. The takeover from LightCraft puts a new file in its place, and its undo the earlier one. Nobody has counted what is different in it. Restoring a backup also leads to one more backup, minutes after chidori opens the restored catalog.
+- **The count is in the app's settings on the Mac,** beside the time of the last backup: how many photos were changed so far, and for each place what that number was when its last backup was begun. It is saved with each change, so it survives quitting. It needs no migration. If the settings are lost, so are the places for backups, and the first backup in a place is due at once. An earlier version of chidori doesn't count, so what is changed with it waits for the daily backup.
+- **Of each earlier day only the newest backup stays.** Otherwise a busy day would push out those of the days before. A day begins at the user's midnight, not at that of UTC, which the names have: in New York that is 7 or 8 in the evening, so the last backup of an evening would count as an earlier one of the next day, and go. The rule is the same for Back Up Now and for both places. As before, nothing is removed before the new backup is complete and checked. In iCloud Drive, the newest uploaded copy also stays until a newer one is uploaded.
+- **All backups of the current day stay** until there is one from a later day. A mistake that changes many photos, a takeover or a restored catalog soon leads to another backup. If only the newest of the day stayed, that would remove the one from right before, and the number of labels, ratings and keywords doesn't protect it, because it can be as high or higher afterwards. They are at least an hour apart, unless the user chooses Back Up Now, so there are only a few more files, for a day. The review of [#915](https://github.com/chidori-photo/chidori/issues/915) found this.
+- **Rejected:** comparing the number in the name of the last backup with the catalog. It says how many labels, ratings and keywords there are. That is the same after 500 photos got another label, or after as many were added as removed. It would also read the whole table of photos every five minutes.
+- **Rejected:** counting changed rows with a trigger in the catalog. That takes a migration, and would also count what chidori changes itself.
+- **Not solved by this:** the backup makes way for nothing but the user's own changes ([#905](https://github.com/chidori-photo/chidori/issues/905)). It has a low priority, but doesn't wait for thumbnails or Loupe view.
 
 ### A second place: iCloud Drive
 
@@ -80,7 +95,7 @@ Added on 2026-12-23 with [#239](https://github.com/chidori-photo/chidori/issues/
 Added on 2026-12-27 with [#960](https://github.com/chidori-photo/chidori/issues/960), at the maintainer's request: over Wi-Fi, the backup to the NAS takes long, because the whole catalog is sent and read back. He wants to try both ways, alone and together.
 
 - **The folder on the NAS and iCloud Drive each have a switch,** in any combination. Choosing a folder switches it on, and switching it on without one asks for a folder. Whoever chose a folder before there was a switch has it on.
-- **Off forgets nothing:** neither the folder nor its backups nor when the last one was made. The next one after switching a place on again is due once the last is a day old, so switching off and on makes no extra backup that would push out an old one. Another folder still starts a new history.
+- **Off forgets nothing:** neither the folder nor its backups nor when the last one was made. The next one after switching a place on again is due once the last is a day old, or [after a lot of work](#another-backup-after-a-lot-of-work), so switching off and on makes no extra backup. Another folder still starts a new history.
 - **The time while a place was off doesn't count as missing backups, and nothing else is left out.** chidori remembers how long there still was until the warning when the place was switched off, at most a day, and goes on from there. So after months without backups there is a day for the next one, as for a first backup. But whatever was overdue still is, and switching off and on, even each day, puts no warning off.
 - **An upload from before iCloud Drive was off** doesn't tell whether uploads work now. It counts as the backup it is, for three days, but gives the next copy no more than a day for its own upload. This is so after every switch, however short: at worst the warning comes two days earlier.
 - **A backup that is being made when its place is switched off still ends,** and is remembered as the last one. Stopping it would save a few minutes and be one more way to end. A failure is then not reported, and Back Up Now doesn't say that everything worked, because the place is no longer one of them. A copy to iCloud Drive that hasn't begun isn't made.
@@ -115,8 +130,8 @@ Added on 2026-12-28 with [#963](https://github.com/chidori-photo/chidori/issues/
 - **The upload has neither a bar nor a time.** macOS has a percentage (`NSMetadataUbiquitousItemPercentUploadedKey`), but as part of its search, which Apple offers for an app's own iCloud folder, with an entitlement. Whether it also works without one wasn't tried, because only a real iCloud Drive can show it.
 - **Rejected:** a bar for each place. Most of the time one of them would stand still, and the copy on the Mac would be in both.
 
-Five versions are five days, or fewer if the folder is chosen again or Back Up Now is used. After that, a mistake is in all of them, and the sixth has the labels and keywords from before it only if the mistake left fewer. So copy a backup you need to another folder first ([how to restore](../RELEASING.md#restore-a-backup-from-the-nas)).
+The five are from five days, however many backups there were on each. After that, a mistake is in all of them, and the sixth has the labels and keywords from before it only if the mistake left fewer. So copy a backup you need to another folder first ([how to restore](../RELEASING.md#restore-a-backup-from-the-nas)).
 
 ## Why
 
-One backup a day with five retained versions gives bounded storage and a simple recovery window, while the NAS itself is protected off-site by rustic (decision 0005).
+One backup a day, one more after a lot of work, and versions of five days give bounded storage and a simple recovery window, while the NAS itself is protected off-site by rustic (decision 0005).

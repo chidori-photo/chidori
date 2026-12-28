@@ -247,7 +247,10 @@ struct AppEnvironment: Sendable {
 
         let database: CatalogDatabase
         do {
-            database = try CatalogDatabase(path: databaseURL.path, clock: clock, willUpgrade: willUpgradeCatalog)
+            database = try CatalogDatabase(
+                path: databaseURL.path, clock: clock,
+                willUpgrade: willUpgradeCatalog,
+                noteWork: { catalogBackupSettings.noteWork(onPhotos: $0, at: clock.now) })
         } catch CatalogError.unknownMigrations {
             throw AppStartupError.catalogHasUnknownChanges
         } catch {
