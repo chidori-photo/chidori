@@ -24,7 +24,12 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     }
 
     private let lock = NSLock()
-    private var nodes: [String: Node] = ["Library": .folder]
+    private var nodes: [String: Node] = ["Library": .folder] {
+        didSet { spellings = nil }
+    }
+    /// The names in `nodes` by their lowercase form, made when they are needed. Without this, thousands
+    /// of lookups of files that are gone take minutes.
+    private var spellings: [String: String]?
     private var emptyListings: Set<String> = []
     private var listingErrors: [String: FileSystemError] = [:]
     private var lookupErrors: [String: FileSystemError] = [:]
@@ -223,8 +228,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
             guard nodes[name] == nil else {
                 return name
             }
-            let lowercased = name.lowercased()
-            return nodes.keys.first { $0.lowercased() == lowercased } ?? name
+            let known = spellings ?? Dictionary(nodes.keys.map { ($0.lowercased(), $0) }) { first, _ in first }
+            spellings = known
+            return known[name.lowercased()] ?? name
         }
     }
 

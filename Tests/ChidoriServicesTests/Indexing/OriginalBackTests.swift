@@ -660,18 +660,160 @@ private func aCopyNeverTakesTheLabelOfATwinThatChangedPlaces(_ way: Way) async t
     }
 }
 
-/// A damaged file would hold up the label for good.
-@Test func aTwinThatCannotBeReadHoldsUpNoLabel() async throws {
+private extension MoveLibrary {
+    /// A check that reads what is left, during which `twin` can or can't be read.
+    func check(twinIsReadable: Bool) async throws {
+        nas.setBeforeHash { if !twinIsReadable, $0 == twin { throw ContentHashingError.ioFailure(60) } }
+        try await indexer.fingerprintWhatIsLeft()
+        nas.setBeforeHash(nil)
+    }
+}
+
+/// The photo is in the place of its twin, and just then the NAS is too slow to say so.
+@Test func aTwinThatFailsOnceDoesNotGiveTheLabelToACopy() async throws {
+    let library = try await MoveLibrary.withSwappedTwins()
+    library.nas.addPhoto(copy, "a")
+    _ = try await library.rescan("Library/New", policy: .folderOpen)
+
+    try await library.check(twinIsReadable: false)
+    #expect(try library.item(copy).isProvisional)
+    for _ in 0..<2 {
+        #expect(try library.labels(copy) == [nil])
+        #expect(try library.items(original).filter(\.isMissing).map(\.colorLabel) == [.red])
+        try await library.rescanAll()
+    }
+    #expect(try !library.item(copy).isProvisional)
+}
+
+/// A damaged file would hold up the label for good. It does so in one check, also if that is
+/// interrupted, and once more after quitting. Other photos don't wait for it.
+@Test(arguments: [false, true])
+func aTwinThatCannotBeReadHoldsUpOnlyItsPhotoAndOnlyOnce(quits: Bool) async throws {
+    var library = try await MoveLibrary.withLabeledPhoto()
+    let other = (old: trip + "/other.jpg", new: "Library/New/other.jpg")
+    library.nas.addFile(twin, size: 197, modified: 97_000, content: "c")
+    // It has the size of the first, but another time.
+    library.nas.addFile(other.old, size: 197, modified: 3_000, content: "d")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try await library.labelAndRead(other.old)
+    library.nas.move(original, to: copy)
+    library.nas.move(other.old, to: other.new)
+    for folder in [trip, "Library/New"] { _ = try await library.rescan(folder, policy: .folderOpen) }
+
+    library.nas.setBeforeHash { if $0 == twin { throw ContentHashingError.permissionDenied } }
+    var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
+    for _ in 0..<2 {
+        try await library.indexer.rescanScheduledFolders(&rescan)
+        #expect(try library.labels(copy) == [nil])
+        #expect(try library.item(copy).isProvisional)
+        #expect(try library.missingPaths() == [original])
+        #expect(try library.labels(other.new) == [.red])
+    }
+    if quits {
+        library = try library.reopened()
+        try await library.indexer.fingerprintWhatIsLeft()
+        #expect(try library.labels(copy) == [nil])
+    }
+
+    try await library.indexer.fingerprintWhatIsLeft()
+    #expect(try library.labels(copy) == [.red])
+    #expect(try library.missingPaths().isEmpty)
+}
+
+/// Once the twin was read, a failure later is a new one, and holds up the match again.
+@Test func aTwinThatWasReadMeanwhileHoldsUpItsPhotoAgain() async throws {
     let library = try await MoveLibrary.withLabeledPhoto()
     library.nas.addFile(twin, size: 197, modified: 97_000, content: "c")
     try await library.indexEverything()
     try await library.rescanAll()
-    library.nas.setBeforeHash { if $0 == twin { throw ContentHashingError.permissionDenied } }
     library.nas.move(original, to: copy)
-    _ = try await library.rescan(trip, policy: .folderOpen)
+    for folder in [trip, "Library/New"] { _ = try await library.rescan(folder, policy: .folderOpen) }
 
-    try await library.look(.opening)
+    try await library.check(twinIsReadable: false)
+    // Now nobody can tell what is in the old place, so nothing is matched either.
+    library.nas.failLookup(of: original, .permissionDenied)
+    try await library.check(twinIsReadable: true)
+    library.nas.failLookup(of: original, nil)
+    try await library.check(twinIsReadable: false)
+    #expect(try library.labels(copy) == [nil])
 
+    try await library.check(twinIsReadable: false)
     #expect(try library.labels(copy) == [.red])
-    #expect(try library.missingPaths().isEmpty)
+}
+
+/// The NAS goes away during the check, and it goes on once that is back. It is still the same check, so
+/// the twin holds up the match again.
+@Test func aTwinThatCannotBeReadHoldsUpItsPhotoAlsoAfterAnOutage() async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    library.nas.addFile(twin, size: 197, modified: 97_000, content: "c")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    library.nas.move(original, to: copy)
+    for folder in [trip, "Library/New"] { _ = try await library.rescan(folder, policy: .folderOpen) }
+    library.nas.setBeforeHash { if $0 == twin { throw ContentHashingError.ioFailure(60) } }
+
+    let start = library.clock.nowMilliseconds()
+    var check = ScheduledRescan(goingOnSince: start)
+    try await library.indexer.matchLeftovers(&check)
+    #expect(try library.labels(copy) == [nil])
+    library.nas.setConnected(false)
+    await #expect(throws: IndexingError.self) { try await library.indexer.rescanScheduledFolders(&check) }
+    library.nas.setConnected(true)
+
+    check = ScheduledRescan(goingOnSince: start, with: check)
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.labels(copy) == [nil])
+
+    try await library.rescanAll()
+    #expect(try library.labels(copy) == [.red])
+}
+
+/// The check of its folder reads the twin, and only right after that it fails again.
+@Test func aTwinThatACheckOfItsFolderReadHoldsUpItsPhotoAgain() async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    library.nas.addFile(twin, size: 197, modified: 97_000, content: "c")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    library.nas.move(original, to: copy)
+    for folder in [trip, "Library/New"] { _ = try await library.rescan(folder, policy: .folderOpen) }
+    try await library.check(twinIsReadable: false)
+
+    let reads = Mutex(0)
+    library.nas.setBeforeHash { name in
+        if name == twin, reads.withLock({ $0 += 1; return $0 }) > 1 { throw ContentHashingError.ioFailure(60) }
+    }
+    var check = ScheduledRescan(ofFolders: [try library.folder(trip).id])
+    try await library.indexer.rescanScheduledFolders(&check)
+
+    #expect(reads.withLock { $0 } == 2)
+    #expect(try library.labels(copy) == [nil])
+}
+
+/// The NAS says that the twin is gone, but not when it is asked once more. The others of this size
+/// don't wait for it.
+@Test func aTwinThatMayBeGoneHoldsUpOnlyItsPhoto() async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    let other = (old: trip + "/other.jpg", new: "Library/New/other.jpg")
+    library.nas.addFile(twin, size: 197, modified: 97_000, content: "c")
+    library.nas.addFile(other.old, size: 197, modified: 3_000, content: "d")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try await library.labelAndRead(other.old)
+    library.nas.move(original, to: copy)
+    library.nas.move(other.old, to: other.new)
+    for folder in [trip, "Library/New"] { _ = try await library.rescan(folder, policy: .folderOpen) }
+    library.nas.remove(twin)
+    let lookups = Mutex(0)
+    library.nas.setBeforeLookup { [nas = library.nas] name in
+        // The first lookup finds nothing there, and the one that has to confirm it fails.
+        if name == twin, lookups.withLock({ $0 += 1; return $0 }) == 2 {
+            nas.failLookup(of: twin, .ioFailure(5))
+        }
+    }
+
+    try await library.indexer.fingerprintWhatIsLeft()
+
+    #expect(try library.labels(copy) == [nil])
+    #expect(try library.labels(other.new) == [.red])
 }

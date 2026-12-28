@@ -188,6 +188,8 @@ private final class RandomLibrary: @unchecked Sendable {
     // The indexer calls back on other threads, while this one waits for it.
     private let lock = NSRecursiveLock()
     private var library: MoveLibrary
+    /// Also decides how much a check looks up before it saves, so that some end between two steps.
+    private let batchSize: Int
     private var random: SplitMix64
     /// Decides which photos are replaced while they are checked. With numbers of
     /// its own, this leaves the other steps of a seed as they are.
@@ -405,7 +407,8 @@ private final class RandomLibrary: @unchecked Sendable {
         // One read at a time, or chance decides what happens during which read. Then a failure couldn't be
         // repeated, and `reads` could note a photo that was put there right after the read.
         // `readingSeveralPhotosAtOnceHasTheResultOfOneAfterTheOther` compares 8 at once with this.
-        library = try MoveLibrary(reader: NASReader(maxReads: 1))
+        batchSize = [200, 1, 2, 3][Int(seed % 4)]
+        library = try MoveLibrary(batchSize: batchSize, reader: NASReader(maxReads: 1))
         library.nas.addFolders(spelled("library/a"))
         for folder in folders {
             library.nas.addFolders(spelled(folder))
@@ -1352,7 +1355,7 @@ private final class RandomLibrary: @unchecked Sendable {
             for id in pending.keys.sorted() { settle(id, .notRead) }
             unread = [:]
             refusedMatchesBefore = refusedMatches
-            library = try library.reopened(reader: NASReader(maxReads: 1))
+            library = try library.reopened(batchSize: batchSize, reader: NASReader(maxReads: 1))
             writesSeen = -1
             check = nil
             lostCheck = nil
