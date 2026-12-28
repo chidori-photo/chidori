@@ -11,10 +11,10 @@ import ChidoriServices
 @Test func flatRowsBuildOrderedOutlineTreeWithAccessibilityLabels() {
     let rows = [
         OutlineFlatRow(id: 1, parentID: nil as Int?, title: "Library", detail: nil),
-        OutlineFlatRow(id: 2, parentID: 1, title: "Photos", detail: "Indexed"),
-        OutlineFlatRow(id: 2, parentID: 1, title: "Duplicate", detail: "Ignored"),
-        OutlineFlatRow(id: 3, parentID: 2, title: "2024", detail: "Not indexed"),
-        OutlineFlatRow(id: 4, parentID: 1, title: "Zebras", detail: "Stale"),
+        OutlineFlatRow(id: 2, parentID: 1, title: "Photos", mark: OutlineMark(symbolName: nil, text: "Indexed"), detail: nil),
+        OutlineFlatRow(id: 2, parentID: 1, title: "Duplicate", mark: OutlineMark(symbolName: nil, text: "Ignored"), detail: nil),
+        OutlineFlatRow(id: 3, parentID: 2, title: "2024", mark: OutlineMark(symbolName: nil, text: "Not indexed"), detail: nil),
+        OutlineFlatRow(id: 4, parentID: 1, title: "Zebras", mark: OutlineMark(symbolName: nil, text: "Stale"), detail: nil),
     ]
     let nodes = OutlineNodeSnapshot<Int>.makeTree(from: rows)
     #expect(nodes.count == 1)
@@ -97,17 +97,17 @@ import ChidoriServices
         OutlineNodeSnapshot<Int>(
             id: 1,
             title: "Library",
-            detail: "Indexed",
+            detail: nil,
             children: [
                 OutlineNodeSnapshot<Int>(
                     id: 2,
                     title: "Photos",
-                    detail: "Indexed",
+                    detail: nil,
                     children: [
-                        OutlineNodeSnapshot<Int>(id: 3, title: "2024", detail: "Not indexed", children: []),
+                        OutlineNodeSnapshot<Int>(id: 3, title: "2024", detail: nil, children: []),
                     ]
                 ),
-                OutlineNodeSnapshot<Int>(id: 4, title: "Zebras", detail: "Stale", children: []),
+                OutlineNodeSnapshot<Int>(id: 4, title: "Zebras", detail: nil, children: []),
             ]
         ),
     ]
@@ -138,17 +138,17 @@ import ChidoriServices
         OutlineNodeSnapshot<Int>(
             id: 1,
             title: "Library",
-            detail: "Indexed",
+            detail: nil,
             children: [
                 OutlineNodeSnapshot<Int>(
                     id: 2,
                     title: "Photos",
-                    detail: "Indexed",
+                    detail: nil,
                     children: [
-                        OutlineNodeSnapshot<Int>(id: 3, title: "2024", detail: "Indexed", children: []),
+                        OutlineNodeSnapshot<Int>(id: 3, title: "2024", detail: nil, children: []),
                     ]
                 ),
-                OutlineNodeSnapshot<Int>(id: 4, title: "Zebras", detail: "Stale", children: []),
+                OutlineNodeSnapshot<Int>(id: 4, title: "Zebras", detail: nil, children: []),
             ]
         ),
     ]
@@ -201,15 +201,15 @@ import ChidoriServices
 @MainActor
 @Test func outlineControllerAppliesPendingBindingSelectionWhenNodeAppears() {
     let leafRoot = [
-        OutlineNodeSnapshot<Int>(id: 1, title: "Library", detail: "Not indexed", children: []),
+        OutlineNodeSnapshot<Int>(id: 1, title: "Library", detail: nil, children: []),
     ]
     let populated = [
         OutlineNodeSnapshot<Int>(
             id: 1,
             title: "Library",
-            detail: "Indexing",
+            detail: nil,
             children: [
-                OutlineNodeSnapshot<Int>(id: 2, title: "Photos", detail: "Indexing", children: []),
+                OutlineNodeSnapshot<Int>(id: 2, title: "Photos", detail: nil, children: []),
             ]
         ),
     ]
@@ -233,15 +233,15 @@ import ChidoriServices
 @MainActor
 @Test func outlineControllerExpandsDiscoveredChildrenAfterLeafOrEmptyLoad() throws {
     let leafRoot = [
-        OutlineNodeSnapshot<Int>(id: 1, title: "Library", detail: "Not indexed", children: []),
+        OutlineNodeSnapshot<Int>(id: 1, title: "Library", detail: nil, children: []),
     ]
     let populated = [
         OutlineNodeSnapshot<Int>(
             id: 1,
             title: "Library",
-            detail: "Indexing",
+            detail: nil,
             children: [
-                OutlineNodeSnapshot<Int>(id: 2, title: "Photos", detail: "Indexing", children: []),
+                OutlineNodeSnapshot<Int>(id: 2, title: "Photos", detail: nil, children: []),
             ]
         ),
     ]
@@ -260,21 +260,6 @@ import ChidoriServices
     #expect(initiallyEmpty.isExpanded(1))
     #expect(initiallyEmpty.visibleRowCount == 2)
     #expect(initiallyEmpty.row(for: 2) == 1)
-}
-
-@MainActor
-@Test func outlineCellShowsTitleDetailAndAccessibilityLabel() {
-    let cell = OutlineRowCellView(frame: .zero)
-    cell.configure(title: "Photos", detail: "Not indexed")
-    #expect(cell.accessibilityLabel() == "Photos, Not indexed")
-    #expect(cell.titleText == "Photos")
-    #expect(cell.detailText == "Not indexed")
-    cell.configure(title: "Photos", detail: nil)
-    #expect(cell.accessibilityLabel() == "Photos")
-    #expect(cell.detailText == nil)
-    cell.configure(title: "Photos", detail: "")
-    #expect(cell.accessibilityLabel() == "Photos")
-    #expect(cell.detailText == nil)
 }
 
 /// What a row shows for this mark.
@@ -318,10 +303,9 @@ private func symbolName(of mark: FolderMark) -> String? {
 @Test func rowShowsItsMarkAsASymbolAndExplainsItInWords() {
     let cell = OutlineRowCellView(frame: .zero)
     let half = FolderMark.partlyIndexed.outlineMark
-    cell.configure(title: "Photos", mark: half, detail: "Red label")
+    cell.configure(title: "Photos", mark: half, detail: OutlineDetail(text: "Red label", dotColor: .red))
     #expect(cell.symbolName == "circle.lefthalf.filled")
-    #expect(cell.toolTip == "Photos\nPartly indexed")
-    #expect(cell.detailText == "Red label")
+    #expect(cell.toolTip == "Photos\nPartly indexed\nRed label")
     #expect(cell.accessibilityLabel() == "Photos, Partly indexed, Red label")
 
     cell.configure(title: "Photos", mark: half, detail: nil, isLoading: true)
@@ -418,7 +402,7 @@ private func pictures(in cell: OutlineRowCellView) -> [NSImageView] {
         return OutlineNodeSnapshot(
             id: currentID,
             title: "Folder \(currentID)",
-            detail: "Not indexed",
+            detail: nil,
             children: node.children.map { snapshot($0, id: &id) }
         )
     }
@@ -451,13 +435,11 @@ private func pictures(in cell: OutlineRowCellView) -> [NSImageView] {
 func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bool) throws {
     let mark = OutlineMark(symbolName: "circle.lefthalf.filled", text: "Partly indexed")
     let longName = "2024-08-17 Summer holidays with the whole family"
-    let longestLabel = try #require(
-        Label.allCases.map(ColorLabelText.colors.outlineDetail).max { $0.text.count < $1.text.count }
-    )
+    let label = ColorLabelText.colors.outlineDetail(for: .purple)
     // The root folder and six levels inside it, such as year, month, event.
     var nodes: [OutlineNodeSnapshot<Int>] = []
     for depth in (0...6).reversed() {
-        nodes = [OutlineNodeSnapshot(id: depth, title: longName, mark: mark, detail: longestLabel, children: nodes)]
+        nodes = [OutlineNodeSnapshot(id: depth, title: longName, mark: mark, detail: label, children: nodes)]
     }
     // Enough rows for a scroll bar, and a collapsed folder with others much deeper
     // inside.
@@ -483,22 +465,15 @@ func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bo
     for row in 0...6 {
         let cell = try #require(outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? OutlineRowCellView)
         cell.layoutSubtreeIfNeeded()
-        // Where the parts of the row are in the pane.
-        let frames = cell.subviews.map { $0.convert($0.bounds, to: controller.scrollView) }
-        // The last one is for the number, which these rows don't have.
-        try #require(frames.count == 6)
-        let (folder, title, markFrame, dot, label) = (frames[0], frames[1], frames[2], frames[3], frames[4])
-        #expect(folder.minX >= 0)
-        #expect(folder.maxX <= title.minX)
-        #expect(title.maxX <= markFrame.minX)
-        #expect(markFrame.maxX < dot.minX, "a gap keeps a triangle apart from the dot")
-        // Symbols can have a margin that isn't part of their size.
-        let dotView = cell.subviews[3]
-        #expect(dotView.alignmentRect(forFrame: dotView.frame).size == CGSize(width: 8, height: 8))
-        #expect(dot.maxX <= label.minX)
-        #expect(label.maxX <= controller.scrollView.contentSize.width)
-        // Color labels are never cut off, and enough of the name stays readable.
-        #expect(cell.subviews[4].frame.width >= cell.subviews[4].intrinsicContentSize.width)
-        #expect(title.width >= (alwaysShowsScrollBars ? 45 : 60), "\(title.width) points at depth \(row)")
+        // The dot is only drawn, so its place comes from a picture of the row.
+        let dot = try #require(try RenderedRow(cell).dot)
+        let shown = pictures(in: cell)
+        try #require(shown.count >= 2)
+        let title = try #require(cell.subviews.compactMap { $0 as? NSTextField }.first).frame
+        #expect(cell.convert(shown[0].bounds, from: shown[0]).maxX <= title.minX)
+        #expect(title.maxX <= shown[1].frame.minX)
+        #expect(shown[1].frame.maxX < dot.minX, "a gap keeps a triangle apart from the dot")
+        #expect(cell.convert(dot, to: controller.scrollView).maxX <= controller.scrollView.contentSize.width)
+        #expect(title.width >= (alwaysShowsScrollBars ? 80 : 95), "\(title.width) points at depth \(row)")
     }
 }

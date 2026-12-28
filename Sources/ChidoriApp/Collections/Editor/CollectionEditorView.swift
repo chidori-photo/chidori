@@ -522,7 +522,7 @@ private struct RuleParts: View {
             .frame(maxWidth: 260)
             .fixedSize(horizontal: known == nil, vertical: false)
             .popover(isPresented: $isChoosingFolder, arrowEdge: .bottom) {
-                FolderChoiceTree(list: model.folderList, chosen: folderID) { chosen in
+                FolderChoiceTree(list: model.folderList, labels: model.labelText, chosen: folderID) { chosen in
                     if let chosen { editor.choose(chosen, includesSubfolders: includesSubfolders, isNegated: rule.isNegated, for: id) }
                     isChoosingFolder = false
                 }

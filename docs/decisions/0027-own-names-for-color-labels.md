@@ -36,13 +36,15 @@ CREATE TABLE label_names (label …, name …, canonical_name … UNIQUE …)
 
 | Where | Without a name | With one |
 |---|---|---|
-| Beside a dot, where there is little room: below photos, in the folder tree, the toolbar and the filter bar | Blue | To print |
+| Beside a dot, where there is little room: below photos, in the toolbar and the filter bar | Blue | To print |
 | Menus, tooltips and VoiceOver | Blue label | To print (blue label) |
+| In the folder tree | the dot alone, and the tooltip | the same |
 | In a sentence or a title, such as Undo | Set Blue Label | Set Label “To print” |
 
 - **The color stays there as a word** where there is room, because the keys and the settings are about colors, and because VoiceOver has no dot.
 - **The letters in a narrow filter bar are always those of the colors.** Names can begin with the same letter, or with none.
-- **A name never needs more room than there is.** Cells, bars and folder rows keep their sizes and cut it off, and the tooltip has all of it.
+- **The folder tree shows only the dot** since 2026-12-28. The maintainer decided that ([#1037](https://github.com/chidori-photo/chidori/issues/1037)), because in a narrow sidebar the names of folders need the room. It is the only place without the name.
+- **A name never needs more room than there is.** Cells and bars keep their sizes and cut it off, and the tooltip has all of it.
 - **Before a state such as Missing, the name is shortened and not the state.** Below small photos in the grid, that goes for the word for the color too ([#799](https://github.com/chidori-photo/chidori/issues/799)), and the tooltip has it then. In the filmstrip, where even the word for the label's color leaves too little room at its smallest size, a name gets no more room than that word. Its first letter always stays, even if "Missing" is cut off a little more then, because a label is never shown as color alone (PRODUCT.md).
 
 ### 4. Typing a name

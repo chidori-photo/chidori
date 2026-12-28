@@ -358,14 +358,14 @@ func measureWindow(_ options: Options, expandsAll: Bool) async throws -> Double 
 typealias Node = OutlineNodeSnapshot<Int64>
 
 extension OutlineNodeSnapshot where ID == Int64 {
-    /// The same node with changed children, or another text. What doesn't change
+    /// The same node with changed children, or another mark. What doesn't change
     /// is shared with the old tree, as in `makeTree(from:reusing:)`.
-    func with(detail: OutlineDetail? = nil, children: [Node]? = nil) -> Node {
+    func with(mark: OutlineMark? = nil, children: [Node]? = nil) -> Node {
         Node(
             id: id,
             title: title,
-            mark: mark,
-            detail: detail ?? self.detail,
+            mark: mark ?? self.mark,
+            detail: detail,
             mayHaveChildren: mayHaveChildren,
             children: children ?? self.children
         )
@@ -388,15 +388,16 @@ func measureTreeUpdates(_ nodes: [Node], expandsAll: Bool) throws {
     func newFolders(_ count: Int) -> [Node] {
         (0..<count).map { index in
             nextID += 1
-            return Node(id: nextID, title: "New \(index)", detail: "Indexing", children: [])
+            return Node(id: nextID, title: "New \(index)", mark: FolderMark.indexing.outlineMark, detail: nil, children: [])
         }
     }
     func adding(_ count: Int, to id: Int64) -> Node {
         root.mapped { $0.id == id ? $0.with(children: newFolders(count) + $0.children) : $0 }
     }
+    let changed = FolderMark.needsALook(.mayHaveChanged).outlineMark
     let updates: [(String, Node)] = [
-        ("one folder changed", root.mapped { $0.id == year.id ? $0.with(detail: "Changed") : $0 }),
-        ("all folders changed", root.mapped { $0.with(detail: "Changed") }),
+        ("one folder changed", root.mapped { $0.id == year.id ? $0.with(mark: changed) : $0 }),
+        ("all folders changed", root.mapped { $0.with(mark: changed) }),
         ("10 folders added to one", adding(10, to: year.id)),
         ("10,000 folders added to one", adding(10_000, to: year.id)),
         ("1,200 folders added to 1,200", root.mapped {

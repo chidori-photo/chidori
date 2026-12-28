@@ -62,13 +62,14 @@ Feature: See how many photos a folder has
     Given a folder that isn't indexed
     When I look at its row
     Then its mark is where the numbers of the other folders end
+    And with a color label, its dot is there, and the mark before it
 
   @ui
   Scenario: Marks come and go while indexing runs
     Given a folder with a number and a color label
     When its mark appears or goes, or chidori looks for its subfolders
     Then its number stays where it is
-    And a mark doesn't move its color label either
+    And the dot of its color label does too
 
   @ui
   Scenario: A narrow sidebar cuts off the name first

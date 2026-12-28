@@ -129,11 +129,12 @@ extension WindowTests {
         #expect(try whole - configure(nil, .indexing, nil) == 16)
         #expect(try whole - configure(count, .indexing, nil) == number + 16 + 4)
         let purple = whole - (try configure(nil, .indexed, label))
+        #expect(purple == OutlinePresentationMetrics.dotSize)
         #expect(try whole - configure(count, .indexed, label) == number + purple + 4)
-        #expect(try whole - configure(count, .indexing, label) == number + purple + 16 + 2 + 4)
+        #expect(try whole - configure(count, .indexing, label) == number + purple + 16 + 4 + 4)
     }
 
-    @Test func aMarkWithoutANumberIsWhereTheNumbersEnd() throws {
+    @Test func withoutANumberTheDotOrElseTheMarkIsWhereTheNumbersEnd() throws {
         let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         func markEnd(_ detail: OutlineDetail?) throws -> CGFloat {
             cell.configure(title: "Trips", mark: FolderMark.notIndexed.outlineMark, detail: detail)
@@ -145,30 +146,63 @@ extension WindowTests {
         cell.layoutSubtreeIfNeeded()
         let edge = end(of: try field("12", in: cell))
         #expect(try markEnd(nil) == edge)
-        // The label is at the end then, as in a row without a mark.
-        #expect(try markEnd(ColorLabelText.colors.outlineDetail(for: .red)) < edge)
-        #expect(end(of: try field("Red", in: cell)) == edge)
+        let red = ColorLabelText.colors.outlineDetail(for: .red)
+        #expect(try markEnd(red) < edge)
+        #expect(try #require(try RenderedRow(cell).dot).maxX == edge)
+        cell.configure(title: "Trips", detail: red)
+        #expect(try #require(try RenderedRow(cell).dot).maxX == edge)
     }
 
-    @Test func neitherAMarkNorLoadingMovesTheNumber() throws {
+    /// The dot is right before the number, as far from it in every row.
+    @Test func theDotIsBetweenTheMarkAndTheNumber() throws {
         let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        let count = OutlineCount(number: 1_234, spokenText: "")
+        let red = ColorLabelText.colors.outlineDetail(for: .red)
+        for number in [0, 77, 1_234_567] {
+            for mark in [FolderMark.indexed, .partlyIndexed] {
+                let count = OutlineCount(number: number, spokenText: "")
+                cell.configure(title: "Trips", count: count, mark: mark.outlineMark, detail: red)
+                let dot = try #require(try RenderedRow(cell).dot)
+                let text = try field(number.formatted(), in: cell)
+                #expect(text.alignmentRect(forFrame: text.frame).minX - dot.maxX == 4, "\(number)")
+                #expect(dot.midY == cell.bounds.midY)
+            }
+        }
+    }
+
+    /// Also not when the folder is opened for the first time, and in a row with hardly any room.
+    @Test(arguments: [260.0, 150])
+    func neitherAMarkNorLoadingMovesTheNumberOrTheDot(width: Double) throws {
+        let cell = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+        let count = OutlineCount(number: 1_234_567, spokenText: "")
         let red = ColorLabelText.colors.outlineDetail(for: .red)
         func frame(of text: String) throws -> NSRect {
             cell.layoutSubtreeIfNeeded()
             return try field(text, in: cell).frame
         }
+        func markFrame() -> NSRect? {
+            cell.layoutSubtreeIfNeeded()
+            return cell.subviews.compactMap { $0 as? NSImageView }.filter { $0.image != nil && !$0.isHidden }.dropFirst().first?.frame
+        }
         cell.configure(title: "Trips", count: count, mark: FolderMark.indexed.outlineMark, detail: red)
-        let (name, number, label) = try (frame(of: "Trips"), frame(of: 1_234.formatted()), frame(of: "Red"))
+        let (start, number) = (try frame(of: "Trips").minX, try frame(of: 1_234_567.formatted()))
+        let dot = try #require(try RenderedRow(cell).dot)
         for mark in [FolderMark.partlyIndexed, .indexing, .needsALook(.mayHaveChanged), .indexed] {
-            cell.configure(title: "Trips", count: count, mark: mark.outlineMark, detail: red)
-            #expect(try frame(of: "Trips") == name, "\(mark.text)")
-            #expect(try frame(of: 1_234.formatted()) == number, "\(mark.text)")
-            #expect(try frame(of: "Red") == label, "\(mark.text)")
+            var marks: [NSRect?] = []
+            for isLoading in [false, true] {
+                cell.configure(title: "Trips", count: count, mark: mark.outlineMark, detail: red, isLoading: isLoading)
+                #expect(try frame(of: "Trips").minX == start, "\(mark.text)")
+                #expect(try frame(of: 1_234_567.formatted()) == number, "\(mark.text)")
+                #expect(try RenderedRow(cell).dot == dot, "\(mark.text), \(isLoading)")
+                marks.append(markFrame())
+            }
+            #expect(marks[0] == marks[1], "\(mark.text)")
+            let loading = try frame(of: "Loading…")
+            #expect(try frame(of: "Trips").maxX <= loading.minX)
+            #expect(loading.maxX <= (marks[1] ?? dot).minX)
         }
         cell.configure(title: "Trips", count: count, detail: nil, isLoading: true)
         #expect(try frame(of: "Loading…").maxX <= number.minX)
-        #expect(try frame(of: 1_234.formatted()) == number)
+        #expect(try frame(of: 1_234_567.formatted()) == number)
     }
 
     /// Rows are reused, so a number must not stay when another folder has none.
@@ -223,12 +257,10 @@ extension WindowTests {
         controller.setCounts(Dictionary(uniqueKeysWithValues: (0...6).map { ($0, 1_234) }))
         #expect(controller.outlineView.frame.width == controller.scrollView.contentSize.width, "no sideways scrolling")
         let cell = try controller.cell(6)
-        for text in [1_234.formatted(), "Purple"] {
-            let field = try field(text, in: cell)
-            #expect(field.frame.width >= field.intrinsicContentSize.width, "\(text)")
-        }
+        let number = try field(1_234.formatted(), in: cell)
+        #expect(number.frame.width >= number.intrinsicContentSize.width)
         let name = try field(long, in: cell).frame
-        #expect(name.width >= 24, "\(name.width) points")
+        #expect(name.width >= 60, "\(name.width) points")
     }
 
     @Test func aNewNumberMovesNothing() throws {

@@ -11,7 +11,7 @@ import ChidoriDomain
 private typealias Node = OutlineNodeSnapshot<Int>
 
 private func node(_ id: Int, _ detail: String = "Indexed", _ children: [Node] = []) -> Node {
-    Node(id: id, title: "Folder \(id)", detail: OutlineDetail(text: detail), children: children)
+    Node(id: id, title: "Folder \(id)", detail: OutlineDetail(text: detail, dotColor: .gray), children: children)
 }
 
 @MainActor
@@ -35,7 +35,7 @@ private extension OutlineTreeController<Int> {
     var rowItemTexts: [String] {
         (0..<outlineView.numberOfRows).compactMap { row in
             (outlineView.item(atRow: row) as? OutlineNodeBox<Int>)
-                .flatMap { box in box.detail.map { "\(box.title), \($0.spokenText)" } }
+                .flatMap { box in box.detail.map { "\(box.title), \($0.text)" } }
         }
     }
 }
@@ -170,7 +170,7 @@ private func texts(of nodes: [Node], expanded: Set<Int>) -> [String] {
 func trianglesOutOfViewFollowToo(isUnlistedAfterwards: Bool) async {
     func nodes(unlisted: Bool) -> [Node] {
         [node(1, "", (100..<400).map {
-            Node(id: $0, title: "Folder \($0)", detail: "", mayHaveChildren: unlisted, children: [])
+            Node(id: $0, title: "Folder \($0)", detail: nil, mayHaveChildren: unlisted, children: [])
         })]
     }
     let controller = OutlineTreeController<Int>()
@@ -268,7 +268,7 @@ func foldersInViewStayInPlaceWhenOthersAppearAbove(reloads: Bool) {
 @Test func rebuiltTreeSharesWhatDidNotChange() throws {
     func rows(detail: String) -> [OutlineFlatRow<Int>] {
         [(1, nil), (2, 1), (3, 2), (4, 1), (5, 4)].map { id, parentID in
-            OutlineFlatRow(id: id, parentID: parentID, title: "\(id)", detail: id == 3 ? OutlineDetail(text: detail) : nil)
+            OutlineFlatRow(id: id, parentID: parentID, title: "\(id)", detail: id == 3 ? OutlineDetail(text: detail, dotColor: .gray) : nil)
         }
     }
     let before = Node.makeTree(from: rows(detail: "Indexing"))
@@ -295,7 +295,7 @@ func randomChangesShowTheRightFolders(seed: UInt64) async throws {
         var all: [Folder] { [self] + children.flatMap(\.all) }
         var node: Node { ChidoriAppTests.node(id, detail, children.map(\.node)) }
         func rows(parentID: Int? = nil) -> [OutlineFlatRow<Int>] {
-            [OutlineFlatRow(id: id, parentID: parentID, title: "Folder \(id)", detail: OutlineDetail(text: detail))]
+            [OutlineFlatRow(id: id, parentID: parentID, title: "Folder \(id)", detail: OutlineDetail(text: detail, dotColor: .gray))]
                 + children.flatMap { $0.rows(parentID: id) }
         }
     }

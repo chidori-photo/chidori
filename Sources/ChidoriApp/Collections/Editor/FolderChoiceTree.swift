@@ -8,13 +8,15 @@ import ChidoriDomain
 /// choosing is quick and works without it.
 struct FolderChoiceTree: View {
     let list: FolderList
+    let labels: ColorLabelText
     /// Gets nil if the user chose none.
     let onChoose: (Folder?) -> Void
 
     @State private var highlighted: [Int64]
 
-    init(list: FolderList, chosen: Int64?, onChoose: @escaping (Folder?) -> Void) {
+    init(list: FolderList, labels: ColorLabelText, chosen: Int64?, onChoose: @escaping (Folder?) -> Void) {
         self.list = list
+        self.labels = labels
         self.onChoose = onChoose
         _highlighted = State(initialValue: chosen.map { [$0] } ?? [])
     }
@@ -23,6 +25,7 @@ struct FolderChoiceTree: View {
         VStack(alignment: .leading, spacing: 0) {
             OutlineTreeView(
                 nodes: list.nodes,
+                replacedDetails: labels.replacedOutlineDetails,
                 selection: $highlighted,
                 accessibilityLabel: "Folder for the rule",
                 expandsOnlyKnown: true,
@@ -45,6 +48,6 @@ struct FolderChoiceTree: View {
 
 #if DEBUG
 #Preview {
-    FolderChoiceTree(list: PreviewFixtures.makeModel().folderList, chosen: nil) { _ in }
+    FolderChoiceTree(list: PreviewFixtures.makeModel().folderList, labels: .colors, chosen: nil) { _ in }
 }
 #endif
