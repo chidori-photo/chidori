@@ -175,7 +175,7 @@ private func click(_ button: NSControl?) {
     await model.readCollections()
     let shown = model.folderContents?.snapshot
     let editor = try await model.edit(nil)
-    #expect(editor.texts == ["All of these fit, 1 rule", "Label is Red. Rule 1 of 1 in All of"])
+    #expect(editor.texts == ["All of these fit, 1 rule", "Color Label is Red. Rule 1 of 1 in All of"])
     #expect(editor.whyNotSaved(in: model.collections.tree) == "Enter a name.")
     await model.save()
     #expect(try model.savedNames == [])
@@ -204,8 +204,8 @@ private func click(_ button: NSControl?) {
     #expect(editor.name == "Italy" && !editor.hasChanges)
     #expect(editor.texts == [
         "All of these fit, 3 rules", "Folder is in Library and its subfolders. Rule 1 of 3 in All of",
-        "None of these fit, 2 rules. Rule 2 of 3 in All of", "Label is Red. Rule 1 of 2 in None of",
-        "Keywords has none. Rule 2 of 2 in None of", "Rating is Rejected. Rule 3 of 3 in All of",
+        "None of these fit, 2 rules. Rule 2 of 3 in All of", "Color Label is Red. Rule 1 of 2 in None of",
+        "Keyword has none. Rule 2 of 2 in None of", "Rating is Rejected. Rule 3 of 3 in All of",
     ])
     // Its own name, also in another spelling, is free.
     editor.name = "ITALY"
@@ -881,7 +881,7 @@ func aSaveThatWaitsIsTakenBack(key: String) async throws {
     #expect(!editor.isAskingToDiscard && model.collections.editor === editor)
     editor.setRule(DraftRule(.noKeyword), of: editor.lines[1].id)
     editor.add(group: false, to: 0)
-    #expect(editor.texts == ["All of these fit, 1 rule", "Label is Red. Rule 1 of 1 in All of"], "nothing changes that isn't saved")
+    #expect(editor.texts == ["All of these fit, 1 rule", "Color Label is Red. Rule 1 of 1 in All of"], "nothing changes that isn't saved")
 
     let next = try PreviewFixtures.makeEditor(of: nil)
     model.collections.editor = next
@@ -1304,13 +1304,14 @@ extension WindowTests {
         await app.settle()
         #expect(sheet.firstResponder === list)
         #expect(list.accessibilityRole() == .list && list.accessibilityLabel() == "Rules")
-        #expect(list.accessibilityValue() as? String == "Label is Red. Rule 1 of 1 in All of")
+        #expect(list.accessibilityValue() as? String == "Color Label is Red. Rule 1 of 1 in All of")
 
         try await app.press(.returnKey, in: sheet)
         #expect(app.focused(in: sheet) == "What the rule is about")
         let menu = try #require(sheet.firstResponder as? NSPopUpButton)
         #expect(menu.itemTitles == [
-            "Label", "Rating", "Keyword", "Keywords", "Number of Keywords", "Date", "Kind", "Folder", "Path", "Collection",
+            "Rating and Label", "Rating", "Color Label", "Keywords", "Keyword", "Number of Keywords",
+            "File", "Capture Date", "Kind", "Source", "Folder", "Path", "Collection",
         ])
         menu.menu?.performActionForItem(at: menu.indexOfItem(withTitle: "Path"))
         await app.settle()
@@ -1582,7 +1583,7 @@ extension WindowTests {
         #expect(editor.draft[id]?.content == .rule(DraftRule(.rating(.atLeast(.four)), isNegated: true)))
         #expect(try await window.texts().contains(starsHint))
 
-        try choose("Date", in: kinds)
+        try choose("Capture Date", in: kinds)
         found = try await window.controls()
         #expect((found["How it is meant"] as? NSPopUpButton)?.itemTitles == [
             "is between", "is from", "is before", "is not between", "is not from", "is not before",

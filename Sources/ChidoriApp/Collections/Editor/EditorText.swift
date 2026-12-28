@@ -44,16 +44,24 @@ enum EditorText {
 
     static func name(_ kind: RuleKind) -> String {
         switch kind {
-        case .label: "Label"
+        case .label: "Color Label"
         case .rating: FilterText.ratingName
         case .keyword: "Keyword"
-        case .anyKeyword: "Keywords"
         case .numberOfKeywords: "Number of Keywords"
-        case .date: "Date"
+        case .date: "Capture Date"
         case .kind: "Kind"
         case .path: "Path"
         case .folder: "Folder"
         case .collection: "Collection"
+        }
+    }
+
+    static func name(_ group: RuleKindGroup) -> String {
+        switch group {
+        case .marks: "Rating and Label"
+        case .keywords: "Keywords"
+        case .file: "File"
+        case .source: "Source"
         }
     }
 
@@ -76,8 +84,13 @@ enum EditorText {
         }
         switch rule.value {
         case .label, .rating, .kind: return pair("is", "is not")
-        case .keyword: return pair("has", "doesn't have")
-        case .noKeyword: return pair("has none", "has any")
+        case .keyword, .noKeyword:
+            // One menu for both, although they are stored as different rules.
+            let one = if case .keyword = rule.value { rule.value } else { DraftRule.Value.keyword(nil, includesNested: true) }
+            return [
+                (name: "has", rule: DraftRule(one)), (name: "doesn't have", rule: DraftRule(one, isNegated: true)),
+                (name: "has any", rule: DraftRule(.noKeyword, isNegated: true)), (name: "has none", rule: DraftRule(.noKeyword)),
+            ]
         case .numberOfKeywords(let numbers):
             func relation(_ form: DraftNumbers.Form, isNegated: Bool) -> (name: String, rule: DraftRule) {
                 (name: name(form, isNegated), rule: DraftRule(.numberOfKeywords(numbers.compared(form)), isNegated: isNegated))
@@ -298,7 +311,7 @@ enum FixedRuleText {
             case (nil, let before?): "before \(moment(before))"
             case (nil, nil): ""
             }
-            return "Date is \(isNegated ? "not " : "")\(moments)"
+            return "Capture Date is \(isNegated ? "not " : "")\(moments)"
         // The editor can change these.
         case .all, .any, .not, .label, .rejected, .stars, .keyword, .noKeyword, .numberOfKeywords, .kind, .pathContains,
              .folder, .collection:

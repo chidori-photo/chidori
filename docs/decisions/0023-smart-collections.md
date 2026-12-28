@@ -41,7 +41,7 @@ The maintainer decided on 2026-12-27 ([#968](https://github.com/chidori-photo/ch
 - **What an item stores counts** (D11), and not what is implied: "Places > Rome" is one keyword. LightCraft counts the same way.
 - **Whole numbers from 0 to 9,999,** which is more than any photo has. `NumberOfKeywords` can't hold another one. Of the two for "is between", the smaller one is always first.
 - **Each comparison is stored as the user chose it,** although "less than 3" and "at most 2" find the same. "Is not" is "not" around "is", as for other rules.
-- **"Is 0" finds the same as "no keyword",** also for files that can't get any. Both stay, because catalogs have the older one, and "has none" and "has any" need no number.
+- **"Is 0" finds the same as "no keyword",** also for files that can't get any. Both stay, because catalogs have the older one, and "has none" and "has any" need no number. In the editor they are in the second menu of Keyword.
 
 #### Text in the path
 

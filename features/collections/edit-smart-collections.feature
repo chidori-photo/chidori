@@ -69,12 +69,12 @@ Feature: Editing smart collections
 
       Examples:
         | kind     | relations                                               | value                                    |
-        | Label    | is, is not                                              | one of the five labels, or no label      |
         | Rating   | is, is not                                              | one to five stars or more, no rating or rejected, in the order of the filter |
+        | Color Label | is, is not                                           | one of the five labels, or no label      |
         | Keyword  | has, doesn't have                                       | a keyword that I find by typing, nested ones included or not |
-        | Keywords | has none, has any                                       | none                                     |
+        | Keyword  | has any, has none                                       | none                                     |
         | Number of Keywords | is, is not, is less than, is at most, is at least, is more than, is between | a whole number, or two |
-        | Date     | is between, is from, is before, and "is not" for each   | one day or two                           |
+        | Capture Date | is between, is from, is before, and "is not" for each   | one day or two                           |
         | Kind     | is, is not                                              | photo, video or other file               |
         | Folder   | is in, is not in                                        | a folder from the folder tree, its subfolders included or not |
         | Path     | contains, doesn't contain                               | a text                                   |

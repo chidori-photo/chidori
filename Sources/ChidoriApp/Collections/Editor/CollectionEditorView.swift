@@ -397,7 +397,7 @@ private struct RuleParts: View {
         if let kind = rule.kind {
             let kinds = RuleKind.allCases
             RuleMenu(
-                label: "What the rule is about", choices: kinds.map { .init(title: EditorText.name($0)) },
+                label: "What the rule is about", choices: kinds.map { .init(title: EditorText.name($0), group: EditorText.name($0.group)) },
                 chosen: kinds.firstIndex(of: kind), place: place(0)
             ) { index in
                 // Choosing the same again keeps the value.

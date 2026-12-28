@@ -402,7 +402,7 @@ extension WindowTests {
             let heard = announcements.said().joined(separator: " ")
             #expect(heard.contains(said) && heard.ranges(of: "Moved.").count == 1 && !heard.contains("Label is"))
             #expect(try sheet.focused === list && editor.selectedRow == editor.draft.id("yellow"))
-            #expect((list.accessibilityValue() as? String)?.hasPrefix("Label is Yellow. Rule") == true)
+            #expect((list.accessibilityValue() as? String)?.hasPrefix("Color Label is Yellow. Rule") == true)
         }
         // With another key, they do what they did before or nothing.
         try await sheet.press(.upArrow, [.option, .command])
@@ -416,7 +416,7 @@ extension WindowTests {
         defer { sheet.close() }
         let editor = sheet.editor
         let handle = try await sheet.handle("blue")
-        #expect(handle.accessibilityLabel() == "Move, Label is Blue. Rule 2 of 2 in All of")
+        #expect(handle.accessibilityLabel() == "Move, Color Label is Blue. Rule 2 of 2 in All of")
         let names = { (view: NSView) in view.accessibilityCustomActions()?.map(\.name) }
         #expect(names(handle) == ["Move Up", "Move into Group Above", "Remove Rule"])
         let menu = handle.makeMenu()

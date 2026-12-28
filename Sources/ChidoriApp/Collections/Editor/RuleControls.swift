@@ -190,6 +190,8 @@ struct RuleMenu: NSViewRepresentable {
     struct Choice {
         let title: String
         var image: NSImage?
+        /// The heading above it, which stands there once for all that follow each other.
+        var group: String?
     }
 
     let label: String
@@ -220,14 +222,25 @@ struct RuleMenu: NSViewRepresentable {
         if context.coordinator.titles != titles {
             context.coordinator.titles = titles
             button.removeAllItems()
-            for choice in choices {
+            var group: String?
+            for (index, choice) in choices.enumerated() {
+                if let next = choice.group, next != group {
+                    group = next
+                    let heading = NSMenuItem.sectionHeader(title: next)
+                    heading.tag = -1
+                    button.menu?.addItem(heading)
+                }
                 // Not `addItem(withTitle:)`, which removes an item with the same title.
                 let item = NSMenuItem(title: choice.title, action: nil, keyEquivalent: "")
                 item.image = choice.image
+                // Its place in the menu would count the headings too.
+                item.tag = index
                 button.menu?.addItem(item)
             }
         }
-        if button.indexOfSelectedItem != chosen ?? -1 { button.selectItem(at: chosen ?? -1) }
+        if button.selectedItem?.tag != chosen {
+            button.selectItem(at: chosen.map { button.indexOfItem(withTag: $0) } ?? -1)
+        }
     }
 
     @MainActor
@@ -235,7 +248,7 @@ struct RuleMenu: NSViewRepresentable {
         var onChoose: (Int) -> Void = { _ in }
         var titles: [String] = []
 
-        @objc func choose(_ button: NSPopUpButton) { onChoose(button.indexOfSelectedItem) }
+        @objc func choose(_ button: NSPopUpButton) { onChoose(button.selectedTag()) }
     }
 }
 

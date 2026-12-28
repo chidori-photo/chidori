@@ -359,13 +359,13 @@ func whatIsGoneMissingOrALoopIsMarked(value: DraftRule.Value, isMarked: Bool) th
 // MARK: - In words
 
 @Test(arguments: [
-    (DraftRule(.label(nil)), "Label is No label"),
-    (DraftRule(.label(.red), isNegated: true), "Label is not Red"),
+    (DraftRule(.label(nil)), "Color Label is No label"),
+    (DraftRule(.label(.red), isNegated: true), "Color Label is not Red"),
     (DraftRule(.keyword(1, includesNested: true)), "Keyword has Rome, with nested ones"),
     (DraftRule(.keyword(1, includesNested: false), isNegated: true), "Keyword doesn't have Rome"),
     (DraftRule(.keyword(5, includesNested: true)), "Keyword has Deleted keyword"),
     (DraftRule(.keyword(nil, includesNested: true)), "Keyword has no keyword chosen"),
-    (DraftRule(.noKeyword), "Keywords has none"), (DraftRule(.noKeyword, isNegated: true), "Keywords has any"),
+    (DraftRule(.noKeyword), "Keyword has none"), (DraftRule(.noKeyword, isNegated: true), "Keyword has any"),
     (DraftRule(numbers(.exactly, "0")), "Number of Keywords is 0"),
     (DraftRule(numbers(.exactly, "2"), isNegated: true), "Number of Keywords is not 2"),
     (DraftRule(numbers(.lessThan, "3")), "Number of Keywords is less than 3"),
@@ -398,6 +398,23 @@ func voiceOverReadsARule(rule: DraftRule, text: String) throws {
     #expect(EditorText.spoken(line, isClosed: false, in: try makeContext(), labels: .colors) == "\(text). Rule 2 of 3 in Any of")
 }
 
+@Test func eachHeadingOfTheKindsOfRulesIsThereOnce() {
+    var headings: [String] = []
+    for name in RuleKind.allCases.map({ EditorText.name($0.group) }) where headings.last != name { headings.append(name) }
+    #expect(headings == ["Rating and Label", "Keywords", "File", "Source"])
+}
+
+@Test func aRuleForAKeywordAlsoAsksForAnyOrNone() {
+    let rome = DraftRule(.keyword(1, includesNested: false), isNegated: true)
+    #expect(EditorText.relation(of: rome) == "doesn't have")
+    let relations = EditorText.relations(of: rome)
+    #expect(relations.map(\.name) == ["has", "doesn't have", "has any", "has none"])
+    #expect(relations.first?.rule == DraftRule(.keyword(1, includesNested: false)), "the keyword stays")
+    let none = DraftRule(.noKeyword)
+    #expect(relations.last?.rule == none && EditorText.relation(of: none) == "has none")
+    #expect(EditorText.relations(of: none).first?.rule == DraftRule(.keyword(nil, includesNested: true)))
+}
+
 /// Such as 1/1/2024, 6:30:05 PM. Capture dates have no time zone.
 private func moment(_ milliseconds: Int64) -> String {
     var style = Date.FormatStyle(date: .numeric, time: .standard)
@@ -412,10 +429,10 @@ private func moment(_ milliseconds: Int64) -> String {
         return EditorText.value(of: rule, in: try makeContext(), labels: .colors)
     }
     let (first, last) = (1_704_067_200_000 + Int64(5_000), 1_704_067_200_000 + day + 65_000)
-    #expect(try text(first, last) == "Date is from \(moment(first)) until \(moment(last))")
-    #expect(try text(first, last, isNegated: true) == "Date is not from \(moment(first)) until \(moment(last))")
-    #expect(try text(first, nil) == "Date is from \(moment(first))")
-    #expect(try text(nil, last) == "Date is before \(moment(last))")
+    #expect(try text(first, last) == "Capture Date is from \(moment(first)) until \(moment(last))")
+    #expect(try text(first, last, isNegated: true) == "Capture Date is not from \(moment(first)) until \(moment(last))")
+    #expect(try text(first, nil) == "Capture Date is from \(moment(first))")
+    #expect(try text(nil, last) == "Capture Date is before \(moment(last))")
     // To the millisecond, but only if there are any.
     #expect(try text(first + 7, nil) != text(first + 8, nil))
     #expect(try text(.min, nil).count > 20)
