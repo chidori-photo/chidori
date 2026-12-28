@@ -34,8 +34,8 @@ private func updated(
     #expect(try updated(established, adding: arrivals.reversed() + [200, 230]) == order)
 }
 
-/// Golden orders of version 1, from the same Python model as those of the
-/// strategies.
+/// Golden orders of version 1, from the same model as those of the strategies,
+/// `scripts/shuffle-model.py`.
 @Test func updatesOfVersionOneNeverChange() throws {
     #expect(try updated([5, 3, 9, 1, 7], removing: [9], adding: [10, 11, 12, 14]) == [5, 3, 1, 7, 14, 11, 10, 12])
     #expect(

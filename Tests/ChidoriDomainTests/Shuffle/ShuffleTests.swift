@@ -187,16 +187,22 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
     }
 }
 
-@Test func missingPhotosDoNotChangeTheOrderOfTheOthers() throws {
-    let items = (Int64(1)...50).map { ShuffleItem(id: $0, group: .folder($0 % 7)) }
-    let seed = ShuffleSeed(rawValue: 6)
-    let configuration = ShuffleConfiguration.stratified(by: .folder)
-    let without = try Shuffle.order(of: ShuffleInput(items, groupedBy: .folder), by: configuration, seed: seed)
-    let with = try Shuffle.order(
-        of: ShuffleInput(items, groupedBy: .folder, missingItemIDs: Array(100...130)),
-        by: configuration, seed: seed)
-    #expect(Array(with.prefix(50)) == without)
-    #expect(Array(with.suffix(31)) != Array(100...130))
+/// How many random numbers the others use depends on how many there are and on the strategy.
+@Test func theOrderOfMissingPhotosDoesNotDependOnTheOthers() throws {
+    let missing = Array(Int64(1_000)...1_030)
+    var orders: Set<[Int64]> = []
+    for count in [0, 1, 49, 50] as [Int64] {
+        var population = Population("\(count) photos")
+        population.addFolder(1, in: nil, photos: Int(count))
+        population.missing = missing
+        for configuration in configurations {
+            let order = try Shuffle.order(
+                of: population.input(for: configuration), by: configuration, seed: ShuffleSeed(rawValue: 6))
+            orders.insert(order.suffix(missing.count))
+        }
+    }
+    #expect(orders.count == 1)
+    #expect(orders.first != missing)
 }
 
 @Test func theInputMustHaveTheGroupingOfTheConfiguration() throws {
@@ -263,7 +269,7 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
 
 /// The exact orders of algorithm version 1. A seed promises them, so if one
 /// changes, `ShuffleConfiguration.algorithmVersion` must go up. They come from a
-/// separate model of the decision in Python, not from this code.
+/// separate model of the decision, `scripts/shuffle-model.py`, not from this code.
 ///
 /// Folder 1 is open and has photos 1–2 and the folders 2 (3–5) and 4 (13–14).
 /// Folder 3 (6–12) is inside folder 2. Photos 20–24 are missing.

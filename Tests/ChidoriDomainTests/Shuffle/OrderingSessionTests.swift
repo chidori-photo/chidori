@@ -63,30 +63,35 @@ func foldersWithEquallyManyPhotosHaveTheirOwnPatterns(configuration: ShuffleConf
 }
 
 private struct GoldenOrder: Sendable {
-    let folderID: Int64
+    let population: Population
     let order: [Int64]
     let arrivals: [Int64]
 }
 
-/// The exact orders of two folders with the same photos and the same seed of the app: 1–14,
-/// the missing 20–24, and 30–34 that arrive later. The seed promises them, and they come
-/// from a separate model in Python, like the golden orders of the strategies.
+/// The exact orders of two folders and a smart collection with the same photos and the same seed
+/// of the app: 1–14, the missing 20–24, and 30–34 that arrive later. The smart collection has the
+/// ID of a folder too. The seed promises them, and they come from a separate model,
+/// `scripts/shuffle-model.py`, like the golden orders of the strategies.
 private let goldenOrders = [
     GoldenOrder(
-        folderID: 1,
+        population: Population(folderID: 1),
         order: [8, 5, 11, 1, 14, 3, 10, 9, 6, 13, 12, 7, 2, 4, 23, 20, 21, 24, 22],
         arrivals: [33, 30, 31, 32, 34]),
     GoldenOrder(
-        folderID: 2,
+        population: Population(folderID: 2),
         order: [10, 1, 2, 7, 3, 4, 12, 14, 11, 13, 6, 8, 5, 9, 24, 20, 22, 21, 23],
         arrivals: [30, 32, 34, 31, 33]),
+    GoldenOrder(
+        population: .collection(2),
+        order: [11, 2, 7, 4, 1, 10, 5, 6, 13, 14, 3, 12, 8, 9, 22, 24, 23, 21, 20],
+        arrivals: [31, 32, 33, 34, 30]),
 ]
 
 @Test(arguments: goldenOrders)
-private func theOrderOfAFolderFollowsFromTheSeedAndItsID(golden: GoldenOrder) throws {
-    let (folderID, order, arrivals) = (golden.folderID, golden.order, golden.arrivals)
+private func theOrderFollowsFromTheSeedAndTheFolderOrSmartCollection(golden: GoldenOrder) throws {
+    let (order, arrivals) = (golden.order, golden.arrivals)
     let session = try OrderingSession(
-        of: Population(folderID: folderID),
+        of: golden.population,
         read: PopulationInput(
             input: ShuffleInput(ungrouped: Array(1...14), missingItemIDs: Array(20...24)),
             lastItemID: 24),

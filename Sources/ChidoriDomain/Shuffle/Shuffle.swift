@@ -68,8 +68,8 @@ public enum Shuffle {
             }
         }
 
-        // With random numbers of their own, so the number of missing items makes
-        // no difference to the others.
+        // With random numbers of their own, so their order doesn't depend on how many
+        // the others used.
         var missing = input.missingItemIDs
         var missingRandom = seed.generator(for: .missingItems)
         try missingRandom.shuffle(&missing, in: missing.indices, cancellation: &cancellation)
