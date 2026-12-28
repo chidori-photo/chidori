@@ -135,6 +135,23 @@ bench-index-read:
 bench-large-photos:
     @{{slot}} --all 3600 bash scripts/run-bench.sh LargePhotoBench
 
+# Only a folder on the NAS can show a change. The second argument is a command that prints the
+# status time and path of each file there, best run on the NAS (docs/benchmarks/original-reads.md).
+# It isn't kept away from the NAS like the benchmarks, and writes only into a new folder in the one named.
+# See whether reading made-up files in a folder changes their status time.
+[positional-arguments]
+[group('Benchmarks')]
+check-status-time folder *look:
+    @{{slot}} 900 swift build -c release --force-resolved-versions --product OriginalReads
+    @.build/release/OriginalReads status-time "$@"
+
+# Measure bytes and time per photo with made-up files in a folder, by path and as chidori reads them (release).
+[positional-arguments]
+[group('Benchmarks')]
+measure-original-reads folder *copies:
+    @{{slot}} 900 swift build -c release --force-resolved-versions --product OriginalReads
+    @{{slot}} --all 1800 .build/release/OriginalReads measure "$@"
+
 # Time thumbnails in view on a made-up slow NAS, with and without indexing (release; synthetic).
 [group('Benchmarks')]
 bench-waiting-thumbnails:

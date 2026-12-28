@@ -23,6 +23,7 @@ let package = Package(
         .executable(name: "ProgressBench", targets: ["ProgressBench"]),
         .executable(name: "LoadedItemsBench", targets: ["LoadedItemsBench"]),
         .executable(name: "ShuffleSessionBench", targets: ["ShuffleSessionBench"]),
+        .executable(name: "OriginalReads", targets: ["OriginalReads"]),
         .executable(name: "LargePhotoBench", targets: ["LargePhotoBench"]),
         .executable(name: "WaitingThumbnailsBench", targets: ["WaitingThumbnailsBench"]),
         .executable(name: "KeywordBench", targets: ["KeywordBench"]),
@@ -173,6 +174,13 @@ let package = Package(
             name: "LargePhotoBench",
             dependencies: ["ChidoriServices", "ChidoriImaging"],
             path: "Benchmarks/LargePhotoBench"
+        ),
+        // Shows which ways of reading change a file's status time, and measures them (#1004); not
+        // imported by production modules.
+        .executableTarget(
+            name: "OriginalReads",
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriImaging"],
+            path: "Benchmarks/OriginalReads"
         ),
         // Standalone benchmark of thumbnails in view beside indexing (#901); not imported by
         // production modules.
