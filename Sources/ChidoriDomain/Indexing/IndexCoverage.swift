@@ -22,8 +22,6 @@ public struct IndexCoverage: Equatable, Sendable {
     /// Folders the user wants indexed, without missing ones.
     public let chosenFolderCount: Int
     public let chosenIndexedFolderCount: Int
-    /// Without those that couldn't be read, which `failedFolders` lists.
-    public let chosenStaleFolderCount: Int
     public let left: LeftToIndex
 
     public init(
@@ -80,8 +78,11 @@ public struct IndexCoverage: Equatable, Sendable {
         self.left = left
         chosenFolderCount = chosenTotal
         chosenIndexedFolderCount = chosenFolderCounts[.indexed] ?? 0
-        let failedCount = failedFolders.count { $0.isChosen && $0.indexState == .stale }
-        chosenStaleFolderCount = max(0, (chosenFolderCounts[.stale] ?? 0) - failedCount)
+    }
+
+    /// Stale folders without those that couldn't be read, which `failedFolders` lists.
+    public var onlyStaleFolderCount: Int {
+        max(0, staleFolderCount - failedFolders.count { $0.indexState == .stale })
     }
 
     /// The same with the counts as a catalog groups them, where a state without

@@ -353,7 +353,8 @@ func theWindowSaysWhenACheckOnlyReadsPhotos() async throws {
     try await session.lookAndHold(library.hasher)
     let model = session.model
     #expect(model.librarySubtitle == "Reading photos to recognize moves")
-    #expect(model.libraryStatus?.text.hasSuffix(", reading photos to recognize moves") == true)
+    #expect(model.libraryStatus?.activity
+        == "Reading photos, so that labels and keywords follow them when they move")
     #expect(model.canPerform(.stopReading) && !model.canPerform(.stopRescan))
     let stop = model.libraryMenu.joined().filter { $0.shortcut == KeyboardShortcut(".", modifiers: .command) }
     #expect(stop.map(\.title) == ["Stop Reading Photos"])

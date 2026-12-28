@@ -88,10 +88,10 @@ private func status(
     let paused = status(try coverage(job: .interrupted))
     #expect(paused.controls == [.resume, .abandon])
     #expect(paused.more.isEmpty)
-    #expect(paused.text == "2 of 3 chosen folders indexed, indexing paused")
+    #expect(paused.text == "Indexing is paused. 2 of 3 chosen folders indexed")
     // Even if nothing is left.
     let almostDone = status(try coverage(notIndexed: 0, job: .interrupted))
-    #expect(almostDone.text == "2 of 2 chosen folders indexed, indexing paused")
+    #expect(almostDone.text == "Indexing is paused. 2 of 2 chosen folders indexed")
 }
 
 /// Also after a crash, which leaves the job `running`.
@@ -229,7 +229,7 @@ private func report(
 @Test func checkingForChangesKeepsTheCoverageAndTheButtons() throws {
     let idle = status(try coverage())
     let rescanning = status(try coverage(), isRescanning: true)
-    #expect(rescanning.text == idle.text + ", checking for changes")
+    #expect(rescanning.text == "Checking the open folder for changes. " + idle.text)
     #expect(rescanning.controls == idle.controls)
     #expect(rescanning.more == idle.more)
 }
@@ -256,7 +256,7 @@ private func statusDuringACheck(
         #expect(checking.controls == [.start(suggested), .stopRescan])
         #expect(checking.highlightedControl == idle.highlightedControl)
         #expect(checking.more == idle.more)
-        #expect(checking.text == idle.text + ", checking for changes")
+        #expect(checking.text == "Checking for changes. " + idle.text)
     }
     #expect(statusDuringACheck(.automatic, try coverage(job: .interrupted)).controls
         == [.resume, .abandon, .stopRescan])
@@ -266,14 +266,15 @@ private func statusDuringACheck(
 @Test func readingPhotosIsNotCalledCheckingForChanges() throws {
     let idle = statusDuringACheck(nil, try coverage())
     let reading = statusDuringACheck(.onlyReadingPhotos, try coverage())
-    #expect(reading.text == idle.text + ", reading photos to recognize moves")
+    #expect(reading.text
+        == "Reading photos, so that labels and keywords follow them when they move. " + idle.text)
     #expect(reading.controls == idle.controls + [.stopReading])
     #expect(LibraryStatusControl.stopReading.title == "Stop Reading Photos")
     #expect(reading.more == idle.more)
     let indexing = LibraryStatus(
         coverage: try coverage(), volume: .available, isIndexing: true, isRescanning: false, check: .onlyReadingPhotos
     )
-    #expect(indexing.text == "Starting to index. Reading photos to recognize moves continues afterwards.")
+    #expect(indexing.text == "Starting to index. Reading photos continues afterwards")
     #expect(indexing.controls == [.pause, .stopReading])
     #expect(statusDuringACheck(.onlyReadingPhotos, try coverage(job: .interrupted)).controls
         == [.resume, .abandon, .stopReading])
@@ -422,9 +423,8 @@ private func messageHeight(_ model: AppModel) throws -> CGFloat {
     defer { details.close() }
     let texts = details.spokenNames(.staticText)
     let expected = [
-        try #require(model.libraryStatus).text,
-        LibrarySummaryText.coverageDetails(try #require(snapshot.coverage)),
-        LibrarySummaryText.volumeText(.available),
+        try #require(model.libraryStatus).coverage,
+        "Folders: 1 not indexed",
         "Library/Photos",
         "Indexed · Red label · \(try #require(model.folderContents).snapshot.count) items",
         "Library/Photos/beach.jpg",

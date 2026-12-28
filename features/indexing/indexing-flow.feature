@@ -9,7 +9,7 @@ Feature: Start and control indexing
     Then a queued job covers the whole root
     And indexing runs off the main thread while the window stays responsive
     And the toolbar says how many folders are done
-    And the details show how many folders are indexed, how many are being indexed or wait for it, and how many are not indexed
+    And the details show how many of the chosen folders are indexed, and how many are left or not indexed
 
   @ui
   Scenario: I can see how far indexing is

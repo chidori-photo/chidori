@@ -206,6 +206,9 @@ extension CatalogIndexer {
         }
         let now = clock.nowMilliseconds()
         var toCheck = known.filter { !rescan.isDone(with: $0, at: now) }
+        if !toCheck.isEmpty {
+            reportCheck(.folders(finished: known.count - toCheck.count, found: known.count), run: run)
+        }
         // It goes on with the folders also if this uses up its limit.
         _ = try await fingerprintAnnotatedItems(in: toCheck, connection: connection, run: run, rescan: &rescan)
         // A check of chosen folders saves no time of its own, so each one would read the twins of all
@@ -227,7 +230,8 @@ extension CatalogIndexer {
         }
         let returned = try await findAgain(missing, connection: connection, run: run, rescan: &rescan)
         try await bringUpToDate(
-            toCheck + returned, connection: connection, policy: .scheduled, run: run, rescan: &rescan
+            toCheck + returned, finishedBefore: known.count - toCheck.count, connection: connection,
+            policy: .scheduled, run: run, rescan: &rescan
         )
         if rescan.folderIDs == nil {
             try await fingerprintPossibleMoves(of: folders, connection: connection, run: run, rescan: &rescan)
@@ -372,8 +376,12 @@ extension CatalogIndexer {
     /// Parents come before what is inside them, so no folder is rescanned twice:
     /// only the listing of its parent can still bring a folder back, and that
     /// happens before its own turn.
+    ///
+    /// - Parameter finishedBefore: How many folders the check was done with before these. Nil if
+    ///   they aren't what the check is about, so that nothing is reported.
     func bringUpToDate(
         _ folders: [Folder],
+        finishedBefore: Int? = nil,
         connection: RunConnection,
         policy: RescanPolicy,
         run: RunToken,
@@ -394,8 +402,17 @@ extension CatalogIndexer {
         // A job never covers missing folders, so this is looked up again
         // whenever some came back.
         var waiting = try store.foldersWaitingForActiveJob()
-        while !worklist.isEmpty {
-            let next = worklist.removeLast()
+        var finished = finishedBefore ?? 0
+        /// Costs no time, because the numbers are known already.
+        func report(in folder: RelativePath?) {
+            if finishedBefore != nil {
+                reportCheck(.folders(finished: finished, found: finished + worklist.count), in: folder, run: run)
+            }
+        }
+        while let next = worklist.last {
+            report(in: next.path)
+            worklist.removeLast()
+            finished += 1
             try checkCanContinue(run)
             // Read again, because it may have gone missing with its parent.
             guard let folder = try store.folder(id: next.id), !folder.isMissing else {
@@ -422,6 +439,7 @@ extension CatalogIndexer {
                 waiting = try store.foldersWaitingForActiveJob()
             }
         }
+        report(in: nil)
     }
 
     /// Rescans one of these folders, and returns those inside it that came back.

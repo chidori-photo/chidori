@@ -12,15 +12,13 @@ struct CatalogBackupSettingsView: View {
     /// SwiftUI draws a view again only if something changed that it reads, and the clock doesn't
     /// count. So this does, when "today" becomes "yesterday".
     @State private var dayChanges = 0
-    /// How far the running backup is, or nil if nobody can say. Here and not in the model,
-    /// because only this view needs it, and only while it is there.
-    @State private var progress: CatalogBackupProgress?
+    private let progress: CatalogBackupProgress?
 
     /// - Parameter progress: For previews, whose backups aren't real.
     init(model: AppModel, now: @escaping () -> Date = { .now }, progress: CatalogBackupProgress? = nil) {
         self.model = model
         self.now = now
-        _progress = State(initialValue: progress)
+        self.progress = progress
     }
 
     /// Nil also while the catalog isn't open. It can be there then to find the backups.
@@ -52,7 +50,7 @@ struct CatalogBackupSettingsView: View {
                 .controlSize(.small)
                 // Always there meanwhile, so that nothing below moves in the middle of a backup.
                 if model.isBackingUpCatalog {
-                    CatalogBackupProgressBar(progress: progress)
+                    RunningCatalogBackup(model: model, progress: progress)
                 }
                 if let reason = model.backupsNotShown {
                     LibraryMessage(.problem, reason)
@@ -71,8 +69,6 @@ struct CatalogBackupSettingsView: View {
         .task(id: model.isCatalogOpen) { await model.refreshCatalogBackupStatus() }
         // Ends with the window, and does nothing unless a copy is still to be uploaded.
         .task(id: status?.iCloud.isWaitingForUpload) { await model.followICloudUpload() }
-        // Also ends with the window.
-        .task(id: model.isBackingUpCatalog) { await model.followBackup { progress = $0 } }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             dayChanges += 1
         }
@@ -204,6 +200,47 @@ struct CatalogBackupSettingsView: View {
             .foregroundStyle(Color.primary)
             // Wraps onto more lines instead of being cut off.
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// How far the backup is that is being made, in the settings and in the details. Put it there only
+/// meanwhile. It asks about twice a second, for as long as it is there.
+struct RunningCatalogBackup: View {
+    let model: AppModel
+    /// Nil if nobody can say. Here and not in the model, because nobody else needs it.
+    @State private var progress: CatalogBackupProgress?
+
+    /// - Parameter progress: For previews, whose backups aren't real.
+    init(model: AppModel, progress: CatalogBackupProgress? = nil) {
+        self.model = model
+        _progress = State(initialValue: progress)
+    }
+
+    var body: some View {
+        CatalogBackupProgressBar(progress: progress)
+            .task { await model.followBackup { progress = $0 } }
+    }
+}
+
+/// When the catalog was last backed up, for the details.
+struct LastCatalogBackupLine: View {
+    let model: AppModel
+    /// The model learns it only a minute after the launch, so that no message about it comes
+    /// while the first photos appear. But who opens the details wants to know it.
+    @State private var early: CatalogBackupStatus?
+
+    var body: some View {
+        let status = model.catalogBackupStatus ?? early
+        if let status {
+            if let text = CatalogBackupText.lastBackupLine(status, now: .now) {
+                Text(text)
+                    .help(CatalogBackupText.lastBackupLine(status, now: nil) ?? "")
+            }
+        } else if let backups = model.environment?.catalogBackups {
+            // Keeps the place.
+            Text(" ")
+                .task { early = await backups.status() }
+        }
     }
 }
 

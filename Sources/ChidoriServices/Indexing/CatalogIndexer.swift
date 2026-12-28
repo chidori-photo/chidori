@@ -131,7 +131,9 @@ public actor CatalogIndexer {
         didSet { progressStore.value = nil }
     }
 
-    private let progressStore = IndexProgressStore()
+    private let progressStore = ProgressStore<IndexProgress>()
+    /// Not emptied with each run, because a check goes on after making way for others.
+    private let checkProgressStore = ProgressStore<CheckProgress>()
     private let failureTimeStore = FolderFailureTimes()
 
     /// When index jobs last failed to read each folder, by its ID, in milliseconds since the Unix
@@ -145,6 +147,21 @@ public actor CatalogIndexer {
     /// `nonisolated`, never waits for this actor.
     public nonisolated var progress: IndexProgress? {
         progressStore.value
+    }
+
+    /// How far the check is that goes on, also while it makes way. `ChangeChecks` empties it, so
+    /// it only counts while there is a check. Like `progress`, it never waits.
+    public nonisolated var checkProgress: CheckProgress? {
+        checkProgressStore.value
+    }
+
+    /// What index jobs and checks wait for now, or nil if they get on.
+    public nonisolated var wait: NASWait? {
+        reader.wait()
+    }
+
+    nonisolated func forgetCheckProgress() {
+        checkProgressStore.value = nil
     }
 
     /// Creates an indexer with injected I/O, clock and deterministic random seed.
@@ -209,10 +226,18 @@ public actor CatalogIndexer {
         _ = try currentWriter(for: run)
     }
 
+    /// Reports how far the check of `run` is, and the folder it is in.
+    func reportCheck(_ amount: CheckProgress.Amount, in folder: RelativePath? = nil, run: RunToken) {
+        if currentRun == run {
+            checkProgressStore.value = CheckProgress(amount, readingFolder: folder)
+        }
+    }
+
     /// Reports the folders `run` is done with, those it has found and the one it reads
     /// next, with those above it.
     private func reportFolders(
-        finished: Int, found: Int, finishedShare: Double, reading: [Int64], isResumed: Bool, run: RunToken
+        finished: Int, found: Int, finishedShare: Double, reading: [Int64], in folder: RelativePath,
+        isResumed: Bool, run: RunToken
     ) {
         guard currentRun == run else {
             return
@@ -223,7 +248,8 @@ public actor CatalogIndexer {
             finishedShare: finishedShare,
             mediaCount: progress?.mediaCount ?? 0,
             isResumed: isResumed,
-            readingFolderIDs: reading
+            readingFolderIDs: reading,
+            readingFolder: folder
         )
     }
 
@@ -440,6 +466,7 @@ public actor CatalogIndexer {
                     finishedShare: finishedShare,
                     // Goes up from the folder until there is none above.
                     reading: Array(sequence(first: next.id) { parentIDs[$0] }),
+                    in: next.path,
                     isResumed: isResumed,
                     run: run
                 )

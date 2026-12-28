@@ -120,8 +120,9 @@ private struct LibraryDetailsButton: View {
     }
 }
 
-/// The only symbol that moves while chidori indexes or checks for changes. That can take
-/// hours, so with Reduce Motion it stays as it is. The subtitle says in words what runs.
+/// The only symbol that moves while chidori indexes, checks for changes or backs up. That can take
+/// hours, so with Reduce Motion it stays as it is. The subtitle says in words what runs, except for
+/// a backup, which only the details mention.
 struct LibraryDetailsSymbol: View {
     let isWorking: Bool
 
@@ -163,12 +164,29 @@ private struct RightPanelButton: View {
     }
 }
 
-/// The popover with everything that the toolbar has no room for: the problems of the library, the
-/// whole status, the folder counts, and where the open folder and the selected photo are.
+/// The popover with everything that the toolbar has no room for: the problems of the library, what
+/// goes on and in which folder, how much is indexed, the last backup, and where the open folder and
+/// the selected photo are.
 struct LibraryDetails: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
-    let onShowFolder: (Int64) -> Void
+    private let work: WorkMoment?
+    private let backup: CatalogBackupProgress?
+    private let onShowFolder: (Int64) -> Void
+
+    /// - Parameters:
+    ///   - work: For previews, whose work isn't real.
+    ///   - backup: The same for a backup.
+    init(
+        model: AppModel, snapshot: LibrarySnapshot, work: WorkMoment? = nil, backup: CatalogBackupProgress? = nil,
+        onShowFolder: @escaping (Int64) -> Void
+    ) {
+        self.model = model
+        self.snapshot = snapshot
+        self.work = work
+        self.backup = backup
+        self.onShowFolder = onShowFolder
+    }
 
     var body: some View {
         let problems = model.libraryProblems(in: snapshot)
@@ -177,19 +195,36 @@ struct LibraryDetails: View {
                 LibraryProblemsView(model: model, problems: problems, onShowFolder: onShowFolder)
                 Divider()
             }
+            if model.isBackingUpCatalog {
+                section("Backing up") {
+                    RunningCatalogBackup(model: model, progress: backup)
+                }
+            }
             section(snapshot.rootFolder?.path.displayPath ?? "Library") {
                 if let status = model.libraryStatus {
-                    Text(status.text)
+                    if let activity = status.activity {
+                        Text(activity)
+                        // The check of a folder that was just opened is over soon.
+                        if model.isIndexing || model.folderCheck != nil {
+                            WorkLinesView(model: model, moment: work)
+                        }
+                    }
+                    if let next = status.next {
+                        Text(next)
+                    }
+                    if let stop = model.folderCheck?.stop, status.controls.contains(stop) {
+                        LibraryStatusButton(model: model, control: stop)
+                            .padding(.vertical, 4)
+                    }
+                    if let obstacle = status.obstacle {
+                        Text(obstacle)
+                    }
+                    Text(status.coverage)
                 }
-                if let coverage = snapshot.coverage {
-                    Text(LibrarySummaryText.coverageDetails(coverage))
+                if let details = snapshot.coverage.flatMap(LibrarySummaryText.coverageDetails) {
+                    Text(details)
                 }
-                if let volume = snapshot.volumeStatus {
-                    Text(LibrarySummaryText.volumeText(volume.availability))
-                }
-                if let stop = model.folderCheck?.stop, model.libraryStatus?.controls.contains(stop) == true {
-                    LibraryStatusButton(model: model, control: stop)
-                }
+                LastCatalogBackupLine(model: model)
             }
             if let contents = model.shownContents {
                 switch contents.opened {
@@ -247,6 +282,19 @@ struct LibraryDetails: View {
     )
     if let snapshot = model.currentSnapshot {
         LibraryDetails(model: model, snapshot: snapshot) { _ in }
+    }
+}
+
+#Preview("Details during a check and a backup") {
+    let model = PreviewFixtures.makeCheckingModel()
+    if let snapshot = model.currentSnapshot {
+        LibraryDetails(
+            model: model, snapshot: snapshot,
+            work: WorkMoment(check: CheckProgress(
+                .folders(finished: 10_400, found: 40_000),
+                readingFolder: try? RelativePath("Library/Travel/Italy/Rome 2019"))),
+            backup: CatalogBackupProgress(step: .sending, percent: 42, timeLeft: TimeLeft(seconds: 125))
+        ) { _ in }
     }
 }
 

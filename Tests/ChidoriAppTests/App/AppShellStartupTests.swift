@@ -264,33 +264,24 @@ import ChidoriServices
     #expect(try text([.indexed: 40]) == "Everything you chose is indexed (40 folders)")
     #expect(try text([.indexed: 1]) == "Everything you chose is indexed (1 folder)")
     #expect(try text([.indexed: 37, .stale: 2, .notIndexed: 1])
-        == "37 of 40 chosen folders indexed, 2 stale")
+        == "37 of 40 chosen folders indexed")
     #expect(try text([.indexed: 39, .notIndexed: 1]) == "39 of 40 chosen folders indexed")
     #expect(try text([.notIndexed: 1]) == "0 of 1 chosen folder indexed")
-    #expect(try text([.indexed: 5, .indexing: 1]) == "5 of 6 chosen folders indexed, indexing in progress")
-
-    // Pausing makes folders stale, so the job's state says enough.
-    #expect(try text([.indexed: 5, .stale: 1], job: .interrupted)
-        == "5 of 6 chosen folders indexed, indexing paused")
-    #expect(try text([.indexed: 6], job: .queued) == "6 of 6 chosen folders indexed, indexing queued")
-    #expect(try text([.indexing: 6], job: .running)
-        == "0 of 6 chosen folders indexed, indexing in progress")
-    #expect(try text([:], job: .interrupted) == "The folders you chose are missing, indexing paused")
+    #expect(try text([.indexing: 6], job: .running) == "0 of 6 chosen folders indexed")
+    #expect(try text([.indexed: 6], job: .queued) == "6 of 6 chosen folders indexed")
+    #expect(try text([:], job: .interrupted) == "The folders you chose are missing")
 }
 
-@Test func detailsCountTheWholeLibrary() throws {
-    let coverage = try IndexCoverage(
-        rootID: 1,
-        indexedFolderCount: 5,
-        indexingFolderCount: 0,
-        staleFolderCount: 0,
-        notIndexedFolderCount: 900,
-        activeJob: nil,
-        chosenFolderCounts: [.indexed: 5]
-    )
-    #expect(LibrarySummaryText.coverageDetails(coverage).contains("Indexed 5"))
-    #expect(LibrarySummaryText.coverageDetails(coverage).contains("Not indexed 900"))
-    #expect(LibrarySummaryText.coverageDetails(coverage).contains("Indexing or waiting "))
+@Test func detailsCountOnlyFoldersThatNeedSomething() throws {
+    func text(indexing: Int = 0, stale: Int = 0, notIndexed: Int = 0) throws -> String? {
+        LibrarySummaryText.coverageDetails(try IndexCoverage(
+            rootID: 1, indexedFolderCount: 5, indexingFolderCount: indexing, staleFolderCount: stale,
+            notIndexedFolderCount: notIndexed, activeJob: nil))
+    }
+    #expect(try text() == nil)
+    #expect(try text(notIndexed: 1_900) == "Folders: \(1_900.formatted()) not indexed")
+    #expect(try text(indexing: 12, stale: 3, notIndexed: 9)
+        == "Folders: 12 left in the index job · 3 stale · 9 not indexed")
 }
 
 @Test func volumeAndRootFolderTextSaysWhatToDo() {

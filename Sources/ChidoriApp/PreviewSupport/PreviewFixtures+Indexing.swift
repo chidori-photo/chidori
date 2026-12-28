@@ -68,6 +68,16 @@ extension PreviewFixtures {
         }
     }
 
+    /// A check of all folders runs, and so does a backup.
+    @MainActor
+    static func makeCheckingModel() -> AppModel {
+        let model = makeModel()
+        model.checkStatus = .running
+        model.isBackingUpCatalog = true
+        model.catalogBackupStatus = CatalogBackupStatus(folder: backupFolder, lastBackup: .now)
+        return model
+    }
+
     /// A disconnect interrupted indexing and the volume is already back.
     @MainActor
     static func makeDisconnectedModel() -> AppModel {

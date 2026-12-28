@@ -23,6 +23,22 @@ enum CatalogBackupText {
         status.lastBackup.map { rowText($0, now: now) } ?? "None yet"
     }
 
+    /// The last line about the library in the details: when the newest backup was made in a place
+    /// that is on, or if none is, in any. Nil if a problem above it says that already.
+    /// - Parameter now: Nil for the full date.
+    static func lastBackupLine(_ status: CatalogBackupStatus, now: Date?) -> String? {
+        guard !status.isCatalogDamaged, !status.isOverdue, !status.iCloud.isOverdue else {
+            return nil
+        }
+        // A copy that is only on this Mac would be lost with it (decision 0014).
+        let dates = [
+            status.isFolderOn || !status.hasPlace ? status.lastBackup : nil,
+            status.iCloud.isOn || !status.hasPlace ? status.iCloud.lastUploaded : nil,
+        ].compactMap(\.self)
+        let last = "Last backup: \(dates.max().map { dateText($0, now: now) } ?? "none yet")"
+        return status.hasPlace || !status.mayHaveBackups ? last : "Backups are off. \(last)"
+    }
+
     /// How long making a backup took, such as "4 min, 12 sec".
     static func duration(_ seconds: TimeInterval) -> String {
         seconds < 1 ? "Less than a second" : Duration.seconds(seconds.rounded()).formatted(

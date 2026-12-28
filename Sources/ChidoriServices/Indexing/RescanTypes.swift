@@ -58,6 +58,9 @@ public struct ScheduledRescan: Sendable {
     /// How many files it may hash, counting failed attempts (decision 0017).
     let hashingLimit: Int
     private(set) var hashAttempts = 0
+    /// How many photos it is done with that were read only for their fingerprint. For showing it.
+    private var labeledPhotoCount = 0
+    private var otherPhotoCount = 0
     /// Files that couldn't be hashed. They don't hold up matching, and aren't
     /// tried again unless they change.
     private struct FailedFile: Hashable, Sendable {
@@ -184,6 +187,12 @@ public struct ScheduledRescan: Sendable {
             return false
         }
         return time > goingOnSince && time <= now
+    }
+
+    /// Counts a photo that was read only for its fingerprint, and returns how many there are now.
+    mutating func countPhoto(isLabeled: Bool) -> CheckProgress.Amount {
+        if isLabeled { labeledPhotoCount += 1 } else { otherPhotoCount += 1 }
+        return .photos(labeled: labeledPhotoCount, others: otherPhotoCount)
     }
 
     /// Call it before reading a file that can wait. Returns false if the limit is used up.

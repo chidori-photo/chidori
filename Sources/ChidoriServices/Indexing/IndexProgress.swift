@@ -1,16 +1,17 @@
 import Foundation
+import ChidoriDomain
 
-/// Holds the progress of the running job behind a lock, so that the app reads
+/// Holds how far the running job or check is behind a lock, so that the app reads
 /// it at once. As ordinary state of the indexer actor, it could only be read
 /// while the actor is idle, and each update of the window would wait for that.
 ///
 /// `@unchecked Sendable` promises the compiler that this class is safe to share
 /// between threads; the lock keeps that promise.
-final class IndexProgressStore: @unchecked Sendable {
+final class ProgressStore<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private var stored: IndexProgress?
+    private var stored: Value?
 
-    var value: IndexProgress? {
+    var value: Value? {
         get { lock.withLock { stored } }
         set { lock.withLock { stored = newValue } }
     }
@@ -56,6 +57,8 @@ public struct IndexProgress: Equatable, Sendable {
     /// the root folder. In the catalog, all folders of a job look the same until they
     /// are finished.
     public let readingFolderIDs: [Int64]
+    /// Where the first of them is. The app may not know a folder yet that was just found.
+    public let readingFolder: RelativePath?
 
     public init(
         finishedFolderCount: Int,
@@ -63,7 +66,8 @@ public struct IndexProgress: Equatable, Sendable {
         finishedShare: Double = 0,
         mediaCount: Int,
         isResumed: Bool = false,
-        readingFolderIDs: [Int64] = []
+        readingFolderIDs: [Int64] = [],
+        readingFolder: RelativePath? = nil
     ) {
         self.finishedFolderCount = finishedFolderCount
         self.foundFolderCount = foundFolderCount
@@ -71,5 +75,27 @@ public struct IndexProgress: Equatable, Sendable {
         self.mediaCount = mediaCount
         self.isResumed = isResumed
         self.readingFolderIDs = readingFolderIDs
+        self.readingFolder = readingFolder
+    }
+}
+
+/// How far the check for changes is that goes on, or reading photos.
+public struct CheckProgress: Equatable, Sendable {
+    /// Only what is known without counting anything in the catalog. So nobody says how many photos
+    /// are left to read.
+    public enum Amount: Equatable, Sendable {
+        case folders(finished: Int, found: Int)
+        /// Photos whose fingerprints were read, or that couldn't be read. Labeled ones are those
+        /// with a label, a rating or keywords, which come first.
+        case photos(labeled: Int, others: Int)
+    }
+
+    public let amount: Amount
+    /// Nil before the first folder and after the last one.
+    public let readingFolder: RelativePath?
+
+    public init(_ amount: Amount, readingFolder: RelativePath? = nil) {
+        self.amount = amount
+        self.readingFolder = readingFolder
     }
 }

@@ -60,8 +60,8 @@ extension AppModel {
     }
 
     /// Whether the NAS is being read for an index job, an opened folder or a check, but
-    /// not while a check only waits.
-    var isWorking: Bool { isIndexing || isRescanning || isScheduledRescanning }
+    /// not while a check only waits, or the catalog is being backed up.
+    var isWorking: Bool { isIndexing || isRescanning || isScheduledRescanning || isBackingUpCatalog }
 
     /// Tells macOS whether chidori is at work, so that it isn't slowed down while nobody can see
     /// it (decision 0026). There is one activity for everything that goes on at the same time,

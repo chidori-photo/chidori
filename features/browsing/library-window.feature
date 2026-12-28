@@ -88,7 +88,7 @@ Feature: The library window
     Scenario: The details say everything
       When I open the details with their button or in the Library menu
       Then I read first what is wrong with the library
-      And then the whole index status and the folder counts
+      And then what chidori is doing, how much is indexed and when the catalog was last backed up
       And the paths, states and labels of the open folder and the selected photo
 
     @ui
@@ -109,6 +109,7 @@ Feature: The library window
         | working              |
         | indexing             |
         | checking for changes |
+        | backing up           |
 
     @ui
     Scenario: The details open again

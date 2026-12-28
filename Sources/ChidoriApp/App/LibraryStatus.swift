@@ -47,6 +47,15 @@ enum IndexChance {
 
 /// What the window says about the index, and which index actions it offers.
 struct LibraryStatus: Equatable {
+    /// What goes on, or nil if nothing does. The details say below it how far that is (`WorkLines`).
+    let activity: String?
+    /// The check that goes on once indexing is done.
+    let next: String?
+    /// Why something doesn't go on by itself: a job that is paused, or a volume that is away.
+    let obstacle: String?
+    /// How much is indexed.
+    let coverage: String
+    /// The status in one text, for the tooltip in the toolbar and the message about the volume.
     let text: String
     /// The first one is the suggested next step.
     let controls: [LibraryStatusControl]
@@ -91,20 +100,25 @@ struct LibraryStatus: Equatable {
         // out. An automatic job makes room for the user's own.
         offersRetry = !coverage.failedFolders.isEmpty && !coverage.hasUserJob
         let coverageText = LibrarySummaryText.coverageText(coverage)
+        self.coverage = coverageText
         if isIndexing {
             // There is no progress in the first moment.
-            let progressText = progress.map(LibrarySummaryText.progressText) ?? "Starting to index"
+            activity = progress.map { $0.isResumed ? "Indexing the rest" : "Indexing" } ?? "Starting to index"
             // A check of all folders waits until the job is done.
-            text = switch check {
-            case nil: progressText
-            case .user, .automatic: "\(progressText). Checking for changes continues afterwards."
-            case .folders(let name): "\(progressText). Checking \(name) for changes comes next."
-            case .onlyReadingPhotos: "\(progressText). Reading photos to recognize moves continues afterwards."
+            next = switch check {
+            case nil: nil
+            case .user, .automatic: "Checking for changes continues afterwards"
+            case .folders(let name): "Checking \(name) for changes comes next"
+            case .onlyReadingPhotos: "Reading photos continues afterwards"
             }
+            obstacle = volume == .unavailable ? LibrarySummaryText.volumeText(.unavailable) : nil
+            text = Self.joined(progress.map(LibrarySummaryText.progressText) ?? activity, next)
             controls = [.pause] + stop
             more = []
         } else if volume == .unavailable {
-            text = switch job?.status {
+            activity = nil
+            next = nil
+            let obstacle = switch job?.status {
             case .running:
                 "The last indexing run didn't finish. Mount the volume in Finder to resume it."
             case .interrupted:
@@ -114,33 +128,37 @@ struct LibraryStatus: Equatable {
             case .completed, nil:
                 LibrarySummaryText.volumeText(.unavailable)
             }
+            self.obstacle = obstacle
+            text = obstacle
             // Abandoning works without the volume, because it only changes the
             // catalog.
             controls = job == nil ? [.checkVolume] : [.checkVolume, .abandon]
             more = []
-        } else if let job {
-            // No job runs right now, so a running one is left from a crash.
-            text = if job.status == .running {
-                "The last indexing run didn't finish. Resume continues it safely."
-            } else if case .folders(let name) = check {
-                "\(coverageText), checking \(name) for changes"
-            } else {
-                coverageText
-            }
-            controls = [.resume, .abandon] + stop
-            // An automatic job makes room for the user's own. In the narrowest
-            // window only the menu has space for starting one.
-            let actions = LibraryIndexActions(coverage: coverage, selection: selection)
-            more = coverage.hasUserJob ? [] : [actions.primary] + actions.more
         } else {
-            let actions = LibraryIndexActions(coverage: coverage, selection: selection)
+            next = nil
             // Opening a folder checks it too, so only the text changes. The
             // buttons stay in place while a folder-open rescan runs.
-            text = switch check {
-            case .folders(let name): "\(coverageText), checking \(name) for changes"
-            case .onlyReadingPhotos where !isRescanning: "\(coverageText), reading photos to recognize moves"
-            case nil where !isRescanning: coverageText
-            default: "\(coverageText), checking for changes"
+            activity = switch check {
+            case .folders(let name): "Checking \(name) for changes"
+            case .onlyReadingPhotos: "Reading photos, so that labels and keywords follow them when they move"
+            case .user, .automatic: "Checking for changes"
+            case nil: isRescanning ? "Checking the open folder for changes" : nil
+            }
+            // No job runs right now, so a running one is left from a crash.
+            obstacle = switch job?.status {
+            case .running: "The last indexing run didn't finish. Resume continues it safely."
+            case .interrupted: "Indexing is paused"
+            case .queued: "Indexing is queued"
+            case .completed, nil: nil
+            }
+            text = Self.joined(activity, obstacle, coverageText)
+            let actions = LibraryIndexActions(coverage: coverage, selection: selection)
+            guard job == nil else {
+                controls = [.resume, .abandon] + stop
+                // An automatic job makes room for the user's own. In the narrowest
+                // window only the menu has space for starting one.
+                more = coverage.hasUserJob ? [] : [actions.primary] + actions.more
+                return
             }
             switch check {
             case nil, .automatic, .onlyReadingPhotos:
@@ -152,6 +170,12 @@ struct LibraryStatus: Equatable {
                 controls = stop
                 more = [actions.primary] + actions.more
             }
+        }
+    }
+
+    private static func joined(_ texts: String?...) -> String {
+        texts.compactMap(\.self).reduce("") { text, next in
+            text.isEmpty ? next : text + (text.hasSuffix(".") ? " " : ". ") + next
         }
     }
 }
