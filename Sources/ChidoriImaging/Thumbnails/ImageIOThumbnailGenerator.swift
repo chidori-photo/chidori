@@ -7,27 +7,70 @@ import ChidoriServices
 
 /// Generates still-image thumbnails with ImageIO (decision 0011).
 struct ImageIOThumbnailGenerator: Sendable {
-    func thumbnailJPEG(atPath path: String, spec: ThumbnailSpec) throws -> Data {
-        let url = URL(fileURLWithPath: path)
-        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {
+    /// Without a small preview at its start, a photo is needed completely. Up to this size it is
+    /// then read in one go. For a larger one it is worth finding out step by step what ImageIO
+    /// looks at: of a PSD, that is only the picture that shows all layers together.
+    static let largestReadInOneGo = 64 << 20
+
+    /// Throws `CancellationError` once `cancellation` says so: before each part that is read, and
+    /// before ImageIO starts anew. ImageIO itself can't be stopped.
+    func thumbnailJPEG(atPath path: String, spec: ThumbnailSpec, cancellation: ReadCancellation) throws -> Data {
+        let result: Data?
+        do {
+            let photo = try PartlyReadPhoto(path: path) { cancellation.isCanceled }
+            if photo.fileSize <= Self.largestReadInOneGo, try !photo.look(Self.mayHavePreview) {
+                try photo.readAll()
+            }
+            result = try photo.look(readingAllUpTo: Self.largestReadInOneGo) {
+                Self.thumbnailJPEG(from: $0, spec: spec)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // The caller finds out whether the NAS is gone.
             throw ImageDecodingError.unreadable
         }
-        guard !Self.isTooLargeTIFF(source) else {
+        guard let result else {
             throw ImageDecodingError.unreadable
         }
+        return result
+    }
+
+    /// Whether it is worth trying the first part alone. A wrong answer only costs time: ImageIO
+    /// would decode half a photo for nothing, or more is read than needed.
+    private static func mayHavePreview(_ source: CGImageSource?) -> Bool {
+        guard let source, let type = CGImageSourceGetType(source) as String? else {
+            return false
+        }
+        if type == UTType.jpeg.identifier {
+            // Most have one, and ImageIO doesn't say so. Half a JPEG is decoded quickly.
+            return true
+        }
+        // The other formats have none that ImageIO would use, or say so.
+        guard type.hasPrefix(UTType.heic.identifier) || type == UTType.heif.identifier,
+              let properties = CGImageSourceCopyProperties(source, nil) as? [CFString: Any],
+              let contents = properties[kCGImagePropertyFileContentsDictionary] as? [CFString: Any],
+              let images = contents[kCGImagePropertyImages] as? [[CFString: Any]],
+              let previews = images.first?[kCGImagePropertyThumbnailImages] as? [Any] else {
+            return false
+        }
+        return !previews.isEmpty
+    }
+
+    /// Returns nil if ImageIO can't make one.
+    private static func thumbnailJPEG(from source: CGImageSource?, spec: ThumbnailSpec) -> Data? {
         let thumbnailOptions: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: spec.maxPixelSize,
             kCGImageSourceShouldCacheImmediately: true,
         ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(
+        guard let source, !isTooLargeTIFF(source), let image = CGImageSourceCreateThumbnailAtIndex(
             source,
             0,
             thumbnailOptions as CFDictionary
         ) else {
-            throw ImageDecodingError.unreadable
+            return nil
         }
 
         let data = NSMutableData()
@@ -37,20 +80,17 @@ struct ImageIOThumbnailGenerator: Sendable {
             1,
             nil
         ) else {
-            throw ImageDecodingError.unreadable
+            return nil
         }
         let destinationOptions: [CFString: Any] = [
             kCGImageDestinationLossyCompressionQuality: spec.jpegQuality,
         ]
         CGImageDestinationAddImage(destination, image, destinationOptions as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
-            throw ImageDecodingError.unreadable
+            return nil
         }
         let result = data as Data
-        guard Self.isJPEG(result) else {
-            throw ImageDecodingError.unreadable
-        }
-        return result
+        return isJPEG(result) ? result : nil
     }
 
     /// Whether the file is a TIFF that claims more pixels than Loupe view shows of any photo.

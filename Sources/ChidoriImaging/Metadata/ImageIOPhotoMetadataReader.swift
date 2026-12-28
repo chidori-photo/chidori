@@ -10,9 +10,22 @@ import ChidoriServices
 /// copied into domain types (decision 0001 / system invariant S2).
 struct ImageIOPhotoMetadataReader: Sendable {
     func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        let url = URL(fileURLWithPath: path)
-        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {
+        let result: Result<PhotoMetadata, ImageDecodingError>
+        do {
+            result = try PartlyReadPhoto(path: path).look(Self.metadata)
+        } catch {
+            // The caller finds out whether the NAS is gone.
+            throw ImageDecodingError.unreadable
+        }
+        return try result.get()
+    }
+
+    private static func metadata(of source: CGImageSource?) -> Result<PhotoMetadata, ImageDecodingError> {
+        Result { () throws(ImageDecodingError) in try readMetadata(of: source) }
+    }
+
+    private static func readMetadata(of source: CGImageSource?) throws(ImageDecodingError) -> PhotoMetadata {
+        guard let source else {
             throw ImageDecodingError.unreadable
         }
         guard let rawProperties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil),
@@ -35,7 +48,7 @@ struct ImageIOPhotoMetadataReader: Sendable {
         var captureDate: Int64?
         if let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any],
            let dateString = exif[kCGImagePropertyExifDateTimeOriginal] as? String {
-            captureDate = Self.parseEXIFDate(dateString)
+            captureDate = parseEXIFDate(dateString)
         }
 
         do {

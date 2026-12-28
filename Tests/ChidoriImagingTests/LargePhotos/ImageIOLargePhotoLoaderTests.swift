@@ -396,7 +396,7 @@ struct LargePhotoReadingTests {
     @Test func fileOfSeveralPartsIsReadCompletelyUnlessItIsCanceled() throws {
         try withDirectory { directory in
             let url = directory.appendingPathComponent("large.jpg")
-            let content = Data((0..<ImageIOLargePhotoLoader.partSize * 2 + 100).map { UInt8($0 % 251) })
+            let content = Data((0..<OriginalFile.partSize * 2 + 100).map { UInt8($0 % 251) })
             try content.write(to: url)
             #expect(try loader.readFile(atPath: url.path) { false } == content)
 

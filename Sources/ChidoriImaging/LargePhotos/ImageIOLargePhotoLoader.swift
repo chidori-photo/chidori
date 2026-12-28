@@ -11,10 +11,6 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
     /// An iPhone panorama has about 63 megapixels. Decoding one with 150 uses about
     /// 600 MB for a moment, or twice that with 16 bits per color.
     static let defaultMaxPixels = 150_000_000
-    /// How much to read before asking again whether the photo is still needed. Most
-    /// photos take one or two parts, so that round trips to the NAS hardly count
-    /// (docs/benchmarks/large-photos.md).
-    static let partSize = 4 << 20
 
     /// `calloc` or a stand-in for it: gets a number of rows and the bytes in each, and returns
     /// memory full of zeros, or nil if there is none.
@@ -38,63 +34,39 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
     /// Reads the file itself instead of giving ImageIO its path. ImageIO would map
     /// the file into memory: macOS then reads it in small pieces while decoding,
     /// that can't be canceled, and if the NAS disconnects meanwhile, there is no
-    /// error to handle but a signal that ends the app.
+    /// error to handle but a signal that ends the app. The NAS would also set the
+    /// file's status time (system invariant S1).
     public func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data {
         guard !isCanceled() else {
             throw CancellationError()
         }
-        // `O_NONBLOCK` keeps opening a FIFO from waiting for a writer.
-        let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
-        guard descriptor >= 0 else {
-            throw Self.error(errno)
-        }
-        defer { close(descriptor) }
-        var info = stat()
-        guard fstat(descriptor, &info) == 0 else {
-            throw Self.error(errno)
-        }
-        guard info.st_mode & S_IFMT == S_IFREG else {
-            throw LargePhotoError.unsupported
-        }
-        guard info.st_size <= Self.maxFileSize else {
-            throw LargePhotoError.tooLarge
-        }
-        let size = Int(info.st_size)
-        guard size > 0 else {
-            return Data()
-        }
-        // `Data(count:)` would first fill the memory with zeros.
-        guard let memory = malloc(size) else {
-            throw LargePhotoError.tooLarge
-        }
-        var isHandedOver = false
-        defer {
-            if !isHandedOver {
-                free(memory)
+        do {
+            let file = try OriginalFile(path: path)
+            guard file.size <= Self.maxFileSize else {
+                throw LargePhotoError.tooLarge
             }
-        }
-        var position = 0
-        while position < size {
-            guard !isCanceled() else {
-                throw CancellationError()
+            guard file.size > 0 else {
+                return Data()
             }
-            let count = pread(
-                descriptor, memory + position, min(Self.partSize, size - position), off_t(position)
+            // `Data(count:)` would first fill the memory with zeros.
+            guard let memory = malloc(file.size) else {
+                throw LargePhotoError.tooLarge
+            }
+            var isHandedOver = false
+            defer {
+                if !isHandedOver {
+                    free(memory)
+                }
+            }
+            // Fewer bytes if the file became shorter meanwhile.
+            let count = try file.read(
+                into: UnsafeMutableRawBufferPointer(start: memory, count: file.size), from: 0, isCanceled: isCanceled
             )
-            if count < 0, errno == EINTR {
-                continue
-            }
-            guard count >= 0 else {
-                throw Self.error(errno)
-            }
-            guard count > 0 else {
-                // The file became shorter meanwhile.
-                break
-            }
-            position += count
+            isHandedOver = true
+            return Self.data(owning: memory, count: count)
+        } catch let failure as OriginalFile.Failure {
+            throw Self.error(failure)
         }
-        isHandedOver = true
-        return Self.data(owning: memory, count: position)
     }
 
     /// Hands memory over to a `Data` without copying it. Fill the memory first and
@@ -104,13 +76,13 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
         Data(bytesNoCopy: memory, count: count, deallocator: .free)
     }
 
-    private static func error(_ code: Int32) -> LargePhotoError {
-        switch code {
-        case ENOENT, ENOTDIR: .missing
+    private static func error(_ failure: OriginalFile.Failure) -> LargePhotoError {
+        switch failure {
+        case .system(ENOENT), .system(ENOTDIR): .missing
         // These two always mean an outage (decision 0016).
-        case ENOTCONN, ETIMEDOUT: .disconnected
-        // `O_NOFOLLOW` found a symlink. chidori never follows them.
-        case ELOOP: .unsupported
+        case .system(ENOTCONN), .system(ETIMEDOUT): .disconnected
+        // The second is a symlink. chidori never follows them.
+        case .notRegular, .system(ELOOP): .unsupported
         default: .unreadable
         }
     }
