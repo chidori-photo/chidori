@@ -1,4 +1,4 @@
-// Covers system invariant S1 in docs/ARCHITECTURE.md: chidori never changes an original.
+// Covers system invariant S1 in docs/ARCHITECTURE.md: chidori never deletes or changes an original.
 import CoreGraphics
 import Darwin
 import Foundation
@@ -216,6 +216,8 @@ func originalsStayUnchangedWhateverChidoriDoesWithThem() async throws {
     let labeled = indexed.filter { $0.key != "Trip/later.mov" }.map(\.value)
     _ = try await environment.undoableChanges.setColorLabels(labeled, label: .red)
     _ = try await environment.undoableChanges.setRatings(labeled, rating: .stars(.three))
+    // Rejected means "to be deleted later", by the user and not by chidori.
+    _ = try await environment.undoableChanges.setRatings(labeled, rating: .rejected)
     let keyword = KeywordChoice.new(KeywordPath(try KeywordName("Rome")), inside: nil)
     _ = try await environment.undoableChanges.addKeywords([keyword], to: labeled)
     func hasFingerprints(_ paths: [String]) -> Bool {
