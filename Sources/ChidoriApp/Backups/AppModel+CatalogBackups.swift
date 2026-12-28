@@ -334,8 +334,8 @@ extension AppModel {
     }
 
     /// Shows how far the running backup is, about twice a second, until it ends or the task is
-    /// canceled. The settings do this while they are open, so nothing is updated while they
-    /// aren't. The backup goes on without waiting for anybody who looks.
+    /// canceled. The settings and the details do this while they are open, so nothing is updated
+    /// while they aren't. The backup goes on without waiting for anybody who looks.
     /// - Parameter show: Gets nil while nobody can say, and at the end.
     func followBackup(_ show: (CatalogBackupProgress?) -> Void) async {
         guard let backups = environment?.catalogBackups else {

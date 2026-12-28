@@ -75,7 +75,7 @@ private struct Library {
         return window.spokenNames(.button)
     }
 
-    func details() throws -> String {
+    func details() throws -> String? {
         LibrarySummaryText.coverageDetails(try #require(model.currentSnapshot?.coverage))
     }
 
@@ -112,8 +112,7 @@ func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre(hasOwnPhoto: Bool) 
     #expect(library.model.canPerform(.start(.indexRemaining)))
     // The details don't say more than that.
     #expect(library.model.libraryStatus?.text == "Everything you chose is indexed (3 folders)")
-    #expect(try library.details()
-        == "Indexed 3 · Indexing or waiting 0 · Stale 0 · Not indexed 1 · Remaining 1")
+    #expect(try library.details() == "Folders: 1 not indexed")
 
     await library.model.indexRemaining()
     #expect(library.message
@@ -121,8 +120,7 @@ func theWholeLibraryIsIndexedOnceAllFoldersInTheTopFolderAre(hasOwnPhoto: Bool) 
     #expect(library.suggested == .start(.checkForChanges))
     #expect(try library.messageButtons() == ["Dismiss Indexing Message"])
     #expect(library.model.libraryStatus?.text == "Your whole library is indexed (4 folders)")
-    #expect(try library.details()
-        == "Indexed 4 · Indexing or waiting 0 · Stale 0 · Not indexed 0 · Remaining 0")
+    #expect(try library.details() == nil)
 }
 
 /// The user chose Travel in the file dialog and never expanded the top folder. So chidori

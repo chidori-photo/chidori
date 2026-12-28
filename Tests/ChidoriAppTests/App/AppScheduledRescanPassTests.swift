@@ -307,7 +307,7 @@ func aCheckGoesOnAfterAnIndexJob() async throws {
     }
     let status = try #require(model.libraryStatus)
     #expect(status.controls == [.pause, .stopRescan])
-    #expect(status.text.hasSuffix(". Checking for changes continues afterwards."))
+    #expect(status.next == "Checking for changes continues afterwards")
     #expect(model.canPerform(.stopRescan))
 
     gate.open()
@@ -342,7 +342,7 @@ func iCanStopACheckThatWaitsToGoOn() async throws {
     #expect(!model.isRescanning)
     #expect(!model.isWorking)
     let status = try #require(model.libraryStatus)
-    #expect(status.text.hasSuffix(", checking for changes"))
+    #expect(status.activity == "Checking for changes")
     #expect(status.controls.contains(.stopRescan))
     #expect(model.librarySubtitle == "Checking indexed folders for changes")
     #expect(!model.canPerform(.start(.checkForChanges)))

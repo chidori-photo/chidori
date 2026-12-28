@@ -7,6 +7,14 @@ public enum NASReadError: Error, Equatable, Sendable {
     case timedOut
 }
 
+/// What the reads of a `NASReader` wait for.
+public enum NASWait: Equatable, Sendable {
+    /// For thumbnails in view or a large photo, which come first.
+    case thumbnails
+    /// The NAS hasn't answered for a while.
+    case answer
+}
+
 /// Runs calls that can block on a stalled NAS, so that nothing else has to
 /// wait for them (decision 0016).
 ///
@@ -49,6 +57,11 @@ public final class NASReader: @unchecked Sendable {
     private var stuck = 0
     /// How many reads have started so far.
     private var startCount = 0
+    /// When a read last started or the NAS last answered one.
+    private var lastProgressAt = ContinuousClock.now
+    /// Without an answer for this long, the reads count as waiting for the NAS. Most take a few
+    /// milliseconds.
+    private static let usualAnswer = Duration.seconds(5)
 
     /// - Parameters:
     ///   - qualityOfService: How important the work is to macOS. `.utility` lets everything
@@ -92,6 +105,15 @@ public final class NASReader: @unchecked Sendable {
     /// Reads that nobody waits for anymore, but that still have a thread.
     var stuckCount: Int { lock.withLock { stuck } }
     var waitingCount: Int { lock.withLock { waiting.count } }
+
+    /// What the reads here wait for, or nil if they get on or there are none.
+    func wait(at now: ContinuousClock.Instant = .now) -> NASWait? {
+        lock.withLock {
+            if !waiting.isEmpty, isMakingWay { return .thumbnails }
+            let hasReads = running > 0 || !waiting.isEmpty
+            return hasReads && now - lastProgressAt > Self.usualAnswer ? .answer : nil
+        }
+    }
 
     /// How many files a check for changes may read at once. Ask again before each read.
     ///
@@ -157,6 +179,7 @@ public final class NASReader: @unchecked Sendable {
                 read.state = .running
                 running += 1
                 startCount += 1
+                lastProgressAt = .now
                 limitTime(of: read)
                 started.append(read)
             }
@@ -283,6 +306,7 @@ public final class NASReader: @unchecked Sendable {
                 stuck -= 1
             }
             read.state = .ended
+            lastProgressAt = .now
             return read.takeCaller(failingWith: nil)
         }
         startWaitingReads()

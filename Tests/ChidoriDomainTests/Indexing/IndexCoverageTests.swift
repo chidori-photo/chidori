@@ -51,7 +51,7 @@ import Testing
     #expect(!unfinished.isComplete)
     #expect(unfinished.chosenFolderCount == 10)
     #expect(unfinished.chosenIndexedFolderCount == 4)
-    #expect(unfinished.chosenStaleFolderCount == 1)
+    #expect(unfinished.onlyStaleFolderCount == 1)
 
     #expect(try !coverage([:]).isComplete)
     let job = IndexJob(id: 9, rootID: 1, scope: .everything, status: .interrupted)
@@ -78,7 +78,7 @@ import Testing
         failedFolders: [failed],
         chosenFolderCounts: [.stale: 2]
     )
-    #expect(coverage.chosenStaleFolderCount == 1)
+    #expect(coverage.onlyStaleFolderCount == 1)
     #expect(coverage.staleFolderCount == 2)
 }
 

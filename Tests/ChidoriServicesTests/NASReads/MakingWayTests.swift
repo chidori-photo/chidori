@@ -43,6 +43,25 @@ struct MakingWayTests {
         }
     }
 
+    @Test func theDetailsLearnWhatReadsWaitFor() async throws {
+        defer { stall.open() }
+        let background = Background(maxReads: 1)
+        #expect(background.reader.wait(at: .now + .seconds(60)) == nil, "nothing is read")
+        let running = startReads(1, on: background)
+        try await stall.waitForBlocked(1)
+        #expect(background.reader.wait() == nil, "every read takes a moment")
+        #expect(background.reader.wait(at: .now + .seconds(6)) == .answer)
+
+        let wait = background.startWaiting()
+        let held = startReads(1, on: background)
+        try await waitUntil { background.longestDelay.waitingCount == 1 }
+        #expect(background.reader.wait() == .thumbnails)
+        wait.set(isWaiting: false)
+        stall.open()
+        for task in running + held { try await task.value }
+        #expect(background.reader.wait(at: .now + .seconds(60)) == nil)
+    }
+
     @Test func noReadStartsWhileTheUserWaitsAndAllGoOnAfterwards() async throws {
         defer { stall.open() }
         let background = Background(maxReads: 2)

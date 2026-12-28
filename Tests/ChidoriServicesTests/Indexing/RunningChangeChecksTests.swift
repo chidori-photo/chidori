@@ -85,6 +85,66 @@ private func isLostVolume(_ end: ChangeChecks.End?) -> Bool {
     if case .lostVolume = end { true } else { false }
 }
 
+// MARK: - How far it is
+
+@Test(.timeLimit(.minutes(1)))
+func aCheckTellsItsFolderAndHowManyItIsDoneWithAlsoWhileItMakesWay() async throws {
+    let check = try await Check()
+    let indexer = check.library.indexer
+    let running = try await check.start(holding: "b.jpg")
+    let inB = CheckProgress(.folders(finished: 1, found: 3), readingFolder: try check.library.folder("B").path)
+    #expect(indexer.checkProgress == inB)
+
+    await check.checks.during(.openedFolder) {}
+    check.files.release()
+    try await check.pauses.waitForPause(1)
+    #expect(indexer.checkProgress == inB)
+
+    check.files.hold("c.jpg")
+    check.pauses.endNext()
+    try await check.files.waitUntilHeld()
+    #expect(indexer.checkProgress
+        == CheckProgress(.folders(finished: 2, found: 3), readingFolder: try check.library.folder("C").path))
+    check.files.release()
+    #expect(isGotThrough(await running.value))
+    #expect(indexer.checkProgress == nil)
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aCheckOfChosenFoldersLeavesNoNumbersToTheOtherCheck() async throws {
+    let check = try await Check()
+    let all = try await check.startAndMakeWay()
+    #expect(check.library.indexer.checkProgress?.amount == .folders(finished: 0, found: 3))
+    check.files.hold("c.jpg")
+    let folderID = try check.folderID("C")
+    let chosen = Task { await check.checks.runForUser(inFolders: [folderID]) }
+    try await check.files.waitUntilHeld()
+    #expect(check.library.indexer.checkProgress?.amount == .folders(finished: 0, found: 1))
+    check.files.release()
+    #expect(isGotThrough(await chosen.value))
+    #expect(check.library.indexer.checkProgress == nil)
+    for _ in 1...3 { check.pauses.endNext() }
+    #expect(isGotThrough(await all.value))
+}
+
+/// No total, because counting what is left would take long in a large library.
+@Test(.timeLimit(.minutes(1)))
+func readingPhotosTellsHowManyWereRead() async throws {
+    let library = try await CheckedLibrary()
+    let checks = library.open()
+    try await library.runAllDueChecks(checks)
+    library.clock.advance(by: hour)
+    try await library.index("New", ["one.jpg", "two.jpg"])
+    let due = try #require(await checks.dueCheck())
+    library.files.hold("two.jpg")
+    let check = Task { await checks.run(due, isAutomatic: true) }
+    try await library.files.waitUntilHeld()
+    #expect(library.indexer.checkProgress
+        == CheckProgress(.photos(labeled: 0, others: 1), readingFolder: try library.folder("New").path))
+    library.files.release()
+    #expect(isGotThrough(await check.value))
+}
+
 // MARK: - One at a time
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true])

@@ -204,27 +204,11 @@ enum LibrarySummaryText {
         guard chosen > 0 || coverage.activeJob != nil else {
             return "Not indexed yet"
         }
-        let summary = chosen == 0
+        // What the job is doing stands before this.
+        return chosen == 0
             ? "The folders you chose are missing"
             : "\(coverage.chosenIndexedFolderCount.formatted()) of \(chosen.formatted()) chosen "
                 + "\(chosen == 1 ? "folder" : "folders") indexed"
-        switch coverage.activeJob?.status {
-        case .running:
-            return "\(summary), indexing in progress"
-        case .queued:
-            return "\(summary), indexing queued"
-        case .interrupted:
-            return "\(summary), indexing paused"
-        case .completed, nil:
-            break
-        }
-        if coverage.indexingFolderCount > 0 {
-            return "\(summary), indexing in progress"
-        }
-        // Folders that couldn't be read have a message of their own.
-        return coverage.chosenStaleFolderCount > 0
-            ? "\(summary), \(coverage.chosenStaleFolderCount.formatted()) stale"
-            : summary
     }
 
     /// A short version of the status for the toolbar, below the folder's name.
@@ -323,8 +307,15 @@ enum LibrarySummaryText {
         return name ?? (unavailableIDs.contains(selectedID) ? "Unavailable" : "Loading…")
     }
 
-    static func coverageDetails(_ coverage: IndexCoverage) -> String {
-        "Indexed \(coverage.indexedFolderCount) · Indexing or waiting \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
+    /// The folders that aren't indexed, by why. Nil if there are none.
+    static func coverageDetails(_ coverage: IndexCoverage) -> String? {
+        let parts = [
+            (coverage.indexingFolderCount, "left in the index job"),
+            // Folders that couldn't be read have a message of their own.
+            (coverage.onlyStaleFolderCount, "stale"),
+            (coverage.notIndexedFolderCount, "not indexed"),
+        ].filter { $0.0 > 0 }.map { count, state in "\(count.formatted()) \(state)" }
+        return parts.isEmpty ? nil : "Folders: \(parts.joined(separator: " · "))"
     }
 
     /// A resumed job counts only what an earlier run left.

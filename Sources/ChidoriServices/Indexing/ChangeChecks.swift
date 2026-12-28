@@ -307,6 +307,8 @@ public actor ChangeChecks {
                 part.cancel()
                 _ = await part.value
             }
+            // Those were the numbers of the other one.
+            indexer.forgetCheckProgress()
             canRun = Task.isCancelled ? false : ongoingWork.isEmpty ? true : await waitToContinue(&rescan)
         }
         parts: while canRun {
@@ -343,6 +345,7 @@ public actor ChangeChecks {
         case .gotThrough, .stopped: await report(.found(rescan.takeChanges()))
         case .lostVolume, .failed: break
         }
+        indexer.forgetCheckProgress()
         if isOfFolders {
             return await endFolderCheck(rescan, end)
         }

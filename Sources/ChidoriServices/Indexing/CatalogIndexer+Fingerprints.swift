@@ -186,7 +186,7 @@ extension CatalogIndexer {
             try await giveWay(run)
             guard try await fingerprint(
                 store.annotatedItemIDsWithoutFingerprint(inFolders: batch),
-                in: Set(batch), connection: connection, run: run, rescan: &rescan
+                in: Set(batch), areLabeled: true, connection: connection, run: run, rescan: &rescan
             ) else { return false }
         }
         return true
@@ -326,9 +326,13 @@ extension CatalogIndexer {
     /// Reads those of the items that are in `folderIDs` and weren't tried yet, several at once, and
     /// saves their fingerprints in the order of `ids`. Returns false once the limit is used up, or
     /// the daily check is due.
+    ///
+    /// - Parameter areLabeled: Whether these are photos with a label, a rating or keywords, which
+    ///   are counted apart.
     func fingerprint(
         _ ids: [Int64],
         in folderIDs: Set<Int64>,
+        areLabeled: Bool = false,
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
@@ -359,6 +363,7 @@ extension CatalogIndexer {
                 } else {
                     rescan.recordHashFailure(of: file.context)
                 }
+                reportCheck(rescan.countPhoto(isLabeled: areLabeled), in: file.folder.path, run: run)
             }
             guard goesOn else { return false }
         }

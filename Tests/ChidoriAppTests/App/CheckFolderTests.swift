@@ -168,7 +168,7 @@ func thereIsOneCheckOfChosenFoldersAtATime() async throws {
     await waitUntil { model.folderCheck == .folders("“Italy”") && model.isScheduledRescanning }
     #expect(model.librarySubtitle == "Checking “Italy” for changes")
     let status = try #require(model.libraryStatus)
-    #expect(status.text.hasSuffix(", checking “Italy” for changes"))
+    #expect(status.activity == "Checking “Italy” for changes")
     #expect(status.controls == [.stopFolderCheck])
     #expect(!model.canPerform(.start(.checkForChanges)))
     let item = try #require(try library.item("Library/Spain"))
@@ -200,7 +200,7 @@ func duringAnIndexJobTheCheckComesNext() async throws {
     item.action()
     await waitUntil { model.folderCheck == .folders("“Italy”") }
     let status = try #require(model.libraryStatus)
-    #expect(status.text.hasSuffix(". Checking “Italy” for changes comes next."))
+    #expect(status.next == "Checking “Italy” for changes comes next")
     #expect(status.controls == [.pause, .stopFolderCheck])
     #expect(library.listed.isEmpty)
 
@@ -305,7 +305,7 @@ func whileIndexingIsPausedTheCheckStartsAtOnce() async throws {
     await waitUntil { model.isScheduledRescanning }
     #expect(model.librarySubtitle == "Checking “Italy” for changes")
     let status = try #require(model.libraryStatus)
-    #expect(status.text.hasSuffix("indexing paused, checking “Italy” for changes"))
+    #expect(status.activity == "Checking “Italy” for changes" && status.obstacle == "Indexing is paused")
     #expect(status.controls == [.resume, .abandon, .stopFolderCheck])
     gate.open()
     await waitUntil { model.shownCheck.result != nil }
