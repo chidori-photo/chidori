@@ -83,9 +83,9 @@ public struct ICloudCopyStatus: Equatable, Sendable {
         self.failure = failure
     }
 
-    /// Whether macOS still has to upload the newest copy. It also tries again by itself after an
-    /// error, or once iCloud has space.
-    public var isWaitingForUpload: Bool { upload != nil && upload != .done }
+    /// Whether macOS may be done with uploading the newest copy at any moment. After an error, or
+    /// while iCloud is full, it also tries again by itself, but that can take days.
+    public var isWaitingForUpload: Bool { upload == .waiting }
 }
 
 /// The newest backup that can be reached now.

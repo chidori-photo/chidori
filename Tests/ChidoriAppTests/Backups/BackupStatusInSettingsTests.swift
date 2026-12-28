@@ -134,8 +134,9 @@ extension WindowTests {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(10)), arguments: [ICloudUpload.waiting, .iCloudFull, .failed])
-func settingsNoticeByThemselvesWhenACopyIsUploaded(before: ICloudUpload) async throws {
+@Test(.timeLimit(.minutes(10)))
+func settingsNoticeByThemselvesWhenACopyIsUploaded() async throws {
+    let before = ICloudUpload.waiting
     let app = try BackupApp(hasFolder: false)
     defer { app.remove() }
     let model = app.model
@@ -190,6 +191,32 @@ func settingsNoticeByThemselvesWhenACopyIsUploaded(before: ICloudUpload) async t
     defer { window.close() }
     await waitUntil { app.uploadPauses.startedCount == 4 }
     #expect(app.uploadPauses.startedCount == 4, "it goes on in the next window")
+}
+
+/// macOS may need days for these, so the usual refresh every few minutes is enough.
+@MainActor
+@Test(.timeLimit(.minutes(10)), arguments: [ICloudUpload.iCloudFull, .failed])
+func settingsDoNotKeepLookingWhileAnUploadHasAProblem(problem: ICloudUpload) async throws {
+    let app = try BackupApp(hasFolder: false)
+    defer { app.remove() }
+    let model = app.model
+    app.iCloud.setUpload(.waiting)
+    await app.startWithICloud()
+    await model.backUpCatalog()
+    let window = await app.openSettings()
+    defer { window.close() }
+    await waitUntil { app.uploadPauses.startedCount == 1 }
+
+    app.iCloud.setUpload(problem)
+    app.uploadPauses.end()
+    await waitUntil { model.catalogBackupStatus?.iCloud.upload == problem }
+    await waitUntilMainThreadIsIdle()
+    #expect(app.uploadPauses.startedCount == 1)
+
+    // Once macOS tries again, it can be done soon.
+    app.iCloud.setUpload(.waiting)
+    await model.refreshCatalogBackupStatus()
+    await waitUntil { app.uploadPauses.startedCount == 2 }
 }
 
 /// Then no place is even tried.
