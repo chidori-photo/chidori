@@ -265,7 +265,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Selected folders | The folders highlighted in the folder tree, one or several. Index Folder queues all of them as one index scope. |
 | Open folder | The one selected folder whose items the grid shows. It stays open while other folders are added to the selection. A folder or a smart collection is open, never both. |
 | Open smart collection | The one whose items the grid shows. They stay as they were when it was opened, also those that no longer fit its rules, until the user opens it again, chooses another sort order, shuffles or updates it. |
-| Update | (0.2) Said of an open smart collection: showing what its rules find now. Only the user does that. |
+| Update | (0.2) Said of an open smart collection or a filtered folder: showing what its rules or the filter find now. Only the user does that. |
 | Source | What the items of a view come from: a folder or a smart collection. Their IDs can be equal, so a view is only the same one if the source is. |
 | Requested folder | The folder or smart collection that the user chose last. The sidebar shows it as selected at once, and it becomes the open one when its photos are there. Until then nothing is open: the photos of the one from before can still be seen, but nothing the user does is done to them. |
 | Chosen folder | A folder the user wants indexed, because it was in a queued index scope or was found inside a chosen folder later. chidori indexes new chosen folders by itself until they were completely indexed once. |
@@ -335,7 +335,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Fix values | (0.7) The numbers that the automatic fixes of one photo were worked out to. They are saved, so the photo keeps its look when a later version would work out others. |
 | Color cast | A tint over a whole photo, such as orange under a lamp, which also colors what is gray. |
 | Population | The items a view can show: those the catalog has in a folder, in the folder and everything below it, or those that a smart collection finds. |
-| Filter | Keywords and color labels that hide all other photos of the open view, without changing their order. A photo needs all the keywords, its implied ones included, and any one of the labels, or none if "no label" is among them (decision [0021](decisions/0021-keywords-in-the-catalog.md#9-filtering-the-open-view)). |
+| Filter | Keywords and color labels that hide all other photos of the open view, without changing their order. A photo that no longer fits after a change stays in view until the user updates it or asks for another filter or order. A photo needs all the keywords, its implied ones included, and any one of the labels, or none if "no label" is among them (decision [0021](decisions/0021-keywords-in-the-catalog.md#9-filtering-the-open-view)). |
 | Shuffle strategy | How a population is put in random order: uniform, stratified, weighted, distributed or hierarchical (decision [0019](decisions/0019-shuffle-strategies.md)). |
 | Grouping criterion | What a shuffle balances, such as folder, capture year, color label or kind. |
 | Stratum | The items of a population that share one value of the grouping criterion. Called a group in the app. |

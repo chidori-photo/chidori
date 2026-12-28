@@ -109,7 +109,8 @@ func theFilterLeavesOutADeletedKeyword(path: String) async throws {
     try #require(model.folderContents?.snapshot.count == 1)
     try await model.delete(path)
     #expect(model.filtering.chosen.keywordIDs == [family])
-    #expect(model.folderContents?.items.count == 3, "the filter has answered")
+    await model.waitForFilter()
+    #expect(model.folderContents?.items.count == 3)
     model.clearFilter()
     await model.waitForFilter()
     #expect(model.folderContents?.snapshot.itemIDs == all)
@@ -119,6 +120,7 @@ func theFilterLeavesOutADeletedKeyword(path: String) async throws {
     // Redo deletes it again.
     await model.filter(keywords: [rome])
     await model.takeBack(.redo).value
+    await model.waitForFilter()
     #expect(!model.isFiltering)
     #expect(model.folderContents?.snapshot.itemIDs == all)
 }

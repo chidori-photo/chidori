@@ -351,6 +351,6 @@ extension AppEnvironment {
 extension AppModel {
     /// Shows a folder as if it had just been read from the catalog.
     func showFolderContents(_ loaded: FolderContents) {
-        showFolderContents(ReadPhotos(loaded))
+        showFolderContents(ReadPhotos(loaded), readAfter: replacedItems.now)
     }
 }

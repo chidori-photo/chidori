@@ -110,29 +110,6 @@ extension WindowTests {
 // MARK: - Rating while a filter is on
 
 @MainActor
-@Test(arguments: [false, true], [false, true])
-func ratingGoesOnWithTheNextPhotoAndSkipsNone(isLoupe: Bool, goesOn: Bool) async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    await model.filter(rating: .unrated)
-    model.selectItem(all[2])
-    if isLoupe { model.openLoupe() }
-    for next in [3, 4, 5] {
-        await model.rate(.rejected, goesOn: goesOn)
-        #expect(model.selection == MediaSelection(all[next]))
-        #expect((model.loupe != nil) == isLoupe)
-    }
-    #expect(browser.shown == all.filter { ![all[2], all[3], all[4]].contains($0) })
-    #expect(try all.filter { try browser.item($0).rating == .rejected } == Array(all[2...4]))
-    await model.takeBack(.undo).value
-    #expect(browser.shown == all.filter { ![all[2], all[3]].contains($0) }, "it is back in its place")
-    await model.takeBack(.redo).value
-    #expect(browser.shown == all.filter { ![all[2], all[3], all[4]].contains($0) })
-}
-
-@MainActor
 @Test func aRejectedPhotoStaysUntilIFilter() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
@@ -146,31 +123,6 @@ func ratingGoesOnWithTheNextPhotoAndSkipsNone(isLoupe: Bool, goesOn: Bool) async
     model.clearFilter()
     await model.waitForFilter()
     #expect(browser.shown == all)
-}
-
-/// Otherwise a second key would rate a photo that is about to disappear, although I mean the
-/// next one.
-@MainActor
-@Test func noPhotoIsRatedWhileTheOneBeforeIsStillInView() async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    await model.filter(rating: .unrated)
-    model.selectItem(all[0])
-    let probe = try #require(model.probeFilter())
-    let gate = AppTestGate()
-    defer { gate.open() }
-    probe.holdNextSearch(with: gate)
-    model.rateSelectedPhotos(.rejected)
-    let first = try #require(model.newestChange)
-    await waitUntil { probe.searches.count == 1 }
-    model.rateSelectedPhotos(.stars(.three))
-    #expect(model.ratingError == .stillChanging)
-    gate.open()
-    await first.value
-    #expect(model.selectedItemID == all[1])
-    #expect(try all.map { try browser.item($0).rating } == all.map { $0 == all[0] ? .rejected : .unrated })
 }
 
 @MainActor

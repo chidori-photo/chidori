@@ -29,6 +29,8 @@ final class LoadedMediaItems {
     /// The selection that `setAside` belongs to.
     @ObservationIgnored private var selectionRevision = 0
     @ObservationIgnored private var refresh = 0
+    /// Items that were read, but are in another folder than those of the view.
+    @ObservationIgnored private var elsewhere: Set<Int64> = []
     /// Goes up with every change to what the items show.
     private(set) var changeCount = 0
 
@@ -112,6 +114,17 @@ final class LoadedMediaItems {
     /// until they are read again.
     func markAllOutdated() {
         refresh += 1
+    }
+
+    /// Remembers items that were read but don't belong to the view. They can come back.
+    func noteElsewhere(_ ids: Set<Int64>) {
+        elsewhere.formUnion(ids)
+    }
+
+    /// Returns and forgets them.
+    func takeItemsElsewhere() -> Set<Int64> {
+        defer { elsewhere = [] }
+        return elsewhere
     }
 
     /// Releases the items that weren't used for the longest time until at most

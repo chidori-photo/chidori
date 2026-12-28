@@ -150,7 +150,7 @@ At first, this decision suggested no folders, and names that are unique among al
 
 ### 8. An open collection
 
-The maintainer decided on 2026-12-25 ([#542](https://github.com/chidori-photo/chidori/issues/542)) that a photo that no longer fits stays until something is opened again or the user chooses Update. Another sort order or a shuffle reads the photos anew too, so it leaves then as well.
+The maintainer decided on 2026-12-25 ([#542](https://github.com/chidori-photo/chidori/issues/542)) that a photo that no longer fits stays until something is opened again or the user chooses Update. Another sort order or a shuffle reads the photos anew too, so it leaves then as well. Since 2026-12-27, a filtered folder does the same, with the same comparison and button ([decision 0021](0021-keywords-in-the-catalog.md#9-filtering-the-open-view), [#875](https://github.com/chidori-photo/chidori/issues/875)).
 
 - **One thing is open at a time,** a folder or a collection (`PhotoSource`). Everything that asks "is this still the same view?" compares that and never an ID, because folder 5 and collection 5 can both exist. "Nothing is open" is a value of its own: without a folder, a library load would open the root folder.
 - **Its photos are read when it opens, gets another sort order, is shuffled or is updated.** Labels, keywords, indexing and checks change what the photos look like, but neither which ones there are nor their order. So nothing moves, and a wrong label can be corrected on the photo in view.

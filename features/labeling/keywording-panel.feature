@@ -255,7 +255,8 @@ Feature: The Keywording panel
     Scenario: Adding keywords while a filter is on
       Given I filter by photos with Rome, and one of them is selected
       When I add another keyword and at once a second one
-      Then the second one waits in the field until the filter has answered, and I read that
+      Then the photo gets both, without waiting for the filter
+      But while the photos of a refused change are read again, the next keyword waits in the field, and I read that
       And what I type next replaces it
       And if I answer a question meanwhile, I read the same, and can answer it again
 
@@ -431,10 +432,8 @@ Feature: The Keywording panel
     Scenario: Removing the keyword that I filter by
       Given I filter by photos with Rome, and one of them is selected
       When I remove Rome from it
-      Then the photo disappears, and the next one is selected
-      And pressing the key again before that removes nothing, and I read why
-      When I undo it
-      Then the photo is there again
+      Then the photo stays selected in its place until I choose Update Photos
+      And then the next one is selected
 
   Rule: Files that chidori can't show get no keywords
 
@@ -611,10 +610,8 @@ Feature: The Keywording panel
     Scenario: Shift-K while I filter by its keyword
       Given I filter by photos with Rome, and Rome is chosen for Shift-K
       When I press Shift-K
-      Then the selected photo disappears, and the next one is selected
-      But if I press it twice too fast, the second one does nothing, and I read why
-      When I undo it
-      Then the photo is there again
+      Then the selected photo loses Rome and stays, until I choose Update Photos
+      And if I press it again, the photo has Rome again
 
     @ui
     Scenario: Shift-K fails

@@ -166,7 +166,7 @@ Feature: Refresh a folder without losing my place
   @ui
   Scenario: A photo that comes back into the filter isn't new
     Given I filter by a color label, and scrolled down
-    When a photo above fits the filter again because I undo a label
+    When a photo above fits the filter again because I undo a label, and I choose Update Photos
     Then no button says that there are new photos above
 
   @ui

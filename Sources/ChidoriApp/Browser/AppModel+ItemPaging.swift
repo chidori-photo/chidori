@@ -33,6 +33,15 @@ extension AppModel {
         queuedItemLoadIDs.removeAll()
         itemLoadFlushTask?.cancel()
         itemLoadFlushTask = nil
+        readItemsElsewhereAgain()
+    }
+
+    /// Call it when other photos come into view. Those that weren't in its folders before, such as the
+    /// photos of subfolders, can be among them.
+    func readItemsElsewhereAgain() {
+        if let elsewhere = folderContents?.loadedItems.takeItemsElsewhere(), !elsewhere.isEmpty {
+            unavailableItemIDs.subtract(elsewhere)
+        }
     }
 
     /// Shows contents just read from the catalog.
@@ -48,15 +57,20 @@ extension AppModel {
     /// folder of millions. Nothing shows them anymore, so they are soon released.
     ///
     /// With a filter, `showRefreshedFolder` does the rest.
-    func showFolderContents(_ loaded: ReadPhotos) {
+    ///
+    /// - Parameter moment: `ReplacedItems.now` from before the order was read. Nil if these are still
+    ///   the photos from before, and the session is about to find out which ones there are. The caller
+    ///   then calls `filterAgain`.
+    func showFolderContents(_ loaded: ReadPhotos, readAfter moment: ReplacedItems.Moment?) {
+        if let moment {
+            replacedItems.orderWasRead(
+                loaded.snapshot.itemIDs, after: moment, isOfCollection: loaded.opened.source.collectionID != nil)
+        }
         if let previous = folderContents, previous.source == loaded.opened.source, isFiltering {
-            showRefreshedFolder(loaded, in: previous)
+            showRefreshedFolder(loaded, in: previous, isBeforeOrder: moment == nil)
             return
         }
-        // Used once: later, the same item can stand for another photo.
-        defer { selectionReplacements.removeAll() }
         filtering.sortRevision = sortRevision
-        filtering.replacements.removeAll()
         let loadedItems: LoadedMediaItems
         // If nobody looked into the subfolders, what is shown about them stays.
         var hasPhotosInSubfolders = loaded.hasPhotosInSubfolders
@@ -79,6 +93,7 @@ extension AppModel {
         ))
         showReadItems(loaded.items)
         updateSelection(from: previousOrder)
+        replacedItems.viewShows(loaded.snapshot.itemIDs)
         if loaded.snapshot.isEmpty {
             // The large photo has left the window, and with it whatever handles G and Esc.
             loupe = nil
@@ -272,7 +287,11 @@ extension AppModel {
             }
             let foundIDs = Set(validFetched.map(\.id))
             let goneIDs = requested.subtracting(foundIDs)
+            // Its cell can still be there, and would ask again and again. But the photo can come back,
+            // such as with those of subfolders. To look for it in the view would take long with
+            // millions of photos.
             self.unavailableItemIDs.formUnion(goneIDs)
+            current.loadedItems.noteElsewhere(goneIDs.intersection(fetched.map(\.id)))
             self.showReadItems(validFetched, removing: goneIDs)
         }
     }

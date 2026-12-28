@@ -45,7 +45,7 @@ struct PendingOrder {
     /// Whether this opens a folder or smart collection. Until then, the window shows another
     /// one or none.
     let isOpening: Bool
-    /// What the photos take into account (`CollectionComparison`), because they are read later.
+    /// What the photos take into account (`PhotoComparison`), because they are read later.
     let changeCount: Int
     /// Whether photos may have changed in the catalog since the request began, or since it
     /// last read the folder, so that what it reads is too old (`loadLibrary`).
@@ -64,6 +64,16 @@ struct PendingOrder {
         }
         return plainOrder != nil ? .opening : choice.progress
     }
+}
+
+/// A result of the ordering sessions.
+struct NotedOrder {
+    let update: OrderingUpdate
+    /// The newest moment after which its photos were read or compared.
+    var moment: ReplacedItems.Moment
+
+    var session: OrderingSession { update.session }
+    var revision: Int { update.revision }
 }
 
 /// Opening a folder or a smart collection, and showing the open one in another order: shuffled
@@ -174,6 +184,7 @@ extension AppModel {
                 }
                 return try await showPlainFolder(folderID, pending, order, using: environment)
             }
+            let moment = replacedItems.now
             // A task of its own isn't canceled together with the caller, such as the
             // polling of progress when a job ends. Only the user cancels an order.
             let update = try await Task {
@@ -185,7 +196,7 @@ extension AppModel {
                         pending.population, configuration: choice.shuffleSettings.configuration, seed: seed)
                 }
             }.value
-            noteOrder(update)
+            noteOrder(update, readAfter: moment)
             guard pendingOrder?.request == request else {
                 return false
             }
@@ -197,7 +208,7 @@ extension AppModel {
                 return false
             }
             do {
-                showNewOrder(update, page: try read.get())
+                showNewOrder(NotedOrder(update: update, moment: moment), page: try read.get())
             } catch {
                 // The session has replaced the one before and its seed is saved, so
                 // the order counts anyway. Cells ask for the photos they need.
@@ -207,7 +218,7 @@ extension AppModel {
                     await closeOrder()
                     throw error
                 }
-                showNewOrder(update, page: ReadPhotos(
+                showNewOrder(NotedOrder(update: update, moment: moment), page: ReadPhotos(
                     opened: opened, snapshot: update.session.snapshot, items: []))
             }
             return true
@@ -265,6 +276,7 @@ extension AppModel {
         }
         var contents: FolderContents
         var stateAtStart: IndexState?
+        var moment: ReplacedItems.Moment
         // `repeat ... while` runs the body before checking the condition. Only two things
         // start the read over, because nothing would replace the older photos afterwards:
         // a load that was asked for new photos, and the start or end of indexing the folder.
@@ -273,6 +285,7 @@ extension AppModel {
         repeat {
             stateAtStart = knownState()
             pendingOrder?.isOutdated = false
+            moment = replacedItems.now
             contents = try await Task.detached(priority: .userInitiated) {
                 try page.execute(folderID: folderID, sortOrder: order)
             }.value
@@ -290,7 +303,7 @@ extension AppModel {
             use(pending.choice)
         }
         // Undo can change photos of this folder while another one is still shown.
-        showFolderContents(withLabelsSetDuringLoad(ReadPhotos(contents)))
+        showFolderContents(withLabelsSetDuringLoad(ReadPhotos(contents)), readAfter: moment)
         if isAnotherChoice {
             await closeOrder()
         }
@@ -344,11 +357,11 @@ extension AppModel {
         // `defer` runs after the value to return was read.
         defer { orderProgress = nil }
         // The photos in view stay, or others were read that may be out of date already.
-        compareCollectionIfNeeded()
+        compareIfNeeded()
         return orderProgress
     }
 
-    private func showNewOrder(_ update: OrderingUpdate, page: ReadPhotos) {
+    private func showNewOrder(_ update: NotedOrder, page: ReadPhotos) {
         // A refresh may have added photos while the first page was read.
         let order = newestOrder?.session.population == update.session.population
             ? newestOrder ?? update : update
@@ -359,8 +372,11 @@ extension AppModel {
         let hasNewSeed = pendingOrder?.hasNewSeed == true
         var choice = choice(of: order.session)
         if let pendingOrder {
-            // Before the request ends, or the photos would be compared for older changes too.
-            collections.comparison.photosWereRead(after: pendingOrder.changeCount)
+            // Before the request ends, or the photos would be compared for older changes too. With
+            // a filter, others are in view until it has answered.
+            if folderContents?.source != page.opened.source || !isFiltering {
+                collections.comparison.photosWereRead(after: pendingOrder.changeCount)
+            }
             if case .collection = page.opened {
                 // The user can have changed it in a folder right before.
                 choice.showsSubfolders = pendingOrder.choice.showsSubfolders
@@ -372,11 +388,13 @@ extension AppModel {
             && shownSeed != order.session.seed
         use(choice, isReshuffled: hasNewSeed || hasOtherSeed)
         shownSeed = order.session.seed
-        shownOrder = order
+        shownOrder = order.update
         shownOrderRevision = order.revision
-        showFolderContents(withLabelsSetDuringLoad(ReadPhotos(
-            opened: page.opened, snapshot: order.session.snapshot, items: page.items,
-            hasPhotosInSubfolders: page.hasPhotosInSubfolders)))
+        showFolderContents(
+            withLabelsSetDuringLoad(ReadPhotos(
+                opened: page.opened, snapshot: order.session.snapshot, items: page.items,
+                hasPhotosInSubfolders: page.hasPhotosInSubfolders)),
+            readAfter: order.moment)
         if isOutdated {
             folderContents?.loadedItems.markAllOutdated()
         }
@@ -403,6 +421,11 @@ extension AppModel {
     func use(_ choice: OrderChoice, isReshuffled: Bool = false) {
         // Tells library loads that are running that they read the order from before.
         sortRevision += 1
+        if choice == orderChoice, !isReshuffled {
+            // The session only started again. So the photos in a filtered view stay
+            // (`showRefreshedFolder`).
+            filtering.sortRevision = sortRevision
+        }
         var onlySwitched = orderChoice
         onlySwitched.showsSubfolders = choice.showsSubfolders
         if isReshuffled || choice != onlySwitched {
@@ -609,13 +632,20 @@ extension AppModel {
         }
         // With a new spelling of its path, the folder's items have new paths too.
         if refresh.contains(.contents) || !folder.path.hasSameDisplaySpelling(as: shown.path) {
-            showFolderContents(ReadPhotos(
-                opened: .folder(folder), snapshot: contents.allItems, items: [],
-                hasPhotosInSubfolders: hasPhotosInSubfolders))
+            showFolderContents(
+                ReadPhotos(
+                    opened: .folder(folder), snapshot: contents.allItems, items: [],
+                    hasPhotosInSubfolders: hasPhotosInSubfolders),
+                readAfter: nil)
             if refresh.contains(.contents) {
                 clearUnavailableThumbnailStates()
             }
+            let request = filtering.request
             await refreshOrderAfterChanges()?.value
+            if filtering.request == request {
+                // The order is the same, but other photos may fit the filter.
+                filterAgain()
+            }
         } else if folder != shown
             || ![nil, contents.hasPhotosInSubfolders].contains(hasPhotosInSubfolders) {
             folderContents = contents.with(folder, hasPhotosInSubfolders: hasPhotosInSubfolders)
@@ -679,10 +709,11 @@ extension AppModel {
               let population = populationInSession else {
             return
         }
+        let moment = replacedItems.now
         do {
             // Nil if another view has replaced this one in the meantime.
             if let update = try await environment.shuffle.sessions.refresh(reason, of: population) {
-                noteOrder(update)
+                noteOrder(update, readAfter: moment)
                 showNewestOrder()
             }
         } catch {
@@ -694,10 +725,16 @@ extension AppModel {
     }
 
     /// Remembers the newest result, whichever call it came from. Two results can
-    /// reach the main actor in the wrong order.
-    func noteOrder(_ update: OrderingUpdate) {
-        if update.revision > newestOrder?.revision ?? 0 {
-            newestOrder = update
+    /// reach the main actor in the wrong order. The sessions read one after the other, so the one
+    /// with the higher revision was read later.
+    ///
+    /// - Parameter moment: `ReplacedItems.now` from before it was asked for.
+    func noteOrder(_ update: OrderingUpdate, readAfter moment: ReplacedItems.Moment) {
+        let revision = newestOrder?.revision ?? 0
+        let moment = update.hasReadAll ? moment : .unknown
+        if update.revision >= revision {
+            let newestMoment = max(moment, newestOrder?.moment ?? moment)
+            newestOrder = NotedOrder(update: update, moment: newestMoment)
         }
     }
 
@@ -708,26 +745,33 @@ extension AppModel {
     /// a request that the user then canceled. The session has replaced the one before, so
     /// only this one is still kept up to date.
     func showNewestOrder() {
-        guard pendingOrder == nil, shownOrder != nil,
-              let newestOrder, newestOrder.revision > shownOrderRevision,
-              let contents = folderContents,
+        guard pendingOrder == nil, shownOrder != nil, let newestOrder, let contents = folderContents,
               contents.source == newestOrder.session.population.source else {
             return
         }
+        guard newestOrder.revision > shownOrderRevision else {
+            // It is the one that is shown, but also what a check reported since is known now.
+            replacedItems.orderWasRead(contents.allItems.itemIDs, after: newestOrder.moment)
+            return
+        }
         if newestOrder.session.order != shownOrder?.session.order
-            || newestOrder.session.population != contents.snapshot.population {
+            || newestOrder.session.population != contents.allItems.population {
             let (before, new) = (orderChoice, choice(of: newestOrder.session))
             use(new, isReshuffled: true)
             say(FolderSortText.changed(
                 from: before, to: new, isReshuffled: newestOrder.session.seed != shownOrder?.session.seed))
         }
-        collections.comparison.forgetChanges()
+        if !isFiltering {
+            collections.comparison.forgetChanges()
+        }
         shownSeed = newestOrder.session.seed
-        shownOrder = newestOrder
+        shownOrder = newestOrder.update
         shownOrderRevision = newestOrder.revision
-        showFolderContents(ReadPhotos(
-            opened: contents.opened, snapshot: newestOrder.session.snapshot, items: [],
-            hasPhotosInSubfolders: contents.hasPhotosInSubfolders))
+        showFolderContents(
+            ReadPhotos(
+                opened: contents.opened, snapshot: newestOrder.session.snapshot, items: [],
+                hasPhotosInSubfolders: contents.hasPhotosInSubfolders),
+            readAfter: newestOrder.moment)
     }
 
     /// Ends the session, because nothing shows its order.

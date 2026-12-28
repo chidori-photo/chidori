@@ -1,4 +1,4 @@
-// Scenarios: features/labeling/color-labels.feature (@ui)
+// Scenarios: features/labeling/color-labels.feature, features/browsing/filtered-photos-stay.feature (@ui)
 #if DEBUG
 import Testing
 import ChidoriDomain
@@ -52,13 +52,14 @@ private struct ReplacedPhoto {
     let line = AppTestGate()
     var model: AppModel { browser.model }
 
-    init(refusing change: PhotoChange, _ place: Place) async throws {
+    init(refusing change: PhotoChange, _ place: Place, isFiltered: Bool = false) async throws {
         browser = try await ShuffledBrowser(showsSubfolders: true)
         id = try #require(browser.ids(in: browser.trip).first)
         let (model, id, line) = (browser.model, id, line)
         let name = try browser.item(id).displayName
         try browser.save(1, as: name, in: browser.trip)
         try await show { $0.fileSize == 1 }
+        if isFiltered { await model.filter(labels: [nil], rating: .unrated) }
         model.selectItem(id)
         model.afterEarlierChanges { _ in await line.wait() }
         try change.make(in: model)
@@ -143,6 +144,46 @@ private func nothingChangesThePhotoThatTookThePlaceOfARefusedOne(
     #expect(!model.selection.contains(photo.id))
 
     // Selected again, it is the one that I see.
+    await waitUntil { model.canChangePhotos }
+    model.selectItem(photo.id)
+    try next.make(in: model)
+    await model.newestChange?.value
+    let item = try photo.browser.item(photo.id)
+    #expect(try item.rating != .unrated || item.colorLabel != nil || !model.savedKeywords(ofItem: photo.id).isEmpty)
+}
+
+/// There, a change waits for nothing but this: neither for the filter nor for changes before it. The
+/// window reads the photo only once the filter has answered, so it can't show the other one before.
+@MainActor
+@Test(arguments: pairs.filter { $0.0 == .myPhoto }.map { ($0.1, $0.2, $0.3) })
+private func norInAFilteredFolder(place: Place, refused: PhotoChange, next: PhotoChange) async throws {
+    let photo = try await ReplacedPhoto(refusing: refused, place, isFiltered: true)
+    defer { photo.remove() }
+    let model = photo.model
+    let probe = try #require(model.probeFilter())
+    let answer = AppTestGate()
+    defer { answer.open() }
+    probe.holdNextSearch(with: answer)
+    #expect(model.canChangePhotos && model.canLabelSelectedItem, "it isn't refused yet")
+    let failures = model.failedChangeCount
+    photo.browser.catalog.hold(refreshes: true)
+    photo.line.open()
+    await waitUntil { model.failedChangeCount > failures && photo.browser.catalog.isHolding }
+    try #require(model.selection.itemIDs == [photo.id], "reading \(photo.reads ?? "nothing"), item \(photo.shownSize)")
+    #expect(!model.canChangePhotos && !model.enablesPhotoChanges && !model.canLabelSelectedItem)
+    try next.make(in: model)
+    // The photos that were read are in view only once the filter has answered.
+    photo.browser.releaseReads()
+    await waitUntil { probe.searches.count == 1 && photo.reads == nil }
+    await model.leaveTurns()
+    #expect(!model.canChangePhotos)
+    try next.make(in: model)
+    answer.open()
+    await model.newestChange?.value
+    try photo.expectNoChange()
+    #expect(refused.isRefused(in: model))
+    #expect(!model.selection.contains(photo.id))
+
     await waitUntil { model.canChangePhotos }
     model.selectItem(photo.id)
     try next.make(in: model)

@@ -4,6 +4,7 @@ import AppKit
 import SwiftUI
 import Testing
 import ChidoriDomain
+import ChidoriServices
 @testable import ChidoriApp
 
 /// The panel with the Keyword List, in a window that takes clicks. Italy is open.
@@ -25,6 +26,23 @@ private func openList(
     await app.settle()
     app.window.makeFirstResponder(try app.grid())
     return app
+}
+
+@MainActor
+private extension AppModel {
+    /// As a check that finds the file under another name. The window doesn't show that yet, so the
+    /// next change to the photo is refused.
+    func renameSelectedPhoto(to name: String) throws {
+        let old = try #require(selectedItem)
+        let folder = old.path.displayPath.split(separator: "/").dropLast().joined(separator: "/")
+        let writer = try #require(environment?.catalogStore as? any CatalogWriter)
+        _ = try writer.applyRenameMoveAdoptions(markingMissingIDs: [old.id], adoptions: [
+            RenameMoveAdoption(item: try MediaItem(
+                id: old.id, volumeID: old.volumeID, folderID: old.folderID, kind: old.kind,
+                path: try RelativePath("\(folder)/\(name)"), metadata: old.metadata, fileSize: old.fileSize,
+                modifiedAt: old.modifiedAt, dateAdded: old.dateAdded, contentFingerprint: old.contentFingerprint)),
+        ])
+    }
 }
 
 /// Where in the row of a keyword.
@@ -400,20 +418,22 @@ extension WindowTests {
         // Without these, the waits below would never end.
         try #require(try app.contextMenu(of: "Italy > Rome").choices == off)
 
-        // While a filter looks for the photos that fit after a change.
-        await model.filter(keywords: [try model.keywordID("Family")])
+        // While the photos of a refused change are read again.
         try await app.select("beach.jpg")
         await waitUntil { (try? app.contextMenu(of: "Family").choices[1]) == "Remove “Family”" }
-        let filter = try #require(model.probeFilter())
-        let search = AppTestGate()
-        defer { search.open() }
-        filter.holdNextSearch(with: search)
+        try model.renameSelectedPhoto(to: "coast.jpg")
+        let store = BrowserReadProbe(base: try #require(model.environment).catalogStore)
+        model.environment?.getLibraryFolders = GetLibraryFolders(store: store)
+        let gate = ReadGate()
+        defer { gate.release() }
+        store.afterNextFolderListRead { gate.pass() }
         model.toggleKeyword(try model.keywordID("Family"))
-        await waitUntil { filter.searches.count == 1 }
+        await waitUntil { gate.didEnter }
         await app.settle()
         #expect(try app.contextMenu(of: "Family").choices[1].hasSuffix("(off)"))
-        search.open()
+        gate.release()
         await model.newestChange?.value
+        #expect(model.keywordError == .notChanged(added: [], removed: ["Family"], .itemMoved))
         await waitUntil { (try? app.contextMenu(of: "Family").choices[1].hasSuffix("(off)")) == false }
     }
 

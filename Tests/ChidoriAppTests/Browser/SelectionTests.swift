@@ -581,8 +581,10 @@ func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
     #expect(model.selectedItem?.displayName == "f.jpg")
 }
 
+/// What I change then is for the photo as the check found it.
 @MainActor
-@Test func aRecognizedPhotoTakesThePlaceOfASelectedOne() async throws {
+@Test(arguments: [false, true])
+func aRecognizedPhotoTakesThePlaceOfASelectedOne(isOnlyOne: Bool) async throws {
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     // As in `selectionFollowsARenamedPhotoToItsOldItem`: z.jpg is e.jpg, renamed.
@@ -594,12 +596,60 @@ func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
     let renamed = try #require(folder.item(named: "e.jpg"))
     let new = try #require(folder.item(named: "z.jpg"))
     let active = try #require(folder.item(named: "c.jpg"))
-    folder.model.selectItem(active.id)
-    folder.model.toggleItem(new.id)
+    folder.model.selectItem(isOnlyOne ? new.id : active.id)
+    if !isOnlyOne { folder.model.toggleItem(new.id) }
 
     try await folder.refresh(.scheduled)
     #expect(folder.model.folderContents?.snapshot.itemIDs.contains(new.id) == false)
+    guard !isOnlyOne else {
+        #expect(folder.model.selection == MediaSelection(renamed.id))
+        await folder.model.setSelectedItemLabel(.red)
+        #expect(try folder.environment.catalogStore.mediaItems(ids: [renamed.id]).first?.colorLabel == .red)
+        return
+    }
     #expect(folder.model.selection == MediaSelection([active.id, renamed.id], activeID: active.id))
+}
+
+/// In random order and with the photos of subfolders, the window first shows the order from before
+/// again, which still has the photo that is gone.
+@MainActor
+@Test(arguments: [FolderSortOrder.random, .filename], [false, true])
+func aRecognizedPhotoTakesThePlaceOfTheSelectedOneInAnyOrder(order: FolderSortOrder, isFiltered: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: order, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    if isFiltered { await model.filter(labels: [nil]) }
+    let shown = browser.shown
+    model.selectItem(shown[4])
+    try browser.move(shown[4], to: browser.other)
+    try browser.report(shown[9], for: shown[4])
+    await model.refreshLibrary()
+    await model.waitForFilter()
+    #expect(!browser.shown.contains(shown[4]))
+    #expect(model.selection == MediaSelection(shown[9]))
+    #expect(model.replacedItems.isEmpty)
+}
+
+/// I asked for photos without a label right before. The search for them doesn't find the photo in its
+/// old place anymore, although the window still has it.
+@MainActor
+@Test func aRecognizedPhotoIsSelectedAlsoIfTheFilterWasFaster() async throws {
+    let browser = try await ShuffledBrowser(order: .random)
+    defer { browser.remove() }
+    let model = browser.model
+    let shown = browser.shown
+    model.selectItem(shown[4])
+    browser.catalog.hold(refreshes: true)
+    try browser.move(shown[4], to: browser.other)
+    try browser.report(shown[9], for: shown[4])
+    let refresh = Task { await model.refreshLibrary() }
+    await waitUntil { browser.catalog.isHolding }
+    await model.filter(labels: [nil])
+    #expect(model.selection == MediaSelection(shown[9]))
+    browser.catalog.release()
+    await refresh.value
+    await model.waitForFilter()
+    #expect(model.selection == MediaSelection(shown[9]) && browser.shown == shown.filter { $0 != shown[4] })
 }
 
 @MainActor

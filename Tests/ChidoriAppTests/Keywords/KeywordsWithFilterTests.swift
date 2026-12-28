@@ -17,10 +17,9 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     return (rome, photos)
 }
 
-/// A text that is typed and not added must neither get lost without a word nor become part
-/// of the next one.
+/// The filter never answers here, and all photos stay in view.
 @MainActor
-@Test func withAFilterTheNextTextWaitsForItsAnswer() async throws {
+@Test func withAFilterTheNextTextNeedsNoAnswer() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
     let model = browser.model
@@ -29,28 +28,21 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     let gate = AppTestGate()
     defer { gate.open() }
     probe.holdNextSearch(with: gate)
-    model.keywordEntry.text = "Boats"
-    model.takeKeywordText()
-    let first = try #require(model.newestChange)
-    await waitUntil { probe.searches.count == 1 }
-    try #require(try model.savedKeywords(ofItem: photos[0]) == ["Boats", "Rome"])
-    model.keywordEntry.text = "Sea"
-    model.takeKeywordText()
-    #expect(model.keywordEntry.text == "Sea")
-    #expect(model.keywordError == .notAdded(["Sea"], .stillChanging))
-    gate.open()
-    await first.value
-    await model.newestChange?.value
-    #expect(try model.savedKeywords(ofItem: photos[0]) == ["Boats", "Rome"])
-    model.takeKeywordText()
-    await model.newestChange?.value
+    browser.comparison.wait = { _ in }
+    for text in ["Boats", "Sea"] {
+        model.keywordEntry.text = text
+        model.takeKeywordText()
+        #expect(model.keywordEntry.text == "" && model.keywordError == nil)
+    }
+    try await model.requireChangesToEnd()
     #expect(try model.savedKeywords(ofItem: photos[0]) == ["Boats", "Rome", "Sea"])
-    #expect(model.keywordError == nil)
+    #expect(browser.shown == photos && probe.endedCount == 0)
 }
 
-/// The question names the photos, but the answer comes while another change is running.
+/// The question names the photos, but the answer comes while those of a refused change are read
+/// again.
 @MainActor
-@Test func withAFilterAnAnswerWaitsForTheChangeBefore() async throws {
+@Test func afterARefusedChangeAnAnswerWaits() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
     let model = browser.model
@@ -58,12 +50,7 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     await model.addKeywords("Italy > Food, France > Food")
     await model.addKeywords("Food")
     let question = try #require(model.keywordQuestions?.current)
-    let probe = try #require(model.probeFilter())
-    let gate = AppTestGate()
-    defer { gate.open() }
-    probe.holdNextSearch(with: gate)
-    let other = model.afterEarlierChanges { await $0.filterAfterChange(.keywords) }
-    await waitUntil { probe.searches.count == 1 }
+    model.refusedReadCount = 1
     model.pickKeyword(question.options[0], for: question.id)
     #expect(model.keywordQuestions?.current?.id == question.id, "I can pick it again")
     #expect(model.keywordError == .notAdded(["Food"], .stillChanging))
@@ -72,8 +59,7 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
         edit: .remove(try model.keywordID("Italy > Food")), names: ["Food"], photos: model.photosToChange, text: .init())
     model.confirmKeywords(confirmed)
     #expect(model.keywordError == .notRemoved(["Food"], .stillChanging))
-    gate.open()
-    await other.value
+    model.refusedReadCount = 0
     // The message is over once the answer counts.
     try #require(model.keywordError != nil)
     model.pickKeyword(question.options[0], for: question.id)
@@ -81,57 +67,39 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     await model.newestChange?.value
 }
 
-/// The next photo becomes the active one, but I don't see that before the filter has
-/// answered.
+/// Its keyword can be given back at once, and it only goes with Update.
 @MainActor
 @Test(arguments: ["button", "Delete key"])
-func aPhotoThatLosesTheKeywordOfTheFilterMakesRoomForTheNextOne(with: String) async throws {
+func aPhotoThatLosesTheKeywordOfTheFilterStaysUntilUpdate(with: String) async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
     let model = browser.model
+    browser.comparison.wait = { _ in }
     let (rome, photos) = try await filterByRome([3, 6, 9], in: browser)
-    func remove() async throws {
-        if with == "button" {
-            model.changeSelectedKeyword(.remove(rome))
-        } else {
-            // What Delete does once the arrow keys chose Rome.
-            await model.readKeywords(of: model.itemsForKeywords)
-            model.keywordEntry.highlightedKeyword = (rome, model.itemsForKeywords)
-            _ = model.removeHighlightedKeyword()
-        }
+    if with == "button" {
+        model.changeSelectedKeyword(.remove(rome))
+    } else {
+        // What Delete does once the arrow keys chose Rome.
+        await model.readKeywords(of: model.itemsForKeywords)
+        model.keywordEntry.highlightedKeyword = (rome, model.itemsForKeywords)
+        #expect(model.removeHighlightedKeyword())
     }
-    let probe = try #require(model.probeFilter())
-    let gate = AppTestGate()
-    defer { gate.open() }
-    probe.holdNextSearch(with: gate)
-    try await remove()
-    await waitUntil { probe.searches.count == 1 }
-    #expect(browser.shown == photos)
-    // Once more, too fast.
-    try await remove()
-    #expect(model.runningChangeCount == 1, "it isn't even queued")
-    // The panel has read by now that Rome is gone, so Delete has nothing to remove.
-    #expect(model.keywordError == (with == "button" ? .stillChanging : nil))
-    let last = model.newestChange
-    gate.open()
-    await last?.value
+    await model.newestChange?.value
+    await browser.finishComparing()
+    #expect(browser.shown == photos && model.selection == MediaSelection(photos[0]))
+    #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [[], ["Rome"], ["Rome"]])
+    await model.updatePhotos()
     #expect(browser.shown == Array(photos.dropFirst()))
     #expect(model.selection == MediaSelection(photos[1]))
-    #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [[], ["Rome"], ["Rome"]])
 
     await model.takeBack(.undo).value
-    #expect(browser.shown == photos)
-    try #require(try photos.map { try model.savedKeywords(ofItem: $0) } == [["Rome"], ["Rome"], ["Rome"]])
-    // Then it is for the photo that I see.
-    model.selectItem(photos[1])
-    try await remove()
-    await model.newestChange?.value
-    #expect(browser.shown == [photos[0], photos[2]])
-    #expect(model.selection == MediaSelection(photos[2]))
-    #expect(model.keywordError == nil, "the next change ends the message")
+    await browser.finishComparing()
+    #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [["Rome"], ["Rome"], ["Rome"]])
+    #expect(browser.shown == Array(photos.dropFirst()) && model.canUpdatePhotos)
+    #expect(model.keywordError == nil)
 }
 
-/// Without the lock, the second press would find that the photo lacks Rome and give it back.
+/// The photo stays, so pressing ⇧K again gives it the keyword back, as without a filter.
 @MainActor
 @Test func theChosenKeywordGoesFromOnePhotoAfterTheOther() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
@@ -142,41 +110,22 @@ func aPhotoThatLosesTheKeywordOfTheFilterMakesRoomForTheNextOne(with: String) as
     model.startChoosingKeyword()
     await model.addKeywords("Rome")
     try #require(model.chosenKeyword?.isNew == false)
-    let probe = try #require(model.probeFilter())
-    let gate = AppTestGate()
-    defer { gate.open() }
-    probe.holdNextSearch(with: gate)
     model.toggleChosenKeyword()
-    let first = try #require(model.newestChange)
-    await waitUntil { probe.searches.count == 1 }
+    model.stepToPhoto(forward: true)
     model.toggleChosenKeyword()
-    #expect(model.keywordError == .stillChanging)
-    // Choosing another one changes no photo, so it needn't wait.
-    model.startChoosingKeyword()
-    model.keywordEntry.text = "Rome"
-    model.takeKeywordText()
-    #expect(model.keywordEntry.text == "")
-    gate.open()
-    await first.value
-    await model.newestChange?.value
     #expect(model.keywordError == nil)
-    #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [[], ["Rome"], ["Rome"]])
-    #expect(browser.shown == Array(photos.dropFirst()))
-    #expect(model.selection == MediaSelection(photos[1]))
-
-    // Now I see the next one.
+    await model.newestChange?.value
+    #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [[], [], ["Rome"]])
+    #expect(browser.shown == photos && model.selection == MediaSelection(photos[1]))
     model.toggleChosenKeyword()
     await model.newestChange?.value
-    #expect(browser.shown == [photos[2]])
-    await model.takeBack(.undo).value
-    await model.takeBack(.undo).value
+    #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [[], ["Rome"], ["Rome"]])
     #expect(browser.shown == photos)
-    #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [["Rome"], ["Rome"], ["Rome"]])
 }
 
 /// Delete does nothing then, and I can press it again.
 @MainActor
-@Test func withAFilterTheChosenKeywordStaysChosenUntilItsAnswer() async throws {
+@Test func afterARefusedChangeTheChosenKeywordStaysChosen() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
     let model = browser.model
@@ -185,13 +134,10 @@ func aPhotoThatLosesTheKeywordOfTheFilterMakesRoomForTheNextOne(with: String) as
     await model.readKeywords(of: model.itemsForKeywords)
     try #require(model.moveInKeywordOptions(forward: true))
     try #require(model.highlightedKeyword?.path == "Boats")
-    let gate = AppTestGate()
-    defer { gate.open() }
-    let running = model.afterEarlierChanges { _ in await Task.detached { gate.blockUntilOpen() }.value }
+    model.refusedReadCount = 1
     #expect(!model.removeHighlightedKeyword())
     #expect(model.keywordError == .stillChanging)
-    gate.open()
-    await running.value
+    model.refusedReadCount = 0
     #expect(try model.savedKeywords(ofItem: photos[0]) == ["Boats", "Rome"])
     #expect(model.removeHighlightedKeyword())
     await model.newestChange?.value
@@ -226,7 +172,7 @@ func aPhotoThatLosesTheKeywordOfTheFilterMakesRoomForTheNextOne(with: String) as
 
 extension WindowTests {
     /// Otherwise "Sea" and "Family" would become one new keyword.
-    @Test func withAFilterTheNextLettersReplaceATextThatWaits() async throws {
+    @Test func afterARefusedChangeTheNextLettersReplaceATextThatWaits() async throws {
         let (model, _) = try makeKeywordModel()
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         defer { app.close() }
@@ -236,16 +182,11 @@ extension WindowTests {
         model.goToKeywordField()
         try #require(model.showsRightPanel)
         await waitUntil { app.isInKeywordField }
-        let gate = AppTestGate()
-        defer { gate.open() }
-        let running = model.afterEarlierChanges { _ in
-            await Task.detached { gate.blockUntilOpen() }.value
-        }
+        model.refusedReadCount = 1
         for letter in "Sea\rBoats" { try app.pressAnywhere(String(letter)) }
         #expect(model.keywordEntry.text == "Boats")
         #expect(model.keywordError == .notAdded(["Sea"], .stillChanging))
-        gate.open()
-        await running.value
+        model.refusedReadCount = 0
         try app.pressAnywhere("\r")
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["beach.jpg"]) == [["Boats", "Family", "Italy > Rome"]])

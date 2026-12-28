@@ -186,10 +186,8 @@ public final class AppModel {
     /// Why the photos and the active one changed. The grid and the filmstrip ask it where to
     /// go (`PlaceAfterChange`).
     @ObservationIgnored var placeChanges = PlaceChanges()
-    /// The items that took the place of selected ones, because a check of all
-    /// folders recognized their photos. The next refresh of the open folder selects
-    /// them, unless the selected ones are still there.
-    @ObservationIgnored var selectionReplacements: [Int64: Int64] = [:]
+    /// The items that took the place of selected ones, because a check recognized their photos.
+    @ObservationIgnored var replacedItems = ReplacedItems()
     /// The size that the user chose for the grid's thumbnails. The grid draws them a
     /// little larger, so that they fill the rows (`gridRow`).
     var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
@@ -625,7 +623,7 @@ public final class AppModel {
     /// Only a result with a higher revision is shown.
     @ObservationIgnored var shownOrderRevision = 0
     /// The result with the highest revision so far. It may still have to wait.
-    @ObservationIgnored var newestOrder: OrderingUpdate?
+    @ObservationIgnored var newestOrder: NotedOrder?
     @ObservationIgnored var queuedOrderRefreshes: [OrderingRefresh] = []
     @ObservationIgnored var orderRefreshTask: Task<Void, Never>?
     /// How many changes of the order are reading a page now. They need the labels

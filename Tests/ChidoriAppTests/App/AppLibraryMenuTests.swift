@@ -630,7 +630,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(titles.split(separator: "-").map(Array.init) == [
         ["Grid", "Loupe", "Zoom to 100%", "Zoom In", "Zoom Out", "Enlarge Small Photos"],
         ["Previous Photo", "Next Photo", "First Photo", "Last Photo"],
-        ["Show Photos in Subfolders", "Update Collection", "Sort By", "Larger Thumbnails", "Smaller Thumbnails"],
+        ["Show Photos in Subfolders", "Update Photos", "Sort By", "Larger Thumbnails", "Smaller Thumbnails"],
         ["Show Filter Bar", "Filter by Keyword…", "Filter by Color Label", "Filter by Rating", "Clear Filter",
          "Save Filter as Smart Collection…"],
         ["Hide Sidebar", "More Room for Collections", "More Room for Folders", "Share Sidebar Automatically",

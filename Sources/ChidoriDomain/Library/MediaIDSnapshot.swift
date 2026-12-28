@@ -61,6 +61,34 @@ public struct MediaIDSnapshot: Hashable, Sendable {
         MediaIDSnapshot(population: population, checkedItemIDs: itemIDs.filter(kept.contains))
     }
 
+    /// What a filtered view shows after a refresh. This snapshot has all items that the view would
+    /// have without the filter.
+    ///
+    /// What is in view stays, also if it no longer fits, and what was hidden stays hidden. Only
+    /// items that are new here are shown because they fit. So nothing comes or goes because of a
+    /// change to its label, rating or keywords.
+    ///
+    /// - Parameters:
+    ///   - shown: What is in view.
+    ///   - known: All items that `shown` was chosen from.
+    ///   - found: Those of this snapshot that fit now, in its order.
+    ///   - replacements: Items that stand for the photo of another one since. They take its place.
+    public func keepingInView(
+        _ shown: MediaIDSnapshot, of known: MediaIDSnapshot, addingNew found: MediaIDSnapshot,
+        replacements: [Int64: Int64] = [:]
+    ) -> MediaIDSnapshot {
+        if replacements.isEmpty, known.itemIDs == itemIDs {
+            return shown
+        }
+        var kept = Set(shown.itemIDs)
+        for (old, new) in replacements where kept.contains(old) {
+            kept.insert(new)
+        }
+        let knownIDs = Set(known.itemIDs)
+        kept.formUnion(found.itemIDs.lazy.filter { !knownIDs.contains($0) })
+        return keeping(kept)
+    }
+
     /// The item of `kept` that is where this one was: the item itself if it was kept, or
     /// else the next one after it, or the last one before it. Nil if this snapshot
     /// doesn't have the item, or if nothing was kept.

@@ -33,8 +33,8 @@ public struct SmartCollections: Sendable {
     ///
     /// `@concurrent` keeps comparing millions of IDs off the main thread.
     @concurrent
-    public func changes(in id: Int64, since shown: [Int64]) async throws -> CollectionChanges {
-        CollectionChanges(from: shown, to: try await catalog.itemIDs(inSmartCollection: id))
+    public func changes(in id: Int64, since shown: [Int64]) async throws -> FitChanges {
+        FitChanges(from: shown, to: try await catalog.itemIDs(inSmartCollection: id))
     }
 
     /// How many items a smart collection would have with these rules. Interrupts the search if the

@@ -32,6 +32,7 @@ extension AppModel {
             if mayChangePhotos {
                 collectionMayHaveChanged(byUser: true)
             }
+            searchAgainAfterEarlierChanges()
         }
         newestChange = task
         return task
@@ -184,7 +185,7 @@ extension AppModel {
                 labelsSetDuringLoad.updateValue(photo.after, forKey: photo.itemID)
             }
             await showAgain(itemIDs, using: environment)
-            // Also without any of them: the filter may have hidden them all until now.
+            // Also without any of them: they may fit the filter that hides them.
             await filterAfterChange(.labels)
         }
     }

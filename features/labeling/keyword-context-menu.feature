@@ -84,7 +84,7 @@ Feature: The context menu of a keyword
         | the keywords of my photos couldn't be read                     |
         | more photos are selected than can get a keyword at once        |
         | only files that can't get keywords are selected                |
-        | the filter still looks for the photos that fit after a change  |
+        | the photos of a refused change are being read again            |
 
     @ui
     Scenario: The right panel is hidden

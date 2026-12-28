@@ -199,14 +199,15 @@ func withoutAnySelectedPhotoLeftTheNextOneIsActive(active: Int, expected: Int) a
     await waitUntil { probe.searches.count == 1 }
     // A check found the photo of the first item again as the other one.
     try browser.move(all[2], to: browser.day)
-    model.selectionReplacements = [all[2]: all[5]]
+    try browser.report(all[5], for: all[2])
     await model.refreshLibrary()
+    gate.open()
     await model.waitForFilter()
     #expect(model.selection == MediaSelection(all[5]))
-    #expect(model.selectionReplacements.isEmpty)
+    #expect(model.replacedItems.isEmpty)
 }
 
-/// Only the search from before the check is given up, not the one after it.
+/// No refresh gives up the search that is running.
 @MainActor
 @Test func aRecognizedPhotoAppearsAlthoughNewPhotosKeepArriving() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
@@ -221,7 +222,7 @@ func withoutAnySelectedPhotoLeftTheNextOneIsActive(active: Int, expected: Int) a
     defer { gate.open() }
     probe.holdNextSearch(with: gate)
     try browser.move(all[2], to: browser.day)
-    model.selectionReplacements = [all[2]: all[5]]
+    try browser.report(all[5], for: all[2])
     for number in 1...3 {
         try browser.save(Int64(number), as: "z\(number).jpg", in: browser.trip)
         await model.refreshLibrary()
@@ -245,7 +246,7 @@ func withoutAnySelectedPhotoLeftTheNextOneIsActive(active: Int, expected: Int) a
     defer { gate.open() }
     await model.filter(labels: [nil])
     probe.holdNextSearch(with: gate)
-    model.selectionReplacements = [browser.shown[2]: browser.shown[8]]
+    try browser.report(browser.shown[8], for: browser.shown[2])
     await model.setFolderSortOrder(.dateAdded)
     await waitUntil { probe.searches.count == 2 }
     await model.selectFolder(browser.other.id)
@@ -344,101 +345,6 @@ func theGridNeverJumpsBackWhileIScroll(scrolls: Bool) async throws {
 // MARK: - Changes to labels and keywords
 
 @MainActor
-@Test(arguments: [false, true])
-func labelingGoesOnWithTheNextPhoto(isLoupe: Bool) async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    try await browser.label([0, 1, 2, 3, 4, 6, 8, 9])
-    let all = browser.shown
-    // Left are 5, 7, 10 and 11.
-    await model.filter(labels: [nil])
-    model.selectItem(all[7])
-    if isLoupe { model.openLoupe() }
-    for next in [10, 11, 5] {
-        await model.setSelectedItemLabel(.green)
-        #expect(model.selection == MediaSelection(all[next]))
-        #expect((model.loupe != nil) == isLoupe)
-    }
-    await model.setSelectedItemLabel(.green)
-    #expect(browser.shown.isEmpty)
-    #expect(model.selection.isEmpty)
-    #expect(model.loupe == nil, "nothing would handle G and Esc")
-    #expect(try [5, 7, 10, 11].allSatisfy { try browser.item(all[$0]).colorLabel == .green })
-}
-
-@MainActor
-@Test func inLoupeViewLabelingStaysWithinTheSelectedPhotos() async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    await model.filter(labels: [nil])
-    model.selection = MediaSelection([all[2], all[4], all[7]], activeID: all[4])
-    model.openLoupe()
-    await model.setSelectedItemLabel(.green)
-    #expect(model.selection.activeID == all[7])
-    #expect(model.selection.itemIDs == [all[2], all[7]])
-}
-
-/// Otherwise a second key would label a photo that is about to disappear, although I mean
-/// the next one.
-@MainActor
-@Test func noPhotoIsLabeledWhileTheOneBeforeIsStillInView() async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    await model.filter(labels: [nil])
-    model.selectItem(all[0])
-    let probe = try #require(model.probeFilter())
-    let gate = AppTestGate()
-    defer { gate.open() }
-    probe.holdNextSearch(with: gate)
-    let first = Task { await model.setSelectedItemLabel(.red) }
-    await waitUntil { probe.searches.count == 1 }
-    #expect(!model.canLabelSelectedItem)
-    await model.setSelectedItemLabel(.blue)
-    gate.open()
-    await first.value
-    #expect(model.canLabelSelectedItem)
-    #expect(model.selectedItemID == all[1])
-    #expect(try browser.item(all[0]).colorLabel == .red)
-}
-
-/// A search that was already running may have asked before the label.
-@MainActor
-@Test func labelingStaysOffUntilASearchKnowsTheNewLabel() async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    await model.filter(labels: [nil])
-    model.selectItem(all[0])
-    let probe = try #require(model.probeFilter())
-    let gates = [AppTestGate(), AppTestGate()]
-    defer { gates.forEach { $0.open() } }
-    probe.holdNextSearch(with: gates[0])
-    await model.refreshLibrary()
-    await waitUntil { probe.searches.count == 1 }
-    probe.holdNextSearch(with: gates[1])
-    let labeling = Task {
-        await model.setSelectedItemLabel(.red)
-        #expect(probe.endedCount == 2)
-        #expect(!browser.shown.contains(all[0]))
-    }
-    await waitUntil { (try? browser.item(all[0]).colorLabel) == .red }
-    gates[0].open()
-    await waitUntil { probe.searches.count == 2 }
-    await model.leaveTurns()
-    #expect(!model.canLabelSelectedItem)
-    gates[1].open()
-    await labeling.value
-    #expect(model.canLabelSelectedItem)
-    #expect(model.selectedItemID == all[1])
-}
-
-@MainActor
 @Test func afterARefusedLabelLabelingStaysOffUntilTheViewIsRight() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
@@ -466,101 +372,6 @@ func labelingGoesOnWithTheNextPhoto(isLoupe: Bool) async throws {
     #expect(model.canLabelSelectedItem == !model.selection.isEmpty)
 }
 
-/// Whatever changes photos only has to do what this does.
-@MainActor
-@Test func labelingStaysOffAfterEveryChangeUntilTheFilterHasAnswered() async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    let rome = try browser.add("Rome", to: [all[3], all[6]])
-    await model.filter(keywords: [rome])
-    model.selectItem(all[3])
-    let probe = try #require(model.probeFilter())
-    let gates = [AppTestGate(), AppTestGate()]
-    defer { gates.forEach { $0.open() } }
-    probe.holdNextSearch(with: gates[0])
-    let first = model.afterEarlierChanges { await $0.filterAfterChange(.keywords) }
-    await waitUntil { probe.searches.count == 1 }
-    #expect(!model.canLabelSelectedItem)
-    let label = Task { await model.setSelectedItemLabel(.red) }
-    // Another change comes before the answer to the first one.
-    probe.holdNextSearch(with: gates[1])
-    let second = model.afterEarlierChanges { await $0.filterAfterChange(.keywords) }
-    gates[0].open()
-    await first.value
-    #expect(!model.canLabelSelectedItem)
-    gates[1].open()
-    await second.value
-    await label.value
-    #expect(try browser.item(all[3]).colorLabel == nil)
-    #expect(model.canLabelSelectedItem)
-}
-
-/// Also if nothing in the window has the details of a photo that comes back.
-@MainActor
-@Test(arguments: [false, true])
-func undoingALabelBringsThePhotoBack(isLoaded: Bool) async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    await model.filter(labels: [nil])
-    model.selectItem(all[0])
-    await model.setSelectedItemLabel(.red)
-    #expect(browser.shown == Array(all.dropFirst()))
-    await waitUntil { model.pendingItemLoads.isEmpty }
-    if !isLoaded { model.folderContents?.loadedItems.remove(all[0]) }
-    await model.takeBack(.undo).value
-    #expect(browser.shown == all)
-    #expect(model.selection == MediaSelection(all[1]))
-    await model.takeBack(.redo).value
-    #expect(browser.shown == Array(all.dropFirst()))
-}
-
-@MainActor
-@Test func undoingAKeywordBringsThePhotoBack() async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    let rome = try browser.add("Rome", to: [all[3], all[6]])
-    await model.filter(keywords: [rome])
-    let photo = try browser.item(all[3])
-    _ = try await model.changePhotos(using: browser.environment) { try $0.removeKeyword(rome, from: [photo]) }
-    await model.filterAfterChange(.keywords)
-    #expect(browser.shown == [all[6]])
-    await model.takeBack(.undo).value
-    #expect(browser.shown == [all[3], all[6]])
-}
-
-@MainActor
-@Test func labelingStaysOffDuringAnUndoUntilTheFilterHasAnswered() async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    model.selectItem(all[0])
-    await model.setSelectedItemLabel(.red)
-    await model.filter(labels: [.red])
-    try #require(model.selectedItemID == all[0])
-    let probe = try #require(model.probeFilter())
-    let gate = AppTestGate()
-    defer { gate.open() }
-    probe.holdNextSearch(with: gate)
-    let undo = model.takeBack(.undo)
-    #expect(!model.canLabelSelectedItem)
-    await waitUntil { probe.searches.count == 1 }
-    #expect(!model.canLabelSelectedItem)
-    let label = Task { await model.setSelectedItemLabel(.blue) }
-    await model.leaveTurns()
-    gate.open()
-    await undo.value
-    await label.value
-    #expect(browser.shown.isEmpty)
-    #expect(try browser.item(all[0]).colorLabel == nil)
-}
-
 /// A search in a very large view takes a second or more.
 @MainActor
 @Test func aChangeThatTheFilterIgnoresNeedsNoSearch() async throws {
@@ -574,43 +385,15 @@ func undoingALabelBringsThePhotoBack(isLoaded: Bool) async throws {
     model.selectItem(all[3])
     await model.setSelectedItemLabel(.red)
     #expect(try browser.item(all[3]).colorLabel == .red)
-    #expect(probe.searches.count == 1)
+    #expect(probe.searches.count == 1 && browser.comparison.isUpToDate)
     await model.filter(labels: [.red])
     await model.filterAfterChange(.keywords)
-    #expect(probe.searches.count == 2)
+    #expect(probe.searches.count == 2 && browser.comparison.isUpToDate)
     #expect(browser.shown == [all[3]])
 }
 
-/// The filter that is on its way counts, and so does the one that is still shown, because
-/// the window goes back to it if the search fails.
 @MainActor
-@Test(arguments: [false, true])
-func aLabelCountsWhileAnotherFilterIsOnItsWay(fails: Bool) async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    let rome = try browser.add("Rome", to: [all[3], all[6]])
-    if fails { await model.filter(labels: [nil]) }
-    model.selectItem(all[3])
-    let probe = try #require(model.probeFilter())
-    let gate = AppTestGate()
-    defer { gate.open() }
-    probe.holdNextSearch(with: gate)
-    probe.setFails(fails)
-    model.setFilter(fails ? MediaFilter(keywordIDs: [rome]) : MediaFilter(labels: [nil]))
-    await waitUntil { probe.searches.count == 1 }
-    probe.setFails(false)
-    let labeling = Task { await model.setSelectedItemLabel(.red) }
-    await waitUntil { (try? browser.item(all[3]).colorLabel) == .red }
-    gate.open()
-    await labeling.value
-    await model.waitForFilter()
-    #expect(browser.shown == all.filter { $0 != all[3] })
-}
-
-@MainActor
-@Test func aChangedKeywordHidesAPhotoAndBringsAnotherBack() async throws {
+@Test func afterAChangedKeywordUpdateHidesAPhotoAndBringsAnotherBack() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
     let model = browser.model
@@ -624,7 +407,7 @@ func aLabelCountsWhileAnotherFilterIsOnItsWay(fails: Bool) async throws {
     let forum = try browser.add("Forum", to: [all[1]])
     let writer = browser.environment.photoKeywords
     _ = try writer.add([.new(KeywordPath(try KeywordName("Trevi")), inside: rome)], to: [browser.item(all[0])])
-    await model.filterAfterChange(.keywords)
+    await model.updateFilteredPhotos(after: .keywords)
     #expect(browser.shown == [all[0], all[6]])
     #expect(FilterText.keyword(forum, in: model.filtering.keywords) == "Forum")
 }
@@ -819,36 +602,6 @@ func aLabelCountsWhileAnotherFilterIsOnItsWay(fails: Bool) async throws {
     await model.waitForFilter()
     #expect(browser.shown == [all[2], all[5]])
     #expect(model.filtering.failed == nil)
-}
-
-@MainActor
-@Test func aMessageSaysThatPhotosMayNotFitAfterALabel() async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let all = browser.shown
-    await model.filter(labels: [nil])
-    model.selectItem(all[0])
-    let probe = try #require(model.probeFilter())
-    probe.setFails(true)
-    await model.setSelectedItemLabel(.red)
-    #expect(browser.shown == all, "it couldn't disappear")
-    #expect(model.canLabelSelectedItem)
-    #expect(model.filterFailureText == FilterText.notUpdated)
-    // Another filter that fails changes nothing.
-    await model.filter(labels: [.red])
-    #expect(model.filterFailureText == FilterText.failed)
-    model.setFilter(MediaFilter(labels: [.blue]))
-    await model.waitForFilter()
-
-    await model.filterAfterChange(.labels)
-    #expect(model.filterFailureText == FilterText.notUpdated)
-    probe.setFails(false)
-    // Whatever makes chidori look again also ends the message.
-    await model.refreshLibrary()
-    await model.waitForFilter()
-    #expect(browser.shown == Array(all.dropFirst()))
-    #expect(model.filterFailureText == nil)
 }
 
 #if DEBUG

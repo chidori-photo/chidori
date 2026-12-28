@@ -29,6 +29,8 @@ final class FilterState {
     var couldNotReadKeywords = false
     /// A filter whose photos couldn't be found, until the user dismisses the message.
     var failed: MediaFilter?
+    /// Counts the messages about that, so that the same one is news again after another try.
+    var failureCount = 0
 
     /// The search that is running. When it ends, it starts the next one if `request` went
     /// up meanwhile.
@@ -37,11 +39,27 @@ final class FilterState {
     @ObservationIgnored var request = 0
     /// The newest request that the view shows the answer to.
     @ObservationIgnored var answer = 0
+    /// Whether the next answer leaves out photos in view that no longer fit, and brings those that
+    /// fit by now. Only the user asks for that. Otherwise it only brings photos that are new here.
+    @ObservationIgnored var showsOnlyWhatFits = false
+    /// Whether the search that failed would have done that.
+    @ObservationIgnored var failedShowsOnlyWhatFits = false
+    /// Whether the user chose another order, or the photos of other folders, and hasn't got them yet.
+    /// The next answer then shows them, whoever asks for it.
+    @ObservationIgnored var isNewOrderMissing = false
+    /// Whether the user chose to try again after a message, and waits to be told what came of it.
+    @ObservationIgnored var isRetry = false
+    /// How many changes to photos weren't done yet when the user asked for that. The search may
+    /// have been too early to know them.
+    @ObservationIgnored var earlierChangeCount = 0
+    /// How many changes were known then (`PhotoComparison.changeCount`).
+    @ObservationIgnored var knownChangeCount = 0
+    /// All photos that the ones in view were chosen from, or nil without a filter. What isn't among
+    /// them is new when a refresh finds it.
+    @ObservationIgnored var searched: MediaIDSnapshot?
     /// The sort change that the photos to look through include. Once a refresh has brought
     /// another one, the next refreshes don't restart the search for it.
     @ObservationIgnored var sortRevision = 0
-    /// What refreshes took from `AppModel.selectionReplacements` for the next answer.
-    @ObservationIgnored var replacements: [Int64: Int64] = [:]
     /// The highest ID among all photos that the ones in view were found among. A photo up to it
     /// isn't new if it fits the filter later (`NewPhotosAbove`).
     @ObservationIgnored var highestID: Int64 = 0

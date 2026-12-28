@@ -692,7 +692,7 @@ extension WindowTests {
         try app.scrollGrid(to: 2_000)
         await app.settle()
         find { $0 % 3 != 0 }
-        await model.filterAfterChange(.labels)
+        await model.updateFilteredPhotos()
         await app.settle()
         try #require(app.itemIDs.first == 16_000)
         #expect(try app.newPhotosText() == nil)
@@ -702,9 +702,9 @@ extension WindowTests {
         await model.waitForFilter()
         await app.settle()
         #expect(try app.newPhotosText() == "20 new photos above")
-        // Those that I label disappear, and aren't above anymore.
+        // Those that I label go with Update, and aren't above anymore.
         find { $0 % 3 != 0 && $0 <= itemID(4_976) }
-        await model.filterAfterChange(.labels)
+        await model.updateFilteredPhotos()
         await app.settle()
         #expect(try app.newPhotosText() == "16 new photos above")
     }
@@ -731,7 +731,7 @@ extension WindowTests {
         #expect(try app.newPhotosText() == nil)
 
         find { $0 % 3 != 0 }
-        await model.filterAfterChange(.labels)
+        await model.updateFilteredPhotos()
         await app.settle()
         try #require(app.itemIDs.first == 16_000)
         #expect(try app.newPhotosText() == nil)

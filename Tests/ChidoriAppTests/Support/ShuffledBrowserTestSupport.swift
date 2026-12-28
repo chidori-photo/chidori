@@ -342,9 +342,12 @@ final class ShuffledBrowser {
 
     /// Moves a photo on the NAS and in the catalog, as after a rescan that found the
     /// renamed file: it keeps its ID.
-    func move(_ id: Int64, to folder: Folder) throws {
+    ///
+    /// - Parameter other: Has the file that the item stands for afterward, if that is another one.
+    func move(_ id: Int64, to folder: Folder, as name: String? = nil, withFileOf other: MediaItem? = nil) throws {
         let item = try item(id)
-        let name = "moved \(id).jpg"
+        let file = other ?? item
+        let name = name ?? "moved \(id).jpg"
         let volume = "/Volumes/Test/"
         let old = volume + item.path.displayPath.split(separator: "/").dropLast().joined(separator: "/")
         let new = volume + folder.path.displayPath
@@ -352,15 +355,16 @@ final class ShuffledBrowser {
             try fileSystem.listDirectory(atPath: old).filter { $0.name != item.displayName }, at: old)
         fileSystem.setListing(
             try fileSystem.listDirectory(atPath: new) + [FileEntry(
-                name: name, kind: .regularFile, fileSize: item.fileSize, modifiedAt: item.modifiedAt)],
+                name: name, kind: .regularFile, fileSize: file.fileSize, modifiedAt: file.modifiedAt)],
             at: new)
         let writer = try #require(store.base as? any CatalogWriter)
         _ = try writer.applyRenameMoveAdoptions(markingMissingIDs: [id], adoptions: [
             RenameMoveAdoption(item: try MediaItem(
                 id: id, volumeID: item.volumeID, folderID: folder.id, kind: item.kind,
                 path: try RelativePath("\(folder.path.displayPath)/\(name)"),
-                metadata: item.metadata, fileSize: item.fileSize,
-                modifiedAt: item.modifiedAt, dateAdded: item.dateAdded, contentFingerprint: nil)),
+                metadata: file.metadata, fileSize: file.fileSize,
+                modifiedAt: file.modifiedAt, dateAdded: item.dateAdded,
+                contentFingerprint: other?.contentFingerprint)),
         ])
     }
 
@@ -386,6 +390,26 @@ private final class SeedCounter: @unchecked Sendable {
 
 /// What a check does to the catalog, step by step.
 extension ShuffledBrowser {
+    /// Tells the window what a check found out: the photo of `old` is that of `new`, which has its file
+    /// from now on. The next refresh shows it.
+    ///
+    /// Unlike after a real check, `new` keeps its name, and `old` stays where it is. So a test can say
+    /// where both are.
+    func report(_ new: Int64, for old: Int64) throws {
+        let item = try item(new)
+        let folder = try #require([trip, day, other].first { $0.id == item.folderID })
+        try move(new, to: folder, as: item.displayName, withFileOf: try self.item(old))
+        model.replacedItems.report([old: try self.item(new)])
+    }
+
+    /// Another photo is saved under the name of this one, and takes over its item if nobody gave that
+    /// anything.
+    func saveAnotherFile(_ number: Int64, inPlaceOf id: Int64) throws {
+        let item = try item(id)
+        let folder = try #require([trip, day, other].first { $0.id == item.folderID })
+        try save(number, as: item.displayName, in: folder)
+    }
+
     var writer: any CatalogWriter {
         get throws { try #require(store.base as? any CatalogWriter) }
     }

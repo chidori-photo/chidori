@@ -38,6 +38,73 @@ extension ShuffledBrowser {
     }
 }
 
+// MARK: - Off and on again
+
+/// A cell asks for the details a moment before the photo goes. They come afterward, when it has no
+/// place in the view.
+@MainActor
+@Test(arguments: [false, true])
+func aPhotoThatWentWithTheSubfoldersIsShownAgainWithThem(isFiltered: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    if isFiltered { await model.filter(labels: [nil]) }
+    // Not one of the first two, whose details come with the folder.
+    let photo = try browser.ids(in: browser.day)[4]
+    try #require(browser.shown.contains(photo))
+    try await turn(false, browser)
+    await model.waitForFilter()
+    try #require(!browser.shown.contains(photo))
+    model.loadItemsIfNeeded(ids: [photo])
+    await waitUntil { model.itemLoadFlushTask == nil && model.pendingItemLoads.isEmpty }
+    try await turn(true, browser)
+    await model.waitForFilter()
+    try #require(browser.shown.contains(photo) && !browser.shown.prefix(2).contains(photo))
+    model.loadItemsIfNeeded(ids: [photo])
+    await waitUntil { model.itemLoadFlushTask == nil && model.pendingItemLoads.isEmpty }
+    #expect(model.folderContents?.loadedItems[photo]?.id == photo)
+}
+
+/// The cell asks while the filter still looks through the photos of the subfolders.
+@MainActor
+@Test func aPhotoThatWasAskedForTooEarlyIsShownWithTheSubfolders() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    await model.filter(labels: [nil])
+    let photo = try browser.ids(in: browser.day)[4]
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    try await turn(true, browser)
+    await waitUntil { probe.searches.count == 1 }
+    model.loadItemsIfNeeded(ids: [photo])
+    await waitUntil { model.itemLoadFlushTask == nil && model.pendingItemLoads.isEmpty }
+    try #require(model.unavailableItemIDs == [photo] && !browser.shown.contains(photo))
+    gate.open()
+    await model.waitForFilter()
+    try #require(browser.shown.contains(photo))
+    model.loadItemsIfNeeded(ids: [photo])
+    await waitUntil { model.itemLoadFlushTask == nil && model.pendingItemLoads.isEmpty }
+    #expect(model.folderContents?.loadedItems[photo]?.id == photo)
+}
+
+/// It has left the folder, but the window doesn't know that yet. So its cell says that it can't be read,
+/// instead of asking again and again.
+@MainActor
+@Test func aPhotoThatIsStillInViewButElsewhereCannotBeRead() async throws {
+    let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    let photo = try browser.ids(in: browser.day)[4]
+    try browser.move(photo, to: browser.other)
+    try #require(browser.shown.contains(photo) && model.folderContents?.loadedItems[photo] == nil)
+    model.loadItemsIfNeeded(ids: [photo])
+    await waitUntil { model.itemLoadFlushTask == nil && model.pendingItemLoads.isEmpty }
+    #expect(model.unavailableItemIDs == [photo])
+}
+
 // MARK: - One switch counts for every folder and sort order
 
 @MainActor

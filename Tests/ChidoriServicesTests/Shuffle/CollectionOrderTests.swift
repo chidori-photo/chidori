@@ -286,7 +286,7 @@ func howManyPhotosNoLongerFitIsCounted(kind: CatalogKind) async throws {
     #expect(try await service.changes(in: id, since: shown).isEmpty)
     _ = try library.catalog.setMediaItemColorLabels(ids: [3], label: nil)
     _ = try library.catalog.setMediaItemColorLabels(ids: [70, 71], label: .red)
-    #expect(try await service.changes(in: id, since: shown) == CollectionChanges(leavingCount: 1, arrivingCount: 2))
+    #expect(try await service.changes(in: id, since: shown) == FitChanges(leavingCount: 1, arrivingCount: 2))
     await #expect(throws: CatalogError.smartCollectionNotFound(99)) {
         _ = try await service.changes(in: 99, since: shown)
     }

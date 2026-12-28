@@ -361,7 +361,7 @@ extension WindowTests {
             .mapValues { app.window.convertFromScreen($0) }
         #expect(Set(bar.keys).isSuperset(of: [
             "Keywords", "3 keywords", "No label", "Red label", "Yellow label", "Green label",
-            "Blue label", "Purple label", "Rating", "Clear Filter",
+            "Blue label", "Purple label", "Rating", "Update Photos", "Clear Filter",
         ]))
         let frames = Array(bar)
         for (index, one) in frames.enumerated() {
@@ -376,7 +376,7 @@ extension WindowTests {
         }["7 of 200 photos"])
         let place = app.window.convertFromScreen(count)
         #expect(place.minX >= (try #require(bar["3 keywords"])).maxX)
-        #expect(place.maxX <= (try #require(bar["Clear Filter"])).minX)
+        #expect(place.maxX <= (try #require(bar["Update Photos"])).minX)
     }
 
     @Test func aFullRowStaysWithTheBarAndManyMessages() async throws {
@@ -525,7 +525,7 @@ extension WindowTests {
         #expect(app.model.selection.isEmpty)
     }
 
-    /// Labeling one photo after another must not make the photos jump.
+    /// Update after a label must not make the photos jump.
     @Test func aPhotoThatDisappearsMovesNoneBeforeIt() async throws {
         let app = try await openApp()
         defer { app.close() }
@@ -544,7 +544,7 @@ extension WindowTests {
         app.model.probeFilter { _, _ in
             Set((Int64(0)..<200).filter { $0 % 3 != 0 && $0 != Int64(photo) }.map { $0 + 10_001 })
         }
-        await app.model.filterAfterChange(.labels)
+        await app.model.updateFilteredPhotos()
         await app.settle()
         #expect(app.model.selectedItemID == Int64(next) + 10_001)
         #expect(try app.photosInView().range.lowerBound == before.range.lowerBound)

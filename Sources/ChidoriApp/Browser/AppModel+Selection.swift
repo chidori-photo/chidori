@@ -94,7 +94,10 @@ extension AppModel {
         // Not the whole selection: Swift copies a set when it changes while something
         // else still holds it, and this one can have a million IDs.
         let activeBefore = selection.activeID
-        let gone = selection.follow(from: oldOrder, to: order, replacements: selectionReplacements)
+        let others = withoutOtherPhotos(replacedItems.replacements())
+        let gone = selectInstead(others) {
+            selection.follow(from: oldOrder, to: order, replacements: others.mapValues(\.id))
+        }
         if !gone.isEmpty {
             // Without details, a photo has no thumbnail either. So there is nothing to
             // drop of the others, which can be nearly all photos of the library.

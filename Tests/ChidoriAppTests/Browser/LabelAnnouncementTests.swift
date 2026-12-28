@@ -118,7 +118,7 @@ extension WindowTests {
         #expect(await announcements.said(in: app) == [])
     }
 
-    /// The label hides the photo, so another one is selected.
+    /// The next photo follows, and the first one stays although it no longer fits the filter.
     @Test(arguments: [false, true])
     func voiceOverSaysTheLabelAndTheNextPhotoAtOnce(isLoupe: Bool) async throws {
         let app = await HostedApp(PreviewFixtures.makeModel())
@@ -135,11 +135,7 @@ extension WindowTests {
         defer { announcements.stop() }
         _ = await announcements.said(in: app)
 
-        // Finding the photos can take longer than an announcement waits for others.
-        var saidBefore: SpokenText?
-        model.filtering.whilePlacing = { saidBefore = model.spokenText }
-        await model.chooseSelectedItemLabel(.green)
-        #expect(saidBefore == nil)
+        await model.chooseSelectedItemLabel(.green, goesOn: true)
         await waitUntil { model.selectedItem?.displayName == "clip.mkv" }
         let next = isLoupe ? try #require(model.selectedItem.map { LoupeText.description(of: $0, labels: .colors) }) : "clip.mkv selected"
         #expect(await announcements.said(in: app) == ["Green label set for 1 photo or video. \(next)."])

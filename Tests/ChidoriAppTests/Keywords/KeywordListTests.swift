@@ -347,9 +347,9 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     #expect(model.keywordError == .notRemoved(["Boats"], .keywordNotFound))
 }
 
-/// The next photo becomes the active one, as after any other change.
+/// It goes with Update, and the next photo becomes the active one, as after any other change.
 @MainActor
-@Test func aPhotoThatLosesTheKeywordOfTheFilterDisappears() async throws {
+@Test func aPhotoThatLosesTheKeywordOfTheFilterInTheListStaysUntilUpdate() async throws {
     let (model, _) = try await makeModel()
     model.filterByKeyword(try model.keywordID("Family"))
     await model.waitForFilter()
@@ -357,6 +357,8 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     model.selectItem(photos[0])
     await model.readMarks()
     try await model.clickMark("Family")
+    #expect(model.folderContents?.snapshot.itemIDs == photos && model.selectedItemID == photos[0])
+    await model.updateFilteredPhotos(after: .keywords)
     #expect(model.folderContents?.snapshot.itemIDs == Array(photos.dropFirst()))
     #expect(model.selectedItemID == photos[1])
 }
@@ -609,18 +611,11 @@ extension WindowTests {
         gate.open()
         await waitUntil { (try? isEnabled()) == true }
 
-        await model.filter(keywords: [try model.keywordID("Family")])
-        await waitUntil { (try? isEnabled()) == true }
-        let filter = try #require(model.probeFilter())
-        let search = AppTestGate()
-        defer { search.open() }
-        filter.holdNextSearch(with: search)
-        try app.pressPanelButton("Family")
-        await waitUntil { filter.searches.count == 1 }
+        // The photos of a refused change are being read again.
+        model.refusedReadCount = 1
         await app.settle()
         #expect(try !isEnabled())
-        search.open()
-        await model.newestChange?.value
+        model.refusedReadCount = 0
         await waitUntil { (try? isEnabled()) == true }
     }
 

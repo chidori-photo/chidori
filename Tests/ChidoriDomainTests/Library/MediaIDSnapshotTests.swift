@@ -68,3 +68,20 @@ func theItemThatTakesThePlaceOfAHiddenOne(item: Int64, expected: Int64?) throws 
     #expect(all.nearest(to: item, in: all.keeping([3, 4, 8])) == expected)
     #expect(all.nearest(to: item, in: all.keeping([])) == nil)
 }
+
+/// Scenarios: features/browsing/filtered-photos-stay.feature
+@Test func aRefreshKeepsWhatIsInViewAndBringsOnlyNewItemsThatFit() throws {
+    func snapshot(_ ids: [Int64]) throws -> MediaIDSnapshot { try MediaIDSnapshot(folderID: 1, itemIDs: ids) }
+    let known = try snapshot([1, 2, 3, 4, 5])
+    let shown = try snapshot([1, 3, 5])
+    // 1 no longer fits, and the hidden 2 does.
+    #expect(try known.keepingInView(shown, of: known, addingNew: snapshot([2, 3, 5])) == shown)
+    // 5 is gone, 8 and 9 are new, and only 9 fits.
+    let all = try snapshot([9, 1, 2, 8, 3, 4])
+    #expect(try all.keepingInView(shown, of: known, addingNew: snapshot([9, 2, 3])).itemIDs == [9, 1, 3])
+    // The order can be another one.
+    #expect(try snapshot([5, 4, 3, 2, 1]).keepingInView(shown, of: known, addingNew: snapshot([2])).itemIDs == [5, 3, 1])
+    // 4 stands for the photo of 3 now, and 8 for the hidden one of 2.
+    #expect(try snapshot([1, 4, 5, 8]).keepingInView(
+        shown, of: known, addingNew: snapshot([]), replacements: [3: 4, 2: 8]).itemIDs == [1, 4, 5])
+}

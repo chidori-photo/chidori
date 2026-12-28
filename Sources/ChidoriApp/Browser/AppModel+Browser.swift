@@ -235,6 +235,7 @@ extension AppModel {
         // For a smart collection, the load reads no photos.
         let plainOrder = pendingOrder?.isOpening == true || choice.showsSubfolders ? nil : choice.sortOrder.stored
         let sortRevisionAtStart = sortRevision
+        let moment = replacedItems.now
         do {
             let workspace = try await Task.detached(priority: .userInitiated) {
                 try await LibraryWorkspaceLoader.load(
@@ -309,12 +310,12 @@ extension AppModel {
                     } else if case .loaded(let contents) = workspace.contents {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
-                        showReloadedContents(contents, refreshing: refresh)
+                        showReloadedContents(contents, readAfter: moment, refreshing: refresh)
                     } else if case .inSession(let folder, let hasPhotosInSubfolders) = workspace.contents {
                         await showFolderInSession(
                             folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
                     } else if case .inCollection = workspace.contents {
-                        showCollectionAgain(refreshing: refresh)
+                        showCollectionAgain(readAfter: moment, refreshing: refresh)
                     }
                 }
                 return workspace.savedFolder
@@ -359,12 +360,12 @@ extension AppModel {
                         clearThumbnailState()
                     }
                 case .loaded(let loadedContents):
-                    showReloadedContents(loadedContents, refreshing: refresh)
+                    showReloadedContents(loadedContents, readAfter: moment, refreshing: refresh)
                 case .inSession(let folder, let hasPhotosInSubfolders):
                     await showFolderInSession(
                         folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
                 case .inCollection:
-                    showCollectionAgain(refreshing: refresh)
+                    showCollectionAgain(readAfter: moment, refreshing: refresh)
                 }
             }
             return workspace.savedFolder
@@ -388,6 +389,7 @@ extension AppModel {
     /// refresh also lets thumbnails that failed earlier load again.
     private func showReloadedContents(
         _ loaded: FolderContents?,
+        readAfter moment: ReplacedItems.Moment,
         refreshing refresh: BrowserRefresh
     ) {
         guard let loaded else {
@@ -395,7 +397,7 @@ extension AppModel {
             setFolderContents(nil)
             return
         }
-        showFolderContents(withLabelsSetDuringLoad(ReadPhotos(loaded)))
+        showFolderContents(withLabelsSetDuringLoad(ReadPhotos(loaded)), readAfter: moment)
         if refresh.contains(.contents) {
             clearUnavailableThumbnailStates()
             // The sessions may have read the catalog before.
@@ -407,11 +409,12 @@ extension AppModel {
     /// refusal. The photos stay as they are, also those that no longer fit its rules.
     ///
     /// One that is still opening reads its photos itself.
-    private func showCollectionAgain(refreshing refresh: BrowserRefresh) {
+    private func showCollectionAgain(readAfter moment: ReplacedItems.Moment, refreshing refresh: BrowserRefresh) {
         guard refresh.contains(.contents), let contents = openContents else {
             return
         }
-        showFolderContents(ReadPhotos(opened: contents.opened, snapshot: contents.allItems, items: []))
+        showFolderContents(
+            ReadPhotos(opened: contents.opened, snapshot: contents.allItems, items: []), readAfter: moment)
         clearUnavailableThumbnailStates()
     }
 }

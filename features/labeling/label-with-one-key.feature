@@ -146,9 +146,8 @@ Feature: Labeling photos with one key
   @ui
   Scenario: A label key while the filter works
     Given a filter for photos without a label
-    When I press 6, and Shift with 9 before the photo has gone
-    Then the photo keeps the red label, and no other one gets a label
-    And I read that the earlier change wasn't finished yet
+    When I press 6, Shift with 9, and 6 on the next photo, as quickly as I like
+    Then the first photo is blue and the next one red, and both stay in view
 
   @ui
   Scenario: The Photo menu shows the keys for labels
