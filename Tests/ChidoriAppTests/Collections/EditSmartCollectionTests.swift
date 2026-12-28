@@ -56,6 +56,7 @@ private final class EditorWindow {
     private let window: PretendWindow
 
     init(_ model: AppModel, _ editor: CollectionEditor, width: CGFloat = 700) {
+        describeScrolledContent()
         window = PretendWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: 500), styleMask: .borderless, backing: .buffered,
             defer: true)
