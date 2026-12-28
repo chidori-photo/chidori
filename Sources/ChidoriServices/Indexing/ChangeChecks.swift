@@ -185,10 +185,11 @@ public actor ChangeChecks {
 
     // MARK: - Running a check
 
-    /// Check for Changes: a check of all folders that the user asked for.
+    /// Check for Changes: a check of all folders that the user asked for. It begins with
+    /// `firstFolder`, which is the one that they see.
     ///
     /// Ends a check that only reads photos. What that leaves is due again after this one.
-    public func runForUser() async -> End? {
+    public func runForUser(beginningWith firstFolder: FirstFolder? = nil) async -> End? {
         // This one looks at those folders too.
         interruptedFolderCheck = nil
         if let check, isOnlyReading {
@@ -197,7 +198,9 @@ public actor ChangeChecks {
             _ = await check.value
             isUsersCheckComing = false
         }
-        return await run(ScheduledRescan(hashingLimit: hashingLimit), isAutomatic: false)
+        return await run(
+            ScheduledRescan(beginningWith: firstFolder, hashingLimit: hashingLimit), isAutomatic: false
+        )
     }
 
     /// Check Folder for Changes: a check of these folders and everything inside them.

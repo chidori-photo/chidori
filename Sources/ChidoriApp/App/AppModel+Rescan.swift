@@ -26,7 +26,9 @@ extension AppModel {
         guard !isBusyWithIndexing, hasVolumeToCheck, let changeChecks else {
             return false
         }
-        switch await changeChecks.runForUser() {
+        // The folder that the user sees comes first.
+        let openFolder = selectedFolderID.map { FirstFolder(id: $0, includesSubfolders: showsSubfolders) }
+        switch await changeChecks.runForUser(beginningWith: openFolder) {
         case nil, .lostVolume: return false
         case .gotThrough, .stopped, .failed: return true
         }
