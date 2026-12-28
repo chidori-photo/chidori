@@ -103,6 +103,18 @@ func folded() -> String {
 }
 func lines(_ name: String) -> String { "\(name)\n\(name)" }
 enum Size: Int { case small = 1 }
+/// Like the queries in the catalog: what is put into the text also adds a value to a list.
+func query(_ least: Int) -> String {
+    var values: [Int] = []
+    func argument(_ value: Int) -> String { values.append(value); return "?\(values.count)" }
+    let sql = """
+        SELECT id FROM items
+        WHERE kind = \(argument(1))
+            AND rating >= \(argument(least))
+        """
+    let order = "ORDER BY \(argument(7))"
+    return "\(sql) \(order) \(values)"
+}
 
 print("isEnough", isEnough(3, 3), isEnough(2, 3))
 print("all", all(false, false, true), all(true, true, true), all(false, true, false))
@@ -126,40 +138,34 @@ print("larger", larger(1, 2))
 print("folded", folded().debugDescription)
 print("lines", lines("a").debugDescription)
 print("size", Size.small.rawValue)
+print("query", query(3).split(separator: "\n").joined(separator: "|"))
 SWIFT
 cat > "$work/switches.txt" <<'LIST'
-# Only the operator.
 main.swift
-- stars >=
-+ stars >
+- stars >= least
++ stars > least
 # prints: isEnough false false
 
-# This one has to include the whole condition, or it would mean a && (b || c).
 main.swift
-- b && c
-+ b || c
+- a && b && c
++ a && b || c
 # prints: all true true false
-
-main.swift
-- (a + b) * c - a
-+ (a - b) * c - a
-# prints: total 2
-
-# Not with the sum around it: that would change what is subtracted.
-main.swift
-- c - a + b
-+ c - b + b
-# prints: total 16
 
 main.swift
 - "first"
 + "1st"
-# prints: name 1st last
+# alone: it isn't a whole expression or statement
+
+main.swift
+- isFirst ? "first" : "last"
++ isFirst ? "last" : "first"
+# prints: name last first
 
 main.swift
 - guard number > 0 else { throw Failure() }
 # prints: checked 0 2
 
+# A comment at the end must not hide what follows.
 main.swift
 - return number // The same.
 + return number + 1 // The same.
@@ -170,15 +176,16 @@ main.swift
 + try half(number) * 3
 # prints: twice 3
 
+# In a text, any part will do.
 main.swift
-- WHERE rating >= 3
-+ WHERE rating > 3
+- WHERE rating >=
++ WHERE rating >
 # prints: sql SELECT "id" FROM items|WHERE rating > 3|    AND kind = 'raw, x'|    AND missing = 0
 
 # Two at the same place.
 main.swift
-- WHERE rating >= 3
-+ WHERE rating < 3
+- WHERE rating >=
++ WHERE rating <
 # prints: sql SELECT "id" FROM items|WHERE rating < 3|    AND kind = 'raw, x'|    AND missing = 0
 
 # Text with code and quotes in it, and several lines.
@@ -186,17 +193,32 @@ main.swift
 -         AND kind = '\([kind, "x"].joined(separator: ", "))'
 -         AND missing = 0
 +         AND "kind" = '\(kind)'
-# prints: sql SELECT "id" FROM items|WHERE rating >= 3|    AND "kind" = 'raw'|    
+# prints: sql SELECT "id" FROM items|WHERE rating >= 3|    AND "kind" = 'raw'
 
 # One inside another.
 main.swift
-- joined(separator: ", ")
-+ joined(separator: "+")
+- [kind, "x"].joined(separator: ", ")
++ [kind, "x"].joined(separator: "+")
 # prints: sql SELECT "id" FROM items|WHERE rating >= 3|    AND kind = 'raw+x'|    AND missing = 0
 
+# What is put into the text runs only for the one that is switched on.
 main.swift
-- case 0: "none"
-+ case 0: "zero"
+- AND rating >= \(argument(least))
+# prints: query SELECT id FROM items|WHERE kind = ?1|     ORDER BY ?2 [1, 7]
+
+main.swift
+- rating >= \(argument(least))
++ rating > \(argument(least + 1))
+# prints: query SELECT id FROM items|WHERE kind = ?1|    AND rating > ?2 ORDER BY ?3 [1, 4, 7]
+
+main.swift
+- ORDER BY \(argument(7))
++ ORDER BY \(argument(8)) DESC
+# prints: query SELECT id FROM items|WHERE kind = ?1|    AND rating >= ?2 ORDER BY ?3 DESC [1, 3, 8]
+
+main.swift:30
+- "none"
++ "zero"
 # prints: order zero few many
 
 main.swift
@@ -205,13 +227,16 @@ main.swift
 # prints: order none some many
 
 main.swift
-- .sorted(by: >)
-+ .sorted(by: <)
-# prints: evenOnes [2, 4]
+- numbers
+-         .filter { $0.isMultiple(of: 2) }
+-         .sorted(by: >)
++ numbers
++         .sorted(by: >)
+# prints: evenOnes [4, 2, 1]
 
 main.swift
-- isMultiple(of: 2)
-+ isMultiple(of: 4)
+- $0.isMultiple(of: 2)
++ $0.isMultiple(of: 4)
 # prints: evenOnes [4]
 
 # A shared function that one of its callers doesn't call.
@@ -220,8 +245,8 @@ main.swift:46
 # prints: steps ab
 
 main.swift
-- done.count > 2, done[0] == "a"
-+ done.count > 2, done[0] == "b"
+- done[0] == "a"
++ done[0] == "b"
 # prints: steps aba
 
 # State that outlives its use.
@@ -238,63 +263,55 @@ main.swift
 + title = "shut"
 # prints: close [] shut
 
-# An argument that is left out.
 main.swift
-- , inFront: true
+- window.open(1, inFront: true)
++ window.open(1)
 # prints: open 1 false
 
-# A comment that changes too must not hide what follows.
 main.swift
 - note("b") // The second.
 + note("c") // The third.
 # prints: steps acac
 
 main.swift
-- WHERE rating
-+ HAVING stars
-# prints: sql SELECT "id" FROM items|HAVING stars >= 3|    AND kind = 'raw, x'|    AND missing = 0
-
-main.swift
-- isFirst ? "first" : "last"
-+ isFirst ? "last" : "first"
-# prints: name last first
-
-main.swift
-- case 0: count = 5
-+ case 0: break
+- count = 5
++ break
 # prints: count 1 1
 
 main.swift
-- !text.isEmpty
-+ text.isEmpty
+- text.contains(/["(]/) && !text.isEmpty
++ text.contains(/["(]/) && text.isEmpty
 # prints: hasBracket false
 
-main.swift
-- ) + 1
-+ ) + 2
-# prints: larger 4
-
-# The place is in the middle of an escape, and then in that of code in the text.
 main.swift
 - \n\(name)
 + \t\(name)
 # prints: lines "a\ta"
 
+# A line of the text that goes on in the next one, and code of several lines in it.
 main.swift
-- "\(name)\n
-+ "name\n
-# prints: lines "name\na"
+- one \
+-     line
++ two \
++     lines
+# prints: folded "two lines\n2 of 2"
 
 main.swift
-- \n\(name)"
-+ \n-\(name.count)"
-# prints: lines "a\n-1"
+- \(max(
+-         1,
+-         2
+-     )) of
++ \(max(
++         3,
++         4
++     )) from
+# prints: folded "one line\n4 from 2"
 
 # These have no switch, and the rest stays as it is.
 main.swift
 - case small = 1
 + case small = 2
-# alone: with a switch: raw value
+# alone: it changes a declaration
 
 main.swift
 - var done: [String] = []
@@ -307,15 +324,44 @@ main.swift
 
 main.swift
 - rating >= 3
-+ stars < 4
-# alone: its place crosses that of 24
+-         AND
++ stars < 4 AND
+# alone: its place crosses that of 8
+
+# With a switch, these would change the program also without a mutant, or mean something else.
+main.swift
+- b && c
++ b || c
+# alone: it isn't a whole expression or statement
 
 main.swift
-- one \
--     line
-+ two \
-+     lines
-# alone: a line of the text goes on in the next one
+- c - a
++ a - c
+# alone: it isn't a whole expression or statement
+
+main.swift
+- .sorted(by: >)
++ .sorted(by: <)
+# alone: it isn't a whole expression or statement
+
+main.swift
+- 1, inFront: true
++ 2, inFront: true
+# alone: it changes a list; name one item, or all with the brackets
+
+main.swift
+- , inFront: true
+# alone: only a whole statement or a part of a text can be left out
+
+main.swift
+- Failure() }
++ Window() }
+# alone: its brackets or quotes don't match
+
+main.swift
+- n\(name)
++ t\(name)
+# alone: it begins or ends inside an escape or a comment
 
 main.swift
 - 1,
@@ -324,7 +370,7 @@ main.swift
 + 3,
 +         4
 +     )) from
-# alone: the text has code of several lines in it
+# alone: it begins in a text and ends in code, or the other way round
 LIST
 
 if [[ $(uname) == Darwin ]]; then
@@ -335,6 +381,8 @@ if [[ $(uname) == Darwin ]]; then
     commit --quiet -m program
   mkdir "$work/notes"
   switches() { /usr/bin/python3 "$root/scripts/mutant-switches.py" "$1" "$work/switches.txt" "$work/program" "$work/notes" "${@:2}"; }
+  # Not in a build slot: these are four runs of the compiler, one after another, each on this one
+  # small file. That takes seconds on one core, and waiting for a slot can take 15 minutes.
   compile() { swiftc -swift-version 6 -suppress-warnings -o "$work/$1" "$work/program/main.swift" > "$work/output" 2>&1; }
   compile original
   "$work/original" > "$work/without"
@@ -357,12 +405,12 @@ if [[ $(uname) == Darwin ]]; then
       "# alone: "*) check "mutant $number has no switch" grep -q "^$number	${line#\# alone: }" "$work/notes/alone" ;;
     esac
   done < "$work/switches.txt"
-  check "the others have one" is "32 33 34 35 36 37" "$(cut -f 1 "$work/notes/alone" | sort -n | paste -sd " " -)"
-  switches put 32
+  check "the others have one" is "3 31 32 33 34 35 36 37 38 39 40 41 42" "$(cut -f 1 "$work/notes/alone" | sort -n | paste -sd " " -)"
+  switches put 31
   compile alone
   check "one without a switch is put in as it is" is "size 2" "$("$work/alone" | diff "$work/without" - | sed -n 's/^> //p')"
   touch -t 200101010000 "$work/program/main.swift"
-  switches put 32
+  switches put 31
   check "a file that stays the same isn't written, and so not built again" test "$work/without" -nt "$work/program/main.swift"
   mkdir "$work/noted"
   CHIDORI_MUTANTS_REACHED="$work/noted" "$work/switched" > /dev/null
@@ -383,12 +431,13 @@ if [[ $1 == build ]]; then
   if [[ $sum != "$(tail -n 1 "$WORK/builds" 2>/dev/null)" ]]; then echo "$sum" >> "$WORK/builds"; fi
   # In the two forms that the real one has. What the compiler refuses: a raw value that isn't constant, and a name that nobody knows.
   awk -v folder="$PWD" '
-    after { print "error: " folder "/" FILENAME ":" FNR ":9 raw value must be a literal"; bad = 1; after = 0 }
-    /case one = \($/ { after = 1 }
+    place = index($0, "case one = (") { print "error: " folder "/" FILENAME ":" FNR ":" place + 11 " raw value must be a literal"; bad = 1 }
     /farAway/ { print folder "/" FILENAME ":1:1: error: this has another type"; bad = 1 }
-    /unknown/ { print "error: SwiftCompile " folder "/" FILENAME " failed"; print folder "/" FILENAME ":" FNR ":9: error: cannot find it in scope"; bad = 1 }
+    /unknown/ { print "error: SwiftCompile " folder "/" FILENAME " failed"; print folder "/" FILENAME ":" FNR ":" index($0, "unknown") ": error: cannot find it in scope"; bad = 1 }
     END { if (bad) print "error: Build failed"; exit bad }' $(find Sources -name '*.swift' | sort)
-  exit
+  status=$?
+  if [[ -n ${READ_ONLY:-} ]]; then chmod a-w "$READ_ONLY"; fi
+  exit $status
 fi
 echo "$CHIDORI_MUTANT $*" >> "$WORK/runs"
 rm -rf "$WORK/seen.$CHIDORI_MUTANT"
@@ -426,6 +475,7 @@ while read -r id numbers; do
   case $name in
     crashes*) echo "error: Exited with unexpected signal code 5"; echo "error: Process 'x' exited with unexpected signal code 5"; exit 1 ;;
     hangs*) echo $$ > "$WORK/hanging"; exec sleep 30 ;;
+    late*) echo "$LATE" > "$WORK/clock"; echo "✔ Test $name passed after 0.001 seconds."; continue ;;
   esac
   case $name in
     stops*) exit 124 ;;
@@ -442,7 +492,13 @@ SH
 printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
 # The display may sleep.
 printf '#!/usr/bin/env bash\n' > "$work/bin/caffeinate"
-chmod +x "$work/bin/swift" "$work/bin/sandbox-exec" "$work/bin/caffeinate"
+# $WORK/clock has the seconds that it is ahead.
+cat > "$work/bin/date" <<'SH'
+#!/usr/bin/env bash
+if [[ $* != +%s ]]; then exec /bin/date "$@"; fi
+echo $(($(/bin/date +%s) + $(cat "$WORK/clock" 2>/dev/null || echo 0)))
+SH
+chmod +x "$work"/bin/*
 export PATH="$work/bin:$PATH"
 
 git init --quiet --initial-branch=main "$work/repo"
@@ -511,9 +567,9 @@ Sources/ChidoriDomain/Rule.swift:5
 Sources/ChidoriDomain/Rule.swift:6
 - selection.removeAll()
 
-Sources/ChidoriDomain/Rule.swift
-- case one = 1
-+ case one = 2
+Sources/ChidoriDomain/Rule.swift:1
+- 1
++ 2
 tests: PlaceTests
 
 Sources/ChidoriDomain/Rule.swift
@@ -542,6 +598,7 @@ check "the mutants with a switch share one build" is 6 "$(wc -l < "$work/builds"
 check "a mutant runs only the tests that get there" is \
   "$(printf '%s\n' '1 RuleTests' '2 RuleTests' '2 ^(ChidoriDomainTests)\.' '2 ^ChidoriAppTests\.' '3 ^(ChidoriDomainTests|ChidoriServicesTests)\.')" \
   "$(sed -nE 's/^([123]) .*--filter ([^ ]+) .*/\1 \2/p' "$work/runs" | sort -s -k 1,1)"
+check "what failed runs once more without the mutant" grep -Eq '^0 .*--filter \[\./\]fits\\\(\\\)/ ' "$work/runs"
 check "it takes one slot" is 1 "$(sort -u "$work/held")"
 check "every test run has a time limit of its own" test ! -e "$work/unlimited"
 check "it leaves nothing behind" left_nothing
@@ -568,6 +625,13 @@ Sources/ChidoriDomain/Rule.swift
 - a >= b
 + a > b
 LIST
+READ_ONLY=Sources/ChidoriDomain/Names.json mutants <<'LIST'
+Sources/ChidoriDomain/Names.json
+- 1
++ 2
+LIST
+check "a change that can't be written is no result" says "no result: the change couldn't be put in"
+
 mutants < "$work/one"
 check "it passes if every mutant is noticed" test "$status" -eq 0
 
@@ -611,10 +675,21 @@ BUILD_STATUS=124 mutants < "$work/one"
 check "a build that takes too long ends it" test "$status" -eq 124
 check "it says so" says "the build took too long; run it again"
 
-echo "ChidoriDomainTests.RuleTests/isBroken()/RuleTests.swift:9:6 0 1" >> "$work/tests"
-mutants < "$work/one"
-check "a test that fails without a mutant shows nothing" says "no result: already without a mutant, with all tests but the app's: isBroken() failed"
+# isBroken() fails without a mutant too.
+echo "ChidoriDomainTests.BrokenTests/isBroken()/BrokenTests.swift:9:6 0 1 2" >> "$work/tests"
+mutants <<'LIST'
+Sources/ChidoriDomain/Rule.swift
+- a >= b
++ a > b
+
+Sources/ChidoriDomain/Rule.swift
+- rating <> 0
++ rating = 0
+tests: BrokenTests
+LIST
+check "a test that also fails without the mutant shows nothing" says "no result: without the mutant, these fail too: isBroken()"
 check "and that isn't a pass" test "$status" -eq 1
+check "but another test that fails does, and is the only one named" says "noticed: fits() ("
 sed -i.old '$d' "$work/tests"
 
 mutants <<'LIST'
@@ -668,6 +743,81 @@ for held in "" held; do
   check "it leaves nothing behind then either" left_nothing
 done
 sed -i.old '$d' "$work/tests"
+
+# The time is over, before a test run and in the middle of one.
+cat > "$work/tests" <<'TESTS'
+ChidoriDomainTests.RuleTests/fits()/RuleTests.swift:3:6 1
+ChidoriDomainTests.LateTests/late()/LateTests.swift:3:6 2
+ChidoriDomainTests.HangTests/hangs()/HangTests.swift:3:6 3
+TESTS
+cat > "$work/three" <<'LIST'
+Sources/ChidoriDomain/Rule.swift
+- a >= b
++ a > b
+tests: RuleTests
+
+# A comment.
+Sources/ChidoriDomain/Rule.swift
+- rating <> 0
++ rating = 0
+tests: LateTests
+
+Sources/ChidoriDomain/Rule.swift
+- selection.removeAll()
+- selection.removeAll()
+tests: HangTests
+LIST
+for late in 3000 2996; do
+  rm -f "$work/list.rest"
+  LATE=$late mutants < "$work/three"
+  rm -f "$work/clock"
+  check "after 50 minutes it ends" test "$status" -eq 124
+  check "what it has tried by then counts" says ", 1 noticed, 0 survived, 0 without a result, 2 not tried."
+  check "it says how to go on" says "just mutants $work/list.rest"
+done
+cat > "$work/expected" <<'LIST'
+Sources/ChidoriDomain/Rule.swift:3
+- rating <> 0
++ rating = 0
+tests: LateTests
+
+Sources/ChidoriDomain/Rule.swift:5
+- selection.removeAll()
+- selection.removeAll()
+tests: HangTests
+
+LIST
+check "the rest is a list with those that it didn't try" diff "$work/expected" "$work/list.rest"
+status=0
+just mutants "$work/list.rest" > "$work/output" 2>&1 || status=$?
+check "which it takes" says "Of 2 mutants of commit"
+sed -i.old 's/ 2$/ 1/' "$work/tests"
+LATE=3000 mutants < "$work/three"
+rm -f "$work/clock"
+check "if it decided none, fewer may help" says "Nothing was decided. Try fewer at once"
+
+# Waiting for a slot takes from the same time.
+rm -f "$work/free"
+mkdir -p "$work/slots"
+hold() { if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s "$1"; else flock "$1"; fi; }
+(
+  exec 16>"$work/slots/1" 17>"$work/slots/2" 18>"$work/slots/3"
+  hold 16 && hold 17 && hold 18 && touch "$work/taken"
+  while [[ ! -e "$work/free" ]]; do sleep 0.1; done
+) &
+until [[ -e "$work/taken" ]]; do sleep 0.1; done
+rm -f "$work/builds"
+bash scripts/try-mutants.sh "$work/three" > "$work/output" 2>&1 &
+script=$!
+for ((i = 0; i < 300; i++)); do if says "Waiting for a build slot"; then break; fi; sleep 0.1; done
+echo 3000 > "$work/clock"
+touch "$work/free"
+status=0
+wait "$script" || status=$?
+rm -f "$work/clock"
+check "waiting for a slot is part of the 50 minutes" test "$status" -eq 124
+check "so nothing is built after them" test ! -e "$work/builds"
+check "it leaves nothing behind after them" left_nothing
 
 echo 'let broken = unknown' >> Sources/ChidoriDomain/Rule.swift
 git commit --quiet --all -m broken
