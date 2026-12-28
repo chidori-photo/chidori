@@ -445,6 +445,26 @@ func aChangeOfTheListComparesNoPhotos(change: String) async throws {
     #expect(controller.isExpanded(1))
 }
 
+/// Nobody has selected something new, and showing it doesn't either.
+@MainActor
+@Test func aNewRowIsRevealedOnceWithoutAHighlight() {
+    let controller = OutlineTreeController<Int>()
+    func node(_ id: Int, _ children: [OutlineNodeSnapshot<Int>] = []) -> OutlineNodeSnapshot<Int> {
+        OutlineNodeSnapshot(id: id, title: "\(id)", detail: nil, children: children)
+    }
+    controller.setNodes([node(1, [node(2)]), node(3)])
+    controller.setExpanded(false, for: 1)
+    controller.syncSelectionFromBinding([3])
+    var selections = 0
+    controller.onSelectionChange = { _ in selections += 1 }
+    let request = OutlineReveal(id: 2, number: 1, needsSelection: false)
+    controller.reveal(request)
+    #expect(controller.isExpanded(1) && controller.selectedIDs == [3] && selections == 0)
+    controller.setExpanded(false, for: 1)
+    controller.reveal(request)
+    #expect(!controller.isExpanded(1), "the user closed it")
+}
+
 // MARK: - In the window
 
 extension WindowTests {

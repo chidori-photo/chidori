@@ -50,6 +50,10 @@ enum CollectionText {
     }
 
     static func saved(_ name: String) -> String { "Saved the smart collection “\(name)”" }
+    /// The same for a new one. VoiceOver says where it is, because nothing else in the list changes.
+    static func saved(_ name: String, inFolder folderID: Int64?, in tree: CollectionTree?) -> String {
+        "\(saved(name)) \(whereabouts(ofFolder: folderID, in: tree))"
+    }
     static func deleted(_ name: String) -> String { "Deleted the smart collection “\(name)”" }
 
     static let new = "New Smart Collection…"
@@ -69,7 +73,9 @@ enum CollectionText {
         "This version of chidori can't read them. They stay until you save new ones, which you can't undo."
 
     static let deleteFolder = "Delete Collection Folder…"
-    static func folderCreated(_ name: String) -> String { "Made the collection folder “\(name)”" }
+    static func folderCreated(_ name: String, inFolder folderID: Int64?, in tree: CollectionTree?) -> String {
+        "Made the collection folder “\(name)” \(whereabouts(ofFolder: folderID, in: tree))"
+    }
     static func folderDeleted(_ name: String) -> String { "Deleted the collection folder “\(name)”" }
     static let folderNotCreated = "Couldn't make the collection folder. Try again."
     static let rename = "Rename…"
@@ -79,7 +85,11 @@ enum CollectionText {
     static let notRenamed = "Couldn't save the name. Try again."
     static let gone = "It was deleted."
     static let duplicate = "Duplicate"
-    static func duplicated(_ name: String, as copy: String) -> String { "Duplicated “\(name)” as “\(copy)”" }
+    static func duplicated(
+        _ name: String, as copy: String, inFolder folderID: Int64?, in tree: CollectionTree?
+    ) -> String {
+        "Duplicated “\(name)” as “\(copy)” \(whereabouts(ofFolder: folderID, in: tree))"
+    }
     static let moveTo = "Move to"
     static func moveTitle(isFolder: Bool) -> String {
         isFolder ? "Move Collection Folder to" : "Move Smart Collection to"
@@ -111,8 +121,12 @@ enum CollectionText {
     /// Where something new will be: in this collection folder, or at the top level for nil, and if the
     /// folder is gone.
     static func place(inFolder folderID: Int64?, in tree: CollectionTree?) -> String {
+        "It will be \(whereabouts(ofFolder: folderID, in: tree))."
+    }
+
+    private static func whereabouts(ofFolder folderID: Int64?, in tree: CollectionTree?) -> String {
         let path = folderID.map { path(ofFolder: $0, in: tree) } ?? ""
-        return "It will be \(path.isEmpty ? "at the top level" : "in “\(path)”")."
+        return path.isEmpty ? "at the top level" : "in “\(path)”"
     }
 
     static func folderQuestion(_ name: String) -> String { "Delete the collection folder “\(name)”?" }

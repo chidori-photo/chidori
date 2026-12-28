@@ -205,6 +205,9 @@ struct OutlineReveal<ID: Hashable & Sendable>: Equatable {
     let id: ID
     /// Another one is another request, also for the same node.
     let number: Int
+    /// Whether it is out of date as soon as something else is selected. Not for a new node, which
+    /// nobody has selected.
+    var needsSelection = true
 }
 
 /// What a tree still knows when its view goes away and is made again, such as after the user hid it:

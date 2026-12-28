@@ -142,8 +142,8 @@ extension AppModel {
                 }.value
                 await model.readCollections()
                 model.sidebar.showsCollections = true
-                model.collections.show(.collection(saved.id))
-                model.say(CollectionText.saved(name.text))
+                model.collections.showNew(.collection(saved.id))
+                model.say(CollectionText.saved(name.text, inFolder: saved.folderID, in: model.collections.tree))
             } catch CatalogError.keywordNotFound, CatalogError.folderNotFound {
                 model.fail(.notSaved(name: name.text, isSomethingGone: true))
             } catch CatalogError.collectionFolderNotFound {
@@ -159,7 +159,7 @@ extension AppModel {
 
     // MARK: - Duplicating
 
-    /// Saves a copy beside it and highlights that. What is open stays open, as after saving a new one.
+    /// Saves a copy beside it and shows its row. What is open stays open, as after saving a new one.
     func duplicate(_ collection: CollectionReference) {
         guard !collections.isAsking, let service = environment?.smartCollections else {
             return
@@ -173,8 +173,9 @@ extension AppModel {
                 }.value
                 await model.readCollections()
                 model.sidebar.showsCollections = true
-                model.collections.show(.collection(copy.id))
-                model.say(CollectionText.duplicated(name, as: copy.name.text))
+                model.collections.showNew(.collection(copy.id))
+                model.say(CollectionText.duplicated(
+                    name, as: copy.name.text, inFolder: copy.folderID, in: model.collections.tree))
             } catch {
                 await model.readCollections()
                 model.fail(.notDuplicated(name: name, CollectionProblem(error, of: collection.id)))

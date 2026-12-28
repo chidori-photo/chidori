@@ -1169,11 +1169,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
     }
 
-    /// Shows a selected node again that a change took out of view, for example into a closed one.
-    /// Each request counts once, so that the user can close that and scroll away afterwards. One
-    /// about a node that isn't selected anymore is out of date.
+    /// Shows a node that a change put out of view, for example into a closed one: a selected one, or
+    /// a new one, which it doesn't select. Each request counts once, so that the user can close that
+    /// and scroll away afterwards.
     func reveal(_ request: OutlineReveal<ID>?) {
-        guard let request, request.number != memory.lastReveal, syncedSelection?.contains(request.id) == true,
+        guard let request, request.number != memory.lastReveal,
+              !request.needsSelection || syncedSelection?.contains(request.id) == true,
               let box = boxesByID[request.id] else {
             return
         }
