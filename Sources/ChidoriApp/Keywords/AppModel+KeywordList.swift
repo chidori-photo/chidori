@@ -23,6 +23,11 @@ extension AppModel {
         }
     }
 
+    /// Not there yet: a press is about what is selected when it ends.
+    func startPress(on keywordID: Int64) -> () -> Void {
+        { [self] in toggleKeyword(keywordID) }
+    }
+
     /// What a click on the mark and Return do: take the keyword away if the mark says that all
     /// photos have it, and else give it to all of them.
     ///

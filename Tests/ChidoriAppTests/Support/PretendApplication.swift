@@ -15,6 +15,11 @@ final class PretendApplication: LibraryApplication {
     static var isInFront = false
     override var isActive: Bool { Self.isInFront || super.isActive }
 
+    /// Whether Keyboard Navigation is on in System Settings: Tab goes to all controls, and Space
+    /// presses them.
+    static var hasKeyboardNavigation = false
+    override var isFullKeyboardAccessEnabled: Bool { Self.hasKeyboardNavigation || super.isFullKeyboardAccessEnabled }
+
     /// What the user did that the app hasn't handled yet.
     static var waitingEvents: [NSEvent] = []
 

@@ -162,6 +162,9 @@ extension AppModel {
         }, "\(path)").id
     }
 
+    /// A press on the box of a keyword that ends at once, as Return does.
+    func pressBox(of keywordID: Int64) { startPress(on: keywordID)() }
+
     /// Types into the field and presses Return.
     func addKeywords(_ typed: String) async {
         keywordEntry.text = typed
@@ -170,7 +173,105 @@ extension AppModel {
     }
 }
 
+/// The checkbox of a keyword in the Keyword List, as VoiceOver finds it.
+@MainActor
+struct KeywordBox {
+    private let element: NSObject
+
+    /// Nil if it is something else, or belongs to another keyword.
+    init?(_ element: NSObject, of path: String) {
+        guard element.responds(to: Selector(("accessibilityRole"))),
+              element.value(forKey: "accessibilityRole") as? String == NSAccessibility.Role.checkBox.rawValue,
+              let label = element.value(forKey: "accessibilityLabel") as? String,
+              // What it says about the photos follows the path.
+              label == path || label.hasPrefix("\(path), ") else { return nil }
+        self.element = element
+    }
+
+    var label: String { element.value(forKey: "accessibilityLabel") as? String ?? "" }
+    /// "checked", "mixed" or "unchecked", as VoiceOver reads the numbers that checkboxes have, or
+    /// a text of the app.
+    var state: String {
+        switch element.value(forKey: "accessibilityValue") {
+        case let number as Int: ["unchecked", "checked", "mixed"][number]
+        case let value: value as? String ?? "none"
+        }
+    }
+    var isOn: Bool { element.value(forKey: "accessibilityEnabled") as? Bool == true }
+    var help: String? { element.value(forKey: "accessibilityHelp") as? String }
+    /// What the user can say to Voice Control.
+    var spokenNames: [String]? { element.value(forKey: "accessibilityUserInputLabels") as? [String] }
+    /// Where it is on the screen, as large as the area that takes clicks. AppKit's frame for
+    /// VoiceOver has a point more on each side.
+    var frame: NSRect {
+        (element.value(forKey: "accessibilityFrame") as? NSRect ?? .zero).insetBy(dx: 1, dy: 1)
+    }
+    func press() { _ = element.perform(Selector(("accessibilityPerformPress"))) }
+}
+
+/// Where in the row of a keyword.
+enum PlaceInKeywordRow {
+    case beforeBox, box, edgeOfBox, name, upperEdge, lowerEdge, end
+}
+
 extension HostedApp {
+    /// macOS hands clicks to SwiftUI's gestures only in an open window. This one is far away
+    /// from every screen.
+    func openForClicks() async {
+        window.isInFront = true
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        window.openUnseen()
+        await settle()
+    }
+
+    func point(_ place: PlaceInKeywordRow, of path: String) throws -> NSPoint {
+        let box = window.convertFromScreen(try keywordBox(path).frame)
+        let list = try panelList()
+        let row = list.convert(list.rect(ofRow: list.row(at: list.convert(box, from: nil).origin)), to: nil)
+        let x = switch place {
+        case .beforeBox: box.minX - 8
+        case .box: box.midX
+        case .edgeOfBox: box.minX + 0.5
+        case .name, .upperEdge, .lowerEdge: box.maxX + 8
+        // Where the number ends.
+        case .end: row.maxX - 20
+        }
+        let y = switch place {
+        case .upperEdge: row.maxY - 0.5
+        case .lowerEdge: row.minY + 0.5
+        default: box.midY
+        }
+        return NSPoint(x: x, y: y)
+    }
+
+    func keywordMouseEvent(_ type: NSEvent.EventType, at point: NSPoint, clickCount: Int = 1) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount,
+            pressure: type == .leftMouseUp ? 0 : 1))
+    }
+}
+
+struct NoKeywordBox: Error {
+    let path: String
+}
+
+extension HostedApp {
+    func keywordBox(_ path: String) throws -> KeywordBox {
+        let boxes = try panelElements().compactMap { KeywordBox($0, of: path) }
+        // The list keeps views of rows that are gone for a while.
+        let list = try panelList()
+        let visible = list.convert(list.visibleRect, to: nil)
+        guard let box = boxes.first(where: { visible.intersects(window.convertFromScreen($0.frame)) }) ?? boxes.first else {
+            // Not with `#require`, which fails the test also where it waits for the box.
+            throw NoKeywordBox(path: path)
+        }
+        return box
+    }
+
+    /// Whether the Keyword List has a row for this keyword.
+    func hasKeywordBox(_ path: String) -> Bool { (try? keywordBox(path)) != nil }
+
     var keywordField: NSTextField? { keywordFieldNamed("Add Keywords") }
 
     func keywordFieldNamed(_ name: String) -> NSTextField? {
@@ -242,11 +343,10 @@ extension HostedApp {
         menu.performActionForItem(at: index)
     }
 
-    /// The buttons of the panel with this name. A keyword of the selection has the name of its
-    /// mark, but is no button.
+    /// The buttons of the panel with this name, or the box of this keyword.
     func panelButton(_ name: String) throws -> (isOn: Bool, help: String?) {
         let button = try #require(panelElements().first {
-            $0.value(forKey: "accessibilityLabel") as? String == name
+            KeywordBox($0, of: name) != nil || $0.value(forKey: "accessibilityLabel") as? String == name
                 && $0.value(forKey: "accessibilityRole") as? String == "AXButton"
         }, "\(name)")
         return (button.value(forKey: "accessibilityEnabled") as? Bool == true,
@@ -282,7 +382,7 @@ extension HostedApp {
             // The window's toolbar lies over the upper end of the panel.
             let visible = list.convert(list.visibleRect, to: nil).intersection(window.contentLayoutRect)
             return panelElements(in: list).contains { element in
-                guard element.value(forKey: "accessibilityLabel") as? String == name,
+                guard element.value(forKey: "accessibilityLabel") as? String == name || KeywordBox(element, of: name) != nil,
                       let frame = element.value(forKey: "accessibilityFrame") as? NSRect, !frame.isEmpty else {
                     return false
                 }

@@ -15,7 +15,10 @@ final class DrawnView {
     private let host: NSView
     private let bitmap: NSBitmapImageRep
 
-    init(_ view: some View, width: CGFloat, height: CGFloat, _ appearance: NSAppearance.Name) async throws {
+    /// - Parameter isInFront: macOS draws controls paler in all other windows.
+    init(
+        _ view: some View, width: CGFloat, height: CGFloat, _ appearance: NSAppearance.Name, isInFront: Bool = false
+    ) async throws {
         window = PretendWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: .titled, backing: .buffered, defer: false)
@@ -28,6 +31,7 @@ final class DrawnView {
             .background(Color(nsColor: .windowBackgroundColor))
             .environment(\.accessibilityEnabled, true))
         window.contentView = host
+        if isInFront { window.isInFront = true }
         for _ in 0..<5 {
             window.layoutIfNeeded()
             await waitUntilMainThreadIsIdle()
@@ -114,6 +118,24 @@ final class DrawnView {
         let frame = views.lazy.compactMap { find($0) { $0 == name } }.first
             ?? views.lazy.compactMap { find($0) { $0.hasPrefix(name) } }.first
         return try #require(frame, "\(name)")
+    }
+
+    /// Where the checkbox of a keyword is in the Keyword List.
+    func keywordBox(_ path: String) throws -> NSRect {
+        func find(_ element: NSObject) -> NSRect? {
+            guard element.responds(to: Selector(("accessibilityRole"))) else { return nil }
+            if let box = KeywordBox(element, of: path) { return host.convert(window.convertFromScreen(box.frame), from: nil) }
+            return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(find).first
+        }
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        return try #require(all(host).lazy.compactMap(find).first, "the box of \(path)")
+    }
+
+    /// The colors of a part of the view, from left to right and from top to bottom.
+    func pixels(in frame: NSRect) -> [CellPicture.Pixel] {
+        var pixels: [CellPicture.Pixel] = []
+        forEachRun(in: frame) { color, _, _, count in pixels += Array(repeating: color, count: count) }
+        return pixels
     }
 
     /// The most frequent color in a part of the view, which is the background.

@@ -24,7 +24,7 @@ Feature: The context menu of a keyword
         | in the filter bar               |
 
     @ui
-    Scenario: The items do what the arrow, the box and the keys do
+    Scenario: The items do what the box and the keys do
       When I open the context menu of Rome
       Then I can show only photos with it, add it to my photos, rename it, move it and delete it
       And it is about Rome, also while another keyword is highlighted

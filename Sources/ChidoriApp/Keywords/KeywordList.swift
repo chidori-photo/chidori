@@ -168,6 +168,9 @@ final class KeywordListState {
     private(set) var rows: [KeywordListRow] = []
     /// Nil while it isn't known what the photos have, or if there are none.
     var marks: KeywordMarks?
+    /// What the boxes look like. Not there yet: it stays for a moment when another photo is selected.
+    var boxMarks: KeywordMarks? { marks }
+    @ObservationIgnored var wait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// How many photos and videos have each keyword or one inside it, by its ID. Before the
     /// first count, and after one that failed, there are none.
     var photoCounts: [Int64: Int] = [:]

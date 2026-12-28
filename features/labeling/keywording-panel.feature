@@ -141,7 +141,7 @@ Feature: The Keywording panel
       Given all of my photos have Family, and I take it away
       When I type "Family" before the panel has read the keywords again
       Then I don't read that all of them already have it
-      And the marks in the Keyword List don't disappear meanwhile
+      And the boxes in the Keyword List stay as they are meanwhile
 
     @ui
     Scenario: Rows that can't be used are pale
@@ -371,7 +371,7 @@ Feature: The Keywording panel
       When I move it into Travel, or undo that
       Then the filter shows the same photos and names Rome with its new place
       And so do the panel, the recent keywords and the keyword for Shift-K
-      And in the Keyword List it is in its new place, still open, with the same mark
+      And in the Keyword List it is in its new place, still open, and its box has the same state
 
     @ui
     Scenario: A moved keyword can't go back
