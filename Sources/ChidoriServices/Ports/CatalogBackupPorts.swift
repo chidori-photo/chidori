@@ -88,6 +88,8 @@ public protocol BackupFileStore: Sendable {
     func removeTemporaryFolder(atPath path: String) throws
     /// Reads up to `count` bytes; fewer only at the end of the file.
     func readTemporaryFile(atPath path: String, from offset: Int64, count: Int) throws -> Data
+    /// How many bytes that file has.
+    func temporaryFileSize(atPath path: String) throws -> Int64
 
     /// Returns the names of the files in the backup folder.
     func fileNames(in folder: MountedBackupFolder) throws -> [String]

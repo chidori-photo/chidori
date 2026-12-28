@@ -56,27 +56,39 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
 
     /// The duration is stored with the time of its backup. An earlier version of chidori doesn't
     /// know it, and would leave the one of an older backup beside the time of a new one.
-    private func loadDuration(_ key: String, of backup: Date?) -> TimeInterval? {
+    private func loadTimes(
+        _ key: String, of backup: Date?
+    ) -> (duration: TimeInterval?, steps: [CatalogBackupStep: TimeInterval]) {
         guard let backup, let stored = defaults.object(forKey: key) as? [String: Any],
               stored["backup"] as? Date == backup else {
-            return nil
+            return (nil, [:])
         }
-        return stored["seconds"] as? TimeInterval
+        let steps = (stored["steps"] as? [String: TimeInterval] ?? [:]).compactMap { name, seconds in
+            CatalogBackupStep(rawValue: name).map { ($0, seconds) }
+        }
+        return (stored["seconds"] as? TimeInterval, Dictionary(uniqueKeysWithValues: steps))
     }
 
-    private func saveDuration(_ duration: TimeInterval?, _ key: String, of backup: Date?) {
+    private func saveTimes(
+        _ duration: TimeInterval?, steps: [CatalogBackupStep: TimeInterval] = [:], _ key: String, of backup: Date?
+    ) {
         var stored: [String: Any]?
         if let duration, let backup {
             stored = ["backup": backup, "seconds": duration]
+            if !steps.isEmpty {
+                stored?["steps"] = Dictionary(uniqueKeysWithValues: steps.map { ($0.rawValue, $1) })
+            }
         }
         defaults.set(stored, forKey: key)
     }
 
     func loadHistory() -> CatalogBackupHistory {
         let lastBackup = defaults.object(forKey: Self.lastBackupKey) as? Date
+        let times = loadTimes(Self.durationKey, of: lastBackup)
         return CatalogBackupHistory(
             lastBackup: lastBackup,
-            duration: loadDuration(Self.durationKey, of: lastBackup),
+            duration: times.duration,
+            stepTimes: times.steps,
             folderChosen: defaults.object(forKey: Self.folderChosenKey) as? Date,
             timeLeftWhileOff: defaults.object(forKey: Self.folderOffKey) as? TimeInterval
         )
@@ -85,7 +97,7 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     // Setting nil removes the value.
     func saveHistory(_ history: CatalogBackupHistory) {
         defaults.set(history.lastBackup, forKey: Self.lastBackupKey)
-        saveDuration(history.duration, Self.durationKey, of: history.lastBackup)
+        saveTimes(history.duration, steps: history.stepTimes, Self.durationKey, of: history.lastBackup)
         defaults.set(history.folderChosen, forKey: Self.folderChosenKey)
         defaults.set(history.timeLeftWhileOff, forKey: Self.folderOffKey)
     }
@@ -100,7 +112,7 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         return ICloudCopyHistory(
             turnedOn: defaults.object(forKey: Self.iCloudTurnedOnKey) as? Date,
             lastCopy: lastCopy,
-            copyDuration: loadDuration(Self.iCloudDurationKey, of: lastCopy),
+            copyDuration: loadTimes(Self.iCloudDurationKey, of: lastCopy).duration,
             lastUploaded: defaults.object(forKey: Self.iCloudLastUploadedKey) as? Date,
             waitingSince: defaults.object(forKey: Self.iCloudWaitingSinceKey) as? Date,
             timeLeftWhileOff: defaults.object(forKey: Self.iCloudOffKey) as? TimeInterval
@@ -110,7 +122,7 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     func saveICloudCopies(_ history: ICloudCopyHistory) {
         defaults.set(history.turnedOn, forKey: Self.iCloudTurnedOnKey)
         defaults.set(history.lastCopy, forKey: Self.iCloudLastCopyKey)
-        saveDuration(history.copyDuration, Self.iCloudDurationKey, of: history.lastCopy)
+        saveTimes(history.copyDuration, Self.iCloudDurationKey, of: history.lastCopy)
         defaults.set(history.lastUploaded, forKey: Self.iCloudLastUploadedKey)
         defaults.set(history.waitingSince, forKey: Self.iCloudWaitingSinceKey)
         defaults.set(history.timeLeftWhileOff, forKey: Self.iCloudOffKey)

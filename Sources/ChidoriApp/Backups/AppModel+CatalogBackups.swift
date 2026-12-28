@@ -1,4 +1,5 @@
 import Foundation
+import ChidoriDomain
 import ChidoriServices
 
 /// Why the chosen folder can't be the backup folder.
@@ -330,6 +331,29 @@ extension AppModel {
         if status != catalogBackupStatus {
             catalogBackupStatus = status
         }
+    }
+
+    /// Shows how far the running backup is, about twice a second, until it ends or the task is
+    /// canceled. The settings do this while they are open, so nothing is updated while they
+    /// aren't. The backup goes on without waiting for anybody who looks.
+    /// - Parameter show: Gets nil while nobody can say, and at the end.
+    func followBackup(_ show: (CatalogBackupProgress?) -> Void) async {
+        guard let backups = environment?.catalogBackups else {
+            return // A preview, which shows what it was made with.
+        }
+        while isBackingUpCatalog {
+            let progress = await backups.progress()
+            guard !Task.isCancelled else {
+                return // Another one follows it already.
+            }
+            show(progress)
+            do {
+                try await catalogBackupPauses.betweenProgressChecks()
+            } catch {
+                return
+            }
+        }
+        show(nil)
     }
 
     /// Looks every few seconds whether macOS has uploaded the newest copy, until it has or the
