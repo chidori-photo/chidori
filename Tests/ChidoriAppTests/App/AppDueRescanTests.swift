@@ -352,7 +352,6 @@ func theWindowSaysWhenACheckOnlyReadsPhotos() async throws {
     let session = try await library.launch()
     try await session.lookAndHold(library.hasher)
     let model = session.model
-    #expect(model.librarySubtitle == "Reading photos to recognize moves")
     #expect(model.libraryStatus?.activity
         == "Reading photos, so that labels and keywords follow them when they move")
     #expect(model.canPerform(.stopReading) && !model.canPerform(.stopRescan))

@@ -166,10 +166,9 @@ func thereIsOneCheckOfChosenFoldersAtATime() async throws {
     defer { gate.open() }
     try await library.startCheck("Library/Italy")
     await waitUntil { model.folderCheck == .folders("“Italy”") && model.isScheduledRescanning }
-    #expect(model.librarySubtitle == "Checking “Italy” for changes")
     let status = try #require(model.libraryStatus)
     #expect(status.activity == "Checking “Italy” for changes")
-    #expect(status.controls == [.stopFolderCheck])
+    #expect(status.others == [.stopFolderCheck])
     #expect(!model.canPerform(.start(.checkForChanges)))
     let item = try #require(try library.item("Library/Spain"))
     #expect(!item.isEnabled)
@@ -303,7 +302,7 @@ func whileIndexingIsPausedTheCheckStartsAtOnce() async throws {
     #expect(item.isEnabled && item.help == nil)
     item.action()
     await waitUntil { model.isScheduledRescanning }
-    #expect(model.librarySubtitle == "Checking “Italy” for changes")
+    #expect(model.librarySubtitle == "Indexing paused")
     let status = try #require(model.libraryStatus)
     #expect(status.activity == "Checking “Italy” for changes" && status.obstacle == "Indexing is paused")
     #expect(status.controls == [.resume, .abandon, .stopFolderCheck])

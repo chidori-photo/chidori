@@ -23,16 +23,16 @@ private func contents(
 
 @MainActor
 @Test func theNumberOfItemsIsWhatTheViewShows() throws {
-    func text(_ contents: OpenFolderContents) -> String? { LibrarySummaryText.itemsText(contents) }
-    #expect(try text(contents(of: 1_240)) == "\(1_240.formatted()) items")
-    #expect(try text(contents(of: 1)) == "1 item")
-    #expect(try text(contents(of: 240, found: 12)) == "12 of 240 items")
-    #expect(try text(contents(of: 240, found: 0)) == "0 of 240 items")
-    #expect(try text(contents(of: 0)) == "0 items")
+    func text(_ contents: OpenFolderContents) -> String? { LibrarySummaryText.photosText(contents) }
+    #expect(try text(contents(of: 1_240)) == "\(1_240.formatted()) photos")
+    #expect(try text(contents(of: 1)) == "1 photo")
+    #expect(try text(contents(of: 240, found: 12)) == "12 of 240 photos")
+    #expect(try text(contents(of: 240, found: 0)) == "0 of 240 photos")
+    #expect(try text(contents(of: 0)) == "0 photos")
     // Nobody has looked into it yet. Once indexing has found some, that is what is known.
     #expect(try text(contents(of: 0, .notIndexed)) == nil)
     #expect(try text(contents(of: 0, .indexing)) == nil)
-    #expect(try text(contents(of: 7, .indexing)) == "7 items")
+    #expect(try text(contents(of: 7, .indexing)) == "7 photos")
 }
 
 extension WindowTests {
@@ -54,14 +54,14 @@ extension WindowTests {
             #expect(app.window.subtitle.components(separatedBy: " · ").contains(number), "\(app.window.subtitle)", sourceLocation: location)
             #expect(try details().contains { $0.components(separatedBy: " · ").contains(number) }, sourceLocation: location)
         }
-        try await expect("12 items")
+        try await expect("12 photos")
         await model.setShowsSubfolders(true)
-        try await expect("17 items")
+        try await expect("17 photos")
         #expect(app.window.subtitle.hasSuffix(" · With subfolders"))
         model.selectItem(browser.shown.first)
         await model.setSelectedItemLabel(.red)
         await model.filter(labels: [.red])
-        try await expect("1 of 17 items")
+        try await expect("1 of 17 photos")
     }
 
     @Test func theNumberBelowTheTitleIsNotCutOff() async throws {
@@ -76,7 +76,7 @@ extension WindowTests {
             snapshot: try MediaIDSnapshot(folderID: try #require(open.folder).id, itemIDs: (1...444_444).map(Int64.init)),
             loadedItems: open.loadedItems)
         await app.settle()
-        #expect(app.window.subtitle == "Indexed · \(444_444.formatted()) items")
+        #expect(app.window.subtitle == "\(444_444.formatted()) photos")
         func texts(_ view: NSView) -> [NSTextField] {
             ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(texts)
         }

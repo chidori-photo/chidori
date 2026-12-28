@@ -2,8 +2,12 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// The controls on the right side of the window's toolbar: what to do next with
-/// the index, the details behind the short subtitle, and the right panel.
+/// The controls on the right side of the window's toolbar: the next step for the index if there is
+/// one, the switch between the grid and Loupe view, the other index actions, the details, and the
+/// right panel.
+///
+/// macOS lines them up at the right edge. So only the first one may come, go or change its width:
+/// the others keep their place then.
 ///
 /// `ToolbarContent` is to a toolbar what `View` is to a window. macOS draws the
 /// glass behind the buttons and moves those that have no room into a menu.
@@ -12,13 +16,30 @@ struct LibraryToolbar: ToolbarContent {
     let snapshot: LibrarySnapshot
 
     var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            if snapshot.coverage != nil {
-                LibraryIndexButtons(model: model)
+        let status = model.libraryStatus
+        if let status, let button = status.button {
+            ToolbarItem(placement: .primaryAction) {
+                // The one tinted control of the window.
+                if button == status.highlightedControl {
+                    LibraryStatusButton(model: model, control: button)
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    LibraryStatusButton(model: model, control: button)
+                }
             }
+            // Without these, all of them would share one piece of glass.
+            ToolbarSpacer(.fixed, placement: .primaryAction)
         }
-        // Without these, all of them would share one piece of glass.
+        ToolbarItem(placement: .primaryAction) {
+            PhotoViewSwitch(model: model)
+        }
         ToolbarSpacer(.fixed, placement: .primaryAction)
+        if let status {
+            ToolbarItem(placement: .primaryAction) {
+                LibraryIndexMenu(model: model, status: status)
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
         ToolbarItem(placement: .primaryAction) {
             LibraryDetailsButton(model: model, snapshot: snapshot)
         }
@@ -29,38 +50,64 @@ struct LibraryToolbar: ToolbarContent {
     }
 }
 
-/// The suggested next step, and a menu with every other index action. The menu is
-/// always there, so all of it fits into the narrowest window and keeps its place.
-private struct LibraryIndexButtons: View {
+/// Switches between the grid and Loupe view, as G and E do, and shows which one is open.
+private struct PhotoViewSwitch: View {
+    /// With this, the switch and what is right of it fill the toolbar above the right panel. So the
+    /// line between the photos and the panel runs between two buttons and not through one.
+    private static let width: CGFloat = 96
+
     let model: AppModel
+    /// How many clicks did nothing, because the photos were about to give way to another folder's.
+    /// macOS has moved the mark to the other half by then, and a switch with a new `id` is a new
+    /// one, which shows again what is open.
+    @State private var ignoredClicks = 0
 
     var body: some View {
-        if let status = model.libraryStatus {
-            if let control = status.controls.first {
-                // The one tinted control of the window.
-                if control == status.highlightedControl {
-                    LibraryStatusButton(model: model, control: control)
-                        .buttonStyle(.borderedProminent)
-                } else {
-                    LibraryStatusButton(model: model, control: control)
-                }
+        Picker("View", selection: Binding(
+            get: { model.loupe != nil },
+            set: { showsLoupe in
+                showsLoupe ? model.openLoupe() : model.closeLoupe()
+                if showsLoupe != (model.loupe != nil) { ignoredClicks += 1 }
             }
-            let others = status.controls.dropFirst()
-            Menu("More Index Actions", systemImage: "ellipsis") {
-                ForEach(status.more, id: \.self) { action in
-                    LibraryStatusButton(model: model, control: .start(action))
-                }
-                if !status.more.isEmpty, !others.isEmpty {
-                    Divider()
-                }
-                ForEach(others, id: \.self) { control in
-                    LibraryStatusButton(model: model, control: control)
-                }
-            }
-            .menuIndicator(.hidden)
-            .disabled(model.isBusyWithIndexing || (status.more.isEmpty && others.isEmpty))
-            .help("More index actions")
+        )) {
+            Label("Grid", systemImage: "square.grid.2x2")
+                .help("Grid (G)")
+                .tag(false)
+            Label("Loupe", systemImage: "squares.below.rectangle")
+                .help("Loupe (E)")
+                .tag(true)
         }
+        .pickerStyle(.segmented)
+        .labelStyle(.iconOnly)
+        // Otherwise it would stay as narrow as its symbols, in the middle of its place.
+        .buttonSizing(.flexible)
+        .frame(width: Self.width)
+        .disabled(!model.canSwitchPhotoView)
+        .id(ignoredClicks)
+    }
+}
+
+/// Every index action but the one that has a button. It is always there and keeps its place.
+private struct LibraryIndexMenu: View {
+    let model: AppModel
+    let status: LibraryStatus
+
+    var body: some View {
+        Menu("More Index Actions", systemImage: "ellipsis") {
+            ForEach(status.more, id: \.self) { action in
+                LibraryStatusButton(model: model, control: .start(action))
+            }
+            if !status.more.isEmpty, !status.others.isEmpty {
+                Divider()
+            }
+            ForEach(status.others, id: \.self) { control in
+                LibraryStatusButton(model: model, control: control)
+            }
+        }
+        .menuIndicator(.hidden)
+        // While something runs, the items that have to wait are gray, but not the one that stops it.
+        .disabled(status.more.isEmpty && status.others.isEmpty)
+        .help("More index actions")
     }
 }
 
@@ -104,8 +151,8 @@ private struct LibraryDetailsButton: View {
         .badge(found.badge.map { Text($0) })
         .help(text.isEmpty ? "Index details" : text)
         .accessibilityLabel("Index Details")
-        // The subtitle is short, so VoiceOver reads the whole status here. The badge is
-        // only a number, and this says what it counts.
+        // The subtitle is about the open folder, so VoiceOver reads the whole status here. The
+        // badge is only a number, and this says what it counts.
         .accessibilityValue(text)
         .accessibilityHint("Shows the index status, the open folder, the selected photo and problems.")
         .popover(item: $problems.detailsRequest, arrowEdge: .bottom) { _ in
@@ -121,8 +168,7 @@ private struct LibraryDetailsButton: View {
 }
 
 /// The only symbol that moves while chidori indexes, checks for changes or backs up. That can take
-/// hours, so with Reduce Motion it stays as it is. The subtitle says in words what runs, except for
-/// a backup, which only the details mention.
+/// hours, so with Reduce Motion it stays as it is. The details say in words what runs.
 struct LibraryDetailsSymbol: View {
     let isWorking: Bool
 
@@ -235,7 +281,7 @@ struct LibraryDetails: View {
                         Text(LibrarySummaryText.folderDetails(
                             mark: model.openFolderMark,
                             label: folder.colorLabel.map(model.labelText.labelText),
-                            items: LibrarySummaryText.itemsText(contents),
+                            photos: LibrarySummaryText.photosText(contents),
                             includesSubfolders: contents.snapshot.population.includesSubfolders
                         ))
                     }
@@ -243,7 +289,7 @@ struct LibraryDetails: View {
                     section("Open Smart Collection") {
                         Text(model.collections.path(of: collection))
                             .textSelection(.enabled)
-                        Text(LibrarySummaryText.itemsText(contents) ?? "")
+                        Text(LibrarySummaryText.photosText(contents) ?? "")
                     }
                 }
                 section("Selected Photo or Video") {

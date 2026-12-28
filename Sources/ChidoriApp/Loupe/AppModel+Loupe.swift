@@ -14,11 +14,20 @@ struct LoupeState: Equatable {
 
 /// Loupe view: the active photo, large, in place of the grid.
 extension AppModel {
+    /// Whether the switch in the toolbar does something: there is a photo to show large, or one is
+    /// shown. It looks at the photos in view, so that it doesn't flicker while another folder opens.
+    var canSwitchPhotoView: Bool {
+        loupe != nil || shownContents.map(Self.hasPhotosInView) == true
+    }
+
+    private static func hasPhotosInView(_ contents: OpenFolderContents) -> Bool {
+        !contents.snapshot.isEmpty && FolderContentsView.showsItems(of: contents)
+    }
+
     /// Shows the active photo large. Without one, it begins with the first photo that
     /// the user sees, as the arrow keys do.
     func openLoupe() {
-        guard loupe == nil, let contents = openContents, !contents.snapshot.isEmpty,
-              FolderContentsView.showsItems(of: contents) else {
+        guard loupe == nil, let contents = openContents, Self.hasPhotosInView(contents) else {
             return
         }
         if selectedItemID == nil {

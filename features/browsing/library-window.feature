@@ -37,22 +37,37 @@ Feature: The library window
     Scenario: The open folder is the window's title
       When I open a folder
       Then the window's title is the folder's name
-      And below it I read how much of the folder is indexed, and how many items I see
-      But while something goes on in the library, I read that instead
+      And below it I read how many photos I see
+      And before that its state, unless it is indexed
 
     @ui
-    Scenario Outline: The number of items below the title
-      Given a folder with 5 items, and 3 more in its subfolders
-      When <I see>
-      Then I read <number> below the title and in the details
+    Scenario Outline: What takes the place of the line below the title
+      Given an indexed folder with 5 photos is open
+      When there is <something>
+      Then I read "<line>" below the title
 
       Examples:
-        | I see                                             | number       |
-        | the folder                                        | 5 items      |
-        | it with the photos in subfolders                  | 8 items      |
-        | only 2 of the 5, because I filter                 | 2 of 5 items |
-        | a folder in which nothing is indexed              | no number    |
-        | an indexed folder without photos                  | 0 items      |
+        | something                                       | line                    |
+        | a check for changes, also one that I started    | 5 photos                |
+        | a backup, or photos are being read              | 5 photos                |
+        | an index job that chidori started by itself     | 5 photos                |
+        | an index job that I started                     | Indexing 1 of 7 folders |
+        | an index job that I paused                      | Indexing paused         |
+        | no volume                                       | Volume unavailable      |
+
+    @ui
+    Scenario Outline: The number of photos below the title
+      Given a folder with 5 photos and videos, and 3 more in its subfolders
+      When <I see>
+      Then I read <number> below the title and in the details, as in the filter bar
+
+      Examples:
+        | I see                                             | number        |
+        | the folder                                        | 5 photos      |
+        | it with the photos in subfolders                  | 8 photos      |
+        | only 2 of the 5, because I filter                 | 2 of 5 photos |
+        | a folder in which nothing is indexed              | no number     |
+        | an indexed folder without photos                  | 0 photos      |
 
     @ui
     Scenario Outline: I can read the title and the status whatever photos there are
@@ -92,10 +107,10 @@ Feature: The library window
       And the paths, states and labels of the open folder and the selected photo
 
     @ui
-    Scenario: The toolbar keeps still while indexing runs
-      Given indexing runs
+    Scenario: The toolbar keeps still while something runs
+      Given I started indexing, or a check for changes begins or ends
       When it moves on
-      Then the subtitle and the symbol of the details show it
+      Then the symbol of the details shows it, and the subtitle too if it is indexing
       And no button of the toolbar moves
 
     @ui
@@ -139,6 +154,7 @@ Feature: The library window
       And <something is so>
       When I show or hide the right panel
       Then neither this button nor any other in the toolbar moves or goes away
+      And none stands across the edge of the panel
 
       Examples:
         | something is so                              |

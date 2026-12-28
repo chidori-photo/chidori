@@ -726,7 +726,7 @@ extension WindowTests {
         #expect(try app.photosInView() == place)
         #expect(try app.photoToolbar() == toolbar)
         #expect(app.window.title.hasPrefix("Trip"))
-        #expect(app.window.subtitle.contains("Indexed"))
+        #expect(app.window.subtitle.contains("photos"))
 
         await opening.finish()
         await app.settle()

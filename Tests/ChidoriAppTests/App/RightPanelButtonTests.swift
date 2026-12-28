@@ -64,7 +64,7 @@ private extension HostedApp {
     /// panel is called.
     func framesInToolbar() throws -> [String: NSRect] {
         let views = try #require(window.toolbar).items.filter(\.isVisible).compactMap(\.view)
-        let frames = try controls(Self.buttonRoles, in: views).map { name, frame in
+        let frames = try controls(Self.buttonRoles.union(["AXRadioButton"]), in: views).map { name, frame in
             ([show, hide].contains(name) ? "Right Panel" : name, window.convertFromScreen(frame))
         }
         return Dictionary(uniqueKeysWithValues: frames).filter { !$0.key.hasSuffix("Sidebar") }
@@ -153,7 +153,8 @@ extension WindowTests {
             await app.settle()
             try #require(try app.folderPaneWidth() == 300)
             let hidden = try app.framesInToolbar()
-            #expect(hidden.count == 4, "\(name): \(hidden.keys)")
+            // With the two halves of the switch.
+            #expect(hidden.count == (model.libraryStatus?.button == nil ? 5 : 6), "\(name): \(hidden.keys)")
             let button = try #require(hidden["Right Panel"], "\(name)")
             #expect(button.maxX == HostedApp.smallest.width - 8, "\(name)")
             let details = try #require(hidden["Index Details"], "\(name)")
@@ -164,6 +165,13 @@ extension WindowTests {
             model.toggleRightPanel()
             await app.settle()
             #expect(try app.framesInToolbar() == hidden, "\(name): the panel moves nothing")
+            // The line before the panel goes up to the edge of the window, between two buttons.
+            let line = try app.photoColumn().end - 1
+            for item in try #require(app.window.toolbar).items {
+                guard let view = item.view else { continue }
+                let frame = view.convert(view.bounds, to: nil)
+                #expect(frame.maxX <= line || frame.minX > line, "\(name): \(frame) and \(line)")
+            }
             let overflow = try #require(app.window.toolbar).items
                 .filter { !$0.isVisible && !$0.itemIdentifier.rawValue.contains("splitViewSeparator") }
             #expect(overflow.map(\.itemIdentifier.rawValue) == [], "\(name)")

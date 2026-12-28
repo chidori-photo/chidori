@@ -28,19 +28,17 @@ extension AppModel {
         )
     }
 
-    /// The status in the toolbar, below the open folder's name.
+    /// The line in the toolbar below the open folder's name.
     var librarySubtitle: String {
         let snapshot = currentSnapshot
         return LibrarySummaryText.subtitle(
-            coverage: snapshot?.coverage,
+            job: snapshot?.coverage?.activeJob,
             volume: snapshot?.volumeStatus?.availability ?? .available,
             isIndexing: isIndexing,
-            isRescanning: isRescanning,
-            check: folderCheck,
             progress: indexProgress,
             mark: openFolder.map { folderList.marks.mark(for: $0) },
             missesFolders: namedSource?.source.collectionID != nil && snapshot?.coverage?.isPartial == true,
-            items: shownContents.flatMap(LibrarySummaryText.itemsText),
+            photos: shownContents.flatMap(LibrarySummaryText.photosText),
             includesSubfolders: shownContents?.snapshot.population.includesSubfolders ?? false
         )
     }

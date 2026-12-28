@@ -53,10 +53,11 @@ extension WindowTests {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
         #expect(app.window.title.hasPrefix("Photos"))
-        #expect(app.window.subtitle == "Indexed · \(try #require(app.model.folderContents).snapshot.count) items")
+        let photos = "\(try #require(app.model.folderContents).snapshot.count) photos"
+        #expect(app.window.subtitle == photos)
         app.model.isRescanning = true
         await app.settle()
-        #expect(app.window.subtitle == "Checking for changes")
+        #expect(app.window.subtitle == photos)
     }
 
     @Test func noPhotoIsCoveredAtRest() async throws {
@@ -256,19 +257,19 @@ extension WindowTests {
     }
 
     @Test func onlyTheButtonThatStartsOrResumesIndexingIsBlue() async throws {
-        let cases: [(AppModel, button: String, isTinted: Bool)] = [
+        let cases: [(AppModel, button: String?, isTinted: Bool)] = [
             (PreviewFixtures.makeNotIndexedModel(), "Choose Folders…", true),
             (PreviewFixtures.makeNotIndexedModel(job: .interrupted), "Resume Indexing", true),
             (PreviewFixtures.makeModel(), "Choose Folders…", true),
-            (PreviewFixtures.makeModel(includePartialFolders: false), "Check for Changes", false),
+            (PreviewFixtures.makeModel(includePartialFolders: false), nil, false),
             (PreviewFixtures.makeIndexingModel(), "Pause Indexing", false),
             (PreviewFixtures.makeNotIndexedModel(volume: .unavailable), "Check Volume Again", false),
         ]
         for (model, button, isTinted) in cases {
             let app = await HostedApp(model)
             defer { app.close() }
-            #expect(try app.buttons().keys.contains(button))
-            #expect(try app.tintedToolbarButtons() == (isTinted ? [button] : []), "\(button)")
+            #expect(try app.buttons().keys.contains(button ?? "Check for Changes") == (button != nil))
+            #expect(try app.tintedToolbarButtons() == [isTinted ? button : nil].compactMap(\.self), "\(button ?? "none")")
         }
     }
 

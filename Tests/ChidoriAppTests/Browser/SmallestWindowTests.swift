@@ -234,22 +234,18 @@ extension WindowTests {
         }
     }
 
-    @Test func theStatusOfACheckIsNotCutOff() async throws {
-        let app = await HostedApp(PreviewFixtures.makeModel())
+    @Test(arguments: [true, false])
+    func aCheckChangesNothingInTheToolbar(isSomethingLeft: Bool) async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(includePartialFolders: isSomethingLeft))
         defer { app.close() }
-        app.model.checkStatus = .running
-        for check in [true, false] {
-            app.model.shownCheck.isAutomatic = check
-            for sidebar in [260.0, 1_000] {
-                try app.splitView().setPosition(sidebar, ofDividerAt: 0)
+        let (buttons, subtitle) = (try app.buttons(), app.window.subtitle)
+        for isAutomatic in [true, false] {
+            app.model.shownCheck.isAutomatic = isAutomatic
+            for status in [ChangeChecks.Status.running, .idle] {
+                app.model.checkStatus = status
                 await app.settle()
-                #expect(app.window.subtitle == "Checking indexed folders for changes")
-                let window = try #require(app.window.contentView?.superview)
-                let status = try #require(app.views(NSTextField.self, in: window).first {
-                    $0.stringValue == app.window.subtitle
-                })
-                let needed = try #require(status.cell).cellSize.width
-                #expect(status.frame.width >= needed, "\(status.frame.width) of \(needed) beside \(sidebar) points")
+                #expect(try app.buttons() == buttons)
+                #expect(app.window.subtitle == subtitle)
             }
         }
     }
